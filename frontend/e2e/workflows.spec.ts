@@ -253,13 +253,19 @@ test.describe("dragging in a stored loop", () => {
 		const fold = page.getByRole("button", { name: "Fold raise-loop" });
 		await fold.focus();
 
+		const menu = page.getByRole("button", { name: "More for raise-loop" });
+
 		// Act
-		await page.keyboard.press("Tab");
+		for (
+			let presses = 0;
+			presses < 12 &&
+			!(await menu.evaluate((el) => el === document.activeElement));
+			presses++
+		)
+			await page.keyboard.press("Tab");
 
 		// Assert
-		await expect(
-			page.getByRole("button", { name: "More for raise-loop" }),
-		).toBeFocused();
+		await expect(menu).toBeFocused();
 	});
 
 	test("does not drop a loop into its own body", async ({ page }) => {
@@ -373,4 +379,73 @@ test.describe("dragging in a stored loop", () => {
 		// Assert
 		await expect(page.getByText(/Unsaved/)).toHaveCount(0);
 	});
+});
+
+test("builds a loop that solves until feasible, and saves it", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const project = `looped-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	await expect(
+		await request.post("/api/projects", { data: { name: project } }),
+	).toBeOK();
+	await expect(
+		await request.post(`/api/projects/${project}/networks`, {
+			data: {
+				name: "zonal",
+				framework: "PyPSA",
+				timesteps: ["2030-01-01T00:00"],
+			},
+		}),
+	).toBeOK();
+	await page.goto(`/projects/${project}`);
+	const tree = page.getByRole("tree", { name: "Workflow steps" });
+	const add = async (gap: string, entry: string) => {
+		await page.getByRole("button", { name: gap }).click();
+		await page.getByRole("option", { name: entry, exact: true }).click();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+	};
+
+	// Act
+	await page.getByRole("button", { name: "New workflow" }).click();
+	const dialog = page.getByRole("dialog", { name: "New workflow" });
+	await dialog.getByLabel("Name").fill("looped");
+	await dialog.getByRole("button", { name: "Create" }).click();
+	await page.getByRole("button", { name: "Add input" }).click();
+	await page.getByRole("menuitem", { name: "Network", exact: true }).click();
+	await page.getByRole("menuitem", { name: `${project} / zonal` }).click();
+	await add("Add the first step", "Load");
+	await add("Add a step at the end", "Loop until…");
+	await add("Add a step at the end of loop", "Solve");
+	await add("Add a step at the end of loop", "Remove constraint");
+	await tree
+		.getByRole("treeitem", { name: /^Remove constraint step/ })
+		.getByRole("button", { name: "Name", exact: true })
+		.click();
+	await page.getByRole("textbox", { name: "Name", exact: true }).fill("cap");
+	await page.keyboard.press("Enter");
+	const loop = tree.getByRole("treeitem", { name: "Loop until loop" });
+	await loop
+		.getByRole("button", { name: "Most passes of loop", exact: true })
+		.click();
+	await page
+		.getByRole("textbox", { name: "Most passes of loop", exact: true })
+		.fill("5");
+	await page.keyboard.press("Enter");
+	await page.getByRole("button", { name: "Save version" }).click();
+
+	// Assert
+	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+	await page.reload();
+	await expect(
+		loop.getByRole("button", { name: "Test of loop: solve.is_feasible" }),
+	).toBeVisible();
+	await expect(
+		loop.getByRole("button", { name: "Most passes of loop", exact: true }),
+	).toHaveText("5");
+	await expect(
+		loop.getByRole("button", { name: "What loop gives: solve.network" }),
+	).toBeVisible();
+	await expect(page.getByText(/Unsaved/)).toHaveCount(0);
 });

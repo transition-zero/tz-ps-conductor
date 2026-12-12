@@ -1,7 +1,10 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import { expect, test } from "vitest";
 import {
+	addFinishedWhen,
+	buildFrameNode,
 	buildNodeId,
 	duplicateNode,
 	findNameClash,
@@ -11,13 +14,16 @@ import {
 	moveNode,
 	moveTo,
 	ROOT,
+	removeFinishedWhen,
 	removeNode,
 	renameNode,
 	renameVariable,
 	resolveGap,
 	setArgument,
+	setFinishedWhen,
+	setFrameField,
 } from "@/features/workflows/form";
-import { RAISE_GAS } from "@/test/workflows";
+import { conditionNode, RAISE_GAS } from "@/test/workflows";
 
 test("names the deleted step as the start of a for each whose start is null", () => {
 	// Arrange
@@ -541,4 +547,226 @@ test("renames only the reads of an input, not a mapping that also holds `$var`",
 			nested: [{ $add: { $var: "fuel_price" } }],
 		},
 	});
+});
+
+const raiseLoop = (form: WorkflowForm) =>
+	findNode(form, "raise-loop") as WorkflowLoopUntilNode;
+
+test("builds a loop, a for each and an If under free ids", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps,
+			{
+				kind: "loop_until" as const,
+				id: "loop",
+				max_passes: 3,
+				on_limit: "stop" as const,
+				body: [],
+			},
+		],
+	};
+
+	// Act
+	const loop = buildFrameNode(form, "loop_until");
+	const each = buildFrameNode(form, "for_each");
+	const branch = buildFrameNode(form, "condition");
+
+	// Assert
+	expect(loop).toEqual({
+		kind: "loop_until",
+		id: "loop-2",
+		max_passes: 10,
+		on_limit: "stop",
+		body: [],
+	});
+	expect(each).toEqual({ kind: "for_each", id: "each", items: null, body: [] });
+	expect(branch).toEqual(conditionNode("branch", null, []));
+});
+
+test("sets a loop's pass limit and what it does at the limit", () => {
+	// Act
+	const form = setFrameField(
+		setFrameField(RAISE_GAS, "raise-loop", "max_passes", 12),
+		"raise-loop",
+		"on_limit",
+		"continue",
+	);
+
+	// Assert
+	expect(raiseLoop(form)).toMatchObject({
+		max_passes: 12,
+		on_limit: "continue",
+	});
+	expect(
+		setFrameField(RAISE_GAS, "raise-loop", "items", { $var: "x" }),
+	).toEqual(RAISE_GAS);
+});
+
+test("sets a for each's items and start, and removes its start", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		steps: [{ kind: "for_each" as const, id: "each", items: null, body: [] }],
+	};
+
+	// Act
+	const set = setFrameField(
+		setFrameField(form, "each", "items", { $output: "years" }),
+		"each",
+		"start",
+		{ $var: "base" },
+	);
+	const removed = setFrameField(set, "each", "start", undefined);
+
+	// Assert
+	expect(findNode(set, "each")).toEqual({
+		kind: "for_each",
+		id: "each",
+		items: { $output: "years" },
+		start: { $var: "base" },
+		body: [],
+	});
+	expect(findNode(removed, "each")).not.toHaveProperty("start");
+});
+
+test("places a new test after the last node it reads", () => {
+	// Arrange
+	const form = addFinishedWhen(RAISE_GAS, "raise-loop");
+
+	// Act
+	const placed = setFinishedWhen(form, "raise-loop", 1, {
+		value: { $output: "raise" },
+	});
+
+	// Assert
+	expect(raiseLoop(placed).body.map((node) => node.kind)).toEqual([
+		"step",
+		"finished_when",
+		"step",
+		"finished_when",
+	]);
+	expect(raiseLoop(placed).body[3]).toEqual({
+		kind: "finished_when",
+		condition: null,
+		value: { $output: "raise" },
+	});
+});
+
+test("keeps the tests in their order when one comes to read an earlier node", () => {
+	// Arrange
+	const form = setFinishedWhen(RAISE_GAS, "raise-loop", 0, {
+		value: { $output: "raise" },
+	});
+	const added = addFinishedWhen(form, "raise-loop");
+
+	// Act
+	const placed = setFinishedWhen(added, "raise-loop", 1, {
+		condition: { $output: "solve", attributes: ["is_feasible"] },
+	});
+
+	// Assert
+	const tests = raiseLoop(placed).body.filter(
+		(node) => node.kind === "finished_when",
+	);
+	expect(tests.map((test) => test.value)).toEqual([{ $output: "raise" }, null]);
+	expect(raiseLoop(placed).body.at(-1)?.kind).toBe("finished_when");
+});
+
+test("keeps a test where it is when an edit makes it read an earlier node", () => {
+	// Arrange
+	const [solve, , raise] = raiseLoop(RAISE_GAS).body;
+	const passed = {
+		$compare: { left: { $pass_number: {} }, operator: ">=", right: 3 },
+	};
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				...raiseLoop(RAISE_GAS),
+				body: [
+					solve as WorkflowNode,
+					raise as WorkflowNode,
+					{
+						kind: "finished_when",
+						condition: passed,
+						value: { $loop_input: {} },
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const edited = setFinishedWhen(form, "raise-loop", 0, {
+		condition: {
+			$all: [passed, { $output: "solve", attributes: ["is_feasible"] }],
+		},
+	});
+
+	// Assert
+	expect(raiseLoop(edited).body.map((node) => node.kind)).toEqual([
+		"step",
+		"step",
+		"finished_when",
+	]);
+});
+
+test("adds a test with nothing in it at the end of the body", () => {
+	// Act
+	const form = addFinishedWhen(RAISE_GAS, "raise-loop");
+
+	// Assert
+	expect(raiseLoop(form).body.at(-1)).toEqual({
+		kind: "finished_when",
+		condition: null,
+		value: null,
+	});
+	expect(raiseLoop(form).body).toHaveLength(4);
+});
+
+test("gives a loop with no test its first test", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "loop_until" as const,
+				id: "raise-loop",
+				max_passes: 10,
+				on_limit: "stop" as const,
+				body: [{ kind: "step" as const, id: "solve", step: "workflow.solve" }],
+			},
+		],
+	};
+
+	// Act
+	const set = setFinishedWhen(form, "raise-loop", 0, {
+		condition: { $output: "solve", attributes: ["is_feasible"] },
+	});
+
+	// Assert
+	expect(raiseLoop(set).body[1]).toEqual({
+		kind: "finished_when",
+		condition: { $output: "solve", attributes: ["is_feasible"] },
+		value: null,
+	});
+});
+
+test("removes a test, but not the last one", () => {
+	// Arrange
+	const form = addFinishedWhen(RAISE_GAS, "raise-loop");
+
+	// Act
+	const removed = removeFinishedWhen(form, "raise-loop", 0);
+
+	// Assert
+	expect(raiseLoop(removed).body).toEqual([
+		raiseLoop(RAISE_GAS).body[0],
+		raiseLoop(RAISE_GAS).body[2],
+		{ kind: "finished_when", condition: null, value: null },
+	]);
+	expect(removeFinishedWhen(RAISE_GAS, "raise-loop", 0)).toEqual(RAISE_GAS);
 });

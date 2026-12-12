@@ -197,6 +197,7 @@ test("lists the steps by group, with the ungrouped last under Other", async () =
 		["Model", ["Change", "Solve"]],
 		["Storage", ["Load", "Save"]],
 		["Other", ["Capped"]],
+		["Flow", ["Loop until…", "For each…", "If…"]],
 	]);
 });
 
@@ -577,4 +578,125 @@ test("stays closed when the frame its picker opened in comes back", async () => 
 		}),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("adds a loop from the Flow group", async () => {
+	// Arrange
+	const { router } = await open();
+
+	// Act
+	await addFrom("Add a step at the end", "Loop until…");
+
+	// Assert
+	const loop = await screen.findByRole("treeitem", { name: "Loop until loop" });
+	expect(draftIds().at(-1)).toBe("loop");
+	expect(router.state.location.search).toMatchObject({ step: "loop" });
+	expect(
+		within(loop).getByRole("button", {
+			name: "Choose what test of loop reads",
+		}),
+	).toBeVisible();
+	expect(
+		within(loop).getByRole("button", { name: "Most passes of loop" }),
+	).toHaveTextContent("10");
+});
+
+test("refuses the first loop until in a workflow whose name the loop's pass needs", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		name: "current-pass",
+		steps: [RAISE_GAS.steps[0] as WorkflowForm["steps"][number]],
+	});
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end", "Loop until…");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Loop until cannot be added: in the generated code, a loop needs the name current_pass, which the workflow holds.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("names the node whose generated name a loop until needs", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			{ kind: "for_each", id: "current", items: { $var: "base" }, body: [] },
+		],
+	});
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end", "Loop until…");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Loop until cannot be added: in the generated code, a loop needs the name current_pass, which current holds.",
+		),
+	).toBeVisible();
+});
+
+test("adds a for each and an If", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end", "For each…");
+	await addFrom("Add a step at the end", "If…");
+
+	// Assert
+	expect(draftIds().slice(-2)).toEqual(["each", "branch"]);
+	expect(
+		await screen.findByRole("treeitem", { name: "For each each" }),
+	).toBeVisible();
+	expect(screen.getByRole("treeitem", { name: "If branch" })).toBeVisible();
+});
+
+test("describes a frame", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const dialog = await picker();
+
+	// Act
+	await userEvent.type(dialog.getByLabelText("Find a step"), "loop");
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"Runs the steps inside again, pass after pass, until a test passes or the pass limit is reached.",
+		),
+	).toBeVisible();
+	expect(dialog.getByText("Flow")).toBeVisible();
+});
+
+test("adds a Solve to a new loop, and the loop tests it", async () => {
+	// Arrange
+	await open();
+	await addFrom("Add a step at the end", "Loop until…");
+
+	// Act
+	await addFrom("Add a step at the end of loop", "Solve");
+
+	// Assert
+	const loop = await screen.findByRole("treeitem", { name: "Loop until loop" });
+	expect(
+		await within(loop).findByRole("button", {
+			name: "Test of loop: solve-2.is_feasible",
+		}),
+	).toBeVisible();
+	expect(
+		within(loop).getByRole("button", {
+			name: "What loop gives: solve-2.network",
+		}),
+	).toBeVisible();
 });

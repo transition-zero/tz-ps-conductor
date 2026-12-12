@@ -2,12 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { type ReactNode, useId } from "react";
-import {
-	findNode,
-	type IdNode,
-	listFinishedWhen,
-} from "@/features/workflows/form";
+import { useId } from "react";
+import { findNode, type IdNode } from "@/features/workflows/form";
 import {
 	keyedProblems,
 	type WorkflowProblem,
@@ -23,6 +19,7 @@ import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
+import { WorkflowFramePane } from "@/features/workflows/workflow-frame-pane";
 import { WorkflowNodeId } from "@/features/workflows/workflow-node-id";
 import {
 	WorkflowStepField,
@@ -87,7 +84,7 @@ export function WorkflowStepPane({
 	form: WorkflowForm | null;
 	selected: string | undefined;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const problems = useStepProblems(selected ?? "");
 	const actions = useWorkflowNodeActions(selected ?? "");
@@ -99,15 +96,9 @@ export function WorkflowStepPane({
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
 		);
+	if (node.kind !== "step") return <WorkflowFramePane node={node} />;
 	const fieldNames = new Set<string>();
-	if (node.kind === "loop_until") {
-		fieldNames.add("max_passes");
-		fieldNames.add("on_limit");
-	} else if (node.kind === "for_each") {
-		if (node.start != null) fieldNames.add("start");
-		fieldNames.add("items");
-	} else if (node.kind === "condition") fieldNames.add("condition");
-	else {
+	{
 		const shownStep = findStep(steps, node.step);
 		for (const parameter of shownStep?.parameters ?? [])
 			if (parameter.type.kind !== "attribute_changes")
@@ -150,50 +141,6 @@ export function WorkflowStepPane({
 			}
 		/>
 	);
-	if (node.kind !== "step") {
-		let fields: ReactNode[];
-		if (node.kind === "loop_until") {
-			const tests = listFinishedWhen(node);
-			const isNumbered = tests.length > 1;
-			fields = [
-				...tests.flatMap((test, index) => {
-					const n = i18n.number(index + 1);
-					return [
-						field(
-							isNumbered ? t`Finished when (${n})` : t`Finished when`,
-							test.condition ?? undefined,
-						),
-						field(isNumbered ? t`Gives (${n})` : t`Gives`, test.value),
-					];
-				}),
-				field(t`At most`, node.max_passes ?? undefined, "max_passes"),
-				field(
-					t`At the limit`,
-					node.on_limit === "stop" ? t`stop` : t`carry on`,
-					"on_limit",
-				),
-			];
-		} else if (node.kind === "for_each") {
-			fields = [
-				...(node.start != null
-					? [field(t`Starting from`, node.start, "start")]
-					: []),
-				field(t`Items`, node.items ?? undefined, "items"),
-			];
-		} else
-			fields = [field(t`Condition`, node.condition ?? undefined, "condition")];
-		const labels = {
-			loop_until: t`Loop until`,
-			for_each: t`For each`,
-			condition: t`If`,
-		};
-		return (
-			<div className="grid gap-4 p-4">
-				{heading(labels[node.kind])}
-				{fields}
-			</div>
-		);
-	}
 	const step = findStep(steps, node.step);
 	const keywords = node.keywords ?? {};
 	const raw = (names: (name: string) => boolean) =>

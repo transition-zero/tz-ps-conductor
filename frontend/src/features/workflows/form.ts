@@ -135,6 +135,11 @@ export type NameHolder =
 	| { kind: "pass" }
 	| { kind: "previous"; loop: string };
 
+export interface NameClash {
+	name: string;
+	holder: NameHolder;
+}
+
 const isLoop = (kind: IdNode["kind"]) =>
 	kind === "loop_until" || kind === "for_each";
 
@@ -181,7 +186,7 @@ export function findNameClash(
 	kind: IdNode["kind"],
 	self?: string,
 	previous: readonly (readonly string[])[] = [],
-): { name: string; holder: NameHolder } | undefined {
+): NameClash | undefined {
 	const held = new Map<string, NameHolder>();
 	held.set(pythonName(form.name), { kind: "workflow" });
 	for (const variable of form.variables)
@@ -245,6 +250,48 @@ export function buildNodeId(
 		const next = `${stem}-${count}`;
 		if (isFree(next)) return next;
 	}
+}
+
+// The names the generated module gives every frame of a kind, whatever its id: its
+// body's parameters and the functions it imports.
+const FRAME_NAMES: Record<IdNode["kind"], readonly string[]> = {
+	step: [],
+	loop_until: [
+		"loop_input",
+		"current_pass",
+		"loop_until",
+		"Finished",
+		"NextPass",
+	],
+	for_each: ["loop_input", "loop_item", "for_each"],
+	condition: [],
+};
+
+/**
+ * The name a new frame of `kind` needs, whatever its id, that the workflow, an input or
+ * a node's own names already hold, as the server's `validate_module_names` rules. A
+ * name a frame of the form already needs is not new, so it does not count.
+ */
+export function findFrameNameClash(
+	form: WorkflowForm,
+	kind: IdNode["kind"],
+): NameClash | undefined {
+	const needed = new Set<string>();
+	const held = new Map<string, NameHolder>([
+		[pythonName(form.name), { kind: "workflow" }],
+	]);
+	for (const variable of form.variables)
+		held.set(variable.name, { kind: "input", name: variable.name });
+	walk(form.steps, ROOT, (node) => {
+		for (const name of FRAME_NAMES[node.kind]) needed.add(name);
+		for (const name of listGeneratedNames(node.id, node.kind))
+			held.set(name, { kind: "node", id: node.id });
+	});
+	for (const name of FRAME_NAMES[kind]) {
+		const holder = held.get(name);
+		if (holder !== undefined && !needed.has(name)) return { name, holder };
+	}
+	return undefined;
 }
 
 /** A loop's finished-when tests, in the order a pass runs them. */
@@ -515,6 +562,169 @@ export function duplicateNode(
 		form: insertNode(form, { ...place, index: place.index + 1 }, renamed),
 		id: renamed.id,
 	};
+}
+
+export type FrameKind = "loop_until" | "for_each" | "condition";
+
+export type FrameField =
+	| "max_passes"
+	| "on_limit"
+	| "items"
+	| "start"
+	| "condition";
+
+const FRAME_STEMS: Record<FrameKind, string> = {
+	loop_until: "loop",
+	for_each: "each",
+	condition: "branch",
+};
+
+export function buildFrameNode(form: WorkflowForm, kind: FrameKind): IdNode {
+	const id = buildNodeId(form, FRAME_STEMS[kind], undefined, kind);
+	switch (kind) {
+		case "loop_until":
+			return { kind, id, max_passes: 10, on_limit: "stop", body: [] };
+		case "for_each":
+			return { kind, id, items: null, body: [] };
+		case "condition":
+			return { kind, id, condition: null, [THEN]: [], otherwise: [] };
+	}
+}
+
+/** Sets a frame's header value. An undefined `start` removes it; a field the frame lacks changes nothing. */
+export function setFrameField(
+	form: WorkflowForm,
+	id: string,
+	field: FrameField,
+	value: WorkflowValue | undefined,
+): WorkflowForm {
+	return updateNode(form, id, (node) => {
+		if (node.kind === "loop_until") {
+			if (field === "max_passes") return { ...node, max_passes: value ?? null };
+			if (field === "on_limit" && (value === "stop" || value === "continue"))
+				return { ...node, on_limit: value };
+		}
+		if (node.kind === "for_each") {
+			if (field === "items") return { ...node, items: value ?? null };
+			if (field === "start") {
+				const { start: _, ...rest } = node;
+				return value === undefined ? rest : { ...rest, start: value };
+			}
+		}
+		if (node.kind === "condition" && field === "condition")
+			return { ...node, condition: value ?? null };
+		return node;
+	});
+}
+
+interface PlacedTest {
+	test: WorkflowFinishedWhenNode;
+	// How many of the body's shown nodes run before it.
+	after: number;
+}
+
+function readTests(body: readonly WorkflowNode[]): PlacedTest[] {
+	let after = 0;
+	const tests: PlacedTest[] = [];
+	for (const node of body) {
+		if (hasId(node)) after += 1;
+		else tests.push({ test: node, after });
+	}
+	return tests;
+}
+
+function writeTests(
+	shown: readonly IdNode[],
+	tests: readonly PlacedTest[],
+): WorkflowNode[] {
+	const at = (index: number) =>
+		tests.filter((each) => each.after === index).map((each) => each.test);
+	return [
+		...shown.flatMap((node, index) => [...at(index), node]),
+		...tests
+			.filter((each) => each.after >= shown.length)
+			.map((each) => each.test),
+	];
+}
+
+const EMPTY_TEST: WorkflowFinishedWhenNode = {
+	kind: "finished_when",
+	condition: null,
+	value: null,
+};
+
+/**
+ * Changes a loop's `index`th test, and moves it down to right after the last node of the
+ * body it reads, where that node runs after it; an edit never moves a test up. The tests
+ * keep their order, so a later one moves down with it. `index` one past the last test
+ * adds one.
+ */
+export function setFinishedWhen(
+	form: WorkflowForm,
+	loopId: string,
+	index: number,
+	patch: Partial<Pick<WorkflowFinishedWhenNode, "condition" | "value">>,
+): WorkflowForm {
+	return updateNode(form, loopId, (node) => {
+		if (node.kind !== "loop_until") return node;
+		const shown = listShown(node.body);
+		const tests = readTests(node.body);
+		if (index > tests.length) return node;
+		const held = tests[index] ?? { test: EMPTY_TEST, after: shown.length };
+		const test = { ...held.test, ...patch };
+		const reads = new Set(
+			listReads([test.condition, test.value]).flatMap((read) =>
+				read.kind === "output" ? [read.step] : [],
+			),
+		);
+		const last = shown.reduce(
+			(found, held, at) => (reads.has(held.id) ? at : found),
+			-1,
+		);
+		let floor = 0;
+		const placed = [
+			...tests.slice(0, index),
+			held,
+			...tests.slice(index + 1),
+		].map((each, at) => {
+			const after = at === index ? Math.max(held.after, last + 1) : each.after;
+			floor = Math.max(after, floor);
+			return { test: at === index ? test : each.test, after: floor };
+		});
+		return { ...node, body: writeTests(shown, placed) };
+	});
+}
+
+/** Adds a test with nothing in it at the end of a loop's body. */
+export function addFinishedWhen(
+	form: WorkflowForm,
+	loopId: string,
+): WorkflowForm {
+	return updateNode(form, loopId, (node) =>
+		node.kind === "loop_until"
+			? { ...node, body: [...node.body, EMPTY_TEST] }
+			: node,
+	);
+}
+
+/** Removes a loop's `index`th test; a loop's only test stays. */
+export function removeFinishedWhen(
+	form: WorkflowForm,
+	loopId: string,
+	index: number,
+): WorkflowForm {
+	return updateNode(form, loopId, (node) => {
+		if (node.kind !== "loop_until") return node;
+		const tests = readTests(node.body);
+		if (tests.length <= 1 || index >= tests.length) return node;
+		return {
+			...node,
+			body: writeTests(
+				listShown(node.body),
+				tests.filter((_, at) => at !== index),
+			),
+		};
+	});
 }
 
 export const SAVE_STEP = "workflow.save";

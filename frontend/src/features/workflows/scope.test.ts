@@ -11,6 +11,7 @@ import {
 import {
 	findScope,
 	findStopTestBreak,
+	findTestScope,
 	isFitting,
 	isLoopKept,
 	isReadable,
@@ -272,6 +273,46 @@ describe("listReferenceOffers", () => {
 		);
 	});
 
+	test("names the loop that takes an input's name as a keyword, in its body and its test", () => {
+		// Arrange
+		const variables = [
+			...RAISE_GAS.variables,
+			{ name: "max_passes", type: "int" },
+			{ name: "items", type: "int" },
+		];
+		const form: WorkflowForm = { ...RAISE_GAS, variables };
+		const takenBy = (scope: Scope, isLoopTest = false) => {
+			const { fitting, other } = listReferenceOffers(
+				scope,
+				variables,
+				undefined,
+				{ isLoopTest },
+			);
+			return Object.fromEntries(
+				[...fitting, ...other]
+					.filter((offer) => offer.group === "inputs")
+					.map((offer) => [formatReference(offer.reference), offer.takenBy]),
+			);
+		};
+
+		// Act
+		const body = takenBy(scopeAt(form, "raise"));
+		const test = takenBy(findTestScope(form, STEPS, "raise-loop"), true);
+		const outside = takenBy(scopeAt(form, "save"));
+
+		// Assert
+		expect(body).toEqual({
+			base: undefined,
+			gas_price: undefined,
+			max_passes: "raise-loop",
+			items: undefined,
+		});
+		expect(test).toEqual(body);
+		expect(Object.values(outside).every((loop) => loop === undefined)).toBe(
+			true,
+		);
+	});
+
 	test("offers what fits first and the rest apart", () => {
 		// Arrange
 		const form = formOf([
@@ -440,6 +481,29 @@ describe("listReferenceOffers", () => {
 			isReadable(scope, form.variables, { kind: "var", name: "base" }),
 		).toBe(true);
 	});
+
+	test("cannot read in a loop's test an input the loop takes as a keyword", () => {
+		// Arrange
+		const variables = [
+			...RAISE_GAS.variables,
+			{ name: "max_passes", type: "int" },
+		];
+		const form: WorkflowForm = { ...RAISE_GAS, variables };
+		const reference = { kind: "var", name: "max_passes" } as const;
+
+		// Act
+		const inTest = isReadable(
+			findTestScope(form, STEPS, "raise-loop"),
+			variables,
+			reference,
+			true,
+		);
+		const outside = isReadable(scopeAt(form, "save"), variables, reference);
+
+		// Assert
+		expect(inTest).toBe(false);
+		expect(outside).toBe(true);
+	});
 });
 
 describe("isLoopKept", () => {
@@ -607,4 +671,69 @@ test("finds the loop whose stop test reads a field of a step that a move changes
 
 	// Assert
 	expect(findStopTestBreak(form, moved, STEPS)).toBe("raise-loop");
+});
+
+test("does not count an ordering of a read of unknown type against a stop test", () => {
+	// Arrange
+	const loop: WorkflowNode = {
+		kind: "loop_until",
+		id: "raise-loop",
+		max_passes: 10,
+		on_limit: "stop",
+		body: [
+			step("solve", "workflow.solve"),
+			{
+				kind: "finished_when",
+				condition: {
+					$compare: { left: { $loop_input: {} }, operator: ">", right: 5 },
+				},
+				value: { $loop_input: {} },
+			},
+		],
+	};
+	const form = formOf([loop]);
+	const next = formOf([step("load", "workflow.load"), loop]);
+
+	// Act
+	const found = findStopTestBreak(form, next, STEPS);
+
+	// Assert
+	expect(found).toBe("raise-loop");
+});
+
+test("finds no break in a stop test that already ordered a read of unknown type against a written yes-or-no", () => {
+	// Arrange
+	const form = formOf([
+		{
+			kind: "loop_until",
+			id: "raise-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				step("solve", "workflow.solve"),
+				{
+					kind: "finished_when",
+					condition: {
+						$all: [
+							{ $output: "solve", attributes: ["is_feasible"] },
+							{
+								$compare: {
+									left: { $loop_input: {} },
+									operator: ">",
+									right: true,
+								},
+							},
+						],
+					},
+					value: { $loop_input: {} },
+				},
+			],
+		},
+	]);
+
+	// Act
+	const moved = moveToGap(form, "solve", { block: ROOT, after: null });
+
+	// Assert
+	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();
 });

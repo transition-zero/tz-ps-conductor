@@ -10,34 +10,41 @@ import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-m
 import { cn } from "@/lib/utils";
 
 export function WorkflowReferenceChip({
+	id,
 	reference,
 	wants,
 	scope,
 	label,
 	onPick,
 	onClear,
+	clearLabel,
 	finalFocus,
 	className,
 	invalid = false,
 	describedBy,
+	isLoopTest = false,
 }: {
+	id?: string;
 	reference: Reference;
 	wants?: Wants;
 	scope: Scope;
 	label: string;
 	onPick: (reference: Reference) => void;
 	onClear?: () => void;
+	clearLabel?: string;
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 	invalid?: boolean;
 	describedBy?: string;
+	isLoopTest?: boolean;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
 	const written = formatReference(reference);
-	const isGone = !isReadable(scope, variables, reference);
+	const isGone = !isReadable(scope, variables, reference, isLoopTest);
 	return (
 		<WorkflowReferenceMenu
+			id={id}
 			scope={scope}
 			wants={wants}
 			label={
@@ -47,9 +54,11 @@ export function WorkflowReferenceChip({
 			}
 			onPick={onPick}
 			onClear={onClear}
+			clearLabel={clearLabel}
 			finalFocus={finalFocus}
 			invalid={invalid}
 			describedBy={describedBy}
+			isLoopTest={isLoopTest}
 			className={cn(
 				VALUE_CHIP_CLASS,
 				"font-mono text-brand",

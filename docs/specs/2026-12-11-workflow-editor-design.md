@@ -364,6 +364,7 @@ here, in the same pull request.
 | 24 | `GET /workflow-variable-types` gives an Enum type's allowed values, so an input of that type picks its default from a list | Missing; a type has only `name` and `label`, so the editor takes the default as text | None | later |
 | 29 | Check and save refuse a Save step that names neither or both of `as_new_version_of` and `as_new_network`, as a run does | Missing; only `validate_save_target`, at run time | None | later; 4c checks it in the client |
 | 30 | The step catalog says why a step is not editable (which parameter has no control), so the step picker can give each folded-away step its own reason | Missing; `is_editable` is a bare flag | None | later; 5a gives one reason for them all |
+| 33 | The step catalog marks whether a step keeps a record of each pass, so the editor offers "a pass before" only for recorded steps | Missing; a step's `Recovery` is internal, and check refuses a pass before of a RECOMPUTE step | None | later; 5b offers it for every step of the loop's own body |
 
 ## Rungs
 

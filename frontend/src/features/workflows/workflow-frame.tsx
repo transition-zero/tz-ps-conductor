@@ -4,6 +4,7 @@ import { useId } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import type { ColumnFrame } from "@/features/workflows/layout";
 import { keyedProblems } from "@/features/workflows/problems";
+import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import {
 	useIsFolded,
@@ -24,12 +25,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	const { node } = item;
 	const { isSelected, tabIndex, onFocus, onClick, onKeyDown } =
 		useWorkflowSelection(node.id);
-	const labels = {
-		loop_until: t`Loop until`,
-		for_each: t`For each`,
-		condition: t`If`,
-	};
-	const label = labels[node.kind];
+	const label = useFrameWords().labels[node.kind];
 	const problems = useStepProblems(node.id);
 	const isRefused = problems.length > 0;
 	const problemsId = useId();

@@ -190,3 +190,17 @@ export const DRAG_DISTANCE = 5;
 
 // The canvas's one description of how a node moves, which each node is described by.
 export const DRAG_HELP_ID = "workflow-drag-help";
+
+// What a `$compare` takes, in the order the condition control offers them.
+export const CONDITION_OPERATORS = ["<", "<=", ">", ">=", "==", "!="] as const;
+
+// A chip of a condition shown on the condition's hover or focus, as 4b's link icon is.
+export const CONDITION_REVEAL_CLASS =
+	"w-0 overflow-hidden border-0 px-0 whitespace-nowrap opacity-0 transition-all duration-150 group-focus-within/condition:w-auto group-focus-within/condition:border group-focus-within/condition:px-1.5 group-focus-within/condition:opacity-100 group-hover/condition:w-auto group-hover/condition:border group-hover/condition:px-1.5 group-hover/condition:opacity-100 focus-visible:w-auto focus-visible:border focus-visible:px-1.5 focus-visible:opacity-100 motion-reduce:transition-none";
+
+// A condition's read, as mockup 04 draws `solve.is_feasible`.
+export const CONDITION_CHIP_CLASS = "border-success/45 text-success";
+
+// A frame's field in the Step tab: its header's chips in the dock's box.
+export const FRAME_FIELD_CLASS =
+	"flex min-h-7.5 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-input bg-card px-1.5 py-1";
