@@ -312,12 +312,13 @@ function listReachedFrames(node: IdNode | undefined): IdNode[] {
 
 /**
  * Why a change is refused: the first step of the frame `blockedBy` would read what it
- * does not take, the loop `blockedBy` would start from what its passes do not give, or
- * the branches of the If `blockedBy` would give different types.
+ * does not take, the loop `blockedBy` would start from what its passes do not give, the
+ * branches of the If `blockedBy` would give different types, or the step after the
+ * frame `blockedBy` would read by position what it does not take.
  */
 export interface Blocked {
 	blockedBy: string;
-	reason: "reads" | "carries" | "branches";
+	reason: "reads" | "carries" | "branches" | "follows";
 }
 
 // Whether each step first in a block of the frame `id` that reads by position takes
@@ -374,13 +375,66 @@ function findBroken(
 	return undefined;
 }
 
+// Whether the step `id` reads by position what it takes, or what it reads is unknown.
+function isPositionalReadKept(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	id: string,
+): boolean {
+	const node = findNode(form, id);
+	const place = findPlace(form, id);
+	if (
+		node?.kind !== "step" ||
+		place === undefined ||
+		!readsByPosition(node, steps)
+	)
+		return true;
+	const wants = findInputParameter(findStep(steps, node.step));
+	const { type } = findFlowingAt(form, steps, place);
+	return (
+		wants === undefined || type === undefined || isFitting(type, wants.type)
+	);
+}
+
+// The first frame outside `around` in `next` whose output the step after it reads by
+// position, taking it in `form` and not in `next`. `original` is as `findBroken` takes it.
+function findFollowerBroken(
+	form: WorkflowForm,
+	next: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	around: readonly string[],
+	original: (id: string) => string,
+): Blocked | undefined {
+	for (const id of listIds(next)) {
+		const place = findPlace(next, id);
+		const above =
+			place === undefined
+				? undefined
+				: listShown(getBlock(next, place.block))[place.index - 1];
+		if (
+			above === undefined ||
+			above.kind === "step" ||
+			around.includes(above.id) ||
+			findNode(form, original(id)) === undefined
+		)
+			continue;
+		if (
+			isPositionalReadKept(form, steps, original(id)) &&
+			!isPositionalReadKept(next, steps, id)
+		)
+			return { blockedBy: original(above.id), reason: "follows" };
+	}
+	return undefined;
+}
+
 /**
  * Keeps the node at `place` in `form` reading what it read once a node giving `gives`
  * goes in above it in `next`. A step or a for each that reads by position a value it
  * does not take is pinned to what it read. A loop or an If cannot be pinned, so a change
  * that leaves a frame not around `place` with its first step reading what it does not
  * take, a loop's passes not giving back what it starts from, or an If's branches giving
- * different types, is blocked, unless the server's check already refused that frame.
+ * different types, is blocked, unless the server's check already refused that frame; so
+ * is one that leaves a step reading by position what a frame gives, and not taking it.
  * The frames around `place` are the ones being edited, so the check reports theirs.
  * `original` is as `findBroken` takes it.
  */
@@ -390,7 +444,7 @@ function keepLowerReading(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	gives: WorkflowStepValueType | undefined,
-	original?: (id: string) => string,
+	original: (id: string) => string = (id) => id,
 ): WorkflowForm | Blocked {
 	const lower = listShown(getBlock(form, place.block))[place.index];
 	const { type } = findFlowingAt(form, steps, place);
@@ -429,7 +483,11 @@ function keepLowerReading(
 				findNode(kept, id)?.kind !== "step",
 		),
 	];
-	return findBroken(form, kept, steps, frames, original) ?? kept;
+	return (
+		findBroken(form, kept, steps, frames, original) ??
+		findFollowerBroken(form, kept, steps, around, original) ??
+		kept
+	);
 }
 
 /**

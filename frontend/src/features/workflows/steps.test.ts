@@ -1150,3 +1150,35 @@ test("leaves a new Save's target unset when the only network input is not what i
 	// Assert
 	expect(findNode(added, id)).not.toHaveProperty("keywords");
 });
+
+test("refuses a step before an If whose output the step after it reads by position and would then not take", () => {
+	// Arrange
+	const form = afterLoad(conditionNode("check", true, []), {
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+	});
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const calculate = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.calculate"),
+	);
+	const change = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.change"),
+	);
+
+	// Assert
+	expect(calculate).toEqual({ blockedBy: "check", reason: "follows" });
+	expect(findNode(inserted(change).form, "save")).toEqual({
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+	});
+});

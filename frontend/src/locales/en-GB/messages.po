@@ -1421,6 +1421,14 @@ msgid "{id} cannot be duplicated: the first step of its copy would read what it 
 msgstr "{id} cannot be duplicated: the first step of its copy would read what it gives."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be duplicated: the step after {frame} would read what it gives."
+msgstr "{id} cannot be duplicated: the step after {frame} would read what it gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be duplicated: the step after its copy would read what it gives."
+msgstr "{id} cannot be duplicated: the step after its copy would read what it gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot move there: the stop test of {loop} reads it."
 msgstr "{id} cannot move there: the stop test of {loop} reads it."
 
@@ -1526,6 +1534,10 @@ msgstr "{label} cannot go here: the branches of {frame} would give different typ
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot go here: the first step of {frame} would read what it gives."
 msgstr "{label} cannot go here: the first step of {frame} would read what it gives."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot go here: the step after {frame} would read what it gives."
+msgstr "{label} cannot go here: the step after {frame} would read what it gives."
 
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"

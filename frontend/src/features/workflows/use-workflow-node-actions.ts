@@ -73,12 +73,16 @@ export function useWorkflowNodeActions(id: string) {
 		if (frame !== id) {
 			if (reason === "reads")
 				return t`${id} cannot be duplicated: the first step of ${frame} would read what it gives.`;
+			if (reason === "follows")
+				return t`${id} cannot be duplicated: the step after ${frame} would read what it gives.`;
 			return reason === "carries"
 				? t`${id} cannot be duplicated: ${frame} would start from what it gives, and its passes give something else.`
 				: t`${id} cannot be duplicated: the branches of ${frame} would give different types.`;
 		}
 		if (reason === "reads")
 			return t`${id} cannot be duplicated: the first step of its copy would read what it gives.`;
+		if (reason === "follows")
+			return t`${id} cannot be duplicated: the step after its copy would read what it gives.`;
 		return reason === "carries"
 			? t`${id} cannot be duplicated: its copy would start from what it gives, and its passes give something else.`
 			: t`${id} cannot be duplicated: the branches of its copy would give different types.`;
