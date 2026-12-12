@@ -550,7 +550,7 @@ test("leaves a step at a loop body's start reading by position, though the loop 
 	);
 
 	// Assert
-	expect(findNode(form, id)).not.toHaveProperty("input.attributes");
+	expect(findNode(form, id)).not.toHaveProperty("input");
 });
 
 test("leaves a Solve first in an empty If branch at a loop's start reading by position", () => {
@@ -580,7 +580,7 @@ test("leaves a Solve first in an empty If branch at a loop's start reading by po
 	);
 
 	// Assert
-	expect(findNode(added, id)).not.toHaveProperty("input.attributes");
+	expect(findNode(added, id)).not.toHaveProperty("input");
 });
 
 test("reads the network of the Solve flowing into the first step of an empty If branch", () => {
@@ -1716,5 +1716,39 @@ test("refuses a step before an If whose output the step after it reads by positi
 		kind: "step",
 		id: "save",
 		step: "workflow.save",
+	});
+});
+
+test("refuses a step before an If whose output a later step reads by name and would then not take", () => {
+	// Arrange
+	const form = afterLoad(conditionNode("check", true, []), {
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+		input: { $output: "check" },
+	});
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const calculate = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.calculate"),
+	);
+	const change = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.change"),
+	);
+
+	// Assert
+	expect(calculate).toEqual({ blockedBy: "check", reason: "follows" });
+	expect(findNode(inserted(change).form, "save")).toEqual({
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+		input: { $output: "check" },
 	});
 });

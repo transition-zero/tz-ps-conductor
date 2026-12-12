@@ -32,14 +32,16 @@ function readStored(): Folds {
 }
 
 // An earlier version's folds last only the page.
-function writeStored(folds: Folds) {
+function writeStored(folds: Folds): boolean {
 	try {
 		const kept = Object.fromEntries(
 			Object.entries(folds).filter(([key]) => !isVersionKey(key)),
 		);
 		localStorage.setItem(FOLDS_STORAGE_KEY, JSON.stringify(kept));
+		return true;
 	} catch {
 		// A browser that will not store them keeps the folds for this page only.
+		return false;
 	}
 }
 
@@ -61,6 +63,8 @@ const heldIn = (folds: Folds, key: string) =>
 
 /** Which frames of each workflow this viewer has folded, kept in the browser. */
 export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
+	// The workflows whose folds the browser would not store, so the stored ones are stale.
+	const unsaved = new Set<string>();
 	const change = (scope: FoldScope, next: (held: string[]) => string[]) =>
 		set((state) => {
 			const key = foldsKey(scope);
@@ -72,8 +76,16 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 			)
 				return state;
 			// Another tab may have stored other workflows' folds since this one read them.
-			const folds = { ...state.folds, ...readStored(), [key]: changed };
-			writeStored(folds);
+			const stored = Object.entries(readStored()).filter(
+				([held]) => !unsaved.has(held),
+			);
+			const folds = {
+				...state.folds,
+				...Object.fromEntries(stored),
+				[key]: changed,
+			};
+			if (writeStored(folds)) unsaved.clear();
+			else unsaved.add(key);
 			return { folds };
 		});
 	return {
