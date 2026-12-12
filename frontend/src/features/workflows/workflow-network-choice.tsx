@@ -30,8 +30,18 @@ export function WorkflowNetworkChoice({
 }) {
 	const { t } = useLingui();
 	const project = routeApi.useParams({ select: (params) => params.project });
-	const networks = useQuery(getListNetworksQueryOptions(project)).data?.items;
+	// Read here, not in `refusal`, so the query tracks both before the list first opens.
+	const { data, isError } = useQuery(getListNetworksQueryOptions(project));
+	const networks = data?.items;
 	const variables = useWorkflowEditing().form?.variables ?? [];
+	const refusal = (name: string) => {
+		if (isError) return t`Could not read the networks in ${project}`;
+		if (networks === undefined)
+			return t`Waiting for the networks in ${project}`;
+		return networks.some((network) => network.name === name)
+			? t`${name} already exists`
+			: undefined;
+	};
 	return (
 		<WorkflowPicker
 			label={label}
@@ -43,11 +53,10 @@ export function WorkflowNetworkChoice({
 					? undefined
 					: {
 							label: (name) => t`Use “${name}” as a new network`,
-							onSelect: (name) => onNewName({ project, name }),
-							refusal: (name) =>
-								networks?.some((network) => network.name === name)
-									? t`${name} already exists`
-									: undefined,
+							onSelect: (name) => {
+								if (refusal(name) === undefined) onNewName({ project, name });
+							},
+							refusal,
 						}
 			}
 			className={className}

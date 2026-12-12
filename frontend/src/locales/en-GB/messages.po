@@ -4205,6 +4205,10 @@ msgstr "Could not read the network. Try again."
 msgid "Could not read the network's series."
 msgstr "Could not read the network's series."
 
+#: src/features/workflows/workflow-network-choice.tsx
+msgid "Could not read the networks in {project}"
+msgstr "Could not read the networks in {project}"
+
 #: src/features/series/copy-series-dialog.tsx
 msgid "Could not read the project's networks."
 msgstr "Could not read the project's networks."
@@ -11603,6 +11607,10 @@ msgstr "Waiting for output…"
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "Waiting for the chart's data"
 msgstr "Waiting for the chart's data"
+
+#: src/features/workflows/workflow-network-choice.tsx
+msgid "Waiting for the networks in {project}"
+msgstr "Waiting for the networks in {project}"
 
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for the solver to start."

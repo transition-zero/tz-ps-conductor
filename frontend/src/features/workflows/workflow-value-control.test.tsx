@@ -3,6 +3,7 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
@@ -391,6 +392,56 @@ test("offers no input or reference for a new network, and refuses a name the pro
 	expect(
 		screen.queryByRole("option", { name: "Use “other” as a new network" }),
 	).toBeNull();
+});
+
+test.each([
+	[
+		"while the project's networks load",
+		async () => {
+			await delay("infinite");
+			return { items: [] };
+		},
+		"Waiting for the networks in Demo",
+	],
+	[
+		"when the project's networks cannot be read",
+		() => {
+			throw HttpResponse.json({ detail: "down" }, { status: 500 });
+		},
+		"Could not read the networks in Demo",
+	],
+])("takes no typed name for a new network %s", async (_, networks, reason) => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networks));
+	serve(
+		withSteps(load, {
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_network: { $var: "base" } },
+		}),
+	);
+	await open();
+	const step = await pill("Save step save");
+	await userEvent.click(
+		await within(step).findByRole("button", { name: "As new network" }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByPlaceholderText("Name the new network"),
+		"fresh{Enter}",
+	);
+
+	// Assert
+	expect(await screen.findByRole("option", { name: reason })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	expect(
+		screen.queryByRole("option", { name: "Use “fresh” as a new network" }),
+	).toBeNull();
+	expect(nodeOf("save")).toBeUndefined();
 });
 
 test("reuses the input that already names a network", async () => {
