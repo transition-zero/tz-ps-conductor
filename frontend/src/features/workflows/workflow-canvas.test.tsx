@@ -1,7 +1,9 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { THEN } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	act,
@@ -256,4 +258,139 @@ test("opens an unreadable workflow on the Code tab", async () => {
 	expect(
 		screen.getByText("This workflow cannot be shown as steps."),
 	).toBeVisible();
+});
+
+const serveSteps = (steps: WorkflowForm["steps"]) =>
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", { ...EMPTY_WORKFLOW("raise-gas"), steps }),
+		),
+	);
+
+test("draws a loop until with its test, limit and what it gives", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("Loop until raise-loop");
+	for (const text of [
+		"solve.is_feasible",
+		"is true",
+		"10",
+		"stop",
+		"solve.network",
+	])
+		expect(within(frame).getByText(text)).toBeVisible();
+	expect(
+		within(frame).getByRole("treeitem", { name: "Solve step solve" }),
+	).toBeVisible();
+	expect(
+		within(frame).getByRole("treeitem", { name: "Change step raise" }),
+	).toBeVisible();
+	expect(
+		within(frame).queryByRole("treeitem", { name: "Save step save" }),
+	).toBeNull();
+});
+
+test("draws a for each over its list", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "for_each",
+			id: "years",
+			items: { $output: "list-years" },
+			body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("For each years");
+	expect(within(frame).getByText("item")).toBeVisible();
+	expect(within(frame).getByText("in")).toBeVisible();
+	expect(within(frame).getByText("list-years")).toBeVisible();
+	expect(
+		within(frame).getByRole("treeitem", { name: "Solve step solve" }),
+	).toBeVisible();
+});
+
+test("draws an If with its Then and Otherwise steps", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "condition",
+			id: "if-cheap",
+			condition: {
+				$compare: { left: { $var: "gas_price" }, operator: "<", right: 50 },
+			},
+			[THEN]: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+			otherwise: [],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("If if-cheap");
+	expect(within(frame).getByText("gas_price < 50")).toBeVisible();
+	expect(within(frame).getByText("Then")).toBeVisible();
+	expect(within(frame).getByText("Otherwise")).toBeVisible();
+	expect(
+		within(frame).getByRole("treeitem", { name: "Solve step solve" }),
+	).toBeVisible();
+});
+
+test("draws a frame nested in a frame", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "loop_until",
+			id: "outer",
+			max_passes: 3,
+			on_limit: "continue",
+			body: [
+				{
+					kind: "for_each",
+					id: "inner",
+					items: null,
+					body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+				},
+			],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const outer = await pill("Loop until outer");
+	expect(within(outer).getByText("carry on")).toBeVisible();
+	const inner = within(outer).getByRole("treeitem", { name: "For each inner" });
+	expect(
+		within(inner).getByRole("treeitem", { name: "Solve step solve" }),
+	).toBeVisible();
+});
+
+test("selects a frame", async () => {
+	// Arrange
+	const { router } = await open();
+
+	// Act
+	await userEvent.click(
+		within(await pill("Loop until raise-loop")).getByText("raise-loop"),
+	);
+
+	// Assert
+	expect(router.state.location.search).toEqual({ step: "raise-loop" });
+	expect(await pill("Loop until raise-loop")).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	expect(await pill("Solve step solve")).toHaveAttribute(
+		"aria-selected",
+		"false",
+	);
 });
