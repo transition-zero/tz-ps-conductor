@@ -145,7 +145,11 @@ interface Capture {
 
 const RECOVERY_PREFIX = `${DRAFTS_KEY}:recovery:`;
 
-const windowId = crypto.randomUUID();
+// `randomUUID` exists only on a secure origin; the server may be reached over plain HTTP.
+const windowId = Array.from(
+	crypto.getRandomValues(new Uint32Array(4)),
+	(part) => part.toString(36),
+).join("");
 
 let captures = 0;
 
@@ -326,6 +330,8 @@ const recoverUnderLock = (signal?: AbortSignal) =>
  * - Another tab's write replaces every slot but those this tab has yet to write.
  * - A closing page, which may never get the lock, writes its unwritten slots as a
  *   capture: a key of its own, `<prefix><window>:<n>`, written once, holding `closedAt`.
+ *   The capture then carries them, so a page restored from the back/forward cache never
+ *   writes them again over a newer edit merged from it.
  *   A locked write merges the captures oldest `closedAt` first and, once the drafts are
  *   stored, deletes exactly the keys it merged.
  * - An open window merges another's capture when its storage event lands, as a load does.
@@ -414,7 +420,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						name,
 						slot,
 						(draft, history) =>
-							applyEdit(draft, history, change, coalesce, Date.now()),
+							applyEdit(draft, history, change, coalesce, performance.now()),
 						slot === "stored" && base !== undefined
 							? { ...base, edits: 0 }
 							: undefined,
@@ -446,6 +452,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							`${RECOVERY_PREFIX}${windowId}:${captures}`,
 							JSON.stringify({ closedAt: Date.now(), edits }),
 						);
+						set({ unwritten: {} });
 					} catch {
 						// The page is closing, so there is no one to tell.
 					}

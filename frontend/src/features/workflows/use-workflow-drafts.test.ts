@@ -573,6 +573,71 @@ describe("useWorkflowDrafts", () => {
 			expect(recoveryKeys()).toHaveLength(1);
 		});
 
+		test("captures a closing page's edits where the browser has no randomUUID", async () => {
+			// Arrange
+			vi.stubGlobal("crypto", {
+				getRandomValues: crypto.getRandomValues.bind(crypto),
+			});
+			onTestFinished(() => {
+				vi.unstubAllGlobals();
+			});
+			vi.resetModules();
+			const fresh = await import("@/features/workflows/use-workflow-drafts");
+			await fresh.workflowDraftsRecovered;
+			fresh.useWorkflowDrafts
+				.getState()
+				.edit("Demo", "raise-gas", "stored", renamed("edited"), { base });
+
+			// Act
+			window.dispatchEvent(new Event("pagehide"));
+
+			// Assert
+			expect(recoveryKeys()).not.toHaveLength(0);
+		});
+
+		test("makes two undo steps of two edits under one key the clock puts out of order", async () => {
+			// Arrange
+			fakeTimers();
+			editStored("a", "name");
+			await vi.advanceTimersByTimeAsync(2000);
+			vi.setSystemTime(Date.now() - 60_000);
+
+			// Act
+			editStored("b", "name");
+
+			// Assert
+			expect(
+				useWorkflowDrafts.getState().history[
+					historyKey("Demo", "raise-gas", "stored")
+				]?.past,
+			).toHaveLength(2);
+		});
+
+		test("a page restored after it closed does not write its captured edits over a newer one", async () => {
+			// Arrange
+			editStored("mine");
+			window.dispatchEvent(new Event("pagehide"));
+			for (const key of recoveryKeys()) localStorage.removeItem(key);
+			writeFromOtherTab({
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("newer"), baseVersionId: "v7", edits: 2 },
+					},
+				},
+			});
+
+			// Act
+			useWorkflowDrafts
+				.getState()
+				.edit("Demo", "other", "draft", renamed("other"), {});
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(
+				form("newer"),
+			);
+		});
+
 		test("recovers a closed window's edits on the next load, though another tab wrote over the key after it closed", async () => {
 			// Arrange
 			const release = holdElsewhere(KEY);
