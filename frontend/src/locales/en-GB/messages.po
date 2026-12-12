@@ -7932,7 +7932,7 @@ msgid "No rows to show"
 msgstr "No rows to show"
 
 #: src/features/solve/run-card.tsx
-#: src/features/workflows/workflow-dock.tsx
+#: src/features/workflows/workflow-runs-tab.tsx
 msgid "No runs yet"
 msgstr "No runs yet"
 
@@ -9395,6 +9395,10 @@ msgstr "Run fact"
 msgid "Run from {key}"
 msgstr "Run from {key}"
 
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Run from here"
+msgstr "Run from here"
+
 #: src/features/workflows/workflow-run-actions.tsx
 msgid "Run from the selected step"
 msgstr "Run from the selected step"
@@ -9411,6 +9415,10 @@ msgstr "Run summary"
 #: src/features/workflows/workflow-run-actions.tsx
 msgid "Run to {key}"
 msgstr "Run to {key}"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Run to here"
+msgstr "Run to here"
 
 #: src/features/workflows/workflow-run-actions.tsx
 msgid "Run to the selected step"
@@ -9472,6 +9480,7 @@ msgstr "Save a new version"
 
 #: src/features/workflows/workflow-run-actions.tsx
 #: src/features/workflows/workflow-run-values-dialog.tsx
+#: src/features/workflows/workflow-runs-tab.tsx
 msgid "Save and run"
 msgstr "Save and run"
 

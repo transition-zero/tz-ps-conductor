@@ -1,4 +1,10 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
+import {
+	getCreateWorkflowRunMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
 import { ON_MAC } from "@/features/drafts/constants";
@@ -9,6 +15,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -17,7 +24,11 @@ import {
 	GENERATOR_HANDLERS,
 	pressOpen,
 	RAISE_GAS,
+	RUN_ID,
+	runNodes,
+	runPage,
 	storedWorkflow,
+	workflowRun,
 } from "@/test/workflows";
 
 const open = (search = "") =>
@@ -449,4 +460,132 @@ test("offers no menu in a workflow the server cannot read", async () => {
 		await screen.findByText("This workflow cannot be shown as steps."),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();
+});
+
+function answerStarts() {
+	const sent: WorkflowRunCreate[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push(await request.json());
+			return workflowRun({
+				status: "queued",
+				started_at: null,
+				finished_at: null,
+			});
+		}),
+	);
+	return sent;
+}
+
+const toolbarOf = async (name: RegExp) =>
+	within(await screen.findByRole("treeitem", { name }));
+
+test("runs to a step from its toolbar", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open();
+	const solve = await toolbarOf(/^Solve step solve/);
+
+	// Act
+	await userEvent.click(solve.getByRole("button", { name: "Run to here" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual([{ up_to: "raise-loop/1/solve" }]));
+});
+
+test("runs from a step from its toolbar", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "succeeded" },
+			]),
+		),
+	);
+	const sent = answerStarts();
+	await open();
+	const solve = await toolbarOf(/^Solve step solve, Succeeded/);
+
+	// Act
+	await userEvent.click(solve.getByRole("button", { name: "Run from here" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{ from_run_id: RUN_ID, from_step_key: "raise-loop/1/solve" },
+		]),
+	);
+});
+
+test("runs to a loop from its header's toolbar", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open();
+	const loop = await toolbarOf(/^Loop until raise-loop/);
+
+	// Act
+	await userEvent.click(
+		loop.getAllByRole("button", { name: "Run to here" })[0] as HTMLElement,
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual([{ up_to: "raise-loop" }]));
+});
+
+test("offers no run actions on a condition, nor while a run is live", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			conditionNode("check", { $var: "flag" }, [
+				{ kind: "step", id: "inner", step: "workflow.solve" },
+			]),
+		],
+	});
+	const { unmount } = await open();
+	const check = await screen.findByRole("treeitem", { name: /^If check/ });
+	const inner = await toolbarOf(/^Solve step inner/);
+
+	// Act
+	const header = check.querySelector("[data-slot=workflow-node-toolbar]");
+
+	// Assert
+	expect(header).not.toBeNull();
+	expect(
+		within(header as HTMLElement).queryByRole("button", {
+			name: "Run to here",
+		}),
+	).toBeNull();
+	expect(inner.getByRole("button", { name: "Run to here" })).toBeVisible();
+	unmount();
+	serve(RAISE_GAS);
+	server.use(
+		getListWorkflowRunsMockHandler(
+			runPage(workflowRun({ status: "running", finished_at: null })),
+		),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("running", [{ step_key: "load", status: "running" }]),
+		),
+	);
+	await open();
+	await screen.findByRole("button", { name: "Cancel run" });
+	expect(screen.queryByRole("button", { name: "Run to here" })).toBeNull();
+});
+
+test("runs to the focused step with ⇧↵, and not from a value's field", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open();
+	const save = await screen.findByRole("treeitem", { name: /^Save step save/ });
+
+	// Act
+	fireEvent.keyDown(save, { key: "Enter", shiftKey: true });
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual([{ up_to: "save" }]));
+	const value = within(save).getAllByRole("button")[0] as HTMLElement;
+	fireEvent.keyDown(value, { key: "Enter", shiftKey: true });
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(sent).toHaveLength(1);
 });

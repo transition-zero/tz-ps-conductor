@@ -48,7 +48,9 @@ export function WorkflowRunActions({
 			<DropdownMenuShortcut className="tracking-normal">
 				<Kbd>{text}</Kbd>
 			</DropdownMenuShortcut>
-		) : null;
+		) : (
+			<Kbd className="ms-auto">{text}</Kbd>
+		);
 	const actions: Action[] = [
 		{
 			key: "save-and-run",
@@ -103,14 +105,14 @@ export function WorkflowRunActions({
 			<WorkflowRunActionsItem key={action.key} action={action} />
 		));
 	return (
-		<div className="grid overflow-hidden rounded-lg border">
+		<div className="grid rounded-xl border p-1">
 			{actions.map((action) => (
 				<Button
 					key={action.key}
 					variant="ghost"
 					disabled={disabled || action.disabled}
 					onClick={action.onClick}
-					className="h-9 justify-start rounded-none border-b px-3 font-normal last:border-b-0"
+					className="h-9 justify-start px-3 font-normal"
 				>
 					{action.icon}
 					{action.label}

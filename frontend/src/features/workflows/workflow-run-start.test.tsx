@@ -24,6 +24,7 @@ import {
 	screen,
 	userEvent,
 	waitFor,
+	within,
 } from "@/test/render";
 import { server } from "@/test/server";
 import {
@@ -95,6 +96,7 @@ type Sent = {
 
 const liveRun = (overrides: Partial<WorkflowRun> = {}) =>
 	workflowRun({
+		id: "7c1e9b20-4d3a-4f6e-8b2c-9a0d1e2f3a4b",
 		status: "running",
 		started_at: new Date().toISOString(),
 		finished_at: null,
@@ -518,4 +520,55 @@ test("offers no Run in an old version, but shows the live run", async () => {
 	expect(await liveStatus()).toHaveTextContent(/Running/);
 	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+});
+
+test("offers Save and run in an empty Runs tab", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open("?tab=runs");
+	const tab = await screen.findByRole("tabpanel");
+	expect(within(tab).getByText("No runs yet")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		within(tab).getByRole("button", { name: "Save and run" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+});
+
+test("lists the run actions at the top of the Runs tab", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "succeeded" },
+			]),
+		),
+	);
+	await open("?tab=runs&step=solve");
+	const tab = await screen.findByRole("tabpanel");
+
+	// Act
+	const actions = await within(tab).findAllByRole("button");
+
+	// Assert
+	expect(actions.map((each) => each.textContent)).toEqual([
+		expect.stringMatching(/^Save and run/),
+		expect.stringMatching(/^Run to raise-loop\/1\/solve/),
+		"Run from raise-loop/1/solvereuses run 3f9a2c71 above it",
+		"Run with other inputs…",
+	]);
+	for (const action of actions) expect(action).toBeEnabled();
+	answerStarts();
+	await userEvent.click(
+		within(tab).getByRole("button", { name: /^Save and run/ }),
+	);
+	await liveStatus();
+	await waitFor(() => {
+		for (const action of within(tab).getAllByRole("button"))
+			expect(action).toBeDisabled();
+	});
 });

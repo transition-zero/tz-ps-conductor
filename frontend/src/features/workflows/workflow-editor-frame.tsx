@@ -45,6 +45,7 @@ import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
+import { WorkflowRunsTab } from "@/features/workflows/workflow-runs-tab";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import { WorkflowVersionBanner } from "@/features/workflows/workflow-version-banner";
 import { WorkflowVersionUnread } from "@/features/workflows/workflow-version-unread";
@@ -256,6 +257,7 @@ function EditorBody({
 										? "code"
 										: "output"
 								}
+								runs={<WorkflowRunsTab isReadOnly={isReadOnly} />}
 								step={
 									<WorkflowStepPane
 										form={(isReadOnly ? viewed?.workflow : shown?.form) ?? null}
