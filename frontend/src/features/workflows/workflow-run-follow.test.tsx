@@ -201,11 +201,16 @@ test("follows on past a running step the draft has deleted", async () => {
 
 test("selects the last step with an output when none runs", async () => {
 	// Arrange
-	nodes = runningAt(undefined);
+	nodes = runNodes("running", [
+		{ step_key: "load", status: "succeeded" },
+		{ step_key: "raise-loop/1/solve", status: "infeasible" },
+		{ step_key: "raise-loop/1/raise", status: "not_started" },
+		{ step_key: "save", status: "not_started" },
+	]);
 
 	// Act
 	const { router } = await open();
 
 	// Assert
-	await expect.poll(() => selected(router)).toBe("load");
+	await expect.poll(() => selected(router)).toBe("solve");
 });

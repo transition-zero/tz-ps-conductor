@@ -578,14 +578,13 @@ test("runs to the focused step with ⇧↵, and not from a value's field", async
 	const sent = answerStarts();
 	await open();
 	const save = await screen.findByRole("treeitem", { name: /^Save step save/ });
+	const load = await screen.findByRole("treeitem", { name: /^Load step load/ });
+	const value = within(save).getAllByRole("button")[0] as HTMLElement;
 
 	// Act
-	fireEvent.keyDown(save, { key: "Enter", shiftKey: true });
+	fireEvent.keyDown(value, { key: "Enter", shiftKey: true });
+	fireEvent.keyDown(load, { key: "Enter", shiftKey: true });
 
 	// Assert
-	await waitFor(() => expect(sent).toEqual([{ up_to: "save" }]));
-	const value = within(save).getAllByRole("button")[0] as HTMLElement;
-	fireEvent.keyDown(value, { key: "Enter", shiftKey: true });
-	await new Promise((resolve) => setTimeout(resolve, 50));
-	expect(sent).toHaveLength(1);
+	await waitFor(() => expect(sent).toEqual([{ up_to: "load" }]));
 });
