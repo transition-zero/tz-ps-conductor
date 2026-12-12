@@ -89,7 +89,10 @@ export function WorkflowExpressionValue({
 				{text === "" ? (
 					(placeholder ?? t`no expression`)
 				) : (
-					<ExpressionText text={text} underlines={underlines} />
+					// One box, so the chip's gap does not part the underlined span from its neighbours.
+					<span>
+						<ExpressionText text={text} underlines={underlines} />
+					</span>
 				)}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-140 p-2">
