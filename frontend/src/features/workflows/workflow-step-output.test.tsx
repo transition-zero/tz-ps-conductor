@@ -425,3 +425,23 @@ test("runs to the picked pass from the toolbar", async () => {
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]).toMatchObject({ up_to: "raise-loop/2/solve" });
 });
+
+test("shows a list's whole numbers as written, and says when it was cut", async () => {
+	// Arrange
+	serveRun(undefined, (key) =>
+		key.endsWith("solve")
+			? stepPreview(key, { value: { years: [2030, 2040] }, is_cut: true })
+			: stepPreview(key),
+	);
+
+	// Act
+	await open();
+	const solve = await card("solve");
+
+	// Assert
+	expect(within(solve).getByText("2030")).toBeVisible();
+	expect(within(solve).getByText("2040")).toBeVisible();
+	expect(
+		within(solve).getByText("Lists are cut to their first 10 items."),
+	).toBeVisible();
+});

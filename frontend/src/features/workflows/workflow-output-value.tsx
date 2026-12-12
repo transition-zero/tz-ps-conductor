@@ -52,7 +52,8 @@ export function WorkflowOutputValue({
 							key={`${text}#${repeat}`}
 							className="rounded-md bg-accent px-1.5 py-0.5 text-xs"
 						>
-							{plain(item)}
+							{/* A list's whole numbers are years or counts, never grouped as thousands. */}
+							{Number.isInteger(item) ? String(item) : plain(item)}
 						</span>
 					);
 				})}

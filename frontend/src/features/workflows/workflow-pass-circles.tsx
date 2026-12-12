@@ -95,11 +95,12 @@ export function WorkflowPassCircles({ loopId }: { loopId: string }) {
 					>
 						<EllipsisIcon />
 					</DropdownMenuTrigger>
-					<DropdownMenuContent align="start">
+					<DropdownMenuContent align="start" className="w-max max-w-md">
 						{passes.map((pass) => (
 							<DropdownMenuItem
 								key={passNumber(pass)}
 								onClick={() => choose(pass)}
+								className="whitespace-nowrap"
 							>
 								{describe(pass).words}
 							</DropdownMenuItem>
