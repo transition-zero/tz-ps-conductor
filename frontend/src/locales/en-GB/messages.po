@@ -1551,15 +1551,13 @@ msgstr "{label}, {rows} of {total} shown"
 msgid "{label}, full view"
 msgstr "{label}, full view"
 
-#. placeholder {0}: index + 1
 #: src/features/workflows/workflow-mapping-rows.tsx
-msgid "{label}, name {0}"
-msgstr "{label}, name {0}"
+msgid "{label}, name {number}"
+msgstr "{label}, name {number}"
 
-#. placeholder {0}: index + 1
 #: src/features/workflows/workflow-mapping-rows.tsx
-msgid "{label}, value {0}"
-msgstr "{label}, value {0}"
+msgid "{label}, value {number}"
+msgstr "{label}, value {number}"
 
 #: src/features/visualisation/filters.ts
 msgid "{label}: {answer}"
@@ -8509,10 +8507,9 @@ msgstr "Remove name {number}"
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
 
-#. placeholder {0}: index + 1
 #: src/features/workflows/workflow-mapping-rows.tsx
-msgid "Remove row {0} of {label}"
-msgstr "Remove row {0} of {label}"
+msgid "Remove row {number} of {label}"
+msgstr "Remove row {number} of {label}"
 
 #: src/features/series/remove-series-dialog.tsx
 #: src/features/series/series-panel.tsx

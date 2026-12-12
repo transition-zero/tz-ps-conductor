@@ -13,6 +13,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -382,7 +383,7 @@ test("picks a project network for a step and reads it through an input", async (
 	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
 });
 
-test("saves as a new network under a name typed in, and as a new version of no network at once", async () => {
+test("keeps the focus on Save as when its target changes", async () => {
 	// Arrange
 	serve(
 		withSteps(load, {
@@ -393,6 +394,36 @@ test("saves as a new network under a name typed in, and as a new version of no n
 		}),
 	);
 	await open();
+	const step = await pill("Save step save");
+	const target = within(step).getByRole("combobox", { name: "Save as" });
+	target.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+	await userEvent.click(
+		await screen.findByRole("option", { name: "as new network" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(nodeOf("save")).not.toHaveProperty("keywords"));
+	await waitFor(() =>
+		expect(
+			within(step).getByRole("combobox", { name: "Save as" }),
+		).toHaveFocus(),
+	);
+});
+
+test("saves as a new network under a name typed in, and as a new version of no network at once", async () => {
+	// Arrange
+	serve(
+		withSteps(load, {
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_version_of: { $var: "base" } },
+		}),
+	);
+	const { queryClient } = await open();
 	const step = await pill("Save step save");
 
 	// Act
@@ -412,16 +443,23 @@ test("saves as a new network under a name typed in, and as a new version of no n
 	await userEvent.click(
 		await within(step).findByRole("button", { name: "As new network" }),
 	);
-	await userEvent.type(
-		await screen.findByPlaceholderText("Name the new network"),
-		"fresh",
+	const name = await screen.findByPlaceholderText("Name the new network");
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getListNetworksQueryKey("Demo")),
+		).toBeDefined(),
 	);
+
+	// Assert
+	expect(screen.queryByRole("option", { name: /Demo \/ other/ })).toBeNull();
+
+	// Act
+	await userEvent.type(name, "fresh");
 	await userEvent.click(
 		await screen.findByRole("option", { name: "Use “fresh” as a new network" }),
 	);
 
 	// Assert
-	expect(screen.queryByRole("option", { name: /Demo \/ other/ })).toBeNull();
 	expect(nodeOf("save")).toMatchObject({
 		keywords: { as_new_network: { project: "Demo", name: "fresh" } },
 	});
@@ -532,13 +570,19 @@ test("refuses only the names the project holds while a failed re-read keeps its 
 	await userEvent.click(
 		await within(step).findByRole("button", { name: "As new network" }),
 	);
+	const key = getListNetworksQueryKey("Demo");
+	await waitFor(() =>
+		expect(queryClient.getQueryState(key)?.status).toBe("success"),
+	);
 	server.use(
 		getListNetworksMockHandler(() => {
 			throw HttpResponse.json({ detail: "down" }, { status: 500 });
 		}),
 	);
-	await queryClient.refetchQueries({
-		queryKey: getListNetworksQueryKey("Demo"),
+	await queryClient.refetchQueries({ queryKey: key });
+	expect(queryClient.getQueryState(key)).toMatchObject({
+		status: "error",
+		data: expect.anything(),
 	});
 
 	// Act
@@ -681,6 +725,30 @@ test.each([
 		// Assert
 		expect(nodeOf("bounded")).toMatchObject({
 			keywords: { bound: { [operation]: expected } },
+		});
+	},
+);
+
+test.each([
+	[{ $var: "fuel" }, 0],
+	[{ $var: "gas_price" }, { $var: "gas_price" }],
+])(
+	"switching a bound change to set from a read of %j keeps only a number",
+	async (operand, expected) => {
+		// Arrange
+		serveBounded({ $add: operand });
+		await open();
+		const step = await pill("Bounded step bounded");
+
+		// Act
+		await pressOpen(
+			within(step).getByRole("combobox", { name: "How bound changes" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: "set" }));
+
+		// Assert
+		expect(nodeOf("bounded")).toMatchObject({
+			keywords: { bound: { $set: expected } },
 		});
 	},
 );

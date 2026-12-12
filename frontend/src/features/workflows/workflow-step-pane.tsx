@@ -215,15 +215,23 @@ export function WorkflowStepPane({
 			className="w-fit text-destructive"
 			disabled={steps === undefined}
 			onClick={() => {
+				// A step the catalog lacks may read the previous result, so it is pointed
+				// at the deleted step rather than left to read the one before it.
 				const readsPrevious = (held: WorkflowStepNode) => {
-					const first = findInputParameter(findStep(steps, held.step));
+					const described = findStep(steps, held.step);
+					if (described === undefined) return true;
+					const first = findInputParameter(described);
 					return (
 						first !== undefined && readKeyword(held, first.name) === undefined
 					);
 				};
-				const removal =
-					form === null ? undefined : removeStep(form, node.id, readsPrevious);
-				if (removal !== undefined && "blockedBy" in removal) {
+				let removal: ReturnType<typeof removeStep> | undefined;
+				edit((current) => {
+					removal = removeStep(current, node.id, readsPrevious);
+					return "form" in removal ? removal.form : current;
+				});
+				if (removal === undefined) return;
+				if ("blockedBy" in removal) {
 					const { blockedBy } = removal;
 					toast.add({
 						title: t`${node.id} cannot be deleted: ${blockedBy} after it reads it.`,
@@ -231,10 +239,6 @@ export function WorkflowStepPane({
 					});
 					return;
 				}
-				edit((current) => {
-					const removed = removeStep(current, node.id, readsPrevious);
-					return "form" in removed ? removed.form : current;
-				});
 				void navigate({
 					search: (prev) => ({ ...prev, step: undefined }),
 					replace: true,

@@ -315,6 +315,14 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 					},
 				],
 				["extra", { kind: "unknown", is_nullable: true }],
+				[
+					"regions",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [{ kind: "string", is_nullable: false }],
+					},
+				],
 			] as const
 		).map(([name, type]) => ({
 			name,

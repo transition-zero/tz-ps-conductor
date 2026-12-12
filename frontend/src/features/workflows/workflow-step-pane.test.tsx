@@ -6,7 +6,7 @@ import { getListWorkflowStepsQueryKey } from "@tz-ps-conductor/sdk/generated/reg
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	fireEvent,
@@ -779,6 +779,19 @@ test("typing into a field is one undo step", async () => {
 	expect(
 		within(raise).getByRole("button", { name: "Amount of p_nom" }),
 	).toHaveTextContent("200");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(
+		within(await canvasPill("Change step raise")).getByRole("button", {
+			name: "Amount of p_nom",
+		}),
+	).toHaveTextContent(/^20$/);
+	expect(await (await pane()).findByLabelText("Amount of p_nom")).toHaveValue(
+		"20",
+	);
 });
 
 const serveRaise = (p_nom: WorkflowValue) => {
@@ -1621,6 +1634,41 @@ test.each([["a"], ["a "]])(
 	},
 );
 
+test("drops a row named like another when Undo restores the mapping", async () => {
+	// Arrange
+	serveTune({ options: { x: 1 } });
+	await open("tune");
+	const step = await pane();
+	await userEvent.click(await step.findByRole("button", { name: "Add a row" }));
+	await typeIn(step.getByLabelText("Options, value 2"), "1");
+	await typeIn(step.getByLabelText("Options, name 2"), "y");
+	await replaceIn(step.getByLabelText("Options, name 2"), "x");
+	expect(await step.findByText("Another row is named x.")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(step.queryByText("Another row is named x.")).toBeNull(),
+	);
+	expect(step.queryByLabelText("Options, name 2")).toBeNull();
+});
+
+test("keeps a mapping's text value text when it is edited", async () => {
+	// Arrange
+	serveTune({ options: { code: "001" } });
+	await open("tune");
+	const step = await pane();
+	const code = await step.findByLabelText("Options, value 1");
+
+	// Act
+	await replaceIn(code, "002");
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ options: { code: "002" } });
+});
+
 test("edits a list", async () => {
 	// Arrange
 	serveTune();
@@ -1649,6 +1697,22 @@ test("edits a list", async () => {
 
 	// Assert
 	expect(tuneKeywords()).toEqual({ years: [] });
+});
+
+test("adds a text item as typed, commas and outer spaces too", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const step = await pane();
+
+	// Act
+	await typeIn(
+		await step.findByLabelText("Add to Regions"),
+		" north,south {Enter}",
+	);
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ regions: [" north,south "] });
 });
 
 test("reads a list's items as the type they are declared to be", async () => {
@@ -1916,6 +1980,29 @@ test("points the step after a deleted one at it, so it needs a source", async ()
 	).toBeVisible();
 });
 
+test("points a step the catalog lacks at the deleted step, so its source stays explicit", async () => {
+	// Arrange
+	serveExtra([
+		...loadChangeSolve().slice(0, 2),
+		{ kind: "step", id: "custom", step: "extra.missing" },
+	]);
+	await open("raise");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	await expect.poll(() => draftNode("raise")).toBeUndefined();
+	expect(draftNode("custom")).toEqual({
+		kind: "step",
+		id: "custom",
+		step: "extra.missing",
+		input: { $output: "raise" },
+	});
+});
+
 test("leaves the step after a deleted one alone when its first parameter is already given", async () => {
 	// Arrange
 	serveExtra([
@@ -1992,6 +2079,58 @@ const solveThenCheck = (otherwise: WorkflowForm["steps"]) =>
 			otherwise,
 		),
 	]);
+
+test("keeps the selection and says why when the latest draft refuses the deletion", async () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	if (load === undefined || loop === undefined || save === undefined)
+		throw new Error("No steps");
+	const tweak: WorkflowStepNode = {
+		kind: "step",
+		id: "tweak",
+		step: "workflow.change",
+		input: { $output: "load" },
+		keywords: { component_type: "Generator", name: "gas" },
+	};
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [load, tweak, save],
+			}),
+		),
+	);
+	const { edit } = useWorkflowDrafts.getState();
+	useWorkflowDrafts.setState({
+		edit: (project, name, slot, change, options) =>
+			edit(
+				project,
+				name,
+				slot,
+				(current) => change({ ...current, steps: [load, tweak, loop, save] }),
+				options,
+			),
+	});
+	onTestFinished(() => {
+		useWorkflowDrafts.setState({ edit });
+	});
+	await open("tweak");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"tweak cannot be deleted: raise-loop after it reads it.",
+		),
+	).toBeVisible();
+	expect(
+		(await pane()).getByRole("button", { name: "Delete step" }),
+	).toBeVisible();
+});
 
 test("deletes a step before an If whose branches each name what they read", async () => {
 	// Arrange
