@@ -151,6 +151,9 @@ lacks. It keeps every feature of the prototype.
   - the prototype's reference menu (pick an input or an earlier step's output, filtered
     by type), on `ui/command`
 
+  A list, a mapping, a model or a value shown as JSON stays a chip on the canvas, and
+  edits in the Step tab.
+
   A reference reads in brand blue and a condition in success green, as in the prototype.
   The prototype's `value-control` rules decide which control a parameter type gets.
   They are reused as a pure function. Its markup is not reused.
