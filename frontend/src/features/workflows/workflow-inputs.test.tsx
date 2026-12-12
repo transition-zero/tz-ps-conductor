@@ -81,7 +81,7 @@ test.each(["Gas", "class", "two__bars"])(
 	},
 );
 
-test("leaves a duplicate name to the check", async () => {
+test("refuses a name another input has, and leaves the readers alone", async () => {
 	// Arrange
 	await open();
 
@@ -89,10 +89,77 @@ test("leaves a duplicate name to the check", async () => {
 	await rename("gas_price", "base");
 
 	// Assert
+	expect(screen.getByText("Another input is named base.")).toBeVisible();
+	expect(variables()).toBeUndefined();
+});
+
+const twoRequired = () =>
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					{ name: "first", type: "int" },
+					{ name: "second", type: "int" },
+					...RAISE_GAS.variables,
+				],
+			}),
+		),
+	);
+
+const setDefault = async (name: string, text: string) => {
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: `Default of ${name}` }),
+	);
+	const box = await screen.findByRole("textbox", {
+		name: `Default of ${name}`,
+	});
+	await userEvent.clear(box);
+	await typeIn(box, `${text}{Enter}`);
+};
+
+test("moves an input given a default after the inputs that have none", async () => {
+	// Arrange
+	twoRequired();
+	await open();
+
+	// Act
+	await setDefault("first", "3");
+
+	// Assert
 	expect(variables()?.map((variable) => variable.name)).toEqual([
+		"second",
+		"first",
 		"base",
+		"gas_price",
+	]);
+});
+
+test("moves an input whose default is cleared before the inputs that have one", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await setDefault("gas_price", "");
+
+	// Assert
+	expect(variables()?.map((variable) => variable.name)).toEqual([
+		"gas_price",
 		"base",
 	]);
+});
+
+test("makes defaults set on two inputs two undo steps", async () => {
+	// Arrange
+	twoRequired();
+	await open();
+
+	// Act
+	await setDefault("first", "3");
+	await setDefault("second", "4");
+
+	// Assert
+	expect(screen.getByText("Unsaved · 2 changes")).toBeVisible();
 });
 
 test("sets an input's default", async () => {

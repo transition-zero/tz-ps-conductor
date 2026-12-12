@@ -170,6 +170,17 @@ export function setVariables(
 	return { ...form, variables: change(form.variables) };
 }
 
+/**
+ * The inputs with every one that has no default before every one that has, each part in
+ * its own order, as the server requires.
+ */
+export const withRequiredFirst = (
+	variables: readonly WorkflowVariable[],
+): WorkflowVariable[] => [
+	...variables.filter((variable) => variable.default === undefined),
+	...variables.filter((variable) => variable.default !== undefined),
+];
+
 function renameVarReads<T>(value: T, from: string, to: string): T {
 	if (Array.isArray(value))
 		return value.map((item) => renameVarReads(item, from, to)) as T;

@@ -5,7 +5,7 @@ import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/work
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListWorkflowVariableTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { INPUT_STEMS, VALUE_CHIP_CLASS } from "@/features/workflows/constants";
-import { setVariables } from "@/features/workflows/form";
+import { setVariables, withRequiredFirst } from "@/features/workflows/form";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { nextInputName } from "@/features/workflows/utils";
 import { cn } from "@/lib/utils";
@@ -22,18 +22,6 @@ import { PlusIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
-// The backend refuses an input with no default after one that has a default.
-function withInput(
-	variables: readonly WorkflowVariable[],
-	added: WorkflowVariable,
-): WorkflowVariable[] {
-	if (added.default !== undefined) return [...variables, added];
-	const at = variables.findIndex((variable) => variable.default !== undefined);
-	return at === -1
-		? [...variables, added]
-		: [...variables.slice(0, at), added, ...variables.slice(at)];
-}
-
 /** + Add input: a menu of the server's variable types, Network with the project's networks. */
 export function WorkflowAddInput() {
 	const { t } = useLingui();
@@ -47,10 +35,10 @@ export function WorkflowAddInput() {
 	const add = (make: (name: (stem: string) => string) => WorkflowVariable) =>
 		edit((current) =>
 			setVariables(current, (variables) =>
-				withInput(
-					variables,
+				withRequiredFirst([
+					...variables,
 					make((stem) => nextInputName(variables, stem)),
-				),
+				]),
 			),
 		);
 	return (

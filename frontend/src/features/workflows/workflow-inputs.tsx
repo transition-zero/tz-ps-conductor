@@ -6,7 +6,7 @@ import {
 	EMPTY_VALUE_CHIP_CLASS,
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
-import { setVariables } from "@/features/workflows/form";
+import { setVariables, withRequiredFirst } from "@/features/workflows/form";
 import { variableType } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue } from "@/features/workflows/values";
@@ -36,16 +36,20 @@ export function WorkflowInputs({
 	const change = (
 		index: number,
 		update: (variable: WorkflowVariable) => WorkflowVariable,
-	) =>
+	) => {
+		const name = variables[index]?.name;
 		edit(
 			(current) =>
 				setVariables(current, (held) =>
-					held.map((variable, at) =>
-						at === index ? update(variable) : variable,
+					withRequiredFirst(
+						held.map((variable, at) =>
+							at === index ? update(variable) : variable,
+						),
 					),
 				),
-			`input:${index}:default`,
+			`input:${name}:default`,
 		);
+	};
 	const withDefault = (
 		variable: WorkflowVariable,
 		value: WorkflowValue | undefined,
@@ -53,7 +57,7 @@ export function WorkflowInputs({
 		const { default: _, ...rest } = variable;
 		return value === undefined ? rest : { ...rest, default: value };
 	};
-	// A name may be held twice until the check refuses it.
+	// A form written as code may hold a name twice.
 	const seen = new Map<string, number>();
 	const keys = variables.map((variable) => {
 		const count = seen.get(variable.name) ?? 0;

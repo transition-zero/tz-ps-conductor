@@ -22,15 +22,24 @@ export function WorkflowInputName({
 	index: number;
 }) {
 	const { t } = useLingui();
-	const { edit } = useWorkflowEditing();
+	const { edit, form } = useWorkflowEditing();
 	const problemId = useId();
 	const [open, setOpen] = useState(false);
 	const [name, setName] = useState(variable.name);
-	const [problem, setProblem] = useState(false);
+	const [problem, setProblem] = useState<string>();
 	const rename = () => {
 		const next = name.trim();
 		if (!VARIABLE_NAME.test(next) || PYTHON_KEYWORDS.has(next)) {
-			setProblem(true);
+			setProblem(
+				t`Use lower-case letters, digits and single underscores, starting with a letter.`,
+			);
+			return;
+		}
+		if (
+			next !== variable.name &&
+			form?.variables.some((held) => held.name === next)
+		) {
+			setProblem(t`Another input is named ${next}.`);
 			return;
 		}
 		if (next !== variable.name)
@@ -43,7 +52,7 @@ export function WorkflowInputName({
 			onOpenChange={(next) => {
 				setOpen(next);
 				setName(variable.name);
-				setProblem(false);
+				setProblem(undefined);
 			}}
 		>
 			<PopoverTrigger
@@ -55,14 +64,14 @@ export function WorkflowInputName({
 			<PopoverContent align="start" className="w-64 gap-2 p-2">
 				<Input
 					aria-label={t`Name of ${variable.name}`}
-					aria-invalid={problem || undefined}
-					aria-describedby={problem ? problemId : undefined}
+					aria-invalid={problem !== undefined || undefined}
+					aria-describedby={problem === undefined ? undefined : problemId}
 					value={name}
 					spellCheck={false}
 					className="font-mono text-sm"
 					onChange={(event) => {
 						setName(event.target.value);
-						setProblem(false);
+						setProblem(undefined);
 					}}
 					onKeyDown={(event) => {
 						if (event.key !== "Enter") return;
@@ -70,9 +79,9 @@ export function WorkflowInputName({
 						rename();
 					}}
 				/>
-				{problem && (
+				{problem !== undefined && (
 					<p id={problemId} className="px-0.5 text-xs text-destructive">
-						{t`Use lower-case letters, digits and single underscores, starting with a letter.`}
+						{problem}
 					</p>
 				)}
 				<Button

@@ -2893,6 +2893,10 @@ msgstr "and their networks"
 msgid "Another dashboard has this name"
 msgstr "Another dashboard has this name"
 
+#: src/features/workflows/workflow-input-name.tsx
+msgid "Another input is named {next}."
+msgstr "Another input is named {next}."
+
 #: src/features/drafts/store.ts
 msgid "Another tab changed the draft, so Undo was not applied."
 msgstr "Another tab changed the draft, so Undo was not applied."
