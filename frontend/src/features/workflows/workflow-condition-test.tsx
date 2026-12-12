@@ -125,6 +125,7 @@ export function WorkflowConditionTest({
 	const operand = operandTypeFor(leftType, test.operator);
 	const rightRead = readReference(test.right);
 	const isRightGone = rightRead !== undefined && isGone(rightRead);
+	const isPreviousGone = previous !== undefined && isGone(previous);
 	const readsPrevious = readsPassBefore(left, scope, isLoopTest);
 	return (
 		<span className="inline-flex flex-wrap items-center gap-1.5">
@@ -197,11 +198,18 @@ export function WorkflowConditionTest({
 						type="button"
 						aria-label={t`Compare ${named} with a value instead`}
 						onClick={() => onChange({ ...test, right: undefined })}
-						className={cn(VALUE_CHIP_CLASS, "text-brand")}
+						aria-invalid={isPreviousGone || undefined}
+						className={cn(
+							VALUE_CHIP_CLASS,
+							"text-brand",
+							isPreviousGone &&
+								"border-dashed border-destructive text-destructive",
+						)}
 					>
 						{previousOf === undefined
 							? t`a pass before`
 							: t`${previousOf} a pass before`}
+						{isPreviousGone && <span>{t`· needs a source`}</span>}
 						<XIcon aria-hidden className="size-3 text-foreground-faint" />
 					</button>
 				) : (

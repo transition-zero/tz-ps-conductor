@@ -39,6 +39,7 @@ msgstr ".nc file"
 msgid "· gives"
 msgstr "· gives"
 
+#: src/features/workflows/workflow-condition-test.tsx
 #: src/features/workflows/workflow-reference-chip.tsx
 #: src/features/workflows/workflow-value-chip.tsx
 msgid "· needs a source"

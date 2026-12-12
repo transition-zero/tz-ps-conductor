@@ -596,6 +596,33 @@ test("names the step a pass before reads when it is not the test's own", async (
 	).toHaveTextContent("solve.objective a pass before");
 });
 
+test("marks a pass before whose step is gone as needing a source", async () => {
+	// Arrange
+	serve(
+		withLoopedCondition(null, {
+			$compare: {
+				left: cost,
+				operator: "<",
+				right: { $previous: { $output: "gone", attributes: ["objective"] } },
+			},
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	const chip = await within(await frame("Loop until raise-loop")).findByRole(
+		"button",
+		{ name: "Compare test of raise-loop with a value instead" },
+	);
+	expect(chip).toHaveTextContent(
+		"gone.objective a pass before· needs a source",
+	);
+	expect(chip).toHaveClass("border-dashed", "text-destructive");
+	expect(chip).toHaveAttribute("aria-invalid", "true");
+});
+
 test("clears a condition it cannot build", async () => {
 	// Arrange
 	serve(
