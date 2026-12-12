@@ -139,10 +139,13 @@ test("moves a node into a loop body and out of it", () => {
 	const out = moveTo(into, "save", { block: ROOT, index: 0 });
 
 	// Assert
-	expect(listIds(into)).toEqual([
+	expect(into.steps.map((node) => "id" in node && node.id)).toEqual([
 		"load",
 		"raise-loop",
+	]);
+	expect(loopOf(into).body.map((node) => "id" in node && node.id)).toEqual([
 		"solve",
+		false,
 		"raise",
 		"save",
 	]);
