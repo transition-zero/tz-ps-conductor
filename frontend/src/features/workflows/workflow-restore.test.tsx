@@ -6,7 +6,7 @@ import {
 	getRestoreWorkflowVersionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
@@ -113,12 +113,16 @@ const refusal = () =>
 	);
 
 // Holds every read of the current workflow until `release`, answering what `answer` gives.
-const holdCurrentReads = (answer: () => StoredWorkflow | Response) => {
+const holdCurrentReads = (
+	answer: () => StoredWorkflow | Response,
+	entered: () => void = () => {},
+) => {
 	const { waiting, release } = gate();
 	server.use(
 		getGetWorkflowMockHandler(async ({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
 			if (asked === V6.version.version_id) return V6;
+			entered();
 			await waiting;
 			const answered = answer();
 			if (answered instanceof Response) throw answered;
@@ -316,9 +320,9 @@ test("shows the server's refusal", async () => {
 test("restores nothing when the browser will not store the changes it would discard", async () => {
 	// Arrange
 	const sent = serveRestore(() => restoredAs(8));
-	editStored(50);
 	await open();
 	const dialog = await openDialog();
+	editStored(50);
 	refuseLocalStorageWrites(DRAFTS_KEY);
 
 	// Act
@@ -330,6 +334,29 @@ test("restores nothing when the browser will not store the changes it would disc
 	);
 	expect(sent).toEqual([]);
 	expect(storedPrice()).toBe(50);
+});
+
+test("restores nothing when storing the changes it would discard fails", async () => {
+	// Arrange
+	const sent = serveRestore(() => restoredAs(8));
+	await open();
+	const dialog = await openDialog();
+	const { flush } = useWorkflowDrafts.getState();
+	useWorkflowDrafts.setState({
+		flush: () => Promise.reject(new Error("Lock broken.")),
+	});
+	onTestFinished(() => {
+		useWorkflowDrafts.setState({ flush });
+	});
+
+	// Act
+	await userEvent.click(restoreButton(dialog));
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"Your changes could not be stored in this browser, so nothing was restored. Try again.",
+	);
+	expect(sent).toEqual([]);
 });
 
 test("forgets a refusal once the dialog is closed", async () => {
@@ -703,20 +730,27 @@ test("reads past an older read of the workflow under way when a refusal names a 
 	const { queryClient } = await open();
 	const dialog = await openDialog();
 	let reads = 0;
-	const release = holdCurrentReads(() => {
-		reads += 1;
-		return reads === 1 ? V7 : V8_BY_OTHER;
-	});
+	let entered = 0;
+	const release = holdCurrentReads(
+		() => {
+			reads += 1;
+			return reads === 1 ? V7 : V8_BY_OTHER;
+		},
+		() => {
+			entered += 1;
+		},
+	);
 	void queryClient
 		.fetchQuery({
 			...storedWorkflowQueryOptions("Demo", "raise-gas"),
 			staleTime: 0,
 		})
 		.catch(() => undefined);
-	await waitFor(() => expect(reads).toBe(0));
+	await waitFor(() => expect(entered).toBe(1));
 
 	// Act
 	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(entered).toBe(2));
 	release();
 
 	// Assert

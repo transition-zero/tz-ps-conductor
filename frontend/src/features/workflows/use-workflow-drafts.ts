@@ -354,6 +354,10 @@ function withUnwritten(
 const slotText = (drafts: Drafts, key: string) =>
 	JSON.stringify(workflowDraftOf(drafts, ...readHistoryKey(key)) ?? null);
 
+/**
+ * A slot's draft as text, for `discard`'s `found`. A slot with no draft reads as `"null"`,
+ * which keeps a draft made after this was taken; an omitted `found` discards whatever is there.
+ */
 export const slotAsFound = (
 	drafts: Drafts,
 	project: string,

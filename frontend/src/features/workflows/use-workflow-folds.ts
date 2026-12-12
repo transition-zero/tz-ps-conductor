@@ -17,6 +17,14 @@ const foldsKey = ({ project, name, version }: FoldScope) =>
 		version === undefined ? [project, name] : [project, name, version],
 	);
 
+const isFoldsKey = (key: string) => {
+	try {
+		return Array.isArray(JSON.parse(key));
+	} catch {
+		return false;
+	}
+};
+
 const isVersionKey = (key: string) => (JSON.parse(key) as string[]).length > 2;
 
 function readStored(): Folds {
@@ -24,7 +32,9 @@ function readStored(): Folds {
 		const text = localStorage.getItem(FOLDS_STORAGE_KEY);
 		const held: unknown = text === null ? {} : JSON.parse(text);
 		return typeof held === "object" && held !== null && !Array.isArray(held)
-			? (held as Folds)
+			? Object.fromEntries(
+					Object.entries(held as Folds).filter(([key]) => isFoldsKey(key)),
+				)
 			: {};
 	} catch {
 		return {};
