@@ -1,3 +1,9 @@
+import {
+	Accessibility,
+	type DragEndEvent,
+	type DragStartEvent,
+} from "@dnd-kit/dom";
+import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
@@ -11,6 +17,7 @@ import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { scrollToNode } from "@/features/workflows/utils";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
+import { WorkflowDragPreview } from "@/features/workflows/workflow-drag-preview";
 import { WorkflowInputs } from "@/features/workflows/workflow-inputs";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -116,7 +123,36 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 						<WorkflowTreeStop
 							value={{ id: stop, move: setFocused, focus: setToFocus }}
 						>
-							<WorkflowBlock block={{ ref: ROOT, items: column }} />
+							<DragDropProvider
+								plugins={(defaults) => [
+									...defaults.filter((plugin) => plugin !== Accessibility),
+									Accessibility.configure({
+										announcements: {
+											dragstart: ({ operation: { source } }: DragStartEvent) =>
+												source && t`Picked up ${String(source.id)}.`,
+											dragover: () => undefined,
+											dragend: ({
+												operation: { source },
+												canceled,
+											}: DragEndEvent) => {
+												if (!source) return undefined;
+												const id = String(source.id);
+												return canceled
+													? t`${id} was put back.`
+													: t`${id} was moved.`;
+											},
+										},
+										screenReaderInstructions: {
+											draggable: t`Drag with the pointer to move this step. Its menu moves it from the keyboard.`,
+										},
+									}),
+								]}
+							>
+								<WorkflowBlock block={{ ref: ROOT, items: column }} />
+								<DragOverlay dropAnimation={null}>
+									{(source) => <WorkflowDragPreview id={String(source.id)} />}
+								</DragOverlay>
+							</DragDropProvider>
 						</WorkflowTreeStop>
 					</div>
 				)}

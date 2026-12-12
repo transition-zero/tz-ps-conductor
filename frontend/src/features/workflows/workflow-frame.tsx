@@ -7,6 +7,7 @@ import {
 	useIsFolded,
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
+import { useWorkflowNodeDrag } from "@/features/workflows/use-workflow-node-drag";
 import { useWorkflowNodeShortcuts } from "@/features/workflows/use-workflow-node-shortcuts";
 import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
@@ -31,12 +32,14 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	const isRefused = problems.length > 0;
 	const problemsId = useId();
 	const shortcuts = useWorkflowNodeShortcuts(node.id);
+	const drag = useWorkflowNodeDrag(node.id);
 	const { project, workflow } = routeApi.useParams();
 	const isFolded = useIsFolded(project, workflow, node.id);
 	const fold = (next: boolean) =>
 		useWorkflowFolds.getState().setFolded(project, workflow, [node.id], next);
 	return (
 		<div
+			ref={drag.ref}
 			role="treeitem"
 			tabIndex={tabIndex}
 			aria-label={t`${label} ${node.id}`}
@@ -64,6 +67,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			className={cn(
 				"group/frame max-w-5xl min-w-0 cursor-pointer rounded-2xl border border-border-strong bg-card/55 ps-1.5 pe-3.5 outline-none transition-colors duration-200 focus-visible:border-brand motion-reduce:transition-none",
 				isFolded ? "w-fit" : "w-full pb-3",
+				drag.isDragging && "opacity-40",
 				isSelected && "border-brand ring-3 ring-brand-soft",
 				isRefused && "border-destructive",
 			)}
@@ -74,6 +78,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 				isSelected={isSelected}
 				isFolded={isFolded}
 				onFold={() => fold(!isFolded)}
+				handleRef={drag.handleRef}
 			/>
 			{isRefused && (
 				<ul

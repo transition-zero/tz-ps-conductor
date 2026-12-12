@@ -53,12 +53,14 @@ export function WorkflowFrameHeader({
 	isSelected,
 	isFolded,
 	onFold,
+	handleRef,
 }: {
 	item: ColumnFrame;
 	label: string;
 	isSelected: boolean;
 	isFolded: boolean;
 	onFold: () => void;
+	handleRef?: (element: Element | null) => void;
 }) {
 	const { t } = useLingui();
 	const { node } = item;
@@ -152,7 +154,7 @@ export function WorkflowFrameHeader({
 		);
 	}
 	return (
-		<div className="group/header flex items-start gap-3 py-2">
+		<div ref={handleRef} className="group/header flex items-start gap-3 py-2">
 			<div className="grid min-w-0 flex-1 gap-1">
 				<span className="flex min-h-7 min-w-0 flex-wrap items-center gap-1.5">
 					<button
