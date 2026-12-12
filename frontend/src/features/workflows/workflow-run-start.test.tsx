@@ -640,11 +640,25 @@ test.each([
 	},
 );
 
-test("sends the same key again after a server error", async () => {
+test("sends the same key again after a server error, while the runs cannot be read", async () => {
 	// Arrange
-	const refusals = [problem(503, "unavailable", "The server is busy.")];
-	const sent = answerStarts(() => refusals.shift());
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(liveRun({ id: "run-a" }))),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+	);
+	const sent = answerStarts(() => {
+		if (sent.length > 1) return undefined;
+		server.use(
+			getListWorkflowRunsMockHandler(() => {
+				throw HttpResponse.error();
+			}),
+		);
+		return problem(503, "unavailable", "The server is busy.");
+	});
 	await open();
+	await screen.findByRole("treeitem", { name: /^Load step load, Succeeded/ });
 	await userEvent.click(await runButton());
 	await screen.findByText("The server is busy.");
 
@@ -652,9 +666,35 @@ test("sends the same key again after a server error", async () => {
 	await userEvent.click(await runButton());
 
 	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("sends a new key once the runs read after a server error list the run as ended", async () => {
+	// Arrange
+	const sent = answerStarts(() => {
+		if (sent.length > 1) return undefined;
+		server.use(
+			getListWorkflowRunsMockHandler(
+				runPage(workflowRun({ id: "run-0", status: "failed" })),
+			),
+			getListWorkflowRunNodesMockHandler(
+				runNodes("failed", [{ step_key: "load", status: "failed" }]),
+			),
+		);
+		return problem(500, "internal-error", "The server failed.");
+	});
+	await open();
+	await userEvent.click(await runButton());
+	await screen.findByText("The server failed.");
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
 	expect(await liveStatus()).toHaveTextContent(/Running/);
 	expect(sent).toHaveLength(2);
-	expect(sent[1]?.key).toBe(sent[0]?.key);
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
 
 test("sends a new key once the run a server error recorded has ended", async () => {

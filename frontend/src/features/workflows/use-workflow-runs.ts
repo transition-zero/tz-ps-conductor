@@ -38,7 +38,9 @@ export const workflowRunsQueryOptions = (project: string, name: string) =>
 /**
  * Reads the workflow's runs again once a start has answered, never joining a read sent
  * before it, which may predate the run. The run a start returned is listed at once, and
- * the project's workflows, which show each one's last run, are read again.
+ * the project's workflows, which show each one's last run, are read again. Once the
+ * runs are read, any run a kept `Idempotency-Key` named is listed, so the workflow's
+ * keys are forgotten.
  */
 export async function readRunsAfterStart(
 	client: QueryClient,
@@ -62,7 +64,8 @@ export async function readRunsAfterStart(
 	await client.invalidateQueries({
 		queryKey: getListWorkflowRunsQueryKey(project),
 	});
-	if (client.getQueryData<WorkflowRunPage>(queryKey)?.items.some(isRunLive))
+	// A failed read leaves the query invalidated, holding the list from before it.
+	if (client.getQueryState(queryKey)?.isInvalidated === false)
 		useWorkflowRunStarts.getState().forget(project, name);
 }
 
