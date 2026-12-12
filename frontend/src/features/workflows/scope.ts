@@ -374,29 +374,42 @@ export function findScope(
 const PROBE = "\u0000probe";
 
 /**
- * The type that flows into a node put at `place`, and the id of the node above it in
- * its block. At a loop body's start the loop input flows in; at the workflow's, nothing.
+ * The type that flows into a node put at `place`, the scope it reads in, and the id of
+ * the node above it in its block. At a loop body's start the loop input flows in; at the
+ * workflow's, nothing.
  */
 export function findFlowingAt(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	place: Place,
-): { type: WorkflowStepValueType | undefined; above: string | undefined } {
+): {
+	type: WorkflowStepValueType | undefined;
+	scope: Scope;
+	above: string | undefined;
+} {
 	const probed = insertNode(form, place, {
 		kind: "step",
 		id: PROBE,
 		step: PROBE,
 	});
 	let type: WorkflowStepValueType | undefined;
-	walkScopes(probed, steps, (node, _, __, flowing) => {
-		if (node.kind !== "finished_when" && node.id === PROBE) type = flowing;
+	let scope: Scope = { outputs: [] };
+	walkScopes(probed, steps, (node, read, __, flowing) => {
+		if (node.kind !== "finished_when" && node.id === PROBE) {
+			type = flowing;
+			scope = read;
+		}
 	});
 	const above =
 		place.index > 0
 			? listShown(getBlock(form, place.block))[place.index - 1]?.id
 			: undefined;
-	return { type, above };
+	return { type, scope, above };
 }
+
+/** Whether a loop whose body holds a node of `scope` takes `name` as its call's keyword. */
+export const isLoopKeyword = (scope: Scope, name: string): boolean =>
+	scope.loopKeywords !== undefined && Object.hasOwn(scope.loopKeywords, name);
 
 /** The scope each finished-when test of the loop `id` reads in, in the order of its body. */
 export function findFinishedWhenScopes(
@@ -537,11 +550,9 @@ export function listReferenceOffers(
 				reference: { kind: "var", name: variable.name },
 				type: variableType(variable),
 				group: "inputs",
-				takenBy:
-					scope.loopKeywords !== undefined &&
-					Object.hasOwn(scope.loopKeywords, variable.name)
-						? scope.loopKeywords[variable.name]
-						: undefined,
+				takenBy: isLoopKeyword(scope, variable.name)
+					? scope.loopKeywords?.[variable.name]
+					: undefined,
 			}),
 		),
 		...scope.outputs.flatMap((output): ReferenceOffer[] => [

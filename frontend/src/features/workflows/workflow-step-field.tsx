@@ -15,7 +15,7 @@ import {
 	keyedProblems,
 	type WorkflowProblem,
 } from "@/features/workflows/problems";
-import type { Scope } from "@/features/workflows/scope";
+import { isLoopKeyword, type Scope } from "@/features/workflows/scope";
 import { readInputValue, readKeyword } from "@/features/workflows/steps";
 import { useControlKind } from "@/features/workflows/use-control-kind";
 import { useNamedArguments } from "@/features/workflows/use-named-arguments";
@@ -256,10 +256,15 @@ function WorkflowStepFieldFixed({
 					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
-						const held = inputOfNetwork(form?.variables ?? [], {
-							...picked,
-							framework: network.framework,
-						});
+						const held = inputOfNetwork(
+							(form?.variables ?? []).filter(
+								(variable) => !isLoopKeyword(scope, variable.name),
+							),
+							{
+								...picked,
+								framework: network.framework,
+							},
+						);
 						if (held !== undefined) return onChange({ $var: held.name });
 						const name = nextInputName(
 							form?.variables ?? [],

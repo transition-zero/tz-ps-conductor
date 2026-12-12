@@ -625,6 +625,47 @@ test("reuses the input that already names a network", async () => {
 	expect(draftForm()?.variables).toHaveLength(2);
 });
 
+test("adds an input for a network in a loop body rather than reuse one whose name the loop's call takes", async () => {
+	// Arrange
+	serve({
+		...withSteps({
+			kind: "for_each",
+			id: "each",
+			items: { $var: "start" },
+			body: [{ kind: "step", id: "save", step: "workflow.save" }],
+		}),
+		variables: [
+			{
+				name: "start",
+				type: "NetworkRef",
+				framework: "pypsa",
+				default: { project: "Demo", name: "short-of-supply" },
+			},
+		],
+	});
+	await open();
+	const step = await pill("Save step save");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "As new version of" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ short-of-supply/ }),
+	);
+
+	// Assert
+	expect(
+		await within(step).findByRole("button", {
+			name: "As new version of: network",
+		}),
+	).toBeVisible();
+	expect(draftForm()?.variables.map((variable) => variable.name)).toEqual([
+		"start",
+		"network",
+	]);
+});
+
 test.each([
 	[
 		"pins a version",

@@ -34,7 +34,9 @@ import {
 	isFitting,
 	isIfKept,
 	isLoopKept,
+	isLoopKeyword,
 	referenceType,
+	type Scope,
 } from "@/features/workflows/scope";
 import { type Reference, readReference } from "@/features/workflows/values";
 
@@ -189,16 +191,20 @@ function buildDefaults(
 	steps: readonly WorkflowStepDescription[],
 	step: WorkflowStepDescription,
 	place: Place,
-	flowing: WorkflowStepValueType | undefined,
+	{
+		type: flowing,
+		scope,
+	}: { type: WorkflowStepValueType | undefined; scope: Scope },
 ): Partial<WorkflowStepNode> {
 	const network = form.variables.find(
-		(variable) => variable.type === "NetworkRef",
+		(variable) =>
+			variable.type === "NetworkRef" && !isLoopKeyword(scope, variable.name),
 	);
 	if (step.name === LOAD_STEP && network !== undefined)
 		return { input: { $var: network.name } };
 	if (step.name === SAVE_STEP) {
 		const target = findSavedNetwork(form, steps, step, place, flowing);
-		if (target !== undefined)
+		if (target !== undefined && !isLoopKeyword(scope, target))
 			return { keywords: { as_new_version_of: { $var: target } } };
 	}
 	if (
@@ -501,8 +507,9 @@ export function insertStep(
 	step: WorkflowStepDescription,
 ): { form: WorkflowForm; id: string } | Blocked {
 	const id = buildNodeId(form, step.name);
-	const { type } = findFlowingAt(form, steps, place);
-	const defaults = buildDefaults(form, steps, step, place, type);
+	const flowing = findFlowingAt(form, steps, place);
+	const { type } = flowing;
+	const defaults = buildDefaults(form, steps, step, place, flowing);
 	const read = nameFlowing(form, place);
 	const via =
 		type === undefined ||

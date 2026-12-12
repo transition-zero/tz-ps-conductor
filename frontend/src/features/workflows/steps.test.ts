@@ -1513,3 +1513,86 @@ test("refuses a frame edit that leaves an If testing a read that is no yes or no
 	// Assert
 	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
 });
+
+const START_NETWORK = {
+	name: "start",
+	type: "NetworkRef",
+	framework: "pypsa",
+	default: { project: "Demo", name: "other" },
+};
+
+const IN_EACH = { block: { owner: "each", branch: "body" }, index: 0 } as const;
+
+const eachOver = (body: WorkflowNode[] = []): WorkflowNode => ({
+	kind: "for_each",
+	id: "each",
+	items: { $var: "base" },
+	body,
+});
+
+test("reads in a new Load inside a loop the network input whose name the loop's call does not take", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [START_NETWORK, ...RAISE_GAS.variables],
+		steps: [eachOver()],
+	};
+
+	// Act
+	const load = inserted(
+		insertStep(form, WORKFLOW_STEPS, IN_EACH, named("workflow.load")),
+	);
+
+	// Assert
+	expect(findNode(load.form, load.id)).toMatchObject({
+		input: { $var: "base" },
+	});
+});
+
+test("leaves a new Load inside a loop unread when the loop's call takes every network input's name", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [START_NETWORK],
+		steps: [eachOver()],
+	};
+
+	// Act
+	const load = inserted(
+		insertStep(form, WORKFLOW_STEPS, IN_EACH, named("workflow.load")),
+	);
+
+	// Assert
+	expect(findNode(load.form, load.id)).not.toHaveProperty("input");
+});
+
+test("leaves a new Save's target unset inside a loop whose call takes its input's name", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [START_NETWORK, ...RAISE_GAS.variables],
+		steps: [
+			eachOver([
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "start" },
+				},
+			]),
+		],
+	};
+
+	// Act
+	const save = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ ...IN_EACH, index: 1 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(save.form, save.id)).not.toHaveProperty("keywords");
+});

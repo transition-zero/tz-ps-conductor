@@ -13,6 +13,7 @@ import {
 import { setVariables } from "@/features/workflows/form";
 import type { WorkflowProblem } from "@/features/workflows/problems";
 import {
+	isLoopKeyword,
 	readsNumberIn,
 	type Scope,
 	type Wants,
@@ -328,10 +329,15 @@ function WorkflowFixedControl({
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
 						if (!pinsNetwork) return onChange(picked);
-						const held = inputOfNetwork(form?.variables ?? [], {
-							...picked,
-							framework: network.framework,
-						});
+						const held = inputOfNetwork(
+							(form?.variables ?? []).filter(
+								(variable) => !isLoopKeyword(scope, variable.name),
+							),
+							{
+								...picked,
+								framework: network.framework,
+							},
+						);
 						if (held !== undefined) return onChange({ $var: held.name });
 						const name = nextInputName(
 							form?.variables ?? [],

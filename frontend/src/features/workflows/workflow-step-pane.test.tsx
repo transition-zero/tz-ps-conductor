@@ -166,6 +166,47 @@ test("adds an input for a network rather than reuse one that pins a version", as
 	});
 });
 
+test("adds an input for a network in a loop body rather than reuse one whose name the loop's call takes", async () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [
+			{
+				name: "start",
+				type: "NetworkRef",
+				framework: "pypsa",
+				default: { project: "Demo", name: "short-of-supply" },
+			},
+		],
+		steps: [
+			{
+				kind: "for_each",
+				id: "each",
+				items: { $var: "start" },
+				body: [{ kind: "step", id: "save", step: "workflow.save" }],
+			},
+		],
+	};
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)),
+		getListNetworksMockHandler({ items: DEMO_NETWORKS }),
+	);
+	await open("save");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "As new version of" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ short-of-supply/ }),
+	);
+
+	// Assert
+	expect(draftNode("save")).toMatchObject({
+		keywords: { as_new_version_of: { $var: "network" } },
+	});
+});
+
 test("offers no input or reference for a new network, and refuses a name the project holds", async () => {
 	// Arrange
 	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
