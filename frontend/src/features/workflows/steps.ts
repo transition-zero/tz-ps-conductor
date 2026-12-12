@@ -1,5 +1,7 @@
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListWorkflowStepsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 
 // The server reads its steps once per process, so the list moves only on a restart.
@@ -26,4 +28,17 @@ export function findInputParameter(
 ): WorkflowStepParameter | undefined {
 	const first = step?.parameters[0];
 	return first !== undefined && !first.is_keyword_only ? first : undefined;
+}
+
+/**
+ * The value of a step's input parameter. The form holds a variadic first parameter's
+ * values under its name in `keywords`, with no `input`. An explicit null is a value.
+ */
+export function readInputValue(
+	node: WorkflowStepNode,
+	parameter: WorkflowStepParameter,
+): WorkflowValue | undefined {
+	return node.input !== undefined
+		? node.input
+		: node.keywords?.[parameter.name];
 }

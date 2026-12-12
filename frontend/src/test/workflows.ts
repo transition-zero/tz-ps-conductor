@@ -165,6 +165,44 @@ export const WORKFLOW_STEPS: WorkflowStepDescription[] = [
 	},
 ];
 
+const extraStep = (
+	name: string,
+	label: string,
+	parameters: WorkflowStepDescription["parameters"],
+): WorkflowStepDescription => ({
+	name,
+	version: 1,
+	label,
+	group: null,
+	description: null,
+	package: "tz-extra",
+	is_editable: true,
+	parameters,
+	output: { kind: "number", is_nullable: false },
+});
+
+// A step whose input has a default, and one that takes `def combine(*values: float)`,
+// which the catalog lists as an unknown positional with no default.
+export const EXTRA_STEPS: WorkflowStepDescription[] = [
+	extraStep("extra.capped", "Capped", [
+		{
+			name: "limit",
+			type: { kind: "number", is_nullable: true },
+			is_required: false,
+			is_keyword_only: false,
+			default: 5,
+		},
+	]),
+	extraStep("extra.combine", "Combine", [
+		{
+			name: "values",
+			type: { kind: "unknown", is_nullable: false },
+			is_required: false,
+			is_keyword_only: false,
+		},
+	]),
+];
+
 export const RAISE_GAS: WorkflowForm = {
 	name: "raise-gas",
 	variables: [

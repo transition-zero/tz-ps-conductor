@@ -16,6 +16,7 @@ import { server } from "@/test/server";
 import {
 	conditionNode,
 	EMPTY_WORKFLOW,
+	EXTRA_STEPS,
 	RAISE_GAS,
 	RAISE_GAS_CODE,
 	storedWorkflow,
@@ -256,6 +257,55 @@ test("draws an explicit null as none, not as the default", async () => {
 	const cap = await pill("Limited step cap");
 	expect(within(cap).getByText("none")).toBeVisible();
 	expect(within(cap).queryByText("5")).toBeNull();
+});
+
+test("draws an explicit null input as none, not as the default", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+		}),
+	);
+	serveSteps([
+		{ kind: "step", id: "cap", step: "extra.capped", input: null },
+		{ kind: "step", id: "odd", step: "extra.odd", input: null },
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const cap = await pill("Capped step cap");
+	expect(within(cap).getByText("none")).toBeVisible();
+	expect(within(cap).queryByText("5")).toBeNull();
+	expect(
+		within(await pill("extra.odd step odd")).getByText("none"),
+	).toBeVisible();
+});
+
+test("draws the values of a step whose first parameter is variadic", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+		}),
+	);
+	serveSteps([
+		{
+			kind: "step",
+			id: "sum",
+			step: "extra.combine",
+			keywords: { values: [1, 2] },
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(await pill("Combine step sum")).getByText("[1, 2]"),
+	).toBeVisible();
 });
 
 test("draws the version a network reference is pinned to", async () => {

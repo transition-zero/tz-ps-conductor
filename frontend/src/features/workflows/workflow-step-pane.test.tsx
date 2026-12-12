@@ -1,8 +1,16 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
 import { renderWithRouter, screen, within } from "@/test/render";
 import { server } from "@/test/server";
-import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
+import {
+	EMPTY_WORKFLOW,
+	EXTRA_STEPS,
+	RAISE_GAS,
+	storedWorkflow,
+	WORKFLOW_STEPS,
+} from "@/test/workflows";
 
 const open = (step: string) =>
 	renderWithRouter({
@@ -199,6 +207,50 @@ test("shows an explicit null keyword as none", async () => {
 	const step = await pane();
 	expect(await step.findByLabelText("Title")).toHaveValue("none");
 	expect(step.getByLabelText("Net")).toHaveValue("");
+});
+
+const serveExtra = (steps: WorkflowForm["steps"]) =>
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+		}),
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", { ...EMPTY_WORKFLOW("raise-gas"), steps }),
+		),
+	);
+
+test.each([
+	["extra.capped", "Limit"],
+	["extra.odd", "Input"],
+])("shows an explicit null input of %s as none", async (name, label) => {
+	// Arrange
+	serveExtra([{ kind: "step", id: "cap", step: name, input: null }]);
+
+	// Act
+	await open("cap");
+
+	// Assert
+	expect(await (await pane()).findByLabelText(label)).toHaveValue("none");
+});
+
+test("shows the values of a step whose first parameter is variadic", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "sum",
+			step: "extra.combine",
+			keywords: { values: [1, 2] },
+		},
+	]);
+
+	// Act
+	await open("sum");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Values")).toHaveValue("[1, 2]");
+	expect(step.getAllByRole("textbox")).toHaveLength(1);
 });
 
 test("shows every test of a loop until in order", async () => {

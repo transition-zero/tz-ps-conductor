@@ -4,7 +4,7 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import type { ReactNode } from "react";
 import { HIDDEN_LABELS } from "@/features/workflows/constants";
 import type { ColumnStep } from "@/features/workflows/layout";
-import { findInputParameter } from "@/features/workflows/steps";
+import { findInputParameter, readInputValue } from "@/features/workflows/steps";
 import {
 	type ChangeOperation,
 	readChange,
@@ -32,7 +32,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	if (step === undefined)
 		return (
 			<>
-				{node.input != null && <WorkflowValueChip value={node.input} />}
+				{node.input !== undefined && <WorkflowValueChip value={node.input} />}
 				{Object.entries(keywords).map(([name, value]) => raw(name, value))}
 			</>
 		);
@@ -129,7 +129,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		}
 		const isInput = index === 0 && input !== undefined;
 		const value = isInput
-			? (node.input ?? undefined)
+			? readInputValue(node, parameter)
 			: keywords[parameter.name];
 		const isShown = isInput
 			? value !== undefined || parameter.type.kind !== "network"

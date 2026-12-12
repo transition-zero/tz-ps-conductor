@@ -11,6 +11,7 @@ import {
 import {
 	findInputParameter,
 	findStep,
+	readInputValue,
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
@@ -143,7 +144,7 @@ export function WorkflowStepPane({
 		return (
 			<div className="grid gap-4 p-4">
 				{heading(node.step)}
-				{node.input != null && field(t`Input`, node.input)}
+				{node.input !== undefined && field(t`Input`, node.input)}
 				{raw(() => true)}
 			</div>
 		);
@@ -190,7 +191,7 @@ export function WorkflowStepPane({
 						});
 				const isInput = parameter === input;
 				const value = isInput
-					? (node.input ?? undefined)
+					? readInputValue(node, parameter)
 					: keywords[parameter.name];
 				const reference = readReference(value);
 				const label =
