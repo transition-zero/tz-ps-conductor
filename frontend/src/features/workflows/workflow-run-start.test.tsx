@@ -15,7 +15,7 @@ import {
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { ON_MAC } from "@/features/drafts/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
@@ -359,6 +359,41 @@ test("offers no run to or from a loop's step until the run's passes are read", a
 			name: /^Run from raise-loop\/2\/solve/,
 		}),
 	).toBeEnabled();
+});
+
+test("reads the run's passes again after the read fails, then offers Run from", async () => {
+	// Arrange
+	const answers = [problem(500, "internal-error", "The server failed.")];
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(() => {
+			const failed = answers.shift();
+			if (failed !== undefined) throw failed;
+			return runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "infeasible" },
+				{ step_key: "raise-loop/2/solve", status: "succeeded" },
+			]);
+		}),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await open("?step=solve&tab=runs");
+	const tab = await screen.findByRole("tabpanel");
+	await waitFor(() => expect(answers).toHaveLength(0));
+
+	// Act
+	await act(async () => {
+		await vi.advanceTimersByTimeAsync(1_000);
+	});
+
+	// Assert
+	expect(
+		await within(tab).findByRole("button", {
+			name: /^Run from raise-loop\/2\/solve/,
+		}),
+	).toBeEnabled();
+	vi.useRealTimers();
 });
 
 test("offers no Run from without an ended run", async () => {

@@ -128,9 +128,11 @@ const runNodesQueryOptions = (
 			}
 			return nodes;
 		},
+		// A failed first read is tried again: Run to and Run from in a loop wait for it.
 		refetchInterval: ({ state }) =>
-			(state.data === undefined ? isListedLive : isRunLive(state.data)) &&
-			!isClientError(state.error)
+			(state.data === undefined
+				? isListedLive || state.error !== null
+				: isRunLive(state.data)) && !isClientError(state.error)
 				? WORKFLOW_RUN_POLL_MS
 				: false,
 	});
