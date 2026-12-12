@@ -376,6 +376,7 @@ here, in the same pull request.
 | 28 | The step catalog carries a display label for each step parameter, so a parameter's name can be translated; today the client humanises the Python identifier | Missing; parameters carry only their name | None | later |
 | 29 | Check and save refuse a Save step that names neither or both of `as_new_version_of` and `as_new_network`, as a run does | Missing; only `validate_save_target`, at run time | None | later; 4c checks it in the client |
 | 30 | The step catalog says why a step is not editable (which parameter has no control), so the step picker can give each folded-away step its own reason | Missing; `is_editable` is a bare flag | None | later; 5a gives one reason for them all |
+| 31 | The step catalog names the Python function a step imports, so the editor can refuse a step id or workflow name an import would clash with (adding Load to a workflow named `load`) | Missing; a step carries only its registered name | None | later |
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
