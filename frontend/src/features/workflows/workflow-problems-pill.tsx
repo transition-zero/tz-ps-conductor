@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
+import { scrollToNode } from "@/features/workflows/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { CheckIcon } from "@/ui/icons";
@@ -91,11 +92,13 @@ export function WorkflowProblemsPill() {
 									size="xs"
 									className="shrink-0"
 									onClick={() => {
+										const { stepId } = problem;
+										if (stepId === undefined) return;
 										setOpen(false);
 										void navigate({
-											search: (prev) => ({ ...prev, step: problem.stepId }),
+											search: (prev) => ({ ...prev, step: stepId }),
 											replace: true,
-										});
+										}).then(() => scrollToNode(stepId));
 									}}
 								>
 									{t`Show the step`}

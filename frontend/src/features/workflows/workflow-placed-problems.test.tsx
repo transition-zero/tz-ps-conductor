@@ -181,6 +181,30 @@ test("shows the step a refusal names from the pill, and scrolls to it", async ()
 		.toContain("raise");
 });
 
+test("scrolls to the step a refusal names though it is already selected", async () => {
+	// Arrange
+	refuse(AMOUNT);
+	const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+	onTestFinished(() => scroll.mockRestore());
+	await openDraft(RAISE_GAS, "&step=raise");
+	const list = await openPillList();
+	scroll.mockClear();
+
+	// Act
+	await userEvent.click(
+		within(list).getByRole("button", { name: "Show the step" }),
+	);
+
+	// Assert
+	await expect
+		.poll(() =>
+			scroll.mock.contexts.map((element) =>
+				(element as Element).getAttribute("data-workflow-node"),
+			),
+		)
+		.toContain("raise");
+});
+
 test("shows the step from the Code tab when the refusal names only a location", async () => {
 	// Arrange
 	refuse({ ...AMOUNT, step_id: null });

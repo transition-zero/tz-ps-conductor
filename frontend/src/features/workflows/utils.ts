@@ -28,6 +28,13 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	);
 
 // A pending or failed read counts as available; only the server's own no withholds them.
+/** Scrolls the canvas to the node `id` names, when it is drawn. */
+export function scrollToNode(id: string) {
+	document
+		.querySelector(`[data-workflow-node="${CSS.escape(id)}"]`)
+		?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 export const workflowsAvailable = (capabilities: Capabilities | undefined) =>
 	capabilities?.workflow_runs.is_available !== false;
 

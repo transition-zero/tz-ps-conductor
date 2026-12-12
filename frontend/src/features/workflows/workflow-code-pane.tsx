@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { findStepLines } from "@/features/workflows/code-lines";
 import type { WorkflowCheckState } from "@/features/workflows/use-workflow-check";
 import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
+import { scrollToNode } from "@/features/workflows/utils";
 import { WorkflowPython } from "@/features/workflows/workflow-python";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -92,7 +93,7 @@ export function WorkflowCodePane({
 											step: placed,
 										}),
 										replace: true,
-									})
+									}).then(() => scrollToNode(placed))
 								}
 							>
 								{t`Show the step`}
