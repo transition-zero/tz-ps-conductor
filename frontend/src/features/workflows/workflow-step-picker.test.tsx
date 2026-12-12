@@ -527,6 +527,27 @@ test("refuses the first loop until in a workflow whose name the loop's pass need
 	expect(draftForm()).toBeUndefined();
 });
 
+test("names the node whose generated name a loop until needs", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			{ kind: "for_each", id: "current", items: { $var: "base" }, body: [] },
+		],
+	});
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end", "Loop until…");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Loop until cannot be added: in the generated code, a loop needs the name current_pass, which current holds.",
+		),
+	).toBeVisible();
+});
+
 test("adds a for each and an If", async () => {
 	// Arrange
 	await open();

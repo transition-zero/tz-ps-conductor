@@ -1516,6 +1516,10 @@ msgid "{label} between {from} and {to}"
 msgstr "{label} between {from} and {to}"
 
 #: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which {node} holds."
+msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which {node} holds."
+
+#: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
 msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
 

@@ -193,6 +193,26 @@ test("sets a for each's start from the Step tab, and clears it", async () => {
 	expect(draftNode<WorkflowForEachNode>("each")).not.toHaveProperty("start");
 });
 
+test("lists a value that is not a list in a for each's items, disabled", async () => {
+	// Arrange
+	serve(withSteps({ kind: "for_each", id: "each", items: null, body: [] }));
+	await open("each");
+	const step = await pane();
+	await userEvent.click(
+		await step.findByRole("button", { name: "Choose what items reads" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("option", { name: /^Show \d+ more/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: /^gas_price/ }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
 test("edits an If's condition from the Step tab", async () => {
 	// Arrange
 	serve(withSteps(conditionNode("check", null, [])));

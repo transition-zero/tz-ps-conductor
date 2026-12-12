@@ -69,7 +69,9 @@ export function WorkflowReferenceMenu({
 			keywords: [written, label],
 			detail: typeWord(offer.type),
 			isDisabled:
-				(wants === "operand" || typeof wants === "function") &&
+				(wants === "operand" ||
+					wants === "items" ||
+					typeof wants === "function") &&
 				other.includes(offer),
 			isCode: !isLoop,
 			className: isLoop ? undefined : "text-brand",
