@@ -21,6 +21,7 @@ import {
 import { server } from "@/test/server";
 import {
 	conditionNode,
+	EXTRA_STEPS,
 	RAISE_GAS,
 	storedWorkflow,
 	UNADDABLE_STEP,
@@ -166,6 +167,57 @@ test("describes the highlighted step", async () => {
 	expect(shown.getByText("on_infeasible")).toBeVisible();
 });
 
+const shownGroups = (shown: ReturnType<typeof within>) =>
+	shown.getAllByRole("group").map((group) => [
+		document.getElementById(group.getAttribute("aria-labelledby") ?? "")
+			?.textContent,
+		within(group)
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	]);
+
+test("lists the steps by group, with the ungrouped last under Other", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS.slice(0, 1)],
+		}),
+	);
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(shownGroups(shown)).toEqual([
+		["Calculate", ["Calculate"]],
+		["Model", ["Change", "Solve"]],
+		["Storage", ["Load", "Save"]],
+		["Other", ["Capped"]],
+	]);
+});
+
+test("puts Load first, highlighted, in an empty workflow", async () => {
+	// Arrange
+	serve({ ...RAISE_GAS, steps: [] });
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add the first step" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(shownGroups(shown)[0]).toEqual(["Storage", ["Load", "Save"]]);
+	expect(
+		shown.getByRole("option", { name: "Load", selected: true }),
+	).toBeVisible();
+});
+
 test("finds a step by what is typed", async () => {
 	// Arrange
 	await open();
@@ -181,6 +233,9 @@ test("finds a step by what is typed", async () => {
 	expect(
 		shown.getAllByRole("option").map((option) => option.textContent),
 	).toEqual(["Calculate"]);
+	await userEvent.clear(shown.getByRole("combobox"));
+	await userEvent.keyboard("storage");
+	expect(shownGroups(shown)).toEqual([["Storage", ["Load", "Save"]]]);
 	await userEvent.keyboard("zzz");
 	expect(shown.getByText("No step matches.")).toBeVisible();
 });
