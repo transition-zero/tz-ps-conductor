@@ -5,13 +5,8 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
+import { FRAME_ICONS } from "@/features/workflows/constants";
 import {
-	EMPTY_VALUE_CHIP_CLASS,
-	FRAME_ICONS,
-	VALUE_CHIP_CLASS,
-} from "@/features/workflows/constants";
-import {
-	addFinishedWhen,
 	countSteps,
 	listFinishedWhen,
 	removeFinishedWhen,
@@ -41,7 +36,7 @@ import {
 } from "@/features/workflows/workflow-value-chip";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, PlusIcon, XIcon } from "@/ui/icons";
+import { ChevronRightIcon, XIcon } from "@/ui/icons";
 
 const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
 
@@ -216,21 +211,6 @@ export function WorkflowFrameHeader({
 				)}
 				<Glue>{t`· gives`}</Glue>
 				{givesOf(0, first?.value)}
-				{form !== null && first !== undefined && (
-					<button
-						type="button"
-						aria-label={t`Add a test to ${node.id}`}
-						onClick={() => edit((current) => addFinishedWhen(current, node.id))}
-						className={cn(
-							VALUE_CHIP_CLASS,
-							EMPTY_VALUE_CHIP_CLASS,
-							"invisible group-hover/header:visible group-focus-within/header:visible focus-visible:visible",
-						)}
-					>
-						<PlusIcon aria-hidden className="size-3" />
-						{t`or`}
-					</button>
-				)}
 			</>
 		);
 		more = rest.map((test, at) => {

@@ -504,9 +504,6 @@ test("adds a loop from the Flow group", async () => {
 	expect(
 		within(loop).getByRole("button", { name: "Most passes of loop" }),
 	).toHaveTextContent("10");
-	expect(
-		within(loop).queryByRole("button", { name: "Add a test to loop" }),
-	).toBeNull();
 });
 
 test("adds a for each and an If", async () => {

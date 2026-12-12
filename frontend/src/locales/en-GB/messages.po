@@ -2759,11 +2759,6 @@ msgstr "Add a step at the end of {owner}'s Otherwise"
 msgid "Add a step at the end of {owner}'s Then"
 msgstr "Add a step at the end of {owner}'s Then"
 
-#. placeholder {0}: node.id
-#: src/features/workflows/workflow-frame-header.tsx
-msgid "Add a test to {0}"
-msgstr "Add a test to {0}"
-
 #: src/features/workflows/workflow-condition-control.tsx
 msgid "Add a test to {named}"
 msgstr "Add a test to {named}"

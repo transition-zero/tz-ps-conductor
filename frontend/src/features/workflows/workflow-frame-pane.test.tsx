@@ -106,13 +106,21 @@ test("edits a loop's fields, and the header follows", async () => {
 
 test("edits each test of a loop", async () => {
 	// Arrange
-	await open("raise-loop");
-	const loop = await screen.findByRole("treeitem", {
-		name: "Loop until raise-loop",
+	const loopNode = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				...loopNode,
+				body: [
+					...loopNode.body,
+					{ kind: "finished_when", condition: null, value: null },
+				],
+			},
+		],
 	});
-	await userEvent.click(
-		within(loop).getByRole("button", { name: "Add a test to raise-loop" }),
-	);
+	await open("raise-loop");
 	const step = await pane();
 
 	// Act
@@ -133,8 +141,8 @@ test("edits each test of a loop", async () => {
 	expect(
 		step.getByRole("button", { name: "Finished when (1): solve.is_feasible" }),
 	).toBeVisible();
-	const loopNode = draftNode<WorkflowLoopUntilNode>("raise-loop");
-	expect(loopNode && listFinishedWhen(loopNode)[1]).toEqual({
+	const edited = draftNode<WorkflowLoopUntilNode>("raise-loop");
+	expect(edited && listFinishedWhen(edited)[1]).toEqual({
 		kind: "finished_when",
 		condition: { $var: "gas_price" },
 		value: { $output: "raise" },

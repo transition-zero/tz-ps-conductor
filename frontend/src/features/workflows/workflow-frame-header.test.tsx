@@ -196,20 +196,26 @@ test("edits what a loop gives", async () => {
 	});
 });
 
-test("adds a second test, and removes it", async () => {
+test("removes a second test, which the check refuses", async () => {
 	// Arrange
+	const loopNode = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+			{
+				...loopNode,
+				body: [
+					...loopNode.body,
+					{ kind: "finished_when", condition: null, value: null },
+				],
+			},
+			RAISE_GAS.steps[2] as WorkflowForm["steps"][number],
+		],
+	});
 	await open();
 	const frame = await loop();
-
-	// Act
-	await userEvent.click(
-		within(frame).getByRole("button", { name: "Add a test to raise-loop" }),
-	);
-
-	// Assert
-	expect(await within(frame).findAllByText("or")).toHaveLength(2);
-	const added = draftNode<WorkflowLoopUntilNode>("raise-loop");
-	expect(added && listFinishedWhen(added)).toHaveLength(2);
+	expect(within(frame).getByText("or")).toBeVisible();
 	expect(
 		within(frame).getByRole("button", {
 			name: "Choose what test 2 of raise-loop reads",
@@ -226,7 +232,19 @@ test("adds a second test, and removes it", async () => {
 	// Assert
 	const removed = draftNode<WorkflowLoopUntilNode>("raise-loop");
 	expect(removed && listFinishedWhen(removed)).toHaveLength(1);
-	expect(within(frame).getAllByText("or")).toHaveLength(1);
+	expect(within(frame).queryByText("or")).toBeNull();
+});
+
+test("offers no second test, as the check takes one per loop", async () => {
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(await loop()).queryByRole("button", {
+			name: "Add a test to raise-loop",
+		}),
+	).toBeNull();
 });
 
 test("edits what a for each walks", async () => {
