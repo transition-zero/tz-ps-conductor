@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import {
 	findScope,
 	isFitting,
+	isLoopKept,
 	isReadable,
 	listReferenceOffers,
 	type Scope,
@@ -431,5 +432,69 @@ describe("listReferenceOffers", () => {
 		expect(
 			isReadable(scope, form.variables, { kind: "var", name: "base" }),
 		).toBe(true);
+	});
+});
+
+describe("isLoopKept", () => {
+	const calculate = (id: string): WorkflowNode => ({
+		kind: "step",
+		id,
+		step: "workflow.calculate",
+		keywords: { expression: "1" },
+	});
+
+	const stoppingWith = (value: string | number | boolean | null) =>
+		formOf([
+			calculate("cost"),
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					calculate("next"),
+					{ kind: "finished_when", condition: true, value },
+				],
+			},
+		]);
+
+	test.each([
+		["a whole number", 5, true],
+		["a number", 1.5, true],
+		["a text", "high", false],
+		["a true or false", true, false],
+		["nothing", null, false],
+	] as const)(
+		"keeps a loop over a number that stops with %s: %s",
+		(_, value, kept) => {
+			// Act
+			const isKept = isLoopKept(stoppingWith(value), STEPS, "again");
+
+			// Assert
+			expect(isKept).toBe(kept);
+		},
+	);
+
+	test("keeps a for each only when its last step gives back what it starts from", () => {
+		// Arrange
+		const over = (body: WorkflowNode[]) =>
+			formOf([
+				step("load", "workflow.load"),
+				{ kind: "for_each", id: "each", items: { $var: "base" }, body },
+			]);
+
+		// Act
+		const solved = isLoopKept(
+			over([step("solve", "workflow.solve")]),
+			STEPS,
+			"each",
+		);
+		const changed = isLoopKept(over([step("change")]), STEPS, "each");
+		const empty = isLoopKept(over([]), STEPS, "each");
+
+		// Assert
+		expect(solved).toBe(false);
+		expect(changed).toBe(true);
+		expect(empty).toBe(true);
 	});
 });

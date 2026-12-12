@@ -302,9 +302,35 @@ export function findFinishedWhenScopes(
 	return found;
 }
 
+// What the server's strict check takes for a value written as it is: a whole number for
+// a number, but never a bool for either. A value of any other shape it is left to judge.
+function isLiteralFitting(
+	value: unknown,
+	type: WorkflowStepValueType,
+): boolean {
+	if (type.kind === "unknown") return true;
+	if (value === null) return type.is_nullable;
+	switch (typeof value) {
+		case "boolean":
+			return type.kind === "boolean";
+		case "number":
+			return (
+				type.kind === "number" ||
+				(type.kind === "integer" && Number.isInteger(value))
+			);
+		case "string":
+			return type.kind === "enum"
+				? (type.allowed_values?.includes(value) ?? true)
+				: type.kind === "string";
+		default:
+			return true;
+	}
+}
+
 /**
  * Whether what a pass of the loop `id` gives on, its body's last output and each stop
- * value, fits what flows into the loop, as the server's check requires.
+ * value, fits what flows into the loop, as the server's check requires of a loop and,
+ * for its last output, of a for each.
  */
 export function isLoopKept(
 	form: WorkflowForm,
@@ -312,26 +338,27 @@ export function isLoopKept(
 	id: string,
 ): boolean {
 	const loop = findNode(form, id);
-	if (loop?.kind !== "loop_until") return true;
+	if (loop?.kind !== "loop_until" && loop?.kind !== "for_each") return true;
 	const body = { owner: id, branch: "body" } as const;
 	const start = findFlowingAt(form, steps, { block: body, index: 0 }).type;
+	if (start === undefined) return true;
 	const last = findFlowingAt(form, steps, {
 		block: body,
 		index: listShown(loop.body).length,
 	}).type;
+	if (last !== undefined && !isFitting(last, start)) return false;
+	if (loop.kind === "for_each") return true;
 	const scopes = findFinishedWhenScopes(form, steps, id);
-	const stops = listFinishedWhen(loop).map((test, at) => {
+	return listFinishedWhen(loop).every((test, at) => {
+		const reference = readReference(test.value);
+		if (reference === undefined) return isLiteralFitting(test.value, start);
 		const scope = scopes[at];
-		return scope === undefined
-			? undefined
-			: referenceType(readReference(test.value), scope, form.variables);
+		const type =
+			scope === undefined
+				? undefined
+				: referenceType(reference, scope, form.variables);
+		return type === undefined || isFitting(type, start);
 	});
-	return (
-		start === undefined ||
-		[last, ...stops].every(
-			(type) => type === undefined || isFitting(type, start),
-		)
-	);
 }
 
 export interface ReferenceOffer {
