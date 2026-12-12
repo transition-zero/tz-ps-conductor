@@ -14,6 +14,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -165,6 +166,9 @@ test("reads the workflow no more while a save that landed settles", async () => 
 	const reads = countReads(V7);
 	const release = holdElsewhere("conductor:workflow-drafts");
 	onTestFinished(release);
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toHaveLength(1),
+	);
 
 	// Act
 	await userEvent.click(
