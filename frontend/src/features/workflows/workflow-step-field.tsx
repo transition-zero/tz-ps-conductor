@@ -17,6 +17,7 @@ import { useControlKind } from "@/features/workflows/use-control-kind";
 import { useNamedArguments } from "@/features/workflows/use-named-arguments";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
+	inputOfNetwork,
 	nextInputName,
 	workflowExpressionNetwork,
 } from "@/features/workflows/utils";
@@ -221,13 +222,10 @@ function WorkflowStepFieldFixed({
 					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
-						const held = form?.variables.find(
-							(variable) =>
-								variable.type === "NetworkRef" &&
-								isPlainObject(variable.default) &&
-								variable.default.project === picked.project &&
-								variable.default.name === picked.name,
-						);
+						const held = inputOfNetwork(form?.variables ?? [], {
+							...picked,
+							framework: network.framework,
+						});
 						if (held !== undefined) return onChange({ $var: held.name });
 						const name = nextInputName(
 							form?.variables ?? [],

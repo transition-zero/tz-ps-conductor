@@ -511,6 +511,59 @@ test("reuses the input that already names a network", async () => {
 	expect(draftForm()?.variables).toHaveLength(2);
 });
 
+test.each([
+	[
+		"pins a version",
+		{
+			name: "base",
+			type: "NetworkRef",
+			framework: "pypsa",
+			default: { project: "Demo", name: "other", version_id: "v-7" },
+		},
+		/Demo \/ other/,
+	],
+	[
+		"is of another framework",
+		{
+			name: "base",
+			type: "NetworkRef",
+			framework: "calliope",
+			default: { project: "Demo", name: "other" },
+		},
+		/Demo \/ other/,
+	],
+] as const)(
+	"adds an input for a network rather than reuse one whose default %s",
+	async (_, held, option) => {
+		// Arrange
+		serve({
+			...withSteps(load, { kind: "step", id: "save", step: "workflow.save" }),
+			variables: [held],
+		});
+		await open();
+		const step = await pill("Save step save");
+
+		// Act
+		await userEvent.click(
+			within(step).getByRole("button", { name: "As new version of" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: option }));
+
+		// Assert
+		expect(
+			await within(step).findByRole("button", {
+				name: "As new version of: network",
+			}),
+		).toBeVisible();
+		expect(draftForm()?.variables.at(-1)).toEqual({
+			name: "network",
+			type: "NetworkRef",
+			framework: "pypsa",
+			default: { project: "Demo", name: "other" },
+		});
+	},
+);
+
 const serveBounded = (bound: WorkflowValue) => {
 	server.use(
 		getListWorkflowStepsMockHandler({

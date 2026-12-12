@@ -259,6 +259,22 @@ const loadedInput = (form: WorkflowForm) => {
 	return undefined;
 };
 
+/** The input that already holds the latest version of `picked`, which a pinned input does not. */
+export const inputOfNetwork = (
+	variables: readonly WorkflowVariable[],
+	picked: { project: string; name: string; framework: string },
+) =>
+	variables.find((variable) => {
+		const held = namedNetwork(variable);
+		if (
+			held?.project !== picked.project ||
+			held.name !== picked.name ||
+			held.framework !== picked.framework
+		)
+			return false;
+		return (variable.default as { version_id?: unknown }).version_id == null;
+	});
+
 /** The network the workflow's own Load step reads by default, which expressions complete against. */
 export function workflowExpressionNetwork(
 	form: WorkflowForm,

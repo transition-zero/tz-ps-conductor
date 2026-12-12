@@ -14,6 +14,7 @@ import { readsNumberIn, type Scope } from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
+	inputOfNetwork,
 	nextInputName,
 	workflowExpressionNetwork,
 } from "@/features/workflows/utils";
@@ -71,14 +72,6 @@ const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
 
 const lowerFirst = (text: string) =>
 	text.charAt(0).toLowerCase() + text.slice(1);
-
-const isNetworkReference = (
-	value: unknown,
-): value is { project: string; name: string } =>
-	typeof value === "object" &&
-	value !== null &&
-	typeof (value as { name?: unknown }).name === "string" &&
-	typeof (value as { project?: unknown }).project === "string";
 
 export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
@@ -281,13 +274,10 @@ function WorkflowFixedControl({
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
 						if (!pinsNetwork) return onChange(picked);
-						const held = form?.variables.find(
-							(variable) =>
-								variable.type === "NetworkRef" &&
-								isNetworkReference(variable.default) &&
-								variable.default.project === picked.project &&
-								variable.default.name === picked.name,
-						);
+						const held = inputOfNetwork(form?.variables ?? [], {
+							...picked,
+							framework: network.framework,
+						});
 						if (held !== undefined) return onChange({ $var: held.name });
 						const name = nextInputName(
 							form?.variables ?? [],

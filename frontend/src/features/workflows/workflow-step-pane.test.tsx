@@ -100,6 +100,46 @@ test("takes one target of a Save at a time, as the server rules", async () => {
 	});
 });
 
+test("adds an input for a network rather than reuse one that pins a version", async () => {
+	// Arrange
+	const form = structuredClone(RAISE_GAS);
+	form.variables[0] = {
+		name: "base",
+		type: "NetworkRef",
+		framework: "pypsa",
+		default: { project: "Demo", name: "short-of-supply", version_id: "v-7" },
+	};
+	const save = form.steps.find(
+		(node) => node.kind === "step" && node.id === "save",
+	);
+	if (save?.kind !== "step") throw new Error("No save step");
+	delete save.keywords;
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)),
+		getListNetworksMockHandler({ items: DEMO_NETWORKS }),
+	);
+	await open("save");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "As new version of" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ short-of-supply/ }),
+	);
+
+	// Assert
+	expect(draftNode("save")).toMatchObject({
+		keywords: { as_new_version_of: { $var: "network" } },
+	});
+	expect(draftForm()?.variables.at(-1)).toEqual({
+		name: "network",
+		type: "NetworkRef",
+		framework: "pypsa",
+		default: { project: "Demo", name: "short-of-supply" },
+	});
+});
+
 test("offers no input or reference for a new network, and refuses a name the project holds", async () => {
 	// Arrange
 	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));

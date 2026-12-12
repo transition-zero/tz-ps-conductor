@@ -66,8 +66,8 @@ const SCALAR_KINDS = new Set([
 
 /**
  * What a value is wanted as: a type; `"scalar"`, any of bool, int, float, str or None; or
- * `"operand"`, an add's or scale's amount, which the server reads only as an int or a
- * float, never a bool.
+ * `"operand"`, the amount of an add or scale, of a change or of a bound, which the server
+ * reads only as an int or a float, never a bool.
  */
 export type Wants = WorkflowStepValueType | "scalar" | "operand";
 
@@ -326,7 +326,7 @@ export function listReferenceOffers(
 	};
 }
 
-/** Whether a reference reads, where `scope` says, a value that may be an add's or scale's amount. */
+/** Whether a reference reads, where `scope` says, a value that fits an `"operand"`. */
 export const readsNumberIn =
 	(scope: Scope, variables: readonly WorkflowVariable[]) =>
 	(reference: Reference): boolean =>
