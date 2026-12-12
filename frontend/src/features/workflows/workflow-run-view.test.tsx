@@ -261,6 +261,22 @@ test("shows the values the run started with in the Inputs strip", async () => {
 	expect(within(strip).queryByText(/version/)).toBeNull();
 });
 
+test("shows an input the run's values lack at its default", async () => {
+	// Arrange
+	serveRuns({
+		...R1_SERVED,
+		graph: runGraph(R1_FORM, { id: R1.id, values: { gas_price: 40 } }),
+	});
+
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	const strip = await inputs();
+	expect(within(strip).getByText("Demo / short-of-supply")).toBeVisible();
+	expect(within(strip).getByText("40")).toBeVisible();
+});
+
 test("shows the run's code in the Code tab", async () => {
 	// Arrange
 	const checks: unknown[] = [];

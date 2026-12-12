@@ -22,7 +22,6 @@ import {
 	setArgument,
 	setFinishedWhen,
 	setFrameField,
-	withRunValues,
 } from "@/features/workflows/form";
 import { conditionNode, RAISE_GAS } from "@/test/workflows";
 
@@ -770,27 +769,4 @@ test("removes a test, but not the last one", () => {
 		{ kind: "finished_when", condition: null, value: null },
 	]);
 	expect(removeFinishedWhen(RAISE_GAS, "raise-loop", 0)).toEqual(RAISE_GAS);
-});
-
-test("puts a run's values in place of the inputs' defaults", () => {
-	// Act
-	const form = withRunValues(RAISE_GAS, {
-		base: { project: "Demo", name: "tight-supply", version_id: "v-9" },
-		gas_price: 40,
-	});
-
-	// Assert
-	expect(form.variables.map((variable) => variable.default)).toEqual([
-		{ project: "Demo", name: "tight-supply" },
-		40,
-	]);
-	expect(form.steps).toBe(RAISE_GAS.steps);
-});
-
-test("keeps the default of an input the run's values lack", () => {
-	// Act
-	const form = withRunValues(RAISE_GAS, { gas_price: 40 });
-
-	// Assert
-	expect(form.variables[0]).toEqual(RAISE_GAS.variables[0]);
 });
