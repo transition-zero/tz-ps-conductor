@@ -3,6 +3,7 @@ import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model
 import {
 	type ConditionOperator,
 	type ConditionTest,
+	operandTypeFor,
 	operatorsFor,
 } from "@/features/workflows/conditions";
 import {
@@ -26,12 +27,7 @@ import { cn } from "@/lib/utils";
 import { XIcon } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
-const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
-
 const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
-
-// The kinds a right operand edits as the read it is compared with; anything else is a number.
-const RIGHT_KINDS = new Set(["boolean", "number", "integer", "string", "enum"]);
 
 const IS_TRUE = "is-true";
 
@@ -98,10 +94,7 @@ export function WorkflowConditionTest({
 		test.right !== null &&
 		!Array.isArray(test.right) &&
 		"$previous" in test.right;
-	const rightType =
-		leftType !== undefined && RIGHT_KINDS.has(leftType.kind)
-			? { ...leftType, is_nullable: false }
-			: NUMBER;
+	const rightType = operandTypeFor(leftType, test.operator);
 	return (
 		<span className="inline-flex flex-wrap items-center gap-1.5">
 			<button

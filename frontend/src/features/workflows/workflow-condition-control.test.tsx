@@ -365,6 +365,36 @@ test("offers a pass before only in a loop's test", async () => {
 	).toHaveTextContent("a pass before");
 });
 
+test("keeps a decimal a loop's pass number is ordered by", async () => {
+	// Arrange
+	const pass = { $pass_number: {} };
+	serve(
+		withLoopedCondition(null, {
+			$compare: { left: pass, operator: "<", right: null },
+		}),
+	);
+	await open();
+	const loop = await frame("Loop until raise-loop");
+
+	// Act
+	await userEvent.click(
+		within(loop).getByRole("button", {
+			name: "What test of raise-loop compares with",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", {
+			name: "What test of raise-loop compares with",
+		}),
+		"2.5{Enter}",
+	);
+
+	// Assert
+	await expect
+		.poll(() => loopTestOf(draftForm())?.condition)
+		.toEqual({ $compare: { left: pass, operator: "<", right: 2.5 } });
+});
+
 test("clears a condition it cannot build", async () => {
 	// Arrange
 	serve(

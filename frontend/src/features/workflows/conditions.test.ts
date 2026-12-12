@@ -1,6 +1,7 @@
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { expect, test } from "vitest";
 import {
+	operandTypeFor,
 	operatorsFor,
 	readCondition,
 	writeCondition,
@@ -165,5 +166,40 @@ test("offers the operators the server's check takes for each type", () => {
 		["==", "!="],
 		[null, ...all],
 		[null, ...all],
+	]);
+});
+
+test("takes a decimal for an ordering of a whole number, and the read's own type for equality", () => {
+	// Arrange
+	const integer: WorkflowStepValueType = {
+		kind: "integer",
+		is_nullable: false,
+	};
+	const objective: WorkflowStepValueType = {
+		kind: "number",
+		is_nullable: true,
+	};
+	const choice: WorkflowStepValueType = {
+		kind: "enum",
+		is_nullable: false,
+		allowed_values: ["fail", "continue"],
+	};
+
+	// Act
+	const operands = [
+		operandTypeFor(integer, "<"),
+		operandTypeFor(integer, "=="),
+		operandTypeFor(objective, "!="),
+		operandTypeFor(choice, "=="),
+		operandTypeFor(undefined, ">"),
+	];
+
+	// Assert
+	expect(operands).toEqual([
+		{ kind: "number", is_nullable: false },
+		integer,
+		{ kind: "number", is_nullable: false },
+		choice,
+		{ kind: "number", is_nullable: false },
 	]);
 });

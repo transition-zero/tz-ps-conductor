@@ -143,3 +143,30 @@ export function operatorsFor(
 	if (ORDERED_KINDS.has(type.kind)) return [...CONDITION_OPERATORS];
 	return ["==", "!="];
 }
+
+const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
+
+// The kinds a right operand edits as the read it is compared with.
+const OPERAND_KINDS = new Set([
+	"boolean",
+	"number",
+	"integer",
+	"string",
+	"enum",
+]);
+
+/**
+ * The type a test's right operand is edited as: what the read is compared with, never
+ * null. The server orders an int and a float alike, so an ordering of a whole number
+ * takes a decimal; a read of any other kind is compared with a number.
+ */
+export function operandTypeFor(
+	left: WorkflowStepValueType | undefined,
+	operator: ConditionOperator | null,
+): WorkflowStepValueType {
+	if (left === undefined || !OPERAND_KINDS.has(left.kind)) return NUMBER;
+	const isOrdering =
+		operator !== null && operator !== "==" && operator !== "!=";
+	if (left.kind === "integer" && isOrdering) return NUMBER;
+	return { ...left, is_nullable: false };
+}
