@@ -21,6 +21,7 @@ export function WorkflowReferenceMenu({
 	label,
 	onPick,
 	onClear,
+	clearLabel,
 	finalFocus,
 	className,
 	invalid,
@@ -33,6 +34,7 @@ export function WorkflowReferenceMenu({
 	label: string;
 	onPick: (reference: Reference) => void;
 	onClear?: () => void;
+	clearLabel?: string;
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 	invalid?: boolean;
@@ -106,7 +108,7 @@ export function WorkflowReferenceMenu({
 					: [
 							{
 								key: "fixed",
-								label: t`Use a fixed value`,
+								label: clearLabel ?? t`Use a fixed value`,
 								onSelect: onClear,
 							},
 						]),

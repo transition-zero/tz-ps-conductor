@@ -200,3 +200,7 @@ export const CONDITION_REVEAL_CLASS =
 
 // A condition's read, as mockup 04 draws `solve.is_feasible`.
 export const CONDITION_CHIP_CLASS = "border-success/45 text-success";
+
+// A frame's field in the Step tab: its header's chips in the dock's box.
+export const FRAME_FIELD_CLASS =
+	"flex min-h-7.5 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-input bg-card px-1.5 py-1";

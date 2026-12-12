@@ -25,7 +25,8 @@ export function WorkflowFrameReference({
 	scope,
 	label,
 	onChange,
-	canClear = true,
+	clearLabel,
+	placeholder,
 	invalid = false,
 	describedBy,
 	className,
@@ -35,7 +36,9 @@ export function WorkflowFrameReference({
 	scope: Scope;
 	label: string;
 	onChange: (value: WorkflowValue | undefined) => void;
-	canClear?: boolean;
+	// Offers to clear the value, under this label.
+	clearLabel?: string;
+	placeholder?: string;
 	invalid?: boolean;
 	describedBy?: string;
 	className?: string;
@@ -52,7 +55,10 @@ export function WorkflowFrameReference({
 				invalid={invalid}
 				describedBy={describedBy}
 				onPick={(next) => onChange(buildReferenceValue(next))}
-				onClear={canClear ? () => onChange(undefined) : undefined}
+				onClear={
+					clearLabel === undefined ? undefined : () => onChange(undefined)
+				}
+				clearLabel={clearLabel}
 				className={className}
 			/>
 		);
@@ -71,7 +77,7 @@ export function WorkflowFrameReference({
 				className,
 			)}
 		>
-			{value === undefined ? t`choose` : formatValue(value)}
+			{value === undefined ? (placeholder ?? t`choose`) : formatValue(value)}
 		</WorkflowReferenceMenu>
 	);
 }

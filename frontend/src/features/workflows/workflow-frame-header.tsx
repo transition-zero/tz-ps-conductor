@@ -292,7 +292,6 @@ export function WorkflowFrameHeader({
 								value={node.start}
 								scope={scope}
 								label={t`Start of ${node.id}`}
-								canClear={false}
 								onChange={(next) => setField("start", next)}
 							/>
 							<button

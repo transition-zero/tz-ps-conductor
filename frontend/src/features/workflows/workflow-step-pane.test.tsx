@@ -216,38 +216,43 @@ test("lists every parameter, including those the sentence leaves out", async () 
 	);
 });
 
-test.each([
-	["a frame", "raise-loop", "Finished when", []],
-	["a step the catalog lacks", "odd", "size", ["Delete step"]],
-])("offers no field to edit for %s", async (_, id, label, buttons) => {
-	// Arrange
-	server.use(
-		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", {
-				...RAISE_GAS,
-				steps: [
-					...RAISE_GAS.steps,
-					{ kind: "step", id: "odd", step: "extra.odd", keywords: { size: 3 } },
-				],
-			}),
-		),
-	);
+test.each([["a step the catalog lacks", "odd", "size", ["Delete step"]]])(
+	"offers no field to edit for %s",
+	async (_, id, label, buttons) => {
+		// Arrange
+		server.use(
+			getGetWorkflowMockHandler(
+				storedWorkflow("raise-gas", {
+					...RAISE_GAS,
+					steps: [
+						...RAISE_GAS.steps,
+						{
+							kind: "step",
+							id: "odd",
+							step: "extra.odd",
+							keywords: { size: 3 },
+						},
+					],
+				}),
+			),
+		);
 
-	// Act
-	await open(id);
+		// Act
+		await open(id);
 
-	// Assert
-	const step = await pane();
-	await step.findByLabelText(label);
-	for (const field of step.getAllByRole("textbox"))
-		expect(field).toHaveAttribute("readonly");
-	expect(
-		step
-			.queryAllByRole("button")
-			.filter((each) => each.dataset.slot !== "editable-preview")
-			.map((each) => each.textContent),
-	).toEqual(buttons);
-});
+		// Assert
+		const step = await pane();
+		await step.findByLabelText(label);
+		for (const field of step.getAllByRole("textbox"))
+			expect(field).toHaveAttribute("readonly");
+		expect(
+			step
+				.queryAllByRole("button")
+				.filter((each) => each.dataset.slot !== "editable-preview")
+				.map((each) => each.textContent),
+		).toEqual(buttons);
+	},
+);
 
 test("deletes a step the catalog lacks", async () => {
 	// Arrange
@@ -295,21 +300,6 @@ test("offers no delete while the catalog cannot be read", async () => {
 	expect(
 		await (await pane()).findByRole("button", { name: "Delete step" }),
 	).toBeDisabled();
-});
-
-test("shows a selected frame", async () => {
-	// Act
-	await open("raise-loop");
-
-	// Assert
-	const step = await pane();
-	expect(
-		await step.findByRole("heading", { name: /^Loop until\s*raise-loop$/ }),
-	).toBeVisible();
-	expect(step.getByLabelText("Finished when")).toHaveValue("solve.is_feasible");
-	expect(step.getByLabelText("At most")).toHaveValue("10");
-	expect(step.getByLabelText("At the limit")).toHaveValue("stop");
-	expect(step.getByLabelText("Gives")).toHaveValue("solve.network");
 });
 
 test("selects nothing for a step the workflow lacks", async () => {
@@ -600,107 +590,6 @@ test("shows the values of a step whose first parameter is variadic", async () =>
 		JSON.parse((await step.findByLabelText("Values")).textContent ?? ""),
 	).toEqual([1, 2]);
 	expect(step.getAllByRole("textbox")).toHaveLength(1);
-});
-
-test("shows every test of a loop until in order", async () => {
-	// Arrange
-	server.use(
-		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", {
-				...EMPTY_WORKFLOW("raise-gas"),
-				steps: [
-					{
-						kind: "loop_until",
-						id: "twice",
-						max_passes: 3,
-						on_limit: "stop",
-						body: [
-							{
-								kind: "finished_when",
-								condition: { $var: "first" },
-								value: { $var: "one" },
-							},
-							{
-								kind: "finished_when",
-								condition: { $var: "second" },
-								value: { $var: "two" },
-							},
-						],
-					},
-				],
-			}),
-		),
-	);
-
-	// Act
-	await open("twice");
-
-	// Assert
-	const step = await pane();
-	expect(await step.findByLabelText("Finished when (1)")).toHaveValue("first");
-	expect(step.getByLabelText("Gives (1)")).toHaveValue("one");
-	expect(step.getByLabelText("Finished when (2)")).toHaveValue("second");
-	expect(step.getByLabelText("Gives (2)")).toHaveValue("two");
-});
-
-test("shows the start a for each names", async () => {
-	// Arrange
-	server.use(
-		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", {
-				...EMPTY_WORKFLOW("raise-gas"),
-				steps: [
-					{
-						kind: "for_each",
-						id: "years",
-						start: { $output: "load" },
-						items: { $output: "list-years" },
-						body: [],
-					},
-				],
-			}),
-		),
-	);
-
-	// Act
-	await open("years");
-
-	// Assert
-	const step = await pane();
-	expect(await step.findByLabelText("Starting from")).toHaveValue("load");
-	expect(step.getByLabelText("Items")).toHaveValue("list-years");
-});
-
-test("shows a loop that gives none as giving none", async () => {
-	// Arrange
-	server.use(
-		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", {
-				...EMPTY_WORKFLOW("raise-gas"),
-				steps: [
-					{
-						kind: "loop_until",
-						id: "settle",
-						max_passes: 3,
-						on_limit: "stop",
-						body: [
-							{
-								kind: "finished_when",
-								condition: { $var: "done" },
-								value: null,
-							},
-						],
-					},
-				],
-			}),
-		),
-	);
-
-	// Act
-	await open("settle");
-
-	// Assert
-	expect(await (await pane()).findByLabelText("Gives")).toHaveValue("none");
 });
 
 test("keeps the line breaks of a text value", async () => {

@@ -16,6 +16,7 @@ export function WorkflowReferenceChip({
 	label,
 	onPick,
 	onClear,
+	clearLabel,
 	finalFocus,
 	className,
 	invalid = false,
@@ -28,6 +29,7 @@ export function WorkflowReferenceChip({
 	label: string;
 	onPick: (reference: Reference) => void;
 	onClear?: () => void;
+	clearLabel?: string;
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 	invalid?: boolean;
@@ -52,6 +54,7 @@ export function WorkflowReferenceChip({
 			}
 			onPick={onPick}
 			onClear={onClear}
+			clearLabel={clearLabel}
 			finalFocus={finalFocus}
 			invalid={invalid}
 			describedBy={describedBy}

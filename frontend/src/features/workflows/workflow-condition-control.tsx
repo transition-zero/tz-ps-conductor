@@ -12,6 +12,7 @@ import {
 	CONDITION_CHIP_CLASS,
 	CONDITION_REVEAL_CLASS,
 	EMPTY_VALUE_CHIP_CLASS,
+	FRAME_FIELD_CLASS,
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
 import type { Scope } from "@/features/workflows/scope";
@@ -30,10 +31,6 @@ const EMPTY: ConditionTest = {
 	operator: null,
 	right: null,
 };
-
-// The Step tab's box, as the dock's other fields draw theirs.
-const FIELD_CLASS =
-	"flex min-h-7.5 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-input bg-card px-1.5 py-1";
 
 /**
  * A loop's or an If's condition, built from tests joined by "and" or "or". A condition
@@ -189,7 +186,7 @@ export function WorkflowConditionControl({
 		<span
 			className={cn(
 				"group/condition inline-flex min-w-0 flex-wrap items-center gap-1.5",
-				variant === "field" && FIELD_CLASS,
+				variant === "field" && FRAME_FIELD_CLASS,
 			)}
 		>
 			{body}
