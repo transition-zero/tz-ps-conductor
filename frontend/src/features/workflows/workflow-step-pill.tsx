@@ -21,20 +21,22 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 	const isRefused = problems.length > 0;
 	const problemsId = useId();
 	return (
-		<>
+		<div
+			role="treeitem"
+			tabIndex={tabIndex}
+			aria-label={t`${label} step ${node.id}`}
+			aria-selected={isSelected}
+			aria-invalid={isRefused || undefined}
+			aria-describedby={isRefused ? problemsId : undefined}
+			data-workflow-node={node.id}
+			onFocus={onFocus}
+			onClick={onClick}
+			onKeyDown={onKeyDown}
+			className="group w-fit max-w-4xl cursor-pointer outline-none"
+		>
 			<div
-				role="treeitem"
-				tabIndex={tabIndex}
-				aria-label={t`${label} step ${node.id}`}
-				aria-selected={isSelected}
-				aria-invalid={isRefused || undefined}
-				aria-describedby={isRefused ? problemsId : undefined}
-				data-workflow-node={node.id}
-				onFocus={onFocus}
-				onClick={onClick}
-				onKeyDown={onKeyDown}
 				className={cn(
-					"flex min-h-8.5 w-fit max-w-4xl cursor-pointer flex-wrap items-center gap-x-1.5 gap-y-1 rounded-2xl border border-border-strong bg-card py-1 ps-1 pe-2.5 shadow-xs outline-none transition-colors duration-200 hover:border-foreground-faint/60 focus-visible:border-brand motion-reduce:transition-none",
+					"flex min-h-8.5 w-fit flex-wrap items-center gap-x-1.5 gap-y-1 rounded-2xl border border-border-strong bg-card py-1 ps-1 pe-2.5 shadow-xs transition-colors duration-200 hover:border-foreground-faint/60 group-focus-visible:border-brand motion-reduce:transition-none",
 					isSelected &&
 						"border-brand ring-3 ring-brand-soft hover:border-brand",
 					isRefused &&
@@ -52,15 +54,18 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 				</span>
 			</div>
 			{isRefused && (
-				<div id={problemsId} className="flex">
+				<div className="flex">
 					<span aria-hidden className="ms-4 block w-0.5 shrink-0 bg-brand/40" />
-					<ul className="grid gap-0.5 py-1.5 ps-7.5 text-xs text-destructive">
+					<ul
+						id={problemsId}
+						className="grid gap-0.5 py-1.5 ps-7.5 text-xs text-destructive"
+					>
 						{problems.map((problem) => (
 							<li key={JSON.stringify(problem)}>{problem.message}</li>
 						))}
 					</ul>
 				</div>
 			)}
-		</>
+		</div>
 	);
 }

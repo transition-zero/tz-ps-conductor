@@ -71,6 +71,21 @@ test("marks the refused step and the chip of its parameter", async () => {
 	).toBeNull();
 });
 
+test("keeps a refused step's message inside its tree item", async () => {
+	// Arrange
+	refuse(AMOUNT);
+
+	// Act
+	await openDraft();
+
+	// Assert
+	const change = await pill("Change step raise");
+	expect(
+		await within(change).findByText("Amount needs a number."),
+	).toBeVisible();
+	expect(change).toHaveAccessibleDescription("Amount needs a number.");
+});
+
 test("underlines the refused span of an expression", async () => {
 	// Arrange
 	refuse({
