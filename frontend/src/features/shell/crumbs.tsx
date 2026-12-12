@@ -968,12 +968,23 @@ function WorkflowVersionList({
 			// Not through the cache's own read, which a restore's answer cancels, and a
 			// cancelled read settles with the older version cached.
 			const read = await getWorkflow(project, name, undefined, { signal });
-			queryClient.setQueryData<StoredWorkflow>(key, (held) =>
+			const installed = queryClient.setQueryData<StoredWorkflow>(key, (held) =>
 				held !== undefined &&
 				held.version.version_number > read.version.version_number
 					? held
 					: read,
 			);
+			const listKey = getListWorkflowVersionsQueryOptions(
+				project,
+				name,
+			).queryKey;
+			const isListed = queryClient
+				.getQueryData(listKey)
+				?.items.some(
+					(each) => each.version_id === installed?.version.version_id,
+				);
+			if (isListed !== true)
+				void queryClient.invalidateQueries({ queryKey: listKey });
 			return null;
 		},
 		enabled: isBehind,

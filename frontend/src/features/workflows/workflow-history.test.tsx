@@ -363,6 +363,45 @@ test("keeps the newer version the versions read in over an older read of the wor
 	expect(await badge("V4, open versions")).toBeVisible();
 });
 
+test("reads the versions again when the workflow read is newer than every one listed", async () => {
+	// Arrange
+	const V5 = versionOf(5, 1);
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	let lists = 0;
+	server.use(
+		getGetWorkflowMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw new Error("Not served");
+			return V5;
+		}),
+		getListWorkflowVersionsMockHandler(() => {
+			lists += 1;
+			return {
+				items: (lists === 1 ? [V1, V2, V3, V4] : [V1, V2, V3, V4, V5]).map(
+					(each) => each.version,
+				),
+			};
+		}),
+	);
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	expect(await badge("V5, open versions")).toBeVisible();
+	await waitFor(() =>
+		expect(rowTexts(menu)).toEqual([
+			"v5Latest1h ago",
+			"v42h ago",
+			"v3from v15h ago",
+			"v21d ago",
+			"v13d ago",
+		]),
+	);
+});
+
 test("offers no way back to the latest version the workflow read is still behind", async () => {
 	// Arrange
 	serve([V1, V2, V3], V3);
