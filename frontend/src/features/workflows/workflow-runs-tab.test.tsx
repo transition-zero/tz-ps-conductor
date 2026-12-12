@@ -1,4 +1,5 @@
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import { getListWorkflowRunsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
@@ -284,6 +285,82 @@ test("shows older runs", async () => {
 	// Assert
 	await waitFor(async () => expect(await rows()).toHaveLength(23));
 	expect(screen.queryByRole("button", { name: "Show older runs" })).toBeNull();
+});
+
+test("keeps every older run listed when a new run starts", async () => {
+	// Arrange
+	const runs = [
+		...RUNS,
+		...Array.from({ length: 19 }, (_, index) => olderRun(index + 1)),
+	];
+	serveRuns(runs, 23);
+	const { queryClient } = await open("?tab=runs");
+	await waitFor(async () => expect(await rows()).toHaveLength(10));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	);
+	await waitFor(async () => expect(await rows()).toHaveLength(20));
+
+	// Act
+	runs.unshift(
+		ranAgo("f9f9f9f9-0000-4000-8000-000000000009", 1, {
+			workflow_version_id: V7.version.version_id,
+			status: "succeeded",
+		}),
+	);
+	serveRuns(runs, 24);
+	await queryClient.invalidateQueries({
+		queryKey: getListWorkflowRunsQueryKey("Demo", {
+			workflow: "raise-gas",
+			limit: 10,
+		}),
+	});
+
+	// Assert
+	const list = await earlierRuns();
+	await within(list).findByText("f9f9f9f9");
+	await waitFor(() => expect(within(list).getByText("e0000006")).toBeVisible());
+	expect(within(list).getAllByRole("link")).toHaveLength(20);
+});
+
+test("offers older runs again when they fail to load", async () => {
+	// Arrange
+	const runs = [
+		...RUNS,
+		...Array.from({ length: 19 }, (_, index) => olderRun(index + 1)),
+	];
+	serveRuns(runs, 23);
+	let isFailing = true;
+	server.use(
+		getListWorkflowRunsMockHandler(({ request }) => {
+			const offset = Number(new URL(request.url).searchParams.get("offset"));
+			if (offset > 0 && isFailing)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Server error", status: 500 },
+					{ status: 500 },
+				);
+			return {
+				items: runs.slice(offset, offset + 10),
+				total: 23,
+				limit: 10,
+				offset,
+			};
+		}),
+	);
+	await open("?tab=runs");
+	await waitFor(async () => expect(await rows()).toHaveLength(10));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	);
+
+	// Act
+	isFailing = false;
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	);
+
+	// Assert
+	await waitFor(async () => expect(await rows()).toHaveLength(20));
 });
 
 test("lists the runs without the run actions in an earlier version", async () => {

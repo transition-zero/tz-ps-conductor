@@ -1,17 +1,19 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import { listWorkflowRuns } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WORKFLOW_RUNS_LISTED } from "@/features/workflows/constants";
 
 /**
  * The workflow's runs older than the newest page, read a page at a time from the first
- * `showMore`. They are not polled: an older run has ended.
+ * `showMore`. They are not polled: an older run has ended. They are read again when the
+ * newest run changes, since each page is by offset.
  */
 export function useWorkflowOlderRuns(
 	project: string,
 	name: string,
 	total: number | undefined,
+	newestId: string | undefined,
 ): {
 	runs: WorkflowRun[];
 	hasMore: boolean;
@@ -34,7 +36,14 @@ export function useWorkflowOlderRuns(
 		},
 		enabled: isShown,
 	});
-	const { data, hasNextPage, fetchNextPage, isFetching } = query;
+	const { data, hasNextPage, fetchNextPage, isFetching, isError, refetch } =
+		query;
+	const readFor = useRef(newestId);
+	useEffect(() => {
+		if (readFor.current === newestId) return;
+		readFor.current = newestId;
+		if (isShown) void refetch();
+	}, [isShown, newestId, refetch]);
 	const runs = useMemo(
 		() => data?.pages.flatMap((page) => page.items) ?? [],
 		[data],
@@ -42,10 +51,11 @@ export function useWorkflowOlderRuns(
 	return {
 		runs,
 		hasMore: isShown
-			? hasNextPage
+			? hasNextPage || (isError && data === undefined)
 			: total !== undefined && total > WORKFLOW_RUNS_LISTED,
 		showMore: () => {
 			if (!isShown) setIsShown(true);
+			else if (data === undefined) void refetch();
 			else void fetchNextPage();
 		},
 		isLoading: isFetching,

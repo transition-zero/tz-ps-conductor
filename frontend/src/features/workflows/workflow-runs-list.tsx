@@ -24,7 +24,7 @@ export function WorkflowRunsList() {
 	const relative = useRelativeTime();
 	const { runs, shown, total } = useWorkflowRunContext();
 	const numbers = useWorkflowVersionNumbers(project, workflow, true);
-	const older = useWorkflowOlderRuns(project, workflow, total);
+	const older = useWorkflowOlderRuns(project, workflow, total, runs?.[0]?.id);
 	const newest = runs ?? [];
 	const listed = [
 		...newest,
