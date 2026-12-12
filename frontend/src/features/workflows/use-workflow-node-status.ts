@@ -15,7 +15,8 @@ export function useWorkflowNodeStatus(id: string):
 	const labels = useWorkflowNodeStatusLabels();
 	if (run?.node === undefined) return undefined;
 	return {
-		...labels(run.node, run.step, run.isLive),
+		// A name read out again each second would be noise, so it leaves out the time.
+		...labels(run.node, run.step, run.isLive, null),
 		isQueued: run.isLive && run.node.status === "not_started",
 		isRunning: run.node.status === "running",
 	};

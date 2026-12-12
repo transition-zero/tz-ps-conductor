@@ -13,13 +13,13 @@ export interface WorkflowNodeStatusLabel {
 
 /**
  * The words and dot of a node's status in a run. A running node's time is counted to
- * `now`, which the caller ticks.
+ * `now`, which the caller ticks, and left out when `now` is null.
  */
 export function useWorkflowNodeStatusLabels(): (
 	node: WorkflowRunNode,
 	step: WorkflowRunStep | undefined,
 	isLive: boolean,
-	now?: number,
+	now?: number | null,
 ) => WorkflowNodeStatusLabel {
 	const { t, i18n } = useLingui();
 	const labels = useRunStatusLabels();
@@ -33,6 +33,7 @@ export function useWorkflowNodeStatusLabels(): (
 			if (step === undefined) return word;
 			const end =
 				step.finished_at === null ? now : Date.parse(step.finished_at);
+			if (end === null) return word;
 			const elapsed = formatElapsed(
 				(end - Date.parse(step.started_at)) / 1000,
 				i18n,

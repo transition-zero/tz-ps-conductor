@@ -150,9 +150,15 @@ test("fades the steps a live run has not reached, and rings the running one", as
 
 	// Act
 	const save = await pill(/^Save step save, Queued$/);
-	const solve = await pill(/^Solve step solve, Running · 4[89]s$/);
+	const solve = await pill(/^Solve step solve, Running$/);
+	await userEvent.hover(statusOf(solve));
 
 	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(/^Running · 4[89]s$/),
+	);
 	expect(save).toHaveClass("opacity-60");
 	expect(solve).not.toHaveClass("opacity-60");
 	expect(solve.firstElementChild).toHaveClass("border-warning");
