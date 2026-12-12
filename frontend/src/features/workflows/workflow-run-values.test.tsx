@@ -230,6 +230,21 @@ test("puts the server's refusal on its field, and runs once it is corrected", as
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+test("shows the server's refusal in the dialog when no field carries it", async () => {
+	// Arrange
+	serve(RAISE_GAS);
+	answerStarts(() => refusedValue("retired", "No such input."));
+	await open();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(
+		await within(await dialog()).findByText("the run values hold 1 problem"),
+	).toBeVisible();
+});
+
 test("sends every input again on a refused Run from", async () => {
 	// Arrange
 	serve(RAISE_GAS);

@@ -176,17 +176,28 @@ export function useStartWorkflowRun(): {
 				void refetch();
 				return;
 			}
-			if (problem?.type === INVALID_VALUES && problem.errors !== undefined) {
+			if (problem?.type === INVALID_VALUES) {
 				const errors = Object.fromEntries(
-					problem.errors.flatMap(({ location, message }) =>
+					(problem.errors ?? []).flatMap(({ location, message }) =>
 						location.startsWith(VALUE_LOCATION)
 							? [[location.slice(VALUE_LOCATION.length), message]]
 							: [],
 					),
 				);
+				const isOnField = (form?.variables ?? []).some((variable) =>
+					Object.hasOwn(errors, variable.name),
+				);
 				useWorkflowRunStarts
 					.getState()
-					.ask(project, workflow, { ...request, askValues: true }, errors);
+					.ask(
+						project,
+						workflow,
+						{ ...request, askValues: true },
+						errors,
+						isOnField || typeof problem.detail !== "string"
+							? undefined
+							: problem.detail,
+					);
 				return;
 			}
 			if (problem?.type === STALE) {

@@ -279,6 +279,7 @@ export function WorkflowBar({
 					request={values?.request}
 					form={form ?? { name: workflow, variables: [], steps: [] }}
 					errors={values?.errors ?? NO_ERRORS}
+					detail={values?.detail}
 					savesFirst={savesFirst}
 					onRun={(sent) => {
 						if (values !== undefined)

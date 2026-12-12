@@ -108,6 +108,7 @@ export function WorkflowRunValuesDialog({
 	request,
 	form,
 	errors,
+	detail,
 	savesFirst,
 	onRun,
 	onClose,
@@ -115,6 +116,8 @@ export function WorkflowRunValuesDialog({
 	request: RunRequest | undefined;
 	form: WorkflowForm;
 	errors: Record<string, string>;
+	// The server's refusal when none of its errors names a field the dialog shows.
+	detail: string | undefined;
 	savesFirst: boolean;
 	onRun: (values: Record<string, unknown>) => void;
 	onClose: () => void;
@@ -132,6 +135,7 @@ export function WorkflowRunValuesDialog({
 						form={form}
 						sendsAll={request.from !== undefined}
 						errors={errors}
+						detail={detail}
 						savesFirst={savesFirst}
 						onRun={onRun}
 						onClose={onClose}
@@ -146,6 +150,7 @@ function WorkflowRunValuesForm({
 	form: workflow,
 	sendsAll,
 	errors,
+	detail,
 	savesFirst,
 	onRun,
 	onClose,
@@ -153,6 +158,7 @@ function WorkflowRunValuesForm({
 	form: WorkflowForm;
 	sendsAll: boolean;
 	errors: Record<string, string>;
+	detail: string | undefined;
 	savesFirst: boolean;
 	onRun: (values: Record<string, unknown>) => void;
 	onClose: () => void;
@@ -315,6 +321,11 @@ function WorkflowRunValuesForm({
 					}}
 				</values.Field>
 			))}
+			{detail !== undefined && (
+				<p role="alert" className="text-xs text-destructive">
+					{detail}
+				</p>
+			)}
 			<DialogFooter>
 				<Button type="button" variant="outline" onClick={onClose}>
 					{t`Cancel`}

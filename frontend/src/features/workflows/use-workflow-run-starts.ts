@@ -7,25 +7,29 @@ export type RunRequest = {
 	values?: Record<string, unknown>;
 };
 
+type Asking = {
+	request: RunRequest;
+	errors: Record<string, string>;
+	detail: string | undefined;
+};
+
 const startsKey = (project: string, name: string) =>
 	JSON.stringify([project, name]);
 
 /**
  * In memory: the start whose inputs the values dialog asks for, with the refusal of
- * each field, by workflow; and the `Idempotency-Key` of each start the server did not
+ * each field and the server's own words when no field carries one, by workflow; and the `Idempotency-Key` of each start the server did not
  * answer, by what it sent, so sending it again names the same run.
  */
 export const useWorkflowRunStarts = create<{
-	asking: Record<
-		string,
-		{ request: RunRequest; errors: Record<string, string> }
-	>;
+	asking: Record<string, Asking>;
 	keys: Record<string, string>;
 	ask: (
 		project: string,
 		name: string,
 		request: RunRequest,
 		errors?: Record<string, string>,
+		detail?: string,
 	) => void;
 	closeAsking: (project: string, name: string) => void;
 	keyFor: (sent: string) => string;
@@ -34,9 +38,12 @@ export const useWorkflowRunStarts = create<{
 }>((set, get) => ({
 	asking: {},
 	keys: {},
-	ask: (project, name, request, errors = {}) =>
+	ask: (project, name, request, errors = {}, detail = undefined) =>
 		set(({ asking }) => ({
-			asking: { ...asking, [startsKey(project, name)]: { request, errors } },
+			asking: {
+				...asking,
+				[startsKey(project, name)]: { request, errors, detail },
+			},
 		})),
 	closeAsking: (project, name) =>
 		set(({ asking }) => {
@@ -56,10 +63,7 @@ export const useWorkflowRunStarts = create<{
 }));
 
 export const askingOf = (
-	asking: Record<
-		string,
-		{ request: RunRequest; errors: Record<string, string> }
-	>,
+	asking: Record<string, Asking>,
 	project: string,
 	name: string,
 ) => {
