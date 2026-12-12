@@ -17,6 +17,7 @@ export const WorkflowRunContext = createContext<WorkflowRunContextValue>({
 	shown: undefined,
 	live: undefined,
 	nodes: undefined,
+	nodesError: null,
 	steps: new Map(),
 	isLive: false,
 	form: null,

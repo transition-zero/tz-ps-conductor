@@ -33,7 +33,7 @@ import { WorkflowOutputNotice } from "@/features/workflows/workflow-output-notic
 import { WorkflowOutputTables } from "@/features/workflows/workflow-output-tables";
 import { WorkflowOutputValue } from "@/features/workflows/workflow-output-value";
 import { WorkflowPassCircles } from "@/features/workflows/workflow-pass-circles";
-import { problemOf } from "@/lib/errors";
+import { isClientError, problemOf } from "@/lib/errors";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { PlayIcon } from "@/ui/icons";
@@ -202,8 +202,20 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	const { t } = useLingui();
 	const label = useNodeLabel(node);
 	const preview = useWorkflowStepPreview(node.id);
-	const { isLive } = useWorkflowRunContext();
-	if (preview === undefined) return null;
+	const { isLive, shown, nodesError } = useWorkflowRunContext();
+	if (preview === undefined) {
+		if (shown === undefined) return null;
+		const refused = isClientError(nodesError)
+			? (problemOf(nodesError)?.detail ?? t`Could not load the output.`)
+			: undefined;
+		return (
+			<WorkflowOutputNotice
+				title={<NoticeTitle label={label} runId={shown.id} />}
+			>
+				{refused ?? <Skeletons />}
+			</WorkflowOutputNotice>
+		);
+	}
 	const { runId, query } = preview;
 	const status = preview.node?.status;
 	const run = shortId(runId);

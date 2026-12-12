@@ -475,6 +475,42 @@ test.each([
 	},
 );
 
+test("shows the server's detail when the run's nodes are refused", async () => {
+	// Arrange
+	const detail = "This run's record cannot be read.";
+	serveRun();
+	server.use(
+		getListWorkflowRunNodesMockHandler(() => {
+			throw refusal(409, "workflow-run-unreadable", detail);
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await within(pane()).findByText(detail)).toBeVisible();
+	expect(within(pane()).getByText("· run 3f9a2c71")).toBeVisible();
+});
+
+test("shows skeletons while the run's nodes are first read", async () => {
+	// Arrange
+	serveRun();
+	server.use(
+		getListWorkflowRunNodesMockHandler(async () => {
+			await delay("infinite");
+			return ended();
+		}),
+	);
+
+	// Act
+	await open();
+	await within(pane()).findByText("· run 3f9a2c71");
+
+	// Assert
+	expect(pane().querySelectorAll("[data-slot=skeleton]")).toHaveLength(3);
+});
+
 test("marks the output out of date, and runs to it", async () => {
 	// Arrange
 	const sent: WorkflowRunCreate[] = [];
