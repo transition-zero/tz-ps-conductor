@@ -18,6 +18,8 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	renderWithRouter,
@@ -27,6 +29,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { withoutWebLocks } from "@/test/web-locks";
 
 const DAY = 86_400_000;
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
@@ -276,6 +279,189 @@ test("the name in the details renames the project in place, and the page follows
 		}),
 	).toBeInTheDocument();
 	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
+});
+
+test("renaming the project moves its unsaved workflows to the new name", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	const { router, details } = await openDetails();
+
+	// Act
+	await renameInDetails(details, "Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	const { drafts } = useWorkflowDrafts.getState();
+	expect(Object.keys(drafts["Aurelia v2"] ?? {})).toEqual(["raise-gas"]);
+	expect(drafts.Aurelia).toBeUndefined();
+});
+
+test("deleting the project drops its unsaved workflows", async () => {
+	// Arrange
+	const { create } = useWorkflowDrafts.getState();
+	const form = { name: "raise-gas", variables: [], steps: [] };
+	await create("Aurelia", "raise-gas", form);
+	await create("Other", "raise-gas", form);
+	server.use(getDeleteProjectMockHandler());
+	const { router, details } = await openDetails();
+	await userEvent.click(
+		details.getByRole("button", { name: "Actions for Aurelia" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete Aurelia?" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Type Aurelia to confirm" }),
+		"Aurelia",
+	);
+
+	const leaving: string[][] = [];
+	const unsubscribe = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+		if (toLocation.pathname === "/projects")
+			leaving.push(Object.keys(useWorkflowDrafts.getState().drafts));
+	});
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
+	unsubscribe();
+	expect(leaving).toEqual([["Other"]]);
+	expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual(["Other"]);
+});
+
+test("a rename the browser cannot move the unsaved workflows for still follows the new name", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	const { router, details } = await openDetails();
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+
+	// Act
+	await renameInDetails(details, "Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByText(
+			"Could not move this project's unsaved workflows in this browser.",
+		),
+	).toBeVisible();
+});
+
+test("a delete the browser cannot remove the unsaved workflows for still leaves the project", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	server.use(getDeleteProjectMockHandler());
+	const { router, details } = await openDetails();
+	await userEvent.click(
+		details.getByRole("button", { name: "Actions for Aurelia" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete Aurelia?" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Type Aurelia to confirm" }),
+		"Aurelia",
+	);
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
+	expect(await screen.findByText("Deleted Aurelia")).toBeVisible();
+	expect(
+		screen.getByText(
+			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).toBeVisible();
+});
+
+test("a delete without Web Locks the browser cannot remove the unsaved workflows for still leaves the project", async () => {
+	// Arrange
+	withoutWebLocks();
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	server.use(getDeleteProjectMockHandler());
+	const { router, details } = await openDetails();
+	await userEvent.click(
+		details.getByRole("button", { name: "Actions for Aurelia" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete Aurelia?" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Type Aurelia to confirm" }),
+		"Aurelia",
+	);
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
+	expect(await screen.findByText("Deleted Aurelia")).toBeVisible();
+	expect(
+		screen.getByText(
+			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).toBeVisible();
+});
+
+test("a rename without Web Locks the browser cannot move the unsaved workflows for still follows the new name", async () => {
+	// Arrange
+	withoutWebLocks();
+	await useWorkflowDrafts.getState().create("Aurelia", "raise-gas", {
+		name: "raise-gas",
+		variables: [],
+		steps: [],
+	});
+	const { router, details } = await openDetails();
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+
+	// Act
+	await renameInDetails(details, "Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	expect(
+		await screen.findByText(
+			"Could not move this project's unsaved workflows in this browser.",
+		),
+	).toBeVisible();
 });
 
 test("a name already taken keeps the details open on the typed name with the server's word", async () => {

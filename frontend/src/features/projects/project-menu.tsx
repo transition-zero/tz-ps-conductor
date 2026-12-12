@@ -15,6 +15,7 @@ import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import {
 	removeListItems,
@@ -133,6 +134,15 @@ export function ProjectMenuDialogs() {
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		await useWorkflowDrafts
+			.getState()
+			.dropProject(name)
+			.catch(() =>
+				toast.add({
+					title: t`Could not remove this project's unsaved workflows in this browser.`,
+					type: "error",
+				}),
+			);
 		await onDeleted?.();
 		removePath(queryClient, getGetProjectQueryKey(name)[0]);
 		queryClient.removeQueries({

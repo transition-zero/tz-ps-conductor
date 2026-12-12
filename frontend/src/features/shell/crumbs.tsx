@@ -2,7 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useMatch } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -12,6 +12,7 @@ import {
 	getListNetworkVersionsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	type ReactElement,
 	type ReactNode,
@@ -36,6 +37,13 @@ import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
 import { useCurrentPlace } from "@/features/shell/use-current-place";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	storedWorkflowNames,
+	unversionedDraftNames,
+	workflowsAvailable,
+} from "@/features/workflows/utils";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -55,6 +63,7 @@ import {
 	HistoryIcon,
 	LockIcon,
 	type LucideIcon,
+	PlusIcon,
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -402,6 +411,115 @@ export function NetworkCrumb({
 			</Switcher>
 			<Slash />
 		</>
+	);
+}
+
+function WorkflowList({
+	project,
+	name,
+	opensDraft,
+	query,
+}: {
+	project: string;
+	name: string;
+	opensDraft: boolean;
+	query: string;
+}) {
+	const { t } = useLingui();
+	const { data, isError } = useQuery(getListWorkflowsQueryOptions(project));
+	const drafts = useWorkflowDrafts((state) => state.drafts);
+	const failed = isError && data === undefined;
+	if (data === undefined && !failed) return null;
+	const listed = [
+		...unversionedDraftNames(drafts, project).map((each) => ({
+			name: each,
+			draft: true,
+		})),
+		...storedWorkflowNames(data?.items ?? []).map((each) => ({
+			name: each,
+			draft: false,
+		})),
+	].filter((each) => matches(each.name, query));
+	const searched = query.trim();
+	return (
+		<>
+			{listed.length === 0 &&
+				(searched !== "" ? (
+					<NoMatch>{t`No workflows match “${searched}”`}</NoMatch>
+				) : (
+					!failed && <NoMatch>{t`No workflows yet`}</NoMatch>
+				))}
+			{listed.map((each) => (
+				<DropdownMenuItem
+					key={`${each.draft}/${each.name}`}
+					render={
+						<Link
+							to="/projects/$project/workflows/$workflow"
+							params={{ project, workflow: each.name }}
+							search={each.draft ? { draft: true } : {}}
+						/>
+					}
+				>
+					<span className="min-w-0 flex-1 truncate">{each.name}</span>
+					{each.draft && (
+						<span className="text-xs text-muted-foreground">{t`Unsaved`}</span>
+					)}
+					{each.name === name && each.draft === opensDraft && <CheckIcon />}
+				</DropdownMenuItem>
+			))}
+			{failed && <NoMatch>{t`Could not load the workflows`}</NoMatch>}
+		</>
+	);
+}
+
+export function WorkflowCrumb({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t } = useLingui();
+	const [query, setQuery] = useState("");
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const opens = useMatch({
+		from: "/_shell/projects/$project/workflows/$workflow",
+		shouldThrow: false,
+	})?.context.opens;
+	const available = workflowsAvailable(capabilities.data);
+	return (
+		<Switcher
+			label={t`Workflow ${name}, switch workflow`}
+			title={name}
+			className="max-w-90"
+			trigger={
+				<>
+					<span className="truncate text-foreground">{name}</span>
+					<ChevronDownIcon className="size-4 shrink-0" />
+				</>
+			}
+			search={t`Search workflows`}
+			query={{ value: query, onValueChange: setQuery }}
+			footer={
+				available
+					? [
+							{
+								label: t`New workflow`,
+								Icon: PlusIcon,
+								link: null,
+								onSelect: () => useNewWorkflow.getState().open(project),
+							},
+						]
+					: []
+			}
+		>
+			<WorkflowList
+				project={project}
+				name={name}
+				opensDraft={opens === "draft"}
+				query={query}
+			/>
+		</Switcher>
 	);
 }
 

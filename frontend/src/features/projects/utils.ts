@@ -7,6 +7,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
+import { WORKFLOWS_SORTS } from "@/features/workflows/constants";
 
 export const allProjectsQueryOptions = () =>
 	queryOptions({
@@ -53,14 +54,21 @@ export function validateProjectsSearch(
 	};
 }
 
-export type ProjectSearch = { search?: string; sort?: string };
+export type ProjectSearch = {
+	search?: string;
+	sort?: string;
+	wsearch?: string;
+	wsort?: string;
+};
 
 export function validateProjectSearch(
 	search: Record<string, unknown>,
 ): ProjectSearch {
-	const { search: text, sort } = search;
+	const { search: text, sort, wsearch, wsort } = search;
 	return {
 		search: searchText(text),
 		sort: NETWORKS_SORTS.find((value) => value === sort),
+		wsearch: searchText(wsearch),
+		wsort: WORKFLOWS_SORTS.find((value) => value === wsort),
 	};
 }

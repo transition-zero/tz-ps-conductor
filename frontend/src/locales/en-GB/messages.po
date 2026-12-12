@@ -43,6 +43,14 @@ msgstr "· now v{number}"
 msgid "· on v{number}"
 msgstr "· on v{number}"
 
+#: src/features/workflows/utils.ts
+msgid "“{name}” is a Python keyword. Choose another name."
+msgstr "“{name}” is a Python keyword. Choose another name."
+
+#: src/features/workflows/utils.ts
+msgid "“{name}” is reserved. Choose another name."
+msgstr "“{name}” is reserved. Choose another name."
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
@@ -262,6 +270,11 @@ msgstr "{0, plural, one {# warning} other {# warnings}}"
 msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 
+#. placeholder {0}: unkept.length
+#: src/features/projects/projects-table.tsx
+msgid "{0, plural, one {Could not remove this project's unsaved workflows in this browser.} other {Could not remove these projects' unsaved workflows in this browser.}}"
+msgstr "{0, plural, one {Could not remove this project's unsaved workflows in this browser.} other {Could not remove these projects' unsaved workflows in this browser.}}"
+
 #. placeholder {0}: files.length
 #: src/features/networks/utils.ts
 msgid "{0, plural, one {Couldn't import # file.} other {Couldn't import # files.}}"
@@ -328,6 +341,11 @@ msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 #: src/features/components/no-matching-rows.tsx
 msgid "{0, plural, one {the filter on {named}} other {the filters on {named}}}"
 msgstr "{0, plural, one {the filter on {named}} other {the filters on {named}}}"
+
+#. placeholder {0}: draft.edits
+#: src/features/workflows/workflow-bar.tsx
+msgid "{0, plural, one {Unsaved · # change} other {Unsaved · # changes}}"
+msgstr "{0, plural, one {Unsaved · # change} other {Unsaved · # changes}}"
 
 #. placeholder {0}: components.length
 #: src/features/series/import-sheet-guard.tsx
@@ -1817,6 +1835,10 @@ msgstr "{planRows} · {planColumns}"
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
+#: src/features/workflows/new-workflow-dialog.tsx
+msgid "{project} no longer exists."
+msgstr "{project} no longer exists."
+
 #: src/features/networks/import-queue.tsx
 msgid "{refused, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
 msgstr "{refused, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
@@ -2401,6 +2423,10 @@ msgstr "A view named {name} exists now, so Undo was not applied."
 msgid "A view named {taken} already exists."
 msgstr "A view named {taken} already exists."
 
+#: src/features/workflows/workflows-section.tsx
+msgid "A workflow runs steps on a network in order: read it, change it, solve it, and keep what it finds."
+msgstr "A workflow runs steps on a network in order: read it, change it, solve it, and keep what it finds."
+
 #: src/features/forms/field-help.tsx
 msgid "About {label}"
 msgstr "About {label}"
@@ -2415,6 +2441,7 @@ msgid "Actions for {0}"
 msgstr "Actions for {0}"
 
 #: src/features/networks/network-menu.tsx
+#: src/features/workflows/workflows-table.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
@@ -2891,6 +2918,10 @@ msgstr "Avg load"
 msgid "Back"
 msgstr "Back"
 
+#: src/features/workflows/workflow-not-found.tsx
+msgid "Back to {project}"
+msgstr "Back to {project}"
+
 #: src/features/visualisation/customise.tsx
 msgid "Back to Customise"
 msgstr "Back to Customise"
@@ -3113,6 +3144,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/welcome/welcome-dialog.tsx
+#: src/features/workflows/new-workflow-dialog.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -3416,6 +3448,7 @@ msgid "Close toast"
 msgstr "Close toast"
 
 #: src/features/visualisation/markdown-card.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "Code"
 msgstr "Code"
 
@@ -3793,6 +3826,10 @@ msgstr "Could not check on the import. It may still be running."
 msgid "Could not check the latest version. Your draft is kept."
 msgstr "Could not check the latest version. Your draft is kept."
 
+#: src/features/workflows/new-workflow-dialog.tsx
+msgid "Could not check the project. Try again."
+msgstr "Could not check the project. Try again."
+
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
@@ -3839,6 +3876,11 @@ msgstr "Could not delete the network. Try again."
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
+#: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflows-table.tsx
+msgid "Could not discard the workflow in this browser."
+msgstr "Could not discard the workflow in this browser."
+
 #: src/features/solve/solver-log.tsx
 msgid "Could not download the log."
 msgstr "Could not download the log."
@@ -3867,6 +3909,10 @@ msgstr "Could not import {name}"
 msgid "Could not import the series."
 msgstr "Could not import the series."
 
+#: src/features/workflows/new-workflow-dialog.tsx
+msgid "Could not keep the workflow in this browser."
+msgstr "Could not keep the workflow in this browser."
+
 #: src/features/projects/projects-page.tsx
 msgid "Could not load projects"
 msgstr "Could not load projects"
@@ -3879,6 +3925,16 @@ msgstr "Could not load the dashboards"
 #: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
+
+#: src/features/workflows/workflow-load-failed.tsx
+msgid "Could not load the workflow"
+msgstr "Could not load the workflow"
+
+#: src/features/shell/crumbs.tsx
+#: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflows-section.tsx
+msgid "Could not load the workflows"
+msgstr "Could not load the workflows"
 
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
@@ -3905,6 +3961,10 @@ msgstr "Could not load your networks"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
+
+#: src/features/projects/use-rename-project.ts
+msgid "Could not move this project's unsaved workflows in this browser."
+msgstr "Could not move this project's unsaved workflows in this browser."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Could not read the current version."
@@ -3972,6 +4032,10 @@ msgstr "Could not read your draft."
 #: src/features/solve/solver-log.tsx
 msgid "Could not refresh the solver's output."
 msgstr "Could not refresh the solver's output."
+
+#: src/features/projects/project-menu.tsx
+msgid "Could not remove this project's unsaved workflows in this browser."
+msgstr "Could not remove this project's unsaved workflows in this browser."
 
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
@@ -4123,6 +4187,10 @@ msgstr "Counting…"
 #: src/features/visualisation/filters.ts
 msgid "countries"
 msgstr "countries"
+
+#: src/features/workflows/new-workflow-dialog.tsx
+msgid "Create"
+msgstr "Create"
 
 #: src/features/networks/blank-network-panel.tsx
 msgid "Create network"
@@ -4501,6 +4569,8 @@ msgstr "Differ by kind"
 #: src/features/drafts/draft-header-controls.tsx
 #: src/features/drafts/stale-draft-band.tsx
 #: src/features/shell/crumbs.tsx
+#: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflows-table.tsx
 msgid "Discard"
 msgstr "Discard"
 
@@ -5863,6 +5933,10 @@ msgstr "It isn't a {first} file."
 msgid "It isn't a {first} or {second} file."
 msgstr "It isn't a {first} or {second} file."
 
+#: src/features/workflows/workflow-not-found.tsx
+msgid "It may have been renamed."
+msgstr "It may have been renamed."
+
 #: src/features/drafts/move-on-rename.ts
 msgid "It stays in this browser under the old name, {from}."
 msgstr "It stays in this browser under the old name, {from}."
@@ -5978,6 +6052,10 @@ msgstr "Largest first"
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Last dashboard"
 msgstr "Last dashboard"
+
+#: src/features/workflows/workflows-table.tsx
+msgid "Last run"
+msgstr "Last run"
 
 #: src/features/networks/export-tray-row.tsx
 msgid "Last seen exporting, {ago}"
@@ -6542,6 +6620,8 @@ msgstr "name"
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx
+#: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflows-table.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -6577,6 +6657,10 @@ msgstr "Name is"
 #: src/features/series/series-page-filters.tsx
 msgid "Name is {text}"
 msgstr "Name is {text}"
+
+#: src/features/workflows/workflows-table.tsx
+msgid "Name taken"
+msgstr "Name taken"
 
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
@@ -6653,6 +6737,10 @@ msgstr "Networks"
 msgid "Networks you create or import appear here."
 msgstr "Networks you create or import appear here."
 
+#: src/features/workflows/workflows-table.tsx
+msgid "Never run"
+msgstr "Never run"
+
 #: src/features/components/import-dialog.tsx
 #: src/features/visualisation/chart-card.tsx
 msgid "New"
@@ -6710,6 +6798,12 @@ msgstr "New series"
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "New table"
 msgstr "New table"
+
+#: src/features/shell/crumbs.tsx
+#: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflows-section.tsx
+msgid "New workflow"
+msgstr "New workflow"
 
 #: src/features/history/compare-versions.tsx
 msgid "Newer version"
@@ -6934,6 +7028,7 @@ msgid "No rows to show"
 msgstr "No rows to show"
 
 #: src/features/solve/run-card.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "No runs yet"
 msgstr "No runs yet"
 
@@ -7028,6 +7123,23 @@ msgstr "No values to draw."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
+#: src/features/workflows/workflow-not-found.tsx
+msgid "No workflow named {workflow}"
+msgstr "No workflow named {workflow}"
+
+#: src/features/workflows/workflows-section.tsx
+msgid "No workflows found. Try a different name."
+msgstr "No workflows found. Try a different name."
+
+#: src/features/shell/crumbs.tsx
+msgid "No workflows match “{searched}”"
+msgstr "No workflows match “{searched}”"
+
+#: src/features/shell/crumbs.tsx
+#: src/features/workflows/workflows-section.tsx
+msgid "No workflows yet"
+msgstr "No workflows yet"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "node"
@@ -7104,6 +7216,10 @@ msgstr "Not available on this computer"
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/workflows/use-workflow-run-status-labels.ts
+msgid "Not converged"
+msgstr "Not converged"
+
 #. placeholder {0}: ignored.join(", ")
 #: src/features/visualisation/metric-card.tsx
 msgid "Not filtered by {0}"
@@ -7132,6 +7248,10 @@ msgstr "Not run"
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Not saved"
 msgstr "Not saved"
+
+#: src/features/workflows/workflows-table.tsx
+msgid "Not saved yet"
+msgstr "Not saved yet"
 
 #: src/features/component-panel/panel-control.tsx
 #: src/features/networks/network-facts.tsx
@@ -7328,6 +7448,7 @@ msgstr "Only selected"
 #: src/features/palette/command-palette.tsx
 #: src/features/runs/use-open-solve-action.ts
 #: src/features/series/series-panel.tsx
+#: src/features/workflows/workflows-table.tsx
 msgid "Open"
 msgstr "Open"
 
@@ -7487,6 +7608,10 @@ msgstr "Out of memory"
 #: src/features/solve/run-outcome.tsx
 msgid "Outcome"
 msgstr "Outcome"
+
+#: src/features/workflows/workflow-dock.tsx
+msgid "Output"
+msgstr "Output"
 
 #. placeholder {0}: shortId(runId)
 #: src/features/series/series-page.tsx
@@ -7703,6 +7828,10 @@ msgstr "Projects"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Prompt your agent:"
 msgstr "Prompt your agent:"
+
+#: src/features/workflows/utils.ts
+msgid "Put a letter or digit on each side of every hyphen."
+msgstr "Put a letter or digit on each side of every hyphen."
 
 #: src/features/networks/import-network-panel.tsx
 msgid "PyPSA netCDF (.nc)"
@@ -8004,6 +8133,10 @@ msgstr "Reset to preset"
 msgid "Reset zoom"
 msgstr "Reset zoom"
 
+#: src/features/workflows/workflow-editor-frame.tsx
+msgid "Resize dock"
+msgstr "Resize dock"
+
 #: src/features/components/grid-beside-panel.tsx
 msgid "Resize panel"
 msgstr "Resize panel"
@@ -8227,6 +8360,7 @@ msgid "Running"
 msgstr "Running"
 
 #: src/features/welcome/welcome-dialog.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "Runs"
 msgstr "Runs"
 
@@ -8445,6 +8579,11 @@ msgstr "Search to see more values"
 msgid "Search values"
 msgstr "Search values"
 
+#: src/components/search-box.tsx
+#: src/features/shell/crumbs.tsx
+msgid "Search workflows"
+msgstr "Search workflows"
+
 #: src/features/palette/command-palette.tsx
 msgid "Search…"
 msgstr "Search…"
@@ -8452,6 +8591,14 @@ msgstr "Search…"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "See what changed between versions and go back to any earlier one."
 msgstr "See what changed between versions and go back to any earlier one."
+
+#: src/features/workflows/workflow-dock.tsx
+msgid "Select a step to see what it gave in the run."
+msgstr "Select a step to see what it gave in the run."
+
+#: src/features/workflows/workflow-dock.tsx
+msgid "Select a step."
+msgstr "Select a step."
 
 #: src/components/value-checklist.tsx
 #: src/features/visualisation/filter-values.tsx
@@ -9084,6 +9231,10 @@ msgstr "start from a blank network or import your own"
 msgid "Start of the time window"
 msgstr "Start of the time window"
 
+#: src/features/workflows/utils.ts
+msgid "Start with a lower-case letter."
+msgstr "Start with a lower-case letter."
+
 #: src/features/statistics/utils.ts
 msgid "Start-up opex"
 msgstr "Start-up opex"
@@ -9108,6 +9259,7 @@ msgid "Status"
 msgstr "Status"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/workflows/workflow-dock.tsx
 msgid "Step"
 msgstr "Step"
 
@@ -9141,6 +9293,7 @@ msgid "Stop following"
 msgstr "Stop following"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/workflows/use-workflow-run-status-labels.ts
 msgid "Stopped"
 msgstr "Stopped"
 
@@ -10149,6 +10302,10 @@ msgstr "This network's framework describes no buses to draw."
 msgid "This page could not be loaded"
 msgstr "This page could not be loaded"
 
+#: src/features/workflows/utils.ts
+msgid "This project already has a workflow named {name}."
+msgstr "This project already has a workflow named {name}."
+
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
@@ -10580,6 +10737,12 @@ msgstr "unknown failure"
 msgid "Unknown failure"
 msgstr "Unknown failure"
 
+#: src/features/shell/crumbs.tsx
+#: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflows-table.tsx
+msgid "Unsaved"
+msgstr "Unsaved"
+
 #: src/features/components/use-range-writes.tsx
 msgid "Untick"
 msgstr "Untick"
@@ -10605,6 +10768,7 @@ msgstr "Update"
 
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/projects-table.tsx
+#: src/features/workflows/workflows-table.tsx
 msgid "Updated"
 msgstr "Updated"
 
@@ -10647,6 +10811,10 @@ msgstr "Use {suggestion}"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion} for {entryName}"
 msgstr "Use {suggestion} for {entryName}"
+
+#: src/features/workflows/utils.ts
+msgid "Use lower-case letters, digits and hyphens."
+msgstr "Use lower-case letters, digits and hyphens."
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Use the default"
@@ -11023,10 +11191,24 @@ msgstr "Without a series"
 msgid "Work with an AI agent"
 msgstr "Work with an AI agent"
 
+#: src/features/shell/crumbs.tsx
+msgid "Workflow {name}, switch workflow"
+msgstr "Workflow {name}, switch workflow"
+
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx
 msgid "Workflow run"
 msgstr "Workflow run"
+
+#: src/features/workflows/workflows-section.tsx
+#: src/features/workflows/workflows-table.tsx
+msgid "Workflows"
+msgstr "Workflows"
+
+#: src/features/workflows/workflow-editor-frame.tsx
+#: src/features/workflows/workflows-section.tsx
+msgid "Workflows are not available here"
+msgstr "Workflows are not available here"
 
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Working out…"

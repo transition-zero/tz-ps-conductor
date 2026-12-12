@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import {
 	getGetProjectQueryKey,
@@ -8,10 +9,13 @@ import { holdProject } from "@/features/drafts/draft-lock";
 import { moveProjectDraftsOnRename } from "@/features/drafts/move-on-rename";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
+import { toast } from "@/ui/toast";
 
 export function useRenameProject() {
+	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const followRename = useFollowRename();
 	const updateProject = useUpdateProject();
@@ -38,6 +42,15 @@ export function useRenameProject() {
 			track("project_renamed");
 			queryClient.setQueryData(getGetProjectQueryKey(saved.name), saved);
 			await moveProjectDraftsOnRename(from, saved.name, locked);
+			await useWorkflowDrafts
+				.getState()
+				.moveProject(from, saved.name)
+				.catch(() =>
+					toast.add({
+						title: t`Could not move this project's unsaved workflows in this browser.`,
+						type: "error",
+					}),
+				);
 			return saved;
 		});
 		if (!held.ran) return held.why;
