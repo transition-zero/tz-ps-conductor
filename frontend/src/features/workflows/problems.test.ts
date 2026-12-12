@@ -1,0 +1,197 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { describe, expect, test } from "vitest";
+import {
+	findSaveTargetProblems,
+	joinProblems,
+	type PlaceableError,
+	placeProblem,
+	problemSpan,
+	type WorkflowProblem,
+} from "@/features/workflows/problems";
+import { RAISE_GAS } from "@/test/workflows";
+
+const refusal = (fields: Partial<PlaceableError>): PlaceableError => ({
+	location: "",
+	message: "refused",
+	step_id: null,
+	parameter: null,
+	...fields,
+});
+
+const withSave = (keywords: Record<string, unknown>): WorkflowForm => ({
+	...RAISE_GAS,
+	steps: [
+		...RAISE_GAS.steps.slice(0, -1),
+		{
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: keywords as never,
+		},
+	],
+});
+
+describe("placeProblem", () => {
+	test("places a refusal on its step and parameter", () => {
+		// Act
+		const problem = placeProblem(
+			refusal({
+				message: "Amount needs a number.",
+				step_id: "raise",
+				parameter: "p_nom",
+			}),
+			RAISE_GAS,
+			"check",
+		);
+
+		// Assert
+		expect(problem).toEqual({
+			message: "Amount needs a number.",
+			stepId: "raise",
+			parameter: "p_nom",
+			source: "check",
+		});
+	});
+
+	test("finds the step from the location when the refusal names none", () => {
+		// Act
+		const problem = placeProblem(
+			refusal({ location: "steps.1.body.2.keywords.p_nom" }),
+			RAISE_GAS,
+			"save",
+		);
+
+		// Assert
+		expect(problem.stepId).toBe("raise");
+	});
+
+	test("takes the parameter a missing-argument message quotes", () => {
+		// Act
+		const problem = placeProblem(
+			refusal({
+				message: "step 'load': missing a required argument: 'version'",
+				step_id: "load",
+			}),
+			RAISE_GAS,
+			"check",
+		);
+
+		// Assert
+		expect(problem.parameter).toBe("version");
+	});
+
+	test("leaves a problem unplaced when its step is gone", () => {
+		// Act
+		const problem = placeProblem(
+			refusal({ message: "Gone.", step_id: "gone", parameter: "p_nom" }),
+			RAISE_GAS,
+			"check",
+		);
+
+		// Assert
+		expect(problem).toEqual({ message: "Gone.", source: "check" });
+	});
+});
+
+describe("problemSpan", () => {
+	const problem = (fields: Partial<WorkflowProblem>): WorkflowProblem => ({
+		message: "refused",
+		source: "check",
+		...fields,
+	});
+
+	test("spans an expression from the position the error gives", () => {
+		// Act
+		const span = problemSpan(
+			problem({ position: 4, end: 12 }),
+			"sum(Generatr.p)",
+		);
+
+		// Assert
+		expect(span).toEqual({ start: 4, end: 12 });
+	});
+
+	test('spans an expression from "at position N" in the message, to the end of the word', () => {
+		// Act
+		const span = problemSpan(
+			problem({ message: "Refused on PyPSA at position 4: no Generatr." }),
+			"sum(Generatr.p)",
+		);
+
+		// Assert
+		expect(span).toEqual({ start: 4, end: 12 });
+	});
+
+	test("counts the position in code points", () => {
+		// Act
+		const span = problemSpan(
+			problem({ message: "Unknown name at position 5." }),
+			"é😀 + Gen",
+		);
+
+		// Assert
+		expect(span).toEqual({ start: 6, end: 9 });
+	});
+
+	test("marks the one character at a position that starts no word", () => {
+		// Act
+		const span = problemSpan(
+			problem({ message: "Unexpected at position 4." }),
+			"a + + b",
+		);
+
+		// Assert
+		expect(span).toEqual({ start: 4, end: 5 });
+	});
+
+	test("spans nothing when neither gives a position", () => {
+		// Act
+		const span = problemSpan(problem({}), "sum(Generatr.p)");
+
+		// Assert
+		expect(span).toBeUndefined();
+	});
+});
+
+test("finds a Save step that saves to no network, and one that saves to both", () => {
+	// Arrange
+	const base = { $var: "base" };
+
+	// Act
+	const none = findSaveTargetProblems(withSave({ as_new_version_of: null }));
+	const both = findSaveTargetProblems(
+		withSave({ as_new_version_of: base, as_new_network: base }),
+	);
+	const one = findSaveTargetProblems(RAISE_GAS);
+
+	// Assert
+	expect(none).toEqual([
+		{ stepId: "save", parameter: "as_new_version_of", kind: "none" },
+	]);
+	expect(both).toEqual([
+		{ stepId: "save", parameter: "as_new_version_of", kind: "both" },
+	]);
+	expect(one).toEqual([]);
+});
+
+test("shows a save problem the check also found once", () => {
+	// Arrange
+	const check: WorkflowProblem = {
+		message: "Amount needs a number.",
+		stepId: "raise",
+		parameter: "p_nom",
+		source: "check",
+	};
+	const other: WorkflowProblem = { message: "Other.", source: "save" };
+	const client: WorkflowProblem = { message: "Client.", source: "client" };
+
+	// Act
+	const joined = joinProblems(
+		check,
+		[{ ...check, source: "save" }, other],
+		[client],
+	);
+
+	// Assert
+	expect(joined).toEqual([check, other, client]);
+});
