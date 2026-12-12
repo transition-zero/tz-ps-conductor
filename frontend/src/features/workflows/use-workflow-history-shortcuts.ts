@@ -9,7 +9,7 @@ const isKey = (event: KeyboardEvent, letter: "z" | "y") =>
 		: event.code === `Key${letter.toUpperCase()}`;
 
 // ⌘Z and ⇧⌘Z on a Mac; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y elsewhere. They stand aside in a
-// field, where the browser's own undo wins, and in a dialog.
+// field, where the browser's own undo wins, in a list a picker opens, and in a dialog.
 export function useWorkflowHistoryShortcuts({
 	undo,
 	redo,
@@ -38,7 +38,9 @@ export function useWorkflowHistoryShortcuts({
 					target.tagName === "TEXTAREA" ||
 					target.tagName === "SELECT" ||
 					target.isContentEditable ||
-					target.closest('[role="dialog"],[role="alertdialog"]'))
+					target.closest(
+						'[role="dialog"],[role="alertdialog"],[role="combobox"],[role="listbox"],[role="option"]',
+					))
 			)
 				return;
 			if (isUndo && canUndo) {

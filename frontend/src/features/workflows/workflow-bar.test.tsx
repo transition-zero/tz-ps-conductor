@@ -1,6 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	act,
@@ -137,6 +137,28 @@ test("undoes with ⌘Z and redoes with ⇧⌘Z, but not while typing in a field"
 	// Assert
 	expect(await screen.findByText("Unsaved · 1 change")).toBeVisible();
 });
+
+test.each(["combobox", "listbox", "option"])(
+	"leaves ⌘Z to a focused %s",
+	async (role) => {
+		// Arrange
+		await open();
+		await inputs();
+		editStored(50);
+		await screen.findByText("Unsaved · 1 change");
+		const control = document.createElement("button");
+		control.setAttribute("role", role);
+		document.body.append(control);
+		onTestFinished(() => control.remove());
+
+		// Act
+		control.focus();
+		await userEvent.keyboard("{Control>}z{/Control}");
+
+		// Assert
+		expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+	},
+);
 
 test("asks before discarding changes, and keeps them on Keep editing", async () => {
 	// Arrange
