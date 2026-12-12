@@ -18,6 +18,7 @@ import {
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import {
 	act,
 	renderWithRouter,
@@ -382,6 +383,34 @@ test("drops picked passes and keeps the step when another run is viewed", async 
 			screen.getByRole("treeitem", { name: /^Change step raise/ }),
 		).toHaveAttribute("aria-selected", "true"),
 	);
+});
+
+test("keeps the draft's folds when a run without the folded frame is viewed", async () => {
+	// Arrange
+	useWorkflowFolds.setState({ folds: {} });
+	const noLoop: WorkflowForm = {
+		...RAISE_GAS,
+		steps: RAISE_GAS.steps.filter((node) => node.kind !== "loop_until"),
+	};
+	serveRuns(R2_SERVED, {
+		...R1_SERVED,
+		graph: runGraph(noLoop, { id: R1.id }),
+		nodes: runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+	});
+	const { router } = await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+	await searchFor(router, { run: R1.id });
+	await pill(/^Load step load, Succeeded/);
+
+	// Act
+	await searchFor(router, { run: undefined });
+
+	// Assert
+	expect(
+		await screen.findByRole("treeitem", { name: /^Loop until raise-loop/ }),
+	).toHaveAttribute("aria-expanded", "false");
 });
 
 test("edits on a new workflow, dropping run", async () => {

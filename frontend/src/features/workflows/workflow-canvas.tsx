@@ -30,7 +30,7 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const { t } = useLingui();
 	const navigate = routeApi.useNavigate();
 	const scope = useFoldScope();
-	const { project, name, version } = scope;
+	const { project, name, version, run } = scope;
 	const selected = routeApi.useSearch({ select: (search) => search.step });
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const column = buildColumn(form, steps);
@@ -43,8 +43,11 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	useEffect(() => {
 		useWorkflowFolds
 			.getState()
-			.keepFolded({ project, name, version }, JSON.parse(frames) as string[]);
-	}, [frames, project, name, version]);
+			.keepFolded(
+				{ project, name, version, run },
+				JSON.parse(frames) as string[],
+			);
+	}, [frames, project, name, version, run]);
 	const owners =
 		selected === undefined ? "[]" : JSON.stringify(listOwners(form, selected));
 	useEffect(() => {
@@ -52,8 +55,8 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 		if (unfolded.length > 0)
 			useWorkflowFolds
 				.getState()
-				.setFolded({ project, name, version }, unfolded, false);
-	}, [owners, project, name, version]);
+				.setFolded({ project, name, version, run }, unfolded, false);
+	}, [owners, project, name, version, run]);
 	// A selected node inside a folded frame is drawn only once the frame unfolds.
 	const toScroll = useRef<string>(undefined);
 	useEffect(() => {
