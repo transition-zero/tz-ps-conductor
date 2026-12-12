@@ -1,0 +1,373 @@
+import type { WorkflowForEachNode } from "@tz-ps-conductor/sdk/generated/model/workflowForEachNode";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
+import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
+import { findNode, listFinishedWhen } from "@/features/workflows/form";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { server } from "@/test/server";
+import {
+	conditionNode,
+	pressOpen,
+	RAISE_GAS,
+	storedWorkflow,
+	WORKFLOW_STEPS,
+} from "@/test/workflows";
+
+const LIST_YEARS: WorkflowStepDescription = {
+	name: "workflow.list_years",
+	version: 1,
+	label: "List years",
+	group: "Model",
+	description: null,
+	package: "tz-ps-workflow",
+	is_editable: true,
+	parameters: [],
+	output: {
+		kind: "list",
+		is_nullable: false,
+		items: [{ kind: "integer", is_nullable: false }],
+	},
+};
+
+const serve = (form: WorkflowForm) =>
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
+
+const open = () =>
+	renderWithRouter({ initialLocation: "/projects/Demo/workflows/raise-gas" });
+
+const draftForm = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form;
+
+const draftNode = <T,>(id: string) => {
+	const form = draftForm();
+	return (form === undefined ? undefined : findNode(form, id)) as T | undefined;
+};
+
+const loop = () =>
+	screen.findByRole("treeitem", { name: "Loop until raise-loop" });
+
+const withEach = (each: Partial<WorkflowForEachNode> = {}): WorkflowForm => ({
+	...RAISE_GAS,
+	steps: [
+		RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+		{ kind: "step", id: "years", step: "workflow.list_years" },
+		{ kind: "for_each", id: "each", items: null, body: [], ...each },
+	],
+});
+
+beforeEach(() => {
+	localStorage.removeItem(FOLDS_STORAGE_KEY);
+	useWorkflowFolds.setState({ folds: {} });
+	server.use(
+		getListWorkflowStepsMockHandler({ items: [...WORKFLOW_STEPS, LIST_YEARS] }),
+	);
+	serve(RAISE_GAS);
+});
+
+test("edits a loop's pass limit", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Most passes of raise-loop" }),
+	);
+	const field = await screen.findByRole("textbox", {
+		name: "Most passes of raise-loop",
+	});
+	await userEvent.clear(field);
+	await userEvent.type(field, "12{Enter}");
+
+	// Assert
+	expect(
+		await within(frame).findByRole("button", {
+			name: "Most passes of raise-loop",
+		}),
+	).toHaveTextContent("12");
+	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+	expect(draftNode<WorkflowLoopUntilNode>("raise-loop")?.max_passes).toBe(12);
+});
+
+test("reads a loop's pass limit from an input", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [...RAISE_GAS.variables, { name: "passes", type: "int" }],
+	});
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "Read most passes of raise-loop from…",
+		}),
+	);
+	const menu = within(await screen.findByRole("dialog"));
+	expect(menu.queryByRole("option", { name: /^gas_price/ })).toBeNull();
+	await userEvent.click(menu.getByRole("option", { name: /^passes/ }));
+
+	// Assert
+	expect(draftNode<WorkflowLoopUntilNode>("raise-loop")?.max_passes).toEqual({
+		$var: "passes",
+	});
+});
+
+test("changes what a loop does at its limit", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+
+	// Act
+	await pressOpen(
+		within(frame).getByRole("combobox", {
+			name: "What raise-loop does at its limit",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "carry on" }),
+	);
+
+	// Assert
+	expect(draftNode<WorkflowLoopUntilNode>("raise-loop")?.on_limit).toBe(
+		"continue",
+	);
+	expect(
+		within(frame).getByRole("combobox", {
+			name: "What raise-loop does at its limit",
+		}),
+	).toHaveTextContent("carry on");
+});
+
+test("types the loop as a loop result once it carries on at its limit", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+
+	// Act
+	await pressOpen(
+		within(frame).getByRole("combobox", {
+			name: "What raise-loop does at its limit",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "carry on" }),
+	);
+
+	// Assert
+	const save = await screen.findByRole("treeitem", { name: "Save step save" });
+	const chip = await within(save).findByText("reads a value");
+	await userEvent.click(chip);
+	expect(
+		await screen.findByRole("option", { name: /^raise-loop\.value/ }),
+	).toBeVisible();
+	await userEvent.click(screen.getByRole("option", { name: /^Show \d+ more/ }));
+	expect(
+		screen.getByRole("option", { name: /^raise-loop\.is_converged/ }),
+	).toBeVisible();
+});
+
+test("edits what a loop gives", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "What raise-loop gives: solve.network",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^raise/ }));
+
+	// Assert
+	const body = draftNode<WorkflowLoopUntilNode>("raise-loop")?.body ?? [];
+	expect(body.at(-1)).toEqual({
+		kind: "finished_when",
+		condition: { $output: "solve", attributes: ["is_feasible"] },
+		value: { $output: "raise" },
+	});
+});
+
+test("adds a second test, and removes it", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Add a test to raise-loop" }),
+	);
+
+	// Assert
+	expect(await within(frame).findAllByText("or")).toHaveLength(2);
+	const added = draftNode<WorkflowLoopUntilNode>("raise-loop");
+	expect(added && listFinishedWhen(added)).toHaveLength(2);
+	expect(
+		within(frame).getByRole("button", {
+			name: "Choose what test 2 of raise-loop reads",
+		}),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "Remove this test from raise-loop",
+		}),
+	);
+
+	// Assert
+	const removed = draftNode<WorkflowLoopUntilNode>("raise-loop");
+	expect(removed && listFinishedWhen(removed)).toHaveLength(1);
+	expect(within(frame).getAllByText("or")).toHaveLength(1);
+});
+
+test("edits what a for each walks", async () => {
+	// Arrange
+	serve(withEach());
+	await open();
+	const frame = await screen.findByRole("treeitem", { name: "For each each" });
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "Choose what items of each reads",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^years/ }));
+
+	// Assert
+	expect(draftNode<WorkflowForEachNode>("each")?.items).toEqual({
+		$output: "years",
+	});
+	expect(
+		within(frame).getByRole("button", { name: "Items of each: years" }),
+	).toBeVisible();
+});
+
+test("removes a for each's start", async () => {
+	// Arrange
+	serve(withEach({ items: { $output: "years" }, start: { $output: "load" } }));
+	await open();
+	const frame = await screen.findByRole("treeitem", { name: "For each each" });
+	expect(within(frame).getByText("starting from")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Remove the start of each" }),
+	);
+
+	// Assert
+	expect(draftNode<WorkflowForEachNode>("each")).not.toHaveProperty("start");
+	expect(within(frame).queryByText("starting from")).toBeNull();
+});
+
+test("edits an If's condition", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+			conditionNode("check", null, []),
+		],
+	});
+	await open();
+	const frame = await screen.findByRole("treeitem", { name: "If check" });
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "Choose what condition of check reads",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /^gas_price/ }),
+	);
+
+	// Assert
+	expect(draftNode<{ condition: unknown }>("check")?.condition).toEqual({
+		$var: "gas_price",
+	});
+});
+
+test("keeps a folded loop's test editable", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "Turn test of raise-loop around",
+		}),
+	);
+
+	// Assert
+	expect(
+		within(frame).queryByRole("button", { name: "Most passes of raise-loop" }),
+	).toBeNull();
+	const folded = draftNode<WorkflowLoopUntilNode>("raise-loop");
+	expect(folded && listFinishedWhen(folded)[0]?.condition).toEqual({
+		$not: { $output: "solve", attributes: ["is_feasible"] },
+	});
+});
+
+test("refuses a change that would break a frame the check keeps", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 2),
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{ kind: "step", id: "resolve", step: "workflow.solve" },
+					{
+						kind: "finished_when",
+						condition: { $output: "resolve", attributes: ["is_feasible"] },
+						value: { $output: "resolve", attributes: ["network"] },
+					},
+					{
+						kind: "step",
+						id: "fix",
+						step: "workflow.change",
+						input: { $output: "resolve", attributes: ["network"] },
+					},
+				],
+			},
+		],
+	});
+	await open();
+	const frame = await loop();
+
+	// Act
+	await pressOpen(
+		within(frame).getByRole("combobox", {
+			name: "What raise-loop does at its limit",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "carry on" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"That change is refused: the first step of again would read what it does not take.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});

@@ -372,6 +372,26 @@ function findBroken(
 }
 
 /**
+ * The first frame of `next` that the server's check keeps in `form` and refuses in
+ * `next`, as a change to a frame's own values may leave it.
+ */
+export function findFrameEditBreak(
+	form: WorkflowForm,
+	next: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+): Blocked | undefined {
+	return findBroken(
+		form,
+		next,
+		steps,
+		listIds(next).flatMap((id) => {
+			const node = findNode(next, id);
+			return node === undefined || node.kind === "step" ? [] : [node];
+		}),
+	);
+}
+
+/**
  * Keeps the node at `place` in `form` reading what it read once a node giving `gives`
  * goes in above it in `next`. A step or a for each that reads by position a value it
  * does not take is pinned to what it read. A loop or an If cannot be pinned, so a change

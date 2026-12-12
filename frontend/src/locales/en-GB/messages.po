@@ -2759,6 +2759,11 @@ msgstr "Add a step at the end of {owner}'s Otherwise"
 msgid "Add a step at the end of {owner}'s Then"
 msgstr "Add a step at the end of {owner}'s Then"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Add a test to {0}"
+msgstr "Add a test to {0}"
+
 #: src/features/workflows/workflow-condition-control.tsx
 msgid "Add a test to {named}"
 msgstr "Add a test to {named}"
@@ -3544,6 +3549,7 @@ msgid "Carriers"
 msgstr "Carriers"
 
 #: src/features/workflows/workflow-frame-header.tsx
+#: src/features/workflows/workflow-frame-limit.tsx
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "carry on"
 msgstr "carry on"
@@ -3660,6 +3666,7 @@ msgstr "Checking…"
 msgid "Checks out"
 msgstr "Checks out"
 
+#: src/features/workflows/workflow-frame-reference.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "choose"
 msgstr "choose"
@@ -3728,6 +3735,7 @@ msgid "Choose the network this step saves to."
 msgstr "Choose the network this step saves to."
 
 #. placeholder {0}: lowerFirst(label)
+#: src/features/workflows/workflow-frame-reference.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Choose what {0} reads"
@@ -6574,6 +6582,11 @@ msgstr "item"
 msgid "Items"
 msgstr "Items"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Items of {0}"
+msgstr "Items of {0}"
+
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
@@ -7185,6 +7198,11 @@ msgstr "More ways to load or save"
 #: src/features/visualisation/filter-values.tsx
 msgid "Most {typeNoun} first"
 msgstr "Most {typeNoun} first"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Most passes of {0}"
+msgstr "Most passes of {0}"
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "movable"
@@ -8822,6 +8840,16 @@ msgstr "Remove the {label} series"
 msgid "Remove the change of {name}"
 msgstr "Remove the change of {name}"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Remove the start of {0}"
+msgstr "Remove the start of {0}"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Remove this test from {0}"
+msgstr "Remove this test from {0}"
+
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/map/map-legend.tsx
@@ -10054,6 +10082,11 @@ msgstr "Start"
 msgid "start from a blank network or import your own"
 msgstr "start from a blank network or import your own"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Start of {0}"
+msgstr "Start of {0}"
+
 #: src/components/chart/overview-strip.tsx
 msgid "Start of the time window"
 msgstr "Start of the time window"
@@ -10130,6 +10163,7 @@ msgid "Still saving {network}. Try again."
 msgstr "Still saving {network}. Try again."
 
 #: src/features/workflows/workflow-frame-header.tsx
+#: src/features/workflows/workflow-frame-limit.tsx
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "stop"
 msgstr "stop"
@@ -10367,6 +10401,18 @@ msgstr "Test of {0}"
 #: src/features/workflows/use-type-words.ts
 msgid "text"
 msgstr "text"
+
+#: src/features/workflows/use-workflow-frame-edit.ts
+msgid "That change is refused: {frame} would start from what its passes do not give."
+msgstr "That change is refused: {frame} would start from what its passes do not give."
+
+#: src/features/workflows/use-workflow-frame-edit.ts
+msgid "That change is refused: the branches of {frame} would give different types."
+msgstr "That change is refused: the branches of {frame} would give different types."
+
+#: src/features/workflows/use-workflow-frame-edit.ts
+msgid "That change is refused: the first step of {frame} would read what it does not take."
+msgstr "That change is refused: the first step of {frame} would read what it does not take."
 
 #: src/features/visualisation/dashboards.ts
 msgid "That dashboard no longer exists"
@@ -12084,6 +12130,16 @@ msgstr "Welcome"
 msgid "Welcome to Conductor"
 msgstr "Welcome to Conductor"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "What {0} does at its limit"
+msgstr "What {0} does at its limit"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "What {0} gives"
+msgstr "What {0} gives"
+
 #: src/features/workflows/workflow-condition-test.tsx
 msgid "What {named} compares with"
 msgstr "What {named} compares with"
@@ -12099,6 +12155,11 @@ msgstr "What happened, and what did you expect?"
 #: src/features/projects/new-project-dialog.tsx
 msgid "What question this project answers."
 msgstr "What question this project answers."
+
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "What test {n} of {0} gives"
+msgstr "What test {n} of {0} gives"
 
 #: src/features/shell/feedback-form.tsx
 msgid "What would you like to be able to do?"

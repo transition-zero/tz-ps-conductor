@@ -4,6 +4,7 @@ import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/mod
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import {
+	addFinishedWhen,
 	findNode,
 	getBlock,
 	insertNode,
@@ -322,6 +323,23 @@ export function findFinishedWhenScopes(
 		if (node.kind === "finished_when" && owner === id) found.push(scope);
 	});
 	return found;
+}
+
+/**
+ * The scope of a finished-when test at the end of the loop `id`'s body: every node of
+ * the body. A test edited to read one moves after it (`setFinishedWhen`), so this is
+ * what each of its tests may come to read.
+ */
+export function findTestScope(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): Scope {
+	return (
+		findFinishedWhenScopes(addFinishedWhen(form, id), steps, id).at(-1) ?? {
+			outputs: [],
+		}
+	);
 }
 
 // As the server's strict check takes a value written as it is: a whole number fills a
