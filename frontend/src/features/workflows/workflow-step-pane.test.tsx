@@ -8,6 +8,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -1124,6 +1125,119 @@ test("keeps a change typed in the Step tab from taking a parameter's name", asyn
 
 	// Assert
 	expect(draftNode("raise")).toBeUndefined();
+	expect(screen.getByText("The step already sets name.")).toBeVisible();
+	expect(attribute).toBeInvalid();
+});
+
+const serveTwoChanges = () =>
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: 20,
+				marginal_cost: { $set: 1 },
+			},
+		},
+	]);
+
+test("refuses an attribute another change in the Step tab sets", async () => {
+	// Arrange
+	serveTwoChanges();
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+
+	// Act
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "marginal_cost{Enter}");
+
+	// Assert
+	expect(
+		screen.getByText("The step already sets marginal_cost."),
+	).toBeVisible();
+	expect(attribute).toBeInvalid();
+	expect(draftNode("raise")).toBeUndefined();
+});
+
+test("keeps an attribute being composed when Enter confirms the composition", async () => {
+	// Arrange
+	serveTwoChanges();
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "p_max");
+
+	// Act
+	fireEvent.keyDown(attribute, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(draftNode("raise")).toBeUndefined();
+	expect(attribute).toHaveFocus();
+});
+
+test("shows a change of an attribute named __proto__", async () => {
+	// Arrange
+	serveTwoChanges();
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+
+	// Act
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "__proto__{Enter}");
+
+	// Assert
+	expect(
+		await (await pane()).findByLabelText(
+			"Attribute of the change of __proto__",
+		),
+	).not.toBeInvalid();
+});
+
+test("drops a refused attribute when another change step is selected", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas", p_nom: 20 },
+		},
+		{
+			kind: "step",
+			id: "lower",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas", p_nom: 10 },
+		},
+	]);
+	const { router } = await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "class{Enter}");
+
+	// Act
+	await router.navigate({
+		to: ".",
+		search: (prev) => ({ ...prev, step: "lower" }),
+	});
+
+	// Assert
+	await expect
+		.poll(() => screen.queryByText("class is a Python keyword."))
+		.toBeNull();
+	expect(
+		await (await pane()).findByLabelText("Attribute of the change of p_nom"),
+	).toHaveValue("p_nom");
 });
 
 test.each([

@@ -213,7 +213,7 @@ export function WorkflowStepPane({
 			{step.parameters.map((parameter) =>
 				parameter.type.kind === "attribute_changes" ? (
 					<WorkflowChangeFields
-						key={parameter.name}
+						key={`${node.id}:${parameter.name}`}
 						node={node}
 						declared={declared}
 						scope={scope}
