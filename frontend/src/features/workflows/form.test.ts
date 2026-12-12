@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { removeStep, setArgument } from "@/features/workflows/form";
+import {
+	removeStep,
+	renameVariable,
+	setArgument,
+} from "@/features/workflows/form";
 import { RAISE_GAS } from "@/test/workflows";
 
 test("names the deleted step as the start of a for each whose start is null", () => {
@@ -55,5 +59,36 @@ test("drops a keyword of the input's name when it writes the input", () => {
 		step: "extra.combine",
 		input: 3,
 		keywords: { label: "x" },
+	});
+});
+
+test("renames only the reads of an input, not a mapping that also holds `$var`", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "step" as const,
+				id: "sum",
+				step: "extra.combine",
+				keywords: {
+					price: { $var: "gas_price" },
+					tagged: { $var: "gas_price", unit: "EUR" },
+					nested: [{ $add: { $var: "gas_price" } }],
+				},
+			},
+		],
+	};
+
+	// Act
+	const next = renameVariable(form, "gas_price", "fuel_price");
+
+	// Assert
+	expect(next.steps[0]).toMatchObject({
+		keywords: {
+			price: { $var: "fuel_price" },
+			tagged: { $var: "gas_price", unit: "EUR" },
+			nested: [{ $add: { $var: "fuel_price" } }],
+		},
 	});
 });

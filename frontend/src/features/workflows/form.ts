@@ -5,6 +5,7 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import { readReference } from "@/features/workflows/values";
 
 export type Branch = "steps" | "body" | "then" | "otherwise";
 
@@ -250,10 +251,13 @@ function renameVarReads<T>(value: T, from: string, to: string): T {
 	if (Array.isArray(value))
 		return value.map((item) => renameVarReads(item, from, to)) as T;
 	if (typeof value !== "object" || value === null) return value;
+	const read = readReference(value);
+	if (read?.kind === "var")
+		return (read.name === from ? { $var: to } : value) as T;
 	return Object.fromEntries(
 		Object.entries(value).map(([key, field]) => [
 			key,
-			key === "$var" && field === from ? to : renameVarReads(field, from, to),
+			renameVarReads(field, from, to),
 		]),
 	) as T;
 }
