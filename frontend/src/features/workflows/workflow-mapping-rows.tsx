@@ -59,7 +59,7 @@ export function WorkflowMappingRows({
 	entries: Record<string, WorkflowValue>;
 	onChange: (entries: Record<string, WorkflowValue>) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const problemId = useId();
 	const [rows, setRows] = useState(() => rowsOf(entries));
 	const written = JSON.stringify(entries);
@@ -83,71 +83,74 @@ export function WorkflowMappingRows({
 	};
 	return (
 		<div className="grid gap-1.5">
-			{rows.map((row, index) => (
-				<div key={row.id} className="grid gap-1">
-					<div className="flex items-center gap-1.5">
-						<Input
-							aria-label={t`${label}, name ${index + 1}`}
-							aria-invalid={isRepeated(rows, index) || undefined}
-							aria-describedby={
-								isRepeated(rows, index) ? `${problemId}-${row.id}` : undefined
-							}
-							value={row.key}
-							spellCheck={false}
-							className="font-mono"
-							onChange={(event) =>
-								change(
-									rows.map((held, at) =>
-										at === index
-											? {
-													...held,
-													key: event.target.value,
-													name: event.target.value.trim(),
-													isUnnamed: event.target.value.trim() === "",
-												}
-											: held,
-									),
-								)
-							}
-						/>
-						<Input
-							aria-label={t`${label}, value ${index + 1}`}
-							value={row.text}
-							spellCheck={false}
-							onChange={(event) => {
-								const text = event.target.value;
-								change(
-									rows.map((held, at) =>
-										at === index
-											? {
-													...held,
-													text,
-													value: held.isText ? text : readScalar(text),
-												}
-											: held,
-									),
-								);
-							}}
-						/>
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							aria-label={t`Remove row ${index + 1} of ${label}`}
-							onClick={() => change(rows.filter((_, at) => at !== index))}
-						>
-							<XIcon />
-						</Button>
+			{rows.map((row, index) => {
+				const number = i18n.number(index + 1);
+				return (
+					<div key={row.id} className="grid gap-1">
+						<div className="flex items-center gap-1.5">
+							<Input
+								aria-label={t`${label}, name ${number}`}
+								aria-invalid={isRepeated(rows, index) || undefined}
+								aria-describedby={
+									isRepeated(rows, index) ? `${problemId}-${row.id}` : undefined
+								}
+								value={row.key}
+								spellCheck={false}
+								className="font-mono"
+								onChange={(event) =>
+									change(
+										rows.map((held, at) =>
+											at === index
+												? {
+														...held,
+														key: event.target.value,
+														name: event.target.value.trim(),
+														isUnnamed: event.target.value.trim() === "",
+													}
+												: held,
+										),
+									)
+								}
+							/>
+							<Input
+								aria-label={t`${label}, value ${number}`}
+								value={row.text}
+								spellCheck={false}
+								onChange={(event) => {
+									const text = event.target.value;
+									change(
+										rows.map((held, at) =>
+											at === index
+												? {
+														...held,
+														text,
+														value: held.isText ? text : readScalar(text),
+													}
+												: held,
+										),
+									);
+								}}
+							/>
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label={t`Remove row ${number} of ${label}`}
+								onClick={() => change(rows.filter((_, at) => at !== index))}
+							>
+								<XIcon />
+							</Button>
+						</div>
+						{isRepeated(rows, index) && (
+							<p
+								id={`${problemId}-${row.id}`}
+								className="text-xs text-destructive"
+							>
+								{t`Another row is named ${row.name}.`}
+							</p>
+						)}
 					</div>
-					{isRepeated(rows, index) && (
-						<p
-							id={`${problemId}-${row.id}`}
-							className="text-xs text-destructive"
-						>
-							{t`Another row is named ${row.name}.`}
-						</p>
-					)}
-				</div>
-			))}
+				);
+			})}
 			<Button
 				variant="ghost"
 				size="sm"
