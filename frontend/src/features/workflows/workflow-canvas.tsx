@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
 import { findNode } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
@@ -23,11 +23,17 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const holds = (id: string | undefined) =>
 		id !== undefined && findNode(form, id) !== undefined;
 	const stop = [focused, selected].find(holds) ?? column[0]?.id;
-	const clear = () =>
+	const clear = (event?: MouseEvent) => {
+		if (
+			event?.target instanceof Element &&
+			event.target.closest("[data-slot=scroll-area-scrollbar]")
+		)
+			return;
 		void navigate({
 			search: (prev) => ({ ...prev, step: undefined }),
 			replace: true,
 		});
+	};
 	return (
 		<ScrollArea
 			orientation="both"

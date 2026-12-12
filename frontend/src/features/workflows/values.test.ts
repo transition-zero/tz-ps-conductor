@@ -109,3 +109,29 @@ test("tells a string in an expression from a reference", () => {
 	expect(literal).toBe('a == "target"');
 	expect(reference).toBe("a == target");
 });
+
+test.each([
+	[{ project: "Demo", name: "profile", version_id: 7 }, "version_id: 7"],
+	[{ $var: "base", extra: 1 }, "extra: 1"],
+	[{ $output: "solve", other: true }, "other: yes"],
+	[{ $loop_input: {}, extra: 1 }, "extra: 1"],
+])(
+	"shows the whole of %j, not a shorthand that hides a field",
+	(value, field) => {
+		// Act
+		const shown = formatValue(value);
+
+		// Assert
+		expect(shown).toContain(field);
+	},
+);
+
+test("writes a number in an expression without grouping, as Python would read it", () => {
+	// Act
+	const shown = formatValue({
+		$compare: { left: { $var: "x" }, operator: ">", right: 1000000 },
+	});
+
+	// Assert
+	expect(shown).toBe("x > 1000000");
+});

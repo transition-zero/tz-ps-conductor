@@ -353,3 +353,22 @@ test("shows a loop that gives none as giving none", async () => {
 	// Assert
 	expect(await (await pane()).findByLabelText("Gives")).toHaveValue("none");
 });
+
+test("keeps the line breaks of a text value", async () => {
+	// Arrange
+	const titled = JSON.parse(
+		JSON.stringify(RAISE_GAS).replace(
+			'"keywords":{"as_new_version_of":{"$var":"base"}}',
+			'"keywords":{"as_new_version_of":{"$var":"base"},"title":"First line\\nSecond line"}',
+		),
+	) as WorkflowForm;
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", titled)));
+
+	// Act
+	await open("save");
+
+	// Assert
+	expect(await (await pane()).findByLabelText("Title")).toHaveValue(
+		"First line\nSecond line",
+	);
+});

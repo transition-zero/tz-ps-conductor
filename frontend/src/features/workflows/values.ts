@@ -27,10 +27,17 @@ function isValueObject(value: unknown): value is ValueObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const hasOnly = (value: ValueObject, ...keys: string[]) =>
+	Object.keys(value).every((key) => keys.includes(key));
+
 export function readReference(value: unknown): Reference | undefined {
 	if (!isValueObject(value)) return undefined;
-	if (typeof value.$var === "string") return { kind: "var", name: value.$var };
-	if (typeof value.$output === "string") {
+	if (typeof value.$var === "string" && hasOnly(value, "$var"))
+		return { kind: "var", name: value.$var };
+	if (
+		typeof value.$output === "string" &&
+		hasOnly(value, "$output", "attributes")
+	) {
 		const attributes = Array.isArray(value.attributes)
 			? value.attributes.filter(
 					(name): name is string => typeof name === "string",
@@ -38,9 +45,12 @@ export function readReference(value: unknown): Reference | undefined {
 			: [];
 		return { kind: "output", step: value.$output, attributes };
 	}
-	if ("$loop_input" in value) return { kind: "loop_input" };
-	if ("$loop_item" in value) return { kind: "loop_item" };
-	if ("$pass_number" in value) return { kind: "pass_number" };
+	if ("$loop_input" in value && hasOnly(value, "$loop_input"))
+		return { kind: "loop_input" };
+	if ("$loop_item" in value && hasOnly(value, "$loop_item"))
+		return { kind: "loop_item" };
+	if ("$pass_number" in value && hasOnly(value, "$pass_number"))
+		return { kind: "pass_number" };
 	return undefined;
 }
 
@@ -79,6 +89,7 @@ const atom = (text: string): Written => ({ text, rank: RANK.atom });
 // `above` is the least rank an operand may have and stay bare.
 const operand = (value: unknown, above: number) => {
 	if (typeof value === "string") return JSON.stringify(value);
+	if (typeof value === "number") return formatNumber(value, false);
 	const written = writeValue(value);
 	return written.rank >= above ? written.text : `(${written.text})`;
 };
@@ -97,12 +108,13 @@ const pair = (parts: unknown, operator: string, rank: number): Written => {
 };
 
 // Below a millionth a fixed form would run to many zeros, or round a value to 0.
-const formatNumber = (value: number) =>
+// In an expression a grouped 1,000 would read as a Python tuple.
+const formatNumber = (value: number, useGrouping = true) =>
 	i18n.number(
 		value,
 		value !== 0 && Math.abs(value) < 1e-6
 			? { notation: "scientific", maximumSignificantDigits: 21 }
-			: { maximumFractionDigits: 20 },
+			: { maximumFractionDigits: 20, useGrouping },
 	);
 
 function writeValue(value: unknown): Written {
@@ -139,10 +151,7 @@ function writeValue(value: unknown): Written {
 			text: `${t`not`} ${operand(value.$not, RANK.not)}`,
 			rank: RANK.not,
 		};
-	if ("$abs" in value)
-		return atom(
-			`abs(${typeof value.$abs === "string" ? JSON.stringify(value.$abs) : formatValue(value.$abs)})`,
-		);
+	if ("$abs" in value) return atom(`abs(${operand(value.$abs, 0)})`);
 	if ("$previous" in value)
 		return {
 			text: `${t`previous`} ${operand(value.$previous, RANK.prefix)}`,
@@ -153,6 +162,7 @@ function writeValue(value: unknown): Written {
 	if (
 		typeof value.project === "string" &&
 		typeof value.name === "string" &&
+		(value.version_id === undefined || typeof value.version_id === "string") &&
 		Object.keys(value).every((key) => NETWORK_REFERENCE_KEYS.has(key))
 	) {
 		const network = `${value.project} / ${value.name}`;

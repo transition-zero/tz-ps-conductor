@@ -23,6 +23,7 @@ import {
 } from "@/features/workflows/values";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
+import { Textarea } from "@/ui/textarea";
 
 const words = (name: string) => {
 	const spaced = name.replaceAll("_", " ");
@@ -44,13 +45,22 @@ function Field({
 	return (
 		<div className="grid gap-1.5">
 			<Label htmlFor={id}>{label}</Label>
-			<Input
-				id={id}
-				readOnly
-				value={value}
-				placeholder={placeholder}
-				className={isCode ? "font-mono" : undefined}
-			/>
+			{value.includes("\n") ? (
+				<Textarea
+					id={id}
+					readOnly
+					value={value}
+					className={isCode ? "font-mono" : undefined}
+				/>
+			) : (
+				<Input
+					id={id}
+					readOnly
+					value={value}
+					placeholder={placeholder}
+					className={isCode ? "font-mono" : undefined}
+				/>
+			)}
 		</div>
 	);
 }
