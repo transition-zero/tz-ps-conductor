@@ -11,11 +11,11 @@ import pytest
 from starlette.testclient import TestClient
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.workflow_forms import build_workflow_form
+from tz_ps_testing.fixtures import InstallStepPackage
 from tz_ps_testing.workflow_runs import build_raise_gas_workflow
 from tz_ps_workflow import _project_workflows
 from tz_ps_workflow.errors import NotGeneratedCodeError, ReservedNameError
 
-from tests.contract.conftest import InstallStepPackage
 from tests.steps.api_client import build_client_on, create_project, get, post, put
 
 _PROJECT = "Demo"
