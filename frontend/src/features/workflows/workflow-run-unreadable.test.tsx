@@ -196,13 +196,21 @@ test("polls an unreadable live run's steps until it ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let ended = false;
+	// The steps end only once a read of the run has seen it end, so the last steps come
+	// from the read again that ending makes.
+	let stepsEnded = false;
 	const reads = serve(
+		() => {
+			if (!ended) return R1;
+			stepsEnded = true;
+			return {
+				...R1,
+				status: "succeeded",
+				finished_at: new Date().toISOString(),
+			};
+		},
 		() =>
-			ended
-				? { ...R1, status: "succeeded", finished_at: new Date().toISOString() }
-				: R1,
-		() =>
-			ended
+			stepsEnded
 				? runSteps([
 						{ step_key: "load", status: "reused", reused_from_run_id: SOURCE },
 						{ step_key: "raise-loop/2/solve", status: "succeeded" },

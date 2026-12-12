@@ -6,6 +6,7 @@ import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/w
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
+	getGetWorkflowRunStepPreviewMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
 	getListWorkflowRunsMockHandler,
@@ -36,6 +37,7 @@ import {
 	runPage,
 	runPasses,
 	runSteps,
+	stepPreview,
 	storedWorkflow,
 	workflowRun,
 } from "@/test/workflows";
@@ -278,6 +280,19 @@ test("shows the run's code in the Code tab", async () => {
 });
 
 test("shows outputs and pass circles in a viewed run", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(({ params, request }) =>
+			stepPreview(new URL(request.url).searchParams.get("step") ?? "", {
+				value:
+					params.id === R1.id &&
+					new URL(request.url).searchParams.get("step") === "raise-loop/2/solve"
+						? { is_feasible: true }
+						: null,
+			}),
+		),
+	);
+
 	// Act
 	await open(`?run=${R1.id}&step=solve`);
 
@@ -285,9 +300,9 @@ test("shows outputs and pass circles in a viewed run", async () => {
 	const group = await passesOf();
 	await waitFor(() => expect(pressed(group)).toEqual(["2"]));
 	expect(within(group).getAllByRole("button")).toHaveLength(2);
-	expect(
-		await screen.findByRole("tabpanel", { name: "Output" }),
-	).toHaveTextContent(/Solve/);
+	const output = await screen.findByRole("tabpanel", { name: "Output" });
+	expect(await within(output).findByText("is feasible")).toBeVisible();
+	expect(within(output).getByText("Yes")).toBeVisible();
 });
 
 test("shows an older run while a newer one is live", async () => {
@@ -322,19 +337,16 @@ test("polls a viewed live run until it ends", async () => {
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let ended = false;
 	let reads = 0;
-	serveRuns(
-		{
-			run: R3,
-			graph: runGraph(RAISE_GAS, { id: R3.id }),
-			nodes: () => {
-				reads += 1;
-				return runNodes(ended ? "succeeded" : "running", [
-					{ step_key: "load", status: ended ? "succeeded" : "running" },
-				]);
-			},
+	serveRuns(R2_SERVED, {
+		run: R3,
+		graph: runGraph(RAISE_GAS, { id: R3.id }),
+		nodes: () => {
+			reads += 1;
+			return runNodes(ended ? "succeeded" : "running", [
+				{ step_key: "load", status: ended ? "succeeded" : "running" },
+			]);
 		},
-		R2_SERVED,
-	);
+	});
 	await open(`?run=${R3.id}`);
 	await pill(/^Load step load, Running/);
 
@@ -357,8 +369,8 @@ test("drops picked passes and keeps the step when another run is viewed", async 
 	// Arrange
 	const { router } = await open(`?run=${R2.id}&step=raise`);
 	const group = await passesOf();
-	await userEvent.click(within(group).getByRole("button", { name: /^2/ }));
-	await waitFor(() => expect(pressed(group)).toEqual(["2"]));
+	await userEvent.click(within(group).getByRole("button", { name: /^1/ }));
+	await waitFor(() => expect(pressed(group)).toEqual(["1"]));
 
 	// Act
 	await searchFor(router, { run: R1.id });
