@@ -9,6 +9,7 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	fireEvent,
@@ -310,6 +311,25 @@ test("shows the server's refusal", async () => {
 	expect(localStorage.getItem("conductor:workflow-drafts")).toContain(
 		'"edits":1',
 	);
+});
+
+test("restores nothing when the browser will not store the changes it would discard", async () => {
+	// Arrange
+	const sent = serveRestore(() => restoredAs(8));
+	editStored(50);
+	await open();
+	const dialog = await openDialog();
+	refuseLocalStorageWrites(DRAFTS_KEY);
+
+	// Act
+	await userEvent.click(restoreButton(dialog));
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"Your changes could not be stored in this browser, so nothing was restored. Try again.",
+	);
+	expect(sent).toEqual([]);
+	expect(storedPrice()).toBe(50);
 });
 
 test("forgets a refusal once the dialog is closed", async () => {

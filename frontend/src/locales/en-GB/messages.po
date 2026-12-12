@@ -12581,6 +12581,10 @@ msgstr "You're set up"
 msgid "Your changes are on an earlier version. Move them to the latest version before adding."
 msgstr "Your changes are on an earlier version. Move them to the latest version before adding."
 
+#: src/features/workflows/use-restore-workflow.ts
+msgid "Your changes could not be stored in this browser, so nothing was restored. Try again."
+msgstr "Your changes could not be stored in this browser, so nothing was restored. Try again."
+
 #: src/features/drafts/use-stale-words.ts
 msgid "Your component and constraint edits are on {was}."
 msgstr "Your component and constraint edits are on {was}."
