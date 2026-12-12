@@ -261,8 +261,7 @@ test("does not ask after a save", async () => {
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("does not ask while a save is in flight", async () => {
-	// Arrange
+const holdSaves = () => {
 	let release = () => {};
 	const waiting = new Promise<void>((resolve) => {
 		release = resolve;
@@ -275,6 +274,11 @@ test("does not ask while a save is in flight", async () => {
 			return storedWorkflow("raise-gas", body.workflow, 8);
 		}),
 	);
+};
+
+test("does not ask while a save is in flight", async () => {
+	// Arrange
+	holdSaves();
 	const { router } = await open();
 	editStored(50);
 	await userEvent.click(
@@ -290,6 +294,46 @@ test("does not ask while a save is in flight", async () => {
 		.poll(() => router.state.location.pathname)
 		.toBe("/projects/Demo");
 	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("asks while a save is in flight when changes were made since it was sent", async () => {
+	// Arrange
+	holdSaves();
+	const { router } = await open();
+	editStored(50);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	editStored(60);
+
+	// Act
+	leaveFor(router, "/projects/Demo");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Leave without saving?" }),
+	).toBeVisible();
+});
+
+test("asks while a save is in flight when the browser refused to keep the changes", async () => {
+	// Arrange
+	holdSaves();
+	const { router } = await open();
+	editStored(50);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	act(() => useWorkflowDrafts.setState({ refused: true }));
+
+	// Act
+	leaveFor(router, "/projects/Demo");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Leave without saving?" }),
+	).toBeVisible();
 });
 
 test("forgets Saved once the editor is left", async () => {
