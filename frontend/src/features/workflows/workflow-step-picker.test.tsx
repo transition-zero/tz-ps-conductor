@@ -236,6 +236,12 @@ test("finds a step by what is typed", async () => {
 	await userEvent.clear(shown.getByRole("combobox"));
 	await userEvent.keyboard("storage");
 	expect(shownGroups(shown)).toEqual([["Storage", ["Load", "Save"]]]);
+	await userEvent.clear(shown.getByRole("combobox"));
+	await userEvent.keyboard("workflow.sol");
+	expect(
+		shown.getAllByRole("option").map((option) => option.textContent),
+	).toEqual(["Solve"]);
+	await userEvent.clear(shown.getByRole("combobox"));
 	await userEvent.keyboard("zzz");
 	expect(shown.getByText("No step matches.")).toBeVisible();
 });
