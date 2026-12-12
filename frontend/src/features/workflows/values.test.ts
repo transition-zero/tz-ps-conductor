@@ -58,3 +58,20 @@ test("writes a number for the locale", () => {
 	// Assert
 	expect(shown).toBe("1,234.125");
 });
+
+test.each([
+	[1e-24, "1E-24"],
+	[-2.5e-9, "-2.5E-9"],
+	[0.00015, "0.00015"],
+	[0.1, "0.1"],
+	[0, "0"],
+])(
+	"writes the number %d so that no nonzero value reads as 0",
+	(value, text) => {
+		// Act
+		const shown = formatValue(value);
+
+		// Assert
+		expect(shown).toBe(text);
+	},
+);

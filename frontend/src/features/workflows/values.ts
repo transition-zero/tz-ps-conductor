@@ -91,12 +91,20 @@ const pair = (parts: unknown, operator: string, rank: number): Written => {
 	};
 };
 
+// Below a millionth a fixed form would run to many zeros, or round a value to 0.
+const formatNumber = (value: number) =>
+	i18n.number(
+		value,
+		value !== 0 && Math.abs(value) < 1e-6
+			? { notation: "scientific", maximumSignificantDigits: 21 }
+			: { maximumFractionDigits: 20 },
+	);
+
 function writeValue(value: unknown): Written {
 	if (value === undefined) return atom("");
 	if (value === null) return atom(t`none`);
 	if (typeof value === "boolean") return atom(value ? t`yes` : t`no`);
-	if (typeof value === "number")
-		return atom(i18n.number(value, { maximumFractionDigits: 20 }));
+	if (typeof value === "number") return atom(formatNumber(value));
 	if (Array.isArray(value))
 		return atom(`[${value.map(formatValue).join(", ")}]`);
 	if (!isValueObject(value))
