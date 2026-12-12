@@ -70,20 +70,20 @@ export const DESIGNER_WIDTH_MIN = 384;
 
 export const PROJECT_CHECK_TIMEOUT_MS = 5000;
 
-export const STEP_ICONS: Record<string, LucideIcon> = {
-	"workflow.load": ArrowDownToLineIcon,
-	"workflow.save": HardDriveDownloadIcon,
-	"workflow.check": ShieldCheckIcon,
-	"workflow.change": PencilLineIcon,
-	"workflow.add_constraint": PencilLineIcon,
-	"workflow.update_constraint": PencilLineIcon,
-	"workflow.remove_constraint": PencilLineIcon,
-	"workflow.list_years": CalendarRangeIcon,
-	"workflow.slice_year": ScissorsIcon,
-	"workflow.add_built_assets": PackagePlusIcon,
-	"workflow.solve": PlayIcon,
-	"workflow.calculate": SigmaIcon,
-};
+export const STEP_ICONS: ReadonlyMap<string, LucideIcon> = new Map([
+	["workflow.load", ArrowDownToLineIcon],
+	["workflow.save", HardDriveDownloadIcon],
+	["workflow.check", ShieldCheckIcon],
+	["workflow.change", PencilLineIcon],
+	["workflow.add_constraint", PencilLineIcon],
+	["workflow.update_constraint", PencilLineIcon],
+	["workflow.remove_constraint", PencilLineIcon],
+	["workflow.list_years", CalendarRangeIcon],
+	["workflow.slice_year", ScissorsIcon],
+	["workflow.add_built_assets", PackagePlusIcon],
+	["workflow.solve", PlayIcon],
+	["workflow.calculate", SigmaIcon],
+]);
 
 export const FRAME_ICONS = {
 	loop_until: Repeat2Icon,

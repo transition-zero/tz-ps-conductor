@@ -29,7 +29,7 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 		>
 			<WorkflowStepIcon
 				tone={stepTone(node.step, step?.group ?? null)}
-				icon={STEP_ICONS[node.step] ?? BoxIcon}
+				icon={STEP_ICONS.get(node.step) ?? BoxIcon}
 			/>
 			<span className="text-sm font-semibold">{label}</span>
 			<WorkflowStepSentence item={item} />

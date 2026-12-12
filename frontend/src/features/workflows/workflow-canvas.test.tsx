@@ -161,6 +161,24 @@ test("draws a step the catalog lacks by its name", async () => {
 	expect(within(odd).queryByText("3")).toBeNull();
 });
 
+test("draws a step named for an object's own property", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [{ kind: "step", id: "odd", step: "constructor" }],
+			}),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await pill("constructor step odd")).toBeVisible();
+});
+
 test("draws the steps when the catalog cannot be read", async () => {
 	// Arrange
 	server.use(
