@@ -9,6 +9,7 @@ import {
 	DOCK_WIDTH_DEFAULT,
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
+import { findNode } from "@/features/workflows/form";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
@@ -67,6 +68,12 @@ function EditorBody({
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
 	const shown = useShownWorkflow(project, workflow, opens);
+	const form = shown?.form;
+	// The code may still be an older form's, which holds a step the form no longer does.
+	const marked =
+		step === undefined || form == null || findNode(form, step) !== undefined
+			? step
+			: undefined;
 	const check = useWorkflowCheck(
 		project,
 		shown?.form ?? null,
@@ -135,7 +142,7 @@ function EditorBody({
 								check={check}
 								fileName={`${workflow.replaceAll("-", "_")}.py`}
 								isDraft={opens === "draft"}
-								selectedStep={step}
+								selectedStep={marked}
 							/>
 						}
 					/>

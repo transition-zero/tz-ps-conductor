@@ -353,6 +353,28 @@ test("checks again 450 ms after the draft changes", async () => {
 	);
 });
 
+test("marks no line for a selected step the changed draft lacks", async () => {
+	// Arrange
+	serveChecks({ code: RAISE_GAS_CODE, refusal: null }, REFUSED);
+	await openDraft(RAISE_GAS, "&step=raise");
+	await screen.findByText("· the draft as it stands");
+	expect(document.querySelectorAll("[data-marked]").length).toBeGreaterThan(0);
+	const withoutRaise: WorkflowForm = JSON.parse(JSON.stringify(RAISE_GAS));
+	const loop = withoutRaise.steps[1];
+	if (loop?.kind !== "loop_until") throw new Error("no loop");
+	loop.body = loop.body.filter(
+		(node) => node.kind !== "step" || node.id !== "raise",
+	);
+
+	// Act
+	changeDraft(withoutRaise);
+
+	// Assert
+	expect(await screen.findByText("Amount needs a number.")).toBeVisible();
+	expect(line('    load_output = load(base, id="load")')).toBeVisible();
+	expect(document.querySelectorAll("[data-marked]")).toHaveLength(0);
+});
+
 test("shows an unreadable workflow's stored code and runs no check", async () => {
 	// Arrange
 	server.use(
