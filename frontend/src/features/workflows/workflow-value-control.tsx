@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { useState } from "react";
 import {
 	CHANGE_OPERATIONS,
 	EMPTY_VALUE_CHIP_CLASS,
@@ -82,6 +83,7 @@ const isNetworkReference = (
 export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { type, value, onChange, scope, label, isFixed = false } = props;
+	const [isEnteringFixed, setIsEnteringFixed] = useState(false);
 	const wants = props.isScalar ? "scalar" : props.isOperand ? "operand" : type;
 	const reference = readReference(value);
 	const kind = controlFor(type, value);
@@ -93,6 +95,19 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				value={reference === undefined ? value : undefined}
 			/>
 		);
+	if (reference !== undefined && props.isOperand && isEnteringFixed)
+		return (
+			<WorkflowFixedControl
+				{...props}
+				value={undefined}
+				startsOpen
+				onDismiss={() => setIsEnteringFixed(false)}
+				onChange={(next, alsoChange) => {
+					setIsEnteringFixed(false);
+					onChange(next, alsoChange);
+				}}
+			/>
+		);
 	if (reference !== undefined)
 		return (
 			<WorkflowReferenceChip
@@ -101,7 +116,13 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				scope={scope}
 				label={label}
 				onPick={(next) => onChange(buildReferenceValue(next))}
-				onClear={hasFixedControl ? () => onChange(undefined) : undefined}
+				onClear={
+					!hasFixedControl
+						? undefined
+						: props.isOperand
+							? () => setIsEnteringFixed(true)
+							: () => onChange(undefined)
+				}
 			/>
 		);
 	if (kind === "reference")
@@ -148,7 +169,12 @@ function WorkflowFixedControl({
 	isScalar = false,
 	isOperand = false,
 	isNewNetwork = false,
-}: WorkflowValueControlProps) {
+	startsOpen = false,
+	onDismiss,
+}: WorkflowValueControlProps & {
+	startsOpen?: boolean;
+	onDismiss?: () => void;
+}) {
 	const { t } = useLingui();
 	const { form } = useWorkflowEditing();
 	const words = useChangeWords();
@@ -185,6 +211,8 @@ function WorkflowFixedControl({
 							: read;
 					}}
 					onCommit={(next) => onChange(next)}
+					startsOpen={startsOpen}
+					onDismiss={onDismiss}
 					className={chip}
 				>
 					{shown}

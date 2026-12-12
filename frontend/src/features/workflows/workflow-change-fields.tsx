@@ -63,8 +63,10 @@ function WorkflowChangeFieldsAmount({
 	const [text, setText] = useState(() => amountText(operand));
 	const [problem, setProblem] = useState(false);
 	const [isJson, setIsJson] = useState(() => isStructured(operand));
+	const [isEntering, setIsEntering] = useState(false);
 	const show = (next: WorkflowValue) => {
 		setHeld(next);
+		setIsEntering(false);
 		setText(amountText(next));
 		setProblem(false);
 		setIsJson(isStructured(next));
@@ -82,13 +84,14 @@ function WorkflowChangeFieldsAmount({
 	const wants = isNumber ? "operand" : "scalar";
 	const pick = (next: Reference) => replace(buildReferenceValue(next));
 	const reference = readReference(operand);
+	const showsReference = reference !== undefined && !isEntering;
 	const lowered = label.charAt(0).toLowerCase() + label.slice(1);
 	return (
 		<div className="grid gap-1.5">
 			<Label htmlFor={id}>{t`Amount`}</Label>
-			{reference === undefined ? (
+			{!showsReference ? (
 				<div className="flex items-start gap-1">
-					{isJson ? (
+					{isJson && !isEntering ? (
 						<WorkflowJsonField
 							id={id}
 							label={label}
@@ -103,6 +106,14 @@ function WorkflowChangeFieldsAmount({
 							aria-describedby={problem ? problemId : undefined}
 							value={text}
 							inputMode={isNumber ? "decimal" : undefined}
+							onBlur={() => {
+								if (isEntering && text.trim() === "") setIsEntering(false);
+							}}
+							onKeyDown={(event) => {
+								if (event.key !== "Escape" || !isEntering) return;
+								event.stopPropagation();
+								setIsEntering(false);
+							}}
 							onChange={(event) => {
 								const next = event.target.value;
 								setText(next);
@@ -134,7 +145,7 @@ function WorkflowChangeFieldsAmount({
 					scope={scope}
 					label={label}
 					onPick={pick}
-					onClear={() => replace(null)}
+					onClear={isNumber ? () => setIsEntering(true) : () => replace(null)}
 					className="min-h-7.5 w-full justify-start font-mono text-sm"
 				/>
 			)}

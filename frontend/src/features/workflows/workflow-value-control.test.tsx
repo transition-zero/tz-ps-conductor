@@ -590,6 +590,57 @@ test("reads a bound's amount from an input, offering no yes/no one as fitting", 
 	).toBeVisible();
 });
 
+test("a fixed value chosen for a bound's amount replaces the read only once a number is entered", async () => {
+	// Arrange
+	serveBounded({ $add: { $var: "gas_price" } });
+	await open();
+	const step = await pill("Bounded step bounded");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Amount of bound: gas_price" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+
+	// Assert
+	expect(draftForm()).toBeUndefined();
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Amount of bound" }),
+		"30{Enter}",
+	);
+
+	// Assert
+	expect(nodeOf("bounded")).toMatchObject({
+		keywords: { bound: { $add: 30 } },
+	});
+});
+
+test("a fixed value chosen for a bound's amount and left empty keeps the read", async () => {
+	// Arrange
+	serveBounded({ $scale: { $var: "gas_price" } });
+	await open();
+	const step = await pill("Bounded step bounded");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Amount of bound: gas_price" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		await within(step).findByRole("button", {
+			name: "Amount of bound: gas_price",
+		}),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("shows a bound's amount that reads a removed input as needing a source", async () => {
 	// Arrange
 	serveBounded({ $scale: { $var: "gone" } });

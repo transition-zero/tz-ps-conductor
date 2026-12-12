@@ -302,6 +302,60 @@ test("takes text for a set and only a number for add and scale", async () => {
 	expect(keywordsOf("raise")).toMatchObject({ p_nom: { $add: 20 } });
 });
 
+const serveRead = () =>
+	serve({
+		...RAISE_GAS,
+		steps: [load, change({ p_nom: { $add: { $var: "gas_price" } } })],
+	});
+
+const chooseFixed = async () => {
+	const step = await pill("Change step raise");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Amount of p_nom: gas_price" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+	return step;
+};
+
+test("a fixed value chosen for an amount that reads an input replaces the read only once a number is entered", async () => {
+	// Arrange
+	serveRead();
+	await open();
+	const step = await chooseFixed();
+
+	// Assert
+	expect(keywordsOf("raise")).toBeUndefined();
+
+	// Act
+	await typeInto("Amount of p_nom", "30{Enter}");
+
+	// Assert
+	expect(keywordsOf("raise")).toMatchObject({ p_nom: { $add: 30 } });
+	expect(
+		await within(step).findByRole("button", { name: "Amount of p_nom" }),
+	).toHaveTextContent("30");
+});
+
+test("a fixed value chosen for an amount and left empty keeps the read", async () => {
+	// Arrange
+	serveRead();
+	await open();
+	const step = await chooseFixed();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		await within(step).findByRole("button", {
+			name: "Amount of p_nom: gas_price",
+		}),
+	).toBeVisible();
+	expect(keywordsOf("raise")).toBeUndefined();
+});
+
 test.each(["$set", "$add"])(
 	"a %s offers as fitting a scalar input, never a network",
 	async (operation) => {
