@@ -117,9 +117,7 @@ function NodeHead({
 	const runsToNote =
 		runsTo === undefined || run === undefined || run.key === target
 			? undefined
-			: runsTo.isNewest
-				? t`Runs to the newest pass of ${targetLoop}`
-				: t`Runs to pass ${loopPass} of ${targetLoop}`;
+			: t`Runs to pass ${loopPass} of ${targetLoop}`;
 	const staleFrom = stale.get(id);
 	const held = placingForm(form, ran, id);
 	const isLoop = (kind: string | undefined) =>

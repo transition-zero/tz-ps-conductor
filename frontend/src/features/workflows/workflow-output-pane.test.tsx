@@ -852,7 +852,7 @@ test("says which pass Run to here runs when a step moved to another loop", async
 	);
 	const box = await within(pane()).findByText("Out of date");
 	const note = within(box.parentElement ?? pane()).queryByText(
-		"Runs to the newest pass of check-loop",
+		"Runs to pass 2 of check-loop",
 	);
 
 	// Act

@@ -108,7 +108,7 @@ export interface TargetLoop {
  * Where a run to or from the node `id` of the draft goes, with each loop around it in
  * the draft. A pick names a pass where the run's version held the loop, so a loop the
  * draft holds elsewhere takes its newest pass there, or 1 where the run has none.
- * @example findRunTarget(RAISE_GAS, nodes, "solve", { "raise-loop": 2 }).key // "raise-loop/2/solve"
+ * @example findRunTarget(RAISE_GAS, nodes, "solve", { "raise-loop": 2 })?.key // "raise-loop/2/solve"
  */
 export function findRunTarget(
 	form: WorkflowForm,
