@@ -311,6 +311,8 @@ function WorkflowStepFieldFixed({
 					network={network}
 					mode="derived"
 					label={label}
+					invalid={describedBy !== undefined}
+					describedBy={describedBy}
 					value={text}
 					onChange={write}
 				/>
@@ -389,21 +391,28 @@ function WorkflowStepFieldFixed({
 	}
 }
 
-function WorkflowStepFieldProblems({
+export function WorkflowStepFieldProblems({
 	id,
 	problems,
 }: {
 	id?: string;
 	problems: WorkflowProblem[];
 }) {
+	// A refusal may repeat a problem word for word.
+	const seen = new Map<string, number>();
 	return (
 		problems.length > 0 && (
 			<div id={id} className="grid gap-1">
-				{problems.map((problem) => (
-					<p key={JSON.stringify(problem)} className="text-xs text-destructive">
-						{problem.message}
-					</p>
-				))}
+				{problems.map((problem) => {
+					const text = JSON.stringify(problem);
+					const count = (seen.get(text) ?? 0) + 1;
+					seen.set(text, count);
+					return (
+						<p key={`${text}#${count}`} className="text-xs text-destructive">
+							{problem.message}
+						</p>
+					);
+				})}
 			</div>
 		)
 	);
@@ -452,6 +461,8 @@ export function WorkflowStepField({
 	const { t } = useLingui();
 	const { edit } = useWorkflowEditing();
 	const named = useNamedArguments(node);
+	const problemId = useId();
+	const describedBy = problems.length === 0 ? undefined : problemId;
 	const value = isInput
 		? readInputValue(node, parameter)
 		: readKeyword(node, parameter.name);
@@ -498,6 +509,8 @@ export function WorkflowStepField({
 						wants={parameter.type}
 						label={t`Choose what ${lowerFirst(label)} reads`}
 						onPick={pick}
+						invalid={describedBy !== undefined}
+						describedBy={describedBy}
 						className={cn(AS_INPUT, "text-foreground-faint")}
 					>
 						{t`Choose what it reads`}
@@ -514,10 +527,12 @@ export function WorkflowStepField({
 								? undefined
 								: () => onChange(undefined)
 						}
+						invalid={describedBy !== undefined}
+						describedBy={describedBy}
 						className={cn(AS_INPUT, "min-h-7.5 font-mono text-sm")}
 					/>
 				)}
-				<WorkflowStepFieldProblems problems={problems} />
+				<WorkflowStepFieldProblems id={problemId} problems={problems} />
 			</div>
 		);
 	return (

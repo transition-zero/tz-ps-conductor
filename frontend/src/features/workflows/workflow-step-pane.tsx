@@ -24,7 +24,10 @@ import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
-import { WorkflowStepField } from "@/features/workflows/workflow-step-field";
+import {
+	WorkflowStepField,
+	WorkflowStepFieldProblems,
+} from "@/features/workflows/workflow-step-field";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
@@ -73,18 +76,7 @@ function Field({
 					className={isCode ? "font-mono" : undefined}
 				/>
 			)}
-			{problems.length > 0 && (
-				<div id={problemId} className="grid gap-1">
-					{problems.map((problem) => (
-						<p
-							key={JSON.stringify(problem)}
-							className="text-xs text-destructive"
-						>
-							{problem.message}
-						</p>
-					))}
-				</div>
-			)}
+			<WorkflowStepFieldProblems id={problemId} problems={problems} />
 		</div>
 	);
 }

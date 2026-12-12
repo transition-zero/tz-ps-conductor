@@ -19,6 +19,7 @@ export function WorkflowReferenceChip({
 	finalFocus,
 	className,
 	invalid = false,
+	describedBy,
 }: {
 	reference: Reference;
 	wants?: Wants;
@@ -29,6 +30,7 @@ export function WorkflowReferenceChip({
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 	invalid?: boolean;
+	describedBy?: string;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
@@ -47,6 +49,7 @@ export function WorkflowReferenceChip({
 			onClear={onClear}
 			finalFocus={finalFocus}
 			invalid={invalid}
+			describedBy={describedBy}
 			className={cn(
 				VALUE_CHIP_CLASS,
 				"font-mono text-brand",
