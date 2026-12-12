@@ -147,6 +147,11 @@ export function useSaveWorkflow(): {
 		onError: async (error, sending) => {
 			if (error instanceof ApiError && error.status === 412) {
 				try {
+					// A read under way may have started before the save that made this one stale.
+					await queryClient.cancelQueries({
+						queryKey: getGetWorkflowQueryKey(project, workflow),
+						exact: true,
+					});
 					const read = await queryClient.fetchQuery({
 						...getGetWorkflowQueryOptions(project, workflow),
 						staleTime: 0,

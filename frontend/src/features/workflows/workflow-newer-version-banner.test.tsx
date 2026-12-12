@@ -1,4 +1,5 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
@@ -150,6 +151,50 @@ test("offers the newer version a stale save read, without reading it again", asy
 	// Assert
 	expect(within(shown).getByText("Someone saved version 8.")).toBeVisible();
 	expect(reads).toHaveLength(1);
+});
+
+test("shows the banner when a stale save finds a read of the workflow under way", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	await inputs();
+	editStored(50);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	let reads = 0;
+	server.use(
+		getGetWorkflowMockHandler(async () => {
+			reads += 1;
+			if (reads > 1) return V8;
+			await held;
+			return V7;
+		}),
+	);
+	void queryClient.fetchQuery({
+		...getGetWorkflowQueryOptions("Demo", "raise-gas"),
+		staleTime: 0,
+	});
+	await waitFor(() => expect(reads).toBe(1));
+	server.use(
+		getSaveWorkflowMockHandler(
+			() => {
+				throw stale();
+			},
+			{ once: true },
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	expect(
+		within(await banner()).getByText("Someone saved version 8."),
+	).toBeVisible();
 });
 
 test("reads the workflow no more while a save that landed settles", async () => {
