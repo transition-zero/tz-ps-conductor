@@ -187,6 +187,36 @@ test("opens a table's first rows", async () => {
 	expect(within(pane()).getByText("First 10 of 8,760 rows")).toBeVisible();
 });
 
+test("shows a cell's list or mapping as compact JSON", async () => {
+	// Arrange
+	serveRun(undefined, (key) =>
+		stepPreview(key, {
+			tables: [
+				{
+					name: "Generator.profile",
+					columns: ["name", "values", "meta"],
+					rows: [["gas", [0, 10, 5, 20], { carrier: "gas", rank: 1 }]],
+					row_count: 1,
+				},
+			],
+		}),
+	);
+	await open();
+	const tables = await within(pane()).findByRole("grid", { name: "Tables" });
+
+	// Act
+	await userEvent.click(
+		within(tables).getByRole("gridcell", { name: "Generator · profile" }),
+	);
+
+	// Assert
+	const rows = await within(pane()).findByRole("grid", {
+		name: "Generator · profile",
+	});
+	expect(within(rows).getByText("[0,10,5,20]")).toBeVisible();
+	expect(within(rows).getByText('{"carrier":"gas","rank":1}')).toBeVisible();
+});
+
 test("opens the table the card's menu picked", async () => {
 	// Arrange
 	serveRun();

@@ -45,7 +45,9 @@ function WorkflowOutputTableRows({ table }: { table: PreviewTable }) {
 							? "—"
 							: typeof value === "number"
 								? number.format(value)
-								: String(value),
+								: typeof value === "object"
+									? JSON.stringify(value)
+									: String(value),
 				};
 			}),
 		[table, i18n],
