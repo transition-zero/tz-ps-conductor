@@ -1,7 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { DOCK_TABS } from "@/features/workflows/constants";
 import type { DockTab } from "@/features/workflows/utils";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -9,7 +11,13 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 const isDockTab = (value: unknown): value is DockTab =>
 	DOCK_TABS.some((tab) => tab === value);
 
-export function WorkflowDock({ defaultTab }: { defaultTab: DockTab }) {
+export function WorkflowDock({
+	defaultTab,
+	code,
+}: {
+	defaultTab: DockTab;
+	code: ReactNode;
+}) {
 	const { t } = useLingui();
 	const { tab = defaultTab } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
@@ -47,7 +55,11 @@ export function WorkflowDock({ defaultTab }: { defaultTab: DockTab }) {
 			<TabsContent value="step" className="p-4 text-sm text-muted-foreground">
 				{t`Select a step.`}
 			</TabsContent>
-			<TabsContent value="code" />
+			<TabsContent value="code" className="min-h-0">
+				<ScrollArea orientation="both" className="size-full">
+					{code}
+				</ScrollArea>
+			</TabsContent>
 			<TabsContent value="runs" className="p-4 text-center">
 				<p className="font-medium">{t`No runs yet`}</p>
 			</TabsContent>

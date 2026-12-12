@@ -1,0 +1,110 @@
+import { useLingui } from "@lingui/react/macro";
+import { getRouteApi } from "@tanstack/react-router";
+import { findStepLines } from "@/features/workflows/code-lines";
+import type { WorkflowCheckState } from "@/features/workflows/use-workflow-check";
+import { WorkflowPython } from "@/features/workflows/workflow-python";
+import { Button } from "@/ui/button";
+import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
+
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
+export function WorkflowCodePane({
+	check,
+	fileName,
+	isDraft,
+	selectedStep,
+}: {
+	check: WorkflowCheckState;
+	fileName: string;
+	isDraft: boolean;
+	selectedStep?: string;
+}) {
+	const { t } = useLingui();
+	const navigate = routeApi.useNavigate();
+	const { code, refusal } = check;
+	const marked =
+		code === undefined || selectedStep === undefined
+			? undefined
+			: findStepLines(code, selectedStep);
+	const copy = async (text: string) => {
+		try {
+			await navigator.clipboard.writeText(text);
+			toast.add({ title: t`Copied.`, type: "success" });
+		} catch {
+			toast.add({ title: t`Could not copy the code.`, type: "error" });
+		}
+	};
+	if (check.hasFailed && refusal == null)
+		return (
+			<div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
+				<p className="font-medium">{t`Could not write the code. Try again.`}</p>
+				<Button variant="outline" onClick={check.retry}>
+					{t`Try again`}
+				</Button>
+			</div>
+		);
+	return (
+		<div className="grid gap-3 py-3">
+			<div className="flex items-center gap-2 px-4 text-xs text-foreground-faint">
+				<span className="font-mono text-foreground">{fileName}</span>
+				{isDraft && check.isCodeCurrent && refusal == null && (
+					<span>{t`· the draft as it stands`}</span>
+				)}
+				<span className="grow" />
+				<span>{t`Read only`}</span>
+				{code !== undefined && (
+					<Button variant="ghost" size="xs" onClick={() => void copy(code)}>
+						{t`Copy`}
+					</Button>
+				)}
+			</div>
+			{refusal != null && (
+				<div className="mx-4 overflow-hidden rounded-lg border">
+					<div className="flex items-center gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+						<span className="grow">{refusal.message}</span>
+						{refusal.step_id !== null && (
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() =>
+									void navigate({
+										search: (prev) => ({
+											...prev,
+											step: refusal.step_id ?? undefined,
+										}),
+										replace: true,
+									})
+								}
+							>
+								{t`Show the step`}
+							</Button>
+						)}
+					</div>
+					{code !== undefined && (
+						<div className="grid gap-2 py-2">
+							<WorkflowPython
+								code={code}
+								marked={marked}
+								className="opacity-60"
+							/>
+							<p className="px-3 text-xs text-foreground-secondary">
+								{t`Out of date: the code from before the last change.`}
+							</p>
+						</div>
+					)}
+				</div>
+			)}
+			{refusal == null &&
+				(code === undefined ? (
+					<div className="grid gap-3 px-4 py-2">
+						<Skeleton className="h-3 w-3/5" />
+						<Skeleton className="h-3 w-4/5" />
+						<Skeleton className="h-3 w-1/2" />
+					</div>
+				) : (
+					<WorkflowPython code={code} marked={marked} />
+				))}
+		</div>
+	);
+}

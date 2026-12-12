@@ -10,10 +10,12 @@ import {
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
+import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
 import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
+import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
 import {
@@ -27,6 +29,7 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 export function WorkflowEditorFrame() {
 	const { t } = useLingui();
 	const { project, workflow } = routeApi.useParams();
+	const step = routeApi.useSearch({ select: (search) => search.step });
 	const opens = routeApi.useRouteContext({
 		select: (context) => context.opens,
 	});
@@ -34,6 +37,11 @@ export function WorkflowEditorFrame() {
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
 	const shown = useShownWorkflow(project, workflow, opens);
+	const check = useWorkflowCheck(
+		project,
+		shown?.form ?? null,
+		shown?.stored?.code,
+	);
 	if (!workflowsAvailable(capabilities.data))
 		return (
 			<WorkflowEditorNotice>
@@ -94,7 +102,17 @@ export function WorkflowEditorFrame() {
 					className="flex min-w-0"
 					style={{ overflow: "hidden" }}
 				>
-					<WorkflowDock defaultTab={shown?.form === null ? "code" : "output"} />
+					<WorkflowDock
+						defaultTab={shown?.form === null ? "code" : "output"}
+						code={
+							<WorkflowCodePane
+								check={check}
+								fileName={`${workflow.replaceAll("-", "_")}.py`}
+								isDraft={opens === "draft"}
+								selectedStep={step}
+							/>
+						}
+					/>
 				</ResizablePanel>
 			</ResizablePanelGroup>
 		</div>
