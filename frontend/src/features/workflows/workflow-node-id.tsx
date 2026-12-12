@@ -77,7 +77,6 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 	};
 	return (
 		<Editable
-			key={id}
 			value={id}
 			onSubmit={rename}
 			onCancel={() => setRefusal(undefined)}
