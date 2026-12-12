@@ -65,7 +65,7 @@ const openDraft = async (form: WorkflowForm = RAISE_GAS, search = "") => {
 const changeDraft = (form: WorkflowForm) =>
 	act(() =>
 		useWorkflowDrafts.setState({
-			drafts: { Demo: { "raise-gas": { form, edits: 1 } } },
+			drafts: { Demo: { "raise-gas": { draft: { form, edits: 1 } } } },
 		}),
 	);
 

@@ -18,8 +18,8 @@ import {
 
 /** The names of a project's drafts that no stored version underlies. */
 export const unversionedDraftNames = (drafts: Drafts, project: string) =>
-	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, draft]) =>
-		draft.baseVersionId === undefined ? [name] : [],
+	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, slots]) =>
+		slots.draft === undefined ? [] : [name],
 	);
 
 // A pending or failed read counts as available; only the server's own no withholds them.

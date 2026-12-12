@@ -20,16 +20,10 @@ export function WorkflowBar({
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
-	const draft = useWorkflowDrafts((state) => {
-		const found = workflowDraftOf(state.drafts, project, workflow);
-		return found !== undefined &&
-			(found.baseVersionId === undefined) === (opens === "draft")
-			? found
-			: undefined;
-	});
-	const unsaved =
-		draft !== undefined &&
-		(draft.baseVersionId === undefined || draft.edits > 0);
+	const draft = useWorkflowDrafts((state) =>
+		workflowDraftOf(state.drafts, project, workflow, opens),
+	);
+	const unsaved = draft !== undefined && (opens === "draft" || draft.edits > 0);
 	return (
 		<div className="flex h-11.5 shrink-0 items-center gap-3 border-b border-border/55 bg-card px-3">
 			{unsaved && (
@@ -47,7 +41,9 @@ export function WorkflowBar({
 						variant="ghost"
 						onClick={async () => {
 							try {
-								await useWorkflowDrafts.getState().discard(project, workflow);
+								await useWorkflowDrafts
+									.getState()
+									.discard(project, workflow, opens);
 							} catch {
 								toast.add({
 									title: t`Could not discard the workflow in this browser.`,
@@ -56,7 +52,7 @@ export function WorkflowBar({
 								return;
 							}
 							if (
-								draft.baseVersionId === undefined &&
+								opens === "draft" &&
 								matchRoute({
 									to: "/projects/$project/workflows/$workflow",
 									params: { project, workflow },

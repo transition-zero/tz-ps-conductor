@@ -35,13 +35,13 @@ export const Route = createFileRoute(
 			...getGetCapabilitiesQueryOptions(),
 			staleTime: "static" as const,
 		};
-		const draft = workflowDraftOf(
-			useWorkflowDrafts.getState().drafts,
-			project,
-			workflow,
-		);
 		const unversioned =
-			draft !== undefined && draft.baseVersionId === undefined;
+			workflowDraftOf(
+				useWorkflowDrafts.getState().drafts,
+				project,
+				workflow,
+				"draft",
+			) !== undefined;
 		const showing = { project, workflow, draft: search.draft === true, cause };
 		if (
 			search.draft &&

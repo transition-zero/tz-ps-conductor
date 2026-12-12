@@ -118,7 +118,7 @@ test("follows a draft another tab changed", async () => {
 	act(() =>
 		useWorkflowDrafts.setState({
 			drafts: {
-				Demo: { "raise-gas": { form: RAISE_GAS, edits: 1 } },
+				Demo: { "raise-gas": { draft: { form: RAISE_GAS, edits: 1 } } },
 			},
 		}),
 	);

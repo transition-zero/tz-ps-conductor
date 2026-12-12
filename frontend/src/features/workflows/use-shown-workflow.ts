@@ -26,8 +26,7 @@ export function useShownWorkflow(
 ): ShownWorkflow | undefined {
 	const draft = useWorkflowDrafts((state) => {
 		if (opens !== "draft") return undefined;
-		const found = workflowDraftOf(state.drafts, project, workflow);
-		return found?.baseVersionId === undefined ? found?.form : undefined;
+		return workflowDraftOf(state.drafts, project, workflow, "draft")?.form;
 	});
 	const isAvailable = workflowsAvailable(
 		useQuery(getGetCapabilitiesQueryOptions()).data,

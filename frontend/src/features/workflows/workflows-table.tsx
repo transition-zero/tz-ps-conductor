@@ -152,7 +152,7 @@ function ActionsCell({ data }: Cell) {
 					onClick={() =>
 						useWorkflowDrafts
 							.getState()
-							.discard(project, name)
+							.discard(project, name, "draft")
 							.catch(() =>
 								toast.add({
 									title: t`Could not discard the workflow in this browser.`,

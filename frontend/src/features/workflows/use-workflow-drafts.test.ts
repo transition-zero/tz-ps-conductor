@@ -2,7 +2,7 @@ import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	type Drafts,
 	useWorkflowDrafts,
-	type WorkflowDraft,
+	type WorkflowSlots,
 } from "@/features/workflows/use-workflow-drafts";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import { waitFor } from "@/test/render";
@@ -12,11 +12,13 @@ const form = (name: string) => ({ name, variables: [], steps: [] });
 
 const KEY = "conductor:workflow-drafts";
 
-const draft = (name: string): WorkflowDraft => ({ form: form(name), edits: 0 });
+const draft = (name: string): WorkflowSlots => ({
+	draft: { form: form(name), edits: 0 },
+});
 
 // Another tab's write, which reaches this tab's store only through its storage event.
 const writeFromOtherTab = (drafts: Drafts) =>
-	localStorage.setItem(KEY, JSON.stringify({ state: { drafts }, version: 0 }));
+	localStorage.setItem(KEY, JSON.stringify({ state: { drafts }, version: 1 }));
 
 const storedDrafts = () =>
 	JSON.parse(localStorage.getItem(KEY) ?? "{}").state?.drafts;
@@ -30,8 +32,7 @@ describe("useWorkflowDrafts", () => {
 
 		// Assert
 		expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toEqual({
-			form: form("raise-gas"),
-			edits: 0,
+			draft: { form: form("raise-gas"), edits: 0 },
 		});
 	});
 
@@ -46,8 +47,69 @@ describe("useWorkflowDrafts", () => {
 		// Assert
 		expect(created).toBe(false);
 		expect(
-			useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.form,
+			useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.draft?.form,
 		).toEqual(form("raise-gas"));
+	});
+
+	test("keeps an unsaved draft and a stored workflow's edits of one name apart", async () => {
+		// Arrange
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", form("raise-gas"));
+		writeFromOtherTab({
+			Demo: {
+				"raise-gas": {
+					...draft("raise-gas"),
+					stored: { form: form("stored"), baseVersionId: "v7", edits: 2 },
+				},
+			},
+		});
+		await useWorkflowDrafts.persist.rehydrate();
+
+		// Act
+		await useWorkflowDrafts.getState().discard("Demo", "raise-gas", "draft");
+
+		// Assert
+		expect(useWorkflowDrafts.getState().drafts).toEqual({
+			Demo: {
+				"raise-gas": {
+					stored: { form: form("stored"), baseVersionId: "v7", edits: 2 },
+				},
+			},
+		});
+		expect(storedDrafts()).toEqual(useWorkflowDrafts.getState().drafts);
+	});
+
+	test("reads a draft written before slots into the slot its version says", async () => {
+		// Arrange
+		localStorage.setItem(
+			KEY,
+			JSON.stringify({
+				state: {
+					drafts: {
+						Demo: {
+							"raise-gas": { form: form("raise-gas"), edits: 0 },
+							other: { form: form("other"), baseVersionId: "v3", edits: 1 },
+						},
+					},
+				},
+				version: 0,
+			}),
+		);
+
+		// Act
+		await useWorkflowDrafts.persist.rehydrate();
+		await useWorkflowDrafts.getState().create("Demo", "sweep", form("sweep"));
+
+		// Assert
+		expect(useWorkflowDrafts.getState().drafts.Demo).toEqual({
+			"raise-gas": { draft: { form: form("raise-gas"), edits: 0 } },
+			other: {
+				stored: { form: form("other"), baseVersionId: "v3", edits: 1 },
+			},
+			sweep: { draft: { form: form("sweep"), edits: 0 } },
+		});
+		expect(JSON.parse(localStorage.getItem(KEY) ?? "{}").version).toBe(1);
 	});
 
 	test("keeps the drafts of a project named a/b apart from project a's", async () => {
@@ -71,7 +133,7 @@ describe("useWorkflowDrafts", () => {
 			.create("Demo", "raise-gas", form("raise-gas"));
 
 		// Act
-		await useWorkflowDrafts.getState().discard("Demo", "raise-gas");
+		await useWorkflowDrafts.getState().discard("Demo", "raise-gas", "draft");
 
 		// Assert
 		expect(useWorkflowDrafts.getState().drafts).toEqual({});
@@ -104,12 +166,12 @@ describe("useWorkflowDrafts", () => {
 			state: {
 				drafts: {
 					Demo: {
-						"raise-gas": { form: form("raise-gas"), edits: 0 },
-						sweep: { form: form("sweep"), edits: 0 },
+						"raise-gas": draft("raise-gas"),
+						sweep: draft("sweep"),
 					},
 				},
 			},
-			version: 0,
+			version: 1,
 		};
 		localStorage.setItem(KEY, JSON.stringify(other));
 
@@ -170,7 +232,7 @@ describe("useWorkflowDrafts", () => {
 
 		// Assert
 		expect(created).toBe(false);
-		expect(storedDrafts().Demo.sweep.form).toEqual(form("sweep"));
+		expect(storedDrafts().Demo.sweep.draft.form).toEqual(form("sweep"));
 	});
 
 	test("a discard keeps the drafts another tab wrote", async () => {
@@ -184,7 +246,7 @@ describe("useWorkflowDrafts", () => {
 		});
 
 		// Act
-		await useWorkflowDrafts.getState().discard("Demo", "raise-gas");
+		await useWorkflowDrafts.getState().discard("Demo", "raise-gas", "draft");
 
 		// Assert
 		expect(storedDrafts()).toEqual({

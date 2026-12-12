@@ -8,13 +8,18 @@ export interface WorkflowDraft {
 	edits: number;
 }
 
-type ProjectDrafts = Record<string, WorkflowDraft>;
+export type DraftSlot = "draft" | "stored";
+
+// `draft` holds a workflow never saved; `stored` the edits made to a stored one.
+export type WorkflowSlots = Partial<Record<DraftSlot, WorkflowDraft>>;
+
+export type ProjectDrafts = Record<string, WorkflowSlots>;
 
 export type Drafts = Record<string, ProjectDrafts>;
 
 interface WorkflowDrafts {
 	drafts: Drafts;
-	// False, and nothing written, when the project already has a draft of that name or
+	// False, and nothing written, when the project already has an unsaved draft of that name or
 	// `wanted`, asked once the lock is held, resolves false. Rejects, changing nothing,
 	// when the browser cannot store the drafts.
 	create: (
@@ -23,7 +28,7 @@ interface WorkflowDrafts {
 		form: WorkflowForm,
 		wanted?: () => boolean | Promise<boolean>,
 	) => Promise<boolean>;
-	discard: (project: string, name: string) => Promise<void>;
+	discard: (project: string, name: string, slot: DraftSlot) => Promise<void>;
 	moveProject: (from: string, to: string) => Promise<void>;
 	dropProject: (project: string) => Promise<void>;
 }
@@ -39,27 +44,59 @@ export const projectDraftsOf = (
 ): ProjectDrafts =>
 	(Object.hasOwn(drafts, project) && drafts[project]) || NO_DRAFTS;
 
-export function workflowDraftOf(
+export function workflowSlotsOf(
 	drafts: Drafts,
 	project: string,
 	name: string,
-): WorkflowDraft | undefined {
+): WorkflowSlots | undefined {
 	const found = projectDraftsOf(drafts, project);
 	return Object.hasOwn(found, name) ? found[name] : undefined;
 }
 
+export const workflowDraftOf = (
+	drafts: Drafts,
+	project: string,
+	name: string,
+	slot: DraftSlot,
+): WorkflowDraft | undefined => workflowSlotsOf(drafts, project, name)?.[slot];
+
 const without = <T>(record: Record<string, T>, key: string) =>
 	Object.fromEntries(Object.entries(record).filter(([each]) => each !== key));
 
-const storedDrafts = (stored: unknown): Drafts =>
-	(stored as { drafts?: Drafts } | undefined)?.drafts ?? {};
+const DRAFTS_VERSION = 1;
+
+type UnslottedDrafts = Record<string, Record<string, WorkflowDraft>>;
+
+// Before slots each name held one draft, a stored workflow's when it had a version.
+function slotted(drafts: UnslottedDrafts): Drafts {
+	return Object.fromEntries(
+		Object.entries(drafts).map(([project, named]) => [
+			project,
+			Object.fromEntries(
+				Object.entries(named).map(([name, draft]) => [
+					name,
+					{ [draft.baseVersionId === undefined ? "draft" : "stored"]: draft },
+				]),
+			),
+		]),
+	);
+}
+
+const storedDrafts = (stored: unknown, version = DRAFTS_VERSION): Drafts => {
+	const drafts = (stored as { drafts?: Drafts } | undefined)?.drafts ?? {};
+	return version < DRAFTS_VERSION
+		? slotted(drafts as unknown as UnslottedDrafts)
+		: drafts;
+};
 
 // Another tab may have written since this one last heard, so each write starts from
 // what is stored; a missing key means every draft was cleared.
 function latestDrafts(inMemory: Drafts): Drafts {
 	try {
 		const raw = localStorage.getItem(DRAFTS_KEY);
-		return raw === null ? {} : storedDrafts(JSON.parse(raw).state);
+		if (raw === null) return {};
+		const { state, version } = JSON.parse(raw);
+		return storedDrafts(state, version);
 	} catch {
 		return inMemory;
 	}
@@ -69,7 +106,7 @@ function latestDrafts(inMemory: Drafts): Drafts {
 function stored(drafts: Drafts): Drafts {
 	localStorage.setItem(
 		DRAFTS_KEY,
-		JSON.stringify({ state: { drafts }, version: 0 }),
+		JSON.stringify({ state: { drafts }, version: DRAFTS_VERSION }),
 	);
 	return drafts;
 }
@@ -89,7 +126,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				underLock(async () => {
 					if (wanted !== undefined && !(await wanted())) return false;
 					const drafts = latestDrafts(get().drafts);
-					if (workflowDraftOf(drafts, project, name) !== undefined) {
+					if (workflowDraftOf(drafts, project, name, "draft") !== undefined) {
 						set({ drafts });
 						return false;
 					}
@@ -98,16 +135,27 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							...drafts,
 							[project]: {
 								...projectDraftsOf(drafts, project),
-								[name]: { form, edits: 0 },
+								[name]: {
+									...workflowSlotsOf(drafts, project, name),
+									draft: { form, edits: 0 },
+								},
 							},
 						}),
 					});
 					return true;
 				}),
-			discard: (project, name) =>
+			discard: (project, name, slot) =>
 				underLock(() => {
 					const drafts = latestDrafts(get().drafts);
-					const rest = without(projectDraftsOf(drafts, project), name);
+					const projectDrafts = projectDraftsOf(drafts, project);
+					const kept = without(
+						workflowSlotsOf(drafts, project, name) ?? {},
+						slot,
+					);
+					const rest =
+						Object.keys(kept).length === 0
+							? without(projectDrafts, name)
+							: { ...projectDrafts, [name]: kept };
 					const others = without(drafts, project);
 					set({
 						drafts: stored(
@@ -156,6 +204,8 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				setItem: () => {},
 				removeItem: () => {},
 			})),
+			version: DRAFTS_VERSION,
+			migrate: (stored, version) => ({ drafts: storedDrafts(stored, version) }),
 			partialize: ({ drafts }) => ({ drafts }),
 			merge: (stored, current) => ({
 				...current,
