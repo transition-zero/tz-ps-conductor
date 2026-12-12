@@ -9,7 +9,7 @@ import {
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
 import { setVariables } from "@/features/workflows/form";
-import { type Scope, UNKNOWN_TYPE } from "@/features/workflows/scope";
+import type { Scope } from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
@@ -56,7 +56,7 @@ export interface WorkflowValueControlProps {
 	pinsNetwork?: boolean;
 	tone?: "plain" | "code";
 	// Text that reads as a number or `true`/`false` when it is one, as a set's amount does;
-	// such a value may also read a value of any type.
+	// such a value may also read any scalar: a boolean, number, text or none.
 	isScalar?: boolean;
 }
 
@@ -74,7 +74,7 @@ const isNetworkReference = (
 export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { type, value, onChange, scope, label, isFixed = false } = props;
-	const wants = props.isScalar ? UNKNOWN_TYPE : type;
+	const wants = props.isScalar ? "scalar" : type;
 	const reference = readReference(value);
 	const kind = controlFor(type, value);
 	const hasFixedControl = type.kind !== "network";
@@ -102,7 +102,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 			</WorkflowReferenceMenu>
 		);
 	const fixed = <WorkflowFixedControl {...props} />;
-	if (isFixed) return fixed;
+	if (isFixed || type.kind === "expression") return fixed;
 	return (
 		<span className="group/value inline-flex items-center">
 			{fixed}
@@ -262,7 +262,11 @@ function WorkflowFixedControl({
 			return (
 				<WorkflowExpressionValue
 					label={label}
-					text={typeof value === "string" ? value : ""}
+					text={
+						value === undefined
+							? ""
+							: formatValue(value, typeof value !== "string")
+					}
 					placeholder={placeholder}
 					network={form === null ? undefined : workflowExpressionNetwork(form)}
 					onText={(text) => onChange(text === "" ? undefined : text)}

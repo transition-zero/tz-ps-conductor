@@ -55,19 +55,65 @@ const NUMBERS: Record<string, readonly string[]> = {
 	integer: ["integer", "boolean"],
 };
 
+// The kinds of `bool | int | float | str | None`, the type of a set's amount.
+const SCALAR_KINDS = new Set([
+	"boolean",
+	"integer",
+	"number",
+	"string",
+	"enum",
+]);
+
+/** What a value is wanted as: a type, or `"scalar"`, any of bool, int, float, str or None. */
+export type Wants = WorkflowStepValueType | "scalar";
+
+const isSameShape = (
+	a: WorkflowStepValueType,
+	b: WorkflowStepValueType,
+): boolean => {
+	if (a.kind === "enum" && a.allowed_values && b.allowed_values)
+		return (
+			a.allowed_values.length === b.allowed_values.length &&
+			a.allowed_values.every((value) => b.allowed_values?.includes(value))
+		);
+	if ((a.kind === "list" || a.kind === "tuple") && a.items && b.items)
+		return (
+			a.items.length === b.items.length &&
+			a.items.every((item, index) => isSameType(item, b.items?.[index]))
+		);
+	return true;
+};
+
+// Python takes list[int] for list[float] as a different type, so the items must match.
+const isSameType = (
+	a: WorkflowStepValueType,
+	b: WorkflowStepValueType | undefined,
+): boolean =>
+	b === undefined ||
+	a.kind === "unknown" ||
+	b.kind === "unknown" ||
+	(a.kind === b.kind && a.is_nullable === b.is_nullable && isSameShape(a, b));
+
 /**
  * Whether a value of `type` may fill one of `wants`, as the server's `is_assignable`
  * rules: an unknown type fits anything and takes anything, a value that may be null fits
- * only where null is wanted, and a boolean or whole number fits a number.
+ * only where null is wanted, and a boolean or whole number fits a number, except where
+ * both may be null. List items and a choice's values must match; a model fits a model of
+ * any fields, which the server tells apart by class.
  */
 export function isFitting(
 	type: WorkflowStepValueType | undefined,
-	wants: WorkflowStepValueType,
+	wants: Wants,
 ): boolean {
 	if (type === undefined) return false;
+	if (wants === "scalar")
+		return type.kind === "unknown" || SCALAR_KINDS.has(type.kind);
 	if (wants.kind === "unknown" || type.kind === "unknown") return true;
 	if (type.is_nullable && !wants.is_nullable) return false;
-	return (NUMBERS[wants.kind] ?? [wants.kind]).includes(type.kind);
+	const kinds = type.is_nullable
+		? [wants.kind]
+		: (NUMBERS[wants.kind] ?? [wants.kind]);
+	return kinds.includes(type.kind) && isSameShape(type, wants);
 }
 
 const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
@@ -216,7 +262,7 @@ export interface ReferenceOffer {
 export function listReferenceOffers(
 	scope: Scope,
 	variables: readonly WorkflowVariable[],
-	wants?: WorkflowStepValueType,
+	wants?: Wants,
 ): { fitting: ReferenceOffer[]; other: ReferenceOffer[] } {
 	const offers: ReferenceOffer[] = [
 		...variables.map(

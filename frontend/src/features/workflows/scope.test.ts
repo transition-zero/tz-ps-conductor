@@ -1,5 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { describe, expect, test } from "vitest";
 import {
 	findScope,
@@ -333,6 +334,82 @@ describe("listReferenceOffers", () => {
 		expect(isFitting(nullable, nullable)).toBe(true);
 		expect(isFitting(plain, nullable)).toBe(true);
 		expect(isFitting({ ...UNKNOWN_TYPE, is_nullable: true }, plain)).toBe(true);
+	});
+
+	test.each([
+		["a list of whole numbers", ["integer"], ["integer"], true],
+		["a list of numbers", ["integer"], ["number"], false],
+		["a list of text", ["string"], ["integer"], false],
+		["a list of nothing known", undefined, ["integer"], true],
+		["a tuple of two", ["integer", "string"], ["integer"], false],
+	] as const)(
+		"fits %s into a list only when the items are the same: %s",
+		(_, sourceItems, wantedItems, fits) => {
+			// Arrange
+			const items = (
+				kinds: readonly WorkflowStepValueType["kind"][] | undefined,
+			) => kinds?.map((kind) => ({ kind, is_nullable: false }));
+
+			// Act
+			const fitting = isFitting(
+				{ kind: "list", is_nullable: false, items: items(sourceItems) },
+				{ kind: "list", is_nullable: false, items: items(wantedItems) },
+			);
+
+			// Assert
+			expect(fitting).toBe(fits);
+		},
+	);
+
+	test("fits a choice only where its values are the same", () => {
+		// Arrange
+		const choice = (...allowed_values: string[]) =>
+			({ kind: "enum", is_nullable: false, allowed_values }) as const;
+
+		// Assert
+		expect(
+			isFitting(choice("fail", "continue"), choice("continue", "fail")),
+		).toBe(true);
+		expect(isFitting(choice("fail", "continue"), choice("a", "b"))).toBe(false);
+	});
+
+	test("fits a model into a model by its kind alone", () => {
+		// Arrange
+		const model = (name: string): WorkflowStepValueType => ({
+			kind: "model",
+			is_nullable: false,
+			fields: [{ name, type: { kind: "string", is_nullable: false } }],
+		});
+
+		// Assert
+		expect(isFitting(model("a"), model("b"))).toBe(true);
+	});
+
+	test("fits a value that may be null into a nullable one only when the kinds are the same", () => {
+		// Arrange
+		const maybe = (kind: "integer" | "number") =>
+			({ kind, is_nullable: true }) as const;
+
+		// Assert
+		expect(isFitting(maybe("integer"), maybe("number"))).toBe(false);
+		expect(isFitting(maybe("number"), maybe("number"))).toBe(true);
+		expect(
+			isFitting({ kind: "integer", is_nullable: false }, maybe("number")),
+		).toBe(true);
+	});
+
+	test.each([
+		["a whole number", { kind: "integer", is_nullable: false }, true],
+		["text that may be null", { kind: "string", is_nullable: true }, true],
+		["a number", { kind: "number", is_nullable: false }, true],
+		["yes or no", { kind: "boolean", is_nullable: false }, true],
+		["nothing known", UNKNOWN_TYPE, true],
+		["a network", NETWORK, false],
+		["a model", { kind: "model", is_nullable: false }, false],
+		["a list", { kind: "list", is_nullable: false }, false],
+	] as const)("fits %s where a scalar is wanted: %s", (_, type, fits) => {
+		// Assert
+		expect(isFitting(type, "scalar")).toBe(fits);
 	});
 
 	test("cannot read a step that was deleted or an input that was removed", () => {

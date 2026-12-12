@@ -459,15 +459,17 @@ export function WorkflowStepField({
 				/>
 			)}
 			link={
-				<WorkflowReferenceMenu
-					scope={scope}
-					wants={parameter.type}
-					label={t`Read ${lowerFirst(label)} from…`}
-					onPick={pick}
-					className="grid size-7.5 shrink-0 place-items-center rounded-md text-foreground-faint hover:bg-accent hover:text-foreground"
-				>
-					<Link2Icon aria-hidden className="size-4" />
-				</WorkflowReferenceMenu>
+				parameter.type.kind === "expression" ? undefined : (
+					<WorkflowReferenceMenu
+						scope={scope}
+						wants={parameter.type}
+						label={t`Read ${lowerFirst(label)} from…`}
+						onPick={pick}
+						className="grid size-7.5 shrink-0 place-items-center rounded-md text-foreground-faint hover:bg-accent hover:text-foreground"
+					>
+						<Link2Icon aria-hidden className="size-4" />
+					</WorkflowReferenceMenu>
+				)
 			}
 		/>
 	);

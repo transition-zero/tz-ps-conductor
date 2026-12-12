@@ -226,6 +226,15 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 			is_keyword_only: true,
 		},
 	]),
+	extraStep("extra.rated", "Rated", [
+		{
+			name: "rate",
+			type: { kind: "expression", is_nullable: false },
+			is_required: true,
+			is_keyword_only: true,
+			default: 1000,
+		},
+	]),
 	extraStep("extra.guarded", "Guarded", [
 		{
 			name: "constructor",

@@ -81,7 +81,13 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 				type={parameter.type}
 				value={value}
 				placeholder={
-					parameter.default == null ? undefined : formatValue(parameter.default)
+					parameter.default == null
+						? undefined
+						: formatValue(
+								parameter.default,
+								parameter.type.kind === "expression" &&
+									typeof parameter.default !== "string",
+							)
 				}
 				tone={parameter.type.kind === "expression" ? "code" : "plain"}
 				scope={scope}

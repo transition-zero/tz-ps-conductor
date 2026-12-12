@@ -6,6 +6,7 @@ import {
 	listReferenceOffers,
 	type ReferenceOffer,
 	type Scope,
+	type Wants,
 } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatReference, type Reference } from "@/features/workflows/values";
@@ -24,7 +25,7 @@ export function WorkflowReferenceMenu({
 	children,
 }: {
 	scope: Scope;
-	wants?: WorkflowStepValueType;
+	wants?: Wants;
 	label: string;
 	onPick: (reference: Reference) => void;
 	onClear?: () => void;

@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { VALUE_CHIP_CLASS } from "@/features/workflows/constants";
-import { isReadable, type Scope } from "@/features/workflows/scope";
+import { isReadable, type Scope, type Wants } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatReference, type Reference } from "@/features/workflows/values";
 import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
@@ -17,7 +16,7 @@ export function WorkflowReferenceChip({
 	className,
 }: {
 	reference: Reference;
-	wants?: WorkflowStepValueType;
+	wants?: Wants;
 	scope: Scope;
 	label: string;
 	onPick: (reference: Reference) => void;

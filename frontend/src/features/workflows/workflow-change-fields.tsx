@@ -4,7 +4,7 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { useId, useState } from "react";
 import { CHANGE_OPERATIONS } from "@/features/workflows/constants";
 import { renameKeyword, setArgument } from "@/features/workflows/form";
-import { type Scope, UNKNOWN_TYPE } from "@/features/workflows/scope";
+import type { Scope } from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
@@ -31,7 +31,7 @@ import {
 } from "@/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
-const NUMBER = { kind: "number", is_nullable: true } as const;
+const NUMBER = { kind: "number", is_nullable: false } as const;
 
 // Text that `readScalar` reads back as the operand: a number ungrouped, a boolean as
 // `true` or `false`.
@@ -66,7 +66,7 @@ function WorkflowChangeFieldsAmount({
 		setHeld(next);
 		onChange(next);
 	};
-	const wants = isNumber ? NUMBER : UNKNOWN_TYPE;
+	const wants = isNumber ? NUMBER : "scalar";
 	const pick = (next: Reference) => write(buildReferenceValue(next));
 	const reference = readReference(operand);
 	const lowered = label.charAt(0).toLowerCase() + label.slice(1);

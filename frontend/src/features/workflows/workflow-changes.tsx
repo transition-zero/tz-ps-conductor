@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { ChevronDownIcon, PlusIcon, XIcon } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
-const NUMBER = { kind: "number", is_nullable: true } as const;
+const NUMBER = { kind: "number", is_nullable: false } as const;
 const SCALAR = { kind: "string", is_nullable: true } as const;
 
 function Glue({ children }: { children: ReactNode }) {

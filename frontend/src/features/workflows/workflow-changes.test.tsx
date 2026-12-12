@@ -232,12 +232,9 @@ test("takes text for a set and only a number for add and scale", async () => {
 	expect(keywordsOf("raise")).toMatchObject({ p_nom: { $add: 20 } });
 });
 
-test.each([
-	["$set", true],
-	["$add", false],
-])(
-	"a %s offers a value of any type as fitting: %s",
-	async (operation, fits) => {
+test.each(["$set", "$add"])(
+	"a %s offers as fitting a scalar input, never a network",
+	async (operation) => {
 		// Arrange
 		serve({
 			...RAISE_GAS,
@@ -253,11 +250,12 @@ test.each([
 
 		// Assert
 		const menu = within(await screen.findByRole("dialog"));
-		expect(
-			menu
-				.getAllByRole("option")
-				.some((option) => option.textContent?.startsWith("load")),
-		).toBe(fits);
+		const named = menu
+			.getAllByRole("option")
+			.map((option) => option.querySelector("span")?.textContent);
+		expect(named).toContain("gas_price");
+		expect(named).not.toContain("base");
+		expect(named).not.toContain("load");
 	},
 );
 

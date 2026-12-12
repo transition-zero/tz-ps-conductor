@@ -335,6 +335,58 @@ test("writes an expression parameter's value and default as the canvas does", as
 	expect(step.getByLabelText("Factor")).toHaveAttribute("placeholder", "1000");
 });
 
+test("writes an expression parameter's value and default as the dock does on the canvas", async () => {
+	// Arrange
+	serveExtra([
+		{ kind: "step", id: "rated", step: "extra.rated" },
+		{
+			kind: "step",
+			id: "scale",
+			step: "extra.scaled",
+			keywords: { flag: true },
+		},
+	]);
+
+	// Act
+	await open("scale");
+
+	// Assert
+	expect(
+		await within(await canvasPill("Scaled step scale")).findByRole("button", {
+			name: "Flag",
+		}),
+	).toHaveTextContent("True");
+	expect(
+		within(await canvasPill("Rated step rated")).getByRole("button", {
+			name: "Rate",
+		}),
+	).toHaveTextContent("1000");
+});
+
+test("offers an expression parameter no turning into a reference, in the dock or on the canvas", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "scale",
+			step: "extra.scaled",
+			keywords: { factor: 2000, flag: true },
+		},
+	]);
+
+	// Act
+	await open("scale");
+
+	// Assert
+	const step = await pane();
+	await step.findByLabelText("Factor");
+	const canvas = await canvasPill("Scaled step scale");
+	await within(canvas).findByRole("button", { name: "Factor" });
+	expect(
+		screen.queryAllByRole("button", { name: /^Read (factor|flag) from/ }),
+	).toEqual([]);
+});
+
 test("shows an explicit empty string as empty text, not as the default", async () => {
 	// Arrange
 	server.use(
@@ -629,11 +681,11 @@ test("shows an amount that reads an input as a reference", async () => {
 });
 
 test.each([
-	[{ $set: 1 }, true],
-	[{ $scale: 1 }, false],
+	[{ $set: 1 }, ["gas_price", "solve.objective"], ["base", "load", "solve"]],
+	[{ $scale: 1 }, ["gas_price"], ["base", "load", "solve", "solve.objective"]],
 ])(
-	"the amount %j offers a value of any type as fitting: %s",
-	async (p_nom, fits) => {
+	"the amount %j offers as fitting only %j, not %j",
+	async (p_nom, offered, withheld) => {
 		// Arrange
 		serveRaise(p_nom);
 		await open("raise");
@@ -646,11 +698,11 @@ test.each([
 
 		// Assert
 		const menu = within(await screen.findByRole("dialog"));
-		expect(
-			menu
-				.getAllByRole("option")
-				.some((option) => /^solve(?!\.)/.test(option.textContent ?? "")),
-		).toBe(fits);
+		const named = menu
+			.getAllByRole("option")
+			.map((option) => option.querySelector("span")?.textContent);
+		for (const name of offered) expect(named).toContain(name);
+		for (const name of withheld) expect(named).not.toContain(name);
 	},
 );
 
