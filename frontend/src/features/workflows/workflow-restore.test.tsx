@@ -606,6 +606,48 @@ test("stays on the version the user went to while the drafts were busy", async (
 	});
 });
 
+test("keeps the restore under way shown and busy while the user goes to a version still loading", async () => {
+	// Arrange
+	const v5 = storedWorkflow("raise-gas", RAISE_GAS, 5);
+	const { waiting, release: answerV5 } = gate();
+	server.use(
+		getGetWorkflowMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null) return current;
+			if (asked !== v5.version.version_id) return V6;
+			await waiting;
+			return v5;
+		}),
+	);
+	serveRestore(() => restoredAs(8));
+	editStored(50);
+	const { router } = await open();
+	const dialog = await openDialog();
+	const release = holdElsewhere(DRAFTS_KEY);
+	await userEvent.click(restoreButton(dialog));
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "raise-gas" },
+			search: { version: v5.version.version_id },
+		});
+	});
+
+	// Act
+	answerV5();
+
+	// Assert
+	await screen.findByText("Viewing version 5");
+	const shown = await screen.findByRole("dialog");
+	expect(within(shown).getByText("Restore version 6?")).toBeVisible();
+	expect(restoreButton(shown)).toBeDisabled();
+	release();
+	expect(await screen.findByText("Saved v8")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByText("Restore version 6?")).toBeNull(),
+	);
+});
+
 test("says when the newer version a refusal names cannot be read, and reads it again", async () => {
 	// Arrange
 	const sent = serveRestore((call) => {
