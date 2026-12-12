@@ -1,6 +1,11 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	queryOptions,
+	useQuery,
+} from "@tanstack/react-query";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
 import {
 	getListWorkflowRunNodesQueryKey,
@@ -11,7 +16,7 @@ import {
 	listWorkflowRunNodes,
 	listWorkflowRunSteps,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import {
 	WORKFLOW_RUN_POLL_MS,
@@ -28,6 +33,31 @@ export const workflowRunsQueryOptions = (project: string, name: string) =>
 		workflow: name,
 		limit: WORKFLOW_RUNS_LISTED,
 	});
+
+/**
+ * Reads the workflow's runs again once a start has answered, never joining a read sent
+ * before it, which may predate the run. The run a start returned is listed at once.
+ */
+export async function readRunsAfterStart(
+	client: QueryClient,
+	project: string,
+	name: string,
+	run?: WorkflowRun,
+) {
+	const { queryKey } = workflowRunsQueryOptions(project, name);
+	await client.cancelQueries({ queryKey, exact: true });
+	if (run !== undefined)
+		client.setQueryData<WorkflowRunPage>(queryKey, (held) =>
+			held === undefined
+				? { items: [run], total: 1, limit: WORKFLOW_RUNS_LISTED, offset: 0 }
+				: held.items.some((each) => each.id === run.id)
+					? held
+					: { ...held, items: [run, ...held.items], total: held.total + 1 },
+		);
+	await client.invalidateQueries({
+		queryKey: getListWorkflowRunsQueryKey(project),
+	});
+}
 
 /**
  * Every step a run started, read page by page: the newest pass of a loop is listed last.
@@ -101,7 +131,6 @@ export interface WorkflowRuns {
 	nodes: WorkflowRunNodes | undefined;
 	steps: ReadonlyMap<string, WorkflowRunStep>;
 	isLive: boolean;
-	refetch: () => Promise<void>;
 }
 
 /**
@@ -147,10 +176,6 @@ export function useWorkflowRuns(
 		() => new Map((steps ?? []).map((step) => [step.step_key, step])),
 		[steps],
 	);
-	const { refetch: refetchList } = list;
-	const refetch = useCallback(async () => {
-		await refetchList();
-	}, [refetchList]);
 	return useMemo(
 		() => ({
 			runs,
@@ -159,8 +184,7 @@ export function useWorkflowRuns(
 			nodes: newest === undefined ? undefined : nodes,
 			steps: stepMap,
 			isLive,
-			refetch,
 		}),
-		[runs, shown, isLive, newest, nodes, stepMap, refetch],
+		[runs, shown, isLive, newest, nodes, stepMap],
 	);
 }

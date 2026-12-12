@@ -9,14 +9,11 @@ import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
-import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
 import {
 	createWorkflowRun,
 	getCreateWorkflowRunMutationKey,
-	getListWorkflowRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useCallback } from "react";
-import { WORKFLOW_RUNS_LISTED } from "@/features/workflows/constants";
 import { hasDefault } from "@/features/workflows/form";
 import { useRaiseNewerVersion } from "@/features/workflows/use-raise-newer-version";
 import {
@@ -32,7 +29,7 @@ import {
 	type RunRequest,
 	useWorkflowRunStarts,
 } from "@/features/workflows/use-workflow-run-starts";
-import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
+import { readRunsAfterStart } from "@/features/workflows/use-workflow-runs";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { isClientError, problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -85,7 +82,7 @@ export function useStartWorkflowRun(): {
 		select: (context) => context.opens,
 	});
 	const queryClient = useQueryClient();
-	const { form, refetch } = useWorkflowRunContext();
+	const { form } = useWorkflowRunContext();
 	const { saveAsync } = useSaveWorkflow();
 	const raiseNewer = useRaiseNewerVersion(project, workflow);
 	const mutationKey = startRunMutationKey(project, workflow);
@@ -147,19 +144,7 @@ export function useStartWorkflowRun(): {
 		},
 		onSuccess: (run) => {
 			useWorkflowRunStarts.getState().closeAsking(project, workflow);
-			const { queryKey } = workflowRunsQueryOptions(project, workflow);
-			// Seeded, the list's first read, if still in flight, is cancelled by the
-			// invalidation below rather than joined: it may predate the run.
-			queryClient.setQueryData<WorkflowRunPage>(queryKey, (held) =>
-				held === undefined
-					? { items: [run], total: 1, limit: WORKFLOW_RUNS_LISTED, offset: 0 }
-					: held.items.some((each) => each.id === run.id)
-						? held
-						: { ...held, items: [run, ...held.items], total: held.total + 1 },
-			);
-			void queryClient.invalidateQueries({
-				queryKey: getListWorkflowRunsQueryKey(project),
-			});
+			void readRunsAfterStart(queryClient, project, workflow, run);
 		},
 		onError: async (error, request) => {
 			if (!(error instanceof StartRefused)) return;
@@ -173,7 +158,7 @@ export function useStartWorkflowRun(): {
 					description: t`Wait for it to end, or cancel it, and run again.`,
 					type: "error",
 				});
-				void refetch();
+				void readRunsAfterStart(queryClient, project, workflow);
 				return;
 			}
 			if (problem?.type === INVALID_VALUES) {
@@ -213,7 +198,7 @@ export function useStartWorkflowRun(): {
 			}
 			// A server error or no answer may have come after the server recorded the run.
 			const isAnswered = isClientError(cause);
-			if (!isAnswered) void refetch();
+			if (!isAnswered) void readRunsAfterStart(queryClient, project, workflow);
 			refuse(
 				typeof problem?.detail === "string"
 					? problem.detail

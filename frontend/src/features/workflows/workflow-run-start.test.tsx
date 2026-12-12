@@ -543,6 +543,51 @@ test("reads the runs again after a server error, which may have recorded the run
 	expect(await liveStatus()).toHaveTextContent(/Running/);
 });
 
+test.each([
+	[
+		"a server error",
+		() => problem(500, "internal-error", "The server failed."),
+	],
+	[
+		"a refusal for a live run",
+		() =>
+			problem(
+				409,
+				"workflow-run-in-progress",
+				"Workflow has a run in progress",
+			),
+	],
+])(
+	"reads the runs afresh after %s, past a read sent before it",
+	async (_, refused) => {
+		// Arrange
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		server.use(
+			getListWorkflowRunsMockHandler(async () => {
+				await held;
+				return runPage();
+			}),
+		);
+		answerStarts(() => {
+			serveLive(liveRun());
+			return refused();
+		});
+		await open();
+
+		// Act
+		await userEvent.click(await runButton());
+		await screen.findByText(/Could not start the run|in progress/);
+		release();
+
+		// Assert
+		expect(await liveStatus()).toHaveTextContent(/Running/);
+		expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+	},
+);
+
 test("sends the same key again after a server error", async () => {
 	// Arrange
 	const refusals = [problem(503, "unavailable", "The server is busy.")];

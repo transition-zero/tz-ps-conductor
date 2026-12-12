@@ -15,7 +15,6 @@ export const WorkflowRunContext = createContext<WorkflowRunContextValue>({
 	nodes: undefined,
 	steps: new Map(),
 	isLive: false,
-	refetch: async () => {},
 	form: null,
 	drawsStatuses: false,
 });
