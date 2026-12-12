@@ -40,29 +40,16 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 const GROUP_CLASS =
 	"mb-0 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:tracking-wider **:[[cmdk-group-heading]]:text-foreground-secondary **:[[cmdk-group-heading]]:uppercase";
 
-function WorkflowStepPickerRow({
-	step,
-	disabled = false,
-	onSelect,
-}: {
-	step: WorkflowStepDescription;
-	disabled?: boolean;
-	onSelect?: () => void;
-}) {
+function WorkflowStepPickerLabel({ step }: { step: WorkflowStepDescription }) {
 	return (
-		<CommandItem
-			value={step.name}
-			disabled={disabled}
-			onSelect={onSelect}
-			className="h-8 gap-2 rounded-md px-2 text-sm [&>svg:last-child]:hidden"
-		>
+		<>
 			<WorkflowStepIcon
 				tone={stepTone(step.name, step.group)}
 				icon={STEP_ICONS.get(step.name) ?? BoxIcon}
 				className="size-5"
 			/>
 			<span className="truncate">{stepLabel(step)}</span>
-		</CommandItem>
+		</>
 	);
 }
 
@@ -169,11 +156,14 @@ export function WorkflowStepPicker({
 										className={GROUP_CLASS}
 									>
 										{group.steps.map((step) => (
-											<WorkflowStepPickerRow
+											<CommandItem
 												key={step.name}
-												step={step}
+												value={step.name}
 												onSelect={() => add(step)}
-											/>
+												className="h-8 gap-2 rounded-md px-2 text-sm [&>svg:last-child]:hidden"
+											>
+												<WorkflowStepPickerLabel step={step} />
+											</CommandItem>
 										))}
 									</CommandGroup>
 								))}
@@ -202,11 +192,16 @@ export function WorkflowStepPicker({
 							<p className="px-1 pt-1 pb-0.5 text-xs text-foreground-faint">
 								{t`This editor has no control for some of their values.`}
 							</p>
-							<Command shouldFilter={false} className="h-auto">
+							<ul>
 								{unaddable.map((step) => (
-									<WorkflowStepPickerRow key={step.name} step={step} disabled />
+									<li
+										key={step.name}
+										className="flex h-8 items-center gap-2 px-2 text-sm opacity-50"
+									>
+										<WorkflowStepPickerLabel step={step} />
+									</li>
 								))}
-							</Command>
+							</ul>
 						</CollapsibleContent>
 					</Collapsible>
 				)}

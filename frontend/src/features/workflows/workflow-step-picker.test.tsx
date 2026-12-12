@@ -210,10 +210,10 @@ test("folds away the steps this editor cannot add, and gives the reason once", a
 	expect(
 		shown.getByText("This editor has no control for some of their values."),
 	).toBeVisible();
-	expect(shown.getByRole("option", { name: "Opaque" })).toHaveAttribute(
-		"aria-disabled",
-		"true",
-	);
+	expect(shown.queryByRole("option", { name: "Opaque" })).toBeNull();
+	expect(
+		within(shown.getByRole("list")).getByRole("listitem"),
+	).toHaveTextContent("Opaque");
 });
 
 test("opens the folded-away steps with Enter, and adds nothing", async () => {
