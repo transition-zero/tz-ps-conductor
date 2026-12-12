@@ -7,7 +7,8 @@ import { WORKFLOW_RUNS_LISTED } from "@/features/workflows/constants";
 /**
  * The workflow's runs older than the newest page, read a page at a time from the first
  * `showMore`. They are not polled: an older run has ended. They are read again when the
- * newest run changes, since each page is by offset.
+ * newest run changes, since each page is by offset. They are forgotten when the list
+ * unmounts, so it opens again collapsed rather than at offsets read before a newer run.
  */
 export function useWorkflowOlderRuns(
 	project: string,
@@ -35,6 +36,7 @@ export function useWorkflowOlderRuns(
 			return last.items.length > 0 && next < last.total ? next : undefined;
 		},
 		enabled: isShown,
+		gcTime: 0,
 	});
 	const { data, hasNextPage, fetchNextPage, isFetching, isError, refetch } =
 		query;
