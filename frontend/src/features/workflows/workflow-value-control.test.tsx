@@ -666,6 +666,37 @@ test("adds an input for a network in a loop body rather than reuse one whose nam
 	]);
 });
 
+test("disables an input in a loop body's network picker whose name the loop's call takes", async () => {
+	// Arrange
+	serve({
+		...withSteps({
+			kind: "for_each",
+			id: "each",
+			items: { $var: "base" },
+			body: [{ kind: "step", id: "load", step: "workflow.load" }],
+		}),
+		variables: [
+			...RAISE_GAS.variables,
+			{
+				name: "start",
+				type: "NetworkRef",
+				framework: "pypsa",
+				default: { project: "Demo", name: "short-of-supply" },
+			},
+		],
+	});
+	await open();
+	const step = await pill("Load step load");
+
+	// Act
+	await userEvent.click(within(step).getByRole("button", { name: "Version" }));
+
+	// Assert
+	const option = await screen.findByRole("option", { name: /^start/ });
+	expect(option).toHaveAttribute("aria-disabled", "true");
+	expect(option).toHaveTextContent("Taken by each");
+});
+
 test.each([
 	[
 		"pins a version",

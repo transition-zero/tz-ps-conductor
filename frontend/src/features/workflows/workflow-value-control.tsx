@@ -331,6 +331,7 @@ function WorkflowFixedControl({
 			return (
 				<WorkflowNetworkChoice
 					label={label}
+					scope={scope}
 					withInputs={pinsNetwork && !isNewNetwork}
 					onPickInput={(name) => onChange({ $var: name })}
 					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}

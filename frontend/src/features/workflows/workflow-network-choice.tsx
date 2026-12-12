@@ -4,6 +4,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import type { ReactNode } from "react";
+import { isLoopKeyword, type Scope } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { WorkflowPicker } from "@/features/workflows/workflow-picker";
 import { ChevronDownIcon } from "@/ui/icons";
@@ -13,6 +14,7 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 export function WorkflowNetworkChoice({
 	id,
 	label,
+	scope,
 	withInputs,
 	onPickInput,
 	onPickNetwork,
@@ -24,6 +26,7 @@ export function WorkflowNetworkChoice({
 }: {
 	id?: string;
 	label: string;
+	scope?: Scope;
 	withInputs: boolean;
 	onPickInput?: (name: string) => void;
 	onPickNetwork: (network: Network) => void;
@@ -76,13 +79,22 @@ export function WorkflowNetworkChoice({
 					items: withInputs
 						? variables
 								.filter((variable) => variable.type === "NetworkRef")
-								.map((variable) => ({
-									key: `input:${variable.name}`,
-									label: variable.name,
-									isCode: true,
-									className: "text-brand",
-									onSelect: () => onPickInput?.(variable.name),
-								}))
+								.map((variable) => {
+									const loop =
+										scope !== undefined && isLoopKeyword(scope, variable.name)
+											? scope.loopKeywords?.[variable.name]
+											: undefined;
+									return {
+										key: `input:${variable.name}`,
+										label: variable.name,
+										detail:
+											loop === undefined ? undefined : t`Taken by ${loop}`,
+										isDisabled: loop !== undefined,
+										isCode: true,
+										className: "text-brand",
+										onSelect: () => onPickInput?.(variable.name),
+									};
+								})
 						: [],
 				},
 				{
