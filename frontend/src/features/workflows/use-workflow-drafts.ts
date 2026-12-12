@@ -57,7 +57,14 @@ interface WorkflowDrafts {
 		form: WorkflowForm,
 		wanted?: () => boolean | Promise<boolean>,
 	) => Promise<boolean>;
-	discard: (project: string, name: string, slot: DraftSlot) => Promise<void>;
+	// With `found`, from `slotAsFound`, discards only while the slot stands as found then,
+	// so no edit another window made since is lost; false when it kept the slot.
+	discard: (
+		project: string,
+		name: string,
+		slot: DraftSlot,
+		found?: string,
+	) => Promise<boolean>;
 	moveProject: (from: string, to: string) => Promise<void>;
 	dropProject: (project: string) => Promise<void>;
 	// In memory only, by `historyKey`: the undo history ends with the tab.
@@ -345,6 +352,13 @@ function withUnwritten(
 
 const slotText = (drafts: Drafts, key: string) =>
 	JSON.stringify(workflowDraftOf(drafts, ...readHistoryKey(key)) ?? null);
+
+export const slotAsFound = (
+	drafts: Drafts,
+	project: string,
+	name: string,
+	slot: DraftSlot,
+) => slotText(drafts, historyKey(project, name, slot));
 
 const isAsFound = (drafts: Drafts, expected: Record<string, string>) =>
 	Object.entries(expected).every(
@@ -817,19 +831,38 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						return true;
 					});
 				},
-				discard: async (project, name, slot) => {
+				discard: async (project, name, slot, found) => {
 					await get().flush();
 					return underLock(() => {
-						const drafts = stored(
-							withSlot(
-								latestDrafts(get().drafts),
-								project,
-								name,
-								slot,
-								undefined,
-							),
-						);
 						const key = historyKey(project, name, slot);
+						const fromStorage = latestDrafts(get().drafts);
+						if (found !== undefined) {
+							const {
+								drafts: inMemory,
+								unwritten,
+								cleanups,
+								fallbacks,
+							} = get();
+							const still = pending(
+								fromStorage,
+								unwritten,
+								cleanups,
+								fallbacks,
+							);
+							const latest = withUnwritten(
+								fromStorage,
+								inMemory,
+								still.unwritten,
+								still.restored,
+							);
+							if (slotText(latest, key) !== found) {
+								publish(fromStorage);
+								return false;
+							}
+						}
+						const drafts = stored(
+							withSlot(fromStorage, project, name, slot, undefined),
+						);
 						const {
 							history,
 							unwritten,
@@ -847,6 +880,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							revisions: without(revisions, key),
 						});
 						publish(drafts);
+						return true;
 					});
 				},
 				// A draft the new name already holds stays, and the old name keeps the one it displaced.

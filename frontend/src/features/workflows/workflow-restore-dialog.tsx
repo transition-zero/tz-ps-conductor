@@ -31,7 +31,14 @@ export function WorkflowRestoreDialog({
 }) {
 	const { t, i18n } = useLingui();
 	const { project, name } = version;
-	const { restore, problem, isRestoring } = useRestoreWorkflow(project, name);
+	const { restore, problem, clearProblem, isRestoring } = useRestoreWorkflow(
+		project,
+		name,
+	);
+	const close = () => {
+		clearProblem();
+		onOpenChange(false);
+	};
 	const current = useQuery({
 		...getGetWorkflowQueryOptions(project, name),
 		staleTime: "static",
@@ -51,39 +58,52 @@ export function WorkflowRestoreDialog({
 		<Dialog
 			open={open}
 			onOpenChange={(isOpen) => {
-				if (!isRestoring) onOpenChange(isOpen);
+				if (isRestoring) return;
+				if (isOpen) onOpenChange(true);
+				else close();
 			}}
 		>
 			<DialogContent showCloseButton={!isRestoring}>
 				<DialogHeader>
 					<DialogTitle>{t`Restore version ${from}?`}</DialogTitle>
 					<DialogDescription>
-						{next !== undefined &&
-							t`It is saved as version ${next}. Every earlier version stays in the history.`}
+						{next !== undefined && (
+							<span className="block">{t`It is saved as version ${next}. Every earlier version stays in the history.`}</span>
+						)}
+						{edits > 0 && (
+							<span className="mt-2 block text-warning-text">
+								{t`${plural(edits, {
+									one: "Your # unsaved change is discarded.",
+									other: "Your # unsaved changes are discarded.",
+								})}`}
+							</span>
+						)}
 					</DialogDescription>
-					{edits > 0 && (
-						<p className="text-sm text-warning-text">
-							{t`${plural(edits, {
-								one: "Your # unsaved change is discarded.",
-								other: "Your # unsaved changes are discarded.",
-							})}`}
-						</p>
-					)}
 				</DialogHeader>
 				{problem !== undefined && (
-					<p
+					<div
 						role="alert"
-						className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+						className="flex items-center gap-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
 					>
-						{problem}
-					</p>
+						<p className="grow">{problem.text}</p>
+						{problem.readAgain !== undefined && (
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={isRestoring}
+								onClick={problem.readAgain}
+							>
+								{t`Try again`}
+							</Button>
+						)}
+					</div>
 				)}
 				<DialogFooter>
 					<Button
 						variant="ghost"
 						size="lg"
 						disabled={isRestoring}
-						onClick={() => onOpenChange(false)}
+						onClick={close}
 					>
 						{t`Cancel`}
 					</Button>
@@ -92,7 +112,7 @@ export function WorkflowRestoreDialog({
 						disabled={current === undefined || isSaving || isRestoring}
 						onClick={() =>
 							void restore(version.version.version_id).then((restored) => {
-								if (restored !== undefined) onOpenChange(false);
+								if (restored !== undefined) close();
 							})
 						}
 					>

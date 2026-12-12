@@ -10171,6 +10171,10 @@ msgstr "Solving…"
 msgid "some ticked"
 msgstr "some ticked"
 
+#: src/features/workflows/use-restore-workflow.ts
+msgid "Someone saved a newer version since you opened this, and it could not be read."
+msgstr "Someone saved a newer version since you opened this, and it could not be read."
+
 #: src/features/networks/restore-version-dialog.tsx
 #: src/features/workflows/use-restore-workflow.ts
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
@@ -11779,6 +11783,7 @@ msgstr "Try a different name."
 #: src/features/visualisation/use-dashboards.ts
 #: src/features/workflows/workflow-code-pane.tsx
 #: src/features/workflows/workflow-problems-pill.tsx
+#: src/features/workflows/workflow-restore-dialog.tsx
 #: src/features/workflows/workflow-version-unread.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -12613,6 +12618,10 @@ msgstr "Your draft's changes don't change anything this comparison lists."
 #: src/features/shell/error-page.tsx
 msgid "Your drafts are kept, and the rest of Conductor still works."
 msgstr "Your drafts are kept, and the rest of Conductor still works."
+
+#: src/features/workflows/use-restore-workflow.ts
+msgid "Your later changes were kept in this browser."
+msgstr "Your later changes were kept in this browser."
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits are on {seriesWere}."

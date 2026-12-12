@@ -1,5 +1,6 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getGetWorkflowMockHandler,
 	getListWorkflowVersionsMockHandler,
@@ -10,6 +11,7 @@ import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -17,6 +19,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab } from "@/test/web-locks";
 import { RAISE_GAS, storedWorkflow } from "@/test/workflows";
 
 const V6_FORM: WorkflowForm = {
@@ -54,20 +57,78 @@ const serve = (viewed: StoredWorkflow = V6) =>
 		})),
 	);
 
-// Answers each restore with `answer`, recording the If-Match each sent.
-const serveRestore = (answer: (call: number) => StoredWorkflow | Response) => {
+const gate = () => {
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	return { waiting, release };
+};
+
+// Answers each restore with `answer`, recording the If-Match each sent; held until
+// `release` when `held`.
+const serveHeldRestore = (
+	answer: (call: number) => StoredWorkflow | Response,
+	{ held = true } = {},
+) => {
 	const sent: (string | null)[] = [];
+	const { waiting, release } = gate();
 	server.use(
-		getRestoreWorkflowVersionMockHandler(({ request }) => {
+		getRestoreWorkflowVersionMockHandler(async ({ request }) => {
 			sent.push(request.headers.get("If-Match"));
+			if (held) await waiting;
 			const answered = answer(sent.length);
 			if (answered instanceof Response) throw answered;
 			current = answered;
 			return answered;
 		}),
 	);
-	return sent;
+	return { sent, release };
 };
+
+const serveRestore = (answer: (call: number) => StoredWorkflow | Response) =>
+	serveHeldRestore(answer, { held: false }).sent;
+
+const stale = () =>
+	HttpResponse.json(
+		{
+			type: "/problems/precondition-failed",
+			title: "Precondition failed",
+			status: 412,
+			detail: "raise-gas is at version 8.",
+		},
+		{ status: 412 },
+	);
+
+const refusal = () =>
+	HttpResponse.json(
+		{
+			type: "/problems/validation",
+			title: "Unprocessable",
+			status: 422,
+			detail: "The step package old-steps is not installed.",
+		},
+		{ status: 422 },
+	);
+
+// Holds every read of the current workflow until `release`, answering what `answer` gives.
+const holdCurrentReads = (answer: () => StoredWorkflow | Response) => {
+	const { waiting, release } = gate();
+	server.use(
+		getGetWorkflowMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === V6.version.version_id) return V6;
+			await waiting;
+			const answered = answer();
+			if (answered instanceof Response) throw answered;
+			return answered;
+		}),
+	);
+	return release;
+};
+
+const restoreButton = (dialog: HTMLElement) =>
+	within(dialog).getByRole("button", { name: "Restore" });
 
 const open = (viewed: StoredWorkflow = V6) =>
 	renderWithRouter({
@@ -172,18 +233,16 @@ test("refreshes the versions when someone saved since, and restores on the secon
 	const sent = serveRestore((call) => {
 		if (call === 1) {
 			current = V8_BY_OTHER;
-			return HttpResponse.json(
-				{
-					type: "/problems/precondition-failed",
-					title: "Precondition failed",
-					status: 412,
-					detail: "raise-gas is at version 8.",
-				},
-				{ status: 412 },
-			);
+			return stale();
 		}
 		return restoredAs(9);
 	});
+	editStored(50);
+	editStored(55);
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+	const before = useWorkflowDrafts.getState().drafts;
 	await open();
 	const dialog = await openDialog();
 
@@ -203,6 +262,10 @@ test("refreshes the versions when someone saved since, and restores on the secon
 			"It is saved as version 9. Every earlier version stays in the history.",
 		),
 	).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual(before);
+	expect(localStorage.getItem("conductor:workflow-drafts")).toContain(
+		'"edits":2',
+	);
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: "Restore" }),
 	);
@@ -215,17 +278,12 @@ test("refreshes the versions when someone saved since, and restores on the secon
 
 test("shows the server's refusal", async () => {
 	// Arrange
-	serveRestore(() =>
-		HttpResponse.json(
-			{
-				type: "/problems/validation",
-				title: "Unprocessable",
-				status: 422,
-				detail: "The step package old-steps is not installed.",
-			},
-			{ status: 422 },
-		),
-	);
+	serveRestore(refusal);
+	editStored(50);
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+	const before = useWorkflowDrafts.getState().drafts;
 	await open();
 	const dialog = await openDialog();
 
@@ -239,6 +297,247 @@ test("shows the server's refusal", async () => {
 		"The step package old-steps is not installed.",
 	);
 	expect(screen.getByRole("dialog")).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual(before);
+	expect(localStorage.getItem("conductor:workflow-drafts")).toContain(
+		'"edits":1',
+	);
+});
+
+test("forgets a refusal once the dialog is closed", async () => {
+	// Arrange
+	serveRestore(refusal);
+	await open();
+	let dialog = await openDialog();
+	await userEvent.click(restoreButton(dialog));
+	await within(dialog).findByRole("alert");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+	// Act
+	dialog = await openDialog();
+
+	// Assert
+	expect(within(dialog).queryByRole("alert")).toBeNull();
+});
+
+test("describes the dialog with the unsaved changes it discards", async () => {
+	// Arrange
+	editStored(50);
+	await open();
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	expect(dialog).toHaveAccessibleDescription(
+		/Your 1 unsaved change is discarded\./,
+	);
+});
+
+test("keeps the changes another window made while the restore was sent", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	editStored(50);
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+	await open();
+	const dialog = await openDialog();
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	const later = {
+		form: { ...RAISE_GAS, name: "later" },
+		baseVersionId: V7.version.version_id,
+		edits: 2,
+	};
+	await anotherTab().locks.request("conductor:workflow-drafts", () =>
+		localStorage.setItem(
+			"conductor:workflow-drafts",
+			JSON.stringify({
+				state: { drafts: { Demo: { "raise-gas": { stored: later } } } },
+				version: 1,
+			}),
+		),
+	);
+
+	// Act
+	answer();
+
+	// Assert
+	expect(
+		await screen.findByText("Your later changes were kept in this browser."),
+	).toBeVisible();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({
+		Demo: { "raise-gas": { stored: later } },
+	});
+});
+
+test("sends one restore for a double click", async () => {
+	// Arrange
+	const sent = serveRestore(() => restoredAs(8));
+	await open();
+	const dialog = await openDialog();
+
+	// Act
+	fireEvent.click(restoreButton(dialog));
+	fireEvent.click(restoreButton(dialog));
+
+	// Assert
+	expect(await screen.findByText("Saved v8")).toBeVisible();
+	expect(sent).toHaveLength(1);
+});
+
+test("stays busy while it reads the newer version a refusal names", async () => {
+	// Arrange
+	const sent = serveRestore(() => {
+		current = V8_BY_OTHER;
+		return stale();
+	});
+	await open();
+	const dialog = await openDialog();
+	const release = holdCurrentReads(() => V8_BY_OTHER);
+
+	// Act
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+
+	// Assert
+	expect(restoreButton(dialog)).toBeDisabled();
+	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+	release();
+	await within(dialog).findByRole("alert");
+	expect(restoreButton(dialog)).toBeEnabled();
+});
+
+test("leaves the page the user went to while the restore was sent", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	const { router } = await open();
+	const dialog = await openDialog();
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project",
+			params: { project: "Demo" },
+		});
+	});
+
+	// Act
+	answer();
+
+	// Assert
+	expect(await screen.findByText("Saved v8")).toBeVisible();
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(router.state.location.pathname).toBe("/projects/Demo");
+});
+
+test("says when the newer version a refusal names cannot be read, and reads it again", async () => {
+	// Arrange
+	const sent = serveRestore((call) => {
+		if (call === 1) {
+			current = V8_BY_OTHER;
+			return stale();
+		}
+		return restoredAs(9);
+	});
+	await open();
+	const dialog = await openDialog();
+	let reads = 0;
+	const release = holdCurrentReads(() => {
+		reads += 1;
+		return reads === 1
+			? HttpResponse.json(
+					{ type: "about:blank", title: "Server error", status: 500 },
+					{ status: 500 },
+				)
+			: V8_BY_OTHER;
+	});
+	release();
+	await userEvent.click(restoreButton(dialog));
+
+	// Act
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"Someone saved a newer version since you opened this, and it could not be read.",
+	);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.",
+		),
+	).toBeVisible();
+	expect(
+		within(dialog).getByText(
+			"It is saved as version 9. Every earlier version stays in the history.",
+		),
+	).toBeVisible();
+	expect(sent).toHaveLength(1);
+});
+
+test("reads past an older read of the workflow under way when a refusal names a newer one", async () => {
+	// Arrange
+	serveRestore(() => {
+		current = V8_BY_OTHER;
+		return stale();
+	});
+	const { queryClient } = await open();
+	const dialog = await openDialog();
+	let reads = 0;
+	const release = holdCurrentReads(() => {
+		reads += 1;
+		return reads === 1 ? V7 : V8_BY_OTHER;
+	});
+	void queryClient
+		.fetchQuery({
+			...getGetWorkflowQueryOptions("Demo", "raise-gas"),
+			staleTime: 0,
+		})
+		.catch(() => undefined);
+	await waitFor(() => expect(reads).toBe(0));
+
+	// Act
+	await userEvent.click(restoreButton(dialog));
+	release();
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"It is saved as version 9. Every earlier version stays in the history.",
+		),
+	).toBeVisible();
+});
+
+test("keeps the restored version over an older read of the workflow under way", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	const { queryClient } = await open();
+	const dialog = await openDialog();
+	const release = holdCurrentReads(() => V7);
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	void queryClient
+		.fetchQuery({
+			...getGetWorkflowQueryOptions("Demo", "raise-gas"),
+			staleTime: 0,
+		})
+		.catch(() => undefined);
+
+	// Act
+	answer();
+	await screen.findByText("Saved v8");
+	release();
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(
+		queryClient.getQueryData<StoredWorkflow>(
+			getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+		)?.version.version_number,
+	).toBe(8);
 });
 
 test("cancels without writing", async () => {
