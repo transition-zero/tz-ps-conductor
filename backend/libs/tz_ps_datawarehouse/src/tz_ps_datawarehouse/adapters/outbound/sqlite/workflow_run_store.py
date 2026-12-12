@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from itertools import batched
 from typing import Final
@@ -197,6 +197,20 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
                 connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
         return RecordResult.APPLIED
+
+    def move_workflow(
+        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
+    ) -> int:
+        saves_move, runs_move = STATEMENTS.build_workflow_move(
+            project, from_name, to_name, version_ids
+        )
+        with self._engine.begin() as connection:
+            connection.execute(saves_move)
+            moved = connection.execute(runs_move).rowcount
+        logger.info(
+            "moved %d runs of workflow %r in project %r to %r", moved, from_name, project, to_name
+        )
+        return moved
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         with self._engine.connect() as connection:

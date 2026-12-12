@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -121,6 +121,16 @@ class WorkflowRunStore(Protocol):
         another process may hold it."""
         ...
 
+    def move_workflow(
+        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
+    ) -> int:
+        """Gives ``to_name`` to each run of ``project`` under ``from_name`` that ran one of
+        ``version_ids``, and to the saved step outputs of those runs, in one transaction, and
+        answers how many runs moved. A run of no stored version keeps its name, and an empty
+        ``version_ids`` moves nothing. A live run moved holds ``to_name`` against a second
+        one, as ``create`` describes."""
+        ...
+
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         """Each queued or running run whose executor has no beat at or after ``since``, or that
         names no executor, in the order the store created them. The runs and the beats are
@@ -232,6 +242,10 @@ class AsyncWorkflowRunStore(Protocol):
     async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
 
     async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult: ...
+
+    async def move_workflow(
+        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
+    ) -> int: ...
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
 

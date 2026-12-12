@@ -68,3 +68,12 @@ Feature: Keeping a proving workflow in a project
     And the stored version was copied from version 1 of "raise-gas" in project "Demo"
     And a read of "raise-gas-fast" in project "Demo" answers version number 1
     And a read of "raise-gas" in project "Demo" answers version number 1
+
+  Scenario: A renamed workflow keeps its runs
+    Given the proving workflow of milestone 1 is stored as "raise-gas" in project "Demo"
+    And a run of the stored "raise-gas" in project "Demo" has ended
+    When "raise-gas" in project "Demo" is saved as "raise-gas-price"
+    Then the API answers 200
+    And the workflow runs of "raise-gas-price" in project "Demo" hold that run
+    And the workflow runs of "raise-gas" in project "Demo" hold none
+    And the workflows of project "Demo" hold no "raise-gas", and "raise-gas-price" has that run as its latest

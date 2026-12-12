@@ -1629,3 +1629,81 @@ def test_the_saves_of_one_workflow_leave_out_another_workflow(store: WorkflowRun
     )
 
     assert listed == [mine]
+
+
+def test_a_workflow_move_takes_its_stored_runs_and_their_saves(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "older", workflow_version_id="v1")
+    store.record_outcome("older", "executor-1", WorkflowRunStatus.SUCCEEDED)
+    _create_stored(store, "newer", workflow_version_id="v2")
+    saved = _build_save("solve", "data-centre-160", run_id="older").model_copy(
+        update={"workflow_name": "raise-gas"}
+    )
+    store.record_saved_step_output(saved)
+
+    # Act
+    moved = store.move_workflow("Demo", "raise-gas", "raise-gas-price", ["v1", "v2"])
+
+    # Assert
+    assert moved == 2
+    listed = store.list(WorkflowRunFilter(project="Demo", workflow_name="raise-gas-price"))
+    assert [run.run_id for run in listed] == ["newer", "older"]
+    assert store.list(WorkflowRunFilter(project="Demo", workflow_name="raise-gas")) == []
+    assert store.list_saved_step_outputs(
+        SavedStepOutputFilter(project="Demo", workflow_name="raise-gas-price")
+    ) == [saved.model_copy(update={"workflow_name": "raise-gas-price"})]
+
+
+def test_a_workflow_move_leaves_a_run_of_no_stored_version(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(
+        "notebook",
+        _REQUEST.model_copy(update={"project": "Demo", "workflow_name": "raise-gas"}),
+        executor_id="executor-1",
+    )
+
+    # Act
+    moved = store.move_workflow("Demo", "raise-gas", "raise-gas-price", ["v1"])
+
+    # Assert
+    assert moved == 0
+    assert store.get("notebook").request.workflow_name == "raise-gas"
+
+
+def test_a_workflow_move_leaves_another_projects_runs(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "theirs", project="Other", workflow_version_id="v1")
+
+    # Act
+    moved = store.move_workflow("Demo", "raise-gas", "raise-gas-price", ["v1"])
+
+    # Assert
+    assert moved == 0
+    assert store.get("theirs").request.workflow_name == "raise-gas"
+
+
+def test_a_workflow_move_leaves_a_run_of_a_version_it_does_not_name(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "earlier-workflow", workflow_version_id="v0")
+
+    # Act
+    moved = store.move_workflow("Demo", "raise-gas", "raise-gas-price", ["v1"])
+
+    # Assert
+    assert moved == 0
+    assert store.get("earlier-workflow").request.workflow_name == "raise-gas"
+
+
+def test_a_live_run_moved_with_its_workflow_still_holds_it(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "live", workflow_version_id="v1")
+    store.move_workflow("Demo", "raise-gas", "raise-gas-price", ["v1"])
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        _create_stored(store, "second", workflow_name="raise-gas-price", workflow_version_id="v2")
+
+    # Assert
+    assert refused.value.run_id == "live"

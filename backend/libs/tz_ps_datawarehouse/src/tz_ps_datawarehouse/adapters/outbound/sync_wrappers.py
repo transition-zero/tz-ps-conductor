@@ -702,6 +702,13 @@ class SyncWorkflowRunStore:
     def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
 
+    def move_workflow(
+        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
+    ) -> int:
+        return self._loop_thread.run_until_complete(
+            self._store.move_workflow(project, from_name, to_name, version_ids)
+        )
+
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         return self._loop_thread.run_until_complete(self._store.list_unowned_runs(since))
 

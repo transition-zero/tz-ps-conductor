@@ -549,7 +549,9 @@ export const getSaveWorkflowUrl = (project: string,
  * version history to the new name, the new version sits on top of that history, and
  * the old name then answers 404. `If-Match` still names the version the editor read,
  * under the old name. The move and the new version are one write: a refused save
- * leaves the workflow under its old name at the version you read.
+ * leaves the workflow under its old name at the version you read. The move also takes
+ * the workflow's runs and their saved step outputs to the new name; a run of no stored
+ * version keeps the name it ran under.
  * @summary Store a new version of a workflow.
  */
 export const saveWorkflow = async (project: string,
@@ -612,7 +614,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * version history to the new name, the new version sits on top of that history, and
  * the old name then answers 404. `If-Match` still names the version the editor read,
  * under the old name. The move and the new version are one write: a refused save
- * leaves the workflow under its old name at the version you read.
+ * leaves the workflow under its old name at the version you read. The move also takes
+ * the workflow's runs and their saved step outputs to the new name; a run of no stored
+ * version keeps the name it ran under.
  * @summary Store a new version of a workflow.
  */
 export const useSaveWorkflow = <TError = ErrorType<Error>,

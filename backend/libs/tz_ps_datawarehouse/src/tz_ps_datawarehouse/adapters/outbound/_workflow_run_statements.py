@@ -3,7 +3,7 @@ database."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime
 from typing import Any, Final, NamedTuple
 
@@ -140,6 +140,29 @@ class WorkflowRunStatements:
             .order_by(runs.c.created_at, runs.c.run_id)
             .limit(1)
         )
+
+    def build_workflow_move(
+        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
+    ) -> tuple[Update, Update]:
+        """The saves' update, then the runs': the saves pick their runs by the name the runs
+        update changes, so they run in this order, in one transaction."""
+        runs, saves = self._runs, self._saves
+        moving = (
+            runs.c.project == project,
+            runs.c.workflow_name == from_name,
+            runs.c.workflow_version_id.in_(list(version_ids)),
+        )
+        moving_run_ids = select(runs.c.run_id).where(*moving)
+        saves_move = (
+            saves.update()
+            .where(
+                saves.c.project == project,
+                saves.c.workflow_name == from_name,
+                saves.c.run_id.in_(moving_run_ids),
+            )
+            .values(workflow_name=to_name)
+        )
+        return saves_move, runs.update().where(*moving).values(workflow_name=to_name)
 
     def build_steps_query(self, run_id: str) -> Select[Any]:
         steps = self._steps

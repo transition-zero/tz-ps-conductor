@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
+import logging
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
+from typing import cast
 
 import pytest
-from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError
-from tz_ps_models import WorkflowSave, hash_workflow_code
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError, WorkflowRunStore
+from tz_ps_models import WorkflowRunRequest, WorkflowSave, hash_workflow_code
 from tz_ps_testing.workflow_runs import RUN_PROJECT
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow
 from tz_ps_workflow._generator import build_stored_module_text
@@ -191,6 +194,52 @@ def test_a_rename_takes_every_version_to_the_new_name(workflows: ProjectWorkflow
     assert [held.title for held in workflows.list_versions(_MOVED)] == ["First", "Note"]
     with pytest.raises(WorkflowNotFoundError):
         workflows.get_record(_NAME)
+
+
+def _create_run(workflows: ProjectWorkflows, version_id: str) -> None:
+    request = WorkflowRunRequest(
+        project=workflows.project,
+        workflow_name=_NAME,
+        workflow_version_id=version_id,
+        code_hash="raise-gas",
+        values={},
+    )
+    workflows.runs.create("ran-before-the-rename", request, executor_id="executor-1")
+
+
+def test_a_rename_takes_the_runs_of_the_workflows_versions(workflows: ProjectWorkflows) -> None:
+    # Arrange
+    first = workflows.add(_build(), title="First")
+    _create_run(workflows, first.version.version_id)
+
+    # Act
+    workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
+
+    # Assert
+    assert workflows.runs.get("ran-before-the-rename").request.workflow_name == _MOVED
+
+
+class _RunsThatWillNotMove:
+    def move_workflow(
+        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
+    ) -> int:
+        raise OSError("the run store is unreachable")
+
+
+def test_a_rename_whose_runs_cannot_move_still_moves_the_workflow(
+    workflows: ProjectWorkflows, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    first = workflows.add(_build(), title="First")
+    stuck = dataclasses.replace(workflows, runs=cast(WorkflowRunStore, _RunsThatWillNotMove()))
+
+    # Act
+    with caplog.at_level(logging.ERROR):
+        moved = stuck.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
+
+    # Assert
+    assert moved.key.name == _MOVED
+    assert "stay under that name" in caplog.text
 
 
 def test_a_rename_leaves_the_code_it_took_under_the_old_name(

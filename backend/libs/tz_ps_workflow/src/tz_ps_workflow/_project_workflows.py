@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import WorkflowChangedError, WorkflowWarehouse
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore, WorkflowWarehouse
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -15,7 +16,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse, get_workflow_run_store
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._launch import (
@@ -30,6 +31,8 @@ from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import validate_stored_workflow_name
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow import Workflow
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -112,12 +115,13 @@ class ProjectWorkflows:
 
     project: str
     warehouse: WorkflowWarehouse
+    runs: WorkflowRunStore
 
     @classmethod
     def get(cls, project: str) -> ProjectWorkflows:
         """Raises ProjectNotFoundError for a project that does not exist."""
         Project.get(project)
-        return cls(project, get_warehouse().workflows)
+        return cls(project, get_warehouse().workflows, get_workflow_run_store())
 
     def build_stored_code(self, workflow: Workflow) -> str:
         """The code a create of ``workflow`` would store, refused as the create would refuse
@@ -153,7 +157,8 @@ class ProjectWorkflows:
         ``moved_from`` is the name the workflow is stored under, where this save also moves
         it there and then: the move and the version are one write, so a refused save leaves
         the workflow under ``moved_from`` at the version the caller read. It raises
-        WorkflowAlreadyExistsError when the project holds the builder's name.
+        WorkflowAlreadyExistsError when the project holds the builder's name. The runs of the
+        workflow's versions follow it after the write, as ``rename`` describes.
 
         Raises WorkflowChangedError when the workflow moved on, whose message tells the
         modeller to reload.
@@ -168,6 +173,8 @@ class ProjectWorkflows:
             expected_version_id=expected_version_id,
             moved_from=moved_from,
         )
+        if moved_from is not None and moved_from != graph.name:
+            self._move_the_runs(moved_from, graph.name)
         return _build_stored(record, workflow.copy())
 
     def open(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> StoredWorkflow:
@@ -232,6 +239,11 @@ class ProjectWorkflows:
         back would answer a builder under the old name. The save that follows the move
         writes the code of ``to_name`` as a new version on top (#1438, decision 8).
 
+        The runs of the workflow's versions, and their saved step outputs, then move to
+        ``to_name`` too; a run of no stored version keeps the name it ran under. The workflow
+        and its runs can sit in separate stores, so this is a second write: one that fails is
+        logged and leaves the runs under ``name``.
+
         Raises WorkflowAlreadyExistsError when the project holds ``to_name``,
         WorkflowChangedError when the workflow moved on, as ``save`` does, and
         ReservedNameError for a name the generated module already holds.
@@ -239,7 +251,24 @@ class ProjectWorkflows:
         key = self._build_key(name)
         moved = validate_stored_workflow_name(to_name)
         self._validate_the_new_name_is_free_in_the_module(key, moved, expected_version_id)
-        return self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
+        record = self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
+        self._move_the_runs(name, moved)
+        return record
+
+    def _move_the_runs(self, from_name: str, to_name: str) -> None:
+        try:
+            version_ids = [
+                version.version_id
+                for version in self.warehouse.list_versions(self._build_key(to_name))
+            ]
+            self.runs.move_workflow(self.project, from_name, to_name, version_ids)
+        except Exception:
+            logger.exception(
+                "the runs of workflow %r in project %r stay under that name after its move to %r",
+                from_name,
+                self.project,
+                to_name,
+            )
 
     def _validate_the_new_name_is_free_in_the_module(
         self, key: WorkflowKey, moved: str, expected_version_id: VersionId
