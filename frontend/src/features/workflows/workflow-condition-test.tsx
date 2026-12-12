@@ -51,6 +51,7 @@ export function WorkflowConditionTest({
 	isLoopTest,
 	invalid = false,
 	describedBy,
+	chooserId,
 }: {
 	test: ConditionTest;
 	onChange: (test: ConditionTest) => void;
@@ -59,6 +60,8 @@ export function WorkflowConditionTest({
 	isLoopTest: boolean;
 	invalid?: boolean;
 	describedBy?: string;
+	// The id of the button that chooses what a test that reads nothing yet reads.
+	chooserId?: string;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
@@ -80,6 +83,7 @@ export function WorkflowConditionTest({
 	if (left === null)
 		return (
 			<WorkflowReferenceMenu
+				id={chooserId}
 				scope={scope}
 				label={t`Choose what ${named} reads`}
 				isLoopTest={isLoopTest}

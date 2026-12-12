@@ -16,6 +16,7 @@ import {
 } from "@/features/workflows/workflow-picker";
 
 export function WorkflowReferenceMenu({
+	id,
 	scope,
 	wants,
 	label,
@@ -29,6 +30,7 @@ export function WorkflowReferenceMenu({
 	isLoopTest = false,
 	children,
 }: {
+	id?: string;
 	scope: Scope;
 	wants?: Wants;
 	label: string;
@@ -77,6 +79,7 @@ export function WorkflowReferenceMenu({
 	const hidden = other.length;
 	return (
 		<WorkflowPicker
+			id={id}
 			label={label}
 			placeholder={t`Find a value`}
 			className={className}

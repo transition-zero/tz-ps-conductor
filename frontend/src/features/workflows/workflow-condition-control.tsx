@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import {
 	type ConditionJoin,
 	type ConditionTest,
@@ -57,6 +57,13 @@ export function WorkflowConditionControl({
 	describedBy?: string;
 }) {
 	const { t } = useLingui();
+	const chooserId = useId();
+	const [focusedPart, setFocusedPart] = useState<number>();
+	useEffect(() => {
+		if (focusedPart === undefined) return;
+		document.getElementById(`${chooserId}-${focusedPart}`)?.focus();
+		setFocusedPart(undefined);
+	}, [chooserId, focusedPart]);
 	const condition = readCondition(value);
 	const named = lowerFirst(label);
 	const shared = { scope, isLoopTest, invalid, describedBy };
@@ -95,7 +102,10 @@ export function WorkflowConditionControl({
 					<button
 						type="button"
 						aria-label={t`Add a test to ${named}`}
-						onClick={() => onChange({ $all: [writeTest(test), null] })}
+						onClick={() => {
+							onChange({ $all: [writeTest(test), null] });
+							setFocusedPart(1);
+						}}
 						className={cn(
 							VALUE_CHIP_CLASS,
 							EMPTY_VALUE_CHIP_CLASS,
@@ -111,22 +121,17 @@ export function WorkflowConditionControl({
 	} else {
 		const { join, parts } = condition;
 		const words: Record<ConditionJoin, string> = { $all: t`and`, $any: t`or` };
+		// Keyed by place, not by content, so an edit to a test keeps its controls and focus.
+		const places = parts.map((_, at) => `test-${at}`);
 		const write = (next: (ConditionTest | null)[]) =>
 			onChange(writeCondition({ kind: "join", join, parts: next }));
-		const seen = new Map<string, number>();
-		const keys = parts.map((part) => {
-			const written = JSON.stringify(part);
-			const count = seen.get(written) ?? 0;
-			seen.set(written, count + 1);
-			return `${written}#${count}`;
-		});
 		body = (
 			<>
 				{parts.map((part, at) => {
 					const n = at + 1;
 					const partLabel = t`Test ${n} of ${named}`;
 					return (
-						<span key={keys[at]} className="inline-flex items-center gap-1.5">
+						<span key={places[at]} className="inline-flex items-center gap-1.5">
 							{at > 0 && (
 								<Select
 									value={join}
@@ -156,6 +161,7 @@ export function WorkflowConditionControl({
 								{...shared}
 								test={part ?? EMPTY}
 								label={partLabel}
+								chooserId={`${chooserId}-${at}`}
 								onChange={(next) =>
 									write(
 										parts.map((held, index) => (index === at ? next : held)),
@@ -176,7 +182,10 @@ export function WorkflowConditionControl({
 				<button
 					type="button"
 					aria-label={t`Add another test to ${named}`}
-					onClick={() => write([...parts, null])}
+					onClick={() => {
+						write([...parts, null]);
+						setFocusedPart(parts.length);
+					}}
 					className={cn(VALUE_CHIP_CLASS, EMPTY_VALUE_CHIP_CLASS)}
 				>
 					<PlusIcon aria-hidden className="size-3" />

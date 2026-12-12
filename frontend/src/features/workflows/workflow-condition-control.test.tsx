@@ -273,6 +273,63 @@ test("joins two tests with and, then switches to or", async () => {
 	).toHaveTextContent("or");
 });
 
+test("moves focus to the new test's chooser when a test is added", async () => {
+	// Arrange
+	serve(withCondition(feasible));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	within(check)
+		.getByRole("button", { name: "Add a test to condition of check" })
+		.focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await within(check).findByRole("button", {
+			name: "Choose what test 2 of condition of check reads",
+		}),
+	).toHaveFocus();
+
+	// Act
+	within(check)
+		.getByRole("button", { name: "Add another test to condition of check" })
+		.focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await within(check).findByRole("button", {
+			name: "Choose what test 3 of condition of check reads",
+		}),
+	).toHaveFocus();
+});
+
+test("keeps focus on a joined test as it is edited", async () => {
+	// Arrange
+	serve(withCondition({ $all: [feasible, feasible] }));
+	await open();
+	const check = await frame("If check");
+	const not = within(check).getByRole("button", {
+		name: "Turn test 2 of condition of check around",
+	});
+
+	// Act
+	not.focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(conditionOf("check")).toEqual({
+		$all: [feasible, { $not: feasible }],
+	});
+	expect(
+		within(check).getByRole("button", {
+			name: "Turn test 2 of condition of check around",
+		}),
+	).toHaveFocus();
+});
+
 test("removes a part of a join, leaving one plain test", async () => {
 	// Arrange
 	serve(withCondition({ $all: [feasible, { $var: "gas_price" }] }));
