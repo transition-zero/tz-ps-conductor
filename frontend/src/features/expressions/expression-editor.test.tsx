@@ -574,6 +574,12 @@ test.each([
 		"1 timestep (1 hour).",
 	],
 	[
+		"timesteps 10 minutes apart, its hours to 2 places as the server's are",
+		["2030-01-01 00:00", "2030-01-01 00:10", "2030-01-01 00:20"],
+		"rolling(1)",
+		"1 timestep (0.17 hours).",
+	],
+	[
 		"timesteps that are not dates, no hours",
 		["t0", "t1", "t2"],
 		"rolling(2)",

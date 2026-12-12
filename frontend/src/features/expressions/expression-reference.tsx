@@ -181,7 +181,7 @@ export function ExpressionReference({
 											one: "# timestep.",
 											other: "# timesteps.",
 										})
-									: t`${plural(rolling, { one: "# timestep", other: "# timesteps" })} (${plural(rolling * hours, { one: "# hour", other: "# hours" })}).`}{" "}
+									: t`${plural(rolling, { one: "# timestep", other: "# timesteps" })} (${plural(Math.round(rolling * hours * 100) / 100, { one: "# hour", other: "# hours" })}).`}{" "}
 								{t`A window starts at each timestep, and one that the last timestep cuts short has no row.`}
 							</p>
 						</div>

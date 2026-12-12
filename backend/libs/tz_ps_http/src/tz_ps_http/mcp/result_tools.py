@@ -317,8 +317,10 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         value of a constraint written with ``sum(...)``; its ``binding`` counts the
         cells that bind, and it holds no ``dual``. A constraint over a rolling window
         holds no ``totals``: a timestep counts in several of its windows, so the sum of
-        its rows is no quantity. Its row for a window, and a calendar period's, is at the
-        first timestep of its window, and null at every other timestep. A field the solve stored
+        its rows is no quantity. Its cell at a timestep holds the window that starts
+        there, so the last cells, one fewer than the window's size, are null. A calendar
+        period's row is at the first timestep of the period, and null at every other
+        timestep. A field the solve stored
         nothing for is null with no total, as a ``dual`` is where ``dual_detail`` says
         why the solve reports none. A ``binding`` cell is 1 where it
         binds. A dual is the price at its own cell: do not add duals up and call the sum

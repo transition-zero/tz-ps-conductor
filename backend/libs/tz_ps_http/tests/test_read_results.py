@@ -1013,4 +1013,5 @@ def test_the_description_of_a_cell_read_says_a_rolling_window_has_no_totals(
 
     # Assert
     assert "A constraint over a rolling window holds no ``totals``" in description
-    assert "at the first timestep of its window" in description
+    assert "Its cell at a timestep holds the window that starts there" in description
+    assert "one fewer than the window's size, are null" in description

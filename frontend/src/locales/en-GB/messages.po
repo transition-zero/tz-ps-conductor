@@ -1850,7 +1850,7 @@ msgstr "{rest} or {last}"
 msgid "{rolling, plural, one {# timestep.} other {# timesteps.}}"
 msgstr "{rolling, plural, one {# timestep.} other {# timesteps.}}"
 
-#. placeholder {0}: rolling * hours
+#. placeholder {0}: Math.round(rolling * hours * 100) / 100
 #: src/features/expressions/expression-reference.tsx
 msgid "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."
 msgstr "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."

@@ -220,9 +220,9 @@ class CellBuilder:
         return value.rolling({SNAPSHOT: window.size})
 
     def _build_at_firsts(self, window: Window, reduced: Value) -> Value:
-        """A rolling window comes labelled by its last timestep, and linopy keeps each one
-        the start of the timesteps cuts short, where xarray holds NaN. Only the whole
-        windows are kept, so a cut one has no row."""
+        """A rolling window comes labelled by its last timestep. linopy keeps the partial
+        windows at the start, where xarray gives NaN; the slice from ``size - 1`` drops
+        both."""
         if isinstance(window, Period):
             positions = np.asarray(reduced.indexes[_PERIOD].to_numpy(), dtype=np.int64)
             return reduced.rename({_PERIOD: SNAPSHOT}).assign_coords(
