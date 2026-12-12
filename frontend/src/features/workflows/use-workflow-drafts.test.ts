@@ -1319,6 +1319,7 @@ describe("useWorkflowDrafts", () => {
 					});
 				release();
 				await saved;
+				expect(storedDrafts().Demo.sweep.stored.form).toEqual(form("ours"));
 				const newer = { form: form("newer"), baseVersionId: "v2", edits: 4 };
 				writeFromOtherTab({ Demo: { sweep: { stored: newer } } });
 
