@@ -400,8 +400,9 @@ test("keeps the focus on Save as when its target changes", async () => {
 
 	// Act
 	await userEvent.keyboard("{Enter}");
-	await screen.findByRole("option", { name: "as new network" });
-	await userEvent.keyboard("{ArrowDown}{Enter}");
+	await userEvent.click(
+		await screen.findByRole("option", { name: "as new network" }),
+	);
 
 	// Assert
 	await waitFor(() => expect(nodeOf("save")).not.toHaveProperty("keywords"));
