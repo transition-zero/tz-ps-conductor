@@ -76,9 +76,9 @@ test("lists every parameter, including those the sentence leaves out", async () 
 });
 
 test.each([
-	["a frame", "raise-loop", "Finished when"],
-	["a step the catalog lacks", "odd", "size"],
-])("offers no field to edit for %s", async (_, id, label) => {
+	["a frame", "raise-loop", "Finished when", []],
+	["a step the catalog lacks", "odd", "size", ["Delete step"]],
+])("offers no field to edit for %s", async (_, id, label, buttons) => {
 	// Arrange
 	server.use(
 		getGetWorkflowMockHandler(
@@ -100,7 +100,35 @@ test.each([
 	await step.findByLabelText(label);
 	for (const field of step.getAllByRole("textbox"))
 		expect(field).toHaveAttribute("readonly");
-	expect(step.queryByRole("button")).toBeNull();
+	expect(step.queryAllByRole("button").map((each) => each.textContent)).toEqual(
+		buttons,
+	);
+});
+
+test("deletes a step the catalog lacks", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step", id: "odd", step: "extra.odd", keywords: { size: 3 } },
+	]);
+	const { router } = await open("odd");
+	const button = await (await pane()).findByRole("button", {
+		name: "Delete step",
+	});
+	await expect.poll(() => button.hasAttribute("disabled")).toBe(false);
+
+	// Act
+	await userEvent.click(button);
+
+	// Assert
+	await expect.poll(() => draftNode("odd")).toBeUndefined();
+	expect(draftNode("load")).toBeDefined();
+	expect(router.state.location.search).not.toHaveProperty("step");
 });
 
 test("shows a selected frame", async () => {
@@ -954,6 +982,39 @@ test("points the step after a deleted one at it, so it needs a source", async ()
 			name: "Net: needs a source; raise is gone",
 		}),
 	).toBeVisible();
+});
+
+test("leaves the step after a deleted one alone when its first parameter is already given", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{
+			kind: "step",
+			id: "sum",
+			step: "extra.combine",
+			keywords: { values: [1, 2] },
+		},
+	]);
+	await open("load");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	await expect.poll(() => draftNode("load")).toBeUndefined();
+	expect(draftNode("sum")).toEqual({
+		kind: "step",
+		id: "sum",
+		step: "extra.combine",
+		keywords: { values: [1, 2] },
+	});
 });
 
 test("refuses to delete a step a loop after it reads", async () => {

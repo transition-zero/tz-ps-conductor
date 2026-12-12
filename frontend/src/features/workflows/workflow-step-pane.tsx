@@ -15,6 +15,7 @@ import { findScope } from "@/features/workflows/scope";
 import {
 	findInputParameter,
 	findStep,
+	readKeyword,
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
@@ -75,7 +76,8 @@ export function WorkflowStepPane({
 	selected: string | undefined;
 }) {
 	const { t, i18n } = useLingui();
-	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const catalog = useQuery(stepListQueryOptions());
+	const steps = catalog.data?.items;
 	const { edit } = useWorkflowEditing();
 	const navigate = routeApi.useNavigate();
 	const node: IdNode | undefined =
@@ -148,12 +150,48 @@ export function WorkflowStepPane({
 		Object.entries(keywords)
 			.filter(([name]) => names(name))
 			.map(([name, value]) => field(name, value));
+	const deleteButton = (
+		<Button
+			variant="outline"
+			className="w-fit text-destructive"
+			disabled={catalog.isPending}
+			onClick={() => {
+				const readsPrevious = (held: WorkflowStepNode) => {
+					const first = findInputParameter(findStep(steps, held.step));
+					return (
+						first !== undefined && readKeyword(held, first.name) === undefined
+					);
+				};
+				const removal =
+					form === null ? undefined : removeStep(form, node.id, readsPrevious);
+				if (removal !== undefined && "blockedBy" in removal) {
+					const { blockedBy } = removal;
+					toast.add({
+						title: t`${node.id} cannot be deleted: ${blockedBy} after it reads it.`,
+						type: "error",
+					});
+					return;
+				}
+				edit((current) => {
+					const removed = removeStep(current, node.id, readsPrevious);
+					return "form" in removed ? removed.form : current;
+				});
+				void navigate({
+					search: (prev) => ({ ...prev, step: undefined }),
+					replace: true,
+				});
+			}}
+		>
+			{t`Delete step`}
+		</Button>
+	);
 	if (step === undefined)
 		return (
 			<div className="grid gap-4 p-4">
 				{heading(node.step)}
 				{node.input !== undefined && field(t`Input`, node.input)}
 				{raw(() => true)}
+				{deleteButton}
 			</div>
 		);
 	const input = findInputParameter(step);
@@ -192,36 +230,7 @@ export function WorkflowStepPane({
 				),
 			)}
 			{!takesChanges && raw((name) => !declared.has(name))}
-			<Button
-				variant="outline"
-				className="w-fit text-destructive"
-				onClick={() => {
-					const readsPrevious = (held: WorkflowStepNode) =>
-						findInputParameter(findStep(steps, held.step)) !== undefined;
-					const removal =
-						form === null
-							? undefined
-							: removeStep(form, node.id, readsPrevious);
-					if (removal !== undefined && "blockedBy" in removal) {
-						const { blockedBy } = removal;
-						toast.add({
-							title: t`${node.id} cannot be deleted: ${blockedBy} after it reads it.`,
-							type: "error",
-						});
-						return;
-					}
-					edit((current) => {
-						const removed = removeStep(current, node.id, readsPrevious);
-						return "form" in removed ? removed.form : current;
-					});
-					void navigate({
-						search: (prev) => ({ ...prev, step: undefined }),
-						replace: true,
-					});
-				}}
-			>
-				{t`Delete step`}
-			</Button>
+			{deleteButton}
 		</div>
 	);
 }
