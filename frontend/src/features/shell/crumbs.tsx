@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useMatch } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
@@ -13,6 +14,11 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import {
+	getGetWorkflowQueryKey,
+	getListWorkflowVersionsQueryOptions,
+	getWorkflow,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	type ReactElement,
 	type ReactNode,
@@ -39,12 +45,17 @@ import { useCurrentPlace } from "@/features/shell/use-current-place";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import {
+	inOrder,
 	storedWorkflowNames,
+	storedWorkflowQueryOptions,
 	unversionedDraftNames,
 	workflowsAvailable,
 } from "@/features/workflows/utils";
+import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -67,6 +78,7 @@ import {
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
+import { Skeleton } from "@/ui/skeleton";
 
 type FooterItem = {
 	label: string;
@@ -143,7 +155,7 @@ function Switcher({
 								<ScrollArea className="-mx-2 flex max-h-96 min-h-0 flex-col">
 									<div className="px-2">{children}</div>
 								</ScrollArea>
-								<DropdownMenuSeparator />
+								{footer.length > 0 && <DropdownMenuSeparator />}
 							</>
 						)}
 						<div className="shrink-0">
@@ -913,6 +925,239 @@ export function VersionBadge({
 					drafted={count > 0 || stale}
 				/>
 			) : undefined}
+		</Switcher>
+	);
+}
+
+function WorkflowVersionList({
+	project,
+	name,
+	query,
+}: {
+	project: string;
+	name: string;
+	query: string;
+}) {
+	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
+	const relative = useRelativeTime();
+	const view = useWorkflowView();
+	const viewing = view.kind === "version" ? view.versionId : undefined;
+	const kept = useMatch({
+		from: "/_shell/projects/$project/workflows/$workflow",
+		shouldThrow: false,
+	})?.search;
+	const stored = useQuery({
+		...storedWorkflowQueryOptions(project, name),
+		staleTime: "static",
+	}).data;
+	const versions = useQuery(getListWorkflowVersionsQueryOptions(project, name));
+	const head = versions.data?.items.at(-1)?.version_id;
+	const storedId = stored?.version.version_id;
+	// The list holds a version newer than the cached workflow, which the editor and the
+	// links below take as the latest, so it is read again first.
+	const isBehind =
+		storedId !== undefined &&
+		head !== storedId &&
+		versions.data?.items.some((each) => each.version_id === storedId) === true;
+	const readHead = async (signal: AbortSignal) => {
+		const key = getGetWorkflowQueryKey(project, name);
+		// A read under way may have started before the newer version was saved.
+		await queryClient.cancelQueries({ queryKey: key, exact: true });
+		// Not through the cache's own read, which another write's re-read cancels, and a
+		// cancelled read settles with the older version cached.
+		queryClient.setQueryData<StoredWorkflow>(
+			key,
+			await inOrder(() => getWorkflow(project, name, undefined, { signal })),
+		);
+		return null;
+	};
+	const reread = useQuery({
+		queryKey: ["workflow-behind", project, name, head],
+		queryFn: ({ signal }) => readHead(signal),
+		enabled: isBehind,
+	});
+	// A list read that began before a save joins the save's re-read, and settles without it.
+	const isUnlisted =
+		storedId !== undefined &&
+		versions.data !== undefined &&
+		!versions.isFetching &&
+		!versions.data.items.some((each) => each.version_id === storedId);
+	// Still unlisted once read again, the workflow was renamed away or made again.
+	const unlisted = useQuery({
+		queryKey: ["workflow-unlisted", project, name, storedId],
+		queryFn: async ({ signal }) => {
+			const { queryKey } = getListWorkflowVersionsQueryOptions(project, name);
+			await queryClient.invalidateQueries({ queryKey });
+			const isListed = queryClient
+				.getQueryData(queryKey)
+				?.items.some((each) => each.version_id === storedId);
+			return isListed === false ? readHead(signal) : null;
+		},
+		enabled: isUnlisted,
+		staleTime: "static",
+	});
+	const failed =
+		versions.data === undefined
+			? versions
+			: isBehind
+				? reread
+				: isUnlisted && unlisted;
+	if (failed !== false && failed.isError)
+		return (
+			<div className="flex flex-col items-center gap-2 px-3 py-4 text-center">
+				<p className="text-sm font-medium">{t`Could not load the versions.`}</p>
+				<Button
+					variant="outline"
+					size="sm"
+					onClick={() => void failed.refetch()}
+				>
+					{t`Try again`}
+				</Button>
+			</div>
+		);
+	if (versions.data === undefined || (isBehind && reread.isFetching))
+		return (
+			<div className="flex flex-col gap-3 px-3 py-3">
+				<Skeleton className="h-4 w-4/5" />
+				<Skeleton className="h-4 w-1/2" />
+			</div>
+		);
+	const items = versions.data.items;
+	const latestId = isBehind ? head : (storedId ?? head);
+	const numberOf = new Map(
+		items.map((each) => [each.version_id, each.version_number]),
+	);
+	const noteOf = (version: (typeof items)[number]) => {
+		const from =
+			version.restored_from === null
+				? undefined
+				: numberOf.get(version.restored_from);
+		const restored =
+			from === undefined ? undefined : t`from v${i18n.number(from)}`;
+		if (version.version_id === latestId)
+			return restored === undefined ? t`Latest` : t`Latest · ${restored}`;
+		if (restored !== undefined) return restored;
+		if (version.copied_from !== null) {
+			const source = version.copied_from.workflow;
+			return t`copy of ${source}`;
+		}
+		return "";
+	};
+	const listed = [...items]
+		.reverse()
+		.filter((version) =>
+			matches(`v${version.version_number} ${noteOf(version)}`, query),
+		);
+	if (listed.length === 0)
+		return <NoMatch>{t`No versions match “${query.trim()}”`}</NoMatch>;
+	return (
+		<>
+			{listed.map((version) => {
+				const isLatest = version.version_id === latestId;
+				const isUnread = isLatest && version.version_id !== storedId;
+				const number = i18n.number(version.version_number);
+				const time = relative(version.created_at);
+				const { author } = version;
+				return (
+					<DropdownMenuItem
+						key={version.version_id}
+						disabled={isUnread}
+						render={
+							isUnread ? undefined : (
+								<Link
+									to="/projects/$project/workflows/$workflow"
+									params={{ project, workflow: name }}
+									search={{
+										tab: kept?.tab,
+										step: kept?.step,
+										version: isLatest ? undefined : version.version_id,
+									}}
+								/>
+							)
+						}
+					>
+						<span
+							className={cn(
+								"w-7 shrink-0 text-sm font-medium tabular-nums",
+								isLatest ? "text-brand" : "text-foreground-secondary",
+							)}
+						>
+							{t`v${number}`}
+						</span>
+						<span className="min-w-0 flex-1 truncate">{noteOf(version)}</span>
+						{version.version_id === viewing && (
+							<span className="text-xs text-muted-foreground">{t`viewing`}</span>
+						)}
+						<span className="shrink-0 text-xs text-muted-foreground">
+							{author === null ? time : t`${time} · ${author}`}
+						</span>
+						{isLatest && viewing === undefined && <CheckIcon />}
+					</DropdownMenuItem>
+				);
+			})}
+		</>
+	);
+}
+
+export function WorkflowVersionBadge({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
+	const [query, setQuery] = useState("");
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const opens = useMatch({
+		from: "/_shell/projects/$project/workflows/$workflow",
+		shouldThrow: false,
+	})?.context.opens;
+	const view = useWorkflowView();
+	const isShown = workflowsAvailable(capabilities.data) && opens === "stored";
+	const stored = useQuery({
+		...storedWorkflowQueryOptions(project, name),
+		staleTime: "static",
+		enabled: isShown,
+	}).data;
+	if (!isShown || stored === undefined) return null;
+	const locked = view.kind === "version";
+	const viewed = locked
+		? view.stored?.version.version_number
+		: stored.version.version_number;
+	const chip =
+		viewed !== undefined
+			? t`V${i18n.number(viewed)}`
+			: locked && view.isError
+				? t`Earlier version`
+				: t`V…`;
+	return (
+		<Switcher
+			label={
+				locked
+					? t`${chip}, read-only, open versions`
+					: t`${chip}, open versions`
+			}
+			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
+			trigger={
+				<>
+					{locked && <LockIcon className="size-3.5 shrink-0" />}
+					<span className="min-w-0 max-w-60 truncate">{chip}</span>
+					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />
+				</>
+			}
+			search={t`Find a version`}
+			query={{ value: query, onValueChange: setQuery }}
+			onIntent={() =>
+				void queryClient
+					.query(getListWorkflowVersionsQueryOptions(project, name))
+					.catch(() => {})
+			}
+			footer={[]}
+		>
+			<WorkflowVersionList project={project} name={name} query={query} />
 		</Switcher>
 	);
 }

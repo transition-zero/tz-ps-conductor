@@ -30,6 +30,7 @@ export function WorkflowNodeToolbar({
 		duplicate: ON_MAC ? t`⌘D` : t`Ctrl+D`,
 		remove: t`⌫`,
 	};
+	if (actions.isReadOnly) return null;
 	const shortcut = (key: string) => (
 		<DropdownMenuShortcut className="tracking-normal">
 			<Kbd>{key}</Kbd>

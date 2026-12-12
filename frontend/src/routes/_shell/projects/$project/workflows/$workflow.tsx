@@ -1,6 +1,5 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
@@ -10,6 +9,7 @@ import {
 	isWorkflowName,
 	markShown,
 	readsAgain,
+	storedWorkflowQueryOptions,
 	validateEditorSearch,
 	workflowsAvailable,
 } from "@/features/workflows/utils";
@@ -60,7 +60,7 @@ export const Route = createFileRoute(
 		if (!workflowsAvailable(capabilities)) return { opens: "stored" };
 		try {
 			await queryAgainIfCancelled(queryClient, {
-				...getGetWorkflowQueryOptions(project, workflow),
+				...storedWorkflowQueryOptions(project, workflow),
 				staleTime: readsAgain(showing) ? 0 : "static",
 			});
 			markShown(showing);

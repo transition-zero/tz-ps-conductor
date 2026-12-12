@@ -65,7 +65,11 @@ export function WorkflowAddGap({
 	useEffect(() => {
 		if (open) added.current = undefined;
 	}, [open]);
-	const { form } = useWorkflowEditing();
+	const { form, isReadOnly } = useWorkflowEditing();
+	useEffect(() => {
+		if (isReadOnly && useWorkflowPicker.getState().openAt === key)
+			useWorkflowPicker.getState().setOpenAt(undefined);
+	}, [isReadOnly, key]);
 	const dragged = useDragOperation().source?.id;
 	const owner = gap.block.owner;
 	const isInsideDragged =
@@ -76,7 +80,7 @@ export function WorkflowAddGap({
 	const { ref, isDropTarget } = useDroppable({
 		id: key,
 		data: { gap },
-		disabled: isInsideDragged,
+		disabled: isInsideDragged || isReadOnly,
 		collisionDetector: underPointer,
 	});
 	return (
@@ -104,7 +108,7 @@ export function WorkflowAddGap({
 					)}
 				/>
 			)}
-			{label !== undefined && (
+			{label !== undefined && !isReadOnly && (
 				<Popover
 					open={open}
 					onOpenChange={(next) => {

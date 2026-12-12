@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useCallback } from "react";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
@@ -10,6 +9,8 @@ import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowView } from "@/features/workflows/use-workflow-view";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
@@ -23,7 +24,11 @@ export interface WorkflowEditing {
 	slot: DraftSlot;
 	// The stored version the edits build on; none for a workflow never saved.
 	baseVersionId?: string;
+	// An earlier version is shown: `form` is its form, and `edit` changes nothing.
+	isReadOnly: boolean;
 }
+
+const readOnlyEdit = () => {};
 
 /** The form the editor shows, and how to change it: each change lands in its draft. */
 export function useWorkflowEditing(): WorkflowEditing {
@@ -32,9 +37,10 @@ export function useWorkflowEditing(): WorkflowEditing {
 		select: (context) => context.opens,
 	});
 	const slot = useEditedSlot(project, workflow, opens);
-	const form = useShownWorkflow(project, workflow, slot)?.form ?? null;
+	const view = useWorkflowView();
+	const shownForm = useShownWorkflow(project, workflow, slot)?.form ?? null;
 	const stored = useQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
+		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 		enabled: slot === "stored",
 	}).data;
@@ -57,10 +63,12 @@ export function useWorkflowEditing(): WorkflowEditing {
 			}),
 		[project, workflow, slot, stored],
 	);
+	const isReadOnly = view.kind !== "editing";
 	return {
-		form,
-		edit,
+		form: isReadOnly ? (view.stored?.workflow ?? null) : shownForm,
+		edit: isReadOnly ? readOnlyEdit : edit,
 		slot,
 		baseVersionId: slot === "stored" ? baseVersionId : undefined,
+		isReadOnly,
 	};
 }

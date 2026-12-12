@@ -150,7 +150,7 @@ test("unfolds the frames around the step the URL selects", async () => {
 	act(() =>
 		useWorkflowFolds
 			.getState()
-			.setFolded("Demo", "raise-gas", ["raise-loop"], true),
+			.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true),
 	);
 
 	// Act
@@ -167,7 +167,7 @@ test("scrolls to the step the URL selects inside a folded frame", async () => {
 	act(() =>
 		useWorkflowFolds
 			.getState()
-			.setFolded("Demo", "raise-gas", ["raise-loop"], true),
+			.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true),
 	);
 	const scrolled: Element[] = [];
 	vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
@@ -207,7 +207,7 @@ test("leaves the draft alone when folding", async () => {
 const foldRaiseLoop = () =>
 	useWorkflowFolds
 		.getState()
-		.setFolded("Demo", "raise-gas", ["raise-loop"], true);
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
 
 test("keeps a frame folded when it is renamed", async () => {
 	// Arrange
@@ -231,8 +231,7 @@ test("keeps a frame folded when it is renamed", async () => {
 	expect(
 		isFoldedIn(
 			useWorkflowFolds.getState().folds,
-			"Demo",
-			"raise-gas",
+			{ project: "Demo", name: "raise-gas" },
 			"raise-loop",
 		),
 	).toBe(false);
@@ -256,8 +255,7 @@ test("forgets the fold of a frame the workflow no longer holds", async () => {
 		.poll(() =>
 			isFoldedIn(
 				useWorkflowFolds.getState().folds,
-				"Demo",
-				"raise-gas",
+				{ project: "Demo", name: "raise-gas" },
 				"raise-loop",
 			),
 		)
@@ -274,12 +272,42 @@ test("keeps the folds another tab stored for other workflows", () => {
 	// Act
 	useWorkflowFolds
 		.getState()
-		.setFolded("Demo", "raise-gas", ["raise-loop"], true);
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
 
 	// Assert
 	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
-	expect(isFoldedIn(stored, "Demo", "other", "loop")).toBe(true);
-	expect(isFoldedIn(stored, "Demo", "raise-gas", "raise-loop")).toBe(true);
+	expect(isFoldedIn(stored, { project: "Demo", name: "other" }, "loop")).toBe(
+		true,
+	);
+	expect(
+		isFoldedIn(stored, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+	).toBe(true);
+});
+
+test("stores a fold, and drops the entry, when the stored folds hold a key that is not a workflow's", () => {
+	// Arrange
+	localStorage.setItem(
+		FOLDS_STORAGE_KEY,
+		JSON.stringify({
+			"legacy-key": ["old-loop"],
+			[JSON.stringify(["Demo", "other"])]: ["loop"],
+		}),
+	);
+
+	// Act
+	useWorkflowFolds
+		.getState()
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
+
+	// Assert
+	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
+	expect(Object.keys(stored)).toHaveLength(2);
+	expect(
+		isFoldedIn(stored, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+	).toBe(true);
+	expect(isFoldedIn(stored, { project: "Demo", name: "other" }, "loop")).toBe(
+		true,
+	);
 });
 
 test("keeps an unfold the browser would not store when another workflow's folds change", () => {
@@ -298,16 +326,54 @@ test("keeps an unfold the browser would not store when another workflow's folds 
 		});
 	useWorkflowFolds
 		.getState()
-		.setFolded("Demo", "raise-gas", ["raise-loop"], false);
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], false);
 	setItem.mockRestore();
 
 	// Act
-	useWorkflowFolds.getState().setFolded("Demo", "other", ["loop"], true);
+	useWorkflowFolds
+		.getState()
+		.setFolded({ project: "Demo", name: "other" }, ["loop"], true);
 
 	// Assert
 	const { folds } = useWorkflowFolds.getState();
-	expect(isFoldedIn(folds, "Demo", "raise-gas", "raise-loop")).toBe(false);
+	expect(
+		isFoldedIn(folds, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+	).toBe(false);
 	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
-	expect(isFoldedIn(stored, "Demo", "raise-gas", "raise-loop")).toBe(false);
-	expect(isFoldedIn(stored, "Demo", "other", "loop")).toBe(true);
+	expect(
+		isFoldedIn(stored, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+	).toBe(false);
+	expect(isFoldedIn(stored, { project: "Demo", name: "other" }, "loop")).toBe(
+		true,
+	);
+});
+
+test("leaves the stored folds as another window wrote them when an old version is folded", () => {
+	// Arrange
+	useWorkflowFolds.setState({
+		folds: { [JSON.stringify(["Demo", "raise-gas"])]: ["raise-loop"] },
+	});
+	const written = JSON.stringify({
+		[JSON.stringify(["Demo", "other"])]: ["loop"],
+	});
+	localStorage.setItem(FOLDS_STORAGE_KEY, written);
+
+	// Act
+	useWorkflowFolds
+		.getState()
+		.setFolded(
+			{ project: "Demo", name: "raise-gas", version: "raise-gas-v1" },
+			["raise-loop"],
+			true,
+		);
+
+	// Assert
+	expect(
+		isFoldedIn(
+			useWorkflowFolds.getState().folds,
+			{ project: "Demo", name: "raise-gas", version: "raise-gas-v1" },
+			"raise-loop",
+		),
+	).toBe(true);
+	expect(localStorage.getItem(FOLDS_STORAGE_KEY)).toBe(written);
 });

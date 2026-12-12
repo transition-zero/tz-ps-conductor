@@ -449,3 +449,55 @@ test("builds a loop that solves until feasible, and saves it", async ({
 	).toBeVisible();
 	await expect(page.getByText(/Unsaved/)).toHaveCount(0);
 });
+
+test("views an old version and restores it", async ({ page, request }) => {
+	// Arrange
+	const project = `history-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	await expect(
+		await request.post("/api/projects", { data: { name: project } }),
+	).toBeOK();
+	const formWith = (input: string) => ({
+		name: "history-demo",
+		variables: [{ name: input, type: "float", default: 1 }],
+		steps: [],
+	});
+	const created = await request.post(`/api/projects/${project}/workflows`, {
+		data: { title: "history-demo", workflow: formWith("a") },
+	});
+	await expect(created).toBeOK();
+	const v1 = (await created.json()) as { version: { version_id: string } };
+	await expect(
+		await request.put(`/api/projects/${project}/workflows/history-demo`, {
+			data: { title: "history-demo", workflow: formWith("b") },
+			headers: { "If-Match": `"${v1.version.version_id}"` },
+		}),
+	).toBeOK();
+	await page.goto(`/projects/${project}/workflows/history-demo`);
+	const inputs = page.getByRole("group", { name: "Inputs" });
+	await expect(inputs.getByText("b", { exact: true })).toBeVisible();
+
+	// Act
+	await page.getByRole("button", { name: "V2, open versions" }).click();
+	await page.getByRole("menuitem", { name: /^v1/ }).click();
+	const banner = page.getByRole("status", { name: "Viewing version 1" });
+	await expect(banner).toBeVisible();
+	await expect(inputs.getByText("a", { exact: true })).toBeVisible();
+	await expect(inputs.getByRole("button")).toHaveCount(0);
+	await banner.getByRole("button", { name: "Restore this version…" }).click();
+	await page
+		.getByRole("dialog", { name: "Restore version 1?" })
+		.getByRole("button", { name: "Restore" })
+		.click();
+
+	// Assert
+	await expect(banner).toHaveCount(0);
+	const badge = page.getByRole("button", { name: "V3, open versions" });
+	await expect(badge).toBeVisible();
+	await expect(inputs.getByText("a", { exact: true })).toBeVisible();
+	await expect(inputs.getByRole("button").first()).toBeVisible();
+	await badge.click();
+	await expect(page.getByRole("menuitem", { name: /^v2/ })).toBeVisible();
+	await expect(page.getByRole("menuitem", { name: /^v3/ })).toContainText(
+		"from v1",
+	);
+});

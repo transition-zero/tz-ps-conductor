@@ -5,7 +5,6 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect, useState } from "react";
 import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import {
@@ -17,20 +16,22 @@ import {
 	newerOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { Button } from "@/ui/button";
 import { TriangleAlertIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
 // The editor reads the workflow as static, which an invalidation does not read again.
-const readAgain = (
+// Answers what the cache keeps, which a newer version written meanwhile outranks.
+const readAgain = async (
 	queryClient: QueryClient,
 	project: string,
 	workflow: string,
-) =>
-	queryClient.fetchQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
-		staleTime: 0,
-	});
+) => {
+	const options = storedWorkflowQueryOptions(project, workflow);
+	const fetched = await queryClient.fetchQuery({ ...options, staleTime: 0 });
+	return queryClient.getQueryData(options.queryKey) ?? fetched;
+};
 
 /**
  * Shown while the edits to a stored workflow build on an older version than the stored
@@ -54,7 +55,7 @@ export function WorkflowNewerVersionBanner({
 			workflowDraftOf(state.drafts, project, workflow, "stored")?.baseVersionId,
 	);
 	const stored = useQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
+		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 	}).data;
 	const isSaving =

@@ -1202,6 +1202,10 @@ msgstr "{edits, plural, one {Your # change stays in this browser, and the workfl
 msgid "{edits, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
 msgstr "{edits, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
 
+#: src/features/workflows/workflow-restore-dialog.tsx
+msgid "{edits, plural, one {Your # unsaved change is discarded.} other {Your # unsaved changes are discarded.}}"
+msgstr "{edits, plural, one {Your # unsaved change is discarded.} other {Your # unsaved changes are discarded.}}"
+
 #: src/features/series/series-problems.tsx
 msgid "{elsewhere, plural, one {# cell in other series of the draft.} other {# cells in other series of the draft.}}"
 msgstr "{elsewhere, plural, one {# cell in other series of the draft.} other {# cells in other series of the draft.}}"
@@ -1860,6 +1864,11 @@ msgstr "{name} is already in use."
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
+#. placeholder {0}: i18n.number(from)
+#: src/features/workflows/use-restore-workflow.ts
+msgid "{name} is back to how version {0} was."
+msgstr "{name} is back to how version {0} was."
+
 #: src/features/components/utils.ts
 msgid "{name} is deleted in your draft."
 msgstr "{name} is deleted in your draft."
@@ -2209,6 +2218,10 @@ msgstr "{taken} is taken in {on}"
 #: src/features/expressions/reading.ts
 msgid "{text}, at each timestep"
 msgstr "{text}, at each timestep"
+
+#: src/features/shell/crumbs.tsx
+msgid "{time} · {author}"
+msgstr "{time} · {author}"
 
 #: src/features/series/fit.ts
 msgid "{time} appears twice, so its first value is kept."
@@ -3293,6 +3306,10 @@ msgstr "Back to {project}"
 msgid "Back to Customise"
 msgstr "Back to Customise"
 
+#: src/features/workflows/workflow-read-only-banner.tsx
+msgid "Back to editing"
+msgstr "Back to editing"
+
 #: src/features/visualisation/customise.tsx
 msgid "Bar"
 msgstr "Bar"
@@ -3516,6 +3533,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/visualisation/customise.tsx
 #: src/features/welcome/welcome-dialog.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflow-restore-dialog.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -4229,6 +4247,10 @@ msgstr "Copy into the form"
 msgid "Copy of {0}"
 msgstr "Copy of {0}"
 
+#: src/features/shell/crumbs.tsx
+msgid "copy of {source}"
+msgstr "copy of {source}"
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Copy prompt"
 msgstr "Copy prompt"
@@ -4339,6 +4361,7 @@ msgstr "Could not delete the network. Try again."
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
+#: src/features/workflows/use-restore-workflow.ts
 #: src/features/workflows/workflow-bar.tsx
 #: src/features/workflows/workflow-newer-version-banner.tsx
 #: src/features/workflows/workflows-table.tsx
@@ -4398,6 +4421,10 @@ msgstr "Could not load the dashboards"
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
 
+#: src/features/shell/crumbs.tsx
+msgid "Could not load the versions."
+msgstr "Could not load the versions."
+
 #: src/features/workflows/workflow-load-failed.tsx
 msgid "Could not load the workflow"
 msgstr "Could not load the workflow"
@@ -4416,6 +4443,10 @@ msgstr "Could not load this network. Try again."
 #: src/features/home/home-section.tsx
 msgid "Could not load this section"
 msgstr "Could not load this section"
+
+#: src/features/workflows/workflow-version-unread.tsx
+msgid "Could not load this version."
+msgstr "Could not load this version."
 
 #: src/features/networks/read-failed.tsx
 msgid "Could not load this."
@@ -4529,6 +4560,7 @@ msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
 
 #: src/features/networks/restore-version-dialog.tsx
+#: src/features/workflows/use-restore-workflow.ts
 msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
 
@@ -5396,6 +5428,10 @@ msgstr "Each timestep takes the source network's value at its start."
 msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
 
+#: src/features/shell/crumbs.tsx
+msgid "Earlier version"
+msgstr "Earlier version"
+
 #: src/features/components/components-page.tsx
 #: src/features/statistics/custom-statistic-actions.tsx
 #: src/features/visualisation/visualisation-tab.tsx
@@ -5934,6 +5970,10 @@ msgstr "Find a value"
 msgid "Find a value…"
 msgstr "Find a value…"
 
+#: src/features/shell/crumbs.tsx
+msgid "Find a version"
+msgstr "Find a version"
+
 #: src/features/workflows/workflow-changes.tsx
 msgid "Find an attribute"
 msgstr "Find an attribute"
@@ -6056,6 +6096,11 @@ msgstr "From month"
 #: src/components/chart/time-window.tsx
 msgid "From time"
 msgstr "From time"
+
+#. placeholder {0}: i18n.number(from)
+#: src/features/shell/crumbs.tsx
+msgid "from v{0}"
+msgstr "from v{0}"
 
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
@@ -6603,6 +6648,10 @@ msgstr "is true"
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 
+#: src/features/workflows/workflow-restore-dialog.tsx
+msgid "It is saved as version {next}. Every earlier version stays in the history."
+msgstr "It is saved as version {next}. Every earlier version stays in the history."
+
 #: src/features/shell/window-drop.tsx
 msgid "It isn't a {first} file."
 msgstr "It isn't a {first} file."
@@ -6789,6 +6838,14 @@ msgstr "Last solve"
 #: src/features/projects/project-details.tsx
 msgid "Last updated"
 msgstr "Last updated"
+
+#: src/features/shell/crumbs.tsx
+msgid "Latest"
+msgstr "Latest"
+
+#: src/features/shell/crumbs.tsx
+msgid "Latest · {restored}"
+msgstr "Latest · {restored}"
 
 #: src/features/map/map-controls.tsx
 msgid "Layout"
@@ -9056,6 +9113,7 @@ msgstr "Restart and go to Home"
 
 #: src/features/networks/restore-row-button.tsx
 #: src/features/networks/restore-version-dialog.tsx
+#: src/features/workflows/workflow-restore-dialog.tsx
 msgid "Restore"
 msgstr "Restore"
 
@@ -9068,6 +9126,7 @@ msgid "Restore row"
 msgstr "Restore row"
 
 #: src/features/shell/restore-version.tsx
+#: src/features/workflows/workflow-version-banner.tsx
 msgid "Restore this version…"
 msgstr "Restore this version…"
 
@@ -9080,6 +9139,10 @@ msgstr "Restore v{0}, {1}"
 #: src/features/networks/restore-version-dialog.tsx
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
+
+#: src/features/workflows/workflow-restore-dialog.tsx
+msgid "Restore version {from}?"
+msgstr "Restore version {from}?"
 
 #: src/features/history/version-panel.tsx
 msgid "restored from {from}"
@@ -9358,6 +9421,14 @@ msgstr "Save view"
 msgid "Saved"
 msgstr "Saved"
 
+#: src/features/workflows/workflow-version-banner.tsx
+msgid "Saved {saved}"
+msgstr "Saved {saved}"
+
+#: src/features/workflows/workflow-version-banner.tsx
+msgid "Saved {saved} by {author}"
+msgstr "Saved {saved} by {author}"
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Saved a new version"
 msgstr "Saved a new version"
@@ -9388,6 +9459,10 @@ msgstr "Saved unit is now: {shownValue}"
 #: src/features/networks/restore-version-dialog.tsx
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
+
+#: src/features/workflows/use-restore-workflow.ts
+msgid "Saved v{number}"
+msgstr "Saved v{number}"
 
 #: src/features/networks/export-menu-items.tsx
 msgid "Saved version"
@@ -10105,7 +10180,12 @@ msgstr "Solving…"
 msgid "some ticked"
 msgstr "some ticked"
 
+#: src/features/workflows/use-restore-workflow.ts
+msgid "Someone saved a newer version since you opened this, and it could not be read."
+msgstr "Someone saved a newer version since you opened this, and it could not be read."
+
 #: src/features/networks/restore-version-dialog.tsx
+#: src/features/workflows/use-restore-workflow.ts
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
@@ -11442,6 +11522,10 @@ msgstr "This type no longer has any of its columns."
 msgid "This version holds no results."
 msgstr "This version holds no results."
 
+#: src/features/workflows/workflow-version-unread.tsx
+msgid "This version is not in the workflow's history."
+msgstr "This version is not in the workflow's history."
+
 #: src/features/workflows/workflow-editor-frame.tsx
 msgid "This workflow cannot be shown as steps."
 msgstr "This workflow cannot be shown as steps."
@@ -11703,6 +11787,7 @@ msgstr "Try a different name."
 #: src/features/projects/projects-page.tsx
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/shell/crumbs.tsx
 #: src/features/shell/error-page.tsx
 #: src/features/solve/solver-log.tsx
 #: src/features/statistics/built-in-totals.tsx
@@ -11711,6 +11796,8 @@ msgstr "Try a different name."
 #: src/features/visualisation/use-dashboards.ts
 #: src/features/workflows/workflow-code-pane.tsx
 #: src/features/workflows/workflow-problems-pill.tsx
+#: src/features/workflows/workflow-restore-dialog.tsx
+#: src/features/workflows/workflow-version-unread.tsx
 msgid "Try again"
 msgstr "Try again"
 
@@ -11952,9 +12039,13 @@ msgstr "Use the default"
 msgid "Use what flows in"
 msgstr "Use what flows in"
 
+#: src/features/shell/crumbs.tsx
+msgid "V…"
+msgstr "V…"
+
 #. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(number)
-#. placeholder {0}: i18n.number(savedNumber)
+#. placeholder {0}: i18n.number(saved.number)
 #: src/features/drafts/use-stale-words.ts
 #: src/features/history/compare-versions.tsx
 #: src/features/history/version-panel.tsx
@@ -11967,6 +12058,11 @@ msgstr "Use what flows in"
 #: src/features/workflows/workflow-bar.tsx
 msgid "v{0}"
 msgstr "v{0}"
+
+#. placeholder {0}: i18n.number(viewed)
+#: src/features/shell/crumbs.tsx
+msgid "V{0}"
+msgstr "V{0}"
 
 #. placeholder {0}: i18n.number(shown.version_number)
 #. placeholder {0}: i18n.number(version.version_number)
@@ -12146,6 +12242,18 @@ msgstr "View: {name}"
 #: src/features/shell/crumbs.tsx
 msgid "viewing"
 msgstr "viewing"
+
+#: src/features/workflows/workflow-version-banner.tsx
+msgid "Viewing an earlier version"
+msgstr "Viewing an earlier version"
+
+#: src/features/workflows/workflow-version-banner.tsx
+msgid "Viewing version {number}"
+msgstr "Viewing version {number}"
+
+#: src/features/workflows/workflow-version-banner.tsx
+msgid "Viewing version…"
+msgstr "Viewing version…"
 
 #: src/features/networks/installed-capacity.tsx
 #: src/features/shell/network-tabs.tsx
@@ -12478,6 +12586,10 @@ msgstr "You're set up"
 msgid "Your changes are on an earlier version. Move them to the latest version before adding."
 msgstr "Your changes are on an earlier version. Move them to the latest version before adding."
 
+#: src/features/workflows/use-restore-workflow.ts
+msgid "Your changes could not be stored in this browser, so nothing was restored. Try again."
+msgstr "Your changes could not be stored in this browser, so nothing was restored. Try again."
+
 #: src/features/drafts/use-stale-words.ts
 msgid "Your component and constraint edits are on {was}."
 msgstr "Your component and constraint edits are on {was}."
@@ -12527,6 +12639,10 @@ msgstr "Your draft's changes don't change anything this comparison lists."
 #: src/features/shell/error-page.tsx
 msgid "Your drafts are kept, and the rest of Conductor still works."
 msgstr "Your drafts are kept, and the rest of Conductor still works."
+
+#: src/features/workflows/use-restore-workflow.ts
+msgid "Your later changes were kept in this browser."
+msgstr "Your later changes were kept in this browser."
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits are on {seriesWere}."
