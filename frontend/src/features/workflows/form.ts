@@ -2,6 +2,8 @@ import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/mo
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 
 export type Branch = "steps" | "body" | "then" | "otherwise";
 
@@ -61,4 +63,136 @@ export function listFinishedWhen(
 	return node.body.filter(
 		(held): held is WorkflowFinishedWhenNode => held.kind === "finished_when",
 	);
+}
+
+// Biome reads a `then` key as a thenable; the form names a condition's first branch so.
+const THEN = "then";
+
+function mapNodes(
+	nodes: readonly WorkflowNode[],
+	change: (node: WorkflowNode) => WorkflowNode,
+): WorkflowNode[] {
+	return nodes.map((node) => {
+		const changed = change(node);
+		switch (changed.kind) {
+			case "loop_until":
+			case "for_each":
+				return { ...changed, body: mapNodes(changed.body, change) };
+			case "condition":
+				return {
+					...changed,
+					[THEN]: mapNodes(changed.then, change),
+					otherwise: mapNodes(changed.otherwise, change),
+				};
+			default:
+				return changed;
+		}
+	});
+}
+
+const mapForm = (
+	form: WorkflowForm,
+	change: (node: WorkflowNode) => WorkflowNode,
+): WorkflowForm => ({ ...form, steps: mapNodes(form.steps, change) });
+
+export function updateNode(
+	form: WorkflowForm,
+	id: string,
+	change: (node: IdNode) => WorkflowNode,
+): WorkflowForm {
+	return mapForm(form, (node) =>
+		hasId(node) && node.id === id ? change(node) : node,
+	);
+}
+
+/**
+ * Sets a step's input or one of its keywords; undefined removes it. A variadic first
+ * parameter, which the form holds under its name in `keywords`, stays there.
+ */
+export function setArgument(
+	form: WorkflowForm,
+	id: string,
+	name: string,
+	value: WorkflowValue | undefined,
+	isInput: boolean,
+): WorkflowForm {
+	return updateNode(form, id, (node) => {
+		if (node.kind !== "step") return node;
+		const isHeldByName =
+			isInput &&
+			node.input === undefined &&
+			node.keywords?.[name] !== undefined;
+		if (isInput && !isHeldByName) {
+			const { input: _, ...rest } = node;
+			return value === undefined ? rest : { ...node, input: value };
+		}
+		const keywords = { ...node.keywords };
+		if (value === undefined) delete keywords[name];
+		else keywords[name] = value;
+		const { keywords: __, ...rest } = node;
+		return Object.keys(keywords).length > 0 ? { ...rest, keywords } : rest;
+	});
+}
+
+function withoutNode(
+	nodes: readonly WorkflowNode[],
+	id: string,
+): WorkflowNode[] {
+	return nodes.flatMap((node): WorkflowNode[] => {
+		if (hasId(node) && node.id === id && node.kind === "step") return [];
+		switch (node.kind) {
+			case "loop_until":
+			case "for_each":
+				return [{ ...node, body: withoutNode(node.body, id) }];
+			case "condition":
+				return [
+					{
+						...node,
+						[THEN]: withoutNode(node.then, id),
+						otherwise: withoutNode(node.otherwise, id),
+					},
+				];
+			default:
+				return [node];
+		}
+	});
+}
+
+/** The form without the step `id`; a loop's finished-when tests keep their places. */
+export function removeNode(form: WorkflowForm, id: string): WorkflowForm {
+	return { ...form, steps: withoutNode(form.steps, id) };
+}
+
+export function setVariables(
+	form: WorkflowForm,
+	change: (variables: WorkflowVariable[]) => WorkflowVariable[],
+): WorkflowForm {
+	return { ...form, variables: change(form.variables) };
+}
+
+function renameVarReads<T>(value: T, from: string, to: string): T {
+	if (Array.isArray(value))
+		return value.map((item) => renameVarReads(item, from, to)) as T;
+	if (typeof value !== "object" || value === null) return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, field]) => [
+			key,
+			key === "$var" && field === from ? to : renameVarReads(field, from, to),
+		]),
+	) as T;
+}
+
+/** Renames an input and points every `$var` that read it at the new name. */
+export function renameVariable(
+	form: WorkflowForm,
+	from: string,
+	to: string,
+): WorkflowForm {
+	return {
+		...form,
+		variables: form.variables.map((variable) =>
+			variable.name === from ? { ...variable, name: to } : variable,
+		),
+		steps: renameVarReads(form.steps, from, to),
+	};
 }

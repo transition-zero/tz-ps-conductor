@@ -54,6 +54,30 @@ export function readReference(value: unknown): Reference | undefined {
 	return undefined;
 }
 
+export function buildReferenceValue(reference: Reference): WorkflowValue {
+	switch (reference.kind) {
+		case "var":
+			return { $var: reference.name };
+		case "output":
+			return reference.attributes.length > 0
+				? { $output: reference.step, attributes: reference.attributes }
+				: { $output: reference.step };
+		default:
+			return { [`$${reference.kind}`]: {} };
+	}
+}
+
+export const isSameReference = (a: Reference, b: Reference) =>
+	JSON.stringify(buildReferenceValue(a)) ===
+	JSON.stringify(buildReferenceValue(b));
+
+/** Typed text as the value it reads as: `true` or `false`, a number, else the text. */
+export function readScalar(text: string): string | number | boolean {
+	if (text === "true" || text === "false") return text === "true";
+	const number = Number(text);
+	return text.trim() !== "" && Number.isFinite(number) ? number : text;
+}
+
 export function readChange(
 	value: unknown,
 ): { operation: ChangeOperation; operand: WorkflowValue } | undefined {
