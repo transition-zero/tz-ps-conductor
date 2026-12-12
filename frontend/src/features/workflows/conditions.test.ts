@@ -490,3 +490,31 @@ test("clears a written yes-or-no or none on the right of an ordering of a read o
 	// Assert
 	expect(ordered).toEqual([undefined, undefined, 5, "a"]);
 });
+
+test("reads a network written on the right, and clears it when the left side is no network", () => {
+	// Arrange
+	const base: Reference = { kind: "var", name: "base" };
+	const network = { project: "Demo", name: "hub", version_id: "v1" };
+	const networkOf = (reference: Reference): WorkflowStepValueType =>
+		reference.kind === "var" && reference.name === "base"
+			? { kind: "network_ref", is_nullable: false }
+			: NUMBER;
+
+	// Act
+	const condition = readCondition({
+		$compare: { left: { $var: "base" }, operator: "==", right: network },
+	});
+	const toNumber = changeLeft(
+		{ isNegated: false, left: base, operator: "==", right: network },
+		cost,
+		networkOf,
+		false,
+	);
+
+	// Assert
+	expect(condition).toEqual({
+		kind: "test",
+		test: { isNegated: false, left: base, operator: "==", right: network },
+	});
+	expect(toNumber.right).toBeUndefined();
+});

@@ -3,6 +3,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
@@ -12,6 +13,7 @@ import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
 	conditionNode,
+	DEMO_NETWORKS,
 	pressOpen,
 	RAISE_GAS,
 	storedWorkflow,
@@ -770,4 +772,40 @@ test("compares an item of unknown type with a text as typed", async () => {
 		.toEqual({
 			$compare: { left: { $loop_item: {} }, operator: "==", right: "high" },
 		});
+});
+
+test("keeps a comparison with a network picked on its right editable", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
+	serve(
+		withCondition({ $compare: { left: { $var: "base" }, operator: "==" } }),
+	);
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await userEvent.click(
+		await within(check).findByRole("button", {
+			name: "What condition of check compares with",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ hub/ }),
+	);
+
+	// Assert
+	await expect
+		.poll(() => conditionOf("check"))
+		.toEqual({
+			$compare: {
+				left: { $var: "base" },
+				operator: "==",
+				right: { project: "Demo", name: "hub" },
+			},
+		});
+	expect(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	).toBeVisible();
 });

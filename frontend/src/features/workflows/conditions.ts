@@ -53,10 +53,22 @@ const onlyKey = (value: ValueObject, key: string) =>
 const isOperator = (value: unknown): value is ConditionOperator =>
 	(CONDITION_OPERATORS as readonly unknown[]).includes(value);
 
-// What the control's right operand edits: a scalar, a read, or a read of the pass before.
+const NETWORK_KEYS = new Set(["project", "name", "version_id"]);
+
+// A NetworkRef as written: what the right side's network picker writes.
+const isNetworkLiteral = (value: unknown): value is ValueObject =>
+	isValueObject(value) &&
+	typeof value.project === "string" &&
+	typeof value.name === "string" &&
+	(value.version_id == null || typeof value.version_id === "string") &&
+	Object.keys(value).every((key) => NETWORK_KEYS.has(key));
+
+// What the control's right operand edits: a scalar, a network, a read, or a read of the
+// pass before.
 const isRightBuildable = (value: unknown) =>
 	value === null ||
 	["string", "number", "boolean"].includes(typeof value) ||
+	isNetworkLiteral(value) ||
 	readReference(value) !== undefined ||
 	(isValueObject(value) &&
 		onlyKey(value, "$previous") &&
@@ -222,12 +234,14 @@ function keepRight(
 	);
 	if (read !== undefined)
 		return isComparable(type, operator, readType(read)) ? right : undefined;
-	if (isValueObject(right)) return right;
+	if (isValueObject(right) && !isNetworkLiteral(right)) return right;
 	if (isOrdering(operator) && ORDER_FAMILIES[typeof right] === undefined)
 		return undefined;
 	if (type === undefined || type.kind === "unknown") return right;
 	if (right === null)
 		return type.is_nullable && !isOrdering(operator) ? right : undefined;
+	if (isNetworkLiteral(right))
+		return type.kind === "network_ref" ? right : undefined;
 	const operand = operandTypeFor(type, operator);
 	return operand === "scalar" || isLiteralFitting(right, operand)
 		? right
