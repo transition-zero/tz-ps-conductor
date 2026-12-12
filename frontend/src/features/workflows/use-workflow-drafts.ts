@@ -643,6 +643,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							wrote = false;
 						}
 						set({
+							...(wrote ? { refused: false } : {}),
 							history: dropped(history),
 							undone: dropped(undone),
 							revisions: dropped(revisions),

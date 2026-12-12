@@ -15,6 +15,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
 
 const KEY = "conductor:workflow-drafts";
@@ -470,4 +471,62 @@ test("forgets Saved once the editor is left", async () => {
 
 	// Assert
 	expect(screen.queryByText("Saved")).toBeNull();
+});
+
+test("opens the created workflow on a first save after Stay answers a Leave still waiting for another tab's lock", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+	server.use(
+		getCreateWorkflowMockHandler(async ({ request }) =>
+			storedWorkflow("raise-gas", (await request.json()).workflow),
+		),
+	);
+	const { router } = await open("?draft=true");
+	const release = holdElsewhere(KEY);
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "draft", setGasPrice(50)),
+	);
+	leaveFor(router, "/projects/Demo");
+	const dialog = await screen.findByRole("dialog", {
+		name: "Leave without saving?",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+	await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+
+	// Act
+	release();
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
+test("a save that stores its result clears the browser's refusal", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) =>
+			storedWorkflow("raise-gas", (await request.json()).workflow, 8),
+		),
+	);
+	await open();
+	editStored(50);
+	await expect.poll(storedForm).toEqual(setGasPrice(50)(RAISE_GAS));
+	act(() => useWorkflowDrafts.setState({ refused: true }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	await expect.poll(() => useWorkflowDrafts.getState().refused).toBe(false);
 });

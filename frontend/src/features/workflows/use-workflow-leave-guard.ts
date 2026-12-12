@@ -54,6 +54,7 @@ export function useWorkflowLeaveGuard(
 		handoverOf(state.handovers, project, workflow),
 	);
 	const isGoing = useRef(false);
+	const leaving = useRef(0);
 	const edits = useWorkflowDrafts((state) =>
 		Math.max(
 			workflowDraftOf(state.drafts, project, workflow, slot)?.edits ?? 0,
@@ -136,11 +137,16 @@ export function useWorkflowLeaveGuard(
 		isAsking: blocker.status === "blocked",
 		edits,
 		stay: () => {
+			leaving.current += 1;
 			if (blocker.status === "blocked") blocker.reset();
 		},
 		leave: async () => {
 			if (blocker.status !== "blocked") return;
-			if (await useWorkflowDrafts.getState().flush()) {
+			leaving.current += 1;
+			const request = leaving.current;
+			const isKept = await useWorkflowDrafts.getState().flush();
+			if (request !== leaving.current) return;
+			if (isKept) {
 				isGoing.current = true;
 				blocker.proceed();
 			} else
