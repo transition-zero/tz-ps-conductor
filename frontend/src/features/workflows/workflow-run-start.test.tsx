@@ -502,6 +502,42 @@ test("reads the runs again after a server error, which may have recorded the run
 	expect(await liveStatus()).toHaveTextContent(/Running/);
 });
 
+test("sends the same key again after a server error", async () => {
+	// Arrange
+	const refusals = [problem(503, "unavailable", "The server is busy.")];
+	const sent = answerStarts(() => refusals.shift());
+	await open();
+	await userEvent.click(await runButton());
+	await screen.findByText("The server is busy.");
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(sent).toHaveLength(2);
+	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("sends a new key after a refusal", async () => {
+	// Arrange
+	const refusals = [
+		problem(409, "earlier-run-not-ended", "The earlier run has not ended."),
+	];
+	const sent = answerStarts(() => refusals.shift());
+	await open();
+	await userEvent.click(await runButton());
+	await screen.findByText("The earlier run has not ended.");
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(sent).toHaveLength(2);
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
 test("starts with ⌘↵, and not from inside a dialog", async () => {
 	// Arrange
 	const sent = answerStarts();
