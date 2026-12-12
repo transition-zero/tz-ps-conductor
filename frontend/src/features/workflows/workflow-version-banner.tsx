@@ -1,18 +1,20 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ReactNode } from "react";
+import { useState } from "react";
 import type { WorkflowView } from "@/features/workflows/use-workflow-view";
 import { WorkflowReadOnlyBanner } from "@/features/workflows/workflow-read-only-banner";
+import { WorkflowRestoreDialog } from "@/features/workflows/workflow-restore-dialog";
 import { useRelativeTime } from "@/lib/relative-time";
+import { Button } from "@/ui/button";
+import { RotateCcwIcon } from "@/ui/icons";
 
 export function WorkflowVersionBanner({
 	view,
-	restore,
 }: {
 	view: Extract<WorkflowView, { kind: "version" }>;
-	restore?: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
 	const relative = useRelativeTime();
+	const [isAsking, setIsAsking] = useState(false);
 	const { stored } = view;
 	if (stored === undefined)
 		return <WorkflowReadOnlyBanner heading={t`Viewing version…`} />;
@@ -26,7 +28,15 @@ export function WorkflowVersionBanner({
 				author === null ? t`Saved ${saved}` : t`Saved ${saved} by ${author}`
 			}
 		>
-			{restore}
+			<Button size="sm" onClick={() => setIsAsking(true)}>
+				<RotateCcwIcon />
+				{t`Restore this version…`}
+			</Button>
+			<WorkflowRestoreDialog
+				open={isAsking}
+				onOpenChange={setIsAsking}
+				version={stored}
+			/>
 		</WorkflowReadOnlyBanner>
 	);
 }
