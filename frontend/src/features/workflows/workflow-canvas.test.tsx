@@ -9,6 +9,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -279,14 +280,20 @@ test("draws the version a network reference is pinned to", async () => {
 
 test("draws the steps when the catalog cannot be read", async () => {
 	// Arrange
+	let refused = 0;
 	server.use(
 		getListWorkflowStepsMockHandler(() => {
+			refused += 1;
 			throw HttpResponse.json({ detail: "down" }, { status: 500 });
 		}),
 	);
 
 	// Act
 	await open();
+	await waitFor(() => expect(refused).toBe(1));
+	await act(async () => {
+		await new Promise((done) => setTimeout(done, 50));
+	});
 
 	// Assert
 	expect(await pill("workflow.load step load")).toBeVisible();
@@ -510,6 +517,8 @@ test("draws the start a for each names", async () => {
 	expect(within(frame).getAllByText("load")[0]).toBeVisible();
 });
 
+const LONG_EXPRESSION = `sum(${"generator.marginal_cost * generator.p + ".repeat(12)}0)`;
+
 test("draws a frame nested in a frame", async () => {
 	// Arrange
 	serveSteps([
@@ -523,7 +532,15 @@ test("draws a frame nested in a frame", async () => {
 					kind: "for_each",
 					id: "inner",
 					items: null,
-					body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+					body: [
+						{ kind: "step", id: "solve", step: "workflow.solve" },
+						{
+							kind: "step",
+							id: "cost",
+							step: "workflow.calculate",
+							keywords: { expression: LONG_EXPRESSION },
+						},
+					],
 				},
 			],
 		},
@@ -539,6 +556,9 @@ test("draws a frame nested in a frame", async () => {
 	expect(
 		within(inner).getByRole("treeitem", { name: "Solve step solve" }),
 	).toBeVisible();
+	const chip = within(inner).getByText(LONG_EXPRESSION);
+	expect(chip).not.toHaveClass("whitespace-nowrap");
+	expect(chip).toHaveClass("max-w-full", "wrap-anywhere");
 });
 
 test("selects a frame", async () => {

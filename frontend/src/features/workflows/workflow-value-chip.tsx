@@ -32,7 +32,7 @@ export function WorkflowValueChip({
 	return (
 		<span
 			className={cn(
-				"inline-flex h-5.5 shrink-0 items-center rounded-md border border-border-strong bg-card px-1.5 text-xs whitespace-nowrap",
+				"inline-flex min-h-5.5 max-w-full items-center rounded-md border border-border-strong bg-card px-1.5 text-xs wrap-anywhere",
 				(tone === "code" || isReference) && "font-mono",
 				isReference && tone !== "condition" && "text-brand",
 				tone === "condition" && "border-success/45 font-mono text-success",
