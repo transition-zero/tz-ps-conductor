@@ -10,6 +10,7 @@ import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	BOUNDED_STEP,
 	DEMO_NETWORKS,
 	EMPTY_WORKFLOW,
 	EXTRA_STEPS,
@@ -1050,6 +1051,70 @@ test.each([
 		});
 	},
 );
+
+test.each([
+	["$add", undefined, true],
+	["$set", { $set: null }, false],
+])(
+	"clearing a %s amount in the Step tab writes %j",
+	async (operation, written, asksForNumber) => {
+		// Arrange
+		serveRaise({ [operation]: 20 });
+		await open("raise");
+		const amount = await (await pane()).findByLabelText("Amount of p_nom");
+
+		// Act
+		await userEvent.clear(amount);
+
+		// Assert
+		expect(
+			(draftNode("raise") as { keywords?: Record<string, unknown> } | undefined)
+				?.keywords?.p_nom,
+		).toEqual(written);
+		expect(screen.queryByText("Enter a number.") !== null).toBe(asksForNumber);
+	},
+);
+
+test("reads a bound's amount from an input in the Step tab", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, BOUNDED_STEP],
+		}),
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [
+					RAISE_GAS.steps[0] as WorkflowStepNode,
+					{
+						kind: "step",
+						id: "bounded",
+						step: "extra.bounded",
+						keywords: { bound: { $add: 5 } },
+					},
+				],
+			}),
+		),
+	);
+	await open("bounded");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: "Read amount of bound from…" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /gas_price/ }),
+	);
+
+	// Assert
+	expect(draftNode("bounded")).toMatchObject({
+		keywords: { bound: { $add: { $var: "gas_price" } } },
+	});
+	expect(
+		await step.findByRole("button", { name: "Amount of bound: gas_price" }),
+	).toBeVisible();
+});
 
 test("edits each change: how, amount and attribute", async () => {
 	// Arrange

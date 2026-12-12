@@ -1,5 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
@@ -9,6 +10,7 @@ import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	BOUNDED_STEP,
 	DEMO_NETWORKS,
 	EXTRA_STEPS,
 	pressOpen,
@@ -467,55 +469,41 @@ test("reuses the input that already names a network", async () => {
 	expect(draftForm()?.variables).toHaveLength(2);
 });
 
+const serveBounded = (bound: WorkflowValue) => {
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, BOUNDED_STEP],
+		}),
+	);
+	serve({
+		...RAISE_GAS,
+		variables: [
+			...RAISE_GAS.variables,
+			{ name: "fuel", type: "str", default: "gas" },
+			{ name: "flag", type: "bool", default: true },
+		],
+		steps: [
+			load,
+			{
+				kind: "step",
+				id: "bounded",
+				step: "extra.bounded",
+				keywords: { bound },
+			},
+		],
+	});
+};
+
 test.each([
 	["add", "$add", null, 0],
 	["scale", "$scale", { $var: "fuel" }, 1],
+	["add", "$add", { $var: "flag" }, 0],
 	["scale", "$scale", { $var: "gas_price" }, { $var: "gas_price" }],
 ])(
 	"switching a bound change to %s (%s) from %j reads the operand as a number",
 	async (word, operation, operand, expected) => {
 		// Arrange
-		server.use(
-			getListWorkflowStepsMockHandler({
-				items: [
-					...WORKFLOW_STEPS,
-					{
-						name: "extra.bounded",
-						version: 1,
-						label: "Bounded",
-						group: null,
-						description: null,
-						package: "tz-extra",
-						is_editable: true,
-						output: { kind: "network_ref", is_nullable: false },
-						parameters: [
-							{
-								name: "bound",
-								type: { kind: "bound_change", is_nullable: false },
-								is_required: true,
-								is_keyword_only: false,
-							},
-						],
-					},
-				],
-			}),
-		);
-		serve({
-			...RAISE_GAS,
-			variables: [
-				...RAISE_GAS.variables,
-				{ name: "fuel", type: "str", default: "gas" },
-			],
-			steps: [
-				load,
-				{
-					kind: "step",
-					id: "bounded",
-					step: "extra.bounded",
-					keywords: { bound: { $set: operand } },
-				},
-			],
-		});
+		serveBounded({ $set: operand });
 		await open();
 		const step = await pill("Bounded step bounded");
 
@@ -529,6 +517,72 @@ test.each([
 		expect(nodeOf("bounded")).toMatchObject({
 			keywords: { bound: { [operation]: expected } },
 		});
+	},
+);
+
+test("reads a bound's amount from an input, offering no yes/no one as fitting", async () => {
+	// Arrange
+	serveBounded({ $add: 5 });
+	await open();
+	const step = await pill("Bounded step bounded");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read amount of bound from…" }),
+	);
+	const menu = within(await screen.findByRole("dialog"));
+	const named = menu
+		.getAllByRole("option")
+		.map((option) => option.querySelector("span")?.textContent);
+	await userEvent.click(menu.getByRole("option", { name: /gas_price/ }));
+
+	// Assert
+	expect(named).not.toContain("flag");
+	expect(nodeOf("bounded")).toMatchObject({
+		keywords: { bound: { $add: { $var: "gas_price" } } },
+	});
+	expect(
+		await within(step).findByRole("button", {
+			name: "Amount of bound: gas_price",
+		}),
+	).toBeVisible();
+});
+
+test("shows a bound's amount that reads a removed input as needing a source", async () => {
+	// Arrange
+	serveBounded({ $scale: { $var: "gone" } });
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await within(await pill("Bounded step bounded")).findByRole("button", {
+			name: "Amount of bound: needs a source; gone is gone",
+		}),
+	).toBeVisible();
+});
+
+// The server reads a bound only as a finite number, whatever the change.
+test.each(["$add", "$set"])(
+	"clearing a bound's %s amount writes nothing and asks for a number",
+	async (operation) => {
+		// Arrange
+		serveBounded({ [operation]: 5 });
+		await open();
+		const step = await pill("Bounded step bounded");
+		await userEvent.click(
+			within(step).getByRole("button", { name: "Amount of bound" }),
+		);
+		const box = await screen.findByRole("textbox", { name: "Amount of bound" });
+
+		// Act
+		await userEvent.clear(box);
+		await userEvent.type(box, "{Enter}");
+
+		// Assert
+		expect(screen.getByText("Enter a number.")).toBeVisible();
+		expect(draftForm()).toBeUndefined();
 	},
 );
 

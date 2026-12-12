@@ -131,6 +131,7 @@ export function WorkflowChanges({
 					<WorkflowValueControl
 						type={change.operation === "$set" ? SCALAR : NUMBER}
 						isScalar={change.operation === "$set"}
+						isOperand={change.operation !== "$set"}
 						value={change.operand ?? undefined}
 						scope={scope}
 						label={t`Amount of ${name}`}

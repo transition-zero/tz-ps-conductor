@@ -169,6 +169,7 @@ test.each([
 	["scale", "$scale", null, 1],
 	["add", "$add", { $var: "fuel" }, 0],
 	["scale", "$scale", { $var: "fuel" }, 1],
+	["add", "$add", { $var: "flag" }, 0],
 	["add", "$add", { $var: "gas_price" }, { $var: "gas_price" }],
 	["add", "$add", 7, 7],
 ])(
@@ -180,6 +181,7 @@ test.each([
 			variables: [
 				...RAISE_GAS.variables,
 				{ name: "fuel", type: "str", default: "gas" },
+				{ name: "flag", type: "bool", default: true },
 			],
 			steps: [load, change({ p_nom: { $set: operand } })],
 		});
@@ -324,6 +326,60 @@ test.each(["$set", "$add"])(
 		expect(named).toContain("gas_price");
 		expect(named).not.toContain("base");
 		expect(named).not.toContain("load");
+	},
+);
+
+test.each([
+	["$set", true],
+	["$add", false],
+])("a %s offers a yes/no input as fitting: %s", async (operation, offered) => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [
+			...RAISE_GAS.variables,
+			{ name: "flag", type: "bool", default: true },
+		],
+		steps: [load, change({ p_nom: { [operation]: 1 } })],
+	});
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read amount of p_nom from…" }),
+	);
+
+	// Assert
+	const named = within(await screen.findByRole("dialog"))
+		.getAllByRole("option")
+		.map((option) => option.querySelector("span")?.textContent);
+	expect(named.includes("flag")).toBe(offered);
+});
+
+test.each([
+	["$add", undefined, true],
+	["$set", { $set: null }, false],
+])(
+	"clearing a %s amount writes %j",
+	async (operation, written, asksForNumber) => {
+		// Arrange
+		serve({
+			...RAISE_GAS,
+			steps: [load, change({ p_nom: { [operation]: 20 } })],
+		});
+		await open();
+		const step = await pill("Change step raise");
+		await userEvent.click(
+			within(step).getByRole("button", { name: "Amount of p_nom" }),
+		);
+
+		// Act
+		await typeInto("Amount of p_nom", "{Enter}");
+
+		// Assert
+		expect(keywordsOf("raise")?.p_nom).toEqual(written);
+		expect(screen.queryByText("Enter a number.") !== null).toBe(asksForNumber);
 	},
 );
 

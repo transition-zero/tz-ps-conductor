@@ -325,6 +325,15 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 	]),
 ];
 
+export const BOUNDED_STEP = extraStep("extra.bounded", "Bounded", [
+	{
+		name: "bound",
+		type: { kind: "bound_change", is_nullable: false },
+		is_required: true,
+		is_keyword_only: true,
+	},
+]);
+
 export const RAISE_GAS: WorkflowForm = {
 	name: "raise-gas",
 	variables: [

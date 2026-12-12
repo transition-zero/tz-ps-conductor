@@ -35,8 +35,6 @@ import {
 } from "@/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
-const NUMBER = { kind: "number", is_nullable: false } as const;
-
 const isStructured = (operand: WorkflowValue) =>
 	typeof operand === "object" && operand !== null;
 
@@ -81,7 +79,7 @@ function WorkflowChangeFieldsAmount({
 		show(next);
 		onChange(next);
 	};
-	const wants = isNumber ? NUMBER : "scalar";
+	const wants = isNumber ? "operand" : "scalar";
 	const pick = (next: Reference) => replace(buildReferenceValue(next));
 	const reference = readReference(operand);
 	const lowered = label.charAt(0).toLowerCase() + label.slice(1);
@@ -108,15 +106,14 @@ function WorkflowChangeFieldsAmount({
 							onChange={(event) => {
 								const next = event.target.value;
 								setText(next);
-								if (next.trim() === "") {
-									setProblem(false);
-									return write(null);
-								}
+								const isBlank = next.trim() === "";
 								const number = Number(next);
-								if (isNumber && !Number.isFinite(number))
-									return setProblem(true);
-								setProblem(false);
-								write(isNumber ? number : readScalar(next));
+								const isRefused =
+									isNumber && (isBlank || !Number.isFinite(number));
+								setProblem(isRefused);
+								if (isRefused) return;
+								if (isNumber) return write(number);
+								write(isBlank ? null : readScalar(next));
 							}}
 						/>
 					)}

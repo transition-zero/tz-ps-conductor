@@ -64,8 +64,12 @@ const SCALAR_KINDS = new Set([
 	"enum",
 ]);
 
-/** What a value is wanted as: a type, or `"scalar"`, any of bool, int, float, str or None. */
-export type Wants = WorkflowStepValueType | "scalar";
+/**
+ * What a value is wanted as: a type; `"scalar"`, any of bool, int, float, str or None; or
+ * `"operand"`, an add's or scale's amount, which the server reads only as an int or a
+ * float, never a bool.
+ */
+export type Wants = WorkflowStepValueType | "scalar" | "operand";
 
 const isSameShape = (
 	a: WorkflowStepValueType,
@@ -108,6 +112,11 @@ export function isFitting(
 	if (type === undefined) return false;
 	if (wants === "scalar")
 		return type.kind === "unknown" || SCALAR_KINDS.has(type.kind);
+	if (wants === "operand")
+		return (
+			type.kind === "unknown" ||
+			(!type.is_nullable && (type.kind === "number" || type.kind === "integer"))
+		);
 	if (wants.kind === "unknown" || type.kind === "unknown") return true;
 	if (type.is_nullable && !wants.is_nullable) return false;
 	const kinds = type.is_nullable
@@ -317,13 +326,11 @@ export function listReferenceOffers(
 	};
 }
 
-const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
-
-/** Whether a reference reads, where `scope` says, a value that may fill a number. */
+/** Whether a reference reads, where `scope` says, a value that may be an add's or scale's amount. */
 export const readsNumberIn =
 	(scope: Scope, variables: readonly WorkflowVariable[]) =>
 	(reference: Reference): boolean =>
-		isFitting(referenceType(reference, scope, variables), NUMBER);
+		isFitting(referenceType(reference, scope, variables), "operand");
 
 export function isReadable(
 	scope: Scope,

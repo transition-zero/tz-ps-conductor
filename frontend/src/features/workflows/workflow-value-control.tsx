@@ -59,9 +59,14 @@ export interface WorkflowValueControlProps {
 	// Text that reads as a number or `true`/`false` when it is one, as a set's amount does;
 	// such a value may also read any scalar: a boolean, number, text or none.
 	isScalar?: boolean;
+	// An add's or scale's amount, or a bound's: the server reads it only as an int or a
+	// float, so no boolean fits it and it may not be left empty.
+	isOperand?: boolean;
 	// A network the project does not hold yet, named by typing its name.
 	isNewNetwork?: boolean;
 }
+
+const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
 
 const lowerFirst = (text: string) =>
 	text.charAt(0).toLowerCase() + text.slice(1);
@@ -77,7 +82,7 @@ const isNetworkReference = (
 export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { type, value, onChange, scope, label, isFixed = false } = props;
-	const wants = props.isScalar ? "scalar" : type;
+	const wants = props.isScalar ? "scalar" : props.isOperand ? "operand" : type;
 	const reference = readReference(value);
 	const kind = controlFor(type, value);
 	const hasFixedControl = type.kind !== "network";
@@ -112,7 +117,9 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 			</WorkflowReferenceMenu>
 		);
 	const fixed = <WorkflowFixedControl {...props} />;
-	if (isFixed || type.kind === "expression") return fixed;
+	// A bound's amount carries its own reference menu.
+	if (isFixed || type.kind === "expression" || type.kind === "bound_change")
+		return fixed;
 	return (
 		<span className="group/value inline-flex items-center">
 			{fixed}
@@ -139,6 +146,7 @@ function WorkflowFixedControl({
 	pinsNetwork = false,
 	tone = "plain",
 	isScalar = false,
+	isOperand = false,
 	isNewNetwork = false,
 }: WorkflowValueControlProps) {
 	const { t } = useLingui();
@@ -152,8 +160,11 @@ function WorkflowFixedControl({
 	);
 	const shown = isEmpty ? (placeholder ?? t`no value`) : formatValue(value);
 	const readNumber = (text: string): WorkflowValueReading<number> => {
-		if (text.trim() === "") return { ok: true, value: undefined };
 		const number = Number(text);
+		if (text.trim() === "")
+			return isOperand
+				? { ok: false, problem: t`Enter a number.` }
+				: { ok: true, value: undefined };
 		return Number.isFinite(number)
 			? { ok: true, value: number }
 			: { ok: false, problem: t`Enter a number.` };
@@ -316,18 +327,16 @@ function WorkflowFixedControl({
 							))}
 						</SelectContent>
 					</Select>
-					<WorkflowValuePopover<number>
+					<WorkflowValueControl
+						type={NUMBER}
+						value={change.operand ?? undefined}
+						scope={scope}
 						label={t`Amount of ${lowerFirst(label)}`}
-						text={
-							typeof change.operand === "number" ? String(change.operand) : ""
+						isOperand
+						onChange={(next, alsoChange) =>
+							onChange({ [change.operation]: next ?? null }, alsoChange)
 						}
-						inputMode="decimal"
-						read={readNumber}
-						onCommit={(next) => onChange({ [change.operation]: next ?? null })}
-						className={chip}
-					>
-						{formatValue(change.operand)}
-					</WorkflowValuePopover>
+					/>
 				</span>
 			);
 		}
