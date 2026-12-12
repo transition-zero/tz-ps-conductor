@@ -234,3 +234,21 @@ test("forgets the fold of a frame the workflow no longer holds", async () => {
 		)
 		.toBe(false);
 });
+
+test("keeps the folds another tab stored for other workflows", () => {
+	// Arrange
+	localStorage.setItem(
+		FOLDS_STORAGE_KEY,
+		JSON.stringify({ [JSON.stringify(["Demo", "other"])]: ["loop"] }),
+	);
+
+	// Act
+	useWorkflowFolds
+		.getState()
+		.setFolded("Demo", "raise-gas", ["raise-loop"], true);
+
+	// Assert
+	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
+	expect(isFoldedIn(stored, "Demo", "other", "loop")).toBe(true);
+	expect(isFoldedIn(stored, "Demo", "raise-gas", "raise-loop")).toBe(true);
+});
