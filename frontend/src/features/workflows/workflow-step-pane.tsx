@@ -9,7 +9,7 @@ import {
 	findNode,
 	type IdNode,
 	listFinishedWhen,
-	removeStep,
+	removeNode,
 } from "@/features/workflows/form";
 import type { WorkflowProblem } from "@/features/workflows/problems";
 import { findScope } from "@/features/workflows/scope";
@@ -222,7 +222,7 @@ export function WorkflowStepPane({
 					);
 				};
 				const removal =
-					form === null ? undefined : removeStep(form, node.id, readsPrevious);
+					form === null ? undefined : removeNode(form, node.id, readsPrevious);
 				if (removal !== undefined && "blockedBy" in removal) {
 					const { blockedBy } = removal;
 					toast.add({
@@ -232,7 +232,7 @@ export function WorkflowStepPane({
 					return;
 				}
 				edit((current) => {
-					const removed = removeStep(current, node.id, readsPrevious);
+					const removed = removeNode(current, node.id, readsPrevious);
 					return "form" in removed ? removed.form : current;
 				});
 				void navigate({

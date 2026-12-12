@@ -5,6 +5,8 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import { STEP_ID } from "@/features/workflows/constants";
+import { renameOutputReads } from "@/features/workflows/values";
 
 export type Branch = "steps" | "body" | "then" | "otherwise";
 
@@ -12,6 +14,12 @@ export type Branch = "steps" | "body" | "then" | "otherwise";
 export interface BlockRef {
 	owner: string | null;
 	branch: Branch;
+}
+
+/** A place in a block, counted over the nodes the canvas draws. */
+export interface Place {
+	block: BlockRef;
+	index: number;
 }
 
 export type IdNode = Exclude<WorkflowNode, WorkflowFinishedWhenNode>;
@@ -42,19 +50,90 @@ export function listBlocks(node: WorkflowNode): [Branch, WorkflowNode[]][] {
 	}
 }
 
-function walk(nodes: readonly WorkflowNode[], visit: (node: IdNode) => void) {
-	for (const node of listShown(nodes)) {
-		visit(node);
-		for (const [, inner] of listBlocks(node)) walk(inner, visit);
-	}
+function walk(
+	nodes: readonly WorkflowNode[],
+	block: BlockRef,
+	visit: (node: IdNode, block: BlockRef, index: number) => void,
+) {
+	listShown(nodes).forEach((node, index) => {
+		visit(node, block, index);
+		for (const [branch, inner] of listBlocks(node))
+			walk(inner, { owner: node.id, branch }, visit);
+	});
 }
 
 export function findNode(form: WorkflowForm, id: string): IdNode | undefined {
 	let found: IdNode | undefined;
-	walk(form.steps, (node) => {
+	walk(form.steps, ROOT, (node) => {
 		if (found === undefined && node.id === id) found = node;
 	});
 	return found;
+}
+
+export function findPlace(form: WorkflowForm, id: string): Place | undefined {
+	let found: Place | undefined;
+	walk(form.steps, ROOT, (node, block, index) => {
+		if (found === undefined && node.id === id) found = { block, index };
+	});
+	return found;
+}
+
+/** Every id of the form, in the order the canvas draws them. */
+export function listIds(form: WorkflowForm): string[] {
+	const ids: string[] = [];
+	walk(form.steps, ROOT, (node) => {
+		ids.push(node.id);
+	});
+	return ids;
+}
+
+/** The frames around a node, the innermost first. */
+export function listOwners(form: WorkflowForm, id: string): string[] {
+	const owners: string[] = [];
+	for (
+		let owner = findPlace(form, id)?.block.owner;
+		owner != null;
+		owner = findPlace(form, owner)?.block.owner
+	)
+		owners.push(owner);
+	return owners;
+}
+
+/** How many steps a frame holds, its inner frames' steps included. */
+export function countSteps(node: WorkflowNode): number {
+	return listBlocks(node).reduce(
+		(total, [, nodes]) =>
+			total +
+			listShown(nodes).reduce(
+				(held, inner) => held + (inner.kind === "step" ? 1 : countSteps(inner)),
+				0,
+			),
+		0,
+	);
+}
+
+export const isStepId = (id: string) => STEP_ID.test(id);
+
+/**
+ * A free node id built from a step name or an id.
+ * @example buildNodeId(form, "workflow.update_component") // "update-component", or "update-component-2"
+ */
+export function buildNodeId(
+	form: WorkflowForm,
+	base: string,
+	taken: ReadonlySet<string> = new Set(listIds(form)),
+): string {
+	const word = (base.split(".").at(-1) ?? base)
+		.toLowerCase()
+		.replaceAll(/[^a-z0-9]+/g, "-")
+		.replace(/^[^a-z]+/, "")
+		.replace(/-+$/, "");
+	const stem = isStepId(word) ? word : "step";
+	if (!taken.has(stem)) return stem;
+	for (let count = 2; ; count += 1) {
+		const next = `${stem}-${count}`;
+		if (!taken.has(next)) return next;
+	}
 }
 
 /** A loop's finished-when tests, in the order a pass runs them. */
@@ -69,25 +148,32 @@ export function listFinishedWhen(
 // Biome reads a `then` key as a thenable; the form names a condition's first branch so.
 const THEN = "then";
 
+function withBlock(
+	node: WorkflowNode,
+	branch: Branch,
+	nodes: WorkflowNode[],
+): WorkflowNode {
+	if (
+		branch === "body" &&
+		(node.kind === "loop_until" || node.kind === "for_each")
+	)
+		return { ...node, body: nodes };
+	if (branch === "then" && node.kind === "condition")
+		return { ...node, [THEN]: nodes };
+	if (branch === "otherwise" && node.kind === "condition")
+		return { ...node, otherwise: nodes };
+	return node;
+}
+
 function mapNodes(
 	nodes: readonly WorkflowNode[],
 	change: (node: WorkflowNode) => WorkflowNode,
 ): WorkflowNode[] {
 	return nodes.map((node) => {
-		const changed = change(node);
-		switch (changed.kind) {
-			case "loop_until":
-			case "for_each":
-				return { ...changed, body: mapNodes(changed.body, change) };
-			case "condition":
-				return {
-					...changed,
-					[THEN]: mapNodes(changed.then, change),
-					otherwise: mapNodes(changed.otherwise, change),
-				};
-			default:
-				return changed;
-		}
+		let changed = change(node);
+		for (const [branch, inner] of listBlocks(changed))
+			changed = withBlock(changed, branch, mapNodes(inner, change));
+		return changed;
 	});
 }
 
@@ -104,6 +190,162 @@ export function updateNode(
 	return mapForm(form, (node) =>
 		hasId(node) && node.id === id ? change(node) : node,
 	);
+}
+
+export function getBlock(form: WorkflowForm, block: BlockRef): WorkflowNode[] {
+	if (block.owner === null) return form.steps;
+	const owner = findNode(form, block.owner);
+	return owner === undefined
+		? []
+		: (listBlocks(owner).find(([branch]) => branch === block.branch)?.[1] ??
+				[]);
+}
+
+function changeBlock(
+	form: WorkflowForm,
+	block: BlockRef,
+	change: (nodes: WorkflowNode[]) => WorkflowNode[],
+): WorkflowForm {
+	if (block.owner === null) return { ...form, steps: change(form.steps) };
+	return updateNode(form, block.owner, (node) =>
+		withBlock(node, block.branch, change(getBlock(form, block))),
+	);
+}
+
+// A loop's finished-when test runs where it sits in the body, so it keeps its place
+// after the node it followed, whatever moves around it.
+function rebuild(
+	shown: IdNode[],
+	nodes: readonly WorkflowNode[],
+): WorkflowNode[] {
+	let rebuilt: WorkflowNode[] = shown;
+	nodes.forEach((test, at) => {
+		if (hasId(test)) return;
+		const before = nodes.slice(0, at).filter(hasId).at(-1);
+		const anchor =
+			before === undefined
+				? -1
+				: rebuilt.findIndex((node) => hasId(node) && node.id === before.id);
+		const index =
+			anchor === -1 && before !== undefined ? rebuilt.length : anchor + 1;
+		rebuilt = [...rebuilt.slice(0, index), test, ...rebuilt.slice(index)];
+	});
+	return rebuilt;
+}
+
+export function insertNode(
+	form: WorkflowForm,
+	place: Place,
+	node: IdNode,
+): WorkflowForm {
+	return changeBlock(form, place.block, (nodes) => {
+		const shown = listShown(nodes);
+		const at = Math.max(0, Math.min(place.index, shown.length));
+		return rebuild([...shown.slice(0, at), node, ...shown.slice(at)], nodes);
+	});
+}
+
+// Takes a node out and leaves every read of it as it was, as a move does.
+function takeOut(form: WorkflowForm, id: string): WorkflowForm {
+	const place = findPlace(form, id);
+	if (place === undefined) return form;
+	return changeBlock(form, place.block, (nodes) =>
+		rebuild(
+			listShown(nodes).filter((node) => node.id !== id),
+			nodes,
+		),
+	);
+}
+
+/** Swaps a node with its neighbour in its block; unchanged at the block's ends. */
+export function moveNode(
+	form: WorkflowForm,
+	id: string,
+	delta: -1 | 1,
+): WorkflowForm {
+	const place = findPlace(form, id);
+	if (place === undefined) return form;
+	return changeBlock(form, place.block, (nodes) => {
+		const shown = listShown(nodes);
+		const target = place.index + delta;
+		const moving = shown[place.index];
+		const other = shown[target];
+		if (moving === undefined || other === undefined) return nodes;
+		const swapped = [...shown];
+		swapped[target] = moving;
+		swapped[place.index] = other;
+		return rebuild(swapped, nodes);
+	});
+}
+
+/**
+ * Moves a node to a place in any block but one inside itself. `place.index` is counted
+ * before the node is taken out.
+ */
+export function moveTo(
+	form: WorkflowForm,
+	id: string,
+	place: Place,
+): WorkflowForm {
+	const node = findNode(form, id);
+	const from = findPlace(form, id);
+	if (node === undefined || from === undefined) return form;
+	const inside = new Set<string>();
+	walk([node], ROOT, (held) => {
+		inside.add(held.id);
+	});
+	if (place.block.owner !== null && inside.has(place.block.owner)) return form;
+	const isSameBlock =
+		from.block.owner === place.block.owner &&
+		from.block.branch === place.block.branch;
+	if (
+		isSameBlock &&
+		(place.index === from.index || place.index === from.index + 1)
+	)
+		return form;
+	const index =
+		isSameBlock && from.index < place.index ? place.index - 1 : place.index;
+	return insertNode(takeOut(form, id), { ...place, index }, node);
+}
+
+/** Renames a node and points every `$output` that read it at the new id. */
+export function renameNode(
+	form: WorkflowForm,
+	from: string,
+	to: string,
+): WorkflowForm {
+	const renamed = updateNode(form, from, (node) => ({ ...node, id: to }));
+	return { ...renamed, steps: renameOutputReads(renamed.steps, from, to) };
+}
+
+/**
+ * Copies a node, and every node it holds, under ids the form has free, with the reads
+ * inside the copy pointed at the copy's own nodes, and puts it after the one copied.
+ */
+export function duplicateNode(
+	form: WorkflowForm,
+	id: string,
+): { form: WorkflowForm; id: string | undefined } {
+	const node = findNode(form, id);
+	const place = findPlace(form, id);
+	if (node === undefined || place === undefined) return { form, id: undefined };
+	const taken = new Set(listIds(form));
+	const names = new Map<string, string>();
+	walk([node], ROOT, (held) => {
+		const next = buildNodeId(form, held.id, taken);
+		taken.add(next);
+		names.set(held.id, next);
+	});
+	let copy: WorkflowNode = structuredClone(node);
+	for (const [old, next] of names) copy = renameOutputReads(copy, old, next);
+	const [renamed] = mapNodes([copy], (held) =>
+		hasId(held) ? { ...held, id: names.get(held.id) ?? held.id } : held,
+	);
+	if (renamed === undefined || !hasId(renamed)) return { form, id: undefined };
+	return {
+		form: insertNode(form, { ...place, index: place.index + 1 }, renamed),
+		id: renamed.id,
+	};
 }
 
 export const SAVE_STEP = "workflow.save";
@@ -176,13 +418,13 @@ function readsPreviousIn(
 }
 
 /**
- * The form without the step `id`. The node after it that read it by naming no input,
+ * The form without the node `id` and everything it holds. The node after it that read it by naming no input,
  * a step for which `readsPrevious` holds or a for each with no start, now names it, so
  * the read is shown as needing a source rather than moving to the node before. A loop
  * after it, or a condition with a branch that reads it, reads it with no value to name
  * it in, so the step stays and `blockedBy` names that node.
  */
-export function removeStep(
+export function removeNode(
 	form: WorkflowForm,
 	id: string,
 	readsPrevious: (node: WorkflowStepNode) => boolean,
@@ -190,9 +432,7 @@ export function removeStep(
 	let blockedBy: string | undefined;
 	const named = { $output: id };
 	const without = (nodes: readonly WorkflowNode[]): WorkflowNode[] => {
-		const at = nodes.findIndex(
-			(node) => node.kind === "step" && node.id === id,
-		);
+		const at = nodes.findIndex((node) => hasId(node) && node.id === id);
 		const inner = nodes.map((node): WorkflowNode => {
 			switch (node.kind) {
 				case "loop_until":

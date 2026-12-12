@@ -18,6 +18,9 @@ import {
 
 export const WORKFLOW_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
+// What the server's `validate_step_id` takes.
+export const STEP_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
 // Python's lower-case keywords: a workflow's name, with "_" for "-", names its function.
 export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
 	"and",
