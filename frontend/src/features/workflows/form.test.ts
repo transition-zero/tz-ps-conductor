@@ -1,5 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import { expect, test } from "vitest";
 import {
 	addFinishedWhen,
@@ -624,6 +625,46 @@ test("keeps the tests in their order when one comes to read an earlier node", ()
 	);
 	expect(tests.map((test) => test.value)).toEqual([{ $output: "raise" }, null]);
 	expect(raiseLoop(placed).body.at(-1)?.kind).toBe("finished_when");
+});
+
+test("keeps a test where it is when an edit makes it read an earlier node", () => {
+	// Arrange
+	const [solve, , raise] = raiseLoop(RAISE_GAS).body;
+	const passed = {
+		$compare: { left: { $pass_number: {} }, operator: ">=", right: 3 },
+	};
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				...raiseLoop(RAISE_GAS),
+				body: [
+					solve as WorkflowNode,
+					raise as WorkflowNode,
+					{
+						kind: "finished_when",
+						condition: passed,
+						value: { $loop_input: {} },
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const edited = setFinishedWhen(form, "raise-loop", 0, {
+		condition: {
+			$all: [passed, { $output: "solve", attributes: ["is_feasible"] }],
+		},
+	});
+
+	// Assert
+	expect(raiseLoop(edited).body.map((node) => node.kind)).toEqual([
+		"step",
+		"step",
+		"finished_when",
+	]);
 });
 
 test("adds a test with nothing in it at the end of the body", () => {

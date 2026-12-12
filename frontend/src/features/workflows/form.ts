@@ -638,9 +638,10 @@ const EMPTY_TEST: WorkflowFinishedWhenNode = {
 };
 
 /**
- * Changes a loop's `index`th test, and puts it right after the last node of the body
- * it reads; a test that reads none keeps its place. The tests keep their order, so a
- * later one moves down with it. `index` one past the last test adds one.
+ * Changes a loop's `index`th test, and moves it down to right after the last node of the
+ * body it reads, where that node runs after it; an edit never moves a test up. The tests
+ * keep their order, so a later one moves down with it. `index` one past the last test
+ * adds one.
  */
 export function setFinishedWhen(
 	form: WorkflowForm,
@@ -670,8 +671,7 @@ export function setFinishedWhen(
 			held,
 			...tests.slice(index + 1),
 		].map((each, at) => {
-			const after =
-				at === index ? (last === -1 ? held.after : last + 1) : each.after;
+			const after = at === index ? Math.max(held.after, last + 1) : each.after;
 			floor = Math.max(after, floor);
 			return { test: at === index ? test : each.test, after: floor };
 		});
