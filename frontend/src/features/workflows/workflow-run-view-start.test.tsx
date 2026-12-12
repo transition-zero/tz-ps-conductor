@@ -413,6 +413,55 @@ test("leaves a navigation in flight alone when a Run from is answered late", asy
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
 
+test("says a Run from's refused inputs, not asking for them, once its run is no longer shown", async () => {
+	// Arrange
+	const R0 = { ...R1, id: "c0c0c0c0-0000-4000-8000-000000000000" };
+	const sent = serveRuns();
+	const answer = gate();
+	server.use(
+		getGetWorkflowRunMockHandler(({ params }) =>
+			params.id === R0.id ? R0 : R1,
+		),
+		getCreateWorkflowRunMockHandler(async () => {
+			sent.push({ body: {}, ifMatch: null });
+			await answer.promise;
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-workflow-values",
+					title: "Invalid workflow values",
+					status: 422,
+					detail: "the run values hold 1 problem",
+					errors: [{ location: "body.values.rate", message: "Required." }],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const { router } = await open(`?run=${R1.id}`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+	await userEvent.click(
+		await solve.findByRole("button", { name: "Run from here" }),
+	);
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await act(async () => {
+		await router.navigate({
+			to: ".",
+			search: (prev: Record<string, unknown>) => ({ ...prev, run: R0.id }),
+		});
+	});
+
+	// Act
+	answer.resolve();
+
+	// Assert
+	expect(
+		await screen.findByText("the run values hold 1 problem"),
+	).toBeVisible();
+	expect(screen.getByText("Could not start the run")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "Run raise-gas" })).toBeNull();
+	expect(router.state.location.search).toMatchObject({ run: R0.id });
+});
+
 test("asks for inputs over the draft's form", async () => {
 	// Arrange
 	serveRuns();

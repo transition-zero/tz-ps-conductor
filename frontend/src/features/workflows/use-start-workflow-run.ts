@@ -113,6 +113,14 @@ export function useStartWorkflowRun(): {
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.edits,
 	);
 	const isSavedFirst = savesFirst(opens, edits);
+	// Whether the editor still shows `viewedRun`, or editing when it is undefined, counting
+	// a navigation in flight as already landed.
+	const isShowing = (viewedRun: string | undefined) =>
+		matchRoute({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project, workflow },
+			pending: router.state.status === "pending" || undefined,
+		}) !== false && router.latestLocation.search.run === viewedRun;
 	const refuse = (description: string, isSaved: boolean, isAnswered: boolean) =>
 		toast.add({
 			title: t`Could not start the run`,
@@ -177,17 +185,7 @@ export function useStartWorkflowRun(): {
 		},
 		onSuccess: (run, { viewedRun }) => {
 			useWorkflowRunStarts.getState().closeAsking(project, workflow);
-			if (
-				viewedRun !== undefined &&
-				matchRoute({
-					to: "/projects/$project/workflows/$workflow",
-					params: { project, workflow },
-					search: { run: viewedRun },
-					includeSearch: true,
-					// Matches where a navigation in flight goes, not the page it leaves.
-					pending: router.state.status === "pending" || undefined,
-				})
-			)
+			if (viewedRun !== undefined && isShowing(viewedRun))
 				void navigate({ search: (prev) => ({ ...prev, run: undefined }) });
 			void readRunsAfterStart(queryClient, project, workflow, run);
 		},
@@ -234,6 +232,16 @@ export function useStartWorkflowRun(): {
 							staleTime: "static",
 						})
 						.catch(() => undefined);
+				// The dialog would ask over a run other than the one it starts from.
+				if (!isShowing(viewedRun)) {
+					useWorkflowRunStarts.getState().closeAsking(project, workflow);
+					refuse(
+						typeof problem.detail === "string" ? problem.detail : t`Try again.`,
+						isSaved,
+						true,
+					);
+					return;
+				}
 				useWorkflowRunStarts
 					.getState()
 					.ask(
