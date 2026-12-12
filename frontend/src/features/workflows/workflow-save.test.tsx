@@ -9,6 +9,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
+	handoverOf,
 	savedNumberOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
@@ -300,6 +301,48 @@ test("leaves the page the user is going to when a create answers while it loads"
 		.poll(() => router.state.resolvedLocation?.pathname)
 		.toBe("/projects/Demo/workflows/other");
 	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/other");
+});
+
+test("opens the stored workflow when the user comes back before the page they were going to loads", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	const { release, sent } = answerCreates({ held: true });
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+	await userEvent.click(await saveButton());
+	await expect.poll(() => sent).toHaveLength(1);
+	const releaseDrafts = holdElsewhere("conductor:workflow-drafts");
+	release();
+	await expect
+		.poll(() =>
+			handoverOf(useWorkflowSaved.getState().handovers, "Demo", "raise-gas"),
+		)
+		.toBe("moving");
+	server.use(
+		http.get("*/projects/Demo/workflows/other", () => new Promise(() => {})),
+	);
+	act(() => void router.history.push("/projects/Demo/workflows/other"));
+	await expect.poll(() => router.state.status).toBe("pending");
+	releaseDrafts();
+	await expect
+		.poll(() => useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"])
+		.toBeUndefined();
+
+	// Act
+	act(
+		() =>
+			void router.history.push("/projects/Demo/workflows/raise-gas?draft=true"),
+	);
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
 });
 
 const setDefault = async (name: string, text: string) => {
