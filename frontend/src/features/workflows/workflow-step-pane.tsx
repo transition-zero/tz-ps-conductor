@@ -178,6 +178,7 @@ export function WorkflowStepPane({
 						key={parameter.name}
 						node={node}
 						declared={declared}
+						scope={scope}
 					/>
 				) : (
 					<WorkflowStepField

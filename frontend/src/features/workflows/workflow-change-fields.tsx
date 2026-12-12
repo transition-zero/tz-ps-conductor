@@ -4,17 +4,22 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { useId, useState } from "react";
 import { CHANGE_OPERATIONS } from "@/features/workflows/constants";
 import { renameKeyword, setArgument } from "@/features/workflows/form";
+import { type Scope, UNKNOWN_TYPE } from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { nextAttribute, workflowFramework } from "@/features/workflows/utils";
 import {
-	formatValue,
+	buildReferenceValue,
+	type Reference,
 	readChangeOf,
+	readReference,
 	readScalar,
 } from "@/features/workflows/values";
+import { WorkflowReferenceChip } from "@/features/workflows/workflow-reference-chip";
+import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
 import { Button } from "@/ui/button";
-import { PlusIcon, XIcon } from "@/ui/icons";
+import { Link2Icon, PlusIcon, XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import {
@@ -26,49 +31,91 @@ import {
 } from "@/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
+const NUMBER = { kind: "number", is_nullable: true } as const;
+
+// Text that `readScalar` reads back as the operand: a number ungrouped, a boolean as
+// `true` or `false`.
+const amountText = (operand: WorkflowValue) =>
+	operand === null || typeof operand === "object" ? "" : String(operand);
+
 function WorkflowChangeFieldsAmount({
 	label,
 	operand,
 	isNumber,
+	scope,
 	onChange,
 }: {
 	label: string;
 	operand: WorkflowValue;
 	isNumber: boolean;
+	scope: Scope;
 	onChange: (operand: WorkflowValue) => void;
 }) {
 	const { t } = useLingui();
 	const id = useId();
 	const problemId = useId();
-	const shown = operand === null ? "" : formatValue(operand);
-	const [text, setText] = useState(shown);
+	const [held, setHeld] = useState(operand);
+	const [text, setText] = useState(() => amountText(operand));
 	const [problem, setProblem] = useState(false);
-	const current = text.trim() === "" ? null : readScalar(text);
-	if (JSON.stringify(current) !== JSON.stringify(operand) && !problem)
-		setText(shown);
+	if (JSON.stringify(held) !== JSON.stringify(operand)) {
+		setHeld(operand);
+		setText(amountText(operand));
+		setProblem(false);
+	}
+	const write = (next: WorkflowValue) => {
+		setHeld(next);
+		onChange(next);
+	};
+	const wants = isNumber ? NUMBER : UNKNOWN_TYPE;
+	const pick = (next: Reference) => write(buildReferenceValue(next));
+	const reference = readReference(operand);
+	const lowered = label.charAt(0).toLowerCase() + label.slice(1);
 	return (
 		<div className="grid gap-1.5">
 			<Label htmlFor={id}>{t`Amount`}</Label>
-			<Input
-				id={id}
-				aria-label={label}
-				aria-invalid={problem || undefined}
-				aria-describedby={problem ? problemId : undefined}
-				value={text}
-				inputMode={isNumber ? "decimal" : undefined}
-				onChange={(event) => {
-					const next = event.target.value;
-					setText(next);
-					if (next.trim() === "") {
-						setProblem(false);
-						return onChange(null);
-					}
-					const number = Number(next);
-					if (isNumber && !Number.isFinite(number)) return setProblem(true);
-					setProblem(false);
-					onChange(isNumber ? number : readScalar(next));
-				}}
-			/>
+			{reference === undefined ? (
+				<div className="flex items-start gap-1">
+					<Input
+						id={id}
+						aria-label={label}
+						aria-invalid={problem || undefined}
+						aria-describedby={problem ? problemId : undefined}
+						value={text}
+						inputMode={isNumber ? "decimal" : undefined}
+						onChange={(event) => {
+							const next = event.target.value;
+							setText(next);
+							if (next.trim() === "") {
+								setProblem(false);
+								return write(null);
+							}
+							const number = Number(next);
+							if (isNumber && !Number.isFinite(number)) return setProblem(true);
+							setProblem(false);
+							write(isNumber ? number : readScalar(next));
+						}}
+					/>
+					<WorkflowReferenceMenu
+						scope={scope}
+						wants={wants}
+						label={t`Read ${lowered} from…`}
+						onPick={pick}
+						className="grid size-7.5 shrink-0 place-items-center rounded-md text-foreground-faint hover:bg-accent hover:text-foreground"
+					>
+						<Link2Icon aria-hidden className="size-4" />
+					</WorkflowReferenceMenu>
+				</div>
+			) : (
+				<WorkflowReferenceChip
+					reference={reference}
+					wants={wants}
+					scope={scope}
+					label={label}
+					onPick={pick}
+					onClear={() => write(null)}
+					className="min-h-7.5 w-full justify-start font-mono text-sm"
+				/>
+			)}
 			{problem && (
 				<p id={problemId} className="text-xs text-destructive">
 					{t`Enter a number.`}
@@ -82,9 +129,11 @@ function WorkflowChangeFieldsAmount({
 export function WorkflowChangeFields({
 	node,
 	declared,
+	scope,
 }: {
 	node: WorkflowStepNode;
 	declared: ReadonlySet<string>;
+	scope: Scope;
 }) {
 	const { t } = useLingui();
 	const { form, edit } = useWorkflowEditing();
@@ -98,7 +147,7 @@ export function WorkflowChangeFields({
 	const changes = Object.entries(node.keywords ?? {}).filter(
 		([name]) => !declared.has(name),
 	);
-	const taken = changes.map(([name]) => name);
+	const taken = [...declared, ...changes.map(([name]) => name)];
 	const write = (name: string, value: WorkflowValue | undefined) =>
 		edit(
 			(current) => setArgument(current, node.id, name, value, false),
@@ -106,7 +155,7 @@ export function WorkflowChangeFields({
 		);
 	const rename = (from: string, to: string) => {
 		if (to === from || to.trim() === "" || taken.includes(to)) return;
-		edit((current) => renameKeyword(current, node.id, from, to));
+		edit((current) => renameKeyword(current, node.id, from, to, declared));
 	};
 	return (
 		<>
@@ -140,6 +189,7 @@ export function WorkflowChangeFields({
 							label={t`Amount of ${name}`}
 							operand={change.operand}
 							isNumber={change.operation !== "$set"}
+							scope={scope}
 							onChange={(operand) =>
 								write(name, { [change.operation]: operand })
 							}

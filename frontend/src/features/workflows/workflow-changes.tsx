@@ -47,7 +47,7 @@ export function WorkflowChanges({
 	const changes = Object.entries(node.keywords ?? {}).filter(
 		([name]) => !declared.has(name),
 	);
-	const taken = changes.map(([name]) => name);
+	const taken = [...declared, ...changes.map(([name]) => name)];
 	const write = (name: string, value: WorkflowValue | undefined) =>
 		edit(
 			(current) => setArgument(current, node.id, name, value, false),
@@ -98,7 +98,7 @@ export function WorkflowChanges({
 										onSelect: () =>
 											each !== name &&
 											edit((current) =>
-												renameKeyword(current, node.id, name, each),
+												renameKeyword(current, node.id, name, each, declared),
 											),
 									})),
 							},
@@ -108,7 +108,9 @@ export function WorkflowChanges({
 							onSelect: (text) =>
 								text !== name &&
 								!taken.includes(text) &&
-								edit((current) => renameKeyword(current, node.id, name, text)),
+								edit((current) =>
+									renameKeyword(current, node.id, name, text, declared),
+								),
 						}}
 					>
 						{name}

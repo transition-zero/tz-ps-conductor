@@ -197,15 +197,22 @@ export function renameVariable(
 	};
 }
 
-/** Renames a step's keyword where it stands, keeping the order of the others. */
+/**
+ * Renames a step's keyword where it stands, keeping the order of the others. Changes
+ * nothing when `to` is one of `reserved` or a keyword the step holds already.
+ */
 export function renameKeyword(
 	form: WorkflowForm,
 	id: string,
 	from: string,
 	to: string,
+	reserved: Iterable<string> = [],
 ): WorkflowForm {
 	return updateNode(form, id, (node) =>
-		node.kind !== "step" || node.keywords === undefined
+		node.kind !== "step" ||
+		node.keywords === undefined ||
+		Object.hasOwn(node.keywords, to) ||
+		[...reserved].includes(to)
 			? node
 			: {
 					...node,

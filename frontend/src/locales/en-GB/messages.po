@@ -8258,6 +8258,10 @@ msgstr "Rating"
 msgid "Read {0} from…"
 msgstr "Read {0} from…"
 
+#: src/features/workflows/workflow-change-fields.tsx
+msgid "Read {lowered} from…"
+msgstr "Read {lowered} from…"
+
 #: src/features/visualisation/metric-settings.tsx
 msgid "Read from the solve, so it shows at once on any size of model."
 msgstr "Read from the solve, so it shows at once on any size of model."

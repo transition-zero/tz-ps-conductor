@@ -9,7 +9,7 @@ import {
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
 import { setVariables } from "@/features/workflows/form";
-import type { Scope } from "@/features/workflows/scope";
+import { type Scope, UNKNOWN_TYPE } from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
@@ -55,7 +55,8 @@ export interface WorkflowValueControlProps {
 	// A project's network picked for a step becomes a network input, which a run pins.
 	pinsNetwork?: boolean;
 	tone?: "plain" | "code";
-	// Text that reads as a number or `true`/`false` when it is one, as a set's amount does.
+	// Text that reads as a number or `true`/`false` when it is one, as a set's amount does;
+	// such a value may also read a value of any type.
 	isScalar?: boolean;
 }
 
@@ -74,6 +75,7 @@ const isNetworkReference = (
 export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { type, value, onChange, scope, label, isFixed = false } = props;
+	const wants = props.isScalar ? UNKNOWN_TYPE : type;
 	const reference = readReference(value);
 	const kind = controlFor(type, value);
 	const hasFixedControl = type.kind !== "network";
@@ -81,7 +83,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 		return (
 			<WorkflowReferenceChip
 				reference={reference}
-				wants={type}
+				wants={wants}
 				scope={scope}
 				label={label}
 				onPick={(next) => onChange(buildReferenceValue(next))}
@@ -92,7 +94,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 		return (
 			<WorkflowReferenceMenu
 				scope={scope}
-				wants={type}
+				wants={wants}
 				label={t`Choose what ${lowerFirst(label)} reads`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				className={cn(VALUE_CHIP_CLASS, EMPTY_VALUE_CHIP_CLASS)}
@@ -107,7 +109,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 			{fixed}
 			<WorkflowReferenceMenu
 				scope={scope}
-				wants={type}
+				wants={wants}
 				label={t`Read ${lowerFirst(label)} from…`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				className="grid h-4 w-0 place-items-center overflow-hidden rounded-sm text-foreground-faint opacity-0 transition-all duration-150 group-focus-within/value:ms-0.5 group-focus-within/value:w-4 group-focus-within/value:opacity-100 group-hover/value:ms-0.5 group-hover/value:w-4 group-hover/value:opacity-100 hover:text-foreground focus-visible:w-4 focus-visible:opacity-100 aria-expanded:w-4 aria-expanded:opacity-100 motion-reduce:transition-none"

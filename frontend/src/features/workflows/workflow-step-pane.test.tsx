@@ -535,6 +535,117 @@ test("typing into a field is one undo step", async () => {
 	).toHaveTextContent("200");
 });
 
+const serveRaise = (p_nom: WorkflowValue) => {
+	const form = structuredClone(RAISE_GAS);
+	const loop = form.steps[1];
+	if (loop?.kind !== "loop_until") throw new Error("No loop");
+	loop.body[2] = {
+		kind: "step",
+		id: "raise",
+		step: "workflow.change",
+		input: { $loop_input: {} },
+		keywords: { component_type: "Generator", name: "gas", p_nom },
+	};
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
+};
+
+test.each([
+	[{ $add: 1500 }, "1500"],
+	[{ $set: true }, "true"],
+	[{ $set: "extendable" }, "extendable"],
+])("shows the amount %j as text that reads back as it", async (p_nom, text) => {
+	// Arrange
+	serveRaise(p_nom);
+
+	// Act
+	await open("raise");
+
+	// Assert
+	expect(await (await pane()).findByLabelText("Amount of p_nom")).toHaveValue(
+		text,
+	);
+});
+
+test("edits an amount of thousands without regrouping it as it is typed", async () => {
+	// Arrange
+	serveRaise({ $add: 1500 });
+	await open("raise");
+	const amount = await (await pane()).findByLabelText("Amount of p_nom");
+
+	// Act
+	await typeIn(amount, "0");
+
+	// Assert
+	expect(amount).toHaveValue("15000");
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { p_nom: { $add: 15000 } },
+	});
+});
+
+test("shows an amount that reads an input as a reference", async () => {
+	// Arrange
+	serveRaise({ $scale: { $var: "gas_price" } });
+
+	// Act
+	await open("raise");
+
+	// Assert
+	expect(
+		await (await pane()).findByRole("button", {
+			name: "Amount of p_nom: gas_price",
+		}),
+	).toBeVisible();
+});
+
+test.each([
+	[{ $set: 1 }, true],
+	[{ $scale: 1 }, false],
+])(
+	"the amount %j offers a value of any type as fitting: %s",
+	async (p_nom, fits) => {
+		// Arrange
+		serveRaise(p_nom);
+		await open("raise");
+		const step = await pane();
+
+		// Act
+		await userEvent.click(
+			await step.findByRole("button", { name: "Read amount of p_nom from…" }),
+		);
+
+		// Assert
+		const menu = within(await screen.findByRole("dialog"));
+		expect(
+			menu
+				.getAllByRole("option")
+				.some((option) => /^solve(?!\.)/.test(option.textContent ?? "")),
+		).toBe(fits);
+	},
+);
+
+test("keeps a change typed in the Step tab from taking a parameter's name", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas", p_nom: 20 },
+		},
+	]);
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+
+	// Act
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "name{Enter}");
+
+	// Assert
+	expect(draftNode("raise")).toBeUndefined();
+});
+
 test("edits each change: how, amount and attribute", async () => {
 	// Arrange
 	server.use(...GENERATOR_HANDLERS);

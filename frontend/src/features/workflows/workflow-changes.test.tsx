@@ -232,6 +232,35 @@ test("takes text for a set and only a number for add and scale", async () => {
 	expect(keywordsOf("raise")).toMatchObject({ p_nom: { $add: 20 } });
 });
 
+test.each([
+	["$set", true],
+	["$add", false],
+])(
+	"a %s offers a value of any type as fitting: %s",
+	async (operation, fits) => {
+		// Arrange
+		serve({
+			...RAISE_GAS,
+			steps: [load, change({ p_nom: { [operation]: 1 } })],
+		});
+		await open();
+		const step = await pill("Change step raise");
+
+		// Act
+		await userEvent.click(
+			within(step).getByRole("button", { name: "Read amount of p_nom from…" }),
+		);
+
+		// Assert
+		const menu = within(await screen.findByRole("dialog"));
+		expect(
+			menu
+				.getAllByRole("option")
+				.some((option) => option.textContent?.startsWith("load")),
+		).toBe(fits);
+	},
+);
+
 test("types the attribute by hand when the framework is unknown", async () => {
 	// Arrange
 	serve({
@@ -258,4 +287,33 @@ test("types the attribute by hand when the framework is unknown", async () => {
 
 	// Assert
 	expect(keywordsOf("raise")).toMatchObject({ efficiency: { $add: 20 } });
+});
+
+test("keeps a change from taking the name of one of the step's own parameters", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [{ name: "gas_price", type: "float", default: 45 }],
+		steps: [change({ p_nom: { $add: 20 } })],
+	});
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", {
+			name: "Attribute of the change of p_nom",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("combobox", { name: /Search/ }),
+		"name",
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use name" }),
+	);
+
+	// Assert
+	expect(keywordsOf("raise")).toBeUndefined();
+	expect(within(step).getByText("gas")).toBeVisible();
 });
