@@ -1,8 +1,11 @@
+import userEvent from "@testing-library/user-event";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 
 const NETWORK = { kind: "network", is_nullable: false } as const;
 
@@ -350,3 +353,22 @@ export function storedWorkflow(
 		...extra,
 	};
 }
+
+// The project's networks a workflow's network choice offers.
+export const DEMO_NETWORKS: Network[] = [
+	["short-of-supply", "pypsa"],
+	["other", "pypsa"],
+	["hub", "calliope"],
+].map(([name, framework]) =>
+	getGetNetworkResponseMock({ project: "Demo", name, framework }),
+);
+
+// jsdom lays every box at the page's corner, so the editor's resizable panels take a
+// press there as the start of a drag on their handle and cancel it. A select opens on
+// the press, so it is pressed away from the corner.
+export const pressOpen = (target: Element) =>
+	userEvent.pointer({
+		keys: "[MouseLeft]",
+		target,
+		coords: { clientX: 600, clientY: 600 },
+	});

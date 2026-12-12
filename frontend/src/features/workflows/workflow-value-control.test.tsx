@@ -1,0 +1,350 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { server } from "@/test/server";
+import {
+	DEMO_NETWORKS,
+	EXTRA_STEPS,
+	pressOpen,
+	RAISE_GAS,
+	storedWorkflow,
+	WORKFLOW_STEPS,
+} from "@/test/workflows";
+
+const pill = (name: string) => screen.findByRole("treeitem", { name });
+
+const serve = (form: WorkflowForm) =>
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
+
+const withSteps = (...steps: WorkflowNode[]): WorkflowForm => ({
+	...RAISE_GAS,
+	steps,
+});
+
+const load: WorkflowNode = {
+	kind: "step",
+	id: "load",
+	step: "workflow.load",
+	input: { $var: "base" },
+};
+
+const solve: WorkflowNode = {
+	kind: "step",
+	id: "solve",
+	step: "workflow.solve",
+};
+
+const capped: WorkflowNode = {
+	kind: "step",
+	id: "capped",
+	step: "extra.capped",
+};
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const draftForm = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form;
+
+const nodeOf = (id: string) =>
+	draftForm()?.steps.find(
+		(node) => node.kind !== "finished_when" && node.id === id,
+	);
+
+beforeEach(() => {
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+		}),
+		getListNetworksMockHandler({ items: DEMO_NETWORKS }),
+	);
+	serve(RAISE_GAS);
+});
+
+test("edits a number in place", async () => {
+	// Arrange
+	serve(withSteps(load, capped));
+	await open();
+	const step = await pill("Capped step capped");
+
+	// Act
+	await userEvent.click(within(step).getByRole("button", { name: "Limit" }));
+	const field = await screen.findByRole("textbox", { name: "Limit" });
+	await userEvent.clear(field);
+	await userEvent.type(field, "30{Enter}");
+
+	// Assert
+	expect(
+		await within(step).findByRole("button", { name: "Limit" }),
+	).toHaveTextContent("30");
+	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+	expect(nodeOf("capped")).toMatchObject({ input: 30 });
+});
+
+test("drops an edit on Escape", async () => {
+	// Arrange
+	serve(withSteps(load, capped));
+	await open();
+	const step = await pill("Capped step capped");
+	await userEvent.click(within(step).getByRole("button", { name: "Limit" }));
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Limit" }),
+		"30{Escape}",
+	);
+
+	// Assert
+	await expect
+		.poll(() => screen.queryByRole("textbox", { name: "Limit" }))
+		.toBeNull();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("refuses a number it cannot read", async () => {
+	// Arrange
+	serve(withSteps(load, capped));
+	await open();
+	const step = await pill("Capped step capped");
+	await userEvent.click(within(step).getByRole("button", { name: "Limit" }));
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Limit" }),
+		"lots{Enter}",
+	);
+
+	// Assert
+	expect(screen.getByText("Enter a number.")).toBeVisible();
+	expect(screen.getByRole("textbox", { name: "Limit" })).toBeInvalid();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("picks a choice", async () => {
+	// Arrange
+	serve(withSteps(load, solve));
+	await open();
+	const step = await pill("Solve step solve");
+
+	// Act
+	await pressOpen(
+		within(step).getByRole("combobox", { name: "On infeasible" }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "fail" }));
+
+	// Assert
+	expect(
+		within(step).getByRole("combobox", { name: "On infeasible" }),
+	).toHaveTextContent("fail");
+	expect(nodeOf("solve")).toMatchObject({
+		keywords: { on_infeasible: "fail" },
+	});
+});
+
+test("reads a value from an input through the reference menu", async () => {
+	// Arrange
+	serve(withSteps(load, capped));
+	await open();
+	const step = await pill("Capped step capped");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read Limit from…" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /gas_price/ }),
+	);
+
+	// Assert
+	const chip = await within(step).findByRole("button", {
+		name: "Limit: gas_price",
+	});
+	expect(chip).toHaveClass("text-brand");
+	expect(nodeOf("capped")).toMatchObject({ input: { $var: "gas_price" } });
+});
+
+test("offers only what fits, and the rest on Show more", async () => {
+	// Arrange
+	serve(withSteps(load, solve, capped));
+	await open();
+	const step = await pill("Capped step capped");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read Limit from…" }),
+	);
+
+	// Assert
+	const menu = within(await screen.findByRole("dialog"));
+	const options = () =>
+		menu.getAllByRole("option").map((option) => option.textContent);
+	expect(options()).toEqual(
+		expect.arrayContaining([
+			expect.stringContaining("gas_price"),
+			expect.stringContaining("solve.objective"),
+		]),
+	);
+	expect(options().some((text) => text?.startsWith("load"))).toBe(false);
+
+	// Act
+	await userEvent.click(menu.getByRole("option", { name: /^Show \d+ more/ }));
+
+	// Assert
+	expect(options().some((text) => text?.startsWith("load"))).toBe(true);
+});
+
+test("offers a step in a loop body neither the steps before the loop nor an item", async () => {
+	// Arrange
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Net: loop input" }),
+	);
+
+	// Assert
+	const menu = within(await screen.findByRole("dialog"));
+	expect(menu.getByRole("option", { name: /^solve\b/ })).toBeVisible();
+	expect(menu.getByRole("option", { name: /The pass's input/ })).toBeVisible();
+	expect(menu.queryByRole("option", { name: /^load\b/ })).toBeNull();
+	expect(
+		menu.queryByRole("option", { name: /The item of the pass/ }),
+	).toBeNull();
+});
+
+test("returns a read value to a fixed one", async () => {
+	// Arrange
+	serve(
+		withSteps(load, {
+			...capped,
+			input: { $var: "gas_price" },
+		}),
+	);
+	await open();
+	const step = await pill("Capped step capped");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Limit: gas_price" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+
+	// Assert
+	expect(
+		await within(step).findByRole("button", { name: "Limit" }),
+	).toHaveTextContent("5");
+	expect(nodeOf("capped")).not.toHaveProperty("input");
+});
+
+test("marks a read whose source is gone", async () => {
+	// Arrange
+	serve(withSteps(load, { ...capped, input: { $output: "gone" } }));
+
+	// Act
+	await open();
+
+	// Assert
+	const chip = await within(await pill("Capped step capped")).findByRole(
+		"button",
+		{ name: "Limit: needs a source; gone is gone" },
+	);
+	expect(chip).toHaveTextContent("gone· needs a source");
+	expect(chip).toHaveClass("border-dashed", "text-destructive");
+});
+
+test("picks a project network for a step and reads it through an input", async () => {
+	// Arrange
+	serve(withSteps(load, { kind: "step", id: "save", step: "workflow.save" }));
+	await open();
+	const step = await pill("Save step save");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "As new version of" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ other/ }),
+	);
+
+	// Assert
+	expect(
+		await within(step).findByRole("button", {
+			name: "As new version of: network",
+		}),
+	).toBeVisible();
+	expect(draftForm()?.variables.at(-1)).toEqual({
+		name: "network",
+		type: "NetworkRef",
+		framework: "pypsa",
+		default: { project: "Demo", name: "other" },
+	});
+	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+});
+
+test("reuses the input that already names a network", async () => {
+	// Arrange
+	serve(withSteps(load, { kind: "step", id: "save", step: "workflow.save" }));
+	await open();
+	const step = await pill("Save step save");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "As new version of" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ short-of-supply/ }),
+	);
+
+	// Assert
+	expect(
+		await within(step).findByRole("button", {
+			name: "As new version of: base",
+		}),
+	).toBeVisible();
+	expect(draftForm()?.variables).toHaveLength(2);
+});
+
+test("edits nothing on a step the catalog lacks", async () => {
+	// Arrange
+	serve(
+		withSteps(load, {
+			kind: "step",
+			id: "mystery",
+			step: "extra.mystery",
+			keywords: { depth: 3 },
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	const step = await pill("extra.mystery step mystery");
+	expect(within(step).queryByRole("button")).toBeNull();
+	expect(within(step).queryByRole("combobox")).toBeNull();
+});
+
+test("editing a chip keeps the selection", async () => {
+	// Arrange
+	const { router } = await open("?step=load");
+	const step = await pill("Solve step solve");
+
+	// Act
+	await pressOpen(
+		within(step).getByRole("combobox", { name: "On infeasible" }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "fail" }));
+
+	// Assert
+	expect(router.state.location.search).toMatchObject({ step: "load" });
+});

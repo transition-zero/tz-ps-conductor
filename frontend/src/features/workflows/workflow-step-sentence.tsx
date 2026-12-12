@@ -1,20 +1,35 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
 import { HIDDEN_LABELS } from "@/features/workflows/constants";
+import { setArgument } from "@/features/workflows/form";
 import type { ColumnStep } from "@/features/workflows/layout";
-import { findInputParameter, readInputValue } from "@/features/workflows/steps";
+import { findScope, type Scope } from "@/features/workflows/scope";
+import {
+	findInputParameter,
+	readInputValue,
+	stepListQueryOptions,
+} from "@/features/workflows/steps";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
 	type ChangeOperation,
+	formatValue,
 	readChange,
 	readReference,
 } from "@/features/workflows/values";
 import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
+import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 
 const SAVE_TARGETS = new Set(["as_new_version_of", "as_new_network"]);
 
 const words = (name: string) => name.replaceAll("_", " ");
+
+const capitalised = (name: string) => {
+	const spaced = words(name);
+	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+};
 
 function Glue({ children }: { children: ReactNode }) {
 	return <span className="text-xs text-foreground-faint">{children}</span>;
@@ -24,6 +39,11 @@ function Glue({ children }: { children: ReactNode }) {
 export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	const { t } = useLingui();
 	const { node, step } = item;
+	const { form, edit } = useWorkflowEditing();
+	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
+		outputs: [],
+	};
 	const keywords = node.keywords ?? {};
 	const raw = (name: string, value: WorkflowValue) => (
 		<span key={`raw:${name}`} className="inline-flex items-center gap-1.5">
@@ -59,13 +79,33 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		parameter: WorkflowStepParameter,
 		value: WorkflowValue | undefined,
 		label: ReactNode,
+		isInput = false,
 	) => (
 		<span key={parameter.name} className="inline-flex items-center gap-1.5">
 			{label}
-			<WorkflowValueChip
+			<WorkflowValueControl
+				type={parameter.type}
 				value={value}
-				fallback={parameter.default ?? undefined}
+				placeholder={
+					parameter.default == null ? undefined : formatValue(parameter.default)
+				}
 				tone={parameter.type.kind === "expression" ? "code" : "plain"}
+				scope={scope}
+				label={capitalised(parameter.name)}
+				pinsNetwork
+				onChange={(next, alsoChange) =>
+					edit(
+						(current) =>
+							setArgument(
+								alsoChange === undefined ? current : alsoChange(current),
+								node.id,
+								parameter.name,
+								next,
+								isInput,
+							),
+						`${node.id}:${parameter.name}`,
+					)
+				}
 			/>
 		</span>
 	);
@@ -144,7 +184,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 			: !HIDDEN_LABELS.has(parameter.name) && (
 					<Glue>{words(parameter.name)}</Glue>
 				);
-		parts.push(shown(parameter, value, label));
+		parts.push(shown(parameter, value, label, isInput));
 	}
 	if (!takesChanges)
 		for (const [name, value] of Object.entries(keywords))

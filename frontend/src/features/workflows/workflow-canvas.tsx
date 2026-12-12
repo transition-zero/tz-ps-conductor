@@ -52,6 +52,12 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 						role="tree"
 						aria-label={t`Workflow steps`}
 						onKeyDown={(event) => {
+							// A popover's keys bubble here through the portal.
+							if (
+								!(event.target instanceof Node) ||
+								!event.currentTarget.contains(event.target)
+							)
+								return;
 							if (event.key === "Escape") clear();
 							if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
 							const items = [

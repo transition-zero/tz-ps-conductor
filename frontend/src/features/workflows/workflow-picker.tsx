@@ -1,0 +1,137 @@
+import { useLingui } from "@lingui/react/macro";
+import { type ReactNode, useState } from "react";
+import { cn } from "@/lib/utils";
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	CommandSeparator,
+	CommandShortcut,
+} from "@/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+
+export interface WorkflowPickerItem {
+	key: string;
+	label: ReactNode;
+	// Matched by the search box; the label's text when it is a string.
+	keywords?: string[];
+	detail?: string;
+	isCode?: boolean;
+	className?: string;
+	// Keeps the list open, as a row that shows more rows does.
+	keepsOpen?: boolean;
+	onSelect: () => void;
+}
+
+export interface WorkflowPickerGroup {
+	heading?: string;
+	items: WorkflowPickerItem[];
+}
+
+/** A searchable list of choices in a popover, opened from a chip or a field. */
+export function WorkflowPicker({
+	label,
+	placeholder,
+	groups,
+	footer = [],
+	className,
+	children,
+	onTyped,
+}: {
+	label: string;
+	placeholder: string;
+	groups: WorkflowPickerGroup[];
+	footer?: WorkflowPickerItem[];
+	className?: string;
+	children: ReactNode;
+	// Offers the text typed in the search box as a choice of its own.
+	onTyped?: {
+		label: (text: string) => string;
+		onSelect: (text: string) => void;
+	};
+}) {
+	const { t } = useLingui();
+	const [open, setOpen] = useState(false);
+	const [search, setSearch] = useState("");
+	const row = (item: WorkflowPickerItem) => (
+		<CommandItem
+			key={item.key}
+			value={item.key}
+			keywords={
+				item.keywords ??
+				(typeof item.label === "string" ? [item.label] : undefined)
+			}
+			onSelect={() => {
+				item.onSelect();
+				if (!item.keepsOpen) setOpen(false);
+			}}
+			className={cn("h-8 rounded-md px-2 text-sm", item.className)}
+		>
+			<span className={cn("truncate", item.isCode && "font-mono text-xs")}>
+				{item.label}
+			</span>
+			{item.detail !== undefined && (
+				<CommandShortcut className="text-xs tracking-normal">
+					{item.detail}
+				</CommandShortcut>
+			)}
+		</CommandItem>
+	);
+	const typed = search.trim();
+	return (
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				if (!next) setSearch("");
+			}}
+		>
+			<PopoverTrigger aria-label={label} className={className}>
+				{children}
+			</PopoverTrigger>
+			<PopoverContent align="start" className="w-72 gap-0 p-0">
+				<Command>
+					<CommandInput
+						placeholder={placeholder}
+						value={search}
+						onValueChange={setSearch}
+						className="text-sm"
+					/>
+					<CommandList className="px-1.5 pb-1.5">
+						<CommandEmpty className="py-4 text-sm">{t`Nothing matches.`}</CommandEmpty>
+						{groups
+							.filter((group) => group.items.length > 0)
+							.map((group, index) => (
+								<CommandGroup
+									key={group.heading ?? index}
+									heading={group.heading}
+									className="**:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-foreground-faint"
+								>
+									{group.items.map(row)}
+								</CommandGroup>
+							))}
+						{onTyped !== undefined && typed !== "" && (
+							<CommandGroup>
+								{row({
+									key: `typed:${typed}`,
+									label: onTyped.label(typed),
+									keywords: [typed],
+									onSelect: () => onTyped.onSelect(typed),
+								})}
+							</CommandGroup>
+						)}
+						{footer.length > 0 && (
+							<>
+								<CommandSeparator className="mx-0 my-1" />
+								<CommandGroup forceMount>{footer.map(row)}</CommandGroup>
+							</>
+						)}
+					</CommandList>
+				</Command>
+			</PopoverContent>
+		</Popover>
+	);
+}

@@ -211,3 +211,14 @@ export const stepTone = (step: string, group: string | null): StepTone =>
 		Object.hasOwn(TONE_BY_GROUP, group) &&
 		TONE_BY_GROUP[group]) ||
 	"faint";
+
+/** The first of `stem`, `stem_2`, `stem_3`… that no input takes. */
+export function nextInputName(
+	variables: readonly { name: string }[],
+	stem: string,
+) {
+	const taken = new Set(variables.map((variable) => variable.name));
+	let name = stem;
+	for (let count = 2; taken.has(name); count += 1) name = `${stem}_${count}`;
+	return name;
+}

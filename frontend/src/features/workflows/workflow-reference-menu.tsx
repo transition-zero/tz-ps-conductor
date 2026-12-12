@@ -1,0 +1,116 @@
+import { useLingui } from "@lingui/react/macro";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import { type ReactNode, useState } from "react";
+import {
+	listReferenceOffers,
+	type ReferenceOffer,
+	type Scope,
+} from "@/features/workflows/scope";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { formatReference, type Reference } from "@/features/workflows/values";
+import {
+	WorkflowPicker,
+	type WorkflowPickerItem,
+} from "@/features/workflows/workflow-picker";
+
+/** What a value may read where it sits: the inputs, the steps above it, and its loop. */
+export function WorkflowReferenceMenu({
+	scope,
+	wants,
+	label,
+	onPick,
+	onClear,
+	className,
+	children,
+}: {
+	scope: Scope;
+	wants?: WorkflowStepValueType;
+	label: string;
+	onPick: (reference: Reference) => void;
+	onClear?: () => void;
+	className?: string;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	const variables = useWorkflowEditing().form?.variables ?? [];
+	const [showsAll, setShowsAll] = useState(false);
+	const { fitting, other } = listReferenceOffers(scope, variables, wants);
+	const offers = showsAll ? [...fitting, ...other] : fitting;
+	const typeWord = (type: WorkflowStepValueType | undefined) => {
+		switch (type?.kind) {
+			case "network":
+			case "network_ref":
+				return t`a network`;
+			case "number":
+			case "integer":
+				return t`a number`;
+			case "boolean":
+				return t`yes or no`;
+			case "string":
+				return t`text`;
+			case "list":
+			case "tuple":
+				return t`a list`;
+			case "enum":
+				return t`a choice`;
+			default:
+				return t`a value`;
+		}
+	};
+	const loopWords: Record<string, string> = {
+		loop_input: t`The pass's input`,
+		loop_item: t`The item of the pass`,
+	};
+	const itemOf = (offer: ReferenceOffer): WorkflowPickerItem => {
+		const written = formatReference(offer.reference);
+		const isLoop = offer.group === "loop";
+		return {
+			key: `${offer.group}:${written}`,
+			label: isLoop ? (loopWords[offer.reference.kind] ?? written) : written,
+			keywords: [written],
+			detail: typeWord(offer.type),
+			isCode: !isLoop,
+			className: isLoop ? undefined : "text-brand",
+			onSelect: () => onPick(offer.reference),
+		};
+	};
+	const group = (name: ReferenceOffer["group"]) =>
+		offers.filter((offer) => offer.group === name).map(itemOf);
+	const hidden = other.length;
+	return (
+		<WorkflowPicker
+			label={label}
+			placeholder={t`Find a value`}
+			className={className}
+			groups={[
+				{ heading: t`Inputs`, items: group("inputs") },
+				{ heading: t`Steps above`, items: group("steps") },
+				{ heading: t`This loop`, items: group("loop") },
+			]}
+			footer={[
+				...(hidden > 0 && !showsAll
+					? [
+							{
+								key: "show-more",
+								label: t`Show ${hidden} more that do not fit`,
+								className: "text-foreground-faint",
+								keepsOpen: true,
+								onSelect: () => setShowsAll(true),
+							},
+						]
+					: []),
+				...(onClear === undefined
+					? []
+					: [
+							{
+								key: "fixed",
+								label: t`Use a fixed value`,
+								onSelect: onClear,
+							},
+						]),
+			]}
+		>
+			{children}
+		</WorkflowPicker>
+	);
+}
