@@ -1,7 +1,11 @@
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { CONDITION_OPERATORS } from "@/features/workflows/constants";
-import { isLiteralFitting, type Scope } from "@/features/workflows/scope";
+import {
+	isComparable,
+	isLiteralFitting,
+	type Scope,
+} from "@/features/workflows/scope";
 import {
 	buildReferenceValue,
 	type Reference,
@@ -10,12 +14,16 @@ import {
 
 export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
 
-/** One test of a condition. A null `operator` is "is true": the read alone. */
+/**
+ * One test of a condition. A null `operator` is "is true": the read alone. An undefined
+ * `right` is not chosen yet, which a comparison writes without a right side, so the
+ * server's check refuses it rather than compare with none; a null `right` is none.
+ */
 export interface ConditionTest {
 	isNegated: boolean;
 	left: Reference | null;
 	operator: ConditionOperator | null;
-	right: WorkflowValue | null;
+	right: WorkflowValue | undefined;
 }
 
 export type ConditionJoin = "$all" | "$any";
@@ -29,7 +37,7 @@ const EMPTY: ConditionTest = {
 	isNegated: false,
 	left: null,
 	operator: null,
-	right: null,
+	right: undefined,
 };
 
 type ValueObject = { [key: string]: unknown };
@@ -66,17 +74,18 @@ function readTest(
 		return undefined;
 	const { left, operator, right } = value.$compare;
 	const leftReference = left === null ? null : readReference(left);
+	const hasRight = "right" in value.$compare;
 	if (
 		leftReference === undefined ||
 		!isOperator(operator) ||
-		!isRightBuildable(right)
+		(hasRight && !isRightBuildable(right))
 	)
 		return undefined;
 	return {
 		isNegated,
 		left: leftReference,
 		operator,
-		right: (right ?? null) as WorkflowValue | null,
+		right: hasRight ? (right as WorkflowValue) : undefined,
 	};
 }
 
@@ -102,10 +111,16 @@ export function readCondition(
 export function writeTest(test: ConditionTest): WorkflowValue | null {
 	if (test.left === null) return null;
 	const left = buildReferenceValue(test.left);
+	const { operator, right } = test;
 	const written: WorkflowValue =
-		test.operator === null
+		operator === null
 			? left
-			: { $compare: { left, operator: test.operator, right: test.right } };
+			: {
+					$compare:
+						right === undefined
+							? { left, operator }
+							: { left, operator, right },
+				};
 	return test.isNegated ? { $not: written } : written;
 }
 
@@ -147,30 +162,37 @@ export function operatorsFor(
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
 
-// The kinds a right operand edits as the read it is compared with.
-const OPERAND_KINDS = new Set([
-	"boolean",
-	"number",
-	"integer",
-	"string",
-	"enum",
-]);
+const isOrdering = (operator: ConditionOperator | null) =>
+	operator !== null && operator !== "==" && operator !== "!=";
 
 /**
  * The type a test's right operand is edited as: what the read is compared with, never
  * null. The server orders an int and a float alike, so an ordering of a whole number
- * takes a decimal; a read of any other kind is compared with a number.
+ * takes a decimal. A read of unknown type takes a `"scalar"`: a number, a yes-or-no or
+ * a text as typed.
  */
 export function operandTypeFor(
 	left: WorkflowStepValueType | undefined,
 	operator: ConditionOperator | null,
-): WorkflowStepValueType {
-	if (left === undefined || !OPERAND_KINDS.has(left.kind)) return NUMBER;
-	const isOrdering =
-		operator !== null && operator !== "==" && operator !== "!=";
-	if (left.kind === "integer" && isOrdering) return NUMBER;
+): WorkflowStepValueType | "scalar" {
+	if (left === undefined || left.kind === "unknown") return "scalar";
+	if (left.kind === "integer" && isOrdering(operator)) return NUMBER;
 	return { ...left, is_nullable: false };
 }
+
+/** What a test's right side may read, as the server's check compares it with `left`. */
+export const comparedWith =
+	(
+		left: WorkflowStepValueType | undefined,
+		operator: ConditionOperator | null,
+	) =>
+	(right: WorkflowStepValueType): boolean =>
+		isComparable(left, operator, right);
+
+/** The type a test's side reads; undefined where it is gone. */
+export type ReadType = (
+	reference: Reference,
+) => WorkflowStepValueType | undefined;
 
 /**
  * Whether a loop test may compare `left` with its value a pass before: a read of a step of
@@ -186,44 +208,53 @@ export const readsPassBefore = (
 	(scope.previousSteps?.includes(left.step) ?? false);
 
 // The right operand an `operator` on a read of `type` keeps: none for "is true", and no
-// written value that does not fit. A read is left to the server's check.
+// read or written value the server's check would not compare with it.
 function keepRight(
-	right: WorkflowValue | null,
+	right: WorkflowValue | undefined,
 	type: WorkflowStepValueType | undefined,
 	operator: ConditionOperator | null,
-): WorkflowValue | null {
-	if (operator === null) return null;
-	if (
-		right === null ||
-		readReference(right) !== undefined ||
-		isValueObject(right) ||
-		type === undefined ||
-		type.kind === "unknown"
-	)
+	readType: ReadType,
+): WorkflowValue | undefined {
+	if (operator === null || right === undefined) return undefined;
+	const read = readReference(right);
+	if (read !== undefined)
+		return isComparable(type, operator, readType(read)) ? right : undefined;
+	if (isValueObject(right) || type === undefined || type.kind === "unknown")
 		return right;
-	return isLiteralFitting(right, operandTypeFor(type, operator)) ? right : null;
+	if (right === null)
+		return type.is_nullable && !isOrdering(operator) ? right : undefined;
+	const operand = operandTypeFor(type, operator);
+	return operand === "scalar" || isLiteralFitting(right, operand)
+		? right
+		: undefined;
 }
 
-/** The test with `operator` on its read, of `type`, and its right operand if it still fits. */
+/** The test with `operator` on its read, and its right operand if it still compares. */
 export function changeOperator(
 	test: ConditionTest,
 	operator: ConditionOperator | null,
-	type: WorkflowStepValueType | undefined,
+	readType: ReadType,
 ): ConditionTest {
-	return { ...test, operator, right: keepRight(test.right, type, operator) };
+	const type = test.left === null ? undefined : readType(test.left);
+	return {
+		...test,
+		operator,
+		right: keepRight(test.right, type, operator, readType),
+	};
 }
 
 /**
- * The test reading `left`, of `type`, instead: its operator kept where `type` offers it,
- * else the first it does; a read of the pass before pointed at `left`, or cleared where
- * `left` has none; a written value cleared where it does not fit.
+ * The test reading `left` instead: its operator kept where `left`'s type offers it, else
+ * the first it does; a read of the pass before pointed at `left`, or cleared where `left`
+ * has none; a read or written value cleared where it no longer compares.
  */
 export function changeLeft(
 	test: ConditionTest,
 	left: Reference,
-	type: WorkflowStepValueType | undefined,
+	readType: ReadType,
 	hasPassBefore: boolean,
 ): ConditionTest {
+	const type = readType(left);
 	const operators = operatorsFor(type);
 	const operator = operators.includes(test.operator)
 		? test.operator
@@ -232,7 +263,12 @@ export function changeLeft(
 		isValueObject(test.right) && "$previous" in test.right
 			? hasPassBefore
 				? { $previous: buildReferenceValue(left) }
-				: null
+				: undefined
 			: test.right;
-	return { ...test, left, operator, right: keepRight(right, type, operator) };
+	return {
+		...test,
+		left,
+		operator,
+		right: keepRight(right, type, operator, readType),
+	};
 }

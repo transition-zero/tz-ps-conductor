@@ -5,6 +5,7 @@ import {
 	type ConditionTest,
 	changeLeft,
 	changeOperator,
+	comparedWith,
 	operandTypeFor,
 	operatorsFor,
 	readsPassBefore,
@@ -16,11 +17,7 @@ import {
 	PROBLEM_CHIP_CLASS,
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
-import {
-	isReadable,
-	referenceType,
-	type Scope,
-} from "@/features/workflows/scope";
+import { isReadable, type Scope, testedType } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
 	buildReferenceValue,
@@ -35,9 +32,9 @@ import { cn } from "@/lib/utils";
 import { XIcon } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
-const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
-
 const IS_TRUE = "is-true";
+
+const TEXT: WorkflowStepValueType = { kind: "string", is_nullable: false };
 
 const lowerFirst = (text: string) =>
 	text.charAt(0).toLowerCase() + text.slice(1);
@@ -68,17 +65,12 @@ export function WorkflowConditionTest({
 	const named = lowerFirst(label);
 	const { left } = test;
 	const typeOf = (reference: Reference) =>
-		reference.kind === "pass_number"
-			? INTEGER
-			: referenceType(reference, scope, variables);
+		testedType(reference, scope, variables);
+	const isGone = (reference: Reference) =>
+		!isReadable(scope, variables, reference, isLoopTest);
 	const pick = (next: Reference) =>
 		onChange(
-			changeLeft(
-				test,
-				next,
-				typeOf(next),
-				readsPassBefore(next, scope, isLoopTest),
-			),
+			changeLeft(test, next, typeOf, readsPassBefore(next, scope, isLoopTest)),
 		);
 	if (left === null)
 		return (
@@ -110,10 +102,7 @@ export function WorkflowConditionTest({
 		"==": "=",
 		"!=": "≠",
 	};
-	const isGone =
-		left.kind === "pass_number"
-			? !isLoopTest
-			: !isReadable(scope, variables, left);
+	const isLeftGone = isGone(left);
 	const previous =
 		typeof test.right === "object" &&
 		test.right !== null &&
@@ -126,10 +115,9 @@ export function WorkflowConditionTest({
 		formatReference(previous) === formatReference(left)
 			? undefined
 			: formatReference(previous);
-	const rightType = operandTypeFor(leftType, test.operator);
+	const operand = operandTypeFor(leftType, test.operator);
 	const rightRead = readReference(test.right);
-	const isRightGone =
-		rightRead !== undefined && !isReadable(scope, variables, rightRead);
+	const isRightGone = rightRead !== undefined && isGone(rightRead);
 	const readsPrevious = readsPassBefore(left, scope, isLoopTest);
 	return (
 		<span className="inline-flex flex-wrap items-center gap-1.5">
@@ -152,10 +140,10 @@ export function WorkflowConditionTest({
 				scope={scope}
 				label={label}
 				isLoopTest={isLoopTest}
-				invalid={isGone}
-				describedBy={isGone ? describedBy : undefined}
+				invalid={isLeftGone}
+				describedBy={isLeftGone ? describedBy : undefined}
 				onPick={pick}
-				className={isGone ? undefined : CONDITION_CHIP_CLASS}
+				className={isLeftGone ? undefined : CONDITION_CHIP_CLASS}
 			/>
 			<Select
 				value={test.operator ?? IS_TRUE}
@@ -165,7 +153,7 @@ export function WorkflowConditionTest({
 						changeOperator(
 							test,
 							next === IS_TRUE ? null : (next as ConditionOperator),
-							leftType,
+							typeOf,
 						),
 					);
 				}}
@@ -199,7 +187,7 @@ export function WorkflowConditionTest({
 					<button
 						type="button"
 						aria-label={t`Compare ${named} with a value instead`}
-						onClick={() => onChange({ ...test, right: null })}
+						onClick={() => onChange({ ...test, right: undefined })}
 						className={cn(VALUE_CHIP_CLASS, "text-brand")}
 					>
 						{previousOf === undefined
@@ -210,15 +198,17 @@ export function WorkflowConditionTest({
 				) : (
 					<>
 						<WorkflowValueControl
-							type={rightType}
-							value={test.right ?? undefined}
+							type={operand === "scalar" ? TEXT : operand}
+							isScalar={operand === "scalar"}
+							wants={comparedWith(leftType, test.operator)}
+							value={test.right}
 							scope={scope}
 							label={t`What ${named} compares with`}
 							placeholder={t`a value`}
 							isLoopTest={isLoopTest}
 							invalid={isRightGone}
 							describedBy={isRightGone ? describedBy : undefined}
-							onChange={(next) => onChange({ ...test, right: next ?? null })}
+							onChange={(next) => onChange({ ...test, right: next })}
 						/>
 						{readsPrevious && (
 							<button

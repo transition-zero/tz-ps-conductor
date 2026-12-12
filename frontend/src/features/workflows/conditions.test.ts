@@ -10,6 +10,7 @@ import {
 	writeCondition,
 	writeTest,
 } from "@/features/workflows/conditions";
+import { isComparable, UNKNOWN_TYPE } from "@/features/workflows/scope";
 import type { Reference } from "@/features/workflows/values";
 
 const feasible = { $output: "solve", attributes: ["is_feasible"] };
@@ -25,7 +26,7 @@ test("reads and writes a bare read as is true", () => {
 			isNegated: false,
 			left: { kind: "output", step: "solve", attributes: ["is_feasible"] },
 			operator: null,
-			right: null,
+			right: undefined,
 		},
 	});
 	expect(writeCondition(condition)).toEqual(feasible);
@@ -108,14 +109,14 @@ test("writes an empty test as null", () => {
 		isNegated: true,
 		left: null,
 		operator: null,
-		right: null,
+		right: undefined,
 	});
 
 	// Assert
 	expect(written).toBeNull();
 	expect(readCondition(null)).toEqual({
 		kind: "test",
-		test: { isNegated: false, left: null, operator: null, right: null },
+		test: { isNegated: false, left: null, operator: null, right: undefined },
 	});
 });
 
@@ -173,7 +174,7 @@ test("offers the operators the server's check takes for each type", () => {
 	]);
 });
 
-test("takes a decimal for an ordering of a whole number, and the read's own type for equality", () => {
+test("takes a decimal for an ordering of a whole number, the read's own type for equality, and a scalar for a read of unknown type", () => {
 	// Arrange
 	const integer: WorkflowStepValueType = {
 		kind: "integer",
@@ -188,6 +189,10 @@ test("takes a decimal for an ordering of a whole number, and the read's own type
 		is_nullable: false,
 		allowed_values: ["fail", "continue"],
 	};
+	const network: WorkflowStepValueType = {
+		kind: "network",
+		is_nullable: false,
+	};
 
 	// Act
 	const operands = [
@@ -196,6 +201,8 @@ test("takes a decimal for an ordering of a whole number, and the read's own type
 		operandTypeFor(objective, "!="),
 		operandTypeFor(choice, "=="),
 		operandTypeFor(undefined, ">"),
+		operandTypeFor(UNKNOWN_TYPE, "=="),
+		operandTypeFor(network, "=="),
 	];
 
 	// Assert
@@ -204,11 +211,30 @@ test("takes a decimal for an ordering of a whole number, and the read's own type
 		integer,
 		{ kind: "number", is_nullable: false },
 		choice,
-		{ kind: "number", is_nullable: false },
+		"scalar",
+		"scalar",
+		network,
 	]);
 });
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
+
+const BOOLEAN: WorkflowStepValueType = { kind: "boolean", is_nullable: false };
+
+const TEXT: WorkflowStepValueType = { kind: "string", is_nullable: false };
+
+const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
+
+// Every read a number, unless it is `strict`, a yes-or-no, or `label`, a text.
+const typeOf = (reference: Reference): WorkflowStepValueType => {
+	if (reference.kind === "pass_number") return INTEGER;
+	if (reference.kind !== "var") return NUMBER;
+	return reference.name === "strict"
+		? BOOLEAN
+		: reference.name === "label"
+			? TEXT
+			: NUMBER;
+};
 
 const cost: Reference = { kind: "output", step: "cost", attributes: [] };
 
@@ -224,11 +250,11 @@ test("points a read of the pass before at a new left side, or clears it", () => 
 	};
 
 	// Act
-	const toOutput = changeLeft(test, gap, NUMBER, true);
+	const toOutput = changeLeft(test, gap, typeOf, true);
 	const toInput = changeLeft(
 		test,
 		{ kind: "var", name: "limit" },
-		NUMBER,
+		typeOf,
 		false,
 	);
 
@@ -238,7 +264,7 @@ test("points a read of the pass before at a new left side, or clears it", () => 
 		isNegated: false,
 		left: { kind: "var", name: "limit" },
 		operator: "<",
-		right: null,
+		right: undefined,
 	});
 });
 
@@ -251,22 +277,22 @@ test("takes the first operator a new left side offers, and clears a value that d
 		right: 5,
 	};
 	const equal: ConditionTest = { ...ordered, operator: "==" };
-	const text: WorkflowStepValueType = { kind: "string", is_nullable: false };
-	const yes: WorkflowStepValueType = { kind: "boolean", is_nullable: false };
+	const strict: Reference = { kind: "var", name: "strict" };
+	const label: Reference = { kind: "var", name: "label" };
 
 	// Act
-	const toYes = changeLeft(ordered, gap, yes, true);
-	const toText = changeLeft(equal, gap, text, true);
-	const toNumber = changeLeft(equal, gap, NUMBER, true);
+	const toYes = changeLeft(ordered, strict, typeOf, true);
+	const toText = changeLeft(equal, label, typeOf, true);
+	const toNumber = changeLeft(equal, gap, typeOf, true);
 
 	// Assert
 	expect(toYes).toEqual({
 		isNegated: true,
-		left: gap,
+		left: strict,
 		operator: null,
-		right: null,
+		right: undefined,
 	});
-	expect(toText).toEqual({ ...equal, left: gap, right: null });
+	expect(toText).toEqual({ ...equal, left: label, right: undefined });
 	expect(toNumber).toEqual({ ...equal, left: gap });
 });
 
@@ -278,18 +304,103 @@ test("clears a decimal when an ordering of a whole number turns to equality", ()
 		operator: "<",
 		right: 2.5,
 	};
-	const integer: WorkflowStepValueType = {
-		kind: "integer",
-		is_nullable: false,
+
+	// Act
+	const equal = changeOperator(pass, "==", typeOf);
+	const ordered = changeOperator(pass, ">=", typeOf);
+	const isTrue = changeOperator(pass, null, typeOf);
+
+	// Assert
+	expect(equal).toEqual({ ...pass, operator: "==", right: undefined });
+	expect(ordered).toEqual({ ...pass, operator: ">=" });
+	expect(isTrue).toEqual({ ...pass, operator: null, right: undefined });
+});
+
+test("writes a comparison with nothing on its right without a right side, and reads a written none", () => {
+	// Arrange
+	const objective = { $output: "solve", attributes: ["objective"] };
+	const unset: ConditionTest = {
+		isNegated: false,
+		left: { kind: "output", step: "solve", attributes: ["objective"] },
+		operator: "!=",
+		right: undefined,
 	};
 
 	// Act
-	const equal = changeOperator(pass, "==", integer);
-	const ordered = changeOperator(pass, ">=", integer);
-	const isTrue = changeOperator(pass, null, integer);
+	const written = writeTest(unset);
+	const none = readCondition({
+		$compare: { left: objective, operator: "!=", right: null },
+	});
 
 	// Assert
-	expect(equal).toEqual({ ...pass, operator: "==", right: null });
-	expect(ordered).toEqual({ ...pass, operator: ">=" });
-	expect(isTrue).toEqual({ ...pass, operator: null, right: null });
+	expect(written).toEqual({ $compare: { left: objective, operator: "!=" } });
+	expect(readCondition(written)).toEqual({ kind: "test", test: unset });
+	expect(none).toEqual({ kind: "test", test: { ...unset, right: null } });
+});
+
+test("clears a read on the right that the new operator or left side cannot compare with", () => {
+	// Arrange
+	const price: Reference = { kind: "var", name: "gas_price" };
+	const equal: ConditionTest = {
+		isNegated: false,
+		left: price,
+		operator: "==",
+		right: { $var: "strict" },
+	};
+	const ordered: ConditionTest = {
+		...equal,
+		operator: ">",
+		right: { $var: "limit" },
+	};
+
+	// Act
+	const toOrdering = changeOperator(equal, ">", typeOf);
+	const toPass = changeLeft(ordered, { kind: "pass_number" }, typeOf, false);
+	const toText = changeLeft(
+		{ ...ordered, operator: "==" },
+		{ kind: "var", name: "label" },
+		typeOf,
+		false,
+	);
+
+	// Assert
+	expect(toOrdering).toEqual({ ...equal, operator: ">", right: undefined });
+	expect(toPass.right).toEqual({ $var: "limit" });
+	expect(toText.right).toBeUndefined();
+});
+
+test("compares as the server's check takes two reads", () => {
+	// Arrange
+	const nullable: WorkflowStepValueType = { kind: "number", is_nullable: true };
+	const choice: WorkflowStepValueType = {
+		kind: "enum",
+		is_nullable: false,
+		allowed_values: ["a"],
+	};
+
+	// Act
+	const compared = [
+		isComparable(NUMBER, ">", INTEGER),
+		isComparable(NUMBER, ">", BOOLEAN),
+		isComparable(NUMBER, "==", BOOLEAN),
+		isComparable(TEXT, "<", TEXT),
+		isComparable(choice, "<", TEXT),
+		isComparable(nullable, "<", NUMBER),
+		isComparable(nullable, "==", NUMBER),
+		isComparable(TEXT, "==", NUMBER),
+		isComparable(UNKNOWN_TYPE, ">", BOOLEAN),
+	];
+
+	// Assert
+	expect(compared).toEqual([
+		true,
+		false,
+		true,
+		true,
+		false,
+		false,
+		true,
+		false,
+		true,
+	]);
 });

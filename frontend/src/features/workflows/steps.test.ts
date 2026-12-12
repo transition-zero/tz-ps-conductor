@@ -1,4 +1,5 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
@@ -1331,4 +1332,52 @@ test("refuses a frame that needs a name an input or the workflow holds, unless a
 	});
 	expect(second).toHaveProperty("id");
 	expect(branch).toHaveProperty("id");
+});
+
+test("refuses a frame edit that leaves a loop's stop test comparing what the check cannot", () => {
+	// Arrange
+	const [, , raise] = (RAISE_GAS.steps[1] as WorkflowLoopUntilNode).body;
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				kind: "loop_until",
+				id: "outer",
+				max_passes: 5,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "loop_until",
+						id: "inner",
+						max_passes: 5,
+						on_limit: "stop",
+						body: [],
+					},
+					{
+						kind: "finished_when",
+						condition: {
+							$compare: {
+								left: { $output: "inner" },
+								operator: "==",
+								right: { $loop_input: {} },
+							},
+						},
+						value: { $loop_input: {} },
+					},
+					raise as WorkflowNode,
+				],
+			},
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "inner", "on_limit", "continue"),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "outer", reason: "tests" });
 });

@@ -12,7 +12,11 @@ import {
 } from "@/features/workflows/constants";
 import { setVariables } from "@/features/workflows/form";
 import type { WorkflowProblem } from "@/features/workflows/problems";
-import { readsNumberIn, type Scope } from "@/features/workflows/scope";
+import {
+	readsNumberIn,
+	type Scope,
+	type Wants,
+} from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
@@ -78,6 +82,10 @@ export interface WorkflowValueControlProps {
 	isLoopTest?: boolean;
 	// The least whole number a written integer may be.
 	atLeast?: number;
+	// What a read must be, where it is not `type`, as a comparison's side must compare with
+	// the other; a read that is not is offered only as one that does not fit, and cannot be
+	// picked.
+	wants?: Wants;
 }
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
@@ -89,7 +97,9 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { type, value, onChange, scope, label, isFixed = false } = props;
 	const [isEnteringFixed, setIsEnteringFixed] = useState(false);
-	const wants = props.isScalar ? "scalar" : props.isOperand ? "operand" : type;
+	const wants =
+		props.wants ??
+		(props.isScalar ? "scalar" : props.isOperand ? "operand" : type);
 	const reference = readReference(value);
 	const kind = controlFor(type, value);
 	const hasFixedControl = type.kind !== "network";

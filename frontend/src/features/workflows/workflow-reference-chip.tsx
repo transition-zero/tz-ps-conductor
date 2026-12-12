@@ -39,10 +39,7 @@ export function WorkflowReferenceChip({
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
 	const written = formatReference(reference);
-	const isGone =
-		reference.kind === "pass_number"
-			? !isLoopTest
-			: !isReadable(scope, variables, reference);
+	const isGone = !isReadable(scope, variables, reference, isLoopTest);
 	return (
 		<WorkflowReferenceMenu
 			scope={scope}

@@ -68,7 +68,9 @@ export function WorkflowReferenceMenu({
 			label,
 			keywords: [written, label],
 			detail: typeWord(offer.type),
-			isDisabled: wants === "operand" && other.includes(offer),
+			isDisabled:
+				(wants === "operand" || typeof wants === "function") &&
+				other.includes(offer),
 			isCode: !isLoop,
 			className: isLoop ? undefined : "text-brand",
 			onSelect: () => onPick(offer.reference),

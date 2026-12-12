@@ -45,6 +45,8 @@ export const UNKNOWN_TYPE: WorkflowStepValueType = Object.freeze({
 
 const BOOLEAN: WorkflowStepValueType = { kind: "boolean", is_nullable: false };
 
+const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
+
 /**
  * The `LoopResult[T]` a loop that carries on at its limit gives. The catalog names no
  * model's class, so only this mark tells it from a model of the same fields, and the
@@ -103,11 +105,17 @@ const SCALAR_KINDS = new Set([
 /**
  * What a value is wanted as: a type; `"scalar"`, any of bool, int, float, str or None;
  * `"operand"`, the amount of an add or scale, of a change or of a bound, which the server
- * reads only as an int or a float, never a bool; or `"items"`, what a for each walks,
- * which the server takes only as a tuple of any length. The catalog describes such a
- * tuple as unknown, and a list or a tuple of fixed length as itself.
+ * reads only as an int or a float, never a bool; `"items"`, what a for each walks,
+ * which the server takes only as a tuple of any length (the catalog describes such a
+ * tuple as unknown, and a list or a tuple of fixed length as itself); or a test of the
+ * type, as the side of a comparison is wanted (`isComparable`).
  */
-export type Wants = WorkflowStepValueType | "scalar" | "operand" | "items";
+export type Wants =
+	| WorkflowStepValueType
+	| "scalar"
+	| "operand"
+	| "items"
+	| ((type: WorkflowStepValueType) => boolean);
 
 const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
 	type?.fields?.find((field) => field.name === name)?.type;
@@ -158,6 +166,7 @@ export function isFitting(
 	wants: Wants,
 ): boolean {
 	if (type === undefined) return false;
+	if (typeof wants === "function") return wants(type);
 	if (wants === "items") return type.kind === "unknown";
 	if (wants === "scalar")
 		return type.kind === "unknown" || SCALAR_KINDS.has(type.kind);
@@ -172,6 +181,41 @@ export function isFitting(
 		? [wants.kind]
 		: (NUMBERS[wants.kind] ?? [wants.kind]);
 	return kinds.includes(type.kind) && isSameShape(type, wants);
+}
+
+// The kinds the server's check orders, by exact type: an int or a float, and a str. A
+// bool, which Python takes as an int, and an Enum of str have no order.
+const ORDER_FAMILIES: Record<string, string> = {
+	number: "number",
+	integer: "number",
+	string: "string",
+};
+
+const findOrderFamily = (type: WorkflowStepValueType) =>
+	type.is_nullable ? undefined : ORDER_FAMILIES[type.kind];
+
+/**
+ * Whether the server's check takes a read of `left` compared by `operator` with a read of
+ * `right`: an ordering of two numbers or two texts, an equality of two types one of which
+ * fits the other. A type unknown, or not known, takes any.
+ */
+export function isComparable(
+	left: WorkflowStepValueType | undefined,
+	operator: string | null,
+	right: WorkflowStepValueType | undefined,
+): boolean {
+	if (
+		operator === null ||
+		left === undefined ||
+		right === undefined ||
+		left.kind === "unknown" ||
+		right.kind === "unknown"
+	)
+		return true;
+	if (operator === "==" || operator === "!=")
+		return isFitting(left, right) || isFitting(right, left);
+	const family = findOrderFamily(left);
+	return family !== undefined && family === findOrderFamily(right);
 }
 
 /** The type a reference reads where `scope` says; undefined where it cannot read it. */
@@ -448,8 +492,6 @@ export interface ReferenceOffer {
 	group: "inputs" | "steps" | "loop";
 }
 
-const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
-
 /**
  * What a value may read where its scope says, those that fit `wants` apart from the
  * rest. Only a loop's finished-when test reads the pass number.
@@ -528,33 +570,93 @@ export const readsNumberIn =
 	(reference: Reference): boolean =>
 		isFitting(referenceType(reference, scope, variables), "operand");
 
+/** Whether `scope` reads `reference`. Only a loop's finished-when test reads the pass number. */
 export function isReadable(
 	scope: Scope,
 	variables: readonly WorkflowVariable[],
 	reference: Reference,
+	isLoopTest = false,
 ): boolean {
-	if (reference.kind === "pass_number") return false;
+	if (reference.kind === "pass_number") return isLoopTest;
 	return referenceType(reference, scope, variables) !== undefined;
 }
 
-/**
- * Whether a value reads, however deep, something its scope cannot: a deleted step or a
- * removed input. A pass number is readable only in a loop's finished-when test.
- */
+/** What a test's side of `reference` reads: `referenceType`, and a whole number for the pass number. */
+export const testedType = (
+	reference: Reference,
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+): WorkflowStepValueType | undefined =>
+	reference.kind === "pass_number"
+		? INTEGER
+		: referenceType(reference, scope, variables);
+
+/** Whether a value reads, however deep, something its scope cannot: a deleted step or a removed input. */
 export function readsGone(
 	value: unknown,
 	scope: Scope,
 	variables: readonly WorkflowVariable[],
 	isLoopTest = false,
 ): boolean {
-	return listReads(value).some((reference) =>
-		reference.kind === "pass_number"
-			? !isLoopTest
-			: !isReadable(scope, variables, reference),
+	return listReads(value).some(
+		(reference) => !isReadable(scope, variables, reference, isLoopTest),
 	);
 }
 
-// Whether each finished-when test of the loop `id` reads, however deep, what it cannot.
+type ValueObject = { [key: string]: unknown };
+
+const isValueObject = (value: unknown): value is ValueObject =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+// What a side of a comparison reads, its pass before reading as itself; undefined for a
+// written value, and for arithmetic, which is left to the server.
+function findSideType(
+	side: unknown,
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+): WorkflowStepValueType | undefined {
+	const read = readReference(
+		isValueObject(side) && "$previous" in side ? side.$previous : side,
+	);
+	return read === undefined ? undefined : testedType(read, scope, variables);
+}
+
+const isWritten = (value: unknown) =>
+	value === null || ["string", "number", "boolean"].includes(typeof value);
+
+// Whether each comparison a condition holds, however deep, compares what the server's
+// check takes, as `scope` types its reads.
+function isEachComparable(
+	value: unknown,
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+): boolean {
+	if (Array.isArray(value))
+		return value.every((each) => isEachComparable(each, scope, variables));
+	if (!isValueObject(value)) return true;
+	const compared = value.$compare;
+	if (!isValueObject(compared))
+		return Object.values(value).every((each) =>
+			isEachComparable(each, scope, variables),
+		);
+	const { left, operator, right } = compared;
+	if (typeof operator !== "string") return true;
+	const [leftType, rightType] = [left, right].map((side) =>
+		findSideType(side, scope, variables),
+	);
+	if (leftType !== undefined && rightType !== undefined)
+		return isComparable(leftType, operator, rightType);
+	const [read, written] =
+		leftType === undefined ? [rightType, left] : [leftType, right];
+	if (read === undefined || !isWritten(written)) return true;
+	if (operator === "==" || operator === "!=")
+		return isLiteralFitting(written, read);
+	const family = findOrderFamily(read);
+	return family !== undefined && family === ORDER_FAMILIES[typeof written];
+}
+
+// Whether each finished-when test of the loop `id` reads, however deep, what it cannot,
+// or compares what the server's check refuses.
 function listStopTestBreaks(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
@@ -569,14 +671,16 @@ function listStopTestBreaks(
 			scope === undefined ||
 			[test.condition, test.value].some((value) =>
 				readsGone(value, scope, form.variables, true),
-			)
+			) ||
+			!isEachComparable(test.condition, scope, form.variables)
 		);
 	});
 }
 
 /**
- * The loop with a finished-when test that reads, in `next`, a step or input it cannot,
- * where in `form` it could: as a move or a delete leaves it, since neither edits a test.
+ * The loop with a finished-when test that, in `next`, reads a step or input it cannot or
+ * compares what the server's check refuses, where in `form` it did neither: as a move, a
+ * delete or a frame's edit leaves it, since none edits a test.
  */
 export function findStopTestBreak(
 	form: WorkflowForm,

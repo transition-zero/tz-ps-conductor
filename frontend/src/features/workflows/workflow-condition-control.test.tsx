@@ -427,7 +427,7 @@ test("keeps a decimal a loop's pass number is ordered by", async () => {
 	const pass = { $pass_number: {} };
 	serve(
 		withLoopedCondition(null, {
-			$compare: { left: pass, operator: "<", right: null },
+			$compare: { left: pass, operator: "<" },
 		}),
 	);
 	await open();
@@ -582,4 +582,151 @@ test("marks a read whose source is gone", async () => {
 	});
 	expect(chip).toHaveClass("border-dashed", "text-destructive");
 	expect(chip).toHaveTextContent("needs a source");
+});
+
+const objective = { $output: "solve", attributes: ["objective"] };
+
+test("leaves a comparison with nothing on its right unfinished, never compared with none", async () => {
+	// Arrange
+	serve(withCondition(objective));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await pressOpen(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "≠" }));
+
+	// Assert
+	await expect
+		.poll(() => conditionOf("check"))
+		.toEqual({ $compare: { left: objective, operator: "!=" } });
+});
+
+test("shows a comparison with none as none", async () => {
+	// Arrange
+	serve(
+		withCondition({
+			$compare: { left: objective, operator: "==", right: null },
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await within(await frame("If check")).findByRole("button", {
+			name: "What condition of check compares with",
+		}),
+	).toHaveTextContent("none");
+});
+
+test("clears and stops offering a read the new operator cannot compare with", async () => {
+	// Arrange
+	serve({
+		...withCondition({
+			$compare: {
+				left: { $var: "gas_price" },
+				operator: "==",
+				right: { $var: "strict" },
+			},
+		}),
+		variables: [
+			...RAISE_GAS.variables,
+			{ name: "strict", type: "bool", default: true },
+		],
+	});
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await pressOpen(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: ">" }));
+	await userEvent.click(
+		await within(check).findByRole("button", {
+			name: "Read what condition of check compares with from…",
+		}),
+	);
+
+	// Assert
+	await expect
+		.poll(() => conditionOf("check"))
+		.toEqual({ $compare: { left: { $var: "gas_price" }, operator: ">" } });
+	const menu = await screen.findByRole("dialog");
+	expect(
+		within(menu).getByRole("option", { name: /^gas_price/ }),
+	).toBeVisible();
+	expect(within(menu).queryByRole("option", { name: /^strict/ })).toBeNull();
+});
+
+test("reads the pass number on the right of a loop's test without marking it gone", async () => {
+	// Arrange
+	serve(
+		withLoopedCondition(null, {
+			$compare: { left: cost, operator: "<", right: { $pass_number: {} } },
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	const chip = await within(await frame("Loop until raise-loop")).findByRole(
+		"button",
+		{ name: "What test of raise-loop compares with: pass" },
+	);
+	expect(chip).not.toHaveClass("text-destructive");
+	expect(chip).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("compares an item of unknown type with a text as typed", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			load,
+			{
+				kind: "for_each",
+				id: "each",
+				items: { $var: "base" },
+				body: [conditionNode("check", { $loop_item: {} }, [])],
+			},
+		],
+	});
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await pressOpen(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "=" }));
+	await userEvent.click(
+		await within(check).findByRole("button", {
+			name: "What condition of check compares with",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", {
+			name: "What condition of check compares with",
+		}),
+		"high{Enter}",
+	);
+
+	// Assert
+	await expect
+		.poll(() => conditionOf("check"))
+		.toEqual({
+			$compare: { left: { $loop_item: {} }, operator: "==", right: "high" },
+		});
 });

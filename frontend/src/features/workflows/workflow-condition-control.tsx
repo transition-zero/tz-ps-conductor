@@ -29,7 +29,7 @@ const EMPTY: ConditionTest = {
 	isNegated: false,
 	left: null,
 	operator: null,
-	right: null,
+	right: undefined,
 };
 
 /**
