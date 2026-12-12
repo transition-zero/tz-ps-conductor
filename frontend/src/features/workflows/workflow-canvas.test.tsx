@@ -704,3 +704,25 @@ test("groups a frame's steps inside it", async () => {
 		within(group).getByRole("treeitem", { name: "Solve step solve" }),
 	).toBeVisible();
 });
+
+test("draws a loop that gives none as giving none", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "loop_until",
+			id: "settle",
+			max_passes: 3,
+			on_limit: "stop",
+			body: [
+				{ kind: "finished_when", condition: { $var: "done" }, value: null },
+			],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("Loop until settle");
+	expect(within(frame).getByText("none")).toBeVisible();
+});

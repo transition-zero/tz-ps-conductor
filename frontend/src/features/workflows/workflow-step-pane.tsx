@@ -104,10 +104,7 @@ export function WorkflowStepPane({
 							isNumbered ? t`Finished when (${n})` : t`Finished when`,
 							test.condition ?? undefined,
 						),
-						field(
-							isNumbered ? t`Gives (${n})` : t`Gives`,
-							test.value ?? undefined,
-						),
+						field(isNumbered ? t`Gives (${n})` : t`Gives`, test.value),
 					];
 				}),
 				field(t`At most`, node.max_passes ?? undefined),

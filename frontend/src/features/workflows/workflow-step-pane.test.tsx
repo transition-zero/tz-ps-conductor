@@ -321,3 +321,35 @@ test("shows the start a for each names", async () => {
 	expect(await step.findByLabelText("Starting from")).toHaveValue("load");
 	expect(step.getByLabelText("Items")).toHaveValue("list-years");
 });
+
+test("shows a loop that gives none as giving none", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "loop_until",
+						id: "settle",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [
+							{
+								kind: "finished_when",
+								condition: { $var: "done" },
+								value: null,
+							},
+						],
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("settle");
+
+	// Assert
+	expect(await (await pane()).findByLabelText("Gives")).toHaveValue("none");
+});

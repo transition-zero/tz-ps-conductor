@@ -23,7 +23,7 @@ function Slot({
 	value: WorkflowValue | undefined;
 	tone?: WorkflowValueTone;
 }) {
-	if (value === undefined || value === null)
+	if (value === undefined)
 		return (
 			<span
 				data-slot="empty-value"
@@ -73,7 +73,7 @@ export function WorkflowFrameHeader({
 					value={node.on_limit === "stop" ? t`stop` : t`carry on`}
 				/>
 				<Glue>{t`· gives`}</Glue>
-				<Slot value={first?.value ?? undefined} />
+				<Slot value={first?.value} />
 			</>
 		);
 		more = rest.map((test) => (
@@ -85,7 +85,7 @@ export function WorkflowFrameHeader({
 				<Slot value={test.condition ?? undefined} tone="condition" />
 				{isTrue(test.condition ?? undefined)}
 				<Glue>{t`· gives`}</Glue>
-				<Slot value={test.value ?? undefined} />
+				<Slot value={test.value} />
 			</span>
 		));
 	} else if (node.kind === "for_each") {
