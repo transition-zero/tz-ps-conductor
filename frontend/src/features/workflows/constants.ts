@@ -154,3 +154,6 @@ export const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
 	"$scale",
 	"$add",
 ];
+
+// A Python identifier in snake case: what the backend takes for an input's name.
+export const VARIABLE_NAME = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;

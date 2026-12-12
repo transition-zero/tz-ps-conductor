@@ -173,6 +173,15 @@ export const WORKFLOW_STEPS: WorkflowStepDescription[] = [
 	},
 ];
 
+// The labels tz_ps_workflow gives its variable types.
+export const WORKFLOW_VARIABLE_TYPES = [
+	{ name: "NetworkRef", label: "Network" },
+	{ name: "float", label: "Number" },
+	{ name: "int", label: "Whole number" },
+	{ name: "bool", label: "True or false" },
+	{ name: "str", label: "Text" },
+];
+
 const extraStep = (
 	name: string,
 	label: string,

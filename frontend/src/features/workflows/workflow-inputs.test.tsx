@@ -1,0 +1,241 @@
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { server } from "@/test/server";
+import {
+	DEMO_NETWORKS,
+	pressOpen,
+	RAISE_GAS,
+	storedWorkflow,
+	typeIn,
+} from "@/test/workflows";
+
+const inputs = async () =>
+	within(await screen.findByRole("group", { name: "Inputs" }));
+
+const variables = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form
+		.variables;
+
+const loadPill = () =>
+	screen.findByRole("treeitem", { name: "Load step load" });
+
+const open = () =>
+	renderWithRouter({ initialLocation: "/projects/Demo/workflows/raise-gas" });
+
+const rename = async (from: string, to: string) => {
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: `Input ${from}` }),
+	);
+	const box = await screen.findByRole("textbox", { name: `Name of ${from}` });
+	await userEvent.clear(box);
+	await typeIn(box, `${to}{Enter}`);
+};
+
+const addInput = async (label: string) => {
+	await pressOpen((await inputs()).getByRole("button", { name: "Add input" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: label }));
+};
+
+beforeEach(() => {
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", RAISE_GAS)),
+		getListNetworksMockHandler({ items: DEMO_NETWORKS }),
+	);
+});
+
+test("renames an input and the steps that read it follow", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await rename("base", "start");
+
+	// Assert
+	expect(
+		await within(await loadPill()).findByRole("button", {
+			name: "Version: start",
+		}),
+	).toBeVisible();
+	expect(variables()?.[0]?.name).toBe("start");
+});
+
+test.each(["Gas", "class", "two__bars"])(
+	"refuses an input name Python cannot take: %s",
+	async (name) => {
+		// Arrange
+		await open();
+
+		// Act
+		await rename("base", name);
+
+		// Assert
+		expect(
+			screen.getByText(
+				"Use lower-case letters, digits and single underscores, starting with a letter.",
+			),
+		).toBeVisible();
+		expect(variables()).toBeUndefined();
+	},
+);
+
+test("leaves a duplicate name to the check", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await rename("gas_price", "base");
+
+	// Assert
+	expect(variables()?.map((variable) => variable.name)).toEqual([
+		"base",
+		"base",
+	]);
+});
+
+test("sets an input's default", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: "Default of gas_price" }),
+	);
+
+	// Act
+	const box = await screen.findByRole("textbox", {
+		name: "Default of gas_price",
+	});
+	await userEvent.clear(box);
+	await typeIn(box, "50{Enter}");
+
+	// Assert
+	expect(variables()?.[1]).toEqual({
+		name: "gas_price",
+		type: "float",
+		default: 50,
+	});
+});
+
+test("picks a network input's default and takes its framework", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: "Default of base" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ hub/ }),
+	);
+
+	// Assert
+	expect(variables()?.[0]).toEqual({
+		name: "base",
+		type: "NetworkRef",
+		framework: "calliope",
+		default: { project: "Demo", name: "hub" },
+	});
+});
+
+test("adds an input of each type the server lists", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pressOpen((await inputs()).getByRole("button", { name: "Add input" }));
+
+	// Assert
+	const menu = within(await screen.findByRole("menu"));
+	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
+		["Network", "Number", "Whole number", "True or false", "Text"],
+	);
+
+	// Act
+	await userEvent.click(menu.getByRole("menuitem", { name: "Number" }));
+
+	// Assert
+	expect(variables()?.[0]).toEqual({ name: "value", type: "float" });
+});
+
+test("adds a network input from a project network with its framework", async () => {
+	// Arrange
+	await open();
+	await pressOpen((await inputs()).getByRole("button", { name: "Add input" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Network" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Demo / other" }),
+	);
+
+	// Assert
+	expect(variables()?.at(-1)).toEqual({
+		name: "network",
+		type: "NetworkRef",
+		framework: "pypsa",
+		default: { project: "Demo", name: "other" },
+	});
+});
+
+test("adds an input with no default before the inputs that have one", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [{ name: "first", type: "int" }, ...RAISE_GAS.variables],
+			}),
+		),
+	);
+	await open();
+
+	// Act
+	await addInput("Text");
+
+	// Assert
+	expect(variables()?.map((variable) => variable.name)).toEqual([
+		"first",
+		"value",
+		"base",
+		"gas_price",
+	]);
+});
+
+test("removes an input, and its reads need a source", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: "Input base" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Remove input" }),
+	);
+
+	// Assert
+	expect(
+		await within(await loadPill()).findByRole("button", {
+			name: "Version: needs a source; base is gone",
+		}),
+	).toBeVisible();
+	expect(variables()?.map((variable) => variable.name)).toEqual(["gas_price"]);
+});
+
+test("names a second new input value_2", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await addInput("Text");
+	await addInput("Number");
+
+	// Assert
+	expect(variables()?.slice(0, 2)).toEqual([
+		{ name: "value", type: "str" },
+		{ name: "value_2", type: "float" },
+	]);
+});

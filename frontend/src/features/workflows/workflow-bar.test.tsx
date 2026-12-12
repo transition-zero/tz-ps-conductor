@@ -159,7 +159,7 @@ test("asks before discarding changes, and keeps them on Keep editing", async () 
 	);
 
 	// Assert
-	expect(screen.queryByRole("dialog")).toBeNull();
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
 });
 
