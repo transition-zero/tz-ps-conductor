@@ -541,24 +541,34 @@ test("clears a network written on the right once the left side reads an unknown"
 	expect(toItem.right).toBeUndefined();
 });
 
-test("clears a network written on the right once the left side reads no network input", () => {
+test("keeps a network written on the right once the left side reads a step's whole network output, and clears it for an attribute of one", () => {
 	// Arrange
 	const base: Reference = { kind: "var", name: "base" };
 	const saved: Reference = { kind: "output", step: "save", attributes: [] };
+	const attribute: Reference = {
+		kind: "output",
+		step: "save",
+		attributes: ["network"],
+	};
 	const network = { project: "Demo", name: "hub" };
 	const networkRef = (): WorkflowStepValueType => ({
 		kind: "network_ref",
 		is_nullable: false,
 	});
+	const test: ConditionTest = {
+		isNegated: false,
+		left: base,
+		operator: "==",
+		right: network,
+	};
 
 	// Act
-	const toSaved = changeLeft(
-		{ isNegated: false, left: base, operator: "==", right: network },
-		saved,
-		networkRef,
-		false,
-	);
+	const toSaved = changeLeft(test, saved, networkRef, false);
+	const toAttribute = changeLeft(test, attribute, networkRef, false);
+	const toNotEqual = changeOperator({ ...test, left: saved }, "!=", networkRef);
 
 	// Assert
-	expect(toSaved.right).toBeUndefined();
+	expect(toSaved.right).toEqual(network);
+	expect(toAttribute.right).toBeUndefined();
+	expect(toNotEqual.right).toEqual(network);
 });

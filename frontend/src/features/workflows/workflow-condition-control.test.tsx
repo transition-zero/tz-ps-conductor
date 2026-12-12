@@ -848,7 +848,7 @@ test("keeps a comparison with a network picked on its right editable", async () 
 	).toBeVisible();
 });
 
-test("offers only a read on the right of a comparison with a network no input holds", async () => {
+test("offers a network to pick on the right of a comparison with a step's whole network output", async () => {
 	// Arrange
 	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
 	serve({
@@ -874,10 +874,12 @@ test("offers only a read on the right of a comparison with a network no input ho
 	// Act
 	await userEvent.click(
 		await within(check).findByRole("button", {
-			name: "Choose what what condition of check compares with reads",
+			name: "What condition of check compares with",
 		}),
 	);
-	await userEvent.click(await screen.findByRole("option", { name: /^base/ }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ hub/ }),
+	);
 
 	// Assert
 	await expect
@@ -886,7 +888,7 @@ test("offers only a read on the right of a comparison with a network no input ho
 			$compare: {
 				left: { $output: "save" },
 				operator: "==",
-				right: { $var: "base" },
+				right: { project: "Demo", name: "hub" },
 			},
 		});
 });

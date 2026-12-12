@@ -56,12 +56,16 @@ const isOperator = (value: unknown): value is ConditionOperator =>
 
 /**
  * Whether a test reading `left` of `type` may compare with a network written as it is: the
- * server rebuilds that network only against a network input.
+ * server rebuilds that network only against a network input or a step's whole network
+ * output.
  */
 export const takesNetworkLiteral = (
 	left: Reference | null,
 	type: WorkflowStepValueType | undefined,
-): boolean => left?.kind === "var" && type?.kind === "network_ref";
+): boolean =>
+	type?.kind === "network_ref" &&
+	(left?.kind === "var" ||
+		(left?.kind === "output" && left.attributes.length === 0));
 
 // What the control's right operand edits: a scalar, a network, a read, or a read of the
 // pass before.
