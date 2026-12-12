@@ -1967,6 +1967,29 @@ test("points the step after a deleted one at it, so it needs a source", async ()
 	).toBeVisible();
 });
 
+test("points a step the catalog lacks at the deleted step, so its source stays explicit", async () => {
+	// Arrange
+	serveExtra([
+		...loadChangeSolve().slice(0, 2),
+		{ kind: "step", id: "custom", step: "extra.missing" },
+	]);
+	await open("raise");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	await expect.poll(() => draftNode("raise")).toBeUndefined();
+	expect(draftNode("custom")).toEqual({
+		kind: "step",
+		id: "custom",
+		step: "extra.missing",
+		input: { $output: "raise" },
+	});
+});
+
 test("leaves the step after a deleted one alone when its first parameter is already given", async () => {
 	// Arrange
 	serveExtra([

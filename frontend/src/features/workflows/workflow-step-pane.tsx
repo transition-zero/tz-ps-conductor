@@ -155,8 +155,12 @@ export function WorkflowStepPane({
 			className="w-fit text-destructive"
 			disabled={steps === undefined}
 			onClick={() => {
+				// A step the catalog lacks may read the previous result, so it is pointed
+				// at the deleted step rather than left to read the one before it.
 				const readsPrevious = (held: WorkflowStepNode) => {
-					const first = findInputParameter(findStep(steps, held.step));
+					const described = findStep(steps, held.step);
+					if (described === undefined) return true;
+					const first = findInputParameter(described);
 					return (
 						first !== undefined && readKeyword(held, first.name) === undefined
 					);
