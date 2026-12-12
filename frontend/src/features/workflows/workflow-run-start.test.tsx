@@ -11,6 +11,7 @@ import {
 	getListWorkflowRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
+	getCheckWorkflowMockHandler,
 	getCreateWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
@@ -1015,8 +1016,20 @@ test("runs while the check refuses, through the save's refusal", async () => {
 		}),
 	);
 	const sent = answerStarts();
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message: "Name a network.",
+				step_id: "load",
+				parameter: null,
+				location: "body.workflow.steps.0",
+			},
+		}),
+	);
 	await open();
 	editStored(50);
+	await screen.findByRole("button", { name: "1 problem" });
 
 	// Act
 	await userEvent.click(await runButton());
