@@ -572,3 +572,35 @@ test("keeps a network written on the right once the left side reads a step's who
 	expect(toAttribute.right).toBeUndefined();
 	expect(toNotEqual.right).toEqual(network);
 });
+
+test("clears a network written on the right once the left side reads a frame's output, and keeps it for a step's", () => {
+	// Arrange
+	const base: Reference = { kind: "var", name: "base" };
+	const loop: Reference = { kind: "output", step: "each", attributes: [] };
+	const saved: Reference = { kind: "output", step: "save", attributes: [] };
+	const network = { project: "Demo", name: "hub" };
+	const networkRef = (): WorkflowStepValueType => ({
+		kind: "network_ref",
+		is_nullable: false,
+	});
+	const scope = {
+		outputs: [
+			{ id: "each", type: networkRef(), isFrame: true },
+			{ id: "save", type: networkRef(), isFrame: false },
+		],
+	};
+	const test: ConditionTest = {
+		isNegated: false,
+		left: base,
+		operator: "==",
+		right: network,
+	};
+
+	// Act
+	const toFrame = changeLeft(test, loop, networkRef, false, scope);
+	const toStep = changeLeft(test, saved, networkRef, false, scope);
+
+	// Assert
+	expect(toFrame.right).toBeUndefined();
+	expect(toStep.right).toEqual(network);
+});

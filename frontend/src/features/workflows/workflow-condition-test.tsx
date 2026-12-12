@@ -71,7 +71,13 @@ export function WorkflowConditionTest({
 		!isReadable(scope, variables, reference, isLoopTest);
 	const pick = (next: Reference) =>
 		onChange(
-			changeLeft(test, next, typeOf, readsPassBefore(next, scope, isLoopTest)),
+			changeLeft(
+				test,
+				next,
+				typeOf,
+				readsPassBefore(next, scope, isLoopTest),
+				scope,
+			),
 		);
 	if (left === null)
 		return (
@@ -155,6 +161,7 @@ export function WorkflowConditionTest({
 							test,
 							next === IS_TRUE ? null : (next as ConditionOperator),
 							typeOf,
+							scope,
 						),
 					);
 				}}
@@ -205,7 +212,7 @@ export function WorkflowConditionTest({
 							wants={comparedWith(leftType, test.operator)}
 							readsOnly={
 								leftType?.kind === "network_ref" &&
-								!takesNetworkLiteral(left, leftType)
+								!takesNetworkLiteral(left, leftType, scope)
 							}
 							value={test.right}
 							scope={scope}

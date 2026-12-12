@@ -24,6 +24,7 @@ import {
 export interface ScopeOutput {
 	id: string;
 	type: WorkflowStepValueType;
+	isFrame?: boolean;
 }
 
 /** What a value of one node may read besides the inputs, as the server's check rules it. */
@@ -350,7 +351,13 @@ function walkScopes(
 					break;
 			}
 			const type = gives ?? UNKNOWN_TYPE;
-			scope = { ...scope, outputs: [...scope.outputs, { id: node.id, type }] };
+			scope = {
+				...scope,
+				outputs: [
+					...scope.outputs,
+					{ id: node.id, type, isFrame: node.kind !== "step" },
+				],
+			};
 			flowing = type;
 		}
 		return flowing;

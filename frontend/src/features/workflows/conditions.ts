@@ -57,15 +57,18 @@ const isOperator = (value: unknown): value is ConditionOperator =>
 /**
  * Whether a test reading `left` of `type` may compare with a network written as it is: the
  * server rebuilds that network only against a network input or a step's whole network
- * output.
+ * output, never a frame's.
  */
 export const takesNetworkLiteral = (
 	left: Reference | null,
 	type: WorkflowStepValueType | undefined,
+	scope?: Scope,
 ): boolean =>
 	type?.kind === "network_ref" &&
 	(left?.kind === "var" ||
-		(left?.kind === "output" && left.attributes.length === 0));
+		(left?.kind === "output" &&
+			left.attributes.length === 0 &&
+			!scope?.outputs.find((output) => output.id === left.step)?.isFrame));
 
 // What the control's right operand edits: a scalar, a network, a read, or a read of the
 // pass before.
@@ -232,6 +235,7 @@ function keepRight(
 	type: WorkflowStepValueType | undefined,
 	operator: ConditionOperator | null,
 	readType: ReadType,
+	scope?: Scope,
 ): WorkflowValue | undefined {
 	if (operator === null || right === undefined) return undefined;
 	const read = readReference(
@@ -243,7 +247,7 @@ function keepRight(
 	if (isOrdering(operator) && ORDER_FAMILIES[typeof right] === undefined)
 		return undefined;
 	if (isNetworkLiteral(right))
-		return takesNetworkLiteral(left, type) ? right : undefined;
+		return takesNetworkLiteral(left, type, scope) ? right : undefined;
 	if (type === undefined || type.kind === "unknown") return right;
 	if (right === null)
 		return type.is_nullable && !isOrdering(operator) ? right : undefined;
@@ -258,12 +262,13 @@ export function changeOperator(
 	test: ConditionTest,
 	operator: ConditionOperator | null,
 	readType: ReadType,
+	scope?: Scope,
 ): ConditionTest {
 	const type = test.left === null ? undefined : readType(test.left);
 	return {
 		...test,
 		operator,
-		right: keepRight(test.right, test.left, type, operator, readType),
+		right: keepRight(test.right, test.left, type, operator, readType, scope),
 	};
 }
 
@@ -278,6 +283,7 @@ export function changeLeft(
 	left: Reference,
 	readType: ReadType,
 	hasPassBefore: boolean,
+	scope?: Scope,
 ): ConditionTest {
 	const type = readType(left);
 	const operators = operatorsFor(type);
@@ -300,6 +306,6 @@ export function changeLeft(
 		...test,
 		left,
 		operator,
-		right: keepRight(right, left, type, operator, readType),
+		right: keepRight(right, left, type, operator, readType, scope),
 	};
 }
