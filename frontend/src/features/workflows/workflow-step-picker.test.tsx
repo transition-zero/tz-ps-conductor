@@ -197,6 +197,7 @@ test("lists the steps by group, with the ungrouped last under Other", async () =
 		["Model", ["Change", "Solve"]],
 		["Storage", ["Load", "Save"]],
 		["Other", ["Capped"]],
+		["Flow", ["Loop until…", "For each…", "If…"]],
 	]);
 });
 
