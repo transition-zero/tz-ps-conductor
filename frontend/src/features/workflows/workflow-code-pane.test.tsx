@@ -425,7 +425,7 @@ test("shows an unreadable workflow's stored code and runs no check", async () =>
 	// Arrange
 	server.use(
 		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", null, { code: RAISE_GAS_CODE }),
+			storedWorkflow("raise-gas", null, 1, { code: RAISE_GAS_CODE }),
 		),
 		getCheckWorkflowMockHandler(() => {
 			checks += 1;
@@ -456,7 +456,7 @@ test.each([
 	server.use(
 		getGetWorkflowMockHandler(({ params }) =>
 			params.name === "other"
-				? storedWorkflow("other", form, { code: OTHER_CODE })
+				? storedWorkflow("other", form, 1, { code: OTHER_CODE })
 				: storedWorkflow("raise-gas", RAISE_GAS),
 		),
 	);

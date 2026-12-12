@@ -1,0 +1,320 @@
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import {
+	getCreateWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
+
+const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
+V7.version.title = "Gas sweep";
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const inputs = () => screen.findByRole("group", { name: "Inputs" });
+
+const saveButton = () => screen.findByRole("button", { name: /Save version/ });
+
+const setGasPrice = (price: number) => (form: WorkflowForm) => ({
+	...form,
+	variables: form.variables.map((variable) =>
+		variable.name === "gas_price" ? { ...variable, default: price } : variable,
+	),
+});
+
+const editStored = (price: number) =>
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "stored", setGasPrice(price), {
+				base: { form: RAISE_GAS, baseVersionId: V7.version.version_id },
+			}),
+	);
+
+const problem = (status: number, type: string, detail: string, extra = {}) =>
+	HttpResponse.json(
+		{ type, title: "Refused", status, detail, ...extra },
+		{ status },
+	);
+
+const WORKFLOW_URL = "*/projects/:project/workflows/:name";
+
+const WORKFLOWS_URL = "*/projects/:project/workflows";
+
+// Answers the save with the next version, once `release` is called when it is held.
+function answerSaves({ held = false } = {}) {
+	const sent: {
+		body: { title: string; workflow: WorkflowForm };
+		ifMatch: string | null;
+	}[] = [];
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push({ body, ifMatch: request.headers.get("If-Match") });
+			if (held) await waiting;
+			const saved = storedWorkflow("raise-gas", body.workflow, 8);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	return { sent, release };
+}
+
+beforeEach(() => {
+	server.use(getGetWorkflowMockHandler(V7));
+});
+
+test("creates a new workflow on Save version and opens it as stored", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	const sent: { title: string; workflow: WorkflowForm }[] = [];
+	server.use(
+		getCreateWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push(body);
+			const saved: StoredWorkflow = storedWorkflow("raise-gas", body.workflow);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(screen.getByText("v1")).toBeVisible();
+	expect(screen.queryByText(/Unsaved/)).toBeNull();
+	expect(sent).toEqual([
+		{ title: "raise-gas", workflow: EMPTY_WORKFLOW("raise-gas") },
+	]);
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+});
+
+test("saves a stored workflow's changes with the version it was read at", async () => {
+	// Arrange
+	const { sent } = answerSaves();
+	await open();
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(screen.getByText("v8")).toBeVisible();
+	expect(sent).toEqual([
+		{
+			body: {
+				title: "Gas sweep",
+				description: "",
+				workflow: setGasPrice(50)(RAISE_GAS),
+			},
+			ifMatch: `"${V7.version.version_id}"`,
+		},
+	]);
+	expect(await saveButton()).toBeDisabled();
+	expect(within(await inputs()).getByText("50")).toBeVisible();
+});
+
+test("disables Save version with nothing to save", async () => {
+	// Act
+	await open();
+	await inputs();
+
+	// Assert
+	expect(await saveButton()).toBeDisabled();
+});
+
+test("saves with ⌘S, but not while a popover is open", async () => {
+	// Arrange
+	const { sent } = answerSaves();
+	await open();
+	await inputs();
+	editStored(50);
+	await userEvent.click(within(await inputs()).getByText("50"));
+	await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.keyboard("{Control>}s{/Control}");
+
+	// Assert
+	expect(sent).toEqual([]);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+	await userEvent.keyboard("{Control>}s{/Control}");
+
+	// Assert
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(sent).toHaveLength(1);
+});
+
+test("shows Saving… and holds Undo and Discard while saving", async () => {
+	// Arrange
+	const { release } = answerSaves({ held: true });
+	await open();
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
+	release();
+	expect(await screen.findByText("Saved")).toBeVisible();
+});
+
+test("keeps an edit typed while saving", async () => {
+	// Arrange
+	const { release } = answerSaves({ held: true });
+	await open();
+	await inputs();
+	editStored(50);
+	await userEvent.click(await saveButton());
+	await screen.findByRole("button", { name: "Saving…" });
+
+	// Act
+	editStored(60);
+	release();
+
+	// Assert
+	expect(await screen.findByText("Unsaved · 1 change")).toBeVisible();
+	expect(within(await inputs()).getByText("60")).toBeVisible();
+	expect(screen.queryByText("Saved")).toBeNull();
+	expect(
+		useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored
+			?.baseVersionId,
+	).toBe("raise-gas-v8");
+});
+
+test("says why a save was refused", async () => {
+	// Arrange
+	server.use(
+		http.put(WORKFLOW_URL, () =>
+			problem(422, "/problems/invalid-workflow", "Amount needs a number.", {
+				errors: [
+					{
+						location: "steps.1.body.2.keywords.p_nom",
+						message: "Amount needs a number.",
+						step_id: "raise",
+						parameter: "p_nom",
+					},
+				],
+			}),
+		),
+	);
+	await open();
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("Could not save the workflow")).toBeVisible();
+	expect(screen.getByText("Amount needs a number.")).toBeVisible();
+	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+});
+
+test("says when the server did not answer", async () => {
+	// Arrange
+	server.use(http.put(WORKFLOW_URL, () => HttpResponse.error()));
+	await open();
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("Could not save the workflow")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The server did not answer. Your changes are kept in this browser.",
+		),
+	).toBeVisible();
+});
+
+test("keeps a new workflow whose name was taken since", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	server.use(
+		http.post(WORKFLOWS_URL, () =>
+			problem(409, "/problems/workflow-exists", "raise-gas already exists."),
+		),
+	);
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("raise-gas already exists.")).toBeVisible();
+	expect(screen.getByText("Unsaved")).toBeVisible();
+	expect(router.state.location.search).toHaveProperty("draft", true);
+	expect(
+		useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.draft,
+	).toBeDefined();
+});
+
+test("clears Saved on the next edit", async () => {
+	// Arrange
+	answerSaves();
+	await open();
+	await inputs();
+	editStored(50);
+	await userEvent.click(await saveButton());
+	await screen.findByText("Saved");
+
+	// Act
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "stored", setGasPrice(70), {
+				base: {
+					form: setGasPrice(50)(RAISE_GAS),
+					baseVersionId: "raise-gas-v8",
+				},
+			}),
+	);
+
+	// Assert
+	expect(await screen.findByText("Unsaved · 1 change")).toBeVisible();
+	expect(screen.queryByText("Saved")).toBeNull();
+	expect(screen.queryByText("v8")).toBeNull();
+});

@@ -1816,6 +1816,7 @@ test("reads a step anew in a newer version that holds its first parameter by nam
 						},
 					],
 				},
+				1,
 				{
 					version: {
 						...storedWorkflow("raise-gas", null).version,

@@ -457,14 +457,15 @@ export const EMPTY_WORKFLOW = (name: string): WorkflowForm => ({
 export function storedWorkflow(
 	name: string,
 	form: WorkflowForm | null,
+	number = 1,
 	extra: Partial<StoredWorkflow> = {},
 ): StoredWorkflow {
 	return {
 		project: "Demo",
 		name,
 		version: {
-			version_id: `${name}-v1`,
-			version_number: 1,
+			version_id: `${name}-v${number}`,
+			version_number: number,
 			title: "",
 			description: "",
 			author: null,
@@ -474,7 +475,7 @@ export function storedWorkflow(
 			restored_from: null,
 			copied_from: null,
 		},
-		version_count: 1,
+		version_count: number,
 		code: form === RAISE_GAS ? RAISE_GAS_CODE : "",
 		workflow: form,
 		unreadable_reason: null,
