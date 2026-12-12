@@ -5,12 +5,18 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { type ReactNode, useState } from "react";
 import { HIDDEN_LABELS } from "@/features/workflows/constants";
 import {
+	findPlace,
 	SAVE_STEP,
 	SAVE_TARGETS,
 	setArgument,
 } from "@/features/workflows/form";
 import type { ColumnStep } from "@/features/workflows/layout";
-import { findScope, type Scope } from "@/features/workflows/scope";
+import {
+	findFlowingAt,
+	findScope,
+	isFitting,
+	type Scope,
+} from "@/features/workflows/scope";
 import {
 	findInputParameter,
 	readInputValue,
@@ -22,6 +28,7 @@ import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChanges } from "@/features/workflows/workflow-changes";
+import { WorkflowMismatchChip } from "@/features/workflows/workflow-mismatch-chip";
 import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
@@ -84,6 +91,25 @@ export function WorkflowStepSentence({
 			: [];
 	const isOneOf = oneOf.length > 1;
 	const parts: ReactNode[] = [];
+	const place = form === null ? undefined : findPlace(form, node.id);
+	const flowing =
+		form === null || place === undefined || steps === undefined
+			? undefined
+			: findFlowingAt(form, steps, place).type;
+	if (
+		input !== undefined &&
+		flowing !== undefined &&
+		readInputValue(node, input) === undefined &&
+		!isFitting(flowing, input.type)
+	)
+		parts.push(
+			<WorkflowMismatchChip
+				key="mismatch"
+				node={node}
+				step={step}
+				flowing={flowing}
+			/>,
+		);
 	const problemOf = (names: readonly string[]) =>
 		problems.find(
 			(problem) =>

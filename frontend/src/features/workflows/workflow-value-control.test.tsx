@@ -818,7 +818,11 @@ test("edits nothing on a step the catalog lacks", async () => {
 
 	// Assert
 	const step = await pill("extra.mystery step mystery");
-	expect(within(step).queryByRole("button")).toBeNull();
+	expect(
+		within(step)
+			.queryAllByRole("button")
+			.map((button) => button.getAttribute("aria-label")),
+	).toEqual(["More for mystery"]);
 	expect(within(step).queryByRole("combobox")).toBeNull();
 });
 
