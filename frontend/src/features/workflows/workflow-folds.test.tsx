@@ -11,6 +11,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -161,6 +162,34 @@ test("unfolds the frames around the step the URL selects", async () => {
 	).toBeVisible();
 });
 
+test("scrolls to the step the URL selects inside a folded frame", async () => {
+	// Arrange
+	act(() =>
+		useWorkflowFolds
+			.getState()
+			.setFolded("Demo", "raise-gas", ["raise-loop"], true),
+	);
+	const scrolled: Element[] = [];
+	vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+		this: Element,
+	) {
+		scrolled.push(this);
+	});
+
+	// Act
+	await open("?step=raise");
+
+	// Assert
+	await screen.findByRole("treeitem", { name: "Change step raise" });
+	await waitFor(() =>
+		expect(
+			scrolled.some(
+				(element) => element.getAttribute("data-workflow-node") === "raise",
+			),
+		).toBe(true),
+	);
+});
+
 test("leaves the draft alone when folding", async () => {
 	// Arrange
 	await open();
@@ -233,4 +262,22 @@ test("forgets the fold of a frame the workflow no longer holds", async () => {
 			),
 		)
 		.toBe(false);
+});
+
+test("keeps the folds another tab stored for other workflows", () => {
+	// Arrange
+	localStorage.setItem(
+		FOLDS_STORAGE_KEY,
+		JSON.stringify({ [JSON.stringify(["Demo", "other"])]: ["loop"] }),
+	);
+
+	// Act
+	useWorkflowFolds
+		.getState()
+		.setFolded("Demo", "raise-gas", ["raise-loop"], true);
+
+	// Assert
+	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
+	expect(isFoldedIn(stored, "Demo", "other", "loop")).toBe(true);
+	expect(isFoldedIn(stored, "Demo", "raise-gas", "raise-loop")).toBe(true);
 });

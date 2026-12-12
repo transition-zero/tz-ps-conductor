@@ -30,24 +30,29 @@ export interface PlaceableError {
 const IN_WORKFLOW = "body.workflow.";
 
 /**
- * The id of the node a refusal's `location` points into: the innermost node with an id
- * on the path. A location outside `body.workflow` names no node.
- * @example readLocatedStep("body.workflow.steps.1.body.2.keywords.p_nom", form) // "raise"
+ * The innermost node with an id on a refusal's `location`, and the keyword of that node
+ * the path goes through. A location outside `body.workflow` names no node.
+ * @example readLocated("body.workflow.steps.1.body.2.keywords.p_nom", form) // { stepId: "raise", parameter: "p_nom" }
  */
-function readLocatedStep(
+function readLocated(
 	location: string,
 	form: WorkflowForm,
-): string | undefined {
-	if (!location.startsWith(IN_WORKFLOW)) return undefined;
+): { stepId?: string; parameter?: string } {
+	if (!location.startsWith(IN_WORKFLOW)) return {};
 	const [first, ...path] = location.slice(IN_WORKFLOW.length).split(".");
 	let nodes: readonly WorkflowNode[] | undefined =
 		first === "steps" ? form.steps : undefined;
-	let found: string | undefined;
+	let found: { stepId?: string; parameter?: string } = {};
 	for (let at = 0; nodes !== undefined && at < path.length; at += 2) {
 		const index = path[at] ?? "";
 		const node = /^\d+$/.test(index) ? nodes[Number(index)] : undefined;
 		if (node === undefined) break;
-		if ("id" in node && typeof node.id === "string") found = node.id;
+		if ("id" in node && typeof node.id === "string")
+			found = {
+				stepId: node.id,
+				...(path[at + 1] === "keywords" &&
+					path[at + 2] !== undefined && { parameter: path[at + 2] }),
+			};
 		nodes = listBlocks(node).find(([branch]) => branch === path[at + 1])?.[1];
 	}
 	return found;
@@ -57,7 +62,8 @@ const MISSING_ARGUMENT = /missing a required argument: '([^']+)'/;
 
 /**
  * Where a refusal belongs: on the step it names, else the one its `location` points
- * into, and on the parameter it names, else the one a missing-argument message quotes.
+ * into, and on the parameter it names, else the keyword of that step its `location`
+ * points into, else the one a missing-argument message quotes.
  * A step the form no longer holds leaves it unplaced.
  */
 export function placeProblem(
@@ -65,11 +71,14 @@ export function placeProblem(
 	form: WorkflowForm,
 	source: "check" | "save",
 ): WorkflowProblem {
-	const stepId = error.step_id ?? readLocatedStep(error.location, form);
+	const located = readLocated(error.location, form);
+	const stepId = error.step_id ?? located.stepId;
 	if (stepId === undefined || findNode(form, stepId) === undefined)
 		return { message: error.message, source };
 	const parameter =
-		error.parameter ?? MISSING_ARGUMENT.exec(error.message)?.[1];
+		error.parameter ??
+		(stepId === located.stepId ? located.parameter : undefined) ??
+		MISSING_ARGUMENT.exec(error.message)?.[1];
 	return {
 		message: error.message,
 		stepId,

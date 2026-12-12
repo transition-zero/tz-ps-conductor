@@ -97,7 +97,28 @@ test("keeps a refused step's message inside its tree item", async () => {
 	expect(
 		await within(change).findByText("Amount needs a number."),
 	).toBeVisible();
-	expect(change).toHaveAccessibleDescription("Amount needs a number.");
+	expect(change).toHaveAccessibleDescription(
+		"Amount needs a number. Drag with the pointer to move this step. Its menu moves it from the keyboard.",
+	);
+});
+
+test("describes a refused frame with its message and how to move it", async () => {
+	// Arrange
+	refuse({
+		message: "The loop gives no network.",
+		step_id: "raise-loop",
+		parameter: null,
+		location: "body.workflow.steps.1",
+	});
+
+	// Act
+	await openDraft();
+
+	// Assert
+	await screen.findByText("The loop gives no network.");
+	expect(await pill("Loop until raise-loop")).toHaveAccessibleDescription(
+		"The loop gives no network. Drag with the pointer to move this step. Its menu moves it from the keyboard.",
+	);
 });
 
 test("underlines the refused span of an expression", async () => {

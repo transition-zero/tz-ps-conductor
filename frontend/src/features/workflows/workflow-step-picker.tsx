@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
+import { ReadFailed } from "@/features/networks/read-failed";
 import { FRAME_ICONS, STEP_ICONS } from "@/features/workflows/constants";
 import {
 	type Gap,
@@ -47,42 +48,45 @@ const GROUP_CLASS =
 const entryValue = (entry: PickerEntry) =>
 	entry.kind === "step" ? entry.step.name : `frame:${entry.frame}`;
 
+function WorkflowStepPickerLabel({ entry }: { entry: PickerEntry }) {
+	const words = useFrameWords();
+	if (entry.kind === "frame")
+		return (
+			<>
+				<WorkflowStepIcon
+					tone="node"
+					icon={FRAME_ICONS[entry.frame]}
+					className="size-5"
+				/>
+				<span className="truncate">{words.entries[entry.frame]}</span>
+			</>
+		);
+	return (
+		<>
+			<WorkflowStepIcon
+				tone={stepTone(entry.step.name, entry.step.group)}
+				icon={STEP_ICONS.get(entry.step.name) ?? BoxIcon}
+				className="size-5"
+			/>
+			<span className="truncate">{stepLabel(entry.step)}</span>
+		</>
+	);
+}
+
 function WorkflowStepPickerRow({
 	entry,
-	disabled = false,
 	onSelect,
 }: {
 	entry: PickerEntry;
-	disabled?: boolean;
-	onSelect?: () => void;
+	onSelect: () => void;
 }) {
-	const words = useFrameWords();
 	return (
 		<CommandItem
 			value={entryValue(entry)}
-			disabled={disabled}
 			onSelect={onSelect}
 			className="h-8 gap-2 rounded-md px-2 text-sm [&>svg:last-child]:hidden"
 		>
-			{entry.kind === "step" ? (
-				<>
-					<WorkflowStepIcon
-						tone={stepTone(entry.step.name, entry.step.group)}
-						icon={STEP_ICONS.get(entry.step.name) ?? BoxIcon}
-						className="size-5"
-					/>
-					<span className="truncate">{stepLabel(entry.step)}</span>
-				</>
-			) : (
-				<>
-					<WorkflowStepIcon
-						tone="node"
-						icon={FRAME_ICONS[entry.frame]}
-						className="size-5"
-					/>
-					<span className="truncate">{words.entries[entry.frame]}</span>
-				</>
-			)}
+			<WorkflowStepPickerLabel entry={entry} />
 		</CommandItem>
 	);
 }
@@ -169,6 +173,7 @@ export function WorkflowStepPicker({
 				reads: t`${label} cannot go here: the first step of ${frame} would read what it gives.`,
 				carries: t`${label} cannot go here: ${frame} would start from what it gives, and its passes give something else.`,
 				branches: t`${label} cannot go here: the branches of ${frame} would give different types.`,
+				follows: t`${label} cannot go here: the step after ${frame} would read what it gives.`,
 			};
 			toast.add({ title: reasons[blocked.reason], type: "error" });
 			return;
@@ -201,34 +206,44 @@ export function WorkflowStepPicker({
 						}}
 						className="text-sm"
 					/>
-					<div className="flex h-80 min-h-0 flex-col">
-						<CommandList className="px-1.5 pb-1.5">
-							{catalog.isPending ? (
-								<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`Loading steps…`}</p>
-							) : (
-								groups.length === 0 &&
-								unaddable.length === 0 && (
-									<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
-								)
-							)}
-							{groups.map((group) => (
-								<CommandGroup
-									key={group.isFlow ? "flow" : (group.name ?? "")}
-									heading={group.isFlow ? t`Flow` : (group.name ?? t`Other`)}
-									className={GROUP_CLASS}
-								>
-									{group.entries.map((entry) => (
-										<WorkflowStepPickerRow
-											key={entryValue(entry)}
-											entry={entry}
-											onSelect={() => add(entry)}
-										/>
-									))}
-								</CommandGroup>
-							))}
-						</CommandList>
-					</div>
+					{!catalog.isError && (
+						<div className="flex h-80 min-h-0 flex-col">
+							<CommandList className="px-1.5 pb-1.5">
+								{catalog.isPending ? (
+									<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`Loading steps…`}</p>
+								) : (
+									groups.length === 0 &&
+									unaddable.length === 0 && (
+										<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
+									)
+								)}
+								{groups.map((group) => (
+									<CommandGroup
+										key={group.isFlow ? "flow" : (group.name ?? "")}
+										heading={group.isFlow ? t`Flow` : (group.name ?? t`Other`)}
+										className={GROUP_CLASS}
+									>
+										{group.entries.map((entry) => (
+											<WorkflowStepPickerRow
+												key={entryValue(entry)}
+												entry={entry}
+												onSelect={() => add(entry)}
+											/>
+										))}
+									</CommandGroup>
+								))}
+							</CommandList>
+						</div>
+					)}
 				</Command>
+				{catalog.isError && (
+					<ReadFailed
+						title={t`Could not read the steps.`}
+						error={catalog.error}
+						onRetry={() => void catalog.refetch()}
+						className="h-80 px-3.5 py-6"
+					/>
+				)}
 				{unaddable.length > 0 && (
 					<Collapsible className="border-t px-2 py-1.5">
 						<CollapsibleTrigger className="group/more flex w-full cursor-pointer items-center gap-1 rounded-md px-1 py-1 text-start text-sm text-foreground-secondary hover:text-foreground">
@@ -242,15 +257,16 @@ export function WorkflowStepPicker({
 							<p className="px-1 pt-1 pb-0.5 text-xs text-foreground-faint">
 								{t`This editor has no control for some of their values.`}
 							</p>
-							<Command shouldFilter={false} className="h-auto">
+							<ul>
 								{unaddable.map((step) => (
-									<WorkflowStepPickerRow
+									<li
 										key={step.name}
-										entry={{ kind: "step", step }}
-										disabled
-									/>
+										className="flex h-8 items-center gap-2 px-2 text-sm opacity-50"
+									>
+										<WorkflowStepPickerLabel entry={{ kind: "step", step }} />
+									</li>
 								))}
-							</Command>
+							</ul>
 						</CollapsibleContent>
 					</Collapsible>
 				)}

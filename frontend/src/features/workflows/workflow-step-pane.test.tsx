@@ -2359,6 +2359,30 @@ test("refuses an id the server cannot take", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("drops a refused rename's message when another step is selected", async () => {
+	// Arrange
+	await open("solve");
+	await renameTo("solve", "Run 1{Enter}");
+	await screen.findByText(
+		"Use lower-case letters, digits and single hyphens, starting with a letter.",
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("treeitem", { name: "Change step raise" }),
+	);
+
+	// Assert
+	expect(
+		await (await pane()).findByRole("heading", { name: /^Change\s*raise$/ }),
+	).toBeVisible();
+	expect(
+		screen.queryByText(
+			"Use lower-case letters, digits and single hyphens, starting with a letter.",
+		),
+	).toBeNull();
+});
+
 test("refuses an id another step has", async () => {
 	// Arrange
 	await open("solve");

@@ -2,7 +2,12 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { describe, expect, test } from "vitest";
-import { moveToGap, ROOT, removeNode } from "@/features/workflows/form";
+import {
+	moveNode,
+	moveToGap,
+	ROOT,
+	removeNode,
+} from "@/features/workflows/form";
 import {
 	findScope,
 	findStopTestBreak,
@@ -580,6 +585,38 @@ test("finds no break in a stop test that already read what it cannot", () => {
 
 	// Act
 	const moved = moveToGap(form, "raise", { block: LOOP_BODY, after: null });
+
+	// Assert
+	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();
+});
+
+test("finds no break when a swap reorders a loop's stop tests and each reads what it did", () => {
+	// Arrange
+	const form = formOf([
+		{
+			kind: "loop_until",
+			id: "loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				step("a", "workflow.solve"),
+				{
+					kind: "finished_when",
+					condition: { $output: "gone", attributes: ["is_feasible"] },
+					value: { $loop_input: {} },
+				},
+				step("b", "workflow.solve"),
+				{
+					kind: "finished_when",
+					condition: { $output: "b", attributes: ["is_feasible"] },
+					value: { $loop_input: {} },
+				},
+			],
+		},
+	]);
+
+	// Act
+	const moved = moveNode(form, "a", 1);
 
 	// Assert
 	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();

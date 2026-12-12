@@ -1,9 +1,10 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
-import { delay } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	findNode,
 	insertNode,
 	listIds,
 	ROOT,
@@ -110,14 +111,11 @@ test("adds a step at the end of a loop body, after its test", async () => {
 	await addFrom("Add a step at the end of raise-loop", "Calculate");
 
 	// Assert
-	expect(draftIds()).toEqual([
-		"load",
-		"raise-loop",
-		"solve",
-		"raise",
-		"calculate",
-		"save",
-	]);
+	const loop = findNode(draftForm() ?? RAISE_GAS, "raise-loop");
+	expect(
+		loop?.kind === "loop_until" &&
+			loop.body.map((node) => ("id" in node ? node.id : node.kind)),
+	).toEqual(["solve", "finished_when", "raise", "calculate"]);
 });
 
 test("adds a step to each branch of an If", async () => {
@@ -210,10 +208,10 @@ test("folds away the steps this editor cannot add, and gives the reason once", a
 	expect(
 		shown.getByText("This editor has no control for some of their values."),
 	).toBeVisible();
-	expect(shown.getByRole("option", { name: "Opaque" })).toHaveAttribute(
-		"aria-disabled",
-		"true",
-	);
+	expect(shown.queryByRole("option", { name: "Opaque" })).toBeNull();
+	expect(
+		within(shown.getByRole("list")).getByRole("listitem"),
+	).toHaveTextContent("Opaque");
 });
 
 test("opens the folded-away steps with Enter, and adds nothing", async () => {
@@ -264,6 +262,41 @@ test("says the steps are loading while the catalog loads", async () => {
 	// Assert
 	const shown = await picker();
 	expect(await shown.findByText("Loading steps…")).toBeVisible();
+	expect(shown.queryByText("No step matches.")).toBeNull();
+});
+
+test("offers Try again, from the keyboard, when the catalog cannot be read", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListWorkflowStepsMockHandler(() => {
+			if (failing) {
+				throw HttpResponse.json(
+					{ status: 500, detail: "The registry is down." },
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}
+			return { items: WORKFLOW_STEPS };
+		}),
+	);
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+	const retry = await shown.findByRole("button", { name: "Try again" });
+	failing = false;
+	retry.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await shown.findAllByRole("option")).not.toHaveLength(0);
+	expect(shown.queryByText("Could not read the steps.")).toBeNull();
 	expect(shown.queryByText("No step matches.")).toBeNull();
 });
 

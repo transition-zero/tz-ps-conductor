@@ -228,7 +228,7 @@ function recoveryKeys(): string[] {
 }
 
 const isRecoveredEdit = (edit: unknown): edit is RecoveredEdit => {
-	const { project, name, slot, draft, fallback } = (edit ??
+	const { project, name, slot, draft, expected, fallback } = (edit ??
 		{}) as Partial<RecoveredEdit>;
 	const isDraft = (held: unknown) =>
 		held === undefined || (typeof held === "object" && held !== null);
@@ -237,6 +237,8 @@ const isRecoveredEdit = (edit: unknown): edit is RecoveredEdit => {
 		typeof name === "string" &&
 		(slot === "draft" || slot === "stored") &&
 		isDraft(draft) &&
+		isDraft(expected) &&
+		Object.values(expected ?? {}).every((text) => typeof text === "string") &&
 		isDraft(fallback)
 	);
 };
@@ -504,7 +506,8 @@ const recoverUnderLock = (signal?: AbortSignal) =>
  * - A save the browser refused to store keeps its cleanup unwritten, but only while each
  *   slot it changes is stored as the save found it: a later write, another tab's write
  *   and a capture's recovery drop it otherwise. An edit here, or a rebase of the
- *   `stored` slot, makes it an ordinary edit.
+ *   `stored` slot, makes it an ordinary edit, as is a stored workflow's cleanup that
+ *   moves this tab's edits since onto the saved version.
  *   A create's edits made while it was sent then stay in its draft, as an ordinary edit,
  *   while the draft alone is as the create found it: no other window's `stored` slot is
  *   written over, and no edit is lost.
@@ -697,6 +700,9 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 								: cleared;
 						const dropped = <T>(record: Record<string, T>) =>
 							changed.reduce(without, record);
+						const conditional = changed.filter(
+							(each) => !(movesLater && slot === "stored" && each === key),
+						);
 						const found = Object.fromEntries(
 							changed.map((each) => [each, slotText(fromStorage, each)]),
 						);
@@ -722,7 +728,9 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 								? {}
 								: {
 										...dropped(cleanups),
-										...Object.fromEntries(changed.map((each) => [each, found])),
+										...Object.fromEntries(
+											conditional.map((each) => [each, found]),
+										),
 									},
 							fallbacks: wrote
 								? {}

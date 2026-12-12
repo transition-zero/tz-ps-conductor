@@ -252,6 +252,59 @@ test("carries on past an infeasible pass in a Solve added to a loop", () => {
 	});
 });
 
+const IF_THEN_LOOP: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		conditionNode("check", { $var: "gas_price" }, []),
+		{
+			kind: "loop_until",
+			id: "loop",
+			max_passes: 3,
+			on_limit: "stop",
+			body: [{ kind: "step", id: "raise", step: "workflow.change" }],
+		},
+	],
+};
+
+test("refuses a step before an If that would change what the loop after the If starts from", () => {
+	// Act
+	const result = insertStep(
+		IF_THEN_LOOP,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		named("workflow.calculate"),
+	);
+
+	// Assert
+	expect(result).toMatchObject({ blockedBy: "loop" });
+});
+
+test("adds a step before an If when the loop after the If still starts from a network", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			IF_THEN_LOOP,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.change"),
+		),
+	);
+
+	// Assert
+	expect(form.steps.map((node) => "id" in node && node.id)).toEqual([
+		"load",
+		"change",
+		"check",
+		"loop",
+	]);
+});
+
 test("wires a step that takes a network to the network of a Solve above it", () => {
 	// Act
 	const { form, id } = inserted(
@@ -345,7 +398,7 @@ test("leaves a new Save's target unset when its source is not a network", () => 
 	expect(findNode(added, id)).not.toHaveProperty("keywords");
 });
 
-test("saves to the input the Solve flowing into a new Save was loaded from", () => {
+test("saves to the input a Load names by keyword, through the Solve flowing into a new Save", () => {
 	// Arrange
 	const form: WorkflowForm = {
 		...TWO_INPUTS,
@@ -354,7 +407,7 @@ test("saves to the input the Solve flowing into a new Save was loaded from", () 
 				kind: "step",
 				id: "load",
 				step: "workflow.load",
-				input: { $var: "scenario" },
+				keywords: { version: { $var: "scenario" } },
 			},
 			{ kind: "step", id: "solve", step: "workflow.solve" },
 		],
@@ -1632,4 +1685,36 @@ test("refuses a frame edit that leaves an If comparing a network written on its 
 
 	// Assert
 	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
+});
+
+test("refuses a step before an If whose output the step after it reads by position and would then not take", () => {
+	// Arrange
+	const form = afterLoad(conditionNode("check", true, []), {
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+	});
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const calculate = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.calculate"),
+	);
+	const change = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.change"),
+	);
+
+	// Assert
+	expect(calculate).toEqual({ blockedBy: "check", reason: "follows" });
+	expect(findNode(inserted(change).form, "save")).toEqual({
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+	});
 });

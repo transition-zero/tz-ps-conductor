@@ -4,7 +4,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import { findNode, listIds, listOwners, ROOT } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
@@ -50,9 +50,15 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 		if (unfolded.length > 0)
 			useWorkflowFolds.getState().setFolded(project, workflow, unfolded, false);
 	}, [owners, project, workflow]);
+	// A selected node inside a folded frame is drawn only once the frame unfolds.
+	const toScroll = useRef<string>(undefined);
 	useEffect(() => {
-		if (selected !== undefined) scrollToNode(selected);
+		toScroll.current = selected;
 	}, [selected]);
+	useEffect(() => {
+		if (toScroll.current !== undefined && scrollToNode(toScroll.current))
+			toScroll.current = undefined;
+	});
 	useEffect(() => {
 		if (toFocus === undefined) return;
 		const node = document.querySelector<HTMLElement>(

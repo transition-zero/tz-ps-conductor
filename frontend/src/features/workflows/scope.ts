@@ -1,3 +1,4 @@
+import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
@@ -728,32 +729,36 @@ function isEachComparable(
 	return read.kind === "unknown" || findOrderFamily(read) === writtenFamily;
 }
 
-// Whether each finished-when test of the loop `id` reads, however deep, what it cannot,
-// or compares what the server's check refuses.
+// Which finished-when tests of the loop `id` read, however deep, what they cannot, or
+// compare what the server's check refuses.
 function listStopTestBreaks(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	id: string,
-): boolean[] {
+): Map<WorkflowFinishedWhenNode, boolean> {
 	const loop = findNode(form, id);
-	if (loop?.kind !== "loop_until") return [];
+	if (loop?.kind !== "loop_until") return new Map();
 	const scopes = findFinishedWhenScopes(form, steps, id);
-	return listFinishedWhen(loop).map((test, at) => {
-		const scope = scopes[at];
-		return (
-			scope === undefined ||
-			[test.condition, test.value].some((value) =>
-				readsGone(value, scope, form.variables, true),
-			) ||
-			!isEachComparable(test.condition, scope, form.variables)
-		);
-	});
+	return new Map(
+		listFinishedWhen(loop).map((test, at) => {
+			const scope = scopes[at];
+			return [
+				test,
+				scope === undefined ||
+					[test.condition, test.value].some((value) =>
+						readsGone(value, scope, form.variables, true),
+					) ||
+					!isEachComparable(test.condition, scope, form.variables),
+			];
+		}),
+	);
 }
 
 /**
  * The loop with a finished-when test that, in `next`, reads a step or input it cannot or
  * compares what the server's check refuses, where in `form` it did neither: as a move, a
- * delete or a frame's edit leaves it, since none edits a test.
+ * delete or a frame's edit leaves it, since none edits a test. A test is matched by
+ * identity, so `next` must hold the same test objects as `form`.
  */
 export function findStopTestBreak(
 	form: WorkflowForm,
@@ -762,8 +767,8 @@ export function findStopTestBreak(
 ): string | undefined {
 	return listIds(next).find((id) => {
 		const was = listStopTestBreaks(form, steps, id);
-		return listStopTestBreaks(next, steps, id).some(
-			(isBroken, at) => isBroken && was[at] === false,
+		return [...listStopTestBreaks(next, steps, id)].some(
+			([test, isBroken]) => isBroken && was.get(test) === false,
 		);
 	});
 }

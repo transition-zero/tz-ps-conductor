@@ -145,10 +145,13 @@ test("moves a node into a loop body and out of it", () => {
 	const out = moveTo(into, "save", { block: ROOT, index: 0 });
 
 	// Assert
-	expect(listIds(into)).toEqual([
+	expect(into.steps.map((node) => "id" in node && node.id)).toEqual([
 		"load",
 		"raise-loop",
+	]);
+	expect(loopOf(into).body.map((node) => "id" in node && node.id)).toEqual([
 		"solve",
+		false,
 		"raise",
 		"save",
 	]);
@@ -469,6 +472,50 @@ test("names a loop's copy apart from the names its tests' reads of the pass befo
 	expect(loopOf(copied, "raise-loop-2").body[1]).toHaveProperty("condition", {
 		$previous: { $output: "solve-3", attributes: ["is_feasible"] },
 	});
+});
+
+test("names each node of a copy apart from the names the copy's other nodes take", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			{ kind: "step", id: "previous-solve", step: "workflow.solve" },
+			{
+				kind: "step",
+				id: "reader",
+				step: "workflow.solve",
+				input: { $output: "previous-solve-2" },
+			},
+			{
+				kind: "loop_until",
+				id: "loop",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{ kind: "step", id: "solve-2", step: "workflow.solve" },
+					{
+						kind: "finished_when",
+						condition: {
+							$previous: { $output: "solve-2", attributes: ["output"] },
+						},
+						value: { $output: "solve-2" },
+					},
+					{ kind: "step", id: "previous-solve-4", step: "workflow.solve" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const { form: copied } = duplicateNode(form, "loop");
+
+	// Assert
+	expect(listIds(copied).slice(-3)).toEqual([
+		"loop-2",
+		"solve-3",
+		"previous-solve-5",
+	]);
 });
 
 test("renames only the reads of an input, not a mapping that also holds `$var`", () => {

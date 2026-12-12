@@ -90,6 +90,26 @@ describe("placeProblem", () => {
 		expect(problem.stepId).toBe("raise");
 	});
 
+	test.each([
+		["body.workflow.steps.1.body.2.keywords.p_nom", "p_nom"],
+		["body.workflow.steps.1.body.2.keywords.p_nom.left", "p_nom"],
+		["body.workflow.steps.1.body.2", undefined],
+		["body.workflow.steps.1.max_passes", undefined],
+	])(
+		"finds the parameter from %s when the refusal names none",
+		(location, parameter) => {
+			// Act
+			const problem = placeProblem(
+				refusal({ location, message: "needs a number" }),
+				RAISE_GAS,
+				"save",
+			);
+
+			// Assert
+			expect(problem.parameter).toBe(parameter);
+		},
+	);
+
 	test("takes the parameter a missing-argument message quotes", () => {
 		// Act
 		const problem = placeProblem(

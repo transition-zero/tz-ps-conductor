@@ -116,7 +116,7 @@ export function WorkflowStepPane({
 	);
 	const heading = (label: string) => (
 		<>
-			<WorkflowNodeId id={node.id} label={label} />
+			<WorkflowNodeId key={node.id} id={node.id} label={label} />
 			{keyedProblems(headed).map(([key, problem]) => (
 				<p key={key} className="text-xs text-destructive">
 					{problem.message}

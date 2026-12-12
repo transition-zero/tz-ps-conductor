@@ -64,7 +64,8 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 				changed.every((id, index) => id === held[index])
 			)
 				return state;
-			const folds = { ...state.folds, [key]: changed };
+			// Another tab may have stored other workflows' folds since this one read them.
+			const folds = { ...state.folds, ...readStored(), [key]: changed };
 			writeStored(folds);
 			return { folds };
 		});

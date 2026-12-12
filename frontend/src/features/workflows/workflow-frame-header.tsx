@@ -37,6 +37,7 @@ import {
 } from "@/features/workflows/workflow-value-chip";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { ChevronRightIcon, XIcon } from "@/ui/icons";
 
 const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
@@ -315,11 +316,12 @@ export function WorkflowFrameHeader({
 		<div ref={handleRef} className="group/header flex items-start gap-3 py-2">
 			<div className="grid min-w-0 flex-1 gap-1">
 				<span className="flex min-h-7 min-w-0 flex-wrap items-center gap-1.5">
-					<button
-						type="button"
+					<Button
+						variant="ghost"
+						size="icon-xs"
 						aria-label={isFolded ? t`Unfold ${node.id}` : t`Fold ${node.id}`}
 						onClick={onFold}
-						className="grid size-5 cursor-pointer place-items-center rounded-md text-foreground-faint outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand-soft"
+						className="text-foreground-faint"
 					>
 						<ChevronRightIcon
 							className={cn(
@@ -327,7 +329,7 @@ export function WorkflowFrameHeader({
 								!isFolded && "rotate-90",
 							)}
 						/>
-					</button>
+					</Button>
 					<WorkflowStepIcon tone="node" icon={FRAME_ICONS[node.kind]} />
 					<b className="text-sm">{label}</b>
 					{lead}
@@ -351,7 +353,7 @@ export function WorkflowFrameHeader({
 			<WorkflowNodeToolbar
 				id={node.id}
 				className={cn(
-					"invisible -my-0.5 group-hover/header:visible group-focus-visible/frame:visible focus-within:visible has-data-popup-open:visible",
+					"invisible -my-0.5 group-hover/header:visible group-focus-visible/frame:visible group-focus-within/header:visible has-data-popup-open:visible",
 					isSelected && "visible",
 				)}
 			/>

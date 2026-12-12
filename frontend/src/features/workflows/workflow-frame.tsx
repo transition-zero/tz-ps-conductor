@@ -44,7 +44,9 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			aria-selected={isSelected}
 			aria-expanded={!isFolded}
 			aria-invalid={isRefused || undefined}
-			aria-describedby={isRefused ? problemsId : DRAG_HELP_ID}
+			aria-describedby={
+				isRefused ? `${problemsId} ${DRAG_HELP_ID}` : DRAG_HELP_ID
+			}
 			data-workflow-node={node.id}
 			onFocus={onFocus}
 			onClick={onClick}

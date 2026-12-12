@@ -1421,6 +1421,14 @@ msgid "{id} cannot be duplicated: the first step of its copy would read what it 
 msgstr "{id} cannot be duplicated: the first step of its copy would read what it gives."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be duplicated: the step after {frame} would read what it gives."
+msgstr "{id} cannot be duplicated: the step after {frame} would read what it gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be duplicated: the step after its copy would read what it gives."
+msgstr "{id} cannot be duplicated: the step after its copy would read what it gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot move there: the stop test of {loop} reads it."
 msgstr "{id} cannot move there: the stop test of {loop} reads it."
 
@@ -1538,6 +1546,10 @@ msgstr "{label} cannot go here: the branches of {frame} would give different typ
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot go here: the first step of {frame} would read what it gives."
 msgstr "{label} cannot go here: the first step of {frame} would read what it gives."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot go here: the step after {frame} would read what it gives."
+msgstr "{label} cannot go here: the step after {frame} would read what it gives."
 
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"
@@ -4479,6 +4491,10 @@ msgstr "Could not read the source network."
 #: src/features/series/copy-series-dialog.tsx
 msgid "Could not read the source's field."
 msgstr "Could not read the source's field."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "Could not read the steps."
+msgstr "Could not read the steps."
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "Could not read the unit of {sourceAttribute}."
@@ -10486,6 +10502,10 @@ msgstr "That change is refused: the condition of {frame} would read what it no l
 #: src/features/workflows/use-workflow-frame-edit.ts
 msgid "That change is refused: the first step of {frame} would read what it does not take."
 msgstr "That change is refused: the first step of {frame} would read what it does not take."
+
+#: src/features/workflows/use-workflow-frame-edit.ts
+msgid "That change is refused: the step after {frame} would read what it no longer gives."
+msgstr "That change is refused: the step after {frame} would read what it no longer gives."
 
 #: src/features/workflows/use-workflow-frame-edit.ts
 msgid "That change is refused: the stop test of {frame} would read what it no longer can."

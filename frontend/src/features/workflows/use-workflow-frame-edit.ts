@@ -33,6 +33,7 @@ export function useWorkflowFrameEdit() {
 			reads: t`That change is refused: the first step of ${frame} would read what it does not take.`,
 			carries: t`That change is refused: ${frame} would start from what its passes do not give.`,
 			branches: t`That change is refused: the branches of ${frame} would give different types.`,
+			follows: t`That change is refused: the step after ${frame} would read what it no longer gives.`,
 			tests: t`That change is refused: the stop test of ${frame} would read what it no longer can.`,
 			condition: t`That change is refused: the condition of ${frame} would read what it no longer can.`,
 		};

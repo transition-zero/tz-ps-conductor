@@ -288,6 +288,18 @@ test("moves, duplicates and deletes with the keys on the focused step", async ()
 	expect(rootIds()).toEqual(["load", "raise-loop", "save"]);
 });
 
+test("duplicates with the physical D key where the layout types no Latin letter", async () => {
+	// Arrange
+	await open();
+	const save = await screen.findByRole("treeitem", { name: "Save step save" });
+
+	// Act
+	fireEvent.keyDown(save, { key: "в", code: "KeyD", ...MOD });
+
+	// Assert
+	expect(rootIds()).toEqual(["load", "raise-loop", "save", "save-2"]);
+});
+
 test("leaves the step alone on Backspace in a value's field", async () => {
 	// Arrange
 	server.use(...GENERATOR_HANDLERS);
