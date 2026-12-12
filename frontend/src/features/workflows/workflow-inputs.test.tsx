@@ -93,6 +93,44 @@ test("refuses a name another input has, and leaves the readers alone", async () 
 	expect(variables()).toBeUndefined();
 });
 
+test("renames only the chosen one of two inputs of one name, and leaves the readers alone", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					...RAISE_GAS.variables,
+					{ name: "base", type: "float", default: 1 },
+				],
+			}),
+		),
+	);
+	await open();
+	const [, second] = (await inputs()).getAllByRole("button", {
+		name: "Input base",
+	});
+	if (second === undefined) throw new Error("No second input");
+
+	// Act
+	await userEvent.click(second);
+	const box = await screen.findByRole("textbox", { name: "Name of base" });
+	await userEvent.clear(box);
+	await typeIn(box, "other{Enter}");
+
+	// Assert
+	expect(variables()?.map((variable) => variable.name)).toEqual([
+		"base",
+		"gas_price",
+		"other",
+	]);
+	expect(
+		await within(await loadPill()).findByRole("button", {
+			name: "Version: base",
+		}),
+	).toBeVisible();
+});
+
 const twoRequired = () =>
 	server.use(
 		getGetWorkflowMockHandler(
