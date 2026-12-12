@@ -31,6 +31,20 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	);
 
 /**
+ * Whether `held` was saved after `written`. Compared by time, not number, since a
+ * workflow deleted or renamed away and made again starts at version 1, later than any
+ * version the cache may still hold.
+ */
+const isNewer = (held: StoredWorkflow, written: StoredWorkflow) => {
+	const since =
+		Date.parse(held.version.created_at) -
+		Date.parse(written.version.created_at);
+	return since === 0
+		? held.version.version_number > written.version.version_number
+		: since > 0;
+};
+
+/**
  * The current version of a stored workflow. Every write of it, read or set, keeps the
  * newer of what it writes and what the cache holds, since a read that started earlier
  * can land later.
@@ -42,8 +56,7 @@ export const storedWorkflowQueryOptions = (project: string, name: string) =>
 			structuralSharing: (held: unknown, next: unknown) => {
 				const kept = held as StoredWorkflow | undefined;
 				const written = next as StoredWorkflow;
-				return kept !== undefined &&
-					kept.version.version_number > written.version.version_number
+				return kept !== undefined && isNewer(kept, written)
 					? kept
 					: replaceEqualDeep(kept, written);
 			},

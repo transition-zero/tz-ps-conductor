@@ -116,6 +116,28 @@ test("shows the banner when a save finds a newer version", async () => {
 	expect(screen.getByText("Unsaved · 2 changes")).toBeVisible();
 });
 
+test("offers the version a stale save finds when the workflow was made again since", async () => {
+	// Arrange
+	const remade = storedWorkflow("raise-gas", setGasPrice(80)(RAISE_GAS), 1);
+	remade.version.version_id = "remade-v1";
+	remade.version.created_at = "2026-12-02T10:00:00Z";
+	server.use(
+		getSaveWorkflowMockHandler(
+			() => {
+				server.use(getGetWorkflowMockHandler(remade));
+				throw stale();
+			},
+			{ once: true },
+		),
+	);
+
+	// Act
+	const shown = await openStale();
+
+	// Assert
+	expect(within(shown).getByText("Someone saved version 1.")).toBeVisible();
+});
+
 // Answers each read of the workflow with `answer`, counting them.
 function countReads(answer: typeof V7) {
 	const reads: string[] = [];
