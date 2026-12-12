@@ -314,3 +314,41 @@ test("draws no status over an old version", async () => {
 	// Assert
 	expect(await pill(/^Load step load$/)).toBeVisible();
 });
+
+test("reads a late pass's timing past the steps' first page", async () => {
+	// Arrange
+	const all = runSteps([
+		{ step_key: "load" },
+		...Array.from({ length: 248 }, (_, index) => ({
+			step_key: `raise-loop/2/filler-${index}`,
+		})),
+		{ step_key: "raise-loop/3/solve" },
+	]).items;
+	serveRun(
+		runNodes("succeeded", [
+			{ step_key: "load", status: "succeeded" },
+			{ step_key: "raise-loop/1/solve", status: "infeasible" },
+			{ step_key: "raise-loop/2/solve", status: "infeasible" },
+			{ step_key: "raise-loop/3/solve", status: "succeeded" },
+		]),
+	);
+	server.use(
+		getListWorkflowRunStepsMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			const limit = Number(url.searchParams.get("limit") ?? 50);
+			const offset = Number(url.searchParams.get("offset") ?? 0);
+			return {
+				items: all.slice(offset, offset + limit),
+				total: all.length,
+				limit,
+				offset,
+			};
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await pill(/^Solve step solve, Succeeded · 2s$/)).toBeVisible();
+});

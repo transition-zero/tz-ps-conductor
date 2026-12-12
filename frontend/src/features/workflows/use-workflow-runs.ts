@@ -5,11 +5,11 @@ import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workf
 import {
 	getListWorkflowRunNodesQueryKey,
 	getListWorkflowRunStepsQueryKey,
-	getListWorkflowRunStepsQueryOptions,
 	getListWorkflowRunsQueryKey,
 	getListWorkflowRunsQueryOptions,
 	getListWorkflowsQueryKey,
 	listWorkflowRunNodes,
+	listWorkflowRunSteps,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useCallback, useMemo } from "react";
 import { RUN_POLL_MS } from "@/features/runs/constants";
@@ -20,13 +20,39 @@ import {
 import { isRunLive } from "@/features/workflows/run-keys";
 import { isClientError } from "@/lib/errors";
 
-// Only steps' started and finished times are read from it, so one page is enough.
-const STEPS_READ = 200;
+// The most a page of a run's steps may hold.
+const STEPS_PAGE = 200;
 
 export const workflowRunsQueryOptions = (project: string, name: string) =>
 	getListWorkflowRunsQueryOptions(project, {
 		workflow: name,
 		limit: WORKFLOW_RUNS_LISTED,
+	});
+
+/**
+ * Every step a run started, read page by page: the newest pass of a loop is listed last.
+ */
+const runStepsQueryOptions = (id: string) =>
+	queryOptions({
+		queryKey: getListWorkflowRunStepsQueryKey(id),
+		queryFn: async ({ signal }) => {
+			const first = await listWorkflowRunSteps(
+				id,
+				{ limit: STEPS_PAGE },
+				{ signal },
+			);
+			const items = [...first.items];
+			while (items.length < first.total) {
+				const page = await listWorkflowRunSteps(
+					id,
+					{ limit: STEPS_PAGE, offset: items.length },
+					{ signal },
+				);
+				if (page.items.length === 0) break;
+				items.push(...page.items);
+			}
+			return items;
+		},
 	});
 
 /**
@@ -105,9 +131,7 @@ export function useWorkflowRuns(
 	}).data;
 	const isLive = nodes === undefined ? isListedLive : isRunLive(nodes);
 	const steps = useQuery({
-		...getListWorkflowRunStepsQueryOptions(newest?.id ?? "", {
-			limit: STEPS_READ,
-		}),
+		...runStepsQueryOptions(newest?.id ?? ""),
 		enabled: newest !== undefined,
 		refetchInterval: ({ state }) =>
 			isLive && !isClientError(state.error) ? WORKFLOW_RUN_POLL_MS : false,
@@ -120,7 +144,7 @@ export function useWorkflowRuns(
 		[newest, nodes],
 	);
 	const stepMap = useMemo(
-		() => new Map((steps?.items ?? []).map((step) => [step.step_key, step])),
+		() => new Map((steps ?? []).map((step) => [step.step_key, step])),
 		[steps],
 	);
 	const { refetch: refetchList } = list;
