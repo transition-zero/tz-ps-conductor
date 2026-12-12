@@ -572,6 +572,38 @@ test("shows a run of another workflow as not found", async () => {
 	expect(document.querySelector("[data-slot=workflow-node-status]")).toBeNull();
 });
 
+test("never reads the code of another workflow's run, though it answers first", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const graphReads: string[] = [];
+	serveRuns(R2_SERVED, R1_SERVED);
+	server.use(
+		getGetWorkflowRunMockHandler(async () => {
+			await held;
+			return { ...R1, name: "other" };
+		}),
+		getGetWorkflowRunGraphMockHandler(({ params }) => {
+			graphReads.push(params.id);
+			return runGraph(R1_FORM, { id: R1.id, code: R1_CODE });
+		}),
+	);
+	await open(`?run=${R1.id}&tab=code`);
+	await banner();
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await screen.findAllByText("This run is not one of this workflow's runs."),
+	).not.toHaveLength(0);
+	expect(screen.queryByText(/as run r1/)).toBeNull();
+	expect(graphReads).toEqual([]);
+});
+
 test("offers to try again when a run will not load", async () => {
 	// Arrange
 	let isFailing = true;

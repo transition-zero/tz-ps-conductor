@@ -39,7 +39,7 @@ export type WorkflowView =
  * route's `version`, or a run named by its `run`, each but the first read only. A `run`
  * wins over a `version`. Either on a draft, and a `version` naming the current version,
  * is read as editing, as is any place outside the editor's route. A run of another
- * workflow is not found.
+ * workflow is not found, and its graph is never read.
  */
 export function useWorkflowView(): WorkflowView {
 	const match = useMatch({
@@ -72,15 +72,16 @@ export function useWorkflowView(): WorkflowView {
 		...workflowRunQueryOptions(runId ?? ""),
 		enabled: isRun,
 	});
+	const isForeign =
+		run.data !== undefined &&
+		(run.data.project !== project || run.data.name !== workflow);
+	const isOwn = run.data !== undefined && !isForeign;
 	const graph = useQuery({
 		...getGetWorkflowRunGraphQueryOptions(runId ?? ""),
 		staleTime: "static",
-		enabled: isRun,
+		enabled: isRun && isOwn,
 	});
 	if (isRun) {
-		const isForeign =
-			run.data !== undefined &&
-			(run.data.project !== project || run.data.name !== workflow);
 		const graphProblem = problemOf(graph.error);
 		const unreadable =
 			graphProblem?.type === UNREADABLE
@@ -98,7 +99,7 @@ export function useWorkflowView(): WorkflowView {
 			isError: run.isError || (graph.isError && unreadable === undefined),
 			retry: () => {
 				void run.refetch();
-				void graph.refetch();
+				if (isOwn) void graph.refetch();
 			},
 		};
 	}

@@ -141,7 +141,7 @@ test("lists the run's steps in the dock", async () => {
 
 	// Assert
 	const output = await screen.findByRole("tabpanel", { name: "Output" });
-	expect(within(output).getByText(DETAIL)).toBeVisible();
+	expect(await within(output).findByText(DETAIL)).toBeVisible();
 	await waitFor(async () =>
 		expect(await rowsOf()).toEqual([
 			"load—Reused from run a1b2c3d4",
