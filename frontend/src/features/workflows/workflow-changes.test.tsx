@@ -616,11 +616,13 @@ test("keeps a change from taking the name of one of the step's own parameters", 
 		await screen.findByRole("combobox", { name: /Search/ }),
 		"name",
 	);
-	await userEvent.click(
-		await screen.findByRole("option", { name: "Use name" }),
-	);
 
 	// Assert
+	const refused = await screen.findByRole("option", {
+		name: "The step already sets name.",
+	});
+	expect(refused).toHaveAttribute("aria-disabled", "true");
+	await userEvent.click(refused);
 	expect(keywordsOf("raise")).toBeUndefined();
 	expect(within(step).getByText("gas")).toBeVisible();
 });
