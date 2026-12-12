@@ -37,13 +37,13 @@ import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const NUMBER = { kind: "number", is_nullable: false } as const;
 
+const isStructured = (operand: WorkflowValue) =>
+	typeof operand === "object" && operand !== null;
+
 // Text that `readScalar` reads back as the operand: a number ungrouped, a boolean as
 // `true` or `false`.
 const amountText = (operand: WorkflowValue) =>
-	operand === null ? "" : String(operand);
-
-const isStructured = (operand: WorkflowValue) =>
-	typeof operand === "object" && operand !== null;
+	operand === null || isStructured(operand) ? "" : String(operand);
 
 function WorkflowChangeFieldsAmount({
 	label,
@@ -65,18 +65,24 @@ function WorkflowChangeFieldsAmount({
 	const [text, setText] = useState(() => amountText(operand));
 	const [problem, setProblem] = useState(false);
 	const [isJson, setIsJson] = useState(() => isStructured(operand));
-	if (JSON.stringify(held) !== JSON.stringify(operand)) {
-		setHeld(operand);
-		setText(amountText(operand));
+	const show = (next: WorkflowValue) => {
+		setHeld(next);
+		setText(amountText(next));
 		setProblem(false);
-		setIsJson(isStructured(operand));
-	}
+		setIsJson(isStructured(next));
+	};
+	if (JSON.stringify(held) !== JSON.stringify(operand)) show(operand);
+	// Typing keeps its own text, so the caret stays where it is.
 	const write = (next: WorkflowValue) => {
 		setHeld(next);
 		onChange(next);
 	};
+	const replace = (next: WorkflowValue) => {
+		show(next);
+		onChange(next);
+	};
 	const wants = isNumber ? NUMBER : "scalar";
-	const pick = (next: Reference) => write(buildReferenceValue(next));
+	const pick = (next: Reference) => replace(buildReferenceValue(next));
 	const reference = readReference(operand);
 	const lowered = label.charAt(0).toLowerCase() + label.slice(1);
 	return (
@@ -131,7 +137,7 @@ function WorkflowChangeFieldsAmount({
 					scope={scope}
 					label={label}
 					onPick={pick}
-					onClear={() => write(null)}
+					onClear={() => replace(null)}
 					className="min-h-7.5 w-full justify-start font-mono text-sm"
 				/>
 			)}

@@ -863,6 +863,61 @@ test("shows an amount that reads an input as a reference", async () => {
 	).toBeVisible();
 });
 
+test("a fixed value chosen for an amount that reads an input starts empty", async () => {
+	// Arrange
+	serveRaise({ $scale: { $var: "gas_price" } });
+	await open("raise");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", {
+			name: "Amount of p_nom: gas_price",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+
+	// Assert
+	const amount = await (await pane()).findByRole("textbox", {
+		name: "Amount of p_nom",
+	});
+	expect(amount).toHaveValue("");
+	expect(amount).toHaveAttribute("inputmode", "decimal");
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { p_nom: { $scale: null } },
+	});
+});
+
+test("a fixed value chosen after a read drops the amount typed before it", async () => {
+	// Arrange
+	serveRaise({ $add: 20 });
+	await open("raise");
+	await userEvent.click(
+		await (await pane()).findByRole("button", {
+			name: "Read amount of p_nom from…",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /gas_price/ }),
+	);
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", {
+			name: "Amount of p_nom: gas_price",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+
+	// Assert
+	expect(
+		await (await pane()).findByRole("textbox", { name: "Amount of p_nom" }),
+	).toHaveValue("");
+});
+
 test.each([
 	[{ $set: 1 }, ["gas_price", "solve.objective"], ["base", "load", "solve"]],
 	[{ $scale: 1 }, ["gas_price"], ["base", "load", "solve", "solve.objective"]],
