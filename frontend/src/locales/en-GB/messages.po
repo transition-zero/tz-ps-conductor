@@ -2560,6 +2560,10 @@ msgstr "A quantity, or a reading of one over time or over components."
 msgid "A result."
 msgstr "A result."
 
+#: src/features/workflows/workflow-node-id.tsx
+msgid "A step still reads the deleted step {next}. Choose another source for it first."
+msgstr "A step still reads the deleted step {next}. Choose another source for it first."
+
 #: src/features/series/import-sheet.ts
 msgid "A straight line between the file's values."
 msgstr "A straight line between the file's values."

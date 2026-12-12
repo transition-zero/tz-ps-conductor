@@ -115,7 +115,7 @@ export function countSteps(node: WorkflowNode): number {
 export const isStepId = (id: string) => STEP_ID.test(id);
 
 /** The ids a new node may not take: every node's, and every id a `$output` still names. */
-function listTakenIds(form: WorkflowForm): Set<string> {
+export function listTakenIds(form: WorkflowForm): Set<string> {
 	const taken = new Set(listIds(form));
 	for (const read of listReads(form.steps))
 		if (read.kind === "output") taken.add(read.step);

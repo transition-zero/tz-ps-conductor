@@ -2353,3 +2353,55 @@ test("drops a rename on Escape", async () => {
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();
 });
+
+test("refuses an id a deleted step's reader still names", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [
+					{
+						kind: "step",
+						id: "load",
+						step: "workflow.load",
+						input: { $var: "base" },
+					},
+					{
+						kind: "step",
+						id: "load-2",
+						step: "workflow.load",
+						input: { $var: "base" },
+					},
+					{
+						kind: "step",
+						id: "save",
+						step: "workflow.save",
+						keywords: { as_new_version_of: { $var: "base" } },
+					},
+				],
+			}),
+		),
+	);
+	await open("load-2");
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+	await userEvent.click(await canvasPill("Load step load"));
+
+	// Act
+	await renameTo("load", "load-2{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A step still reads the deleted step load-2. Choose another source for it first.",
+		),
+	).toBeVisible();
+	expect(draftNode("load")).toBeDefined();
+	expect(
+		await within(await canvasPill("Save step save")).findByRole("button", {
+			name: "Net: needs a source; load-2 is gone",
+		}),
+	).toBeVisible();
+});

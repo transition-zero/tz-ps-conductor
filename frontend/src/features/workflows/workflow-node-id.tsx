@@ -6,6 +6,7 @@ import {
 	findNode,
 	isStepId,
 	listIds,
+	listTakenIds,
 	type NameHolder,
 	renameNode,
 } from "@/features/workflows/form";
@@ -54,6 +55,8 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 				refused = t`Use lower-case letters, digits and single hyphens, starting with a letter.`;
 			else if (listIds(current).includes(next))
 				refused = t`Another step is called ${next}.`;
+			else if (listTakenIds(current).has(next))
+				refused = t`A step still reads the deleted step ${next}. Choose another source for it first.`;
 			else if (clash !== undefined) refused = clashWords(clash);
 			return refused === undefined ? renameNode(current, id, next) : current;
 		});
