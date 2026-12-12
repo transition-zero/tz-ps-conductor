@@ -1127,6 +1127,9 @@ test("starts nothing from a toolbar while a save is in flight", async () => {
 	const solve = await screen.findByRole("treeitem", {
 		name: /^Solve step solve/,
 	});
+	expect(
+		within(solve).getByRole("button", { name: "Run to here" }),
+	).toBeDisabled();
 	await userEvent.click(
 		within(solve).getByRole("button", { name: "Run to here" }),
 	);

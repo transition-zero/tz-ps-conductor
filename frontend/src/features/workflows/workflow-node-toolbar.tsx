@@ -31,7 +31,7 @@ export function WorkflowNodeToolbar({
 	const { t } = useLingui();
 	const actions = useWorkflowNodeActions(id);
 	const { isLive } = useWorkflowRunContext();
-	const { start, isStarting } = useStartWorkflowRun();
+	const { start, isBusy } = useStartWorkflowRun();
 	const target = useWorkflowRunTarget(id);
 	const { key, from } = target;
 	const keys = {
@@ -59,7 +59,7 @@ export function WorkflowNodeToolbar({
 					<Button
 						variant="ghost"
 						size="xs"
-						disabled={isStarting}
+						disabled={isBusy}
 						onClick={() => start({ upTo: key })}
 					>
 						<PlayIcon />
@@ -68,7 +68,7 @@ export function WorkflowNodeToolbar({
 					<Button
 						variant="ghost"
 						size="xs"
-						disabled={isStarting || from === undefined}
+						disabled={isBusy || from === undefined}
 						onClick={() => {
 							if (from !== undefined) start({ from });
 						}}

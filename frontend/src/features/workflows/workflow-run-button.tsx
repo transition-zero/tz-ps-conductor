@@ -1,8 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useIsMutating } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
 import { useCallback } from "react";
-import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
 import { useWorkflowRunShortcut } from "@/features/workflows/use-workflow-run-shortcut";
 import { WorkflowRunActions } from "@/features/workflows/workflow-run-actions";
@@ -14,16 +11,10 @@ import {
 } from "@/ui/dropdown-menu";
 import { ChevronDownIcon, PlayIcon } from "@/ui/icons";
 
-const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
-
 /** Run ▾: Save and run, with the other ways to run in its menu. */
 export function WorkflowRunButton() {
 	const { t } = useLingui();
-	const { project, workflow } = routeApi.useParams();
-	const { start, isStarting } = useStartWorkflowRun();
-	const isSaving =
-		useIsMutating({ mutationKey: saveMutationKey(project, workflow) }) > 0;
-	const isDisabled = isStarting || isSaving;
+	const { start, isStarting, isBusy: isDisabled } = useStartWorkflowRun();
 	const run = useCallback(() => start({}), [start]);
 	const canRun = useCallback(() => !isDisabled, [isDisabled]);
 	useWorkflowRunShortcut(run, canRun);

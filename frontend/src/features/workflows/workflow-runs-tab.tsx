@@ -9,13 +9,13 @@ import { PlayIcon } from "@/ui/icons";
 export function WorkflowRunsTab({ isReadOnly }: { isReadOnly: boolean }) {
 	const { t } = useLingui();
 	const { runs, isLive } = useWorkflowRunContext();
-	const { start, isStarting } = useStartWorkflowRun();
+	const { start, isBusy } = useStartWorkflowRun();
 	if (runs === undefined || runs.length === 0)
 		return (
 			<div className="m-4 grid justify-items-center gap-3 rounded-xl border border-dashed p-8">
 				<p className="font-medium">{t`No runs yet`}</p>
 				{!isReadOnly && (
-					<Button disabled={isStarting} onClick={() => start({})}>
+					<Button disabled={isBusy} onClick={() => start({})}>
 						<PlayIcon />
 						{t`Save and run`}
 					</Button>
@@ -25,7 +25,7 @@ export function WorkflowRunsTab({ isReadOnly }: { isReadOnly: boolean }) {
 	if (isReadOnly) return null;
 	return (
 		<div className="p-4">
-			<WorkflowRunActions as="list" disabled={isLive || isStarting} />
+			<WorkflowRunActions as="list" disabled={isLive || isBusy} />
 		</div>
 	);
 }

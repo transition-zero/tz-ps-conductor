@@ -75,6 +75,7 @@ export const savesFirst = (
 export function useStartWorkflowRun(): {
 	start: (request: RunRequest) => void;
 	isStarting: boolean;
+	isBusy: boolean;
 	savesFirst: boolean;
 } {
 	const { t } = useLingui();
@@ -88,6 +89,8 @@ export function useStartWorkflowRun(): {
 	const raiseNewer = useRaiseNewerVersion(project, workflow);
 	const mutationKey = startRunMutationKey(project, workflow);
 	const isStarting = useIsMutating({ mutationKey }) > 0;
+	const isSaving =
+		useIsMutating({ mutationKey: saveMutationKey(project, workflow) }) > 0;
 	const edits = useWorkflowDrafts(
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.edits,
 	);
@@ -246,5 +249,10 @@ export function useStartWorkflowRun(): {
 		},
 		[form, project, workflow, mutate, queryClient],
 	);
-	return { start, isStarting, savesFirst: isSavedFirst };
+	return {
+		start,
+		isStarting,
+		isBusy: isStarting || isSaving,
+		savesFirst: isSavedFirst,
+	};
 }
