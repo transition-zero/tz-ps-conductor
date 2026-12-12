@@ -122,9 +122,9 @@ test("shows the banner when a save finds a newer version", async () => {
 function countReads(answer: typeof V7) {
 	const reads: string[] = [];
 	server.use(
-		http.get(WORKFLOW_URL, () => {
+		getGetWorkflowMockHandler(() => {
 			reads.push(answer.version.version_id);
-			return HttpResponse.json(answer);
+			return answer;
 		}),
 	);
 	return reads;
@@ -314,6 +314,45 @@ test("shows the version another tab saved once its save drops the changes here",
 	// Assert
 	expect(await within(await inputs()).findByText("80")).toBeVisible();
 	expect(screen.queryByText(/Unsaved/)).toBeNull();
+});
+
+test("keeps the saved version over a read that started before the save", async () => {
+	// Arrange
+	await open();
+	await inputs();
+	editStored(50);
+	await useWorkflowDrafts.getState().flush();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let reading = false;
+	server.use(
+		getGetWorkflowMockHandler(async () => {
+			reading = true;
+			await answered;
+			return V7;
+		}),
+		getSaveWorkflowMockHandler(async ({ request }) =>
+			storedWorkflow("raise-gas", (await request.json()).workflow, 8),
+		),
+	);
+	await writeFromOtherTab({});
+	await waitFor(() => expect(reading).toBe(true));
+	editStored(55);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	expect(await screen.findByText("Saved")).toBeVisible();
+
+	// Act
+	await act(async () => {
+		answer();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+
+	// Assert
+	expect(within(await inputs()).getByText("55")).toBeVisible();
 });
 
 test("reads the workflow again before offering changes made on a version newer than it holds", async () => {

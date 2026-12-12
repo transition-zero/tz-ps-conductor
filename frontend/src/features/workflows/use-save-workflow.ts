@@ -101,6 +101,11 @@ export function useSaveWorkflow(): {
 		},
 		// The server holds the save whatever happens here: nothing below may fail it.
 		onSuccess: async ({ saved, sending }) => {
+			// A read started before the save could land after it and show the older version.
+			await queryClient.cancelQueries({
+				queryKey: getGetWorkflowQueryKey(project, workflow),
+				exact: true,
+			});
 			queryClient.setQueryData(
 				getGetWorkflowQueryKey(project, workflow),
 				saved,
