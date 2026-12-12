@@ -209,3 +209,72 @@ test("marks a moved step and every node after it", () => {
 	expect(stale.get("save")).toBe("save");
 	expect(stale.get("solve")).toBe("save");
 });
+
+test("marks the loop that ends the workflow when its last step is removed", () => {
+	// Arrange
+	const [load, loop] = RAISE_GAS.steps;
+	if (load === undefined || loop?.kind !== "loop_until")
+		throw new Error("RAISE_GAS starts with load and raise-loop");
+	const ran = { ...RAISE_GAS, steps: [load, loop] };
+	const draft = {
+		...RAISE_GAS,
+		steps: [load, { ...loop, body: loop.body.slice(0, -1) }],
+	};
+
+	// Act
+	const stale = findStaleSteps(draft, ran);
+
+	// Assert
+	expect([...stale]).toEqual([
+		["raise-loop", "raise"],
+		["solve", "raise"],
+	]);
+});
+
+test("marks the outermost loop when the last step of a nested loop's tail is removed", () => {
+	// Arrange
+	const [load, loop] = RAISE_GAS.steps;
+	if (load === undefined || loop?.kind !== "loop_until")
+		throw new Error("RAISE_GAS starts with load and raise-loop");
+	const nest = (body: WorkflowNode[]): WorkflowForm => ({
+		...RAISE_GAS,
+		steps: [{ kind: "for_each", id: "years", items: [2030, 2040], body }],
+	});
+	const ran = nest([load, loop]);
+	const draft = nest([load, { ...loop, body: loop.body.slice(0, -1) }]);
+
+	// Act
+	const stale = findStaleSteps(draft, ran);
+
+	// Assert
+	expect([...stale]).toEqual([
+		["years", "raise"],
+		["load", "raise"],
+		["raise-loop", "raise"],
+		["solve", "raise"],
+	]);
+});
+
+test("marks the loop a step was moved out of past the next top-level step", () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	if (load === undefined || loop?.kind !== "loop_until" || save === undefined)
+		throw new Error("RAISE_GAS has three top-level nodes");
+	const raise = loop.body.at(-1);
+	if (raise === undefined) throw new Error("raise-loop ends with raise");
+	const draft = {
+		...RAISE_GAS,
+		steps: [load, { ...loop, body: loop.body.slice(0, -1) }, save, raise],
+	};
+
+	// Act
+	const stale = findStaleSteps(draft, RAISE_GAS);
+
+	// Assert
+	expect([...stale]).toEqual([
+		["raise-loop", "raise"],
+		["solve", "raise"],
+		["save", "raise"],
+		["raise", "raise"],
+	]);
+});
