@@ -148,7 +148,7 @@ function EditorBody({
 							<WorkflowCodePane
 								check={check}
 								fileName={`${workflow.replaceAll("-", "_")}.py`}
-								isDraft={opens === "draft" || isEdited}
+								isDraft={opens === "draft" || (isEdited && form != null)}
 								selectedStep={marked}
 							/>
 						}
