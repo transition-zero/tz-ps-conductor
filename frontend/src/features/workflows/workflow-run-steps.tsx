@@ -52,7 +52,7 @@ function StatusCell({ data }: DataGridCellProps<StepRow, unknown>) {
  * the server's reason. A loop's pass is left out; its steps name it.
  */
 export function WorkflowRunSteps({ detail }: { detail: string }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { steps, isLive } = useWorkflowRunContext();
 	const labels = useWorkflowNodeStatusLabels();
 	const rows = useMemo(
@@ -64,7 +64,12 @@ export function WorkflowRunSteps({ detail }: { detail: string }) {
 					{
 						key: step.step_key,
 						id,
-						pass: passes.length === 0 ? "—" : passes.join(" / "),
+						pass:
+							passes.length === 0
+								? "—"
+								: passes
+										.map((n) => i18n.number(n, { useGrouping: false }))
+										.join(" / "),
 						label: labels(
 							{
 								step_key: step.step_key,
@@ -79,7 +84,7 @@ export function WorkflowRunSteps({ detail }: { detail: string }) {
 					},
 				];
 			}),
-		[steps, labels, isLive],
+		[steps, labels, isLive, i18n],
 	);
 	const columns = useMemo<DataGridColumn<StepRow>[]>(
 		() => [
