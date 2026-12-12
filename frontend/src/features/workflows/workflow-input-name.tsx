@@ -73,7 +73,7 @@ export function WorkflowInputName({
 						setProblem(undefined);
 					}}
 					onKeyDown={(event) => {
-						if (event.key !== "Enter") return;
+						if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 						event.preventDefault();
 						rename();
 					}}

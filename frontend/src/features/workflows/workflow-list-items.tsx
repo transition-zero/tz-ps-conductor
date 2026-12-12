@@ -108,7 +108,11 @@ export function WorkflowListItems({
 					}}
 					onBlur={add}
 					onKeyDown={(event) => {
-						if (event.key !== "Enter" && event.key !== ",") return;
+						if (
+							(event.key !== "Enter" && event.key !== ",") ||
+							event.nativeEvent.isComposing
+						)
+							return;
 						event.preventDefault();
 						add();
 					}}
