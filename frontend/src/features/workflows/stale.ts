@@ -82,7 +82,7 @@ export function findStaleSteps(
 				? undefined
 				: before.slice(0, held.index).find((old) => !kept.has(old.id));
 		if (removed !== undefined) mark(at, removed.id);
-		else if (
+		if (
 			held === undefined ||
 			held.entry.signature !== entry.signature ||
 			held.entry.parent !== entry.parent ||

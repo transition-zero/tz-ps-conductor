@@ -278,3 +278,37 @@ test("marks the loop a step was moved out of past the next top-level step", () =
 		["raise", "raise"],
 	]);
 });
+
+test("marks the loop a step was moved into when a step before it was also removed", () => {
+	// Arrange
+	const step = (id: string): WorkflowNode => ({
+		kind: "step",
+		id,
+		step: "workflow.load",
+	});
+	const loop = (id: string, body: WorkflowNode[]): WorkflowNode => ({
+		kind: "loop_until",
+		id,
+		max_passes: 3,
+		on_limit: "stop",
+		body,
+	});
+	const ran: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			loop("a", [step("x")]),
+			step("r"),
+			loop("b", [step("y"), step("z")]),
+		],
+	};
+	const draft: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [loop("a", [step("x"), step("y")]), loop("b", [step("z")])],
+	};
+
+	// Act
+	const stale = findStaleSteps(draft, ran);
+
+	// Assert
+	expect([...stale.keys()]).toEqual(["a", "x", "y", "b", "z"]);
+});
