@@ -4548,6 +4548,7 @@ msgstr "Could not load the networks. Try again."
 msgid "Could not load the output."
 msgstr "Could not load the output."
 
+#: src/features/workflows/workflow-output-pane.tsx
 #: src/features/workflows/workflow-runs-tab.tsx
 msgid "Could not load the runs. Try again."
 msgstr "Could not load the runs. Try again."

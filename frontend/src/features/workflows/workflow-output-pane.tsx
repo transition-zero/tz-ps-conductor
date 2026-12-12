@@ -382,7 +382,9 @@ export function WorkflowOutputPane({
 	const opens = routeApi.useRouteContext({
 		select: (context) => context.opens,
 	});
-	const { form, runs } = useWorkflowRunContext();
+	const viewing = routeApi.useSearch({ select: (search) => search.run });
+	const { form, runs, shown, isListError, refetchList } =
+		useWorkflowRunContext();
 	const { start, isBusy } = useStartWorkflowRun();
 	const node =
 		selected === undefined || form === null
@@ -404,7 +406,17 @@ export function WorkflowOutputPane({
 		);
 	if (node === undefined || form === null)
 		return sentence(t`Select a step to see what it gave in the run.`);
-	if (runs === undefined)
+	// A run view reads its own run, so it waits on that, not on the workflow's runs.
+	if (viewing === undefined && runs === undefined && isListError)
+		return (
+			<div className="grid justify-items-start gap-3 p-4">
+				<p className="text-sm">{t`Could not load the runs. Try again.`}</p>
+				<Button variant="outline" size="sm" onClick={refetchList}>
+					{t`Try again`}
+				</Button>
+			</div>
+		);
+	if (viewing === undefined ? runs === undefined : shown === undefined)
 		return (
 			<div className="p-4">
 				<Skeletons />

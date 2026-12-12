@@ -4,6 +4,8 @@ import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/wor
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
 import {
 	getCreateWorkflowRunMockHandler,
+	getGetWorkflowRunGraphMockHandler,
+	getGetWorkflowRunMockHandler,
 	getGetWorkflowRunStepPreviewMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
@@ -31,6 +33,8 @@ import {
 	PREVIEW_TABLES,
 	pressOpen,
 	RAISE_GAS,
+	RUN_ID,
+	runGraph,
 	runNodes,
 	runPage,
 	runPasses,
@@ -522,6 +526,50 @@ test("offers Try again when the preview could not be read", async () => {
 		name: "Try again",
 	});
 	expect(within(pane()).getByText("Could not load the output.")).toBeVisible();
+
+	// Act
+	fails = false;
+	await userEvent.click(again);
+
+	// Assert
+	expect(await within(pane()).findByText("is feasible")).toBeVisible();
+});
+
+test("shows a viewed run's output though the workflow's runs could not be read", async () => {
+	// Arrange
+	serveRun();
+	server.use(
+		getListWorkflowRunsMockHandler(() => {
+			throw new HttpResponse(null, { status: 500 });
+		}),
+		getGetWorkflowRunMockHandler(workflowRun({ status: "succeeded" })),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS, { id: RUN_ID })),
+	);
+
+	// Act
+	await open(`${SOLVE_URL}&run=${RUN_ID}`);
+
+	// Assert
+	expect(await within(pane()).findByText("is feasible")).toBeVisible();
+});
+
+test("offers Try again when the workflow's runs could not be read", async () => {
+	// Arrange
+	serveRun();
+	let fails = true;
+	server.use(
+		getListWorkflowRunsMockHandler(() => {
+			if (fails) throw new HttpResponse(null, { status: 500 });
+			return runPage(workflowRun({ status: "succeeded" }));
+		}),
+	);
+	await open();
+	const again = await within(pane()).findByRole("button", {
+		name: "Try again",
+	});
+	expect(
+		within(pane()).getByText("Could not load the runs. Try again."),
+	).toBeVisible();
 
 	// Act
 	fails = false;
