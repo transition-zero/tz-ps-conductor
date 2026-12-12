@@ -1,8 +1,16 @@
+import userEvent from "@testing-library/user-event";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { field, SUPPLY, type } from "@/test/components";
 
 const NETWORK = { kind: "network", is_nullable: false } as const;
 
@@ -165,6 +173,15 @@ export const WORKFLOW_STEPS: WorkflowStepDescription[] = [
 	},
 ];
 
+// The labels tz_ps_workflow gives its variable types.
+export const WORKFLOW_VARIABLE_TYPES = [
+	{ name: "NetworkRef", label: "Network" },
+	{ name: "float", label: "Number" },
+	{ name: "int", label: "Whole number" },
+	{ name: "bool", label: "True or false" },
+	{ name: "str", label: "Text" },
+];
+
 const extraStep = (
 	name: string,
 	label: string,
@@ -181,8 +198,9 @@ const extraStep = (
 	output: { kind: "number", is_nullable: false },
 });
 
-// A step whose input has a default, and one that takes `def combine(*values: float)`,
-// which the catalog lists as an unknown positional with no default.
+// A step whose input has a default; one that takes `def combine(*values: float)`,
+// which the catalog lists as an unknown positional with no default; and one whose
+// keywords take a mapping, a list, a model of plain fields and an unknown type.
 export const EXTRA_STEPS: WorkflowStepDescription[] = [
 	extraStep("extra.capped", "Capped", [
 		{
@@ -191,6 +209,30 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 			is_required: false,
 			is_keyword_only: false,
 			default: 5,
+		},
+	]),
+	extraStep("extra.scaled", "Scaled", [
+		{
+			name: "factor",
+			type: { kind: "expression", is_nullable: false },
+			is_required: false,
+			is_keyword_only: true,
+			default: 1000,
+		},
+		{
+			name: "flag",
+			type: { kind: "expression", is_nullable: false },
+			is_required: false,
+			is_keyword_only: true,
+		},
+	]),
+	extraStep("extra.rated", "Rated", [
+		{
+			name: "rate",
+			type: { kind: "expression", is_nullable: false },
+			is_required: true,
+			is_keyword_only: true,
+			default: 1000,
 		},
 	]),
 	extraStep("extra.guarded", "Guarded", [
@@ -210,7 +252,95 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 			is_keyword_only: false,
 		},
 	]),
+	extraStep("extra.tune", "Tune", [
+		net,
+		...(
+			[
+				["options", { kind: "mapping", is_nullable: true }],
+				[
+					"years",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [{ kind: "integer", is_nullable: false }],
+					},
+				],
+				[
+					"flags",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [{ kind: "boolean", is_nullable: false }],
+					},
+				],
+				[
+					"modes",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [
+							{
+								kind: "enum",
+								is_nullable: false,
+								allowed_values: ["fast", "slow"],
+							},
+						],
+					},
+				],
+				[
+					"things",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [
+							{
+								kind: "model",
+								is_nullable: false,
+								fields: [
+									{ name: "id", type: { kind: "string", is_nullable: false } },
+								],
+							},
+						],
+					},
+				],
+				[
+					"bounds",
+					{
+						kind: "model",
+						is_nullable: true,
+						fields: [
+							{ name: "low", type: { kind: "number", is_nullable: false } },
+							{ name: "high", type: { kind: "number", is_nullable: false } },
+						],
+					},
+				],
+				["extra", { kind: "unknown", is_nullable: true }],
+				[
+					"regions",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [{ kind: "string", is_nullable: false }],
+					},
+				],
+			] as const
+		).map(([name, type]) => ({
+			name,
+			type: type as WorkflowStepDescription["output"],
+			is_required: false,
+			is_keyword_only: true,
+		})),
+	]),
 ];
+
+export const BOUNDED_STEP = extraStep("extra.bounded", "Bounded", [
+	{
+		name: "bound",
+		type: { kind: "bound_change", is_nullable: false },
+		is_required: true,
+		is_keyword_only: true,
+	},
+]);
 
 export const RAISE_GAS: WorkflowForm = {
 	name: "raise-gas",
@@ -358,4 +488,54 @@ export function storedWorkflow(
 		unreadable_reason: null,
 		...extra,
 	};
+}
+
+// The project's networks a workflow's network choice offers.
+export const DEMO_NETWORKS: Network[] = [
+	["short-of-supply", "pypsa"],
+	["other", "pypsa"],
+	["hub", "calliope"],
+].map(([name, framework]) =>
+	getGetNetworkResponseMock({ project: "Demo", name, framework }),
+);
+
+// jsdom lays every box at the page's corner, so the editor's resizable panels take a
+// press there as the start of a drag on their handle and cancel it, and the handle
+// takes the focus. A select opens on the press, so it is pressed away from the
+// corner, and a field is focused before it is typed into.
+export const pressOpen = (target: Element) =>
+	userEvent.pointer({
+		keys: "[MouseLeft]",
+		target,
+		coords: { clientX: 600, clientY: 600 },
+	});
+
+// PyPSA's Generator, cut to two inputs and one output, for a change's attributes.
+export const GENERATOR_HANDLERS = [
+	getListFrameworkComponentTypesMockHandler({
+		items: [type("generators", "Generator", SUPPLY, 1, "always")],
+	}),
+	getGetFrameworkComponentTypeMockHandler({
+		component_type: "Generator",
+		url_token: "generators",
+		display: {
+			glyph: "generic",
+			rank: 1,
+			visibility: "always",
+			section: { slug: "supply_and_demand", rank: 30 },
+			parent: null,
+		},
+		fields: [
+			field("p_nom"),
+			field("marginal_cost"),
+			field("p", { pairedInput: null }),
+		],
+		port_families: [],
+		referenced_by: [],
+	}),
+];
+
+export async function typeIn(target: HTMLElement, text: string) {
+	target.focus();
+	await userEvent.type(target, text, { skipClick: true });
 }

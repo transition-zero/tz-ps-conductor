@@ -18,13 +18,11 @@ import { FloatingField } from "@/features/forms/floating-field";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { PROJECT_CHECK_TIMEOUT_MS } from "@/features/workflows/constants";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
-import {
-	projectDraftsOf,
-	useWorkflowDrafts,
-} from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	storedWorkflowNames,
 	suggestWorkflowName,
+	unversionedDraftNames,
 	workflowNameProblem,
 	workflowsAvailable,
 } from "@/features/workflows/utils";
@@ -90,17 +88,15 @@ function NewWorkflowForm({
 	const [unkept, setUnkept] = useState(false);
 	const [unchecked, setUnchecked] = useState(false);
 	const queryClient = useQueryClient();
-	const projectDrafts = useWorkflowDrafts((state) =>
-		projectDraftsOf(state.drafts, project),
-	);
+	const drafts = useWorkflowDrafts((state) => state.drafts);
 	const workflows = useQuery(getListWorkflowsQueryOptions(project));
 	const taken = useMemo(
 		() =>
 			new Set([
 				...storedWorkflowNames(workflows.data?.items ?? []),
-				...Object.keys(projectDrafts),
+				...unversionedDraftNames(drafts, project),
 			]),
-		[workflows.data, projectDrafts],
+		[workflows.data, drafts, project],
 	);
 
 	const form = useForm({
@@ -132,8 +128,9 @@ function NewWorkflowForm({
 					queryClient.setQueryData(getListWorkflowsQueryKey(project), latest);
 					const names = new Set([
 						...storedWorkflowNames(latest.items),
-						...Object.keys(
-							projectDraftsOf(useWorkflowDrafts.getState().drafts, project),
+						...unversionedDraftNames(
+							useWorkflowDrafts.getState().drafts,
+							project,
 						),
 					]);
 					return workflowNameProblem(name, names) === undefined && current();

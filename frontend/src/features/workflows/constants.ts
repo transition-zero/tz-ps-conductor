@@ -1,4 +1,5 @@
 import type { PythonTokenKind } from "@/features/workflows/python-tokens";
+import type { ChangeOperation } from "@/features/workflows/values";
 import {
 	ArrowDownToLineIcon,
 	CalendarRangeIcon,
@@ -51,6 +52,13 @@ export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
 	"while",
 	"with",
 	"yield",
+]);
+
+// Python's keywords that start with a capital, which a lower-case workflow name never is.
+export const PYTHON_CONSTANTS: ReadonlySet<string> = new Set([
+	"False",
+	"None",
+	"True",
 ]);
 
 // The editor's route reads "new" as a path segment of its own.
@@ -132,3 +140,29 @@ export const PYTHON_TOKEN_CLASSES: Record<PythonTokenKind, string | undefined> =
 		attribute: undefined,
 		plain: undefined,
 	};
+
+export const UNDO_HISTORY = 100;
+
+export const UNDO_COALESCE_MS = 1500;
+
+export const DRAFT_WRITE_PAUSE_MS = 500;
+
+export const DRAFT_RECOVERY_WAIT_MS = 5000;
+
+// A value of a sentence that edits in place: the read-only chip's box, as a control.
+export const VALUE_CHIP_CLASS =
+	"inline-flex min-h-5.5 max-w-full cursor-pointer items-center gap-1 rounded-md border border-border-strong bg-card px-1.5 text-xs wrap-anywhere outline-none transition-colors hover:bg-accent focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand-soft";
+
+export const EMPTY_VALUE_CHIP_CLASS = "border-dashed text-foreground-faint";
+
+export const INPUT_STEMS = { network: "network", value: "value" } as const;
+
+// The order the Step tab's How offers them in, as mockup 04 draws it.
+export const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
+	"$set",
+	"$scale",
+	"$add",
+];
+
+// A Python identifier in snake case: what the backend takes for an input's name.
+export const VARIABLE_NAME = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;

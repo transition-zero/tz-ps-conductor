@@ -241,12 +241,12 @@ test("creates a draft and opens the editor", async () => {
 		),
 	);
 	expect(router.state.location.search).toEqual({ draft: true });
-	expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toMatchObject(
-		{
-			form: { name: "raise-gas", variables: [], steps: [] },
-			edits: 0,
-		},
-	);
+	expect(
+		useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.draft,
+	).toMatchObject({
+		form: { name: "raise-gas", variables: [], steps: [] },
+		edits: 0,
+	});
 });
 
 test("creates a draft named constructor beside the project's other drafts", async () => {
@@ -459,7 +459,7 @@ test("frees the lock when cancelled while Create checks the project under it", a
 	// Act
 	void useWorkflowDrafts
 		.getState()
-		.discard("Other", "sweep")
+		.discard("Other", "sweep", "draft")
 		.then(() => {
 			discarded = true;
 		});

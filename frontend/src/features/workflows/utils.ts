@@ -1,10 +1,14 @@
 import { t } from "@lingui/core/macro";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
 	DOCK_TABS,
+	PYTHON_CONSTANTS,
 	PYTHON_KEYWORDS,
 	RESERVED_WORKFLOW_NAME,
 	type StepTone,
@@ -15,11 +19,12 @@ import {
 	type Drafts,
 	projectDraftsOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { readReference } from "@/features/workflows/values";
 
 /** The names of a project's drafts that no stored version underlies. */
 export const unversionedDraftNames = (drafts: Drafts, project: string) =>
-	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, draft]) =>
-		draft.baseVersionId === undefined ? [name] : [],
+	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, slots]) =>
+		slots.draft === undefined ? [] : [name],
 	);
 
 // A pending or failed read counts as available; only the server's own no withholds them.
@@ -211,3 +216,115 @@ export const stepTone = (step: string, group: string | null): StepTone =>
 		Object.hasOwn(TONE_BY_GROUP, group) &&
 		TONE_BY_GROUP[group]) ||
 	"faint";
+
+/** The first of `stem`, `stem_2`, `stem_3`… that no input takes. */
+export function nextInputName(
+	variables: readonly { name: string }[],
+	stem: string,
+) {
+	const taken = new Set(variables.map((variable) => variable.name));
+	let name = stem;
+	for (let count = 2; taken.has(name); count += 1) name = `${stem}_${count}`;
+	return name;
+}
+
+const namedNetwork = (
+	variable: WorkflowVariable | undefined,
+): { project: string; name: string; framework: string } | undefined => {
+	const held = variable?.default;
+	if (
+		variable?.type !== "NetworkRef" ||
+		variable.framework === undefined ||
+		typeof held !== "object" ||
+		held === null ||
+		Array.isArray(held) ||
+		typeof held.project !== "string" ||
+		typeof held.name !== "string"
+	)
+		return undefined;
+	return {
+		project: held.project,
+		name: held.name,
+		framework: variable.framework,
+	};
+};
+
+const loadedInput = (form: WorkflowForm) => {
+	for (const node of form.steps) {
+		if (node.kind !== "step" || node.step !== "workflow.load") continue;
+		const read = readReference(node.input);
+		if (read?.kind === "var")
+			return form.variables.find((variable) => variable.name === read.name);
+	}
+	return undefined;
+};
+
+/** The input that already holds the latest version of `picked`, which a pinned input does not. */
+export const inputOfNetwork = (
+	variables: readonly WorkflowVariable[],
+	picked: { project: string; name: string; framework: string },
+) =>
+	variables.find((variable) => {
+		const held = namedNetwork(variable);
+		if (
+			held?.project !== picked.project ||
+			held.name !== picked.name ||
+			held.framework !== picked.framework
+		)
+			return false;
+		return (variable.default as { version_id?: unknown }).version_id == null;
+	});
+
+/** The network, at the version, the workflow's own Load step reads by default, which expressions complete against. */
+export function workflowExpressionNetwork(
+	form: WorkflowForm,
+): ExpressionNetwork | undefined {
+	const input = loadedInput(form);
+	const network = namedNetwork(input);
+	if (input === undefined || network === undefined) return undefined;
+	const { version_id } = input.default as { version_id?: unknown };
+	return {
+		...network,
+		version_id: typeof version_id === "string" ? version_id : null,
+	};
+}
+
+/** The framework the workflow's steps work in: its Load step's network's, else its first network input's. */
+export function workflowFramework(form: WorkflowForm): string | undefined {
+	return (
+		loadedInput(form)?.framework ??
+		form.variables.find((variable) => variable.type === "NetworkRef")?.framework
+	);
+}
+
+/** A new change's attribute: the first input field none changes, else a free name. */
+export function nextAttribute(
+	taken: readonly string[],
+	attributes: readonly string[] | undefined,
+): string {
+	return (
+		attributes?.find((name) => !taken.includes(name)) ??
+		nextInputName(
+			taken.map((name) => ({ name })),
+			"p_nom",
+		)
+	);
+}
+
+/** Why the server would refuse `name` as the keyword of a change, as `validate_keyword_name` rules. */
+export function attributeNameFault(
+	name: string,
+):
+	| "reserved"
+	| "keyword"
+	| "identifier"
+	| "unassignable"
+	| "normalised"
+	| undefined {
+	if (name === "id") return "reserved";
+	if (!/^[\p{XID_Start}_]\p{XID_Continue}*$/u.test(name)) return "identifier";
+	if (PYTHON_KEYWORDS.has(name) || PYTHON_CONSTANTS.has(name)) return "keyword";
+	if (name === "__debug__") return "unassignable";
+	if (name.normalize("NFKC") !== name) return "normalised";
+	return undefined;
+}

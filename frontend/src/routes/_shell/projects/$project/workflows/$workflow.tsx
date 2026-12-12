@@ -4,6 +4,7 @@ import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workf
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
+	workflowDraftsRecovered,
 } from "@/features/workflows/use-workflow-drafts";
 import {
 	isWorkflowName,
@@ -31,17 +32,18 @@ export const Route = createFileRoute(
 	}): Promise<{ opens: "draft" | "stored" }> => {
 		const { project, workflow } = params;
 		if (!isWorkflowName(workflow)) throw notFound();
+		await workflowDraftsRecovered;
 		const capabilitiesQuery = {
 			...getGetCapabilitiesQueryOptions(),
 			staleTime: "static" as const,
 		};
-		const draft = workflowDraftOf(
-			useWorkflowDrafts.getState().drafts,
-			project,
-			workflow,
-		);
 		const unversioned =
-			draft !== undefined && draft.baseVersionId === undefined;
+			workflowDraftOf(
+				useWorkflowDrafts.getState().drafts,
+				project,
+				workflow,
+				"draft",
+			) !== undefined;
 		const showing = { project, workflow, draft: search.draft === true, cause };
 		if (
 			search.draft &&

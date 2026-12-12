@@ -13,6 +13,10 @@ import { findNode } from "@/features/workflows/form";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
+import {
+	useWorkflowDrafts,
+	workflowDraftOf,
+} from "@/features/workflows/use-workflow-drafts";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
 import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
@@ -76,6 +80,10 @@ function EditorBody({
 			? step
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
+	const isEdited = useWorkflowDrafts(
+		(state) =>
+			(workflowDraftOf(state.drafts, project, workflow, opens)?.edits ?? 0) > 0,
+	);
 	// The route found the draft, so it has been discarded since, here or in another tab.
 	if (opens === "draft" && shown === undefined) return <WorkflowNotFound />;
 	return (
@@ -140,7 +148,7 @@ function EditorBody({
 							<WorkflowCodePane
 								check={check}
 								fileName={`${workflow.replaceAll("-", "_")}.py`}
-								isDraft={opens === "draft"}
+								isDraft={opens === "draft" || (isEdited && form != null)}
 								selectedStep={marked}
 							/>
 						}

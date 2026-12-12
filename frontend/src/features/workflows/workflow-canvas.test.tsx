@@ -138,7 +138,7 @@ test("follows a draft another tab changed", async () => {
 	act(() =>
 		useWorkflowDrafts.setState({
 			drafts: {
-				Demo: { "raise-gas": { form: RAISE_GAS, edits: 1 } },
+				Demo: { "raise-gas": { draft: { form: RAISE_GAS, edits: 1 } } },
 			},
 		}),
 	);
@@ -691,7 +691,8 @@ test("draws a frame nested in a frame", async () => {
 	expect(
 		within(inner).getByRole("treeitem", { name: "Solve step solve" }),
 	).toBeVisible();
-	const chip = within(inner).getByText(LONG_EXPRESSION);
+	const chip = within(inner).getByRole("button", { name: "Expression" });
+	expect(chip).toHaveTextContent(LONG_EXPRESSION);
 	expect(chip).not.toHaveClass("whitespace-nowrap");
 	expect(chip).toHaveClass("max-w-full", "wrap-anywhere");
 });
@@ -828,4 +829,84 @@ test("draws both optional network arguments of an extension step", async () => {
 	const copy = await pill("Copy step copy");
 	expect(within(copy).getByText("Demo / from-here")).toBeVisible();
 	expect(within(copy).getByText("Demo / to-there")).toBeVisible();
+});
+
+const goneIn = (frame: HTMLElement) =>
+	within(frame).queryAllByText("· needs a source").length;
+
+const goneReads = (frame: HTMLElement) =>
+	within(frame)
+		.queryAllByText("· needs a source")
+		.map((mark) => mark.parentElement?.firstChild?.textContent);
+
+test("marks a loop's reads of a step or input that is gone", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "loop_until",
+			id: "raise-loop",
+			max_passes: { $var: "limit" },
+			on_limit: "stop",
+			body: [
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+				{
+					kind: "finished_when",
+					condition: {
+						$compare: { left: { $pass_number: {} }, operator: ">=", right: 3 },
+					},
+					value: { $output: "gone" },
+				},
+				{
+					kind: "finished_when",
+					condition: { $output: "solve", attributes: ["is_feasible"] },
+					value: { $output: "solve", attributes: ["network"] },
+				},
+			],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(goneReads(await pill("Loop until raise-loop"))).toEqual([
+		"limit",
+		"gone",
+	]);
+});
+
+test("marks a for each's reads of a step or input that is gone", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "for_each",
+			id: "years",
+			items: { $output: "list-years" },
+			start: { $var: "base" },
+			body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(goneIn(await pill("For each years"))).toBe(2);
+});
+
+test("marks an If's read of an input that is gone", async () => {
+	// Arrange
+	serveSteps([
+		conditionNode(
+			"if-cheap",
+			{ $compare: { left: { $var: "gas_price" }, operator: "<", right: 50 } },
+			[{ kind: "step", id: "solve", step: "workflow.solve" }],
+		),
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(goneIn(await pill("If if-cheap"))).toBe(1);
 });
