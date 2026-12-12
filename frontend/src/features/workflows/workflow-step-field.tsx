@@ -328,6 +328,7 @@ function WorkflowStepFieldFixed({
 			return (
 				<WorkflowListItems
 					label={label}
+					describedBy={describedBy}
 					items={Array.isArray(value) ? (value as WorkflowValue[]) : []}
 					itemType={type.items?.[0]}
 					onChange={onChange}
@@ -337,6 +338,7 @@ function WorkflowStepFieldFixed({
 			return (
 				<WorkflowMappingRows
 					label={label}
+					describedBy={describedBy}
 					entries={isPlainObject(value) ? value : {}}
 					onChange={onChange}
 				/>
@@ -356,6 +358,7 @@ function WorkflowStepFieldFixed({
 									type={field.type}
 									value={held[field.name]}
 									scope={scope}
+									describedBy={describedBy}
 									onChange={(next) => {
 										const { [field.name]: _, ...rest } = held;
 										const fields =

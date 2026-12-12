@@ -53,9 +53,11 @@ const isRepeated = (rows: readonly Row[], index: number) =>
 export function WorkflowMappingRows({
 	label,
 	entries,
+	describedBy,
 	onChange,
 }: {
 	label: string;
+	describedBy?: string;
 	entries: Record<string, WorkflowValue>;
 	onChange: (entries: Record<string, WorkflowValue>) => void;
 }) {
@@ -90,9 +92,20 @@ export function WorkflowMappingRows({
 						<div className="flex items-center gap-1.5">
 							<Input
 								aria-label={t`${label}, name ${number}`}
-								aria-invalid={isRepeated(rows, index) || undefined}
+								aria-invalid={
+									isRepeated(rows, index) ||
+									describedBy !== undefined ||
+									undefined
+								}
 								aria-describedby={
-									isRepeated(rows, index) ? `${problemId}-${row.id}` : undefined
+									[
+										isRepeated(rows, index)
+											? `${problemId}-${row.id}`
+											: undefined,
+										describedBy,
+									]
+										.filter((each) => each !== undefined)
+										.join(" ") || undefined
 								}
 								value={row.key}
 								spellCheck={false}
@@ -114,6 +127,8 @@ export function WorkflowMappingRows({
 							/>
 							<Input
 								aria-label={t`${label}, value ${number}`}
+								aria-invalid={describedBy !== undefined || undefined}
+								aria-describedby={describedBy}
 								value={row.text}
 								spellCheck={false}
 								onChange={(event) => {

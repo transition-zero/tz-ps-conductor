@@ -10,6 +10,7 @@ import { server } from "@/test/server";
 import {
 	BOUNDED_STEP,
 	DEMO_NETWORKS,
+	EXTRA_STEPS,
 	pressOpen,
 	RAISE_GAS,
 	RAISE_GAS_CODE,
@@ -336,6 +337,53 @@ test("describes a refused bound's amount in the Step tab with its message", asyn
 	await expect.poll(() => amount.getAttribute("aria-invalid")).toBe("true");
 	expect(amount).toHaveAccessibleDescription("A bound needs a number.");
 });
+
+test.each([
+	{ parameter: "options", controls: ["Options, name 1", "Options, value 1"] },
+	{ parameter: "years", controls: ["Add to Years"] },
+	{ parameter: "bounds", controls: ["Bounds, low", "Bounds, high"] },
+])(
+	"describes each control of a refused $parameter in the Step tab with its message",
+	async ({ parameter, controls }) => {
+		// Arrange
+		server.use(
+			getListWorkflowStepsMockHandler({
+				items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+			}),
+		);
+		refuse({
+			message: "Tune refuses this.",
+			step_id: "tune",
+			parameter,
+			location: `body.workflow.steps.1.keywords.${parameter}`,
+		});
+		const tuned: WorkflowForm = {
+			...RAISE_GAS,
+			steps: [
+				...RAISE_GAS.steps.slice(0, 1),
+				{
+					kind: "step",
+					id: "tune",
+					step: "extra.tune",
+					keywords: { options: { threads: 4 }, bounds: { low: 1 } },
+				},
+			],
+		};
+
+		// Act
+		await openDraft(tuned, "&tab=step&step=tune");
+
+		// Assert
+		const panel = await screen.findByRole("tabpanel");
+		for (const name of controls) {
+			const control = await within(panel).findByLabelText(name);
+			await expect
+				.poll(() => control.getAttribute("aria-invalid"))
+				.toBe("true");
+			expect(control).toHaveAccessibleDescription("Tune refuses this.");
+		}
+	},
+);
 
 test("places a loop's refusal on the field that shows its parameter", async () => {
 	// Arrange
