@@ -310,6 +310,33 @@ test("sends a network chosen over a default pinned to a version", async () => {
 	);
 });
 
+test("offers the networks of the variable's framework, whatever its case", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: RAISE_GAS.variables.map((variable) =>
+			variable.name === "base"
+				? { ...variable, framework: " PyPSA " }
+				: variable,
+		),
+	});
+	await open();
+	await pressOpen(
+		await screen.findByRole("button", { name: "More ways to run" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Run with other inputs…" }),
+	);
+
+	// Act
+	await pressOpen(await field("base"));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((each) => each.textContent),
+	).toEqual(["Demo / short-of-supply", "Demo / other"]);
+});
+
 test("names the button for a save first", async () => {
 	// Arrange
 	serve(ASKS);

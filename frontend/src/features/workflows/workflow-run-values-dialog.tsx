@@ -36,6 +36,9 @@ const networkKey = ({ project, name, version_id }: Network) =>
 		version_id == null ? [project, name] : [project, name, version_id],
 	);
 
+// As the server reads a framework's name.
+const frameworkName = (name: string) => name.trim().toLowerCase();
+
 const isNetwork = (
 	value: unknown,
 ): value is Network & Record<string, unknown> =>
@@ -189,7 +192,8 @@ function WorkflowRunValuesForm({
 			.filter(
 				(network) =>
 					variable.framework === undefined ||
-					network.framework === variable.framework,
+					frameworkName(network.framework) ===
+						frameworkName(variable.framework),
 			)
 			.map(({ project: owner, name }) => ({ project: owner, name }));
 		const held = variable.default;
