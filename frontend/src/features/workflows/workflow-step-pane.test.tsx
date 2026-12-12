@@ -1147,6 +1147,59 @@ const serveTwoChanges = () =>
 		},
 	]);
 
+test("shows the amount afresh when how it changes is chosen with the amount left blank", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: { $add: 20 },
+			},
+		},
+	]);
+	await open("raise");
+	const step = await pane();
+	await userEvent.clear(await step.findByLabelText("Amount of p_nom"));
+
+	// Act
+	await userEvent.click(step.getByRole("button", { name: "set" }));
+
+	// Assert
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { p_nom: { $set: 20 } },
+	});
+	expect(step.getByLabelText("Amount of p_nom")).toHaveValue("20");
+	expect(step.queryByText("Enter a number.")).toBeNull();
+});
+
+test("restores the attribute of a change left blank in the Step tab", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas", p_nom: 20 },
+		},
+	]);
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+
+	// Act
+	await userEvent.clear(attribute);
+	await userEvent.tab();
+
+	// Assert
+	expect(attribute).toHaveValue("p_nom");
+	expect(draftNode("raise")).toBeUndefined();
+});
+
 test("refuses an attribute another change in the Step tab sets", async () => {
 	// Arrange
 	serveTwoChanges();
