@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { WorkflowRunPass } from "@tz-ps-conductor/sdk/generated/model/workflowRunPass";
 import { WORKFLOW_PASSES_SHOWN } from "@/features/workflows/constants";
 import {
+	hasStartedPass,
 	listLoopPasses,
 	nodePlaceOf,
 	passNumber,
@@ -45,7 +46,7 @@ export function WorkflowPassCircles({ loopId }: { loopId: string }) {
 	if (loopKey === undefined) return null;
 	const passes = listLoopPasses(nodes, loopKey);
 	const newest = passes.at(-1);
-	if (newest === undefined) return null;
+	if (newest === undefined || !hasStartedPass(nodes, loopKey)) return null;
 	const showing = shownPass(nodes, loopKey, picked ?? {});
 	const at = passes.findIndex((pass) => passNumber(pass) === showing);
 	const start = Math.max(

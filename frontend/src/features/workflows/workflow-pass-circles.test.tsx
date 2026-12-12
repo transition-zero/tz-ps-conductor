@@ -290,9 +290,13 @@ test("draws no circles for a loop the run has not reached, nor in an earlier ver
 	await open(`?version=${v1.version.version_id}`);
 	await screen.findByText(/Viewing version 1/);
 	await screen.findByRole("treeitem", { name: /^Load step load$/ });
-	const unreached = runNodes("failed", [
-		{ step_key: "load", status: "failed" },
-	]);
+	const unreached = {
+		...runNodes("failed", [
+			{ step_key: "load", status: "failed" },
+			{ step_key: "raise-loop", status: "not_started" },
+		]),
+		passes: runPasses("raise-loop", ["not_started"]),
+	};
 
 	// Act
 	const inVersion = screen.queryByRole("group", {

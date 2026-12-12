@@ -9,7 +9,7 @@ import { PREVIEW_REFUSALS } from "@/features/workflows/constants";
 import { findNode, type IdNode, listOwners } from "@/features/workflows/form";
 import {
 	hasOutput,
-	listLoopPasses,
+	hasStartedPass,
 	nodePlaceOf,
 	shownPass,
 } from "@/features/workflows/run-keys";
@@ -126,7 +126,7 @@ function NodeHead({
 			: []),
 	].filter(({ loop }) => {
 		const key = nodePlaceOf(form, nodes, loop, picked)?.key;
-		return key !== undefined && listLoopPasses(nodes, key).length > 0;
+		return key !== undefined && hasStartedPass(nodes, key);
 	});
 	const pass = isLoop(id) ? undefined : place?.passes.at(-1);
 	const status =
