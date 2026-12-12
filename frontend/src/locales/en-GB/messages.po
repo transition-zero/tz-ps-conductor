@@ -3954,6 +3954,10 @@ msgstr "Compare {named} with a value instead"
 msgid "Compare {named} with its value a pass before"
 msgstr "Compare {named} with its value a pass before"
 
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "Compare {named} with none"
+msgstr "Compare {named} with none"
+
 #. placeholder {0}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
 msgid "Compare Draft with v{0}"
@@ -7926,6 +7930,7 @@ msgstr "Nodes"
 
 #: src/features/component-panel/panel-control.tsx
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-condition-test.tsx
 #: src/features/workflows/workflow-step-field.tsx
 msgid "none"
 msgstr "none"

@@ -606,6 +606,47 @@ test("leaves a comparison with nothing on its right unfinished, never compared w
 		.toEqual({ $compare: { left: objective, operator: "!=" } });
 });
 
+test("compares a read that may be null with none when none is chosen", async () => {
+	// Arrange
+	serve(withCondition({ $compare: { left: objective, operator: "==" } }));
+	await open();
+	const check = await frame("If check");
+	expect(conditionOf("check")).toBeUndefined();
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", {
+			name: "Compare condition of check with none",
+		}),
+	);
+
+	// Assert
+	await expect
+		.poll(() => conditionOf("check"))
+		.toEqual({ $compare: { left: objective, operator: "==", right: null } });
+});
+
+test("offers none only where equality is of a read that may be null", async () => {
+	// Arrange
+	serve(
+		withCondition({
+			$compare: { left: { $var: "gas_price" }, operator: "==" },
+		}),
+	);
+	await open();
+
+	// Assert
+	const check = await frame("If check");
+	await within(check).findByRole("button", {
+		name: "What condition of check compares with",
+	});
+	expect(
+		within(check).queryByRole("button", {
+			name: "Compare condition of check with none",
+		}),
+	).toBeNull();
+});
+
 test("shows a comparison with none as none", async () => {
 	// Arrange
 	serve(

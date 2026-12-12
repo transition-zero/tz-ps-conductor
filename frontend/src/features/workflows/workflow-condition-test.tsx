@@ -210,6 +210,22 @@ export function WorkflowConditionTest({
 							describedBy={isRightGone ? describedBy : undefined}
 							onChange={(next) => onChange({ ...test, right: next })}
 						/>
+						{leftType?.is_nullable &&
+							(test.operator === "==" || test.operator === "!=") &&
+							test.right !== null && (
+								<button
+									type="button"
+									aria-label={t`Compare ${named} with none`}
+									onClick={() => onChange({ ...test, right: null })}
+									className={cn(
+										VALUE_CHIP_CLASS,
+										CONDITION_REVEAL_CLASS,
+										"text-foreground-faint",
+									)}
+								>
+									{t`none`}
+								</button>
+							)}
 						{readsPrevious && (
 							<button
 								type="button"
