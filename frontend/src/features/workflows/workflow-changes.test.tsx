@@ -1,0 +1,261 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { server } from "@/test/server";
+import {
+	GENERATOR_HANDLERS,
+	pressOpen,
+	RAISE_GAS,
+	storedWorkflow,
+} from "@/test/workflows";
+
+const pill = (name: string) => screen.findByRole("treeitem", { name });
+
+const serve = (form: WorkflowForm) =>
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
+
+const load: WorkflowNode = {
+	kind: "step",
+	id: "load",
+	step: "workflow.load",
+	input: { $var: "base" },
+};
+
+const calculate: WorkflowNode = {
+	kind: "step",
+	id: "calculate",
+	step: "workflow.calculate",
+};
+
+const change = (keywords: Record<string, unknown>): WorkflowNode => ({
+	kind: "step",
+	id: "raise",
+	step: "workflow.change",
+	keywords: { component_type: "Generator", name: "gas", ...keywords },
+});
+
+const open = () =>
+	renderWithRouter({ initialLocation: "/projects/Demo/workflows/raise-gas" });
+
+const keywordsOf = (id: string) => {
+	const node = useWorkflowDrafts
+		.getState()
+		.drafts.Demo?.["raise-gas"]?.stored?.form.steps.find(
+			(each) => each.kind === "step" && each.id === id,
+		);
+	return node?.kind === "step" ? node.keywords : undefined;
+};
+
+const typeInto = async (label: string, text: string) => {
+	const box = await screen.findByRole("textbox", { name: label });
+	await userEvent.clear(box);
+	await userEvent.type(box, text);
+};
+
+beforeEach(() => {
+	server.use(...GENERATOR_HANDLERS);
+	serve({ ...RAISE_GAS, steps: [load, change({ p_nom: { $add: 20 } })] });
+});
+
+test("edits an expression with completions from the Load step's network", async () => {
+	// Arrange
+	serve({ ...RAISE_GAS, steps: [load, calculate] });
+	await open();
+	const step = await pill("Calculate step calculate");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Expression" }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Expression" }),
+		"Gen",
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: /Generator/ }),
+	).toBeVisible();
+	expect(keywordsOf("calculate")).toEqual({ expression: "Gen" });
+});
+
+test("edits an expression with no completions when no Load step names a network", async () => {
+	// Arrange
+	let typeReads = 0;
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			typeReads += 1;
+			return { items: [] };
+		}),
+	);
+	serve({ ...RAISE_GAS, steps: [calculate] });
+	await open();
+	const step = await pill("Calculate step calculate");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Expression" }),
+	);
+	await typeInto("Expression", "Gen");
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Expression" })).toHaveClass(
+		"font-mono",
+	);
+	expect(keywordsOf("calculate")).toEqual({ expression: "Gen" });
+	expect(typeReads).toBe(0);
+});
+
+test("changes how an attribute changes", async () => {
+	// Arrange
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await pressOpen(
+		within(step).getByRole("combobox", { name: "How p_nom changes" }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "scale" }));
+
+	// Assert
+	await expect
+		.poll(() =>
+			within(step).getByRole("combobox", { name: "How p_nom changes" }),
+		)
+		.toHaveTextContent("scale");
+	expect(step).toHaveTextContent(/scale.*p_nom\s*by\s*20/);
+	expect(keywordsOf("raise")).toMatchObject({ p_nom: { $scale: 20 } });
+});
+
+test("offers the component type's input attributes", async () => {
+	// Arrange
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", {
+			name: "Attribute of the change of p_nom",
+		}),
+	);
+
+	// Assert
+	const menu = within(await screen.findByRole("dialog"));
+	expect(
+		await menu.findByRole("option", { name: "marginal_cost" }),
+	).toBeVisible();
+	expect(menu.getByRole("option", { name: "p_nom" })).toBeVisible();
+	expect(menu.queryByRole("option", { name: "p" })).toBeNull();
+
+	// Act
+	await userEvent.click(menu.getByRole("option", { name: "marginal_cost" }));
+
+	// Assert
+	expect(keywordsOf("raise")).toEqual({
+		component_type: "Generator",
+		name: "gas",
+		marginal_cost: { $add: 20 },
+	});
+});
+
+test("adds a change, and removes one", async () => {
+	// Arrange
+	await open();
+	const step = await pill("Change step raise");
+	await within(step).findByRole("button", {
+		name: "Attribute of the change of p_nom",
+	});
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Change another value" }),
+	);
+
+	// Assert
+	expect(keywordsOf("raise")).toMatchObject({
+		p_nom: { $add: 20 },
+		marginal_cost: { $set: null },
+	});
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Remove the change of p_nom" }),
+	);
+
+	// Assert
+	expect(keywordsOf("raise")).toEqual({
+		component_type: "Generator",
+		name: "gas",
+		marginal_cost: { $set: null },
+	});
+});
+
+test("takes text for a set and only a number for add and scale", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [load, change({ carrier: { $set: null }, p_nom: { $add: 20 } })],
+	});
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Amount of carrier" }),
+	);
+	await typeInto("Amount of carrier", "on{Enter}");
+
+	// Assert
+	expect(keywordsOf("raise")).toMatchObject({ carrier: { $set: "on" } });
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Amount of carrier" }),
+	);
+	await typeInto("Amount of carrier", "true{Enter}");
+
+	// Assert
+	expect(keywordsOf("raise")).toMatchObject({ carrier: { $set: true } });
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Amount of p_nom" }),
+	);
+	await typeInto("Amount of p_nom", "x{Enter}");
+
+	// Assert
+	expect(screen.getByText("Enter a number.")).toBeVisible();
+	expect(keywordsOf("raise")).toMatchObject({ p_nom: { $add: 20 } });
+});
+
+test("types the attribute by hand when the framework is unknown", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [{ name: "gas_price", type: "float", default: 45 }],
+		steps: [change({ p_nom: { $add: 20 } })],
+	});
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", {
+			name: "Attribute of the change of p_nom",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("combobox", { name: /Search/ }),
+		"efficiency",
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use efficiency" }),
+	);
+
+	// Assert
+	expect(keywordsOf("raise")).toMatchObject({ efficiency: { $add: 20 } });
+});

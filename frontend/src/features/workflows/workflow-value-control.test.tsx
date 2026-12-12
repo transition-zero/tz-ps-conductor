@@ -156,7 +156,7 @@ test("reads a value from an input through the reference menu", async () => {
 
 	// Act
 	await userEvent.click(
-		within(step).getByRole("button", { name: "Read Limit from…" }),
+		within(step).getByRole("button", { name: "Read limit from…" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("option", { name: /gas_price/ }),
@@ -178,7 +178,7 @@ test("offers only what fits, and the rest on Show more", async () => {
 
 	// Act
 	await userEvent.click(
-		within(step).getByRole("button", { name: "Read Limit from…" }),
+		within(step).getByRole("button", { name: "Read limit from…" }),
 	);
 
 	// Assert

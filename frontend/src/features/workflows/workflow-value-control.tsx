@@ -3,25 +3,36 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import {
+	CHANGE_OPERATIONS,
 	EMPTY_VALUE_CHIP_CLASS,
 	INPUT_STEMS,
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
 import { setVariables } from "@/features/workflows/form";
 import type { Scope } from "@/features/workflows/scope";
+import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
-import { nextInputName } from "@/features/workflows/utils";
+import {
+	nextInputName,
+	workflowExpressionNetwork,
+} from "@/features/workflows/utils";
 import { controlFor } from "@/features/workflows/value-control";
 import {
 	buildReferenceValue,
 	formatValue,
+	readChangeOf,
 	readReference,
+	readScalar,
 } from "@/features/workflows/values";
+import { WorkflowExpressionValue } from "@/features/workflows/workflow-expression-value";
 import { WorkflowNetworkChoice } from "@/features/workflows/workflow-network-choice";
 import { WorkflowReferenceChip } from "@/features/workflows/workflow-reference-chip";
 import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
 import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
-import { WorkflowValuePopover } from "@/features/workflows/workflow-value-popover";
+import {
+	WorkflowValuePopover,
+	type WorkflowValueReading,
+} from "@/features/workflows/workflow-value-popover";
 import { cn } from "@/lib/utils";
 import { Link2Icon } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
@@ -44,7 +55,12 @@ export interface WorkflowValueControlProps {
 	// A project's network picked for a step becomes a network input, which a run pins.
 	pinsNetwork?: boolean;
 	tone?: "plain" | "code";
+	// Text that reads as a number or `true`/`false` when it is one, as a set's amount does.
+	isScalar?: boolean;
 }
+
+const lowerFirst = (text: string) =>
+	text.charAt(0).toLowerCase() + text.slice(1);
 
 const isNetworkReference = (
 	value: unknown,
@@ -77,7 +93,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 			<WorkflowReferenceMenu
 				scope={scope}
 				wants={type}
-				label={t`Choose what ${label} reads`}
+				label={t`Choose what ${lowerFirst(label)} reads`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				className={cn(VALUE_CHIP_CLASS, EMPTY_VALUE_CHIP_CLASS)}
 			>
@@ -92,7 +108,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 			<WorkflowReferenceMenu
 				scope={scope}
 				wants={type}
-				label={t`Read ${label} from…`}
+				label={t`Read ${lowerFirst(label)} from…`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				className="grid h-4 w-0 place-items-center overflow-hidden rounded-sm text-foreground-faint opacity-0 transition-all duration-150 group-focus-within/value:ms-0.5 group-focus-within/value:w-4 group-focus-within/value:opacity-100 group-hover/value:ms-0.5 group-hover/value:w-4 group-hover/value:opacity-100 hover:text-foreground focus-visible:w-4 focus-visible:opacity-100 aria-expanded:w-4 aria-expanded:opacity-100 motion-reduce:transition-none"
 			>
@@ -110,9 +126,11 @@ function WorkflowFixedControl({
 	placeholder,
 	pinsNetwork = false,
 	tone = "plain",
+	isScalar = false,
 }: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { form } = useWorkflowEditing();
+	const words = useChangeWords();
 	const isEmpty = value === undefined;
 	const chip = cn(
 		VALUE_CHIP_CLASS,
@@ -120,6 +138,13 @@ function WorkflowFixedControl({
 		isEmpty && EMPTY_VALUE_CHIP_CLASS,
 	);
 	const shown = isEmpty ? (placeholder ?? t`no value`) : formatValue(value);
+	const readNumber = (text: string): WorkflowValueReading<number> => {
+		if (text.trim() === "") return { ok: true, value: undefined };
+		const number = Number(text);
+		return Number.isFinite(number)
+			? { ok: true, value: number }
+			: { ok: false, problem: t`Enter a number.` };
+	};
 	switch (controlFor(type, value)) {
 		case "number":
 			return (
@@ -128,14 +153,12 @@ function WorkflowFixedControl({
 					text={typeof value === "number" ? String(value) : ""}
 					inputMode={type.kind === "integer" ? "numeric" : "decimal"}
 					read={(text) => {
-						if (text.trim() === "") return { ok: true, value: undefined };
-						const number = Number(text);
-						if (!Number.isFinite(number))
-							return { ok: false, problem: t`Enter a number.` };
-						return {
-							ok: true,
-							value: type.kind === "integer" ? Math.trunc(number) : number,
-						};
+						const read = readNumber(text);
+						return read.ok &&
+							read.value !== undefined &&
+							type.kind === "integer"
+							? { ok: true, value: Math.trunc(read.value) }
+							: read;
 					}}
 					onCommit={(next) => onChange(next)}
 					className={chip}
@@ -145,11 +168,14 @@ function WorkflowFixedControl({
 			);
 		case "text":
 			return (
-				<WorkflowValuePopover<string>
+				<WorkflowValuePopover<WorkflowValue>
 					label={label}
-					text={typeof value === "string" ? value : ""}
+					text={value == null ? "" : String(value)}
 					isCode={tone === "code"}
-					read={(text) => ({ ok: true, value: text === "" ? undefined : text })}
+					read={(text) => ({
+						ok: true,
+						value: text === "" ? undefined : isScalar ? readScalar(text) : text,
+					})}
 					onCommit={(next) => onChange(next)}
 					className={chip}
 				>
@@ -231,6 +257,55 @@ function WorkflowFixedControl({
 					{shown}
 				</WorkflowNetworkChoice>
 			);
+		case "expression":
+			return (
+				<WorkflowExpressionValue
+					label={label}
+					text={typeof value === "string" ? value : ""}
+					placeholder={placeholder}
+					network={form === null ? undefined : workflowExpressionNetwork(form)}
+					onText={(text) => onChange(text === "" ? undefined : text)}
+				/>
+			);
+		case "bound_change": {
+			const change = readChangeOf(value);
+			return (
+				<span className="inline-flex items-center gap-1">
+					<Select
+						value={change.operation}
+						onValueChange={(next) => {
+							if (next !== null) onChange({ [next]: change.operand });
+						}}
+					>
+						<SelectTrigger
+							aria-label={t`How ${lowerFirst(label)} changes`}
+							className={cn(chip, "data-[size=default]:h-auto gap-1 pe-1")}
+						>
+							{words[change.operation]}
+						</SelectTrigger>
+						<SelectContent alignItemWithTrigger={false} align="start">
+							{CHANGE_OPERATIONS.map((each) => (
+								<SelectItem key={each} value={each}>
+									{words[each]}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<WorkflowValuePopover<number>
+						label={t`Amount of ${lowerFirst(label)}`}
+						text={
+							typeof change.operand === "number" ? String(change.operand) : ""
+						}
+						inputMode="decimal"
+						read={readNumber}
+						onCommit={(next) => onChange({ [change.operation]: next ?? null })}
+						className={chip}
+					>
+						{formatValue(change.operand)}
+					</WorkflowValuePopover>
+				</span>
+			);
+		}
 		default:
 			return (
 				<WorkflowValueChip value={value} fallback={placeholder} tone={tone} />

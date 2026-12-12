@@ -89,6 +89,10 @@ export function readChange(
 	return undefined;
 }
 
+/** A change as its operation and operand; a bare value is a set. */
+export const readChangeOf = (value: WorkflowValue | undefined) =>
+	readChange(value) ?? { operation: "$set" as const, operand: value ?? null };
+
 const CHANGE_SIGNS = { $set: "=", $add: "+", $scale: "×" } as const;
 
 // How tightly each form binds, as in Python: an operand that binds looser is bracketed.

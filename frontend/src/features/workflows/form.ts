@@ -196,3 +196,25 @@ export function renameVariable(
 		steps: renameVarReads(form.steps, from, to),
 	};
 }
+
+/** Renames a step's keyword where it stands, keeping the order of the others. */
+export function renameKeyword(
+	form: WorkflowForm,
+	id: string,
+	from: string,
+	to: string,
+): WorkflowForm {
+	return updateNode(form, id, (node) =>
+		node.kind !== "step" || node.keywords === undefined
+			? node
+			: {
+					...node,
+					keywords: Object.fromEntries(
+						Object.entries(node.keywords).map(([name, value]) => [
+							name === from ? to : name,
+							value,
+						]),
+					),
+				},
+	);
+}

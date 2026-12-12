@@ -1,4 +1,5 @@
 import type { PythonTokenKind } from "@/features/workflows/python-tokens";
+import type { ChangeOperation } from "@/features/workflows/values";
 import {
 	ArrowDownToLineIcon,
 	CalendarRangeIcon,
@@ -146,3 +147,10 @@ export const VALUE_CHIP_CLASS =
 export const EMPTY_VALUE_CHIP_CLASS = "border-dashed text-foreground-faint";
 
 export const INPUT_STEMS = { network: "network", value: "value" } as const;
+
+// The order the Step tab's How offers them in, as mockup 04 draws it.
+export const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
+	"$set",
+	"$scale",
+	"$add",
+];

@@ -653,7 +653,8 @@ test("draws a frame nested in a frame", async () => {
 	expect(
 		within(inner).getByRole("treeitem", { name: "Solve step solve" }),
 	).toBeVisible();
-	const chip = within(inner).getByText(LONG_EXPRESSION);
+	const chip = within(inner).getByRole("button", { name: "Expression" });
+	expect(chip).toHaveTextContent(LONG_EXPRESSION);
 	expect(chip).not.toHaveClass("whitespace-nowrap");
 	expect(chip).toHaveClass("max-w-full", "wrap-anywhere");
 });

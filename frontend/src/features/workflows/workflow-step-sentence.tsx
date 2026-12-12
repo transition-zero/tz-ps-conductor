@@ -13,12 +13,8 @@ import {
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
-import {
-	type ChangeOperation,
-	formatValue,
-	readChange,
-	readReference,
-} from "@/features/workflows/values";
+import { formatValue, readReference } from "@/features/workflows/values";
+import { WorkflowChanges } from "@/features/workflows/workflow-changes";
 import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 
@@ -69,11 +65,6 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 			? step.parameters.filter((parameter) => SAVE_TARGETS.has(parameter.name))
 			: [];
 	const isOneOf = oneOf.length > 1;
-	const operationWords: Record<ChangeOperation, string> = {
-		$set: t`set`,
-		$add: t`add`,
-		$scale: t`scale`,
-	};
 	const parts: ReactNode[] = [];
 	const shown = (
 		parameter: WorkflowStepParameter,
@@ -125,45 +116,14 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 			continue;
 		}
 		if (parameter.type.kind === "attribute_changes") {
-			for (const [name, value] of Object.entries(keywords)) {
-				if (declared.has(name)) continue;
-				const change = readChange(value) ?? {
-					operation: "$set" as const,
-					operand: value,
-				};
-				const operation = (
-					<WorkflowValueChip value={operationWords[change.operation]} />
-				);
-				const attribute = <WorkflowValueChip value={name} tone="code" />;
-				const operand = <WorkflowValueChip value={change.operand} />;
-				parts.push(
-					<span
-						key={`change:${name}`}
-						className="inline-flex items-center gap-1.5"
-					>
-						{operation}
-						{change.operation === "$add" ? (
-							<>
-								{operand}
-								<Glue>{t`to`}</Glue>
-								{attribute}
-							</>
-						) : change.operation === "$scale" ? (
-							<>
-								{attribute}
-								<Glue>{t`by`}</Glue>
-								{operand}
-							</>
-						) : (
-							<>
-								{attribute}
-								<Glue>{t`to`}</Glue>
-								{operand}
-							</>
-						)}
-					</span>,
-				);
-			}
+			parts.push(
+				<WorkflowChanges
+					key="changes"
+					node={node}
+					declared={declared}
+					scope={scope}
+				/>,
+			);
 			continue;
 		}
 		const isInput = index === 0 && input !== undefined;

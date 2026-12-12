@@ -1,7 +1,10 @@
 import { t } from "@lingui/core/macro";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
 	DOCK_TABS,
@@ -15,6 +18,7 @@ import {
 	type Drafts,
 	projectDraftsOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { readReference } from "@/features/workflows/values";
 
 /** The names of a project's drafts that no stored version underlies. */
 export const unversionedDraftNames = (drafts: Drafts, project: string) =>
@@ -221,4 +225,65 @@ export function nextInputName(
 	let name = stem;
 	for (let count = 2; taken.has(name); count += 1) name = `${stem}_${count}`;
 	return name;
+}
+
+const namedNetwork = (
+	variable: WorkflowVariable | undefined,
+): { project: string; name: string; framework: string } | undefined => {
+	const held = variable?.default;
+	if (
+		variable?.type !== "NetworkRef" ||
+		variable.framework === undefined ||
+		typeof held !== "object" ||
+		held === null ||
+		Array.isArray(held) ||
+		typeof held.project !== "string" ||
+		typeof held.name !== "string"
+	)
+		return undefined;
+	return {
+		project: held.project,
+		name: held.name,
+		framework: variable.framework,
+	};
+};
+
+const loadedInput = (form: WorkflowForm) => {
+	for (const node of form.steps) {
+		if (node.kind !== "step" || node.step !== "workflow.load") continue;
+		const read = readReference(node.input);
+		if (read?.kind === "var")
+			return form.variables.find((variable) => variable.name === read.name);
+	}
+	return undefined;
+};
+
+/** The network the workflow's own Load step reads by default, which expressions complete against. */
+export function workflowExpressionNetwork(
+	form: WorkflowForm,
+): ExpressionNetwork | undefined {
+	const network = namedNetwork(loadedInput(form));
+	return network === undefined ? undefined : { ...network, version_id: null };
+}
+
+/** The framework the workflow's steps work in: its Load step's network's, else its first network input's. */
+export function workflowFramework(form: WorkflowForm): string | undefined {
+	return (
+		loadedInput(form)?.framework ??
+		form.variables.find((variable) => variable.type === "NetworkRef")?.framework
+	);
+}
+
+/** A new change's attribute: the first input field none changes, else a free name. */
+export function nextAttribute(
+	taken: readonly string[],
+	attributes: readonly string[] | undefined,
+): string {
+	return (
+		attributes?.find((name) => !taken.includes(name)) ??
+		nextInputName(
+			taken.map((name) => ({ name })),
+			"p_nom",
+		)
+	);
 }

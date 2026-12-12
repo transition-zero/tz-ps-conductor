@@ -6,6 +6,11 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { field, SUPPLY, type } from "@/test/components";
 
 const NETWORK = { kind: "network", is_nullable: false } as const;
 
@@ -372,3 +377,28 @@ export const pressOpen = (target: Element) =>
 		target,
 		coords: { clientX: 600, clientY: 600 },
 	});
+
+// PyPSA's Generator, cut to two inputs and one output, for a change's attributes.
+export const GENERATOR_HANDLERS = [
+	getListFrameworkComponentTypesMockHandler({
+		items: [type("generators", "Generator", SUPPLY, 1, "always")],
+	}),
+	getGetFrameworkComponentTypeMockHandler({
+		component_type: "Generator",
+		url_token: "generators",
+		display: {
+			glyph: "generic",
+			rank: 1,
+			visibility: "always",
+			section: { slug: "supply_and_demand", rank: 30 },
+			parent: null,
+		},
+		fields: [
+			field("p_nom"),
+			field("marginal_cost"),
+			field("p", { pairedInput: null }),
+		],
+		port_families: [],
+		referenced_by: [],
+	}),
+];
