@@ -357,6 +357,28 @@ test("puts focus back on the node when its picker closes with nothing added", as
 	expect(draftForm()).toBeUndefined();
 });
 
+test("puts focus back on the node when its picker, reopened after an add, closes with nothing added", async () => {
+	// Arrange
+	await open();
+	await choose("load", /^Add a step after/);
+	await userEvent.click(
+		await within(await screen.findByRole("dialog")).findByRole("option", {
+			name: "Change",
+		}),
+	);
+	await screen.findByRole("treeitem", { name: "Change step change" });
+	await choose("load", /^Add a step after/);
+	await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await expect
+		.poll(() => document.activeElement?.getAttribute("aria-label"))
+		.toBe("Load step load");
+});
+
 test("keeps the (+) between steps out of the tab order, as the menu adds there", async () => {
 	// Act
 	await open();

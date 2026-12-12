@@ -61,6 +61,10 @@ export function WorkflowAddGap({
 		[key],
 	);
 	const added = useRef<string | undefined>(undefined);
+	// A node's menu opens the picker through the store, past onOpenChange.
+	useEffect(() => {
+		if (open) added.current = undefined;
+	}, [open]);
 	const { form } = useWorkflowEditing();
 	const dragged = useDragOperation().source?.id;
 	const owner = gap.block.owner;
@@ -104,7 +108,6 @@ export function WorkflowAddGap({
 				<Popover
 					open={open}
 					onOpenChange={(next) => {
-						if (next) added.current = undefined;
 						setOpen(next);
 						const back = gap.after ?? gap.block.owner;
 						if (
