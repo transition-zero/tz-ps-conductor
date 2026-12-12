@@ -2,6 +2,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListWorkflowStepsQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
@@ -255,18 +256,19 @@ test("deletes a step the catalog lacks", async () => {
 
 test("offers no delete while the catalog cannot be read", async () => {
 	// Arrange
-	let refused = 0;
 	server.use(
 		getListWorkflowStepsMockHandler(() => {
-			refused += 1;
 			throw HttpResponse.json({ detail: "down" }, { status: 500 });
 		}),
 	);
-	await open("load");
-	await expect.poll(() => refused).toBeGreaterThan(0);
 
 	// Act
-	await new Promise((done) => setTimeout(done, 50));
+	const { queryClient } = await open("load");
+	await expect
+		.poll(
+			() => queryClient.getQueryState(getListWorkflowStepsQueryKey())?.status,
+		)
+		.toBe("error");
 
 	// Assert
 	expect(
