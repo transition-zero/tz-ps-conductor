@@ -45,6 +45,9 @@ interface WorkflowDrafts {
 	history: Record<string, DraftHistory>;
 	// The slots this tab has changed since it last wrote them, by `historyKey`.
 	unwritten: Record<string, true>;
+	// A stored workflow's slot undone to no edits, kept in memory only so Redo can bring
+	// it back, by `historyKey`.
+	undone: Record<string, WorkflowDraft>;
 	refused: boolean;
 	// Without the slot, `base` makes a stored workflow's on the version it was read at.
 	edit: (
@@ -60,6 +63,8 @@ interface WorkflowDrafts {
 	undo: (project: string, name: string, slot: DraftSlot) => void;
 	redo: (project: string, name: string, slot: DraftSlot) => void;
 	flush: () => Promise<void>;
+	// Without the lock, for a closing page, which may never be granted it.
+	writeNow: () => void;
 }
 
 export const historyKey = (project: string, name: string, slot: DraftSlot) =>
@@ -179,21 +184,18 @@ function withUnwritten(
 	return merged;
 }
 
-// A slot's undo history holds only while no other tab has rewritten its form.
+// A slot's undo history holds only while no other tab has rewritten the slot: its form,
+// its count of edits or its version.
 function keptHistory(
 	history: Record<string, DraftHistory>,
 	before: Drafts,
 	after: Drafts,
 ): Record<string, DraftHistory> {
-	const formOf = (drafts: Drafts, key: string) => {
-		const [project, name, slot] = readHistoryKey(key);
-		return JSON.stringify(workflowDraftOf(drafts, project, name, slot)?.form);
-	};
+	const slotOf = (drafts: Drafts, key: string) =>
+		JSON.stringify(workflowDraftOf(drafts, ...readHistoryKey(key)) ?? null);
 	return Object.fromEntries(
 		Object.entries(history).filter(
-			([key]) =>
-				workflowDraftOf(after, ...readHistoryKey(key)) !== undefined &&
-				formOf(before, key) === formOf(after, key),
+			([key]) => slotOf(before, key) === slotOf(after, key),
 		),
 	);
 }
@@ -232,6 +234,32 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					DRAFT_WRITE_PAUSE_MS,
 				);
 			};
+			const write = () => {
+				const { drafts: inMemory, unwritten } = get();
+				if (Object.keys(unwritten).length === 0) return;
+				const merged = withUnwritten(
+					latestDrafts(inMemory),
+					inMemory,
+					unwritten,
+				);
+				try {
+					stored(merged);
+				} catch {
+					if (!get().refused)
+						toast.add({
+							title: t`Could not keep your changes in this browser. They stay while this tab is open.`,
+							type: "error",
+						});
+					set({ refused: true });
+					return;
+				}
+				set({
+					drafts: merged,
+					unwritten: {},
+					refused: false,
+					history: keptHistory(get().history, inMemory, merged),
+				});
+			};
 			const step = (
 				project: string,
 				name: string,
@@ -242,16 +270,29 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				) => [WorkflowDraft, DraftHistory] | undefined,
 				base?: WorkflowDraft,
 			) => {
-				const { drafts, history, unwritten } = get();
+				const { drafts, history, unwritten, undone } = get();
 				const key = historyKey(project, name, slot);
-				const draft = workflowDraftOf(drafts, project, name, slot) ?? base;
+				const draft =
+					workflowDraftOf(drafts, project, name, slot) ??
+					base ??
+					(Object.hasOwn(undone, key) ? undone[key] : undefined);
 				if (draft === undefined) return;
 				const applied = apply(draft, history[key] ?? EMPTY_HISTORY);
 				if (applied === undefined) return;
+				const [next, nextHistory] = applied;
+				// A stored workflow's slot with no edits would hide a newer version of it.
+				const isUndone = slot === "stored" && next.edits <= 0;
 				set({
-					drafts: withSlot(drafts, project, name, slot, applied[0]),
-					history: { ...history, [key]: applied[1] },
+					drafts: withSlot(
+						drafts,
+						project,
+						name,
+						slot,
+						isUndone ? undefined : next,
+					),
+					history: { ...history, [key]: nextHistory },
 					unwritten: { ...unwritten, [key]: true },
+					undone: isUndone ? { ...undone, [key]: next } : without(undone, key),
 				});
 				scheduleWrite();
 			};
@@ -259,6 +300,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				drafts: {},
 				history: {},
 				unwritten: {},
+				undone: {},
 				refused: false,
 				edit: (project, name, slot, change, options = {}) => {
 					const { coalesce, base } = options;
@@ -278,32 +320,11 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				flush: async () => {
 					clearTimeout(pendingWrite);
 					if (Object.keys(get().unwritten).length === 0) return;
-					await underLock(() => {
-						const { drafts: inMemory, unwritten } = get();
-						if (Object.keys(unwritten).length === 0) return;
-						const merged = withUnwritten(
-							latestDrafts(inMemory),
-							inMemory,
-							unwritten,
-						);
-						try {
-							stored(merged);
-						} catch {
-							if (!get().refused)
-								toast.add({
-									title: t`Could not keep your changes in this browser. They stay while this tab is open.`,
-									type: "error",
-								});
-							set({ refused: true });
-							return;
-						}
-						set({
-							drafts: merged,
-							unwritten: {},
-							refused: false,
-							history: keptHistory(get().history, inMemory, merged),
-						});
-					});
+					await underLock(write);
+				},
+				writeNow: () => {
+					clearTimeout(pendingWrite);
+					write();
 				},
 				create: async (project, name, form, wanted) => {
 					await get().flush();
@@ -335,10 +356,11 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							),
 						);
 						const key = historyKey(project, name, slot);
-						const { history, unwritten } = get();
+						const { history, unwritten, undone } = get();
 						set({
 							history: without(history, key),
 							unwritten: without(unwritten, key),
+							undone: without(undone, key),
 						});
 						publish(drafts);
 					});
@@ -411,9 +433,11 @@ if (typeof window !== "undefined") {
 		if (event.key === DRAFTS_KEY || event.key === null)
 			void underLock(() => useWorkflowDrafts.persist.rehydrate());
 	});
-	const flush = () => void useWorkflowDrafts.getState().flush();
-	window.addEventListener("pagehide", flush);
+	window.addEventListener("pagehide", () =>
+		useWorkflowDrafts.getState().writeNow(),
+	);
 	document.addEventListener("visibilitychange", () => {
-		if (document.visibilityState === "hidden") flush();
+		if (document.visibilityState === "hidden")
+			void useWorkflowDrafts.getState().flush();
 	});
 }

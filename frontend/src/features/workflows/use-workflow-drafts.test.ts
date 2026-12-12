@@ -567,6 +567,71 @@ describe("useWorkflowDrafts", () => {
 				.toEqual(form("edited"));
 		});
 
+		test("writes pending edits as the page closes, though another tab holds the lock", () => {
+			// Arrange
+			holdElsewhere(KEY);
+			writeFromOtherTab({ Other: { retire: draft("retire") } });
+			editStored("edited");
+
+			// Act
+			window.dispatchEvent(new Event("pagehide"));
+
+			// Assert
+			expect(storedDrafts()).toEqual({
+				Other: { retire: draft("retire") },
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("edited"), baseVersionId: "v7", edits: 1 },
+					},
+				},
+			});
+		});
+
+		test("forgets the undo history of a draft another tab rewrote to the same form", async () => {
+			// Arrange
+			editStored("edited");
+			await useWorkflowDrafts.getState().flush();
+			writeFromOtherTab({
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("edited"), baseVersionId: "v7", edits: 3 },
+					},
+				},
+			});
+			await useWorkflowDrafts.persist.rehydrate();
+
+			// Act
+			useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored");
+
+			// Assert
+			expect(useWorkflowDrafts.getState().history).toEqual({});
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+			).toMatchObject({ form: form("edited"), edits: 3 });
+		});
+
+		test("keeps no stored draft once every edit is undone, and can still redo", async () => {
+			// Arrange
+			editStored("edited");
+			await useWorkflowDrafts.getState().flush();
+
+			// Act
+			useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored");
+			await useWorkflowDrafts.getState().flush();
+			const afterUndo = storedDrafts();
+			useWorkflowDrafts.getState().redo("Demo", "raise-gas", "stored");
+
+			// Assert
+			expect(afterUndo).toEqual({});
+			expect(useWorkflowDrafts.getState().drafts).toEqual({
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("edited"), baseVersionId: "v7", edits: 1 },
+					},
+				},
+			});
+		});
+
 		test("keeps the undo history out of the browser", async () => {
 			// Arrange
 			editStored("a");
