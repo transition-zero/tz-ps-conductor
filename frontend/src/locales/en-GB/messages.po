@@ -4158,6 +4158,10 @@ msgstr "Could not import the series."
 msgid "Could not keep the workflow in this browser."
 msgstr "Could not keep the workflow in this browser."
 
+#: src/features/workflows/use-workflow-leave-guard.ts
+msgid "Could not keep your changes in this browser. Save or discard them before you leave."
+msgstr "Could not keep your changes in this browser. Save or discard them before you leave."
+
 #: src/features/workflows/use-workflow-drafts.ts
 msgid "Could not keep your changes in this browser. They stay while this tab is open."
 msgstr "Could not keep your changes in this browser. They stay while this tab is open."

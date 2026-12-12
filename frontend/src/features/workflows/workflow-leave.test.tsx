@@ -107,15 +107,18 @@ test("keeps the changes when leaving", async () => {
 	expect(storedForm()).toEqual(setGasPrice(50)(RAISE_GAS));
 });
 
-test("stays when the browser refuses to keep the changes on Leave", async () => {
+test("stays, and says so, when the browser refuses to keep the changes on Leave", async () => {
 	// Arrange
 	const { router } = await open();
+	refuseLocalStorageWrites(KEY);
 	editStored(50);
+	await screen.findByText(
+		"Could not keep your changes in this browser. They stay while this tab is open.",
+	);
 	leaveFor(router, "/projects/Demo");
 	const dialog = await screen.findByRole("dialog", {
 		name: "Leave without saving?",
 	});
-	refuseLocalStorageWrites(KEY);
 
 	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
@@ -123,7 +126,7 @@ test("stays when the browser refuses to keep the changes on Leave", async () => 
 	// Assert
 	expect(
 		await screen.findByText(
-			"Could not keep your changes in this browser. They stay while this tab is open.",
+			"Could not keep your changes in this browser. Save or discard them before you leave.",
 		),
 	).toBeVisible();
 	expect(router.state.location.pathname).toBe(

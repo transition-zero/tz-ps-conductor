@@ -1,9 +1,11 @@
+import { useLingui } from "@lingui/react/macro";
 import { useBlocker } from "@tanstack/react-router";
 import {
 	type DraftSlot,
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { toast } from "@/ui/toast";
 
 const editsOf = (project: string, workflow: string, slot: DraftSlot) =>
 	Math.max(
@@ -22,8 +24,8 @@ const opensDraft = (search: object) =>
 /**
  * Asks before the editor is left for another page, or for the other slot of its name,
  * while its draft holds edits; a change of step or tab never asks, and a create opens its
- * stored workflow without asking. Leave stays when the browser refuses the draft. Closing
- * the tab does not ask: the draft is written as the page hides.
+ * stored workflow without asking. Leave stays, and says so, when the browser refuses the
+ * draft. Closing the tab does not ask: the draft is written as the page hides.
  */
 export function useWorkflowLeaveGuard(
 	project: string,
@@ -35,6 +37,7 @@ export function useWorkflowLeaveGuard(
 	stay: () => void;
 	leave: () => Promise<void>;
 } {
+	const { t } = useLingui();
 	const edits = useWorkflowDrafts((state) =>
 		Math.max(
 			workflowDraftOf(state.drafts, project, workflow, slot)?.edits ?? 0,
@@ -60,6 +63,11 @@ export function useWorkflowLeaveGuard(
 		leave: async () => {
 			if (blocker.status !== "blocked") return;
 			if (await useWorkflowDrafts.getState().flush()) blocker.proceed();
+			else
+				toast.add({
+					title: t`Could not keep your changes in this browser. Save or discard them before you leave.`,
+					type: "error",
+				});
 		},
 	};
 }
