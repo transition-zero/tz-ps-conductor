@@ -5927,6 +5927,10 @@ msgstr "Fix optimal {kinds}"
 msgid "Fix the series cells that are not numbers to save."
 msgstr "Fix the series cells that are not numbers to save."
 
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "Flow"
+msgstr "Flow"
+
 #. placeholder {0}: node.id
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "Fold {0}"
@@ -5945,11 +5949,15 @@ msgstr "for"
 msgid "for {named}"
 msgstr "for {named}"
 
+#: src/features/workflows/use-frame-words.ts
 #: src/features/workflows/workflow-drag-preview.tsx
-#: src/features/workflows/workflow-frame.tsx
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "For each"
 msgstr "For each"
+
+#: src/features/workflows/use-frame-words.ts
+msgid "For each…"
+msgstr "For each…"
 
 #: src/features/expressions/expression-editor.tsx
 msgid "For example {shown}."
@@ -6285,11 +6293,15 @@ msgstr "Idea opened on GitHub"
 msgid "Identity"
 msgstr "Identity"
 
+#: src/features/workflows/use-frame-words.ts
 #: src/features/workflows/workflow-drag-preview.tsx
-#: src/features/workflows/workflow-frame.tsx
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "If"
 msgstr "If"
+
+#: src/features/workflows/use-frame-words.ts
+msgid "If…"
+msgstr "If…"
 
 #: src/features/components/import-dialog.tsx
 msgid "Import"
@@ -7000,11 +7012,15 @@ msgstr "Loads at their bus"
 msgid "loop input"
 msgstr "loop input"
 
+#: src/features/workflows/use-frame-words.ts
 #: src/features/workflows/workflow-drag-preview.tsx
-#: src/features/workflows/workflow-frame.tsx
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "Loop until"
 msgstr "Loop until"
+
+#: src/features/workflows/use-frame-words.ts
+msgid "Loop until…"
+msgstr "Loop until…"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -9190,6 +9206,18 @@ msgstr "Running"
 #: src/features/workflows/workflow-dock.tsx
 msgid "Runs"
 msgstr "Runs"
+
+#: src/features/workflows/use-frame-words.ts
+msgid "Runs the steps inside again, pass after pass, until a test passes or the pass limit is reached."
+msgstr "Runs the steps inside again, pass after pass, until a test passes or the pass limit is reached."
+
+#: src/features/workflows/use-frame-words.ts
+msgid "Runs the steps inside once for each item of a list."
+msgstr "Runs the steps inside once for each item of a list."
+
+#: src/features/workflows/use-frame-words.ts
+msgid "Runs the steps under Then when a test passes, and those under Otherwise when it does not."
+msgstr "Runs the steps under Then when a test passes, and those under Otherwise when it does not."
 
 #. placeholder {0}: i18n.number(at + 1)
 #: src/features/series/copy-source.ts

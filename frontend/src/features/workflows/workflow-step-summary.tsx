@@ -1,21 +1,41 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import {
+	FRAME_ICONS,
 	STEP_ICONS,
 	STEP_TONE_TEXT_CLASSES,
 } from "@/features/workflows/constants";
-import { findInputParameter, stepLabel } from "@/features/workflows/steps";
+import {
+	findInputParameter,
+	type PickerEntry,
+	stepLabel,
+} from "@/features/workflows/steps";
+import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useTypeWords } from "@/features/workflows/use-type-words";
 import { stepTone } from "@/features/workflows/utils";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import { Badge } from "@/ui/badge";
 import { BoxIcon } from "@/ui/icons";
 
-export function WorkflowStepSummary({
-	step,
-}: {
-	step: WorkflowStepDescription;
-}) {
+/** What the step picker's highlighted entry is: a frame's sentence, or a step's description and values. */
+export function WorkflowStepSummary({ entry }: { entry: PickerEntry }) {
+	const words = useFrameWords();
+	if (entry.kind === "step")
+		return <WorkflowStepSummaryStep step={entry.step} />;
+	return (
+		<div className="grid content-start gap-3">
+			<div className="flex flex-wrap items-center gap-2">
+				<WorkflowStepIcon tone="node" icon={FRAME_ICONS[entry.frame]} />
+				<b className="text-sm">{words.labels[entry.frame]}</b>
+			</div>
+			<p className="text-sm text-foreground-secondary">
+				{words.descriptions[entry.frame]}
+			</p>
+		</div>
+	);
+}
+
+function WorkflowStepSummaryStep({ step }: { step: WorkflowStepDescription }) {
 	const { t } = useLingui();
 	const typeWords = useTypeWords();
 	const tone = stepTone(step.name, step.group);

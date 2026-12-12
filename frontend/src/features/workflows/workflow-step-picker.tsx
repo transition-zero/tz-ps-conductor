@@ -2,18 +2,19 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { useState } from "react";
-import { STEP_ICONS } from "@/features/workflows/constants";
+import { FRAME_ICONS, STEP_ICONS } from "@/features/workflows/constants";
 import { type Gap, resolveGap } from "@/features/workflows/form";
 import {
 	type Blocked,
-	findStep,
+	insertFrame,
 	insertStep,
 	listPickerSteps,
+	type PickerEntry,
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { stepTone } from "@/features/workflows/utils";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
@@ -39,28 +40,45 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 const GROUP_CLASS =
 	"mb-0 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:tracking-wider **:[[cmdk-group-heading]]:text-foreground-secondary **:[[cmdk-group-heading]]:uppercase";
 
+const entryValue = (entry: PickerEntry) =>
+	entry.kind === "step" ? entry.step.name : `frame:${entry.frame}`;
+
 function WorkflowStepPickerRow({
-	step,
+	entry,
 	disabled = false,
 	onSelect,
 }: {
-	step: WorkflowStepDescription;
+	entry: PickerEntry;
 	disabled?: boolean;
 	onSelect?: () => void;
 }) {
+	const words = useFrameWords();
 	return (
 		<CommandItem
-			value={step.name}
+			value={entryValue(entry)}
 			disabled={disabled}
 			onSelect={onSelect}
 			className="h-8 gap-2 rounded-md px-2 text-sm [&>svg:last-child]:hidden"
 		>
-			<WorkflowStepIcon
-				tone={stepTone(step.name, step.group)}
-				icon={STEP_ICONS.get(step.name) ?? BoxIcon}
-				className="size-5"
-			/>
-			<span className="truncate">{stepLabel(step)}</span>
+			{entry.kind === "step" ? (
+				<>
+					<WorkflowStepIcon
+						tone={stepTone(entry.step.name, entry.step.group)}
+						icon={STEP_ICONS.get(entry.step.name) ?? BoxIcon}
+						className="size-5"
+					/>
+					<span className="truncate">{stepLabel(entry.step)}</span>
+				</>
+			) : (
+				<>
+					<WorkflowStepIcon
+						tone="node"
+						icon={FRAME_ICONS[entry.frame]}
+						className="size-5"
+					/>
+					<span className="truncate">{words.entries[entry.frame]}</span>
+				</>
+			)}
 		</CommandItem>
 	);
 }
@@ -81,16 +99,19 @@ export function WorkflowStepPicker({
 	const navigate = routeApi.useNavigate();
 	const catalog = useQuery(stepListQueryOptions());
 	const steps = catalog.data?.items ?? [];
+	const words = useFrameWords();
 	const [query, setQuery] = useState("");
-	const { groups, unaddable } = listPickerSteps(
-		steps,
-		query,
-		form?.steps.length === 0,
+	const list = (text: string) =>
+		listPickerSteps(steps, text, form?.steps.length === 0, words.entries);
+	const { groups, unaddable } = list(query);
+	const entries = groups.flatMap((group) => group.entries);
+	const first = entries[0];
+	const [highlighted, setHighlighted] = useState(
+		first === undefined ? "" : entryValue(first),
 	);
-	const first = groups[0]?.steps[0]?.name ?? "";
-	const [highlighted, setHighlighted] = useState(first);
-	const shown = findStep(steps, highlighted) ?? findStep(steps, first);
-	const add = (step: WorkflowStepDescription) => {
+	const shown =
+		entries.find((entry) => entryValue(entry) === highlighted) ?? first;
+	const add = (entry: PickerEntry) => {
 		let id: string | undefined;
 		let blocked: Blocked | undefined;
 		let isGone = false;
@@ -100,7 +121,10 @@ export function WorkflowStepPicker({
 				isGone = true;
 				return current;
 			}
-			const inserted = insertStep(current, steps, place, step);
+			const inserted =
+				entry.kind === "step"
+					? insertStep(current, steps, place, entry.step)
+					: insertFrame(current, steps, place, entry.frame);
 			if ("blockedBy" in inserted) {
 				blocked = inserted;
 				return current;
@@ -109,7 +133,10 @@ export function WorkflowStepPicker({
 			return inserted.form;
 		});
 		if (blocked !== undefined) {
-			const label = stepLabel(step);
+			const label =
+				entry.kind === "step"
+					? stepLabel(entry.step)
+					: words.labels[entry.frame];
 			const frame = blocked.blockedBy;
 			const reasons: Record<Blocked["reason"], string> = {
 				reads: t`${label} cannot go here: the first step of ${frame} would read what it gives.`,
@@ -142,10 +169,8 @@ export function WorkflowStepPicker({
 						value={query}
 						onValueChange={(next) => {
 							setQuery(next);
-							setHighlighted(
-								listPickerSteps(steps, next, form?.steps.length === 0).groups[0]
-									?.steps[0]?.name ?? "",
-							);
+							const top = list(next).groups[0]?.entries[0];
+							setHighlighted(top === undefined ? "" : entryValue(top));
 						}}
 						className="text-sm"
 					/>
@@ -161,15 +186,15 @@ export function WorkflowStepPicker({
 							)}
 							{groups.map((group) => (
 								<CommandGroup
-									key={group.name ?? ""}
-									heading={group.name ?? t`Other`}
+									key={group.isFlow ? "flow" : (group.name ?? "")}
+									heading={group.isFlow ? t`Flow` : (group.name ?? t`Other`)}
 									className={GROUP_CLASS}
 								>
-									{group.steps.map((step) => (
+									{group.entries.map((entry) => (
 										<WorkflowStepPickerRow
-											key={step.name}
-											step={step}
-											onSelect={() => add(step)}
+											key={entryValue(entry)}
+											entry={entry}
+											onSelect={() => add(entry)}
 										/>
 									))}
 								</CommandGroup>
@@ -192,7 +217,11 @@ export function WorkflowStepPicker({
 							</p>
 							<Command shouldFilter={false} className="h-auto">
 								{unaddable.map((step) => (
-									<WorkflowStepPickerRow key={step.name} step={step} disabled />
+									<WorkflowStepPickerRow
+										key={step.name}
+										entry={{ kind: "step", step }}
+										disabled
+									/>
 								))}
 							</Command>
 						</CollapsibleContent>
@@ -200,7 +229,7 @@ export function WorkflowStepPicker({
 				)}
 			</div>
 			<div className="col-span-3 flex min-w-0 flex-col gap-3 p-4">
-				{shown !== undefined && <WorkflowStepSummary step={shown} />}
+				{shown !== undefined && <WorkflowStepSummary entry={shown} />}
 				<div className="mt-auto flex flex-wrap items-center gap-1.5 text-sm text-foreground-secondary">
 					<Kbd>{t`↑↓`}</Kbd>
 					{t`move`}

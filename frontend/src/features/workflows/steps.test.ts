@@ -2,9 +2,15 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
-import { findNode, ROOT, removeNode } from "@/features/workflows/form";
+import {
+	findNode,
+	listFinishedWhen,
+	ROOT,
+	removeNode,
+} from "@/features/workflows/form";
 import {
 	insertCopy,
+	insertFrame,
 	insertStep,
 	listPickerSteps,
 } from "@/features/workflows/steps";
@@ -31,8 +37,21 @@ const inserted = (
 	return result;
 };
 
+const FRAME_LABELS = {
+	loop_until: "Loop until",
+	for_each: "For each",
+	condition: "If",
+} as const;
+
 const names = (groups: ReturnType<typeof listPickerSteps>["groups"]) =>
-	groups.map((group) => [group.name, group.steps.map((step) => step.label)]);
+	groups
+		.filter((group) => !group.isFlow)
+		.map((group) => [
+			group.name,
+			group.entries.map((entry) =>
+				entry.kind === "step" ? entry.step.label : entry.frame,
+			),
+		]);
 
 const LOAD_SAVE: WorkflowForm = {
 	...RAISE_GAS,
@@ -53,6 +72,7 @@ test("groups the steps as the catalog does, with Other last", () => {
 		[...WORKFLOW_STEPS, EXTRA_STEPS[0] as WorkflowStepDescription],
 		"",
 		false,
+		FRAME_LABELS,
 	);
 
 	// Assert
@@ -66,9 +86,24 @@ test("groups the steps as the catalog does, with Other last", () => {
 
 test("finds a step by its label, name or group, case-blind", () => {
 	// Act
-	const byLabel = listPickerSteps(WORKFLOW_STEPS, "CALC", false).groups;
-	const byName = listPickerSteps(WORKFLOW_STEPS, "workflow.sol", false).groups;
-	const byGroup = listPickerSteps(WORKFLOW_STEPS, "storage", false).groups;
+	const byLabel = listPickerSteps(
+		WORKFLOW_STEPS,
+		"CALC",
+		false,
+		FRAME_LABELS,
+	).groups;
+	const byName = listPickerSteps(
+		WORKFLOW_STEPS,
+		"workflow.sol",
+		false,
+		FRAME_LABELS,
+	).groups;
+	const byGroup = listPickerSteps(
+		WORKFLOW_STEPS,
+		"storage",
+		false,
+		FRAME_LABELS,
+	).groups;
 
 	// Assert
 	expect(names(byLabel)).toEqual([["Calculate", ["Calculate"]]]);
@@ -78,10 +113,12 @@ test("finds a step by its label, name or group, case-blind", () => {
 
 test("puts Load first in an empty workflow", () => {
 	// Act
-	const { groups } = listPickerSteps(WORKFLOW_STEPS, "", true);
+	const { groups } = listPickerSteps(WORKFLOW_STEPS, "", true, FRAME_LABELS);
 
 	// Assert
-	expect(groups[0]?.steps[0]?.name).toBe("workflow.load");
+	expect(groups[0]?.entries[0]).toMatchObject({
+		step: { name: "workflow.load" },
+	});
 });
 
 test("folds away the steps this editor cannot add", () => {
@@ -90,11 +127,45 @@ test("folds away the steps this editor cannot add", () => {
 		[...WORKFLOW_STEPS, UNADDABLE_STEP],
 		"",
 		false,
+		FRAME_LABELS,
 	);
 
 	// Assert
 	expect(unaddable).toEqual([UNADDABLE_STEP]);
-	expect(groups.flatMap((group) => group.steps)).not.toContain(UNADDABLE_STEP);
+	expect(
+		groups
+			.flatMap((group) => group.entries)
+			.map((entry) => entry.kind === "step" && entry.step),
+	).not.toContain(UNADDABLE_STEP);
+});
+
+test("puts the Flow group after the catalog's groups, and finds its frames by label", () => {
+	// Act
+	const all = listPickerSteps(WORKFLOW_STEPS, "", false, FRAME_LABELS).groups;
+	const found = listPickerSteps(
+		WORKFLOW_STEPS,
+		"each",
+		false,
+		FRAME_LABELS,
+	).groups;
+
+	// Assert
+	expect(all.at(-1)).toEqual({
+		name: null,
+		isFlow: true,
+		entries: [
+			{ kind: "frame", frame: "loop_until" },
+			{ kind: "frame", frame: "for_each" },
+			{ kind: "frame", frame: "condition" },
+		],
+	});
+	expect(found).toEqual([
+		{
+			name: null,
+			isFlow: true,
+			entries: [{ kind: "frame", frame: "for_each" }],
+		},
+	]);
 });
 
 test("names a new step apart from the form it is added to", () => {
@@ -1096,4 +1167,85 @@ test("leaves a new Save's target unset when the only network input is not what i
 
 	// Assert
 	expect(findNode(added, id)).not.toHaveProperty("keywords");
+});
+
+const EMPTY_LOOP: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		RAISE_GAS.steps[0] as WorkflowNode,
+		{
+			kind: "loop_until",
+			id: "loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [],
+		},
+	],
+};
+
+test("gives an empty loop its usual test when a Solve is added to it", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			EMPTY_LOOP,
+			WORKFLOW_STEPS,
+			{ block: { owner: "loop", branch: "body" }, index: 0 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, "loop")).toMatchObject({
+		body: [
+			{ kind: "step", id: "solve" },
+			{
+				kind: "finished_when",
+				condition: { $output: "solve", attributes: ["is_feasible"] },
+				value: { $output: "solve", attributes: ["network"] },
+			},
+		],
+	});
+});
+
+test("keeps a loop's test when a Solve is added to it", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			RAISE_GAS,
+			WORKFLOW_STEPS,
+			{ block: BODY, index: 2 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	const loop = findNode(form, "raise-loop");
+	if (loop?.kind !== "loop_until") throw new Error("no loop");
+	expect(listFinishedWhen(loop)).toEqual([
+		{
+			kind: "finished_when",
+			condition: { $output: "solve", attributes: ["is_feasible"] },
+			value: { $output: "solve", attributes: ["network"] },
+		},
+	]);
+});
+
+test("lets the step below read a new frame as it read the step above", () => {
+	// Act
+	const added = insertFrame(
+		LOAD_SAVE,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		"loop_until",
+	);
+
+	// Assert
+	if ("blockedBy" in added) throw new Error("blocked");
+	expect(added.id).toBe("loop");
+	expect(added.form.steps.map((node) => node.kind)).toEqual([
+		"step",
+		"loop_until",
+		"step",
+	]);
+	expect(added.form.steps[2]).toEqual(LOAD_SAVE.steps[1]);
 });

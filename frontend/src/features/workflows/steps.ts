@@ -6,18 +6,22 @@ import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListWorkflowStepsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
+	buildFrameNode,
 	buildNodeId,
 	duplicateNode,
+	type FrameKind,
 	findNode,
 	findPlace,
 	getBlock,
 	type IdNode,
 	insertNode,
+	listFinishedWhen,
 	listIds,
 	listShown,
 	type Place,
 	SAVE_STEP,
 	setArgument,
+	setFinishedWhen,
 	updateNode,
 } from "@/features/workflows/form";
 import {
@@ -83,21 +87,35 @@ const LOAD_STEP = "workflow.load";
 
 const SOLVE_STEP = "workflow.solve";
 
+export type PickerEntry =
+	| { kind: "step"; step: WorkflowStepDescription }
+	| { kind: "frame"; frame: FrameKind };
+
 export interface PickerGroup {
-	// Null for the steps the catalog gives no group, shown as "Other".
+	// Null for the steps the catalog gives no group, shown as "Other", and for Flow.
 	name: string | null;
-	steps: WorkflowStepDescription[];
+	// The loops and the If, which the catalog does not list.
+	isFlow?: true;
+	entries: PickerEntry[];
 }
+
+const FRAME_KINDS: readonly FrameKind[] = [
+	"loop_until",
+	"for_each",
+	"condition",
+];
 
 /**
  * The steps a search finds, those this editor can add grouped by their group in
  * alphabetical order with the ungrouped last, apart from those it cannot. In an empty
- * workflow Load and its group come first.
+ * workflow Load and its group come first. The frames, found by `frameLabels`, follow
+ * as the Flow group.
  */
 export function listPickerSteps(
 	steps: readonly WorkflowStepDescription[],
 	query: string,
 	isEmpty: boolean,
+	frameLabels: Readonly<Record<FrameKind, string>>,
 ): { groups: PickerGroup[]; unaddable: WorkflowStepDescription[] } {
 	const wanted = query.trim().toLowerCase();
 	const found = steps.filter(
@@ -110,7 +128,7 @@ export function listPickerSteps(
 	const byGroup = new Map<string | null, WorkflowStepDescription[]>();
 	for (const step of found.filter((held) => held.is_editable))
 		byGroup.set(step.group, [...(byGroup.get(step.group) ?? []), step]);
-	const groups = [...byGroup]
+	const sorted = [...byGroup]
 		.map(([name, held]) => ({ name, steps: held }))
 		.sort((left, right) =>
 			left.name === null || right.name === null
@@ -118,12 +136,12 @@ export function listPickerSteps(
 				: left.name.localeCompare(right.name),
 		);
 	if (isEmpty) {
-		const at = groups.findIndex((group) =>
+		const at = sorted.findIndex((group) =>
 			group.steps.some((step) => step.name === LOAD_STEP),
 		);
-		const [held] = at === -1 ? [] : groups.splice(at, 1);
+		const [held] = at === -1 ? [] : sorted.splice(at, 1);
 		if (held !== undefined)
-			groups.unshift({
+			sorted.unshift({
 				...held,
 				steps: [
 					...held.steps.filter((step) => step.name === LOAD_STEP),
@@ -131,6 +149,19 @@ export function listPickerSteps(
 				],
 			});
 	}
+	const groups: PickerGroup[] = sorted.map(({ name, steps: held }) => ({
+		name,
+		entries: held.map((step) => ({ kind: "step", step })),
+	}));
+	const frames = FRAME_KINDS.filter(
+		(kind) => wanted === "" || frameLabels[kind].toLowerCase().includes(wanted),
+	);
+	if (frames.length > 0)
+		groups.push({
+			name: null,
+			isFlow: true,
+			entries: frames.map((frame) => ({ kind: "frame", frame })),
+		});
 	return { groups, unaddable: found.filter((step) => !step.is_editable) };
 }
 
@@ -465,8 +496,61 @@ export function insertStep(
 		...(via !== undefined && { input: { ...read, attributes: [via] } }),
 		...defaults,
 	});
-	const kept = keepLowerReading(form, next, steps, place, step.output);
+	const kept = keepLowerReading(
+		form,
+		giveUsualTest(next, place, step, id),
+		steps,
+		place,
+		step.output,
+	);
 	return "blockedBy" in kept ? kept : { form: kept, id };
+}
+
+// A Solve put in the body of a loop whose test is missing or empty becomes what the
+// loop tests: it stops once the Solve is feasible, and gives the solved network.
+function giveUsualTest(
+	form: WorkflowForm,
+	place: Place,
+	step: WorkflowStepDescription,
+	id: string,
+): WorkflowForm {
+	const loop =
+		place.block.owner === null ? undefined : findNode(form, place.block.owner);
+	if (step.name !== SOLVE_STEP || loop?.kind !== "loop_until") return form;
+	const tests = listFinishedWhen(loop);
+	const [first] = tests;
+	if (
+		tests.length > 1 ||
+		(first !== undefined && (first.condition !== null || first.value !== null))
+	)
+		return form;
+	return setFinishedWhen(form, loop.id, 0, {
+		condition: { $output: id, attributes: ["is_feasible"] },
+		value: { $output: id, attributes: ["network"] },
+	});
+}
+
+/**
+ * The form with a new frame of `kind` at `place`, under an id the form has free. An
+ * empty frame gives what flows into it, so the node below reads it as it read the node
+ * above (`keepLowerReading`).
+ */
+export function insertFrame(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	place: Place,
+	kind: FrameKind,
+): { form: WorkflowForm; id: string } | Blocked {
+	const frame = buildFrameNode(form, kind);
+	const { type } = findFlowingAt(form, steps, place);
+	const kept = keepLowerReading(
+		form,
+		insertNode(form, place, frame),
+		steps,
+		place,
+		type,
+	);
+	return "blockedBy" in kept ? kept : { form: kept, id: frame.id };
 }
 
 // Names what flows into the copy `node` wherever it reads by position.
