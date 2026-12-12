@@ -6852,6 +6852,10 @@ msgstr "Loading installed capacity"
 msgid "Loading statistics"
 msgstr "Loading statistics"
 
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "Loading steps…"
+msgstr "Loading steps…"
+
 #: src/features/networks/network-card.tsx
 msgid "Loading the map"
 msgstr "Loading the map"

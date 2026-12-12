@@ -75,7 +75,8 @@ export function WorkflowStepPicker({
 	const { t } = useLingui();
 	const { form, edit } = useWorkflowEditing();
 	const navigate = routeApi.useNavigate();
-	const steps = useQuery(stepListQueryOptions()).data?.items ?? [];
+	const catalog = useQuery(stepListQueryOptions());
+	const steps = catalog.data?.items ?? [];
 	const [query, setQuery] = useState("");
 	const { groups, unaddable } = listPickerSteps(
 		steps,
@@ -115,48 +116,54 @@ export function WorkflowStepPicker({
 		onDone(added);
 	};
 	return (
-		<Command
-			shouldFilter={false}
-			value={highlighted}
-			onValueChange={setHighlighted}
-			className="grid grid-cols-5"
-		>
+		<div className="grid grid-cols-5">
 			<div className="col-span-2 flex min-w-0 flex-col border-e">
-				<CommandInput
-					placeholder={t`Find a step`}
-					aria-label={t`Find a step`}
-					value={query}
-					onValueChange={(next) => {
-						setQuery(next);
-						setHighlighted(
-							listPickerSteps(steps, next, form?.steps.length === 0).groups[0]
-								?.steps[0]?.name ?? "",
-						);
-					}}
-					className="text-sm"
-				/>
-				<div className="flex h-80 min-h-0 flex-col">
-					<CommandList className="px-1.5 pb-1.5">
-						{groups.length === 0 && unaddable.length === 0 && (
-							<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
-						)}
-						{groups.map((group) => (
-							<CommandGroup
-								key={group.name ?? ""}
-								heading={group.name ?? t`Other`}
-								className={GROUP_CLASS}
-							>
-								{group.steps.map((step) => (
-									<WorkflowStepPickerRow
-										key={step.name}
-										step={step}
-										onSelect={() => add(step)}
-									/>
-								))}
-							</CommandGroup>
-						))}
-					</CommandList>
-				</div>
+				<Command
+					shouldFilter={false}
+					value={highlighted}
+					onValueChange={setHighlighted}
+				>
+					<CommandInput
+						placeholder={t`Find a step`}
+						aria-label={t`Find a step`}
+						value={query}
+						onValueChange={(next) => {
+							setQuery(next);
+							setHighlighted(
+								listPickerSteps(steps, next, form?.steps.length === 0).groups[0]
+									?.steps[0]?.name ?? "",
+							);
+						}}
+						className="text-sm"
+					/>
+					<div className="flex h-80 min-h-0 flex-col">
+						<CommandList className="px-1.5 pb-1.5">
+							{catalog.isPending ? (
+								<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`Loading steps…`}</p>
+							) : (
+								groups.length === 0 &&
+								unaddable.length === 0 && (
+									<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
+								)
+							)}
+							{groups.map((group) => (
+								<CommandGroup
+									key={group.name ?? ""}
+									heading={group.name ?? t`Other`}
+									className={GROUP_CLASS}
+								>
+									{group.steps.map((step) => (
+										<WorkflowStepPickerRow
+											key={step.name}
+											step={step}
+											onSelect={() => add(step)}
+										/>
+									))}
+								</CommandGroup>
+							))}
+						</CommandList>
+					</div>
+				</Command>
 				{unaddable.length > 0 && (
 					<Collapsible className="border-t px-2 py-1.5">
 						<CollapsibleTrigger className="group/more flex w-full cursor-pointer items-center gap-1 rounded-md px-1 py-1 text-start text-sm text-foreground-secondary hover:text-foreground">
@@ -170,9 +177,11 @@ export function WorkflowStepPicker({
 							<p className="px-1 pt-1 pb-0.5 text-xs text-foreground-faint">
 								{t`This editor has no control for some of their values.`}
 							</p>
-							{unaddable.map((step) => (
-								<WorkflowStepPickerRow key={step.name} step={step} disabled />
-							))}
+							<Command shouldFilter={false} className="h-auto">
+								{unaddable.map((step) => (
+									<WorkflowStepPickerRow key={step.name} step={step} disabled />
+								))}
+							</Command>
 						</CollapsibleContent>
 					</Collapsible>
 				)}
@@ -188,6 +197,6 @@ export function WorkflowStepPicker({
 					{t`close`}
 				</div>
 			</div>
-		</Command>
+		</div>
 	);
 }

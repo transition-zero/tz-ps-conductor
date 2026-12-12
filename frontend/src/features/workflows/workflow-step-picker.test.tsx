@@ -1,6 +1,7 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { listIds } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
@@ -202,6 +203,57 @@ test("folds away the steps this editor cannot add, and gives the reason once", a
 		"aria-disabled",
 		"true",
 	);
+});
+
+test("opens the folded-away steps with Enter, and adds nothing", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, UNADDABLE_STEP],
+		}),
+	);
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+	const more = await shown.findByRole("button", {
+		name: "1 more this editor cannot add",
+	});
+	more.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await shown.findByText(
+			"This editor has no control for some of their values.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+	expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+test("says the steps are loading while the catalog loads", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler(async () => {
+			await delay("infinite");
+			return { items: WORKFLOW_STEPS };
+		}),
+	);
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(await shown.findByText("Loading steps…")).toBeVisible();
+	expect(shown.queryByText("No step matches.")).toBeNull();
 });
 
 test("says why a step cannot go before a loop whose first step would not take it", async () => {
