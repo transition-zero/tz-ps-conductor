@@ -113,12 +113,16 @@ const refusal = () =>
 	);
 
 // Holds every read of the current workflow until `release`, answering what `answer` gives.
-const holdCurrentReads = (answer: () => StoredWorkflow | Response) => {
+const holdCurrentReads = (
+	answer: () => StoredWorkflow | Response,
+	entered: () => void = () => {},
+) => {
 	const { waiting, release } = gate();
 	server.use(
 		getGetWorkflowMockHandler(async ({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
 			if (asked === V6.version.version_id) return V6;
+			entered();
 			await waiting;
 			const answered = answer();
 			if (answered instanceof Response) throw answered;
@@ -724,20 +728,27 @@ test("reads past an older read of the workflow under way when a refusal names a 
 	const { queryClient } = await open();
 	const dialog = await openDialog();
 	let reads = 0;
-	const release = holdCurrentReads(() => {
-		reads += 1;
-		return reads === 1 ? V7 : V8_BY_OTHER;
-	});
+	let entered = 0;
+	const release = holdCurrentReads(
+		() => {
+			reads += 1;
+			return reads === 1 ? V7 : V8_BY_OTHER;
+		},
+		() => {
+			entered += 1;
+		},
+	);
 	void queryClient
 		.fetchQuery({
 			...storedWorkflowQueryOptions("Demo", "raise-gas"),
 			staleTime: 0,
 		})
 		.catch(() => undefined);
-	await waitFor(() => expect(reads).toBe(0));
+	await waitFor(() => expect(entered).toBe(1));
 
 	// Act
 	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(entered).toBe(2));
 	release();
 
 	// Assert
