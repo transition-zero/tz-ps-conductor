@@ -1,0 +1,246 @@
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { StoredWorkflowVersion } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowVersion";
+import {
+	getGetWorkflowMockHandler,
+	getListWorkflowVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import { RAISE_GAS, storedWorkflow } from "@/test/workflows";
+
+const HOUR = 60 * 60_000;
+
+const versionOf = (
+	number: number,
+	hoursAgo: number,
+	extra: Partial<StoredWorkflowVersion> = {},
+): StoredWorkflow => {
+	const stored = storedWorkflow("raise-gas", RAISE_GAS, number);
+	return {
+		...stored,
+		version: {
+			...stored.version,
+			created_at: new Date(Date.now() - hoursAgo * HOUR).toISOString(),
+			...extra,
+		},
+	};
+};
+
+const V1 = versionOf(1, 72);
+const V2 = versionOf(2, 30);
+const V3 = versionOf(3, 5, { restored_from: V1.version.version_id });
+const V4 = versionOf(4, 2);
+
+const serve = (
+	versions: StoredWorkflow[],
+	current: StoredWorkflow = versions.at(-1) ?? V4,
+) => {
+	server.use(
+		getGetWorkflowMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null) return current;
+			const found = versions.find((each) => each.version.version_id === asked);
+			if (found === undefined) throw new Error(`No version ${asked}`);
+			return found;
+		}),
+		getListWorkflowVersionsMockHandler({
+			items: versions.map((each) => each.version),
+		}),
+	);
+};
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const badge = (name: RegExp | string) => screen.findByRole("button", { name });
+
+// The editor's canvas takes the pointer press in jsdom, so the menus open from the keyboard.
+const openMenu = async (trigger: HTMLElement) => {
+	trigger.focus();
+	await userEvent.keyboard("{Enter}");
+	return screen.findByRole("menu");
+};
+
+const openList = async () => openMenu(await badge(/open versions/));
+
+const rowTexts = (menu: HTMLElement) =>
+	within(menu)
+		.getAllByRole("menuitem")
+		.map((row) => row.textContent);
+
+beforeEach(() => {
+	serve([V1, V2, V3, V4]);
+});
+
+test("opens the versions from the badge, newest first", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const menu = await openMenu(await badge("V4, open versions"));
+
+	// Assert
+	await within(menu).findByText("Latest");
+	expect(rowTexts(menu)).toEqual([
+		"v4Latest2h ago",
+		"v3from v15h ago",
+		"v21d ago",
+		"v13d ago",
+	]);
+});
+
+test("names a copy's source", async () => {
+	// Arrange
+	const copied = versionOf(1, 72, {
+		copied_from: {
+			project: "Demo",
+			workflow: "base-gas",
+			version_id: "base-gas-v3",
+		},
+	});
+	serve([copied, V2]);
+	await open();
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	expect(await within(menu).findByText("copy of base-gas")).toBeVisible();
+});
+
+test("finds a version", async () => {
+	// Arrange
+	await open();
+	const menu = await openList();
+	await within(menu).findByText("Latest");
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Find a version" }),
+		"from",
+	);
+
+	// Assert
+	await waitFor(() => expect(rowTexts(menu)).toEqual(["v3from v15h ago"]));
+});
+
+test("opens an old version from the list", async () => {
+	// Arrange
+	const { router } = await open();
+	const menu = await openList();
+
+	// Act
+	await userEvent.click(await within(menu).findByText("v2"));
+
+	// Assert
+	expect(
+		await screen.findByRole("status", { name: "Viewing version 2" }),
+	).toBeVisible();
+	expect(router.state.location.search).toMatchObject({
+		version: V2.version.version_id,
+	});
+	const chip = await badge("V2, read-only, open versions");
+	expect(chip.querySelector("svg.lucide-lock")).not.toBeNull();
+	const reopened = await openMenu(chip);
+	const row = within(reopened)
+		.getAllByRole("menuitem")
+		.find((each) => each.textContent?.startsWith("v2"));
+	expect(row?.textContent).toContain("viewing");
+});
+
+test("keeps the tab and step when it opens a version", async () => {
+	// Arrange
+	const { router } = await open("?tab=step&step=solve");
+	const menu = await openList();
+
+	// Act
+	await userEvent.click(await within(menu).findByText("v2"));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toMatchObject({
+			version: V2.version.version_id,
+			tab: "step",
+			step: "solve",
+		}),
+	);
+});
+
+test("returns to editing from the latest row", async () => {
+	// Arrange
+	await open(`?version=${V2.version.version_id}`);
+	await screen.findByRole("status", { name: "Viewing version 2" });
+	const menu = await openList();
+
+	// Act
+	await userEvent.click(await within(menu).findByText("Latest"));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("status", { name: /Viewing/ })).toBeNull(),
+	);
+	expect(await badge("V4, open versions")).toBeVisible();
+});
+
+test("shows the versions loading, and failing with Try again", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	let reads = 0;
+	server.use(
+		getListWorkflowVersionsMockHandler(async () => {
+			reads += 1;
+			if (reads === 1) {
+				await held;
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Server error", status: 500 },
+					{ status: 500 },
+				);
+			}
+			return { items: [V1, V2, V3, V4].map((each) => each.version) };
+		}),
+	);
+	await open();
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	await waitFor(() =>
+		expect(menu.querySelectorAll("[data-slot=skeleton]")).toHaveLength(2),
+	);
+	release();
+	expect(
+		await within(menu).findByText("Could not load the versions."),
+	).toBeVisible();
+	await userEvent.click(
+		within(menu).getByRole("button", { name: "Try again" }),
+	);
+	expect(await within(menu).findByText("Latest")).toBeVisible();
+});
+
+test("draws no badge for a new workflow", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+
+	// Act
+	await open("?draft=true");
+
+	// Assert
+	await screen.findByRole("group", { name: "Inputs" });
+	expect(screen.queryByRole("button", { name: /open versions/ })).toBeNull();
+});
