@@ -106,7 +106,7 @@ function NodeHead({
 	);
 	const run = useWorkflowNodeRun(id);
 	const labels = useWorkflowNodeStatusLabels();
-	const { start, isStarting } = useStartWorkflowRun();
+	const { start, isBusy } = useStartWorkflowRun();
 	const staleFrom = stale.get(id);
 	const isLoop = (owner: string) => {
 		const kind = findNode(form, owner)?.kind;
@@ -172,7 +172,7 @@ function NodeHead({
 							variant="outline"
 							size="sm"
 							className="w-fit"
-							disabled={isStarting}
+							disabled={isBusy}
 							onClick={() => start({ upTo: runKey })}
 						>
 							<PlayIcon />
@@ -315,7 +315,7 @@ export function WorkflowOutputPane({
 		select: (context) => context.opens,
 	});
 	const { form, runs } = useWorkflowRunContext();
-	const { start, isStarting } = useStartWorkflowRun();
+	const { start, isBusy } = useStartWorkflowRun();
 	const node =
 		selected === undefined || form === null
 			? undefined
@@ -328,7 +328,7 @@ export function WorkflowOutputPane({
 		return (
 			<div className="m-4 grid justify-items-center gap-3 rounded-xl border border-dashed p-8">
 				<p className="font-medium">{t`This workflow has not run yet.`}</p>
-				<Button disabled={isStarting} onClick={() => start({})}>
+				<Button disabled={isBusy} onClick={() => start({})}>
 					<PlayIcon />
 					{t`Save and run`}
 				</Button>

@@ -179,7 +179,11 @@ function readValue(
 			const number = Number(text.trim());
 			if (!Number.isFinite(number))
 				return { refusal: variable.type === "int" ? "whole" : "number" };
-			if (variable.type === "int" && !Number.isSafeInteger(number))
+			// Number rounds a long fraction onto a whole number, so the text is checked as typed.
+			if (
+				variable.type === "int" &&
+				(!Number.isSafeInteger(number) || !/^[+-]?\d+$/.test(text.trim()))
+			)
 				return { refusal: "whole" };
 			return { value: number };
 		}

@@ -11,6 +11,7 @@ import {
 	getListWorkflowRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
+	getCheckWorkflowMockHandler,
 	getCreateWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
@@ -515,6 +516,36 @@ test("reads the newer version again on a stale start", async () => {
 	);
 });
 
+test("shows a stale start's refusal when the newer version cannot be read", async () => {
+	// Arrange
+	answerSaves();
+	answerStarts(() => {
+		editStored(60);
+		server.use(
+			getGetWorkflowMockHandler(() => {
+				throw HttpResponse.json({ detail: "down" }, { status: 500 });
+			}),
+		);
+		return problem(
+			412,
+			"precondition-failed",
+			"Workflow changed since the version the If-Match names",
+		);
+	});
+	await open();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/The version was saved, but the run was not started\. Workflow changed since/,
+		),
+	).toBeVisible();
+});
+
 test("shows the server's detail on any other refusal", async () => {
 	// Arrange
 	const refusals = [
@@ -688,6 +719,7 @@ test("sends a new key once the runs read after a server error list the run as en
 	await open();
 	await userEvent.click(await runButton());
 	await screen.findByText("The server failed.");
+	await screen.findByRole("treeitem", { name: /^Load step load, Failed/ });
 
 	// Act
 	await userEvent.click(await runButton());
@@ -985,8 +1017,20 @@ test("runs while the check refuses, through the save's refusal", async () => {
 		}),
 	);
 	const sent = answerStarts();
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message: "Name a network.",
+				step_id: "load",
+				parameter: null,
+				location: "body.workflow.steps.0",
+			},
+		}),
+	);
 	await open();
 	editStored(50);
+	await screen.findByRole("button", { name: "1 problem" });
 
 	// Act
 	await userEvent.click(await runButton());
@@ -1097,6 +1141,9 @@ test("starts nothing from a toolbar while a save is in flight", async () => {
 	const solve = await screen.findByRole("treeitem", {
 		name: /^Solve step solve/,
 	});
+	expect(
+		within(solve).getByRole("button", { name: "Run to here" }),
+	).toBeDisabled();
 	await userEvent.click(
 		within(solve).getByRole("button", { name: "Run to here" }),
 	);
