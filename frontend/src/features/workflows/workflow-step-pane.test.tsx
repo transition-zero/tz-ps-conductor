@@ -1684,6 +1684,23 @@ test("shows the value Undo restores in a JSON box left invalid", async () => {
 	expect(screen.queryByText("This is not valid JSON.")).toBeNull();
 });
 
+test("empties a JSON box left invalid when Undo unsets its value", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const field = await (await pane()).findByLabelText("Extra");
+	await typeIn(field, "[[2]");
+	await typeIn(field, "x");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await expect.poll(() => tuneKeywords()).toBeUndefined();
+	expect(field).toHaveValue("");
+	expect(screen.queryByText("This is not valid JSON.")).toBeNull();
+});
+
 test("shows the number Undo restores in a box left invalid", async () => {
 	// Arrange
 	serveExtra([

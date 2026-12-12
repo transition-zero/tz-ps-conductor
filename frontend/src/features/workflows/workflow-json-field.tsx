@@ -6,11 +6,12 @@ import { Textarea } from "@/ui/textarea";
 const written = (value: WorkflowValue | undefined) =>
 	value === undefined ? "" : JSON.stringify(value, null, 2);
 
+// Null when the text does not parse, which no value's `JSON.stringify` returns.
 const readBack = (text: string) => {
 	try {
 		return JSON.stringify(text.trim() === "" ? undefined : JSON.parse(text));
 	} catch {
-		return undefined;
+		return null;
 	}
 };
 
