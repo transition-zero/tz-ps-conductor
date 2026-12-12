@@ -16,6 +16,7 @@ import {
 import { findStopTestBreak } from "@/features/workflows/scope";
 import {
 	type Blocked,
+	findStep,
 	insertCopy,
 	readsByPosition,
 	stepListQueryOptions,
@@ -82,8 +83,10 @@ export function useWorkflowNodeActions(id: string) {
 			? t`${id} cannot be duplicated: its copy would start from what it gives, and its passes give something else.`
 			: t`${id} cannot be duplicated: the branches of its copy would give different types.`;
 	};
+	// A step the catalog lacks may read the previous result, so a delete points it at
+	// the deleted step rather than leaving it to read the one before.
 	const readsPrevious = (held: WorkflowStepNode) =>
-		readsByPosition(held, steps);
+		findStep(steps, held.step) === undefined || readsByPosition(held, steps);
 	return {
 		canMoveUp: place !== undefined && place.index > 0,
 		canMoveDown: place !== undefined && place.index < shown.length - 1,
@@ -122,33 +125,28 @@ export function useWorkflowNodeActions(id: string) {
 		},
 		remove: () => {
 			if (form === null || steps === undefined) return;
-			const removal = removeNode(form, id, readsPrevious);
-			if ("blockedBy" in removal) {
-				const { blockedBy } = removal;
-				toast.add({
-					title: t`${id} cannot be deleted: ${blockedBy} after it reads it.`,
-					type: "error",
-				});
-				return;
-			}
-			const loop = findStopTestBreak(form, removal.form, steps);
-			if (loop !== undefined) {
-				toast.add({
-					title: t`${id} cannot be deleted: the stop test of ${loop} reads it.`,
-					type: "error",
-				});
+			let refusal: string | undefined;
+			edit((current) => {
+				const removed = removeNode(current, id, readsPrevious);
+				if ("blockedBy" in removed) {
+					const { blockedBy } = removed;
+					refusal = t`${id} cannot be deleted: ${blockedBy} after it reads it.`;
+					return current;
+				}
+				const loop = findStopTestBreak(current, removed.form, steps);
+				if (loop !== undefined) {
+					refusal = t`${id} cannot be deleted: the stop test of ${loop} reads it.`;
+					return current;
+				}
+				return removed.form;
+			});
+			if (refusal !== undefined) {
+				toast.add({ title: refusal, type: "error" });
 				return;
 			}
 			const index = place?.index ?? 0;
 			const next =
 				shown[index + 1]?.id ?? shown[index - 1]?.id ?? place?.block.owner;
-			edit((current) => {
-				const removed = removeNode(current, id, readsPrevious);
-				return "form" in removed &&
-					findStopTestBreak(current, removed.form, steps) === undefined
-					? removed.form
-					: current;
-			});
 			if (
 				selected !== undefined &&
 				(selected === id || listOwners(form, selected).includes(id))
