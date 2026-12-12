@@ -41,7 +41,7 @@ export function WorkflowNodeToolbar({
 }) {
 	const { t } = useLingui();
 	const actions = useWorkflowNodeActions(id);
-	const { isLive, form, shown } = useWorkflowRunContext();
+	const { live, form, shown } = useWorkflowRunContext();
 	const run = useWorkflowNodeRun(id);
 	const isOutputShown = useWorkflowOutputShown(id);
 	const showOutput = useWorkflowPasses((state) => state.showOutput);
@@ -69,7 +69,7 @@ export function WorkflowNodeToolbar({
 				className,
 			)}
 		>
-			{key !== undefined && !isLive && (
+			{key !== undefined && live === undefined && (
 				<>
 					<Button
 						variant="ghost"

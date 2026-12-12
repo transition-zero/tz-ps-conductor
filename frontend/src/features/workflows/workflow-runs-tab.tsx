@@ -8,7 +8,7 @@ import { PlayIcon } from "@/ui/icons";
 /** The dock's Runs tab: the ways to run at its top, or Save and run when there are no runs. */
 export function WorkflowRunsTab({ isReadOnly }: { isReadOnly: boolean }) {
 	const { t } = useLingui();
-	const { runs, isLive } = useWorkflowRunContext();
+	const { runs, live } = useWorkflowRunContext();
 	const { start, isBusy } = useStartWorkflowRun();
 	if (runs === undefined || runs.length === 0)
 		return (
@@ -25,7 +25,7 @@ export function WorkflowRunsTab({ isReadOnly }: { isReadOnly: boolean }) {
 	if (isReadOnly) return null;
 	return (
 		<div className="p-4">
-			<WorkflowRunActions as="list" disabled={isLive || isBusy} />
+			<WorkflowRunActions as="list" disabled={live !== undefined || isBusy} />
 		</div>
 	);
 }

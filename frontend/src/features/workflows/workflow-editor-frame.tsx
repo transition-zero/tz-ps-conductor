@@ -20,6 +20,7 @@ import { findNode } from "@/features/workflows/form";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
+import { useViewedForm } from "@/features/workflows/use-viewed-form";
 import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
 import {
@@ -61,6 +62,8 @@ import {
 } from "@/ui/resizable";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
+const NO_STALE: ReadonlyMap<string, string> = new Map();
 
 export function WorkflowEditorFrame() {
 	const { t } = useLingui();
@@ -126,15 +129,18 @@ function EditorBody({
 	const navigate = routeApi.useNavigate();
 	const step = routeApi.useSearch({ select: (search) => search.step });
 	const version = routeApi.useSearch({ select: (search) => search.version });
+	const run = routeApi.useSearch({ select: (search) => search.run });
 	const view = useWorkflowView();
 	const isReadOnly = view.kind !== "editing";
+	const viewedForm = useViewedForm(view);
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
 	const slot = useEditedSlot(project, workflow, opens);
 	const shown = useShownWorkflow(project, workflow, slot);
 	const form = shown?.form;
 	const viewed = view.kind === "version" ? view.stored : undefined;
-	const shownForm = isReadOnly ? viewed?.workflow : form;
+	const graph = view.kind === "run" ? view.graph : undefined;
+	const shownForm = isReadOnly ? viewedForm : form;
 	// The code may still be an older form's, which holds a step the form no longer does.
 	const marked =
 		step === undefined ||
@@ -144,19 +150,24 @@ function EditorBody({
 			? step
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
-	const viewedCheck = useWorkflowCheck(project, null, viewed);
+	const viewedCheck = useWorkflowCheck(project, null, viewed ?? graph);
 	const current = shown?.stored?.version.version_id;
 	const isIgnoredVersion =
 		version !== undefined &&
-		!isReadOnly &&
-		(opens === "draft" || current !== undefined);
+		(view.kind === "run" ||
+			(!isReadOnly && (opens === "draft" || current !== undefined)));
+	const isIgnoredRun = run !== undefined && opens === "draft";
 	useEffect(() => {
-		if (isIgnoredVersion)
+		if (isIgnoredVersion || isIgnoredRun)
 			void navigate({
-				search: (prev) => ({ ...prev, version: undefined }),
+				search: (prev) => ({
+					...prev,
+					...(isIgnoredVersion && { version: undefined }),
+					...(isIgnoredRun && { run: undefined }),
+				}),
 				replace: true,
 			});
-	}, [isIgnoredVersion, navigate]);
+	}, [isIgnoredVersion, isIgnoredRun, navigate]);
 	const { saveProblems } = useSaveWorkflow();
 	const leaving = useWorkflowLeaveGuard(project, workflow, opens);
 	const problems = useWorkflowProblems(
@@ -168,25 +179,42 @@ function EditorBody({
 		(state) =>
 			(workflowDraftOf(state.drafts, project, workflow, slot)?.edits ?? 0) > 0,
 	);
-	const runs = useWorkflowRuns(project, workflow, opens === "stored");
+	const runs = useWorkflowRuns(
+		project,
+		workflow,
+		opens === "stored",
+		view.kind === "run" ? view.runId : undefined,
+	);
 	useWorkflowRunEnded(workflow, runs);
+	const isRunView = view.kind === "run";
 	const { ran, stale } = useWorkflowStaleSteps(
 		project,
 		workflow,
 		isReadOnly ? null : (form ?? null),
-		runs.shown,
+		isRunView ? undefined : runs.shown,
 	);
 	const runContext = useMemo(
-		() => ({
-			...runs,
-			form: form ?? null,
-			ran,
-			drawsStatuses: !isReadOnly,
-			stale,
-		}),
-		[runs, form, ran, isReadOnly, stale],
+		() =>
+			isRunView
+				? {
+						...runs,
+						form: viewedForm,
+						ran: viewedForm,
+						drawsStatuses: true,
+						stale: NO_STALE,
+					}
+				: {
+						...runs,
+						form: form ?? null,
+						ran,
+						drawsStatuses: !isReadOnly,
+						stale,
+					},
+		[runs, form, ran, isReadOnly, stale, isRunView, viewedForm],
 	);
-	useWorkflowRunFollow(runContext);
+	useWorkflowRunFollow(
+		isRunView ? { ...runContext, drawsStatuses: false } : runContext,
+	);
 	const shownRunId = runs.shown?.id;
 	useEffect(() => {
 		useWorkflowPasses.getState().showRun(shownRunId);
@@ -250,7 +278,11 @@ function EditorBody({
 							minSize={DESIGNER_WIDTH_MIN}
 							className="min-w-0 bg-background"
 						>
-							{view.kind === "version" ? (
+							{view.kind === "run" ? (
+								viewedForm === null ? null : (
+									<WorkflowCanvas form={viewedForm} />
+								)
+							) : view.kind === "version" ? (
 								viewed === undefined ? (
 									<WorkflowVersionUnread view={view} />
 								) : viewed.workflow === null ? (
@@ -280,20 +312,21 @@ function EditorBody({
 						>
 							<WorkflowDock
 								defaultTab={
-									(isReadOnly ? viewed?.workflow : shown?.form) === null
+									(view.kind === "version" ? viewed?.workflow : shown?.form) ===
+									null
 										? "code"
 										: "output"
 								}
 								output={
 									<WorkflowOutputPane
 										selected={marked}
-										isReadOnly={isReadOnly}
+										isReadOnly={view.kind === "version"}
 									/>
 								}
 								runs={<WorkflowRunsTab isReadOnly={isReadOnly} />}
 								step={
 									<WorkflowStepPane
-										form={(isReadOnly ? viewed?.workflow : shown?.form) ?? null}
+										form={(isReadOnly ? viewedForm : shown?.form) ?? null}
 										selected={step}
 									/>
 								}

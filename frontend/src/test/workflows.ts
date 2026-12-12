@@ -8,6 +8,7 @@ import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraph } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraph";
 import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workflowRunNode";
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
 import type { WorkflowRunPass } from "@tz-ps-conductor/sdk/generated/model/workflowRunPass";
@@ -573,6 +574,28 @@ export const workflowRun = (
 	submitted_at: "2026-12-12T10:00:00Z",
 	started_at: "2026-12-12T10:00:01Z",
 	finished_at: "2026-12-12T10:00:30Z",
+	...overrides,
+});
+
+// A run's graph, whose values hold the network it pinned.
+export const runGraph = (
+	form: WorkflowForm,
+	overrides: Partial<WorkflowRunGraph> = {},
+): WorkflowRunGraph => ({
+	id: RUN_ID,
+	name: form.name,
+	project: "Demo",
+	code: RAISE_GAS_CODE,
+	workflow: form,
+	step_descriptions: {},
+	values: {
+		base: {
+			project: "Demo",
+			name: "short-of-supply",
+			version_id: "short-of-supply-v3",
+		},
+		gas_price: 40,
+	},
 	...overrides,
 });
 

@@ -8,6 +8,8 @@ import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
 import {
+	getGetWorkflowRunQueryKey,
+	getGetWorkflowRunQueryOptions,
 	getListWorkflowRunNodesQueryKey,
 	getListWorkflowRunStepsQueryKey,
 	getListWorkflowRunsQueryKey,
@@ -130,6 +132,9 @@ const runNodesQueryOptions = (
 				void client.invalidateQueries({
 					queryKey: getListWorkflowsQueryKey(project),
 				});
+				void client.invalidateQueries({
+					queryKey: getGetWorkflowRunQueryKey(id),
+				});
 				// An invalidation joins a first read in flight, which may predate the end.
 				const stepsKey = getListWorkflowRunStepsQueryKey(id);
 				void client
@@ -159,14 +164,16 @@ export interface WorkflowRuns {
 }
 
 /**
- * The workflow's newest runs, and the run the canvas shows, the newest, with its node
- * statuses and steps. The shown run's status follows its nodes once they are read,
- * since they are polled more often than the list.
+ * The workflow's newest runs, and the run the canvas shows, `viewedRunId` or else the
+ * newest, with its node statuses and steps. The shown run's status follows its nodes
+ * once they are read, since they are polled more often than the list. `live` is the
+ * workflow's live run, whichever run is shown.
  */
 export function useWorkflowRuns(
 	project: string,
 	name: string,
 	isStored: boolean,
+	viewedRunId?: string,
 ): WorkflowRuns {
 	const list = useQuery({
 		...workflowRunsQueryOptions(project, name),
@@ -177,27 +184,40 @@ export function useWorkflowRuns(
 				: false,
 	});
 	const runs = isStored ? list.data?.items : undefined;
-	const newest = runs?.[0];
-	const isListedLive = isRunLive(newest);
+	const isViewing = isStored && viewedRunId !== undefined;
+	const viewedQuery = useQuery({
+		...getGetWorkflowRunQueryOptions(viewedRunId ?? ""),
+		enabled: isViewing,
+		refetchInterval: ({ state }) =>
+			isRunLive(state.data) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
+	const viewed =
+		viewedQuery.data?.project === project && viewedQuery.data.name === name
+			? viewedQuery.data
+			: undefined;
+	const base = isViewing ? viewed : runs?.[0];
+	const isListedLive = isRunLive(base);
 	const nodesQuery = useQuery({
-		...runNodesQueryOptions(project, newest?.id ?? "", isListedLive),
-		enabled: newest !== undefined,
+		...runNodesQueryOptions(project, base?.id ?? "", isListedLive),
+		enabled: base !== undefined,
 	});
 	const nodes = nodesQuery.data;
-	const nodesError = newest === undefined ? null : nodesQuery.error;
+	const nodesError = base === undefined ? null : nodesQuery.error;
 	const isLive = nodes === undefined ? isListedLive : isRunLive(nodes);
 	const steps = useQuery({
-		...runStepsQueryOptions(newest?.id ?? ""),
-		enabled: newest !== undefined,
+		...runStepsQueryOptions(base?.id ?? ""),
+		enabled: base !== undefined,
 		refetchInterval: ({ state }) =>
 			isLive && !isClientError(state.error) ? WORKFLOW_RUN_POLL_MS : false,
 	}).data;
 	const shown = useMemo(
 		() =>
-			newest !== undefined && nodes !== undefined
-				? { ...newest, status: nodes.status }
-				: newest,
-		[newest, nodes],
+			base !== undefined && nodes !== undefined
+				? { ...base, status: nodes.status }
+				: base,
+		[base, nodes],
 	);
 	const stepMap = useMemo(
 		() => new Map((steps ?? []).map((step) => [step.step_key, step])),
@@ -207,12 +227,14 @@ export function useWorkflowRuns(
 		() => ({
 			runs,
 			shown,
-			live: isLive ? shown : runs?.slice(1).find(isRunLive),
-			nodes: newest === undefined ? undefined : nodes,
+			live: isLive
+				? shown
+				: runs?.find((run) => run.id !== shown?.id && isRunLive(run)),
+			nodes: base === undefined ? undefined : nodes,
 			nodesError,
 			steps: stepMap,
 			isLive,
 		}),
-		[runs, shown, isLive, newest, nodes, nodesError, stepMap],
+		[runs, shown, isLive, base, nodes, nodesError, stepMap],
 	);
 }
