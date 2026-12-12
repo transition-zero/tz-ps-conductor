@@ -31,10 +31,10 @@ export const Route = createFileRoute(
 	}): Promise<{ opens: "draft" | "stored" }> => {
 		const { project, workflow } = params;
 		if (!isWorkflowName(workflow)) throw notFound();
-		const capabilities = await queryClient
-			.query({ ...getGetCapabilitiesQueryOptions(), staleTime: "static" })
-			.catch(() => undefined);
-		if (!workflowsAvailable(capabilities)) return { opens: "stored" };
+		const capabilitiesQuery = {
+			...getGetCapabilitiesQueryOptions(),
+			staleTime: "static" as const,
+		};
 		const draft = workflowDraftOf(
 			useWorkflowDrafts.getState().drafts,
 			project,
@@ -43,10 +43,19 @@ export const Route = createFileRoute(
 		const unversioned =
 			draft !== undefined && draft.baseVersionId === undefined;
 		const showing = { project, workflow, draft: search.draft === true, cause };
-		if (search.draft && unversioned) {
+		if (
+			search.draft &&
+			unversioned &&
+			workflowsAvailable(queryClient.getQueryData(capabilitiesQuery.queryKey))
+		) {
+			void queryClient.prefetchQuery(capabilitiesQuery);
 			markShown(showing);
 			return { opens: "draft" };
 		}
+		const capabilities = await queryClient
+			.query(capabilitiesQuery)
+			.catch(() => undefined);
+		if (!workflowsAvailable(capabilities)) return { opens: "stored" };
 		try {
 			await queryAgainIfCancelled(queryClient, {
 				...getGetWorkflowQueryOptions(project, workflow),

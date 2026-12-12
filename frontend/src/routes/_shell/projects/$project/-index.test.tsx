@@ -47,6 +47,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -2499,6 +2500,46 @@ test("lists stored workflows with their last run and update time", async () => {
 	expect(row("raise-gas").getByText(/Succeeded/)).toBeVisible();
 	expect(row("retire-coal").getByText(/Failed/)).toBeVisible();
 	expect(row("storage-sizing").getByText("Never run")).toBeVisible();
+});
+
+test("reads the workflows again while a run is live, and stops when it has settled", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	let reads = 0;
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			reads += 1;
+			return {
+				items: [
+					storedWorkflow(
+						"raise-gas",
+						"2026-12-01T10:00:00Z",
+						workflowRun(reads === 1 ? "running" : "succeeded", null, null),
+					),
+				],
+			};
+		}),
+	);
+	await openPage();
+	const row = () =>
+		within(
+			workflowsGrid()
+				.getByText("raise-gas")
+				.closest("[role=row]") as HTMLElement,
+		);
+	await screen.findByRole("grid", { name: "Workflows" });
+	expect(row().getByText(/Running/)).toBeVisible();
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	await waitFor(() => expect(row().getByText(/Succeeded/)).toBeVisible());
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 2));
+	expect(reads).toBe(2);
 });
 
 test("hides workflows only a run names", async () => {

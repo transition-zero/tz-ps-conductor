@@ -12,7 +12,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import type { GroupProps, PanelProps } from "react-resizable-panels";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
@@ -26,6 +26,7 @@ import {
 	waitFor,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
@@ -158,6 +159,52 @@ test("says so when the browser cannot discard the draft from the bar", async () 
 	).toBeVisible();
 	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/sweep");
 	expect(screen.getByText("Unsaved")).toBeVisible();
+});
+
+test("opens a draft while the capabilities read has not answered", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(async () => {
+			await delay("infinite");
+			return capabilities();
+		}),
+	);
+	await draftWorkflow("Demo", "sweep-carbon-price");
+
+	// Act
+	await open("sweep-carbon-price", "?draft=true");
+
+	// Assert
+	expect(await screen.findByText("Unsaved")).toBeVisible();
+});
+
+test("leaves the user where they went when a discard waits for another tab's lock", async () => {
+	// Arrange
+	await draftWorkflow("Demo", "sweep");
+	await draftWorkflow("Demo", "other");
+	const { router } = await open("sweep", "?draft=true");
+	await screen.findByText("Unsaved");
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).pending).toHaveLength(1),
+	);
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "other" },
+		search: { draft: true },
+	});
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			Object.keys(useWorkflowDrafts.getState().drafts["Demo"] ?? {}),
+		).toEqual(["other"]),
+	);
+	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/other");
 });
 
 test("opens a stored workflow", async () => {
