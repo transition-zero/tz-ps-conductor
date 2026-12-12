@@ -11,7 +11,6 @@ import { getListWorkflowsQueryKey } from "@tz-ps-conductor/sdk/generated/workflo
 import {
 	createWorkflow,
 	getGetWorkflowQueryKey,
-	getGetWorkflowQueryOptions,
 	getListWorkflowVersionsQueryKey,
 	getSaveWorkflowMutationKey,
 	saveWorkflow,
@@ -29,6 +28,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -153,7 +153,7 @@ export function useSaveWorkflow(): {
 						exact: true,
 					});
 					const read = await queryClient.fetchQuery({
-						...getGetWorkflowQueryOptions(project, workflow),
+						...storedWorkflowQueryOptions(project, workflow),
 						staleTime: 0,
 					});
 					if (sending.baseVersionId !== undefined)

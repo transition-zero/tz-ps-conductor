@@ -314,6 +314,55 @@ test("reads the workflow again when a restore's answer cancels the read of a new
 	expect(latest).not.toHaveAttribute("aria-disabled");
 });
 
+test("keeps the newer version the versions read in over an older read of the workflow that lands after it", async () => {
+	// Arrange
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => ({ ...form, description: "Edited" }),
+				{ base: { form: RAISE_GAS, baseVersionId: V3.version.version_id } },
+			),
+	);
+	await useWorkflowDrafts.getState().flush();
+	let reads = 0;
+	server.use(
+		getGetWorkflowMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw new Error("Not served");
+			reads += 1;
+			return reads === 1 ? V4 : V3;
+		}),
+		getListWorkflowVersionsMockHandler({
+			items: [V1, V2, V3, V4].map((each) => each.version),
+		}),
+	);
+	await openList();
+	expect(await badge("V4, open versions")).toBeVisible();
+
+	// Act
+	await act(async () => {
+		localStorage.setItem(
+			"conductor:workflow-drafts",
+			JSON.stringify({ state: { drafts: {} }, version: 1 }),
+		);
+		await useWorkflowDrafts.persist.rehydrate();
+	});
+
+	// Assert
+	await waitFor(() => expect(reads).toBeGreaterThan(1));
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	expect(await badge("V4, open versions")).toBeVisible();
+});
+
 test("offers no way back to the latest version the workflow read is still behind", async () => {
 	// Arrange
 	serve([V1, V2, V3], V3);

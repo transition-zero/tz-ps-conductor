@@ -3,6 +3,7 @@ import { useMatch } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { isApiNotFound } from "@/lib/errors";
 
 export type WorkflowView =
@@ -31,7 +32,7 @@ export function useWorkflowView(): WorkflowView {
 	const version = match?.search.version;
 	const opensStored = match?.context.opens === "stored";
 	const current = useQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
+		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 		enabled: opensStored && version !== undefined,
 	}).data?.version.version_id;

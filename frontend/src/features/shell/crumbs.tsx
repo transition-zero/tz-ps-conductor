@@ -16,7 +16,6 @@ import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/proj
 import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getGetWorkflowQueryKey,
-	getGetWorkflowQueryOptions,
 	getListWorkflowVersionsQueryOptions,
 	getWorkflow,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
@@ -49,6 +48,7 @@ import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import {
 	storedWorkflowNames,
+	storedWorkflowQueryOptions,
 	unversionedDraftNames,
 	workflowsAvailable,
 } from "@/features/workflows/utils";
@@ -947,7 +947,7 @@ function WorkflowVersionList({
 		shouldThrow: false,
 	})?.search;
 	const stored = useQuery({
-		...getGetWorkflowQueryOptions(project, name),
+		...storedWorkflowQueryOptions(project, name),
 		staleTime: "static",
 	}).data;
 	const versions = useQuery(getListWorkflowVersionsQueryOptions(project, name));
@@ -1094,7 +1094,7 @@ export function WorkflowVersionBadge({
 	const view = useWorkflowView();
 	const isShown = workflowsAvailable(capabilities.data) && opens === "stored";
 	const stored = useQuery({
-		...getGetWorkflowQueryOptions(project, name),
+		...storedWorkflowQueryOptions(project, name),
 		staleTime: "static",
 		enabled: isShown,
 	}).data;

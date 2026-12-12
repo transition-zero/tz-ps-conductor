@@ -2,13 +2,13 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useRestoreWorkflow } from "@/features/workflows/use-restore-workflow";
 import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -40,7 +40,7 @@ export function WorkflowRestoreDialog({
 		onOpenChange(false);
 	};
 	const current = useQuery({
-		...getGetWorkflowQueryOptions(project, name),
+		...storedWorkflowQueryOptions(project, name),
 		staleTime: "static",
 	}).data;
 	const isSaving =

@@ -5,7 +5,6 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect, useState } from "react";
 import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import {
@@ -17,6 +16,7 @@ import {
 	newerOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { Button } from "@/ui/button";
 import { TriangleAlertIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
@@ -28,7 +28,7 @@ const readAgain = (
 	workflow: string,
 ) =>
 	queryClient.fetchQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
+		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: 0,
 	});
 
@@ -54,7 +54,7 @@ export function WorkflowNewerVersionBanner({
 			workflowDraftOf(state.drafts, project, workflow, "stored")?.baseVersionId,
 	);
 	const stored = useQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
+		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 	}).data;
 	const isSaving =

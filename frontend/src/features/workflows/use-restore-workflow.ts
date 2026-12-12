@@ -6,7 +6,6 @@ import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/stored
 import { getListWorkflowsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getGetWorkflowQueryKey,
-	getGetWorkflowQueryOptions,
 	getListWorkflowVersionsQueryKey,
 	restoreWorkflowVersion,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
@@ -17,6 +16,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -96,7 +96,7 @@ export function useRestoreWorkflow(project: string, name: string) {
 			await queryClient.cancelQueries({ queryKey: workflowKey, exact: true });
 			// The editor reads the workflow as static, which an invalidation does not read again.
 			await queryClient.fetchQuery({
-				...getGetWorkflowQueryOptions(project, name),
+				...storedWorkflowQueryOptions(project, name),
 				staleTime: 0,
 			});
 			setProblem({

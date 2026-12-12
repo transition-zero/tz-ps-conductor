@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useCallback } from "react";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
@@ -11,6 +10,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowView } from "@/features/workflows/use-workflow-view";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
@@ -40,7 +40,7 @@ export function useWorkflowEditing(): WorkflowEditing {
 	const view = useWorkflowView();
 	const shownForm = useShownWorkflow(project, workflow, slot)?.form ?? null;
 	const stored = useQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
+		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 		enabled: slot === "stored",
 	}).data;

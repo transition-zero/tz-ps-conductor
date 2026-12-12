@@ -1,9 +1,14 @@
 import { t } from "@lingui/core/macro";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import {
+	getGetWorkflowQueryOptions,
+	getWorkflow,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
@@ -26,6 +31,24 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, slots]) =>
 		slots.draft === undefined ? [] : [name],
 	);
+
+/**
+ * The current version of a stored workflow. Every read of it keeps the newer of what
+ * it read and what the cache holds, since a read that started earlier can land later.
+ */
+export const storedWorkflowQueryOptions = (project: string, name: string) =>
+	getGetWorkflowQueryOptions(project, name, undefined, {
+		query: {
+			queryFn: async ({ client, queryKey, signal }) => {
+				const read = await getWorkflow(project, name, undefined, { signal });
+				const held = client.getQueryData<StoredWorkflow>(queryKey);
+				return held !== undefined &&
+					held.version.version_number > read.version.version_number
+					? held
+					: read;
+			},
+		},
+	});
 
 /** Scrolls the node `id` into view; false when it is not drawn. */
 export function scrollToNode(id: string): boolean {
