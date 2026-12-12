@@ -18,6 +18,7 @@ import {
 	RAISE_GAS,
 	RAISE_GAS_CODE,
 	storedWorkflow,
+	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
 const pill = (name: string) => screen.findByRole("treeitem", { name });
@@ -26,6 +27,13 @@ const open = (search = "") =>
 	renderWithRouter({
 		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
 	});
+
+const serveSteps = (steps: WorkflowForm["steps"]) =>
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", { ...EMPTY_WORKFLOW("raise-gas"), steps }),
+		),
+	);
 
 beforeEach(() => {
 	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", RAISE_GAS)));
@@ -179,6 +187,74 @@ test("draws a step named for an object's own property", async () => {
 	expect(await pill("constructor step odd")).toBeVisible();
 });
 
+const LIMITED = {
+	name: "extra.limited",
+	version: 1,
+	label: "Limited",
+	group: null,
+	description: null,
+	package: "tz-extra",
+	is_editable: true,
+	parameters: [
+		{
+			name: "limit",
+			type: { kind: "number" as const, is_nullable: true },
+			is_required: false,
+			is_keyword_only: true,
+			default: 5,
+		},
+	],
+	output: { kind: "network" as const, is_nullable: false },
+};
+
+test("draws an explicit null as none, not as the default", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({ items: [...WORKFLOW_STEPS, LIMITED] }),
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "step",
+						id: "cap",
+						step: "extra.limited",
+						keywords: { limit: null },
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	const cap = await pill("Limited step cap");
+	expect(within(cap).getByText("none")).toBeVisible();
+	expect(within(cap).queryByText("5")).toBeNull();
+});
+
+test("draws the version a network reference is pinned to", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { project: "Demo", name: "base", version_id: "v-7" },
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(await pill("Load step load")).getByText("Demo / base · version v-7"),
+	).toBeVisible();
+});
+
 test("draws the steps when the catalog cannot be read", async () => {
 	// Arrange
 	server.use(
@@ -278,13 +354,6 @@ test("opens an unreadable workflow on the Code tab", async () => {
 	).toBeVisible();
 });
 
-const serveSteps = (steps: WorkflowForm["steps"]) =>
-	server.use(
-		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", { ...EMPTY_WORKFLOW("raise-gas"), steps }),
-		),
-	);
-
 test("draws a loop until with its test, limit and what it gives", async () => {
 	// Act
 	await open();
@@ -359,6 +428,68 @@ test("draws an If with its Then and Otherwise steps", async () => {
 	expect(
 		within(frame).getByRole("treeitem", { name: "Solve step solve" }),
 	).toBeVisible();
+});
+
+const TWO_TESTS: WorkflowForm["steps"] = [
+	{
+		kind: "loop_until",
+		id: "twice",
+		max_passes: 3,
+		on_limit: "stop",
+		body: [
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			{
+				kind: "finished_when",
+				condition: { $output: "solve", attributes: ["is_feasible"] },
+				value: { $output: "solve", attributes: ["network"] },
+			},
+			{ kind: "step", id: "raise", step: "workflow.change" },
+			{
+				kind: "finished_when",
+				condition: { $var: "enough" },
+				value: { $output: "raise" },
+			},
+		],
+	},
+];
+
+test("draws every test of a loop until in order, each with what it gives", async () => {
+	// Arrange
+	serveSteps(TWO_TESTS);
+
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("Loop until twice");
+	const header = frame.firstElementChild?.textContent ?? "";
+	const order = ["solve.is_feasible", "solve.network", "enough", "raise"].map(
+		(text) => header.indexOf(text),
+	);
+	expect(order.every((at) => at >= 0)).toBe(true);
+	expect(order).toEqual([...order].sort((x, y) => x - y));
+});
+
+test("draws the start a for each names", async () => {
+	// Arrange
+	serveSteps([
+		{ kind: "step", id: "load", step: "workflow.load", input: { $var: "b" } },
+		{
+			kind: "for_each",
+			id: "years",
+			start: { $output: "load" },
+			items: { $output: "list-years" },
+			body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("For each years");
+	expect(within(frame).getByText("starting from")).toBeVisible();
+	expect(within(frame).getAllByText("load")[0]).toBeVisible();
 });
 
 test("draws a frame nested in a frame", async () => {

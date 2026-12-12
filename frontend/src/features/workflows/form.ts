@@ -59,10 +59,11 @@ export function findNode(form: WorkflowForm, id: string): IdNode | undefined {
 	return found;
 }
 
-export function readFinishedWhen(
+/** A loop's finished-when tests, in the order a pass runs them. */
+export function listFinishedWhen(
 	node: WorkflowLoopUntilNode,
-): WorkflowFinishedWhenNode | undefined {
-	return node.body.find(
+): WorkflowFinishedWhenNode[] {
+	return node.body.filter(
 		(held): held is WorkflowFinishedWhenNode => held.kind === "finished_when",
 	);
 }

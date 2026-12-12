@@ -112,3 +112,127 @@ test("shows a step the catalog lacks by its name and id only", async () => {
 	).toBeVisible();
 	expect(step.queryByRole("textbox")).toBeNull();
 });
+
+test("shows the version a network reference is pinned to", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "step",
+						id: "load",
+						step: "workflow.load",
+						input: { project: "Demo", name: "base", version_id: "v-7" },
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("load");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Version")).toHaveValue(
+		"Demo / base · version v-7",
+	);
+});
+
+test("shows an explicit null keyword as none", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "step",
+						id: "save",
+						step: "workflow.save",
+						keywords: { title: null },
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("save");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Title")).toHaveValue("none");
+	expect(step.getByLabelText("Net")).toHaveValue("");
+});
+
+test("shows every test of a loop until in order", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "loop_until",
+						id: "twice",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [
+							{
+								kind: "finished_when",
+								condition: { $var: "first" },
+								value: { $var: "one" },
+							},
+							{
+								kind: "finished_when",
+								condition: { $var: "second" },
+								value: { $var: "two" },
+							},
+						],
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("twice");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Finished when (1)")).toHaveValue("first");
+	expect(step.getByLabelText("Gives (1)")).toHaveValue("one");
+	expect(step.getByLabelText("Finished when (2)")).toHaveValue("second");
+	expect(step.getByLabelText("Gives (2)")).toHaveValue("two");
+});
+
+test("shows the start a for each names", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "for_each",
+						id: "years",
+						start: { $output: "load" },
+						items: { $output: "list-years" },
+						body: [],
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("years");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Starting from")).toHaveValue("load");
+	expect(step.getByLabelText("Items")).toHaveValue("list-years");
+});

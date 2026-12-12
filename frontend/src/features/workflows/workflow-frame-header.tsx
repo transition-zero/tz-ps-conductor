@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
 import { FRAME_ICONS } from "@/features/workflows/constants";
-import { readFinishedWhen } from "@/features/workflows/form";
+import { listFinishedWhen } from "@/features/workflows/form";
 import type { ColumnFrame } from "@/features/workflows/layout";
 import { readReference } from "@/features/workflows/values";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
@@ -44,13 +44,16 @@ export function WorkflowFrameHeader({
 	const { node } = item;
 	let lead: ReactNode;
 	let detail: ReactNode;
+	let more: ReactNode;
+	const isTrue = (condition: WorkflowValue | undefined) =>
+		readReference(condition) !== undefined && <Glue>{t`is true`}</Glue>;
 	if (node.kind === "loop_until") {
-		const test = readFinishedWhen(node);
-		const condition = test?.condition ?? undefined;
+		const [first, ...rest] = listFinishedWhen(node);
+		const condition = first?.condition ?? undefined;
 		lead = (
 			<>
 				<Slot value={condition} tone="condition" />
-				{readReference(condition) !== undefined && <Glue>{t`is true`}</Glue>}
+				{isTrue(condition)}
 			</>
 		);
 		detail = (
@@ -62,9 +65,21 @@ export function WorkflowFrameHeader({
 					value={node.on_limit === "stop" ? t`stop` : t`carry on`}
 				/>
 				<Glue>{t`· gives`}</Glue>
-				<Slot value={test?.value ?? undefined} />
+				<Slot value={first?.value ?? undefined} />
 			</>
 		);
+		more = rest.map((test) => (
+			<span
+				key={node.body.indexOf(test)}
+				className="flex min-w-0 flex-wrap items-center gap-1.5 ps-8"
+			>
+				<Glue>{t`or`}</Glue>
+				<Slot value={test.condition ?? undefined} tone="condition" />
+				{isTrue(test.condition ?? undefined)}
+				<Glue>{t`· gives`}</Glue>
+				<Slot value={test.value ?? undefined} />
+			</span>
+		));
 	} else if (node.kind === "for_each") {
 		lead = (
 			<>
@@ -73,6 +88,13 @@ export function WorkflowFrameHeader({
 				<Slot value={node.items ?? undefined} />
 			</>
 		);
+		if (node.start != null)
+			detail = (
+				<>
+					<Glue>{t`starting from`}</Glue>
+					<Slot value={node.start} />
+				</>
+			);
 	} else {
 		lead = <Slot value={node.condition ?? undefined} tone="condition" />;
 	}
@@ -89,6 +111,7 @@ export function WorkflowFrameHeader({
 						{detail}
 					</span>
 				)}
+				{more}
 			</div>
 			<span className="flex h-7 shrink-0 items-center font-mono text-xs text-foreground-faint">
 				{node.id}

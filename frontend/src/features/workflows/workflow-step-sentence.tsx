@@ -113,22 +113,24 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 			continue;
 		}
 		const isInput = index === 0 && input !== undefined;
-		const value = isInput ? node.input : keywords[parameter.name];
+		const value = isInput
+			? (node.input ?? undefined)
+			: keywords[parameter.name];
 		const isShown = isInput
-			? value != null || parameter.type.kind !== "network"
-			: value != null ||
+			? value !== undefined || parameter.type.kind !== "network"
+			: value !== undefined ||
 				parameter.is_required ||
 				parameter.type.kind === "enum" ||
 				parameter.type.kind === "boolean" ||
 				parameter.type.kind === "network_ref";
 		if (!isShown) continue;
 		const label = isInput
-			? value != null &&
+			? value !== undefined &&
 				readReference(value)?.kind === "output" && <Glue>{t`from`}</Glue>
 			: !HIDDEN_LABELS.has(parameter.name) && (
 					<Glue>{words(parameter.name)}</Glue>
 				);
-		parts.push(shown(parameter, value ?? undefined, label));
+		parts.push(shown(parameter, value, label));
 	}
 	return <>{parts}</>;
 }

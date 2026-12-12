@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { i18n } from "@/i18n";
 
 export type Reference =
 	| { kind: "var"; name: string }
@@ -10,7 +11,7 @@ export type Reference =
 
 export type ChangeOperation = "$set" | "$add" | "$scale";
 
-export const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
+const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
 	"$set",
 	"$add",
 	"$scale",
@@ -18,7 +19,7 @@ export const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
 
 type ValueObject = { [key: string]: unknown };
 
-export function isValueObject(value: unknown): value is ValueObject {
+function isValueObject(value: unknown): value is ValueObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -51,47 +52,106 @@ export function readChange(
 }
 
 const CHANGE_SIGNS = { $set: "=", $add: "+", $scale: "×" } as const;
-const JOINS = { $all: " and ", $any: " or " } as const;
+
+// How tightly each form binds, as in Python: an operand that binds looser is bracketed.
+const RANK = {
+	or: 1,
+	and: 2,
+	not: 3,
+	compare: 4,
+	subtract: 5,
+	divide: 6,
+	prefix: 7,
+	atom: 8,
+} as const;
+
+interface Written {
+	text: string;
+	rank: number;
+}
+
+const atom = (text: string): Written => ({ text, rank: RANK.atom });
+
+// `above` is the least rank an operand may have and stay bare.
+const operand = (value: unknown, above: number) => {
+	const written = writeValue(value);
+	return written.rank >= above ? written.text : `(${written.text})`;
+};
+
+const chain = (parts: unknown[], join: string, rank: number): Written => ({
+	text: parts.map((part) => operand(part, rank)).join(` ${join} `),
+	rank,
+});
+
+const pair = (parts: unknown, operator: string, rank: number): Written => {
+	const [left, right] = Array.isArray(parts) ? parts : [];
+	return {
+		text: `${operand(left, rank)} ${operator} ${operand(right, rank + 1)}`,
+		rank,
+	};
+};
+
+function writeValue(value: unknown): Written {
+	if (value === undefined) return atom("");
+	if (value === null) return atom(t`none`);
+	if (typeof value === "boolean") return atom(value ? t`yes` : t`no`);
+	if (typeof value === "number")
+		return atom(i18n.number(value, { maximumFractionDigits: 20 }));
+	if (Array.isArray(value))
+		return atom(`[${value.map(formatValue).join(", ")}]`);
+	if (!isValueObject(value))
+		return atom(typeof value === "string" ? value : JSON.stringify(value));
+	const reference = readReference(value);
+	if (reference !== undefined) return atom(formatReference(reference));
+	const change = readChange(value);
+	if (change !== undefined)
+		return atom(
+			`${CHANGE_SIGNS[change.operation]} ${formatValue(change.operand)}`,
+		);
+	if (isValueObject(value.$compare)) {
+		const { left, operator, right } = value.$compare;
+		return {
+			text: `${operand(left, RANK.compare + 1)} ${String(operator)} ${operand(right, RANK.compare + 1)}`,
+			rank: RANK.compare,
+		};
+	}
+	if (Array.isArray(value.$any)) return chain(value.$any, t`or`, RANK.or);
+	if (Array.isArray(value.$all)) return chain(value.$all, t`and`, RANK.and);
+	if ("$not" in value)
+		return {
+			text: `${t`not`} ${operand(value.$not, RANK.not)}`,
+			rank: RANK.not,
+		};
+	if ("$abs" in value) return atom(`abs(${formatValue(value.$abs)})`);
+	if ("$previous" in value)
+		return {
+			text: `${t`previous`} ${operand(value.$previous, RANK.prefix)}`,
+			rank: RANK.prefix,
+		};
+	if ("$subtract" in value) return pair(value.$subtract, "-", RANK.subtract);
+	if ("$divide" in value) return pair(value.$divide, "/", RANK.divide);
+	if (typeof value.project === "string" && typeof value.name === "string") {
+		const network = `${value.project} / ${value.name}`;
+		return atom(
+			typeof value.version_id === "string"
+				? t`${network} · version ${value.version_id}`
+				: network,
+		);
+	}
+	return atom(
+		`{${Object.entries(value)
+			.map(([name, field]) => `${name}: ${formatValue(field)}`)
+			.join(", ")}}`,
+	);
+}
 
 /**
- * A workflow value as one line of text, as a modeller would write it.
+ * A workflow value as one line of text, as a modeller would write it, bracketed where
+ * Python would need it. An explicit null reads "none"; undefined reads as nothing.
  * @example formatValue({ $output: "solve", attributes: ["network"] }) // "solve.network"
  */
 export function formatValue(value: unknown): string {
-	if (value === undefined || value === null) return "";
-	if (typeof value === "boolean") return value ? t`yes` : t`no`;
-	if (Array.isArray(value)) return `[${value.map(formatValue).join(", ")}]`;
-	if (!isValueObject(value))
-		return typeof value === "string" ? value : JSON.stringify(value);
-	const reference = readReference(value);
-	if (reference !== undefined) return formatReference(reference);
-	const change = readChange(value);
-	if (change !== undefined)
-		return `${CHANGE_SIGNS[change.operation]} ${formatValue(change.operand)}`;
-	if (isValueObject(value.$compare)) {
-		const { left, operator, right } = value.$compare;
-		return `${formatValue(left)} ${String(operator)} ${formatValue(right)}`;
-	}
-	for (const [key, join] of Object.entries(JOINS)) {
-		const parts = value[key];
-		if (Array.isArray(parts)) return parts.map(formatValue).join(join);
-	}
-	if ("$not" in value) return `not ${formatValue(value.$not)}`;
-	if ("$abs" in value) return `abs(${formatValue(value.$abs)})`;
-	if ("$previous" in value) return `previous ${formatValue(value.$previous)}`;
-	if (Array.isArray(value.$subtract)) {
-		const [left, right] = value.$subtract;
-		return `${formatValue(left)} - ${formatValue(right)}`;
-	}
-	if (Array.isArray(value.$divide)) {
-		const [left, right] = value.$divide;
-		return `${formatValue(left)} / ${formatValue(right)}`;
-	}
-	if (typeof value.project === "string" && typeof value.name === "string")
-		return `${value.project} / ${value.name}`;
-	return `{${Object.entries(value)
-		.map(([name, field]) => `${name}: ${formatValue(field)}`)
-		.join(", ")}}`;
+	return writeValue(value).text;
 }
 
 export function formatReference(reference: Reference): string {

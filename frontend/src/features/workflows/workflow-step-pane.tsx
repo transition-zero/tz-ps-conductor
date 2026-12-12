@@ -2,11 +2,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import {
 	findNode,
 	type IdNode,
-	readFinishedWhen,
+	listFinishedWhen,
 } from "@/features/workflows/form";
 import {
 	findInputParameter,
@@ -64,7 +64,7 @@ export function WorkflowStepPane({
 	form: WorkflowForm | null;
 	selected: string | undefined;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const node: IdNode | undefined =
 		form === null || selected === undefined
@@ -91,23 +91,36 @@ export function WorkflowStepPane({
 		/>
 	);
 	if (node.kind !== "step") {
-		const fields =
-			node.kind === "loop_until"
-				? [
+		let fields: ReactNode[];
+		if (node.kind === "loop_until") {
+			const tests = listFinishedWhen(node);
+			const isNumbered = tests.length > 1;
+			fields = [
+				...tests.flatMap((test, index) => {
+					const n = i18n.number(index + 1);
+					return [
 						field(
-							t`Finished when`,
-							readFinishedWhen(node)?.condition ?? undefined,
+							isNumbered ? t`Finished when (${n})` : t`Finished when`,
+							test.condition ?? undefined,
 						),
-						field(t`At most`, node.max_passes ?? undefined),
 						field(
-							t`At the limit`,
-							node.on_limit === "stop" ? t`stop` : t`carry on`,
+							isNumbered ? t`Gives (${n})` : t`Gives`,
+							test.value ?? undefined,
 						),
-						field(t`Gives`, readFinishedWhen(node)?.value ?? undefined),
-					]
-				: node.kind === "for_each"
-					? [field(t`Items`, node.items ?? undefined)]
-					: [field(t`Condition`, node.condition ?? undefined)];
+					];
+				}),
+				field(t`At most`, node.max_passes ?? undefined),
+				field(
+					t`At the limit`,
+					node.on_limit === "stop" ? t`stop` : t`carry on`,
+				),
+			];
+		} else if (node.kind === "for_each") {
+			fields = [
+				...(node.start != null ? [field(t`Starting from`, node.start)] : []),
+				field(t`Items`, node.items ?? undefined),
+			];
+		} else fields = [field(t`Condition`, node.condition ?? undefined)];
 		const labels = {
 			loop_until: t`Loop until`,
 			for_each: t`For each`,
@@ -163,7 +176,9 @@ export function WorkflowStepPane({
 							);
 						});
 				const isInput = parameter === input;
-				const value = isInput ? node.input : keywords[parameter.name];
+				const value = isInput
+					? (node.input ?? undefined)
+					: keywords[parameter.name];
 				const reference = readReference(value);
 				const label =
 					isInput && reference !== undefined

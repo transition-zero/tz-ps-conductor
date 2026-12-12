@@ -4,7 +4,10 @@ import { cn } from "@/lib/utils";
 
 export type WorkflowValueTone = "plain" | "code" | "condition";
 
-/** One value of a sentence, read only. An unset value shows its default faintly, or nothing. */
+/**
+ * One value of a sentence, read only. An unset value shows its default faintly, or
+ * nothing; an explicit null is a value.
+ */
 export function WorkflowValueChip({
 	value,
 	fallback,
@@ -16,7 +19,7 @@ export function WorkflowValueChip({
 	tone?: WorkflowValueTone;
 	className?: string;
 }) {
-	if (value === undefined || value === null) {
+	if (value === undefined) {
 		const shown = formatValue(fallback);
 		if (shown === "") return null;
 		return (
