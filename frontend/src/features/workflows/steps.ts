@@ -252,8 +252,11 @@ function findLoadedNetwork(
 		return undefined;
 	const node = findNode(form, read.step);
 	if (node?.kind !== "step") return undefined;
+	const parameter = findInputParameter(findStep(steps, node.step));
 	if (node.step === LOAD_STEP) {
-		const loaded = readReference(node.input);
+		const loaded = readReference(
+			parameter === undefined ? node.input : readInputValue(node, parameter),
+		);
 		return loaded?.kind === "var" &&
 			form.variables.some(
 				(variable) =>
@@ -262,7 +265,6 @@ function findLoadedNetwork(
 			? loaded.name
 			: undefined;
 	}
-	const parameter = findInputParameter(findStep(steps, node.step));
 	const place = findPlace(form, node.id);
 	const value = readsByPosition(node, steps)
 		? place === undefined

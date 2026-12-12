@@ -271,7 +271,7 @@ test("leaves a new Save's target unset when its source is not a network", () => 
 	expect(findNode(added, id)).not.toHaveProperty("keywords");
 });
 
-test("saves to the input the Solve flowing into a new Save was loaded from", () => {
+test("saves to the input a Load names by keyword, through the Solve flowing into a new Save", () => {
 	// Arrange
 	const form: WorkflowForm = {
 		...TWO_INPUTS,
@@ -280,7 +280,7 @@ test("saves to the input the Solve flowing into a new Save was loaded from", () 
 				kind: "step",
 				id: "load",
 				step: "workflow.load",
-				input: { $var: "scenario" },
+				keywords: { version: { $var: "scenario" } },
 			},
 			{ kind: "step", id: "solve", step: "workflow.solve" },
 		],
