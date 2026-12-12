@@ -4,7 +4,7 @@ import {
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
@@ -250,6 +250,37 @@ test("does not ask after a save", async () => {
 		await screen.findByRole("button", { name: /Save version/ }),
 	);
 	await screen.findByText("Saved");
+
+	// Act
+	leaveFor(router, "/projects/Demo");
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo");
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("does not ask while a save is in flight", async () => {
+	// Arrange
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => release());
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			await waiting;
+			return storedWorkflow("raise-gas", body.workflow, 8);
+		}),
+	);
+	const { router } = await open();
+	editStored(50);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
 
 	// Act
 	leaveFor(router, "/projects/Demo");
