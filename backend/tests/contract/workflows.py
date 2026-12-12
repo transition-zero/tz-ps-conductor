@@ -3,7 +3,7 @@ headers each route answers."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from typing import Any
 
@@ -11,8 +11,10 @@ import pytest
 from starlette.testclient import TestClient
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.workflow_forms import build_workflow_form
+from tz_ps_testing.fixtures import InstallStepPackage
 from tz_ps_testing.workflow_runs import build_raise_gas_workflow
-from tz_ps_workflow.errors import NotGeneratedCodeError
+from tz_ps_workflow import _project_workflows
+from tz_ps_workflow.errors import NotGeneratedCodeError, ReservedNameError
 
 from tests.steps.api_client import build_client_on, create_project, get, post, put
 
@@ -682,22 +684,366 @@ def test_check_refuses_the_name_save_refuses(client: TestClient) -> None:
     assert refusal["step_id"] is None
 
 
-def test_a_check_of_a_deeply_nested_expression_is_refused_and_never_a_500(
+def _build_form_with_stop_condition(condition: Any) -> dict[str, Any]:
+    form = build_workflow_form(build_raise_gas_workflow(_NAME)._graph).model_dump(mode="json")
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["body"][1]["condition"] = condition
+    return form
+
+
+def _build_nested_negation(depth: int) -> dict[str, Any]:
+    condition: dict[str, Any] = {"$output": "solve", "attributes": ["is_feasible"]}
+    for _ in range(depth):
+        condition = {"$not": condition}
+    return condition
+
+
+def test_a_check_of_a_nested_expression_the_body_takes_answers_a_refusal(
     client: TestClient,
 ) -> None:
-    condition: Any = {"$var": "base"}
-    for _ in range(5000):
-        condition = {"$not": condition}
-    form = _build_form_with_no_pass_allowed()
-    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
-    loop["max_passes"] = 3
-    loop["body"][1]["condition"] = condition
+    # Arrange
+    # Deeper than the builder's stack holds, and within the depth pydantic validates.
+    form = _build_form_with_stop_condition(_build_nested_negation(250))
+
+    # Act
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["message"]) == (
+        "raise-loop",
+        "this document is nested too deeply",
+    )
+
+
+def test_a_check_of_an_expression_nested_beyond_the_body_limit_answers_422(
+    client: TestClient,
+) -> None:
+    form = _build_form_with_stop_condition(_build_nested_negation(1000))
 
     answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
 
-    assert answered.status_code in (200, 422), answered.text
-    if answered.status_code == 200:
-        assert answered.json()["refusal"] is not None
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/validation-failed")
+
+
+def _build_nested_conditions(depth: int) -> dict[str, Any]:
+    def build_load(step_id: str) -> dict[str, Any]:
+        return {"kind": "step", "id": step_id, "step": "workflow.load", "input": {"$var": "base"}}
+
+    node = build_load("load")
+    for index in range(depth):
+        node = {
+            "kind": "condition",
+            "id": f"if-{index}",
+            "condition": {"$var": "is_on"},
+            "then": [node],
+            "otherwise": [build_load(f"load-{index}")],
+        }
+    return {
+        "name": _NAME,
+        "variables": [*_FORM["variables"], {"name": "is_on", "type": "bool"}],
+        "steps": [node],
+    }
+
+
+def _answer_check_create_and_save(client: TestClient, form: Mapping[str, Any]) -> list[Any]:
+    """The document takes another name, so the create is of a workflow the project does not
+    hold and the save also moves the one it does."""
+    renamed = {**form, "name": _MOVED_NAME}
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": renamed})
+    created = post(client, _WORKFLOWS, {"title": "Deep", "workflow": renamed})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Deep", "workflow": renamed},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+    return [checked, created, saved]
+
+
+def _read_version_id(client: TestClient) -> str:
+    version_id: str = get(client, _WORKFLOW).json()["version"]["version_id"]
+    return version_id
+
+
+def _assert_the_writes_answer_the_check_s_refusal(
+    client: TestClient, answers: list[Any]
+) -> dict[str, Any]:
+    checked, created, saved = answers
+    assert checked.status_code == 200, checked.text
+    refusal: dict[str, Any] = checked.json()["refusal"]
+    for written in (created, saved):
+        assert written.status_code == 422, written.text
+        assert written.json()["errors"] == [refusal]
+    assert get(client, _MOVED).status_code == 404
+    assert len(get(client, f"{_WORKFLOW}/versions").json()["items"]) == 1
+    return refusal
+
+
+def test_a_module_python_cannot_read_is_refused_alike_by_check_and_every_write(
+    client: TestClient,
+) -> None:
+    # Arrange
+    _create(client)
+    form = _build_nested_conditions(100)
+
+    # Act
+    answers = _answer_check_create_and_save(client, form)
+
+    # Assert
+    refusal = _assert_the_writes_answer_the_check_s_refusal(client, answers)
+    assert refusal["location"] == "body.workflow.steps"
+    assert refusal["message"] == "too many levels of indentation"
+
+
+def test_a_module_nested_too_deeply_to_generate_is_refused_alike_by_check_and_every_write(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def build_too_deep(_: object) -> str:
+        raise RecursionError
+
+    _create(client)
+    monkeypatch.setattr(_project_workflows, "build_stored_module_text", build_too_deep)
+
+    # Act
+    answers = _answer_check_create_and_save(client, _FORM)
+
+    # Assert
+    refusal = _assert_the_writes_answer_the_check_s_refusal(client, answers)
+    assert refusal["location"] == "body.workflow.steps"
+    assert refusal["message"] == "this document is nested too deeply"
+
+
+def test_check_places_a_pass_limit_the_replay_refuses_on_its_parameter(
+    client: TestClient,
+) -> None:
+    form = _build_form_with_no_pass_allowed()
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = {"$nothing": 1}
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise-loop", "max_passes")
+    assert refusal["location"] == "body.workflow.steps.2.max_passes"
+
+
+def test_check_places_a_bad_input_on_the_input_parameter(client: TestClient) -> None:
+    form = {**_FORM, "steps": [{**_FORM["steps"][0], "input": {"$nothing": 1}}, _FORM["steps"][1]]}
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("load", "version")
+    assert refusal["location"] == "body.workflow.steps.0.input"
+
+
+def test_check_places_a_bad_keyword_inside_a_loop_on_the_inner_step(
+    client: TestClient,
+) -> None:
+    form = _build_form_with_no_pass_allowed()
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = 3
+    loop["body"][0]["keywords"]["colour"] = 1
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("solve", "colour")
+
+
+def test_a_refusal_in_a_dotted_keyword_names_that_keyword_and_not_its_prefix(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    change = {
+        "kind": "step",
+        "id": "raise",
+        "step": "workflow.change",
+        "keywords": {
+            "net": {"$output": "load"},
+            "net.typo": {"$nothing": 1},
+            "component_type": "Generator",
+            "name": "gas",
+        },
+    }
+    form = {**_FORM, "steps": [_FORM["steps"][0], change, _FORM["steps"][1]]}
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW, json={"title": "Typo", "workflow": form}, headers={"If-Match": f'"{first}"'}
+    )
+
+    # Assert
+    refusal = checked.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "net.typo")
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+def test_a_reference_refused_as_the_loop_joins_is_placed_on_the_inner_step_at_the_loop(
+    client: TestClient,
+) -> None:
+    # Arrange
+    form = _build_form_with_no_pass_allowed()
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = 3
+    raise_step = next(node for node in loop["body"] if node.get("id") == "raise")
+    raise_step["keywords"]["component_type"] = {"$var": "step_mw"}
+
+    # Act
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    # Assert
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "component_type")
+    assert refusal["location"] == "body.workflow.steps.2"
+
+
+def test_check_places_a_refusal_in_a_stop_condition_on_its_loop(client: TestClient) -> None:
+    form = _build_form_with_stop_condition({"$nothing": 1})
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise-loop", None)
+    assert refusal["location"] == "body.workflow.steps.2.body.1.condition"
+
+
+def test_check_places_a_missing_variable_in_a_stop_condition_on_its_loop(
+    client: TestClient,
+) -> None:
+    form = _build_form_with_stop_condition({"$var": "nothing"})
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise-loop", None)
+    assert refusal["location"].startswith("body.workflow.steps.2")
+
+
+def test_check_places_an_inner_condition_s_empty_branch_on_the_inner_condition(
+    client: TestClient,
+) -> None:
+    save = _FORM["steps"][1]
+    inner = {
+        "kind": "condition",
+        "id": "inner",
+        "condition": {"$var": "is_on"},
+        "then": [],
+        "otherwise": [save],
+    }
+    form = {
+        "name": _NAME,
+        "variables": [*_FORM["variables"], {"name": "is_on", "type": "bool"}],
+        "steps": [
+            {
+                "kind": "condition",
+                "id": "outer",
+                "condition": {"$var": "is_on"},
+                "then": [inner],
+                "otherwise": [{**save, "id": "other"}],
+            }
+        ],
+    }
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("inner", None)
+
+
+def _post_raw(
+    client: TestClient, url: str, text: str, headers: dict[str, str] | None = None
+) -> Any:
+    return client.post(
+        url, content=text.encode(), headers={"Content-Type": "application/json", **(headers or {})}
+    )
+
+
+_UNENCODABLE_STEP = (
+    '{"name": "raise-gas", "variables": [], "steps": [{"kind": "step", "id": "\\ud800", '
+    '"step": "workflow.load", "keywords": {"\\ud801": 1}}]}'
+)
+
+
+def test_check_omits_a_step_id_that_cannot_be_encoded(client: TestClient) -> None:
+    answered = _post_raw(client, f"{_WORKFLOWS}:check", f'{{"workflow": {_UNENCODABLE_STEP}}}')
+
+    assert answered.status_code == 200, answered.text
+    refusal = answered.json()["refusal"]
+    assert refusal["step_id"] is None
+    assert refusal["location"] == "body.workflow.steps.0"
+
+
+def test_a_save_omits_a_step_id_that_cannot_be_encoded(client: TestClient) -> None:
+    answered = _post_raw(
+        client, _WORKFLOWS, f'{{"title": "Broken", "workflow": {_UNENCODABLE_STEP}}}'
+    )
+
+    assert answered.status_code == 422, answered.text
+    refusal = answered.json()["errors"][0]
+    assert refusal["step_id"] is None
+    assert refusal["location"] == "body.workflow.steps.0"
+
+
+def test_check_omits_a_parameter_that_cannot_be_encoded(client: TestClient) -> None:
+    text = (
+        '{"workflow": {"name": "raise-gas", "variables": [], "steps": [{"kind": "step", '
+        '"id": "load", "step": "workflow.load", "keywords": {"\\ud801": 1}}]}}'
+    )
+
+    answered = _post_raw(client, f"{_WORKFLOWS}:check", text)
+
+    assert answered.status_code == 200, answered.text
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("load", None)
+
+
+def test_check_escapes_a_location_that_cannot_be_encoded(client: TestClient) -> None:
+    text = (
+        '{"workflow": {"name": "raise-gas", "variables": [], "steps": [{"kind": "step", '
+        '"id": "load", "step": "workflow.load", "keywords": {"\\ud801": {"$nothing": 1}}}]}}'
+    )
+
+    answered = _post_raw(client, f"{_WORKFLOWS}:check", text)
+
+    assert answered.status_code == 200, answered.text
+    refusal = answered.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("load", None)
+    assert refusal["location"] == "body.workflow.steps.0.keywords.\\ud801"
+
+
+def test_the_code_check_gives_is_the_code_a_save_of_an_existing_workflow_stores(
+    client: TestClient,
+) -> None:
+    first = _create(client).json()["version"]["version_id"]
+    changed = build_workflow_form(build_raise_gas_workflow(_NAME)._graph).model_dump(mode="json")
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": changed})
+    assert checked.json()["refusal"] is None, checked.text
+
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": changed},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    assert saved.status_code == 200, saved.text
+    assert checked.json()["code"] == saved.json()["code"]
+
+
+def test_a_check_of_an_existing_workflow_adds_no_version(client: TestClient) -> None:
+    _create(client)
+    changed = build_workflow_form(build_raise_gas_workflow(_NAME)._graph).model_dump(mode="json")
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": changed})
+
+    assert answered.status_code == 200, answered.text
+    assert len(get(client, f"{_WORKFLOW}/versions").json()["items"]) == 1
 
 
 def test_check_in_an_unknown_project_is_not_found(client: TestClient) -> None:
@@ -705,3 +1051,587 @@ def test_check_in_an_unknown_project_is_not_found(client: TestClient) -> None:
 
     assert answered.status_code == 404
     assert answered.json()["type"].endswith("/project-not-found")
+
+
+def _build_raw_form(variable_default: str, keyword_value: str) -> str:
+    return (
+        '{"name": "raise-gas", "variables": [{"name": "base", "type": "NetworkRef", '
+        '"framework": "pypsa"}, {"name": "label", "type": "str", "default": '
+        f'"{variable_default}"}}], "steps": [{{"kind": "step", "id": "load", '
+        '"step": "workflow.load", "input": {"$var": "base"}}, {"kind": "step", "id": "raise", '
+        '"step": "workflow.change", "keywords": {"net": {"$output": "load"}, '
+        f'"component_type": "{keyword_value}", "name": "gas"}}}}]}}'
+    )
+
+
+def _answer_raw_check_create_and_save(client: TestClient, form: str) -> list[Any]:
+    renamed = form.replace(f'"name": "{_NAME}"', f'"name": "{_MOVED_NAME}"', 1)
+    checked = _post_raw(client, f"{_WORKFLOWS}:check", f'{{"workflow": {renamed}}}')
+    created = _post_raw(client, _WORKFLOWS, f'{{"title": "Odd", "workflow": {renamed}}}')
+    saved = client.put(
+        _WORKFLOW,
+        content=f'{{"title": "Odd", "workflow": {form}}}'.encode(),
+        headers={
+            "Content-Type": "application/json",
+            "If-Match": f'"{_read_version_id(client)}"',
+        },
+    )
+    return [checked, created, saved]
+
+
+def _assert_nothing_was_written(client: TestClient, first: str) -> None:
+    assert get(client, _MOVED).status_code == 404
+    assert len(get(client, f"{_WORKFLOW}/versions").json()["items"]) == 1
+    read = get(client, _WORKFLOW)
+    assert read.status_code == 200, read.text
+    assert read.json()["version"]["version_id"] == first
+
+
+def test_a_variable_default_that_cannot_be_encoded_is_refused_before_any_write(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    form = _build_raw_form("\\ud800", "Generator")
+
+    # Act
+    checked, created, saved = _answer_raw_check_create_and_save(client, form)
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["location"] == "body.workflow.variables.1.default"
+    assert refusal["step_id"] is None
+    for written in (created, saved):
+        assert written.status_code == 422, written.text
+        assert written.json()["errors"][0]["location"] == refusal["location"]
+    _assert_nothing_was_written(client, first)
+
+
+def test_a_keyword_value_that_cannot_be_encoded_is_refused_on_its_step_and_parameter(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    form = _build_raw_form("gas", "Gen\\ud800")
+
+    # Act
+    checked, created, saved = _answer_raw_check_create_and_save(client, form)
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "component_type")
+    assert refusal["location"] == "body.workflow.steps.1.keywords.component_type"
+    for written in (created, saved):
+        assert written.status_code == 422, written.text
+        assert written.json()["errors"] == [refusal]
+    _assert_nothing_was_written(client, first)
+
+
+def _build_change_form(keyword: str) -> dict[str, Any]:
+    change = {
+        "kind": "step",
+        "id": "raise",
+        "step": "workflow.change",
+        "keywords": {
+            "net": {"$output": "load"},
+            "component_type": "Generator",
+            "name": "gas",
+            keyword: {"$add": 1.0},
+        },
+    }
+    return {**_FORM, "steps": [_FORM["steps"][0], change, _FORM["steps"][1]]}
+
+
+def test_a_keyword_python_refuses_to_assign_is_refused_on_that_key(client: TestClient) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    form = _build_change_form("__debug__")
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW, json={"title": "Debug", "workflow": form}, headers={"If-Match": f'"{first}"'}
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal is not None, checked.text
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "__debug__")
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+def test_a_copy_of_stored_code_python_no_longer_compiles_answers_409_workflow_unreadable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    written = _project_workflows._build_code
+
+    def _write_with_the_old_keyword(graph: Any) -> str:
+        return written(graph).replace("p_nom=", "__debug__=")
+
+    with monkeypatch.context() as old_write_path:
+        old_write_path.setattr(_project_workflows, "_build_code", _write_with_the_old_keyword)
+        created = post(
+            client,
+            _WORKFLOWS,
+            {"title": "Old", "workflow": _build_change_form("p_nom")},
+        )
+    assert created.status_code == 201, created.text
+    assert "__debug__=" in created.json()["code"]
+    first = created.json()["version"]["version_id"]
+
+    # Act
+    answered = _copy(client, {"name": _MOVED_NAME}, if_match=first)
+
+    # Assert
+    assert answered.status_code == 409, answered.text
+    assert answered.json()["type"].endswith("/workflow-unreadable")
+    assert get(client, _MOVED).status_code == 404
+
+
+@pytest.mark.parametrize("failure", [SyntaxError("cannot assign"), RecursionError()])
+def test_a_copy_whose_code_python_refuses_to_compile_answers_409_workflow_unreadable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+
+    def _refuse(*_args: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(_project_workflows, "compile", _refuse, raising=False)
+
+    # Act
+    answered = _copy(client, {"name": _MOVED_NAME}, if_match=first)
+
+    # Assert
+    assert answered.status_code == 409, answered.text
+    assert answered.json()["type"].endswith("/workflow-unreadable")
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_keyword_python_reads_as_another_name_is_refused_on_that_key(
+    client: TestClient,
+) -> None:
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+    change = {
+        "kind": "step",
+        "id": "raise",
+        "step": "workflow.change",
+        "keywords": {
+            "net": {"$output": "load"},
+            "component_type": "Generator",
+            "name": "gas",
+            "p_\uff4eom": {"$add": 1.0},
+        },
+    }
+    form = {**_FORM, "steps": [_FORM["steps"][0], change, _FORM["steps"][1]]}
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW, json={"title": "Wide", "workflow": form}, headers={"If-Match": f'"{first}"'}
+    )
+
+    # Assert
+    refusal = checked.json()["refusal"]
+    assert refusal is not None, checked.text
+    assert (refusal["step_id"], refusal["parameter"]) == ("raise", "p_\uff4eom")
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+    _assert_nothing_was_written(client, first)
+
+
+def test_check_places_an_inner_step_output_that_takes_a_variable_s_name_on_that_step(
+    client: TestClient,
+) -> None:
+    form = build_workflow_form(build_raise_gas_workflow(_NAME)._graph).model_dump(mode="json")
+    form["variables"].append({"name": "solve_output", "type": "int", "default": 1})
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert refusal is not None, answered.text
+    assert (refusal["step_id"], refusal["parameter"]) == ("solve", None)
+
+
+def test_a_module_name_refused_on_a_step_as_the_code_is_built_is_placed_on_that_step(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse_on_save(_: object) -> None:
+        refusal = ReservedNameError("the output of the step 'save' would take a held name")
+        refusal.step_id = "save"
+        raise refusal
+
+    _create(client)
+    monkeypatch.setattr(_project_workflows, "validate_module_names", refuse_on_save)
+
+    # Act
+    answers = _answer_check_create_and_save(client, _FORM)
+
+    # Assert
+    refusal = _assert_the_writes_answer_the_check_s_refusal(client, answers)
+    assert (refusal["step_id"], refusal["location"]) == ("save", "body.workflow.steps")
+
+
+@pytest.mark.parametrize("start", [{}, {"start": None}], ids=["omitted", "null"])
+def test_check_places_a_first_for_each_with_no_start_on_its_start(
+    client: TestClient, start: dict[str, Any]
+) -> None:
+    loop = {
+        "kind": "for_each",
+        "id": "years",
+        "items": {"$var": "base"},
+        "body": [{"kind": "step", "id": "solve", "step": "workflow.solve"}],
+        **start,
+    }
+    form = {**_FORM, "steps": [loop]}
+
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    refusal = answered.json()["refusal"]
+    assert refusal is not None, answered.text
+    assert (refusal["step_id"], refusal["parameter"]) == ("years", "start")
+
+
+def _build_load_node(step_id: str) -> dict[str, Any]:
+    return {"kind": "step", "id": step_id, "step": "workflow.load", "input": {"$var": "base"}}
+
+
+def _build_nested_clash_form(variable: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "name": _NAME,
+        "variables": [
+            {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+            {"name": "is_on", "type": "bool"},
+            {"name": variable, "type": "float", "default": 1.0},
+        ],
+        "steps": steps,
+    }
+
+
+def _build_condition_node(
+    step_id: str, then: list[dict[str, Any]], otherwise: list[dict[str, Any]]
+) -> dict[str, Any]:
+    return {
+        "kind": "condition",
+        "id": step_id,
+        "condition": {"$var": "is_on"},
+        "then": then,
+        "otherwise": otherwise,
+    }
+
+
+def _build_nested_abs_form() -> dict[str, Any]:
+    far = _build_condition_node("if-far", [], [])
+    far["condition"] = {
+        "$compare": {"left": {"$abs": {"$var": "abs"}}, "operator": ">", "right": 1.0}
+    }
+    outer = _build_condition_node("if-on", [far], [])
+    return _build_nested_clash_form("abs", [_build_load_node("first"), outer])
+
+
+def _build_nested_load_form() -> dict[str, Any]:
+    outer = _build_condition_node("if-on", [_build_load_node("fetch")], [_build_load_node("other")])
+    return _build_nested_clash_form("load", [outer])
+
+
+@pytest.mark.parametrize(
+    ("build_form", "step_id"),
+    [(_build_nested_abs_form, "if-far"), (_build_nested_load_form, "fetch")],
+    ids=["abs", "load"],
+)
+def test_a_nested_module_name_clash_is_placed_on_the_node_that_introduced_the_name(
+    client: TestClient, build_form: Callable[[], dict[str, Any]], step_id: str
+) -> None:
+    # Arrange
+    _create(client)
+    form = build_form()
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == step_id
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+@pytest.mark.parametrize(
+    ("workflow_name", "steps"),
+    [
+        ("load", [_build_load_node("fetch")]),
+        ("abs", [_build_load_node("first"), _build_condition_node("if-far", [], [])]),
+    ],
+    ids=["load", "abs"],
+)
+def test_a_clash_with_the_workflow_s_own_name_is_placed_on_the_name(
+    client: TestClient, workflow_name: str, steps: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    _create(client)
+    form = _build_nested_clash_form("other", steps)
+    form["name"] = workflow_name
+    if workflow_name == "abs":
+        steps[1]["condition"] = {
+            "$compare": {"left": {"$abs": {"$var": "other"}}, "operator": ">", "right": 1.0}
+        }
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] is None
+    assert refusal["location"] == "body.workflow.name"
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+_PICK_STEPS = """
+from tz_ps_workflow import step
+
+
+@step(name="{prefix}.pick", version=1)
+def pick() -> int:
+    return 1
+"""
+
+
+def test_two_imports_of_the_workflow_s_own_name_are_placed_on_their_step(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package(
+        "first-steps",
+        {"first_steps": _PICK_STEPS.format(prefix="first")},
+        {"first": "first_steps"},
+    )
+    install_step_package(
+        "second-steps",
+        {"second_steps": _PICK_STEPS.format(prefix="second")},
+        {"second": "second_steps"},
+    )
+    _create(client)
+    form = _build_nested_clash_form(
+        "other",
+        [
+            _build_condition_node(
+                "if-on",
+                [{"kind": "step", "id": "one", "step": "first.pick"}],
+                [{"kind": "step", "id": "two", "step": "second.pick"}],
+            )
+        ],
+    )
+    form["name"] = "pick"
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == "two"
+
+
+_MODE_STEPS = """
+from enum import StrEnum
+
+from tz_ps_conductor import Network
+
+from tz_ps_workflow import step
+
+
+class mode(StrEnum):
+    FAST = "fast"
+
+
+@step(name="odd.pick", version=1)
+def pick(net: Network) -> mode:
+    return mode.FAST
+"""
+
+
+_OUTPUT_NAMED_STEPS = (
+    _MODE_STEPS.replace("class mode", "class fetch_output")
+    .replace("-> mode:\n    return mode.FAST", "-> fetch_output:\n    return fetch_output.FAST")
+    .replace("odd.pick", "clash.pick")
+)
+
+
+def test_a_clash_a_new_node_introduces_is_placed_on_that_node_and_not_on_the_older_owner(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package(
+        "clash-steps", {"clash_steps": _OUTPUT_NAMED_STEPS}, {"clash": "clash_steps"}
+    )
+    _create(client)
+    inner = {
+        "kind": "loop_until",
+        "id": "inner",
+        "max_passes": 2,
+        "on_limit": "stop",
+        "body": [
+            {"kind": "finished_when", "condition": {"$var": "is_on"}, "value": {"$loop_input": {}}}
+        ],
+    }
+    steps = [_build_load_node("fetch"), {"kind": "step", "id": "pick", "step": "clash.pick"}]
+    without_inner = _build_nested_clash_form("other", steps)
+    with_inner = _build_nested_clash_form(
+        "other", [*steps, _build_condition_node("if-on", [inner], [])]
+    )
+
+    # Act
+    fine = post(client, f"{_WORKFLOWS}:check", {"workflow": without_inner})
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": with_inner})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": with_inner},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert fine.json()["refusal"] is None, fine.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == "inner"
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+def test_a_name_a_nested_loop_s_pass_type_imports_is_placed_on_that_loop(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package("odd-steps", {"odd_steps": _MODE_STEPS}, {"odd": "odd_steps"})
+    _create(client)
+    inner = {
+        "kind": "loop_until",
+        "id": "inner",
+        "max_passes": 2,
+        "on_limit": "stop",
+        "body": [
+            {"kind": "finished_when", "condition": {"$var": "is_on"}, "value": {"$loop_input": {}}}
+        ],
+    }
+    outer = _build_condition_node("if-on", [inner], [])
+    form = _build_nested_clash_form(
+        "mode",
+        [_build_load_node("fetch"), {"kind": "step", "id": "pick", "step": "odd.pick"}, outer],
+    )
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == "inner"
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]
+
+
+def _build_pass_type_loop(step_id: str) -> dict[str, Any]:
+    return {
+        "kind": "loop_until",
+        "id": step_id,
+        "max_passes": 2,
+        "on_limit": "stop",
+        "body": [
+            {"kind": "finished_when", "condition": {"$var": "is_on"}, "value": {"$loop_input": {}}}
+        ],
+    }
+
+
+def test_a_clash_is_placed_on_the_step_that_introduced_the_owner_and_not_on_a_reuse_of_the_old_one(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    odd_steps = (
+        _MODE_STEPS
+        + """
+
+@step(name="odd.modes", version=1)
+def modes(net: Network) -> tuple[mode, ...]:
+    return (mode.FAST,)
+"""
+    )
+    install_step_package("odd-steps", {"odd_steps": odd_steps}, {"odd": "odd_steps"})
+    install_step_package(
+        "other-steps",
+        {
+            "other_steps": _MODE_STEPS.replace("odd.pick", "other.pick").replace(
+                "def pick", "def pick_other"
+            )
+        },
+        {"other": "other_steps"},
+    )
+    _create(client)
+    branch = _build_condition_node(
+        "if-on",
+        [
+            _build_load_node("fetch-other"),
+            {"kind": "step", "id": "other-pick", "step": "other.pick"},
+            _build_pass_type_loop("introduce"),
+            _build_load_node("fetch-again"),
+            {"kind": "step", "id": "again", "step": "odd.pick"},
+            _build_pass_type_loop("reuse"),
+            _build_load_node("fetch-last"),
+        ],
+        [],
+    )
+    existing = {
+        "kind": "for_each",
+        "id": "existing",
+        "start": {"$output": "fetch"},
+        "items": {"$output": "modes"},
+        "body": [_build_load_node("inner-load")],
+    }
+    form = _build_nested_clash_form(
+        "other",
+        [
+            _build_load_node("fetch"),
+            {"kind": "step", "id": "modes", "step": "odd.modes"},
+            existing,
+            branch,
+        ],
+    )
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == "introduce"
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]

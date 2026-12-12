@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import importlib
 import logging
 from collections.abc import Callable
 
 import pytest
-from tz_ps_workflow import Recovery, StepDescription, list_steps
+from tz_ps_workflow import Recovery, StepDescription, UnknownStepError, list_steps
+from tz_ps_workflow._registry import discover_steps
 
 # Defined out of the order of their names, so a listing that keeps this order is not sorted.
 _COST_STEPS = """\
@@ -43,6 +45,72 @@ from my_cost_steps.steps import add_one
 
 _BROKEN_STEPS = """\
 raise RuntimeError("the cost table is missing")
+"""
+
+
+_BOMB_STEPS = """\
+from tz_ps_workflow import step
+
+
+class Bomb:
+    def __getattr__(self, name):
+        raise RuntimeError("no attribute " + name)
+
+
+BOMB = Bomb()
+
+
+class Foreign:
+    def __eq__(self, other):
+        raise RuntimeError("no comparison")
+
+    __hash__ = None
+
+
+@step(name="bomb.foreign", version=1)
+def foreign(value: float) -> float:
+    return value
+
+
+foreign.__module__ = Foreign()
+
+
+@step(name="bomb.fine", version=1)
+def fine(value: float) -> float:
+    return value
+"""
+
+_SUBCLASS_NAME_STEPS = """\
+from tz_ps_workflow import step
+
+
+class Unordered(str):
+    def __lt__(self, other):
+        raise RuntimeError("no order")
+
+
+@step(name=Unordered("sub.bad"), version=1)
+def bad(value: float) -> float:
+    return value
+
+
+@step(name="sub.fine", version=1)
+def fine(value: float) -> float:
+    return value
+"""
+
+_NUMBER_NAME_BESIDE_SIBLING = """\
+from tz_ps_workflow import step
+
+
+@step(name=17, version=1)
+def odd(value: float) -> float:
+    return value
+
+
+@step(name="odd_pair.fine", version=1)
+def fine(value: float) -> float:
+    return value
 """
 
 
@@ -128,6 +196,39 @@ def test_a_module_that_fails_to_import_is_logged_and_the_other_steps_are_listed(
     assert "costs.add_one" in names
     assert "broken_steps.steps" in caplog.text
     assert "the cost table is missing" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("name", "version"),
+    [("17", "1"), ('"odd.text_version"', '"v1"')],
+    ids=["number_name", "text_version"],
+)
+def test_a_step_whose_name_or_version_has_the_wrong_type_is_logged_and_the_others_are_listed(
+    install_step_package: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+    name: str,
+    version: str,
+) -> None:
+    # Arrange
+    source = f"""\
+from tz_ps_workflow import step
+
+
+@step(name={name}, version={version})
+def odd(value: float) -> float:
+    return value
+"""
+    install_step_package("odd-steps", {"odd_steps": source}, {"odd": "odd_steps"})
+    _install_cost_steps(install_step_package)
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_workflow"):
+        steps = list_steps()
+
+    # Assert
+    assert [step.name for step in steps if step.module == "odd_steps"] == []
+    assert "costs.add_one" in [step.name for step in steps]
+    assert "'odd' of 'odd-steps'" in caplog.text
 
 
 def test_a_step_name_that_two_packages_announce_is_listed_by_neither(
@@ -234,3 +335,48 @@ def test_a_module_that_two_entry_points_announce_is_listed_once(
 
     costs = [name for name in _list_step_names() if name.startswith("costs.")]
     assert costs == ["costs.add_one", "costs.subtract_one"]
+
+
+def test_a_member_that_raises_when_read_does_not_hide_the_steps_of_its_module(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    install_step_package("bomb-steps", {"bomb_steps": _BOMB_STEPS}, {"bomb": "bomb_steps"})
+
+    # Act
+    names = _list_step_names()
+
+    # Assert
+    assert "bomb.fine" in names
+
+
+def test_a_step_name_of_a_str_subclass_is_logged_and_the_others_are_listed(
+    install_step_package: Callable[..., None], caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    install_step_package("sub-steps", {"sub_steps": _SUBCLASS_NAME_STEPS}, {"sub": "sub_steps"})
+    _install_cost_steps(install_step_package)
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_workflow"):
+        names = _list_step_names()
+
+    # Assert
+    assert "sub.fine" in names
+    assert "costs.add_one" in names
+    assert "sub.bad" not in names
+    assert "'bad' of 'sub-steps'" in caplog.text
+
+
+def test_a_step_that_was_left_out_is_not_usable_beside_a_listed_sibling(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    install_step_package(
+        "odd-pair-steps", {"odd_pair_steps": _NUMBER_NAME_BESIDE_SIBLING}, {"odd": "odd_pair_steps"}
+    )
+    function = importlib.import_module("odd_pair_steps").odd
+
+    # Act and assert
+    with pytest.raises(UnknownStepError):
+        discover_steps().validate_usable_step(function)

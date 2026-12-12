@@ -19,7 +19,7 @@ from tz_ps_workflow.errors import (
     MissingStopConditionError,
     StopConditionInForEachError,
     TypeMismatchError,
-    set_refusal_place,
+    locate_refusal,
 )
 
 
@@ -37,7 +37,7 @@ def build_loop_step(
 ) -> LoopStep:
     """``start`` is the input of the first pass. A reference's type is checked when the loop
     joins its workflow."""
-    with set_refusal_place(loop_id):
+    with locate_refusal(loop_id):
         checked_start = _validate_loop(loop_id, start, body, limit)
     return LoopStep(loop_id, checked_start, copy.deepcopy(limit.max_passes), limit.on_limit, body)
 
@@ -71,7 +71,7 @@ def build_for_each_step(
 ) -> ForEachStep:
     """``start`` is None when no step comes before the loop and the call names no start. Each
     reference's type is checked when the loop joins its workflow."""
-    with set_refusal_place(loop_id):
+    with locate_refusal(loop_id):
         return _build_checked_for_each(loop_id, loop_list, body)
 
 
@@ -79,14 +79,14 @@ def _build_checked_for_each(
     loop_id: str, loop_list: LoopList, body: tuple[Step | FinishCheck, ...]
 ) -> ForEachStep:
     validate_step_id(loop_id)
-    if loop_list.start is None:
-        raise MissingArgumentError(
-            f"the loop {loop_id!r} has no step before it and no start, so its first pass has no "
-            "input"
-        )
-    with set_refusal_place(loop_id, "start"):
+    with locate_refusal(loop_id, "start"):
+        if loop_list.start is None:
+            raise MissingArgumentError(
+                f"the loop {loop_id!r} has no step before it and no start, so its first pass "
+                "has no input"
+            )
         start = _validate_reference(loop_id, "start", loop_list.start)
-    with set_refusal_place(loop_id, "items"):
+    with locate_refusal(loop_id, "items"):
         items = _validate_reference(loop_id, "items", loop_list.items)
     return ForEachStep(loop_id, start, items, _validate_for_each_body(loop_id, body))
 
@@ -138,7 +138,7 @@ def _validate_limit(loop_id: str, limit: LoopLimit) -> None:
     validate_value_type(limit.on_limit, OnLimit, f"the on_limit of the loop {loop_id!r}")
     if not isinstance(limit.max_passes, Reference):
         place = f"the max_passes of the loop {loop_id!r}"
-        with set_refusal_place(loop_id, "max_passes"):
+        with locate_refusal(loop_id, "max_passes"):
             validate_plain_value(limit.max_passes, place)
             validate_value_type(limit.max_passes, int, place)
             if cast(int, limit.max_passes) < 1:

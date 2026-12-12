@@ -54,8 +54,11 @@
  */
 
 /**
- * An item of the `errors` of `/problems/invalid-workflow`: a refusal and the step
- * and parameter it belongs to.
+ * A refusal and the step and parameter it belongs to: an item of the `errors` of
+ * `/problems/invalid-workflow`, and the `refusal` of a check, which is the item a
+ * save of the same document would answer. When `step_id` is set, `location` can be
+ * the place of a loop or condition that encloses that step: a refusal found as the
+ * enclosing node joins the workflow carries that node's location.
  */
 export interface PlacedError {
   location: string;

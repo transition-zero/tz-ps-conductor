@@ -4,7 +4,7 @@ import importlib
 from collections.abc import Callable
 
 import pytest
-from tz_ps_workflow import LoopBody, Output, Var, Workflow, WorkflowError
+from tz_ps_workflow import Branch, LoopBody, Output, Var, Workflow, WorkflowError
 from tz_ps_workflow.steps import (
     calculate,
     check_predicate,
@@ -35,13 +35,13 @@ def test_a_value_of_the_wrong_type_names_its_step_and_its_parameter() -> None:
     assert _find_place(refusal) == ("raise", "component_type")
 
 
-def test_a_missing_argument_names_its_step() -> None:
+def test_a_missing_argument_names_its_step_and_its_parameter() -> None:
     workflow = _build_loaded_workflow()
 
     with pytest.raises(WorkflowError) as refusal:
         workflow.add_step("raise", update_component, name="gas")
 
-    assert _find_place(refusal) == ("raise", None)
+    assert _find_place(refusal) == ("raise", "component_type")
 
 
 def test_an_unknown_argument_names_itself() -> None:
@@ -217,3 +217,132 @@ def test_a_for_each_over_items_that_are_no_tuple_names_its_items() -> None:
         )
 
     assert _find_place(refusal) == ("years", "items")
+
+
+def test_a_for_each_that_starts_from_an_undeclared_variable_names_its_start() -> None:
+    workflow = _build_loaded_workflow().add_variable("step_mw", float, default=20.0)
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_for_each(
+            "years",
+            items=Var("step_mw"),
+            body=LoopBody().add_step("solve", solve),
+            start=Var("nothing"),
+        )
+
+    assert _find_place(refusal) == ("years", "start")
+
+
+def test_an_argument_given_twice_names_the_parameter_given_twice() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step("again", load, Var("base"), version=Var("base"), colour=1)
+
+    assert _find_place(refusal) == ("again", "version")
+
+
+def test_an_entry_of_a_keyword_parameter_names_its_own_key() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step(
+            "raise", update_component, component_type="Generator", name="gas", p_nom=1
+        )
+
+    assert _find_place(refusal) == ("raise", "p_nom")
+
+
+def test_a_reference_in_an_entry_of_a_keyword_parameter_names_its_own_key() -> None:
+    workflow = _build_loaded_workflow().add_variable("step_mw", float, default=20.0)
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step(
+            "raise", update_component, component_type="Generator", name="gas", p_nom=Var("step_mw")
+        )
+
+    assert _find_place(refusal) == ("raise", "p_nom")
+
+
+def test_a_keyword_that_is_not_a_python_name_names_itself() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_step(
+            "raise", update_component, component_type="Generator", name="gas", **{"p nom": 1}
+        )
+
+    assert _find_place(refusal) == ("raise", "p nom")
+
+
+def test_a_first_for_each_with_no_start_names_its_start() -> None:
+    workflow = Workflow("raise-gas").add_network_variable("base", framework="pypsa")
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_for_each("years", items=Var("base"), body=LoopBody().add_step("solve", solve))
+
+    assert _find_place(refusal) == ("years", "start")
+
+
+def test_a_first_branch_step_with_no_input_names_that_step_and_its_input() -> None:
+    workflow = Workflow("raise-gas").add_variable("is_on", bool)
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_condition(
+            "if-on",
+            Var("is_on"),
+            then=Branch().add_step("solve", solve),
+            otherwise=Branch().add_step("solve-off", solve),
+        )
+
+    assert _find_place(refusal) == ("solve", "net")
+
+
+def test_a_first_branch_loop_with_no_start_names_that_loop_and_its_start() -> None:
+    workflow = Workflow("raise-gas").add_variable("is_on", bool)
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+    )
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_condition(
+            "if-on",
+            Var("is_on"),
+            then=Branch().add_loop_until("raise-loop", max_passes=3, body=body),
+            otherwise=Branch().add_step("solve-off", solve),
+        )
+
+    assert _find_place(refusal) == ("raise-loop", "start")
+
+
+def test_a_nested_load_whose_import_clashes_with_a_variable_names_that_load() -> None:
+    # Arrange
+    workflow = (
+        Workflow("raise-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_on", bool)
+        .add_variable("load", float, default=1.0)
+    )
+
+    # Act
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_condition(
+            "if-on",
+            Var("is_on"),
+            then=Branch().add_step("fetch", load, Var("base")),
+            otherwise=Branch().add_step("fetch-off", load, Var("base")),
+        )
+
+    # Assert
+    assert _find_place(refusal) == ("fetch", None)
+
+
+def test_a_variable_that_clashes_with_a_step_s_output_names_no_step() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_variable("load_output", float, default=1.0)
+
+    assert _find_place(refusal) == (None, None)

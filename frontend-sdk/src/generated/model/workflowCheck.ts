@@ -52,7 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { WorkflowRefusal } from './workflowRefusal.ts';
+import type { PlacedError } from './placedError.ts';
 
 /**
  * Exactly one of `code` and `refusal` is null: the builder stops at the first
@@ -64,5 +64,5 @@ export interface WorkflowCheck {
      * @nullable
      */
   code: string | null;
-  refusal: WorkflowRefusal | null;
+  refusal: PlacedError | null;
 }

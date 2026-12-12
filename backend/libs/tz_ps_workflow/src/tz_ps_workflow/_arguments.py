@@ -16,7 +16,7 @@ from tz_ps_workflow._step import (
 )
 from tz_ps_workflow._types import get_annotations
 from tz_ps_workflow._values import validate_argument_value, validate_value_type
-from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError, set_refusal_place
+from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError, locate_refusal
 
 _POSITIONAL: Final = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
 _KEYWORDLESS_KINDS: Final = {
@@ -42,6 +42,9 @@ class BoundArgument:
     name: str
     value: object
     annotation: Any
+    key: str
+    """The name a refusal of this value is placed under: the entry's own key for a ``**``
+    entry, where ``name`` is the parameter's."""
 
 
 def build_step_call(
@@ -52,7 +55,7 @@ def build_step_call(
 ) -> StepCall:
     """``previous`` is what the step reads when it names no input. A reference's type is
     checked when the step joins its workflow."""
-    with set_refusal_place(step_id):
+    with locate_refusal(step_id):
         _validate_step(step_id, function)
         call = StepCall(
             step_id,
@@ -146,8 +149,9 @@ def _build_keyword_values(
 def iterate_bound_arguments(call: StepCall) -> Iterator[BoundArgument]:
     signature = inspect.signature(call.function)
     annotations = get_annotations(call.function)
-    for name, value in _iterate_bound_values(signature, _build_bound_arguments(signature, call)):
-        yield BoundArgument(name, value, annotations[name])
+    bound = _build_bound_arguments(signature, call)
+    for name, key, value in _iterate_bound_values(signature, bound):
+        yield BoundArgument(name, value, annotations[name], key)
 
 
 def _validate_step(step_id: str, function: Callable[..., object]) -> None:
@@ -182,7 +186,7 @@ def find_input_name(function: Callable[..., object]) -> str | None:
 def _validate_plain_arguments(call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
         if not isinstance(argument.value, Reference):
-            with set_refusal_place(call.step_id, argument.name):
+            with locate_refusal(call.step_id, argument.key):
                 place = call.build_argument_place(argument.name)
                 validate_argument_value(argument.value, place)
                 validate_value_type(argument.value, argument.annotation, place)
@@ -191,36 +195,43 @@ def _validate_plain_arguments(call: StepCall) -> None:
 def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> inspect.BoundArguments:
     keywords = dict(call.keywords)
     for name in keywords:
-        validate_keyword_name(call.step_id, name)
+        with locate_refusal(call.step_id, name):
+            validate_keyword_name(call.step_id, name)
     try:
         signature.bind_partial(*call.arguments, **keywords)
     except TypeError as error:
-        with set_refusal_place(call.step_id, _find_unknown_keyword(signature, keywords)):
+        with locate_refusal(call.step_id, _find_named_parameter(error, signature, keywords)):
             raise UnknownArgumentError(f"step {call.step_id!r}: {error}") from error
     _validate_entry_names(call, signature)
     try:
         return signature.bind(*call.arguments, **keywords)
     except TypeError as error:
-        raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
+        with locate_refusal(call.step_id, _find_named_parameter(error, signature, keywords)):
+            raise MissingArgumentError(f"step {call.step_id!r}: {error}") from error
 
 
-def _find_unknown_keyword(
-    signature: inspect.Signature, keywords: Mapping[str, object]
+def _find_named_parameter(
+    error: TypeError, signature: inspect.Signature, keywords: Mapping[str, object]
 ) -> str | None:
-    return next((name for name in keywords if name not in signature.parameters), None)
+    """``inspect`` quotes the one name a binding failure is about with ``repr``, and holds it
+    in no attribute."""
+    message = str(error)
+    return next(
+        (name for name in (*keywords, *signature.parameters) if repr(name) in message), None
+    )
 
 
 def _iterate_bound_values(
     signature: inspect.Signature, bound: inspect.BoundArguments
-) -> Iterator[tuple[str, object]]:
+) -> Iterator[tuple[str, str, object]]:
     for name, value in bound.arguments.items():
         kind = signature.parameters[name].kind
         if kind is inspect.Parameter.VAR_POSITIONAL:
-            yield from ((name, member) for member in value)
+            yield from ((name, name, member) for member in value)
         elif kind is inspect.Parameter.VAR_KEYWORD:
-            yield from ((name, entry) for entry in value.values())
+            yield from ((name, key, entry) for key, entry in value.items())
         else:
-            yield name, value
+            yield name, name, value
 
 
 def _iterate_named_values(
@@ -239,7 +250,7 @@ def _validate_entry_names(call: StepCall, signature: inspect.Signature) -> None:
     for name, _ in call.keywords:
         parameter = signature.parameters.get(name)
         if parameter is not None and parameter.kind in _KEYWORDLESS_KINDS:
-            with set_refusal_place(call.step_id, name):
+            with locate_refusal(call.step_id, name):
                 raise UnknownArgumentError(
                     f"step {call.step_id!r}: the keyword {name!r} is also the name of "
                     f"{_KEYWORDLESS_KINDS[parameter.kind]}, so no one name holds each argument"

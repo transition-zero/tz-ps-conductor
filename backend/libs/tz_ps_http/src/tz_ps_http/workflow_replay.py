@@ -41,13 +41,14 @@ from tz_ps_workflow import (
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
-from tz_ps_workflow.errors import UnresolvedAnnotationError
+from tz_ps_workflow.errors import UnresolvedAnnotationError, WorkflowError, WorkflowNameClashError
 from tz_ps_workflow.graph import (
     Absolute,
     Comparison,
     ComparisonOperator,
     Division,
     Subtraction,
+    find_input_name,
     get_annotations,
     remove_metadata,
 )
@@ -74,6 +75,7 @@ _OPERANDS: Final[Mapping[str, type[Subtraction | Division]]] = {
     "$subtract": Subtraction,
     "$divide": Division,
 }
+NESTED_TOO_DEEP: Final = "this document is nested too deeply"
 _COMPARISON_OPERATORS: Final[frozenset[str]] = frozenset(get_args(ComparisonOperator))
 
 _BUILT_IN_VARIABLE_TYPES: Final[Mapping[str, type]] = {
@@ -83,6 +85,8 @@ _BUILT_IN_VARIABLE_TYPES: Final[Mapping[str, type]] = {
     "int": int,
     "str": str,
 }
+_NODE_PARAMETERS: Final = frozenset({"max_passes", "items", "start"})
+_BLOCK_FIELDS: Final = frozenset({"then", "otherwise", "body"})
 _UNION_ORIGINS: Final = frozenset({Union, UnionType})
 _CONTAINER_ORIGINS: Final = frozenset({list, set, frozenset, dict})
 
@@ -92,9 +96,12 @@ def build_workflow(form: WorkflowForm) -> Workflow:
     document the builder or a conversion refuses."""
     catalog = _StepCatalog.build()
     workflow = _build_named_workflow(form.name)
-    for index, variable in enumerate(form.variables):
-        _add_variable(workflow, variable, catalog, f"variables.{index}")
-    _replay_block(workflow, form.steps, catalog, "steps")
+    try:
+        for index, variable in enumerate(form.variables):
+            _add_variable(workflow, variable, catalog, f"variables.{index}")
+        _replay_block(workflow, form.steps, catalog, "steps")
+    except WorkflowNameClashError as refusal:
+        raise InvalidWorkflowError("name", str(refusal)) from refusal
     return workflow
 
 
@@ -201,19 +208,47 @@ def _replay_node(
             case _:
                 assert_never(node)
     except InvalidWorkflowError as refusal:
-        if refusal.step_id is None and not isinstance(node, WorkflowFinishedWhenNode):
-            refusal.step_id = node.id
-            refusal.parameter = _find_keyword_at(refusal.location, place)
+        _set_refusal_place(refusal, node, place, catalog)
         raise
 
 
-def _find_keyword_at(location: str, place: str) -> str | None:
-    """The innermost node to refuse sets its own place first, so a refusal that reaches the
-    node it belongs to is placed here, on a keyword where its location names one."""
-    prefix = f"{place}.keywords."
-    if not location.startswith(prefix):
-        return None
-    return location.removeprefix(prefix).split(".", 1)[0]
+def _set_refusal_place(
+    refusal: InvalidWorkflowError, node: WorkflowNode, place: str, catalog: _StepCatalog
+) -> None:
+    """A refusal the replay raised itself names no step, and belongs to the innermost node
+    whose place holds its location; a finished-when test belongs to its loop."""
+    if refusal.step_id is not None or isinstance(node, WorkflowFinishedWhenNode):
+        return
+    if refusal.location != place and not refusal.location.startswith(f"{place}."):
+        return
+    path = refusal.location.removeprefix(place).removeprefix(".")
+    if _is_in_a_child_node(node, path):
+        return
+    refusal.step_id = node.id
+    refusal.parameter = _find_parameter(node, path, catalog)
+
+
+def _is_in_a_child_node(node: WorkflowNode, path: str) -> bool:
+    field, _, rest = path.partition(".")
+    if field not in _BLOCK_FIELDS:
+        return False
+    index = rest.partition(".")[0]
+    children = getattr(node, field, ())
+    return not (
+        index.isdigit()
+        and int(index) < len(children)
+        and isinstance(children[int(index)], WorkflowFinishedWhenNode)
+    )
+
+
+def _find_parameter(node: WorkflowNode, path: str, catalog: _StepCatalog) -> str | None:
+    field = path.partition(".")[0]
+    if not isinstance(node, WorkflowStepNode):
+        return field if field in _NODE_PARAMETERS else None
+    if field == "input":
+        function = catalog.functions.get(node.step)
+        return None if function is None else find_input_name(function)
+    return None
 
 
 def _replay_step(
@@ -231,7 +266,9 @@ def _replay_step(
         )
     given_keywords = {} if node.keywords is MISSING else node.keywords
     keywords = {
-        name: _build_keyword(given, annotations, name, f"{place}.keywords.{name}", catalog)
+        name: _build_named_keyword(
+            node.id, given, annotations, name, f"{place}.keywords.{name}", catalog
+        )
         for name, given in given_keywords.items()
     }
     arguments += _build_the_unnamed_input(block, node, annotations, keywords, place)
@@ -269,6 +306,22 @@ def _build_the_unnamed_input(
             "this is the first step of its block",
         )
     return [previous]
+
+
+def _build_named_keyword(
+    step_id: str,
+    given: JsonValue,
+    annotations: _AnnotatedParameters,
+    name: str,
+    place: str,
+    catalog: _StepCatalog,
+) -> Any:
+    """A keyword may hold a dot, so its place in the form does not say where it ends."""
+    try:
+        return _build_keyword(given, annotations, name, place, catalog)
+    except InvalidWorkflowError as refusal:
+        refusal.step_id, refusal.parameter = step_id, name
+        raise
 
 
 def _build_keyword(
@@ -376,15 +429,16 @@ def _run_builder_call(work: Callable[[], object], place: str) -> None:
     """
     try:
         work()
+    except WorkflowNameClashError:
+        raise
     except ValueError as refusal:
-        raise InvalidWorkflowError(
-            place,
-            str(refusal),
-            getattr(refusal, "step_id", None),
-            getattr(refusal, "parameter", None),
-        ) from refusal
+        if isinstance(refusal, WorkflowError):
+            raise InvalidWorkflowError(
+                place, str(refusal), refusal.step_id, refusal.parameter
+            ) from refusal
+        raise InvalidWorkflowError(place, str(refusal)) from refusal
     except RecursionError as refusal:
-        raise InvalidWorkflowError(place, "this document is nested too deeply") from refusal
+        raise InvalidWorkflowError(place, NESTED_TOO_DEEP) from refusal
 
 
 @dataclass(frozen=True)
@@ -578,6 +632,13 @@ def _list_positional(parameters: Sequence[inspect.Parameter]) -> list[inspect.Pa
 
 
 def _build_value(given: JsonValue, annotation: Any, place: str, catalog: _StepCatalog) -> Any:
+    _validate_encodable(given, place)
+    return _build_nested_value(given, annotation, place, catalog)
+
+
+def _build_nested_value(
+    given: JsonValue, annotation: Any, place: str, catalog: _StepCatalog
+) -> Any:
     """A ``$`` marker is a reference, a change or a condition; anything else is a plain
     value, turned back by ``annotation``.
 
@@ -589,6 +650,29 @@ def _build_value(given: JsonValue, annotation: Any, place: str, catalog: _StepCa
         if marked is not None:
             return _build_marked_value(marked, given, place, catalog)
     return _build_plain_value(given, annotation, place)
+
+
+def _validate_encodable(given: JsonValue, place: str) -> None:
+    """JSON can carry a lone surrogate, such as ``"\\ud800"``, which UTF-8 cannot encode, so
+    a module holding it could be neither stored nor answered."""
+    held: list[JsonValue] = [given]
+    while held:
+        value = held.pop()
+        if isinstance(value, dict):
+            held.extend(value.keys())
+            held.extend(value.values())
+        elif isinstance(value, list):
+            held.extend(value)
+        elif isinstance(value, str) and not _is_encodable(value):
+            raise InvalidWorkflowError(place, "this value holds text that UTF-8 cannot encode")
+
+
+def _is_encodable(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _find_marker(given: Mapping[str, JsonValue], place: str) -> str | None:
@@ -617,24 +701,24 @@ def _build_marked_value(
         case "$pass_number":
             return PassNumber()
         case "$previous":
-            held = _build_value(given["$previous"], None, place, catalog)
+            held = _build_nested_value(given["$previous"], None, place, catalog)
             return _build_part(lambda: Previous(held), place)
         case "$abs":
-            value = _build_value(given["$abs"], None, place, catalog)
+            value = _build_nested_value(given["$abs"], None, place, catalog)
             return _build_part(lambda: Absolute(value), place)
         case "$subtract" | "$divide":
             left, right = _build_operands(given[marker], place, catalog)
             return _build_part(lambda: _OPERANDS[marker](left, right), place)
         case "$set" | "$add" | "$scale":
             change = _CHANGES[marker]
-            return change(_build_value(given[marker], change.operand_type, place, catalog))
+            return change(_build_nested_value(given[marker], change.operand_type, place, catalog))
         case "$compare":
             return _build_comparison(given["$compare"], place, catalog)
         case "$all" | "$any":
             joined = _build_joined(given[marker], place, catalog)
             return _build_part(lambda: All(*joined) if marker == "$all" else AnyOf(*joined), place)
         case "$not":
-            held = _build_value(given["$not"], None, place, catalog)
+            held = _build_nested_value(given["$not"], None, place, catalog)
             return _build_part(lambda: Not(held), place)
         case _:
             raise InvalidWorkflowError(place, f"this server does not know the marker {marker!r}")
@@ -669,7 +753,7 @@ def _build_output(given: Mapping[str, JsonValue], place: str) -> Output:
 def _build_operands(given: JsonValue, place: str, catalog: _StepCatalog) -> tuple[Any, Any]:
     if not isinstance(given, list) or len(given) != 2:
         raise InvalidWorkflowError(place, "arithmetic of two operands holds a list of two")
-    left, right = (_build_value(side, None, place, catalog) for side in given)
+    left, right = (_build_nested_value(side, None, place, catalog) for side in given)
     return left, right
 
 
@@ -679,8 +763,8 @@ def _build_comparison(given: JsonValue, place: str, catalog: _StepCatalog) -> Co
             place, "a comparison holds 'left', 'operator' and 'right', and nothing else"
         )
     operator = _read_operator(given["operator"], place)
-    left = _build_value(given["left"], None, place, catalog)
-    right = _build_value(given["right"], None, place, catalog)
+    left = _build_nested_value(given["left"], None, place, catalog)
+    right = _build_nested_value(given["right"], None, place, catalog)
     left, right = _read_against_each_other(left, right, given, place, catalog)
     built: Comparison = _build_part(lambda: Comparison(left, operator, right), place)
     return built
@@ -700,10 +784,10 @@ def _read_against_each_other(
     """
     held = catalog.find_declared_type(left)
     if held is not None:
-        return left, _build_value(given["right"], held, f"{place}.right", catalog)
+        return left, _build_nested_value(given["right"], held, f"{place}.right", catalog)
     held = catalog.find_declared_type(right)
     if held is not None:
-        return _build_value(given["left"], held, f"{place}.left", catalog), right
+        return _build_nested_value(given["left"], held, f"{place}.left", catalog), right
     return left, right
 
 
@@ -724,7 +808,7 @@ def _read_operator(given: JsonValue, place: str) -> ComparisonOperator:
 def _build_joined(given: JsonValue, place: str, catalog: _StepCatalog) -> list[Any]:
     if not isinstance(given, list):
         raise InvalidWorkflowError(place, "a joined condition holds a list of conditions")
-    return [_build_value(held, None, place, catalog) for held in given]
+    return [_build_nested_value(held, None, place, catalog) for held in given]
 
 
 def _read_text(given: JsonValue, place: str) -> str:

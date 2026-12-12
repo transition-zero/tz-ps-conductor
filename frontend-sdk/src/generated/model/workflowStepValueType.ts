@@ -61,7 +61,7 @@ import type { WorkflowStepValueKind } from './workflowStepValueKind.ts';
 export interface WorkflowStepValueType {
   kind: WorkflowStepValueKind;
   /** Whether the value may also be null. */
-  is_optional: boolean;
+  is_nullable: boolean;
   /** The values an `enum` takes. Absent for every other kind. */
   allowed_values?: string[];
   /** The type of each member of a `tuple`, or the one member type of a `list`. Absent for every other kind. */

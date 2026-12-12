@@ -13,7 +13,7 @@ class WorkflowError(ValueError):
 
 
 @contextmanager
-def set_refusal_place(step_id: str, parameter: str | None = None) -> Iterator[None]:
+def locate_refusal(step_id: str, parameter: str | None = None) -> Iterator[None]:
     """Leaves a refusal that already names a step as it is, so the innermost place wins."""
     try:
         yield
@@ -28,6 +28,9 @@ class MalformedNameError(WorkflowError): ...
 
 
 class ReservedNameError(WorkflowError): ...
+
+
+class WorkflowNameClashError(ReservedNameError): ...
 
 
 class DuplicateStepError(WorkflowError): ...

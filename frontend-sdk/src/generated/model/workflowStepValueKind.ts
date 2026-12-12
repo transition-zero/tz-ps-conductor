@@ -61,7 +61,9 @@
  *   * `network_ref`: a reference to a saved network.
  *   * `boolean`, `integer`, `number`, `string`: one value.
  *   * `enum`: one of `allowed_values`.
- *   * `tuple`, `list`: `items` holds the type of each member.
+ *   * `tuple`, `list`: `items` holds the type of each member. A parameter of a
+ *     tuple type is `unknown`, because a form holds no tuple; only an output is a
+ *     `tuple`.
  *   * `mapping`: JSON, keyed by text.
  *   * `attribute_changes`: the keyword arguments of a change step, each a
  *     `{"$set": ...}`, `{"$add": ...}` or `{"$scale": ...}`.

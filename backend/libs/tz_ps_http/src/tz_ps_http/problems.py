@@ -283,11 +283,24 @@ def build_placed_error(refusal: InvalidWorkflowError) -> PlacedError:
         else ("body", "workflow", refusal.location)
     )
     return PlacedError(
-        location=build_location(held),
-        message=str(refusal),
-        step_id=refusal.step_id,
-        parameter=refusal.parameter,
+        location=_build_encodable_text(build_location(held)),
+        message=_build_encodable_text(str(refusal)),
+        step_id=_find_encodable_name(refusal.step_id),
+        parameter=_find_encodable_name(refusal.parameter),
     )
+
+
+def _build_encodable_text(text: str) -> str:
+    """JSON from a client can carry a lone surrogate, such as ``"\\ud800"``, which UTF-8
+    cannot encode, and the answer would then be a 500."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _find_encodable_name(name: str | None) -> str | None:
+    """A name the editor cannot match is left out rather than escaped into another name."""
+    if name is None or _build_encodable_text(name) != name:
+        return None
+    return name
 
 
 def _build_refused_series(exc: Exception) -> dict[str, Any]:
