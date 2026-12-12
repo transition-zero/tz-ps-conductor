@@ -669,6 +669,21 @@ function findSideType(
 const isWritten = (value: unknown) =>
 	value === null || ["string", "number", "boolean"].includes(typeof value);
 
+const NETWORK_KEYS = new Set(["project", "name", "version_id"]);
+
+/** A NetworkRef as written: what a comparison's network picker writes. */
+export const isNetworkLiteral = (value: unknown): value is ValueObject =>
+	isValueObject(value) &&
+	typeof value.project === "string" &&
+	typeof value.name === "string" &&
+	(value.version_id == null || typeof value.version_id === "string") &&
+	Object.keys(value).every((key) => NETWORK_KEYS.has(key));
+
+const NETWORK_REF: WorkflowStepValueType = {
+	kind: "network_ref",
+	is_nullable: false,
+};
+
 // Whether each comparison a condition holds, however deep, compares what the server's
 // check takes, and each read it tests alone is a yes or no that cannot be none, as
 // `scope` types its reads.
@@ -699,6 +714,8 @@ function isEachComparable(
 		return isComparable(leftType, operator, rightType);
 	const [read, written] =
 		leftType === undefined ? [rightType, left] : [leftType, right];
+	if (read !== undefined && isNetworkLiteral(written))
+		return isComparable(read, operator, NETWORK_REF);
 	if (read === undefined || !isWritten(written)) return true;
 	if (operator === "==" || operator === "!=")
 		return isLiteralFitting(written, read);

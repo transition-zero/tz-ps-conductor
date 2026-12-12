@@ -9,6 +9,7 @@ import {
 	operandTypeFor,
 	operatorsFor,
 	readsPassBefore,
+	takesNetworkLiteral,
 } from "@/features/workflows/conditions";
 import {
 	CONDITION_CHIP_CLASS,
@@ -201,6 +202,10 @@ export function WorkflowConditionTest({
 							type={operand === "scalar" ? TEXT : operand}
 							isScalar={operand === "scalar"}
 							wants={comparedWith(leftType, test.operator)}
+							readsOnly={
+								leftType?.kind === "network_ref" &&
+								!takesNetworkLiteral(left, leftType)
+							}
 							value={test.right}
 							scope={scope}
 							label={t`What ${named} compares with`}

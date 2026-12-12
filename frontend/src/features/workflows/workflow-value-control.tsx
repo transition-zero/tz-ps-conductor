@@ -87,6 +87,8 @@ export interface WorkflowValueControlProps {
 	// the other; a read that is not is offered only as one that does not fit, and cannot be
 	// picked.
 	wants?: Wants;
+	// A value that may only read, never be written as it is.
+	readsOnly?: boolean;
 }
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
@@ -102,8 +104,8 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 		props.wants ??
 		(props.isScalar ? "scalar" : props.isOperand ? "operand" : type);
 	const reference = readReference(value);
-	const kind = controlFor(type, value);
-	const hasFixedControl = type.kind !== "network";
+	const kind = props.readsOnly ? "reference" : controlFor(type, value);
+	const hasFixedControl = type.kind !== "network" && !props.readsOnly;
 	const invalid = props.problem !== undefined || props.invalid === true;
 	if (props.isNewNetwork)
 		return (
@@ -157,11 +159,13 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				isLoopTest={props.isLoopTest}
 				className={cn(
 					VALUE_CHIP_CLASS,
-					EMPTY_VALUE_CHIP_CLASS,
+					value === undefined && EMPTY_VALUE_CHIP_CLASS,
 					invalid && PROBLEM_CHIP_CLASS,
 				)}
 			>
-				{props.placeholder ?? t`choose`}
+				{value === undefined
+					? (props.placeholder ?? t`choose`)
+					: formatValue(value)}
 			</WorkflowReferenceMenu>
 		);
 	const fixed = <WorkflowFixedControl {...props} />;

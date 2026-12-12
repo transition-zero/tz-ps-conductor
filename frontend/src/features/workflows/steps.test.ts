@@ -1596,3 +1596,40 @@ test("leaves a new Save's target unset inside a loop whose call takes its input'
 	// Assert
 	expect(findNode(save.form, save.id)).not.toHaveProperty("keywords");
 });
+
+test("refuses a frame edit that leaves an If comparing a network written on its right with what is no network", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "for_each",
+				id: "each",
+				start: { $var: "base" },
+				items: { $var: "base" },
+				body: [],
+			},
+			conditionNode(
+				"check",
+				{
+					$compare: {
+						left: { $output: "each" },
+						operator: "==",
+						right: { project: "Demo", name: "hub" },
+					},
+				},
+				[],
+			),
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "each", "start", { $var: "gas_price" }),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
+});

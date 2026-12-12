@@ -810,6 +810,49 @@ test("keeps a comparison with a network picked on its right editable", async () 
 	).toBeVisible();
 });
 
+test("offers only a read on the right of a comparison with a network no input holds", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
+	serve({
+		...RAISE_GAS,
+		steps: [
+			load,
+			{
+				kind: "step",
+				id: "save",
+				step: "workflow.save",
+				keywords: { as_new_version_of: { $var: "base" } },
+			},
+			conditionNode(
+				"check",
+				{ $compare: { left: { $output: "save" }, operator: "==" } },
+				[],
+			),
+		],
+	});
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await userEvent.click(
+		await within(check).findByRole("button", {
+			name: "Choose what what condition of check compares with reads",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^base/ }));
+
+	// Assert
+	await expect
+		.poll(() => conditionOf("check"))
+		.toEqual({
+			$compare: {
+				left: { $output: "save" },
+				operator: "==",
+				right: { $var: "base" },
+			},
+		});
+});
+
 test("disables an input in a loop's test whose name the loop takes as a keyword", async () => {
 	// Arrange
 	const form = withLoopedCondition(null);

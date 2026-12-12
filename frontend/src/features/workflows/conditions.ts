@@ -4,6 +4,7 @@ import { CONDITION_OPERATORS } from "@/features/workflows/constants";
 import {
 	isComparable,
 	isLiteralFitting,
+	isNetworkLiteral,
 	ORDER_FAMILIES,
 	type Scope,
 } from "@/features/workflows/scope";
@@ -53,15 +54,14 @@ const onlyKey = (value: ValueObject, key: string) =>
 const isOperator = (value: unknown): value is ConditionOperator =>
 	(CONDITION_OPERATORS as readonly unknown[]).includes(value);
 
-const NETWORK_KEYS = new Set(["project", "name", "version_id"]);
-
-// A NetworkRef as written: what the right side's network picker writes.
-const isNetworkLiteral = (value: unknown): value is ValueObject =>
-	isValueObject(value) &&
-	typeof value.project === "string" &&
-	typeof value.name === "string" &&
-	(value.version_id == null || typeof value.version_id === "string") &&
-	Object.keys(value).every((key) => NETWORK_KEYS.has(key));
+/**
+ * Whether a test reading `left` of `type` may compare with a network written as it is: the
+ * server rebuilds that network only against a network input.
+ */
+export const takesNetworkLiteral = (
+	left: Reference | null,
+	type: WorkflowStepValueType | undefined,
+): boolean => left?.kind === "var" && type?.kind === "network_ref";
 
 // What the control's right operand edits: a scalar, a network, a read, or a read of the
 // pass before.
@@ -224,6 +224,7 @@ export const readsPassBefore = (
 // read or written value the server's check would not compare with it.
 function keepRight(
 	right: WorkflowValue | undefined,
+	left: Reference | null,
 	type: WorkflowStepValueType | undefined,
 	operator: ConditionOperator | null,
 	readType: ReadType,
@@ -241,7 +242,7 @@ function keepRight(
 	if (right === null)
 		return type.is_nullable && !isOrdering(operator) ? right : undefined;
 	if (isNetworkLiteral(right))
-		return type.kind === "network_ref" ? right : undefined;
+		return takesNetworkLiteral(left, type) ? right : undefined;
 	const operand = operandTypeFor(type, operator);
 	return operand === "scalar" || isLiteralFitting(right, operand)
 		? right
@@ -258,7 +259,7 @@ export function changeOperator(
 	return {
 		...test,
 		operator,
-		right: keepRight(test.right, type, operator, readType),
+		right: keepRight(test.right, test.left, type, operator, readType),
 	};
 }
 
@@ -295,6 +296,6 @@ export function changeLeft(
 		...test,
 		left,
 		operator,
-		right: keepRight(right, type, operator, readType),
+		right: keepRight(right, left, type, operator, readType),
 	};
 }
