@@ -437,3 +437,29 @@ test("names no node whose output the generated code would give a loop test's rea
 		holder: { kind: "previous", loop: "raise-loop" },
 	});
 });
+
+test("names a loop's copy apart from the names its tests' reads of the pass before take", () => {
+	// Arrange
+	const form = readingPrevious("is_feasible", [
+		...RAISE_GAS.variables,
+		{ name: "previous_solve_2_is_feasible", type: "bool", default: true },
+	]);
+
+	// Act
+	const { form: copied } = duplicateNode(form, "raise-loop");
+
+	// Assert
+	expect(listIds(copied)).toEqual([
+		"load",
+		"raise-loop",
+		"solve",
+		"raise",
+		"raise-loop-2",
+		"solve-3",
+		"raise-2",
+		"save",
+	]);
+	expect(loopOf(copied, "raise-loop-2").body[1]).toHaveProperty("condition", {
+		$previous: { $output: "solve-3", attributes: ["is_feasible"] },
+	});
+});

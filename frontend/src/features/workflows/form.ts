@@ -163,19 +163,25 @@ const previousName = (step: string, attributes: readonly string[]) =>
  * The name the generated module would give a node `id` of `kind` that something else
  * already holds, as the server's `validate_module_names` rules. `self` is the node being
  * renamed: its own names do not count, and a loop test's read of it takes `id`.
+ * `previous` lists the fields a loop test not yet in the form reads of `id` from the
+ * pass before.
  */
 export function findNameClash(
 	form: WorkflowForm,
 	id: string,
 	kind: IdNode["kind"],
 	self?: string,
+	previous: readonly (readonly string[])[] = [],
 ): { name: string; holder: NameHolder } | undefined {
 	const held = new Map<string, NameHolder>();
 	held.set(pythonName(form.name), { kind: "workflow" });
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
 	let hasLoopUntil = kind === "loop_until";
-	const introduced = listGeneratedNames(id, kind);
+	const introduced = [
+		...listGeneratedNames(id, kind),
+		...previous.map((attributes) => previousName(id, attributes)),
+	];
 	walk(form.steps, ROOT, (node) => {
 		if (node.kind === "loop_until") {
 			hasLoopUntil = true;
@@ -202,7 +208,8 @@ export function findNameClash(
 
 /**
  * A free node id built from a step name or an id, past any number it ends in. Free means
- * no node holds it, no `$output` names it, and the generated module has its names free.
+ * no node holds it, no `$output` names it, and the generated module has its names free,
+ * `previous` as `findNameClash` takes it.
  * @example buildNodeId(form, "workflow.update_component") // "update-component", or "update-component-2"
  */
 export function buildNodeId(
@@ -210,6 +217,7 @@ export function buildNodeId(
 	base: string,
 	taken: ReadonlySet<string> = listTakenIds(form),
 	kind: IdNode["kind"] = "step",
+	previous: readonly (readonly string[])[] = [],
 ): string {
 	const word = (base.split(".").at(-1) ?? base)
 		.toLowerCase()
@@ -219,7 +227,8 @@ export function buildNodeId(
 		.replace(/-\d+$/, "");
 	const stem = isStepId(word) ? word : "step";
 	const isFree = (id: string) =>
-		!taken.has(id) && findNameClash(form, id, kind) === undefined;
+		!taken.has(id) &&
+		findNameClash(form, id, kind, undefined, previous) === undefined;
 	if (isFree(stem)) return stem;
 	for (let count = 2; ; count += 1) {
 		const next = `${stem}-${count}`;
@@ -466,9 +475,24 @@ export function duplicateNode(
 	const place = findPlace(form, id);
 	if (node === undefined || place === undefined) return { form, id: undefined };
 	const taken = listTakenIds(form);
+	const previous = new Map<string, string[][]>();
+	walk([node], ROOT, (held) => {
+		if (held.kind !== "loop_until") return;
+		for (const read of listPreviousReads(listFinishedWhen(held)))
+			previous.set(read.step, [
+				...(previous.get(read.step) ?? []),
+				read.attributes,
+			]);
+	});
 	const names = new Map<string, string>();
 	walk([node], ROOT, (held) => {
-		const next = buildNodeId(form, held.id, taken, held.kind);
+		const next = buildNodeId(
+			form,
+			held.id,
+			taken,
+			held.kind,
+			previous.get(held.id),
+		);
 		taken.add(next);
 		names.set(held.id, next);
 	});
