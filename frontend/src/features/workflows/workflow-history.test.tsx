@@ -1,5 +1,6 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { StoredWorkflowVersion } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowVersion";
+import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getGetWorkflowMockHandler,
 	getListWorkflowVersionsMockHandler,
@@ -62,6 +63,14 @@ const open = (search = "") =>
 	renderWithRouter({
 		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
 	});
+
+const gate = () => {
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	return { waiting, release };
+};
 
 const badge = (name: RegExp | string) => screen.findByRole("button", { name });
 
@@ -213,6 +222,77 @@ test("reads the workflow again when the versions show a newer one", async () => 
 		]),
 	);
 	expect(await badge("V4, open versions")).toBeVisible();
+});
+
+test("reads the workflow again past an older read under way when the versions show a newer one", async () => {
+	// Arrange
+	serve([V1, V2, V3], V3);
+	const { queryClient } = await open();
+	await badge("V3, open versions");
+	const { waiting, release } = gate();
+	onTestFinished(release);
+	let reads = 0;
+	server.use(
+		getGetWorkflowMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw new Error("Not served");
+			reads += 1;
+			if (reads === 1) {
+				await waiting;
+				return V3;
+			}
+			return V4;
+		}),
+		getListWorkflowVersionsMockHandler({
+			items: [V1, V2, V3, V4].map((each) => each.version),
+		}),
+	);
+	void queryClient
+		.fetchQuery({
+			...getGetWorkflowQueryOptions("Demo", "raise-gas"),
+			staleTime: 0,
+		})
+		.catch(() => {});
+	await waitFor(() => expect(reads).toBe(1));
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	await waitFor(() =>
+		expect(rowTexts(menu)).toEqual([
+			"v4Latest2h ago",
+			"v3from v15h ago",
+			"v21d ago",
+			"v13d ago",
+		]),
+	);
+	expect(await badge("V4, open versions")).toBeVisible();
+	release();
+	await waitFor(() => expect(reads).toBe(2));
+	expect(await badge("V4, open versions")).toBeVisible();
+});
+
+test("offers no way back to the latest version the workflow read is still behind", async () => {
+	// Arrange
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	server.use(
+		getListWorkflowVersionsMockHandler({
+			items: [V1, V2, V3, V4].map((each) => each.version),
+		}),
+	);
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	const latest = await within(menu).findByRole("menuitem", {
+		name: /^v4Latest/,
+	});
+	expect(latest).toHaveAttribute("aria-disabled", "true");
+	expect(latest).not.toHaveAttribute("href");
 });
 
 test("shows the versions loading, and failing with Try again", async () => {

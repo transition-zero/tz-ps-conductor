@@ -14,6 +14,7 @@ import {
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListWorkflowsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
+	getGetWorkflowQueryKey,
 	getGetWorkflowQueryOptions,
 	getListWorkflowVersionsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
@@ -935,6 +936,7 @@ function WorkflowVersionList({
 	query: string;
 }) {
 	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
 	const relative = useRelativeTime();
 	const view = useWorkflowView();
 	const viewing = view.kind === "version" ? view.versionId : undefined;
@@ -956,8 +958,19 @@ function WorkflowVersionList({
 		head !== storedId &&
 		versions.data?.items.some((each) => each.version_id === storedId) === true;
 	const reread = useQuery({
-		...getGetWorkflowQueryOptions(project, name),
-		staleTime: 0,
+		queryKey: ["workflow-behind", project, name, head],
+		queryFn: async () => {
+			// A read under way may have started before the newer version was saved.
+			await queryClient.cancelQueries({
+				queryKey: getGetWorkflowQueryKey(project, name),
+				exact: true,
+			});
+			await queryClient.fetchQuery({
+				...getGetWorkflowQueryOptions(project, name),
+				staleTime: 0,
+			});
+			return null;
+		},
 		enabled: isBehind,
 	});
 	const failed = versions.data === undefined ? versions : isBehind && reread;
@@ -1013,22 +1026,26 @@ function WorkflowVersionList({
 		<>
 			{listed.map((version) => {
 				const isLatest = version.version_id === latestId;
+				const isUnread = isLatest && version.version_id !== storedId;
 				const number = i18n.number(version.version_number);
 				const time = relative(version.created_at);
 				const { author } = version;
 				return (
 					<DropdownMenuItem
 						key={version.version_id}
+						disabled={isUnread}
 						render={
-							<Link
-								to="/projects/$project/workflows/$workflow"
-								params={{ project, workflow: name }}
-								search={{
-									tab: kept?.tab,
-									step: kept?.step,
-									version: isLatest ? undefined : version.version_id,
-								}}
-							/>
+							isUnread ? undefined : (
+								<Link
+									to="/projects/$project/workflows/$workflow"
+									params={{ project, workflow: name }}
+									search={{
+										tab: kept?.tab,
+										step: kept?.step,
+										version: isLatest ? undefined : version.version_id,
+									}}
+								/>
+							)
 						}
 					>
 						<span
