@@ -20,6 +20,7 @@ export function WorkflowStepOutput({ id }: { id: string }) {
 			<span aria-hidden className="ms-4 block w-0.5 shrink-0 bg-brand/40" />
 			<section
 				aria-label={t`Output of ${id}`}
+				data-slot="workflow-step-output"
 				className={cn(
 					"my-1.5 ms-7 w-fit max-w-2xl min-w-80 overflow-hidden rounded-xl border bg-card shadow-xs",
 					staleFrom !== undefined && "opacity-75",

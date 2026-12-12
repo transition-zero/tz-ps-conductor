@@ -572,3 +572,16 @@ test("shows a list's whole numbers as written, and says when it was cut", async 
 		within(solve).getByText("Lists are cut to their first 10 items."),
 	).toBeVisible();
 });
+
+test("leaves the selection alone when plain text in a looped step's output is clicked", async () => {
+	// Arrange
+	serveRun();
+	const { router } = await open("?step=solve");
+	const solve = await card("solve");
+
+	// Act
+	await userEvent.click(within(solve).getByText("is feasible"));
+
+	// Assert
+	expect(router.state.location.search).toEqual({ step: "solve" });
+});
