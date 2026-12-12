@@ -19,7 +19,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { anotherTab } from "@/test/web-locks";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 import { RAISE_GAS, storedWorkflow } from "@/test/workflows";
 
 const V6_FORM: WorkflowForm = {
@@ -126,6 +126,15 @@ const holdCurrentReads = (answer: () => StoredWorkflow | Response) => {
 	);
 	return release;
 };
+
+const DRAFTS_KEY = "conductor:workflow-drafts";
+
+const storedPrice = () =>
+	useWorkflowDrafts
+		.getState()
+		.drafts.Demo?.["raise-gas"]?.stored?.form.variables.find(
+			(variable) => variable.name === "gas_price",
+		)?.default;
 
 const restoreButton = (dialog: HTMLElement) =>
 	within(dialog).getByRole("button", { name: "Restore" });
@@ -430,6 +439,27 @@ test("keeps another window's newer changes when this one's were unwritten as the
 		JSON.parse(localStorage.getItem("conductor:workflow-drafts") ?? "{}").state
 			.drafts,
 	).toEqual({ Demo: { "raise-gas": { stored: later } } });
+});
+
+test("keeps an edit made after the restore was confirmed while the drafts were busy", async () => {
+	// Arrange
+	serveRestore(() => restoredAs(8));
+	editStored(50);
+	await open();
+	const dialog = await openDialog();
+	const release = holdElsewhere(DRAFTS_KEY);
+	await userEvent.click(restoreButton(dialog));
+	editStored(65);
+
+	// Act
+	release();
+
+	// Assert
+	expect(await screen.findByText("Saved v8")).toBeVisible();
+	expect(
+		screen.getByText("Your later changes were kept in this browser."),
+	).toBeVisible();
+	expect(storedPrice()).toBe(65);
 });
 
 test("sends one restore for a double click", async () => {

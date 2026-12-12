@@ -57,7 +57,7 @@ interface WorkflowDrafts {
 		form: WorkflowForm,
 		wanted?: () => boolean | Promise<boolean>,
 	) => Promise<boolean>;
-	// With `found`, from `slotAsFound` once `flush` has written this tab's edits, drops
+	// With `found`, from `slotAsFound`, and once `flush` has written this tab's edits, drops
 	// this tab's slot only while it stands as found, and the stored one only while it does
 	// too, so no later edit here or in another window is lost; false when it kept either.
 	discard: (
