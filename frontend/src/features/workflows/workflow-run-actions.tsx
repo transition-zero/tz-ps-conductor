@@ -1,0 +1,135 @@
+import { useLingui } from "@lingui/react/macro";
+import { getRouteApi } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { ON_MAC } from "@/features/drafts/constants";
+import { shortId } from "@/features/runs/utils";
+import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
+import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
+import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-target";
+import { Button } from "@/ui/button";
+import {
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuShortcut,
+} from "@/ui/dropdown-menu";
+import { ArrowRightToLineIcon, ListIcon, PlayIcon } from "@/ui/icons";
+import { Kbd } from "@/ui/kbd";
+
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
+interface Action {
+	key: string;
+	icon: ReactNode;
+	label: string;
+	aside?: ReactNode;
+	disabled?: boolean;
+	onClick: () => void;
+}
+
+/**
+ * The ways to run the workflow: Save and run, to or from the selected step, and with
+ * other inputs, as Run ▾'s menu items or as the Runs tab's list.
+ */
+export function WorkflowRunActions({
+	as,
+	disabled = false,
+}: {
+	as: "menu" | "list";
+	disabled?: boolean;
+}) {
+	const { t } = useLingui();
+	const selected = routeApi.useSearch({ select: (search) => search.step });
+	const { form } = useWorkflowRunContext();
+	const { start } = useStartWorkflowRun();
+	const { key, from, fromRunId } = useWorkflowRunTarget(selected);
+	const runFrom = fromRunId === undefined ? undefined : shortId(fromRunId);
+	const kbd = (text: string) =>
+		as === "menu" ? (
+			<DropdownMenuShortcut className="tracking-normal">
+				<Kbd>{text}</Kbd>
+			</DropdownMenuShortcut>
+		) : null;
+	const actions: Action[] = [
+		{
+			key: "save-and-run",
+			icon: <PlayIcon />,
+			label: t`Save and run`,
+			aside: kbd(ON_MAC ? t`⌘↵` : t`Ctrl+Enter`),
+			onClick: () => start({}),
+		},
+		...(form === null
+			? []
+			: [
+					{
+						key: "to",
+						icon: <PlayIcon className="size-3" />,
+						label:
+							key === undefined
+								? t`Run to the selected step`
+								: t`Run to ${key}`,
+						aside: kbd(ON_MAC ? t`⇧↵` : t`Shift+Enter`),
+						disabled: key === undefined,
+						onClick: () => {
+							if (key !== undefined) start({ upTo: key });
+						},
+					},
+					{
+						key: "from",
+						icon: <ArrowRightToLineIcon />,
+						label:
+							key === undefined
+								? t`Run from the selected step`
+								: t`Run from ${key}`,
+						aside: runFrom !== undefined && (
+							<span className="ms-auto ps-3 text-muted-foreground">
+								{t`reuses run ${runFrom} above it`}
+							</span>
+						),
+						disabled: from === undefined,
+						onClick: () => {
+							if (from !== undefined) start({ from });
+						},
+					},
+				]),
+		{
+			key: "inputs",
+			icon: <ListIcon />,
+			label: t`Run with other inputs…`,
+			onClick: () => start({ askValues: true }),
+		},
+	];
+	if (as === "menu")
+		return actions.map((action) => (
+			<WorkflowRunActionsItem key={action.key} action={action} />
+		));
+	return (
+		<div className="grid overflow-hidden rounded-lg border">
+			{actions.map((action) => (
+				<Button
+					key={action.key}
+					variant="ghost"
+					disabled={disabled || action.disabled}
+					onClick={action.onClick}
+					className="h-9 justify-start rounded-none border-b px-3 font-normal last:border-b-0"
+				>
+					{action.icon}
+					{action.label}
+					{action.aside}
+				</Button>
+			))}
+		</div>
+	);
+}
+
+function WorkflowRunActionsItem({ action }: { action: Action }) {
+	return (
+		<>
+			{action.key === "inputs" && <DropdownMenuSeparator />}
+			<DropdownMenuItem disabled={action.disabled} onClick={action.onClick}>
+				{action.icon}
+				{action.label}
+				{action.aside}
+			</DropdownMenuItem>
+		</>
+	);
+}

@@ -1,0 +1,68 @@
+import { create } from "zustand";
+
+export type RunRequest = {
+	upTo?: string;
+	from?: { runId: string; stepKey: string };
+	askValues?: boolean;
+	values?: Record<string, unknown>;
+};
+
+const startsKey = (project: string, name: string) =>
+	JSON.stringify([project, name]);
+
+/**
+ * In memory: the start whose inputs the values dialog asks for, with the refusal of
+ * each field, by workflow; and the `Idempotency-Key` of each start the server did not
+ * answer, by what it sent, so sending it again names the same run.
+ */
+export const useWorkflowRunStarts = create<{
+	asking: Record<
+		string,
+		{ request: RunRequest; errors: Record<string, string> }
+	>;
+	keys: Record<string, string>;
+	ask: (
+		project: string,
+		name: string,
+		request: RunRequest,
+		errors?: Record<string, string>,
+	) => void;
+	closeAsking: (project: string, name: string) => void;
+	keyFor: (sent: string) => string;
+	keep: (sent: string, key: string) => void;
+	retire: (sent: string) => void;
+}>((set, get) => ({
+	asking: {},
+	keys: {},
+	ask: (project, name, request, errors = {}) =>
+		set(({ asking }) => ({
+			asking: { ...asking, [startsKey(project, name)]: { request, errors } },
+		})),
+	closeAsking: (project, name) =>
+		set(({ asking }) => {
+			const { [startsKey(project, name)]: _, ...rest } = asking;
+			return { asking: rest };
+		}),
+	keyFor: (sent) => {
+		const { keys } = get();
+		return (Object.hasOwn(keys, sent) && keys[sent]) || crypto.randomUUID();
+	},
+	keep: (sent, key) => set(({ keys }) => ({ keys: { ...keys, [sent]: key } })),
+	retire: (sent) =>
+		set(({ keys }) => {
+			const { [sent]: _, ...rest } = keys;
+			return { keys: rest };
+		}),
+}));
+
+export const askingOf = (
+	asking: Record<
+		string,
+		{ request: RunRequest; errors: Record<string, string> }
+	>,
+	project: string,
+	name: string,
+) => {
+	const key = startsKey(project, name);
+	return Object.hasOwn(asking, key) ? asking[key] : undefined;
+};

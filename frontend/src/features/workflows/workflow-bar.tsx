@@ -14,6 +14,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowHistoryShortcuts } from "@/features/workflows/use-workflow-history-shortcuts";
+import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import {
 	savedOf,
 	useWorkflowSaved,
@@ -21,7 +22,9 @@ import {
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { WorkflowCollapseAll } from "@/features/workflows/workflow-collapse-all";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
+import { WorkflowLiveRunStatus } from "@/features/workflows/workflow-live-run-status";
 import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
+import { WorkflowRunButton } from "@/features/workflows/workflow-run-button";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Redo2Icon, Undo2Icon } from "@/ui/icons";
@@ -98,6 +101,7 @@ export function WorkflowBar({
 		[project, workflow, opens],
 	);
 	const { save, isSaving } = useSaveWorkflow();
+	const { live } = useWorkflowRunContext();
 	useWorkflowHistoryShortcuts({
 		undo,
 		redo,
@@ -217,6 +221,16 @@ export function WorkflowBar({
 							</TooltipContent>
 						</Tooltip>
 					</>
+				)}
+				{live !== undefined ? (
+					<>
+						<WorkflowLiveRunStatus run={live} />
+						<Button variant="outline" disabled={live.is_cancel_requested}>
+							{t`Cancel run`}
+						</Button>
+					</>
+				) : (
+					!isReadOnly && <WorkflowRunButton />
 				)}
 			</div>
 			<WorkflowDiscardDialog

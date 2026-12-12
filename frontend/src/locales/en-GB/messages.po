@@ -2431,6 +2431,10 @@ msgstr "{written} is not an attribute."
 msgid "↑↓"
 msgstr "↑↓"
 
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "⇧↵"
+msgstr "⇧↵"
+
 #: src/features/workflows/workflow-bar.tsx
 msgid "⇧⌘Z"
 msgstr "⇧⌘Z"
@@ -2460,6 +2464,10 @@ msgstr "<0>{keeps}</0> of {of} {typeNoun}"
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
 msgstr "⌃Space or ⌥Space lists the names you can use."
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "⌘↵"
+msgstr "⌘↵"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "⌘D"
@@ -2653,6 +2661,10 @@ msgstr "A quantity, or a reading of one over time or over components."
 #: src/features/expressions/reading.ts
 msgid "A result."
 msgstr "A result."
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "A run of this workflow is in progress"
+msgstr "A run of this workflow is in progress"
 
 #: src/features/workflows/workflow-node-id.tsx
 msgid "A step still reads the deleted step {next}. Choose another source for it first."
@@ -3551,6 +3563,10 @@ msgstr "Cancel"
 msgid "Cancel import"
 msgstr "Cancel import"
 
+#: src/features/workflows/workflow-bar.tsx
+msgid "Cancel run"
+msgstr "Cancel run"
+
 #: src/features/runs/cancel-solve.tsx
 #: src/features/runs/run-controls.tsx
 #: src/features/shell/network-menu.tsx
@@ -3564,6 +3580,10 @@ msgstr "Cancel solve"
 #: src/features/solve/run-timeline.tsx
 msgid "Cancelled"
 msgstr "Cancelled"
+
+#: src/features/workflows/workflow-live-run-status.tsx
+msgid "Cancelling"
+msgstr "Cancelling"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -4603,6 +4623,10 @@ msgstr "Could not save the workflow"
 msgid "Could not slice the time axis. Try again."
 msgstr "Could not slice the time axis. Try again."
 
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "Could not start the run"
+msgstr "Could not start the run"
+
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
@@ -4745,6 +4769,10 @@ msgstr "CSV (shown columns)"
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Ctrl+D"
 msgstr "Ctrl+D"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Ctrl+Enter"
+msgstr "Ctrl+Enter"
 
 #: src/features/runs/run-controls.tsx
 #: src/features/workflows/workflow-bar.tsx
@@ -7340,6 +7368,10 @@ msgstr "More ways to create a network"
 msgid "More ways to load or save"
 msgstr "More ways to load or save"
 
+#: src/features/workflows/workflow-run-button.tsx
+msgid "More ways to run"
+msgstr "More ways to run"
+
 #: src/features/visualisation/filter-values.tsx
 msgid "Most {typeNoun} first"
 msgstr "Most {typeNoun} first"
@@ -9224,6 +9256,10 @@ msgstr "Reused"
 msgid "Reused from run {0}"
 msgstr "Reused from run {0}"
 
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "reuses run {runFrom} above it"
+msgstr "reuses run {runFrom} above it"
+
 #: src/features/statistics/utils.ts
 msgid "Revenue"
 msgstr "Revenue"
@@ -9319,6 +9355,7 @@ msgid "Rows to import"
 msgstr "Rows to import"
 
 #: src/features/solve/run-card.tsx
+#: src/features/workflows/workflow-run-button.tsx
 msgid "Run"
 msgstr "Run"
 
@@ -9337,6 +9374,14 @@ msgstr "Run {0} already solved v{1} with these options."
 msgid "Run fact"
 msgstr "Run fact"
 
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run from {key}"
+msgstr "Run from {key}"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run from the selected step"
+msgstr "Run from the selected step"
+
 #. placeholder {0}: i18n.number(restartedAs)
 #: src/features/solve/solver-log.tsx
 msgid "Run restarted on a new worker (attempt {0})"
@@ -9345,6 +9390,18 @@ msgstr "Run restarted on a new worker (attempt {0})"
 #: src/features/visualisation/run-summary.tsx
 msgid "Run summary"
 msgstr "Run summary"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run to {key}"
+msgstr "Run to {key}"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run to the selected step"
+msgstr "Run to the selected step"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run with other inputs…"
+msgstr "Run with other inputs…"
 
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
@@ -9395,6 +9452,10 @@ msgstr "Save a change or solve it to compare."
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Save a new version"
 msgstr "Save a new version"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Save and run"
+msgstr "Save and run"
 
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/runs/run-controls.tsx
@@ -9823,6 +9884,10 @@ msgstr "Share usage data with TransitionZero and our analytics provider"
 #: src/components/chart/share-y-axis.tsx
 msgid "Share y-axis"
 msgstr "Share y-axis"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Shift+Enter"
+msgstr "Shift+Enter"
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Shorter"
@@ -10310,6 +10375,10 @@ msgstr "starting from"
 #: src/features/workflows/workflow-frame-pane.tsx
 msgid "Starting from"
 msgstr "Starting from"
+
+#: src/features/workflows/workflow-run-button.tsx
+msgid "Starting…"
+msgstr "Starting…"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
@@ -11200,6 +11269,10 @@ msgstr "The server could not start the export. Try again."
 msgid "The server did not answer."
 msgstr "The server did not answer."
 
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "The server did not answer. Try again."
+msgstr "The server did not answer. Try again."
+
 #: src/features/workflows/use-save-workflow.ts
 msgid "The server did not answer. Your changes are kept in this browser."
 msgstr "The server did not answer. Your changes are kept in this browser."
@@ -11310,6 +11383,10 @@ msgstr "The version was deleted while the export waited."
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
 msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "The version was saved, but the run was not started. {description}"
+msgstr "The version was saved, but the run was not started. {description}"
 
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but the solve was not started. {why}"
@@ -11858,6 +11935,7 @@ msgstr "Try again, or switch to another tab."
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
+#: src/features/workflows/use-start-workflow-run.ts
 msgid "Try again."
 msgstr "Try again."
 
@@ -12299,6 +12377,10 @@ msgstr "Visualisation"
 #: src/features/map/map-tooltip.tsx
 msgid "Voltage"
 msgstr "Voltage"
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "Wait for it to end, or cancel it, and run again."
+msgstr "Wait for it to end, or cancel it, and run again."
 
 #: src/features/components/components-page.tsx
 msgid "Wait for the table to load, then drop the file again."

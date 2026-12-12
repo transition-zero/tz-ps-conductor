@@ -1,0 +1,521 @@
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
+import {
+	getCreateWorkflowRunMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunStepsMockHandler,
+	getListWorkflowRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getCreateWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { ON_MAC } from "@/features/drafts/constants";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	pressOpen,
+	RAISE_GAS,
+	RUN_ID,
+	runNodes,
+	runPage,
+	runSteps,
+	storedWorkflow,
+	workflowRun,
+} from "@/test/workflows";
+
+const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
+
+const MOD = ON_MAC ? { metaKey: true } : { ctrlKey: true };
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const runButton = () => screen.findByRole("button", { name: "Run" });
+
+const moreWays = () =>
+	screen.findByRole("button", { name: "More ways to run" });
+
+// The bar's live status, among the editor's other live regions.
+const liveStatus = () =>
+	waitFor(() => {
+		const found = screen
+			.getAllByRole("status")
+			.find((each) =>
+				/^(Queued|Running|Cancelling)/.test(each.textContent ?? ""),
+			);
+		if (found === undefined) throw new Error("No live run status");
+		return found;
+	});
+
+const problem = (status: number, type: string, detail: string, extra = {}) =>
+	HttpResponse.json(
+		{ type: `/problems/${type}`, title: "Refused", status, detail, ...extra },
+		{ status },
+	);
+
+const editStored = (price: number) =>
+	act(() =>
+		useWorkflowDrafts.getState().edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form: WorkflowForm) => ({
+				...form,
+				variables: form.variables.map((variable) =>
+					variable.name === "gas_price"
+						? { ...variable, default: price }
+						: variable,
+				),
+			}),
+			{ base: { form: RAISE_GAS, baseVersionId: V7.version.version_id } },
+		),
+	);
+
+type Sent = {
+	body: WorkflowRunCreate;
+	ifMatch: string | null;
+	key: string | null;
+};
+
+const liveRun = (overrides: Partial<WorkflowRun> = {}) =>
+	workflowRun({
+		status: "running",
+		started_at: new Date().toISOString(),
+		finished_at: null,
+		...overrides,
+	});
+
+function serveLive(run: WorkflowRun) {
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(run)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("running", [{ step_key: "load", status: "running" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+}
+
+// Answers each start with a live run, which the runs list then holds, or with `answer`.
+function answerStarts(
+	answer?: (sent: Sent) => Response | undefined | Promise<Response | undefined>,
+) {
+	const sent: Sent[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			const entry = {
+				body: await request.json(),
+				ifMatch: request.headers.get("If-Match"),
+				key: request.headers.get("Idempotency-Key"),
+			};
+			sent.push(entry);
+			const refused = await answer?.(entry);
+			if (refused !== undefined) throw refused;
+			const run = liveRun();
+			serveLive(run);
+			return run;
+		}),
+	);
+	return sent;
+}
+
+function answerSaves(answer?: () => Response) {
+	const saved: WorkflowForm[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			saved.push(body.workflow);
+			if (answer !== undefined) throw answer();
+			const next = storedWorkflow("raise-gas", body.workflow, 8);
+			server.use(getGetWorkflowMockHandler(next));
+			return next;
+		}),
+	);
+	return saved;
+}
+
+beforeEach(() => {
+	server.use(getGetWorkflowMockHandler(V7));
+});
+
+test("runs the saved workflow", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open();
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/^Running · \ds$/);
+	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+	expect(sent).toEqual([
+		{ body: {}, ifMatch: '"raise-gas-v7"', key: expect.any(String) },
+	]);
+});
+
+test("saves the edits first, then runs the new version", async () => {
+	// Arrange
+	const saved = answerSaves();
+	const sent = answerStarts();
+	await open();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(saved).toHaveLength(1);
+	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"raise-gas-v8"']);
+	expect(screen.getByText("v8")).toBeVisible();
+	expect(screen.getByText("Saved")).toBeVisible();
+});
+
+test("saves a new workflow first and follows its run", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+	server.use(
+		getCreateWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			const created: StoredWorkflow = storedWorkflow(
+				"raise-gas",
+				body.workflow,
+			);
+			server.use(getGetWorkflowMockHandler(created));
+			return created;
+		}),
+	);
+	const sent = answerStarts();
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"raise-gas-v1"']);
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+});
+
+test("runs to the selected step", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open("?step=solve");
+
+	// Act
+	await pressOpen(await moreWays());
+	await userEvent.click(
+		await screen.findByRole("menuitem", {
+			name: /Run to raise-loop\/1\/solve/,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent.map(({ body }) => body)).toEqual([
+			{ up_to: "raise-loop/1/solve" },
+		]),
+	);
+});
+
+test("runs from the selected step, reusing the shown run", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "infeasible" },
+				{ step_key: "raise-loop/2/solve", status: "infeasible" },
+				{ step_key: "raise-loop/3/solve", status: "succeeded" },
+			]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const sent = answerStarts();
+	await open("?step=solve");
+	await screen.findByRole("treeitem", { name: /Solve step solve, Succeeded/ });
+
+	// Act
+	await pressOpen(await moreWays());
+	const item = await screen.findByRole("menuitem", {
+		name: /Run from raise-loop\/3\/solve/,
+	});
+	await userEvent.click(item);
+
+	// Assert
+	expect(item).toHaveTextContent("reuses run 3f9a2c71 above it");
+	await waitFor(() =>
+		expect(sent.map(({ body }) => body)).toEqual([
+			{ from_run_id: RUN_ID, from_step_key: "raise-loop/3/solve" },
+		]),
+	);
+});
+
+test("offers no Run from without an ended run", async () => {
+	// Arrange
+	await open("?step=solve");
+
+	// Act
+	await pressOpen(await moreWays());
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", {
+			name: /Run from raise-loop\/1\/solve/,
+		}),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByRole("menuitem", { name: /Run to raise-loop\/1\/solve/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("reads the menu's items for no selection", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pressOpen(await moreWays());
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: /^Run to the selected step/ }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByRole("menuitem", { name: /^Run from the selected step/ }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("says Starting… until the start answers", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	answerStarts(async () => {
+		await held;
+		return undefined;
+	});
+	await open();
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Starting…" }),
+	).toBeDisabled();
+	expect(await moreWays()).toBeDisabled();
+	release();
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+});
+
+test("shows the live run when a start is refused for it", async () => {
+	// Arrange
+	answerStarts(() => {
+		serveLive(liveRun({ id: "elsewhere-0000" }));
+		return problem(
+			409,
+			"workflow-run-in-progress",
+			"Workflow has a run in progress",
+			{
+				run_id: "elsewhere-0000",
+			},
+		);
+	});
+	await open();
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(
+		await screen.findByText("A run of this workflow is in progress"),
+	).toBeVisible();
+	expect(
+		screen.getByText("Wait for it to end, or cancel it, and run again."),
+	).toBeVisible();
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+});
+
+test("reads the newer version again on a stale start", async () => {
+	// Arrange
+	const v8 = storedWorkflow("raise-gas", RAISE_GAS, 8);
+	answerStarts(() => {
+		server.use(getGetWorkflowMockHandler(v8));
+		return problem(
+			412,
+			"precondition-failed",
+			"Workflow changed since the version the If-Match names",
+		);
+	});
+	const { queryClient } = await open();
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Workflow changed since the version the If-Match names",
+		),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<StoredWorkflow>([
+				"/projects/Demo/workflows/raise-gas",
+			])?.version.version_number,
+		).toBe(8),
+	);
+});
+
+test("shows the server's detail on any other refusal", async () => {
+	// Arrange
+	const refusals = [
+		problem(409, "earlier-run-not-ended", "The earlier run has not ended."),
+		problem(422, "step-key-not-found", "No step has the key raise-loop/9."),
+	];
+	answerStarts(() => refusals.shift());
+	await open();
+
+	// Act
+	await userEvent.click(await runButton());
+	await screen.findByText("The earlier run has not ended.");
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(
+		await screen.findByText("No step has the key raise-loop/9."),
+	).toBeVisible();
+	expect(screen.getAllByText("Could not start the run")).toHaveLength(2);
+});
+
+test("says the version was saved when the start after it is refused", async () => {
+	// Arrange
+	answerSaves();
+	answerStarts(() =>
+		problem(422, "step-key-not-found", "No step has the key raise-loop/9."),
+	);
+	await open();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The version was saved, but the run was not started. No step has the key raise-loop/9.",
+		),
+	).toBeVisible();
+});
+
+test("sends the same key again after a start the server did not answer", async () => {
+	// Arrange
+	let isFirst = true;
+	const sent = answerStarts(() => {
+		if (!isFirst) return undefined;
+		isFirst = false;
+		return HttpResponse.error();
+	});
+	await open();
+
+	// Act
+	await userEvent.click(await runButton());
+	expect(
+		await screen.findByText("The server did not answer. Try again."),
+	).toBeVisible();
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(sent).toHaveLength(2);
+	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("starts with ⌘↵, and not from inside a dialog", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open();
+	await pressOpen(await moreWays());
+	const menu = await screen.findByRole("menu");
+
+	// Act
+	fireEvent.keyDown(menu, { key: "Enter", ...MOD });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	expect(sent).toHaveLength(0);
+	fireEvent.keyDown(document.body, { key: "Enter", ...MOD });
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+});
+
+test("runs while the check refuses, through the save's refusal", async () => {
+	// Arrange
+	const saved = answerSaves(() =>
+		problem(422, "invalid-workflow", "The workflow holds 1 problem.", {
+			errors: [
+				{
+					location: "body.workflow.steps.0",
+					message: "Name a network.",
+					step_id: "load",
+					parameter: null,
+				},
+			],
+		}),
+	);
+	const sent = answerStarts();
+	await open();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await screen.findByText("Could not save the workflow")).toBeVisible();
+	expect(saved).toHaveLength(1);
+	expect(sent).toHaveLength(0);
+	expect(await runButton()).toBeEnabled();
+});
+
+test("offers no Run in an old version, but shows the live run", async () => {
+	// Arrange
+	const v6 = storedWorkflow("raise-gas", RAISE_GAS, 6);
+	server.use(
+		getGetWorkflowMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") === null ? V7 : v6,
+		),
+	);
+	serveLive(liveRun());
+
+	// Act
+	await open(`?version=${v6.version.version_id}`);
+	await screen.findByText(/Viewing version 6/);
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+});
