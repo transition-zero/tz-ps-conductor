@@ -411,6 +411,43 @@ test.each([
 	expect(named.includes("flag")).toBe(offered);
 });
 
+test("an add's amount lists a yes/no input and a number that may be none under Show more but cannot pick them", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [
+			...RAISE_GAS.variables,
+			{ name: "flag", type: "bool", default: true },
+		],
+		steps: [
+			load,
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			change({ p_nom: { $add: 1 } }),
+		],
+	});
+	await open();
+	const step = await pill("Change step raise");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read amount of p_nom from…" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Show \d+ more/ }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /flag/ }));
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: /solve\.objective/ }),
+	).toHaveTextContent("a number or none");
+	expect(await screen.findByRole("option", { name: /flag/ })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	expect(keywordsOf("raise")).toBeUndefined();
+});
+
 test.each([
 	["$add", undefined, true],
 	["$set", { $set: null }, false],

@@ -44,7 +44,7 @@ export function WorkflowReferenceMenu({
 				return t`a network`;
 			case "number":
 			case "integer":
-				return t`a number`;
+				return type.is_nullable ? t`a number or none` : t`a number`;
 			case "boolean":
 				return t`yes or no`;
 			case "string":
@@ -73,6 +73,7 @@ export function WorkflowReferenceMenu({
 			label,
 			keywords: [written, label],
 			detail: typeWord(offer.type),
+			isDisabled: wants === "operand" && other.includes(offer),
 			isCode: !isLoop,
 			className: isLoop ? undefined : "text-brand",
 			onSelect: () => onPick(offer.reference),

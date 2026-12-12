@@ -2476,6 +2476,10 @@ msgstr "A newer version was saved, so check your changes again."
 msgid "a number"
 msgstr "a number"
 
+#: src/features/workflows/workflow-reference-menu.tsx
+msgid "a number or none"
+msgstr "a number or none"
+
 #: src/features/projects/projects-page.tsx
 msgid "A project holds your networks and their versions."
 msgstr "A project holds your networks and their versions."
