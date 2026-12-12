@@ -50,10 +50,21 @@ function listStatements(code: string): Statement[] {
 
 const readString = (text: string) => text.slice(1, -1).replace(/\\(.)/g, "$1");
 
+const NAME = /^[\p{L}\p{Nl}_]/u;
+
+// A step's function may be named as a type is, so a call is a name and a bracket.
+const isCall = (token: PythonToken, next: PythonToken | undefined) =>
+	token.kind !== "keyword" &&
+	NAME.test(token.text) &&
+	next?.kind === "plain" &&
+	next.text.startsWith("(");
+
 // The step's own call is the statement's first; a call nested in its values is not.
 function callsWithId(statement: Statement, id: string): boolean {
 	const { tokens } = statement;
-	const call = tokens.findIndex(({ token }) => token.kind === "function");
+	const call = tokens.findIndex(({ token }, at) =>
+		isCall(token, tokens[at + 1]?.token),
+	);
 	const opening = tokens[call + 1];
 	if (call === -1 || opening === undefined) return false;
 	const inside = opening.depth + 1;

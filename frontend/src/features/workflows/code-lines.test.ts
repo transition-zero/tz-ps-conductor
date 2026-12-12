@@ -85,3 +85,14 @@ test("marks nothing for an id only a nested call names", () => {
 	// Assert
 	expect(range).toBeUndefined();
 });
+
+test("marks a call to a step whose function is capitalised", () => {
+	// Arrange
+	const code = `    estimate_output = Estimate(1, id="estimate")\n`;
+
+	// Act
+	const range = findStepLines(code, "estimate");
+
+	// Assert
+	expect(range).toEqual([0, 0]);
+});
