@@ -1,14 +1,19 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
-import { renderWithRouter, screen, within } from "@/test/render";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
 	EMPTY_WORKFLOW,
 	EXTRA_STEPS,
+	GENERATOR_HANDLERS,
+	pressOpen,
 	RAISE_GAS,
 	storedWorkflow,
+	typeIn,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
@@ -38,12 +43,16 @@ test("shows the selected step's name, id, package step and description", async (
 			"Sets, adds to or multiplies one or more values of one component, but not a time series.",
 		),
 	).toBeVisible();
-	expect(step.getByLabelText("Net · reads loop input")).toHaveValue(
-		"loop input",
-	);
+	expect(step.getByText("Net · reads loop input")).toBeVisible();
+	expect(
+		step.getByRole("button", { name: "Net: loop input" }),
+	).toHaveTextContent("loop input");
 	expect(step.getByLabelText("Component type")).toHaveValue("Generator");
 	expect(step.getByLabelText("Name")).toHaveValue("gas");
-	expect(step.getByLabelText("p_nom")).toHaveValue("add 20");
+	expect(step.getByLabelText("Amount of p_nom")).toHaveValue("20");
+	expect(
+		step.getByRole("button", { name: "add", pressed: true }),
+	).toBeVisible();
 });
 
 test("lists every parameter, including those the sentence leaves out", async () => {
@@ -52,9 +61,13 @@ test("lists every parameter, including those the sentence leaves out", async () 
 
 	// Assert
 	const step = await pane();
-	expect(await step.findByLabelText("Net")).toHaveValue("");
-	expect(step.getByLabelText("As new version of")).toHaveValue("base");
-	expect(step.getByLabelText("As new network")).toHaveValue("");
+	expect(
+		await step.findByRole("button", { name: "Choose what net reads" }),
+	).toBeVisible();
+	expect(
+		step.getByRole("button", { name: "As new version of: base" }),
+	).toBeVisible();
+	expect(step.getByRole("button", { name: "As new network" })).toBeVisible();
 	expect(step.getByLabelText("Title")).toHaveValue("");
 	expect(step.getByLabelText("Title")).toHaveAttribute(
 		"placeholder",
@@ -62,13 +75,29 @@ test("lists every parameter, including those the sentence leaves out", async () 
 	);
 });
 
-test("offers no field to edit", async () => {
+test.each([
+	["a frame", "raise-loop", "Finished when"],
+	["a step the catalog lacks", "odd", "size"],
+])("offers no field to edit for %s", async (_, id, label) => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [
+					...RAISE_GAS.steps,
+					{ kind: "step", id: "odd", step: "extra.odd", keywords: { size: 3 } },
+				],
+			}),
+		),
+	);
+
 	// Act
-	await open("solve");
+	await open(id);
 
 	// Assert
 	const step = await pane();
-	await step.findByLabelText("On infeasible");
+	await step.findByLabelText(label);
 	for (const field of step.getAllByRole("textbox"))
 		expect(field).toHaveAttribute("readonly");
 	expect(step.queryByRole("button")).toBeNull();
@@ -177,9 +206,9 @@ test("shows the version a network reference is pinned to", async () => {
 
 	// Assert
 	const step = await pane();
-	expect(await step.findByLabelText("Version")).toHaveValue(
-		"Demo / base · version v-7",
-	);
+	expect(
+		await step.findByRole("button", { name: "Version" }),
+	).toHaveTextContent("Demo / base · version v-7");
 });
 
 test("shows an explicit null keyword as none", async () => {
@@ -205,8 +234,10 @@ test("shows an explicit null keyword as none", async () => {
 
 	// Assert
 	const step = await pane();
-	expect(await step.findByLabelText("Title")).toHaveValue("none");
-	expect(step.getByLabelText("Net")).toHaveValue("");
+	expect(await step.findByLabelText("Title")).toHaveAttribute(
+		"placeholder",
+		"none",
+	);
 });
 
 const serveExtra = (steps: WorkflowForm["steps"]) =>
@@ -219,18 +250,29 @@ const serveExtra = (steps: WorkflowForm["steps"]) =>
 		),
 	);
 
-test.each([
-	["extra.capped", "Limit"],
-	["extra.odd", "Input"],
-])("shows an explicit null input of %s as none", async (name, label) => {
+test("shows an explicit null input as none", async () => {
 	// Arrange
-	serveExtra([{ kind: "step", id: "cap", step: name, input: null }]);
+	serveExtra([{ kind: "step", id: "cap", step: "extra.capped", input: null }]);
 
 	// Act
 	await open("cap");
 
 	// Assert
-	expect(await (await pane()).findByLabelText(label)).toHaveValue("none");
+	expect(await (await pane()).findByLabelText("Limit")).toHaveAttribute(
+		"placeholder",
+		"none",
+	);
+});
+
+test("shows an explicit null input of a step the catalog lacks as none", async () => {
+	// Arrange
+	serveExtra([{ kind: "step", id: "cap", step: "extra.odd", input: null }]);
+
+	// Act
+	await open("cap");
+
+	// Assert
+	expect(await (await pane()).findByLabelText("Input")).toHaveValue("none");
 });
 
 test("shows the values of a step whose first parameter is variadic", async () => {
@@ -249,7 +291,9 @@ test("shows the values of a step whose first parameter is variadic", async () =>
 
 	// Assert
 	const step = await pane();
-	expect(await step.findByLabelText("Values")).toHaveValue("[1, 2]");
+	expect(
+		JSON.parse((await step.findByLabelText("Values")).textContent ?? ""),
+	).toEqual([1, 2]);
 	expect(step.getAllByRole("textbox")).toHaveLength(1);
 });
 
@@ -371,4 +415,274 @@ test("keeps the line breaks of a text value", async () => {
 	expect(await (await pane()).findByLabelText("Title")).toHaveValue(
 		"First line\nSecond line",
 	);
+});
+
+const draftForm = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form;
+
+const draftNode = (id: string) => {
+	const visit = (nodes: WorkflowForm["steps"]): unknown => {
+		for (const node of nodes) {
+			if (node.kind !== "finished_when" && node.id === id) return node;
+			if ("body" in node) {
+				const found = visit(node.body);
+				if (found !== undefined) return found;
+			}
+		}
+		return undefined;
+	};
+	return visit(draftForm()?.steps ?? []);
+};
+
+const canvasPill = (name: string) => screen.findByRole("treeitem", { name });
+
+test("edits a parameter from the Step tab and the sentence follows", async () => {
+	// Arrange
+	await open("raise");
+	const step = await pane();
+	const field = await step.findByLabelText("Component type");
+
+	// Act
+	await userEvent.clear(field);
+	await typeIn(field, "Link");
+
+	// Assert
+	expect(await canvasPill("Change step raise")).toHaveTextContent("Link");
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { component_type: "Link" },
+	});
+});
+
+test("typing into a field is one undo step", async () => {
+	// Arrange
+	await open("raise");
+	const amount = await (await pane()).findByLabelText("Amount of p_nom");
+	const raise = await canvasPill("Change step raise");
+	await userEvent.clear(amount);
+
+	// Act
+	for (const key of "200") {
+		await typeIn(amount, key);
+		// Assert
+		expect(
+			within(raise).getByRole("button", { name: "Amount of p_nom" }),
+		).toHaveTextContent(amount.getAttribute("value") ?? "");
+	}
+
+	// Assert
+	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+	expect(
+		within(raise).getByRole("button", { name: "Amount of p_nom" }),
+	).toHaveTextContent("200");
+});
+
+test("edits each change: how, amount and attribute", async () => {
+	// Arrange
+	server.use(...GENERATOR_HANDLERS);
+	await open("raise");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(await step.findByRole("button", { name: "scale" }));
+	const amount = step.getByLabelText("Amount of p_nom");
+	await userEvent.clear(amount);
+	await typeIn(amount, "1.1");
+	await pressOpen(
+		await step.findByRole("combobox", {
+			name: "Attribute of the change of p_nom",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "marginal_cost" }),
+	);
+
+	// Assert
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { marginal_cost: { $scale: 1.1 } },
+	});
+	expect(
+		(draftNode("raise") as { keywords: object }).keywords,
+	).not.toHaveProperty("p_nom");
+});
+
+test("reads a parameter through the reference menu from the Step tab", async () => {
+	// Arrange
+	await open("raise");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: "Read name from…" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /^solve\.detail/ }),
+	);
+
+	// Assert
+	expect(
+		await step.findByRole("button", { name: "Name: solve.detail" }),
+	).toBeVisible();
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { name: { $output: "solve", attributes: ["detail"] } },
+	});
+});
+
+const serveTune = (keywords: Record<string, WorkflowValue> = {}) =>
+	serveExtra([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step", id: "tune", step: "extra.tune", keywords },
+	]);
+
+const tuneKeywords = () =>
+	(draftNode("tune") as { keywords?: Record<string, unknown> } | undefined)
+		?.keywords;
+
+test("edits a mapping as rows", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(await step.findByRole("button", { name: "Add a row" }));
+	await typeIn(step.getByLabelText("Options, name 1"), "threads");
+	await typeIn(step.getByLabelText("Options, value 1"), "4");
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ options: { threads: 4 } });
+
+	// Act
+	await userEvent.click(
+		step.getByRole("button", { name: "Remove row 1 of Options" }),
+	);
+
+	// Assert
+	expect(tuneKeywords()).toBeUndefined();
+});
+
+test("edits a list", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const step = await pane();
+	const adding = await step.findByLabelText("Add to Years");
+
+	// Act
+	await typeIn(adding, "2030{Enter}2040,");
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ years: [2030, 2040] });
+
+	// Act
+	await userEvent.click(
+		step.getByRole("button", { name: "Remove 2030 from Years" }),
+	);
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ years: [2040] });
+});
+
+test("edits a model of plain fields as its fields", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const step = await pane();
+
+	// Act
+	await typeIn(await step.findByLabelText("Bounds, low"), "1");
+	await typeIn(step.getByLabelText("Bounds, high"), "9");
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ bounds: { low: 1, high: 9 } });
+});
+
+test("edits other values as JSON, and refuses JSON it cannot read", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const field = await (await pane()).findByLabelText("Extra");
+
+	// Act
+	await typeIn(field, '{{"a": [[1]}');
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ extra: { a: [1] } });
+
+	// Act
+	await typeIn(field, "x");
+
+	// Assert
+	expect(await screen.findByText("This is not valid JSON.")).toBeVisible();
+	expect(tuneKeywords()).toEqual({ extra: { a: [1] } });
+});
+
+test("deletes the step and clears the selection", async () => {
+	// Arrange
+	const { router } = await open("raise");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	await expect
+		.poll(() => screen.queryByRole("treeitem", { name: "Change step raise" }))
+		.toBeNull();
+	expect(router.state.location.search).not.toHaveProperty("step");
+	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(await canvasPill("Change step raise")).toBeVisible();
+});
+
+test("marks the reads of a deleted step as needing a source", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [
+					...RAISE_GAS.steps.slice(0, 2),
+					{
+						kind: "step",
+						id: "save",
+						step: "workflow.save",
+						input: { $output: "load" },
+						keywords: { as_new_version_of: { $var: "base" } },
+					},
+				],
+			}),
+		),
+	);
+	await open("load");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	const save = await canvasPill("Save step save");
+	expect(
+		await within(save).findByRole("button", {
+			name: "Net: needs a source; load is gone",
+		}),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(
+		await within(save).findByRole("button", { name: "Net: load" }),
+	).toBeVisible();
 });

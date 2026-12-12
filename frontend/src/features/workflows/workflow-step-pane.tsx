@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { type ReactNode, useId } from "react";
@@ -7,28 +8,25 @@ import {
 	findNode,
 	type IdNode,
 	listFinishedWhen,
+	removeNode,
 } from "@/features/workflows/form";
+import { findScope } from "@/features/workflows/scope";
 import {
 	findInputParameter,
 	findStep,
-	readInputValue,
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
-import {
-	formatReference,
-	formatValue,
-	readChange,
-	readReference,
-} from "@/features/workflows/values";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { formatValue, readReference } from "@/features/workflows/values";
+import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
+import { WorkflowStepField } from "@/features/workflows/workflow-step-field";
+import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
 
-const words = (name: string) => {
-	const spaced = name.replaceAll("_", " ");
-	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-};
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 function Field({
 	label,
@@ -77,6 +75,8 @@ export function WorkflowStepPane({
 }) {
 	const { t, i18n } = useLingui();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const { edit } = useWorkflowEditing();
+	const navigate = routeApi.useNavigate();
 	const node: IdNode | undefined =
 		form === null || selected === undefined
 			? undefined
@@ -160,11 +160,7 @@ export function WorkflowStepPane({
 	const takesChanges = step.parameters.some(
 		(parameter) => parameter.type.kind === "attribute_changes",
 	);
-	const operations = {
-		$set: (operand: string) => t`set to ${operand}`,
-		$add: (operand: string) => t`add ${operand}`,
-		$scale: (operand: string) => t`scale by ${operand}`,
-	};
+	const scope = (form && findScope(form, steps, node.id)) ?? { outputs: [] };
 	return (
 		<div className="grid gap-4 p-4">
 			<div className="grid gap-1">
@@ -176,47 +172,37 @@ export function WorkflowStepPane({
 			{step.description !== null && (
 				<p className="text-sm text-foreground-secondary">{step.description}</p>
 			)}
-			{step.parameters.flatMap((parameter) => {
-				if (parameter.type.kind === "attribute_changes")
-					return Object.entries(keywords)
-						.filter(([name]) => !declared.has(name))
-						.map(([name, value]) => {
-							const change = readChange(value);
-							return (
-								<Field
-									key={`change:${name}`}
-									label={name}
-									value={
-										change === undefined
-											? formatValue(value)
-											: operations[change.operation](
-													formatValue(change.operand),
-												)
-									}
-								/>
-							);
-						});
-				const isInput = parameter === input;
-				const value = isInput
-					? readInputValue(node, parameter)
-					: keywords[parameter.name];
-				const reference = readReference(value);
-				const label =
-					isInput && reference !== undefined
-						? t`${words(parameter.name)} · reads ${formatReference(reference)}`
-						: words(parameter.name);
-				const fallback = formatValue(parameter.default);
-				return [
-					<Field
+			{step.parameters.map((parameter) =>
+				parameter.type.kind === "attribute_changes" ? (
+					<WorkflowChangeFields
 						key={parameter.name}
-						label={label}
-						value={formatValue(value)}
-						placeholder={fallback === "" ? undefined : fallback}
-						isCode={reference !== undefined}
-					/>,
-				];
-			})}
+						node={node}
+						declared={declared}
+					/>
+				) : (
+					<WorkflowStepField
+						key={parameter.name}
+						node={node}
+						parameter={parameter}
+						isInput={parameter === input}
+						scope={scope}
+					/>
+				),
+			)}
 			{!takesChanges && raw((name) => !declared.has(name))}
+			<Button
+				variant="outline"
+				className="w-fit text-destructive"
+				onClick={() => {
+					edit((current) => removeNode(current, node.id));
+					void navigate({
+						search: (prev) => ({ ...prev, step: undefined }),
+						replace: true,
+					});
+				}}
+			>
+				{t`Delete step`}
+			</Button>
 		</div>
 	);
 }

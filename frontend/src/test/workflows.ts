@@ -189,8 +189,9 @@ const extraStep = (
 	output: { kind: "number", is_nullable: false },
 });
 
-// A step whose input has a default, and one that takes `def combine(*values: float)`,
-// which the catalog lists as an unknown positional with no default.
+// A step whose input has a default; one that takes `def combine(*values: float)`,
+// which the catalog lists as an unknown positional with no default; and one whose
+// keywords take a mapping, a list, a model of plain fields and an unknown type.
 export const EXTRA_STEPS: WorkflowStepDescription[] = [
 	extraStep("extra.capped", "Capped", [
 		{
@@ -208,6 +209,39 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 			is_required: false,
 			is_keyword_only: false,
 		},
+	]),
+	extraStep("extra.tune", "Tune", [
+		net,
+		...(
+			[
+				["options", { kind: "mapping", is_nullable: true }],
+				[
+					"years",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [{ kind: "integer", is_nullable: false }],
+					},
+				],
+				[
+					"bounds",
+					{
+						kind: "model",
+						is_nullable: true,
+						fields: [
+							{ name: "low", type: { kind: "number", is_nullable: false } },
+							{ name: "high", type: { kind: "number", is_nullable: false } },
+						],
+					},
+				],
+				["extra", { kind: "unknown", is_nullable: true }],
+			] as const
+		).map(([name, type]) => ({
+			name,
+			type: type as WorkflowStepDescription["output"],
+			is_required: false,
+			is_keyword_only: true,
+		})),
 	]),
 ];
 
@@ -369,8 +403,9 @@ export const DEMO_NETWORKS: Network[] = [
 );
 
 // jsdom lays every box at the page's corner, so the editor's resizable panels take a
-// press there as the start of a drag on their handle and cancel it. A select opens on
-// the press, so it is pressed away from the corner.
+// press there as the start of a drag on their handle and cancel it, and the handle
+// takes the focus. A select opens on the press, so it is pressed away from the
+// corner, and a field is focused before it is typed into.
 export const pressOpen = (target: Element) =>
 	userEvent.pointer({
 		keys: "[MouseLeft]",
@@ -402,3 +437,8 @@ export const GENERATOR_HANDLERS = [
 		referenced_by: [],
 	}),
 ];
+
+export async function typeIn(target: HTMLElement, text: string) {
+	target.focus();
+	await userEvent.type(target, text, { skipClick: true });
+}
