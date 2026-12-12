@@ -45,8 +45,8 @@ export function WorkflowCodePane({
 			</div>
 		);
 	return (
-		<div className="grid gap-3 py-3">
-			<div className="flex items-center gap-2 px-4 text-xs text-foreground-faint">
+		<div className="flex h-full min-h-0 flex-col gap-3 py-3">
+			<div className="flex shrink-0 items-center gap-2 px-4 text-xs text-foreground-faint">
 				<span className="font-mono text-foreground">{fileName}</span>
 				{isDraft && check.isCodeCurrent && refusal == null && (
 					<span>{t`· the draft as it stands`}</span>
@@ -60,8 +60,8 @@ export function WorkflowCodePane({
 				)}
 			</div>
 			{refusal != null && (
-				<div className="mx-4 overflow-hidden rounded-lg border">
-					<div className="flex items-center gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+				<div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
+					<div className="flex shrink-0 items-center gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
 						<span className="grow">{refusal.message}</span>
 						{refusal.step_id !== null && (
 							<Button
@@ -82,16 +82,16 @@ export function WorkflowCodePane({
 						)}
 					</div>
 					{code !== undefined && (
-						<div className="grid gap-2 py-2">
+						<>
 							<WorkflowPython
 								code={code}
 								marked={marked}
-								className="opacity-60"
+								className="py-2 opacity-60"
 							/>
-							<p className="px-3 text-xs text-foreground-secondary">
+							<p className="shrink-0 px-3 py-2 text-xs text-foreground-secondary">
 								{t`Out of date: the code from before the last change.`}
 							</p>
-						</div>
+						</>
 					)}
 				</div>
 			)}

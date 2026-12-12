@@ -58,9 +58,7 @@ export function WorkflowDock({
 				<ScrollArea className="size-full">{step}</ScrollArea>
 			</TabsContent>
 			<TabsContent value="code" className="min-h-0">
-				<ScrollArea orientation="both" className="size-full">
-					{code}
-				</ScrollArea>
+				{code}
 			</TabsContent>
 			<TabsContent value="runs" className="p-4 text-center">
 				<p className="font-medium">{t`No runs yet`}</p>

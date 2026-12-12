@@ -137,6 +137,65 @@ test("marks the selected step's lines", async () => {
 	]);
 });
 
+test("keeps the file name and Copy out of the listing's scroll", async () => {
+	// Act
+	await openStored();
+
+	// Assert
+	const copy = await screen.findByRole("button", { name: "Copy" });
+	expect(copy.closest("[data-slot=scroll-area-viewport]")).toBeNull();
+	expect(
+		line('    load_output = load(base, id="load")')?.closest(
+			"[data-slot=scroll-area-viewport]",
+		),
+	).not.toBeNull();
+});
+
+test("keeps the refusal out of the listing's scroll", async () => {
+	// Arrange
+	serveChecks({ code: RAISE_GAS_CODE, refusal: null }, REFUSED);
+	await openDraft();
+	await screen.findByText("· the draft as it stands");
+
+	// Act
+	changeDraft(withRaiseBy(30));
+
+	// Assert
+	const refusal = await screen.findByText("Amount needs a number.");
+	expect(refusal.closest("[data-slot=scroll-area-viewport]")).toBeNull();
+});
+
+test("scrolls only the listing to the marked lines, again when the code changes", async () => {
+	// Arrange
+	const scrolled = vi.spyOn(Element.prototype, "scrollTop", "set");
+	const intoView = vi.fn();
+	const { scrollIntoView } = Element.prototype;
+	Element.prototype.scrollIntoView = intoView;
+	serveChecks(
+		{ code: RAISE_GAS_CODE, refusal: null },
+		{ code: `${RAISE_GAS_CODE}\n# again\n`, refusal: null },
+	);
+	await openDraft(RAISE_GAS, "&step=raise");
+	await screen.findByText("· the draft as it stands");
+	await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+	const viewport = line('    load_output = load(base, id="load")')?.closest(
+		"[data-slot=scroll-area-viewport]",
+	);
+
+	// Act
+	changeDraft(withRaiseBy(30));
+
+	// Assert
+	await screen.findByText("# again");
+	await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
+	expect(scrolled.mock.contexts.every((element) => element === viewport)).toBe(
+		true,
+	);
+	expect(intoView).not.toHaveBeenCalled();
+	scrolled.mockRestore();
+	Element.prototype.scrollIntoView = scrollIntoView;
+});
+
 test("marks no line for a step the code lacks", async () => {
 	// Act
 	await openStored("?tab=code&step=gone");
