@@ -123,17 +123,22 @@ export function useSaveWorkflow(): {
 					.getState()
 					.setNumber(project, workflow, saved.version.version_number);
 			// The draft's editor stays until the edits made meanwhile are moved, so none can
-			// land in the stored slot first and leave the draft unmoved.
-			const isHere =
-				opens === "draft" &&
-				matchRoute({ to, params, search: { draft: true }, pending });
-			const { handOver } = useWorkflowSaved.getState();
-			if (isHere) handOver(project, workflow, "moving");
+			// land in the stored slot first and leave the draft unmoved. Recorded wherever the
+			// user is, so an editor reopened on the draft while they move follows it too.
+			const { handOver, endHandover } = useWorkflowSaved.getState();
+			if (opens === "draft") handOver(project, workflow, "moving");
 			await useWorkflowDrafts
 				.getState()
 				.markSaved(project, workflow, opens, sending, saved.version.version_id)
 				.catch(() => undefined);
-			if (isHere) handOver(project, workflow, "moved");
+			if (opens !== "draft") return;
+			const draft = { to, params, search: { draft: true } };
+			// The draft's editor stays shown while a navigation away from it loads.
+			const hasEditor =
+				matchRoute(draft) ||
+				matchRoute({ ...draft, pending: router.state.status === "pending" });
+			if (hasEditor) handOver(project, workflow, "moved");
+			else endHandover(project, workflow);
 		},
 		onError: async (error, sending) => {
 			if (error instanceof ApiError && error.status === 412) {

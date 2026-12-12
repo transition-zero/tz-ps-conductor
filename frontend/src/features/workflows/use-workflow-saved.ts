@@ -11,8 +11,9 @@ const savedKey = (project: string, name: string) =>
  * workflow was last saved as, so the bar says Saved until the editor is left;
  * the errors a refused save gave, by `historyKey`, with the revision of the draft they
  * answer; the newer version a save refused as stale read, with the version its
- * edits were on; and each create whose draft's editor waits to open the stored workflow,
- * `moving` until `markSaved` has moved the edits made meanwhile, then `moved`.
+ * edits were on; and each create of a draft, `moving` until `markSaved` has moved the
+ * edits made meanwhile, then `moved` while the draft's editor waits to open the stored
+ * workflow.
  */
 export const useWorkflowSaved = create<{
 	numbers: Record<string, number>;

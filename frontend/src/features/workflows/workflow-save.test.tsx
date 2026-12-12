@@ -1,5 +1,6 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getCreateWorkflowMockHandler,
 	getGetWorkflowMockHandler,
@@ -344,6 +345,72 @@ test("opens the stored workflow when the user comes back before the page they we
 		"/projects/Demo/workflows/raise-gas",
 	);
 });
+
+test.each([
+	{ answers: "while away", isAnsweredFirst: false },
+	{ answers: "before leaving", isAnsweredFirst: true },
+])(
+	"opens the stored workflow when the user comes back to a new workflow whose create answered $answers, before its draft is moved",
+	async ({ isAnsweredFirst }) => {
+		// Arrange
+		await useWorkflowDrafts
+			.getState()
+			.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+		const { release, sent } = answerCreates({ held: true });
+		server.use(
+			http.get("*/projects/Demo/workflows/other", () =>
+				HttpResponse.json(storedWorkflow("other", RAISE_GAS, 2)),
+			),
+		);
+		const { queryClient, router } = await open("?draft=true");
+		await screen.findByText("Unsaved");
+		await userEvent.click(await saveButton());
+		await expect.poll(() => sent).toHaveLength(1);
+		const releaseDrafts = holdElsewhere("conductor:workflow-drafts");
+		const answered = async () => {
+			release();
+			await expect
+				.poll(
+					() =>
+						queryClient.getQueryData<StoredWorkflow>(
+							getGetWorkflowQueryKey("Demo", "raise-gas"),
+						)?.version.version_id,
+				)
+				.toBe("raise-gas-v1");
+		};
+		if (isAnsweredFirst) await answered();
+		act(() => void router.history.push("/projects/Demo/workflows/other"));
+		await expect
+			.poll(() => router.state.resolvedLocation?.pathname)
+			.toBe("/projects/Demo/workflows/other");
+		if (!isAnsweredFirst) await answered();
+		act(
+			() =>
+				void router.history.push(
+					"/projects/Demo/workflows/raise-gas?draft=true",
+				),
+		);
+		await expect
+			.poll(() => router.state.resolvedLocation?.search)
+			.toHaveProperty("draft", true);
+		const shown = watchTexts();
+
+		// Act
+		releaseDrafts();
+
+		// Assert
+		await expect
+			.poll(() => router.state.location.search)
+			.not.toHaveProperty("draft");
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas",
+		);
+		expect(
+			useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"],
+		).toBeUndefined();
+		expect(shown()).not.toContain("No workflow named");
+	},
+);
 
 const setDefault = async (name: string, text: string) => {
 	await userEvent.click(

@@ -67,9 +67,12 @@ export function WorkflowEditorFrame() {
 		setMounted({ ...mounted, isHandedOver });
 	useEffect(
 		() => () => {
-			const { forget, endHandover } = useWorkflowSaved.getState();
+			const { handovers, forget, endHandover } = useWorkflowSaved.getState();
 			forget(project, workflow);
-			endHandover(project, workflow);
+			// A create still moving the draft ends its own handover, which an editor reopened
+			// on the draft meanwhile needs.
+			if (handoverOf(handovers, project, workflow) !== "moving")
+				endHandover(project, workflow);
 		},
 		[project, workflow],
 	);
