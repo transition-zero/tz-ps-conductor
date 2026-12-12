@@ -37,7 +37,6 @@ export function WorkflowChanges({
 	node: WorkflowStepNode;
 	declared: ReadonlySet<string>;
 	scope: Scope;
-	// The id of the step's problem list, whose `n`th line is `<problemsId>-<n>`.
 	problemsId: string;
 }) {
 	const { t } = useLingui();
