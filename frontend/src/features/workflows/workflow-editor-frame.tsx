@@ -29,6 +29,7 @@ import {
 import { useWorkflowLeaveGuard } from "@/features/workflows/use-workflow-leave-guard";
 import { useWorkflowProblems } from "@/features/workflows/use-workflow-problems";
 import { useWorkflowRunEnded } from "@/features/workflows/use-workflow-run-ended";
+import { useWorkflowRunFollow } from "@/features/workflows/use-workflow-run-follow";
 import { useWorkflowRuns } from "@/features/workflows/use-workflow-runs";
 import {
 	handoverOf,
@@ -170,6 +171,7 @@ function EditorBody({
 		() => ({ ...runs, form: form ?? null, drawsStatuses: !isReadOnly }),
 		[runs, form, isReadOnly],
 	);
+	useWorkflowRunFollow(runContext);
 	const unreadable = (stored: StoredWorkflow) => (
 		<div className="flex h-full">
 			<WorkflowEditorNotice>
