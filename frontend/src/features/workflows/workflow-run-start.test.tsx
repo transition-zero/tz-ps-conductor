@@ -540,7 +540,7 @@ test("shows a stale start's refusal when the newer version cannot be read", asyn
 	// Assert
 	expect(
 		await screen.findByText(
-			"Workflow changed since the version the If-Match names",
+			/The version was saved, but the run was not started\. Workflow changed since/,
 		),
 	).toBeVisible();
 });
