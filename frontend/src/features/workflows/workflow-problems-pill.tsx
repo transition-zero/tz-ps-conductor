@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { CheckIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
 
 // A mark, as the mockup draws it, not a word.
 const PROBLEM_MARK = "!";
@@ -60,37 +61,39 @@ export function WorkflowProblemsPill() {
 				align="end"
 				className="w-96 gap-1 p-1.5"
 			>
-				<ul className="flex flex-col gap-1">
-					{problems.map((problem) => (
-						<li
-							key={JSON.stringify(problem)}
-							className="flex items-start gap-2 rounded-sm px-2 py-1.5 text-sm"
-						>
-							<span aria-hidden className="font-medium text-destructive">
-								{PROBLEM_MARK}
-							</span>
-							<span className="grow">{problem.message}</span>
-							{problem.stepId !== undefined && (
-								<Button
-									variant="outline"
-									size="xs"
-									className="shrink-0"
-									onClick={() => {
-										const { stepId } = problem;
-										if (stepId === undefined) return;
-										setOpen(false);
-										void navigate({
-											search: (prev) => ({ ...prev, step: stepId }),
-											replace: true,
-										}).then(() => scrollToNode(stepId));
-									}}
-								>
-									{t`Show the step`}
-								</Button>
-							)}
-						</li>
-					))}
-				</ul>
+				<ScrollArea className="flex min-h-0 flex-col">
+					<ul className="flex flex-col gap-1">
+						{problems.map((problem) => (
+							<li
+								key={JSON.stringify(problem)}
+								className="flex items-start gap-2 rounded-sm px-2 py-1.5 text-sm"
+							>
+								<span aria-hidden className="font-medium text-destructive">
+									{PROBLEM_MARK}
+								</span>
+								<span className="grow">{problem.message}</span>
+								{problem.stepId !== undefined && (
+									<Button
+										variant="outline"
+										size="xs"
+										className="shrink-0"
+										onClick={() => {
+											const { stepId } = problem;
+											if (stepId === undefined) return;
+											setOpen(false);
+											void navigate({
+												search: (prev) => ({ ...prev, step: stepId }),
+												replace: true,
+											}).then(() => scrollToNode(stepId));
+										}}
+									>
+										{t`Show the step`}
+									</Button>
+								)}
+							</li>
+						))}
+					</ul>
+				</ScrollArea>
 			</PopoverContent>
 		</Popover>
 	);
