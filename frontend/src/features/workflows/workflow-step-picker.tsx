@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { useState } from "react";
+import { ReadFailed } from "@/features/networks/read-failed";
 import { STEP_ICONS } from "@/features/workflows/constants";
 import { type Gap, resolveGap } from "@/features/workflows/form";
 import {
@@ -153,6 +154,13 @@ export function WorkflowStepPicker({
 						<CommandList className="px-1.5 pb-1.5">
 							{catalog.isPending ? (
 								<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`Loading steps…`}</p>
+							) : catalog.isError ? (
+								<ReadFailed
+									title={t`Could not read the steps.`}
+									error={catalog.error}
+									onRetry={() => void catalog.refetch()}
+									className="px-2 py-6"
+								/>
 							) : (
 								groups.length === 0 &&
 								unaddable.length === 0 && (

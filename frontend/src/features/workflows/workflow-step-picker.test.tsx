@@ -1,7 +1,7 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
-import { delay } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
 	insertNode,
@@ -264,6 +264,40 @@ test("says the steps are loading while the catalog loads", async () => {
 	// Assert
 	const shown = await picker();
 	expect(await shown.findByText("Loading steps…")).toBeVisible();
+	expect(shown.queryByText("No step matches.")).toBeNull();
+});
+
+test("offers Try again when the catalog cannot be read", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListWorkflowStepsMockHandler(() => {
+			if (failing) {
+				throw HttpResponse.json(
+					{ status: 500, detail: "The registry is down." },
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}
+			return { items: WORKFLOW_STEPS };
+		}),
+	);
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+	const retry = await shown.findByRole("button", { name: "Try again" });
+	failing = false;
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await shown.findAllByRole("option")).not.toHaveLength(0);
+	expect(shown.queryByText("Could not read the steps.")).toBeNull();
 	expect(shown.queryByText("No step matches.")).toBeNull();
 });
 

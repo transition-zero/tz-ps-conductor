@@ -4415,6 +4415,10 @@ msgstr "Could not read the source network."
 msgid "Could not read the source's field."
 msgstr "Could not read the source's field."
 
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "Could not read the steps."
+msgstr "Could not read the steps."
+
 #: src/features/series/copy-series-dialog.tsx
 msgid "Could not read the unit of {sourceAttribute}."
 msgstr "Could not read the unit of {sourceAttribute}."
