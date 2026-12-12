@@ -39,7 +39,7 @@ export function WorkflowValueChip({
 				className,
 			)}
 		>
-			{formatValue(value)}
+			{formatValue(value, tone === "code" && typeof value !== "string")}
 		</span>
 	);
 }

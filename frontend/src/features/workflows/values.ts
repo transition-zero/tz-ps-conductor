@@ -38,7 +38,7 @@ export function readReference(value: unknown): Reference | undefined {
 		typeof value.$output === "string" &&
 		hasOnly(value, "$output", "attributes")
 	) {
-		const attributes = value.attributes ?? [];
+		const attributes = "attributes" in value ? value.attributes : [];
 		if (
 			!Array.isArray(attributes) ||
 			!attributes.every((name) => typeof name === "string")
@@ -125,7 +125,7 @@ function writeValue(value: unknown, isCode = false): Written {
 		return atom(isCode ? (value ? "True" : "False") : value ? t`yes` : t`no`);
 	if (typeof value === "number") return atom(formatNumber(value, !isCode));
 	if (typeof value === "string")
-		return atom(isCode ? JSON.stringify(value) : value);
+		return atom(isCode || value === "" ? JSON.stringify(value) : value);
 	if (Array.isArray(value)) return atom(`[${value.map(text).join(", ")}]`);
 	if (!isValueObject(value)) return atom(JSON.stringify(value));
 	const reference = readReference(value);
@@ -137,6 +137,8 @@ function writeValue(value: unknown, isCode = false): Written {
 		hasOnly(value, "$compare") &&
 		isValueObject(value.$compare) &&
 		hasOnly(value.$compare, "left", "operator", "right") &&
+		"left" in value.$compare &&
+		"right" in value.$compare &&
 		typeof value.$compare.operator === "string" &&
 		COMPARISON_OPERATORS.has(value.$compare.operator)
 	) {
@@ -191,8 +193,8 @@ function writeValue(value: unknown, isCode = false): Written {
  * Python would need it. An explicit null reads "none"; undefined reads as nothing.
  * @example formatValue({ $output: "solve", attributes: ["network"] }) // "solve.network"
  */
-export function formatValue(value: unknown): string {
-	return writeValue(value).text;
+export function formatValue(value: unknown, isCode = false): string {
+	return writeValue(value, isCode).text;
 }
 
 export function formatReference(reference: Reference): string {

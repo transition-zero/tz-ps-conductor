@@ -211,7 +211,7 @@ export function WorkflowStepPane({
 					<Field
 						key={parameter.name}
 						label={label}
-						value={value === "" ? '""' : formatValue(value)}
+						value={formatValue(value)}
 						placeholder={
 							value !== undefined || fallback === "" ? undefined : fallback
 						}

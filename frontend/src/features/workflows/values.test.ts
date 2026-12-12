@@ -180,3 +180,33 @@ test("writes a boolean or none inside an expression as Python does", () => {
 	// Assert
 	expect(shown).toBe("a == True and b != None and c == False");
 });
+
+test.each([
+	["", '""'],
+	[[""], '[""]'],
+])("shows the empty string %j rather than nothing", (value, text) => {
+	// Act
+	const shown = formatValue(value);
+
+	// Assert
+	expect(shown).toBe(text);
+});
+
+test.each([
+	[{ $output: "solve", attributes: null }, "attributes: none"],
+	[{ $compare: { left: { $var: "x" }, operator: "<" } }, "operator: <"],
+])("shows the whole of the malformed %j", (value, field) => {
+	// Act
+	const shown = formatValue(value);
+
+	// Assert
+	expect(shown).toContain(field);
+});
+
+test("writes a bare value as code when asked", () => {
+	// Act
+	const shown = [formatValue(1000, true), formatValue(true, true)];
+
+	// Assert
+	expect(shown).toEqual(["1000", "True"]);
+});
