@@ -116,6 +116,23 @@ test("draws an old version's steps read-only", async () => {
 	expect(controlsIn(solve)).toHaveLength(0);
 });
 
+test("draws an old version's changes and save target as text", async () => {
+	// Arrange
+	serveVersions({ [V1.version.version_id]: { ...V1, workflow: RAISE_GAS } });
+
+	// Act
+	await open(`?version=${V1.version.version_id}`);
+
+	// Assert
+	const raise = await pill("Change step raise");
+	expect(within(raise).getByText("p_nom")).toBeVisible();
+	expect(within(raise).getByText("add")).toBeVisible();
+	expect(controlsIn(raise)).toHaveLength(0);
+	const save = await pill("Save step save");
+	expect(within(save).getByText("as new version of")).toBeVisible();
+	expect(controlsIn(save)).toHaveLength(0);
+});
+
 test("shows an old version's code in the Code tab", async () => {
 	// Arrange
 	const checks: unknown[] = [];
