@@ -503,7 +503,8 @@ const recoverUnderLock = (signal?: AbortSignal) =>
  *   and `markSaved` leaves any slot not on that line, on the version sent, as it is.
  * - A save the browser refused to store keeps its cleanup unwritten, but only while each
  *   slot it changes is stored as the save found it: a later write, another tab's write
- *   and a capture's recovery drop it otherwise. An edit here makes it an ordinary edit.
+ *   and a capture's recovery drop it otherwise. An edit here, or a rebase of the
+ *   `stored` slot, makes it an ordinary edit.
  *   A create's edits made while it was sent then stay in its draft, as an ordinary edit,
  *   while the draft alone is as the create found it: no other window's `stored` slot is
  *   written over, and no edit is lost.
@@ -743,18 +744,17 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				},
 				rebase: (project, name, versionId) => {
 					if (!recovered) return;
-					const { drafts, unwritten } = get();
+					const { drafts, unwritten, cleanups } = get();
 					const held = workflowDraftOf(drafts, project, name, "stored");
 					if (held === undefined) return;
+					const key = historyKey(project, name, "stored");
 					set({
 						drafts: withSlot(drafts, project, name, "stored", {
 							...held,
 							baseVersionId: versionId,
 						}),
-						unwritten: {
-							...unwritten,
-							[historyKey(project, name, "stored")]: true,
-						},
+						unwritten: { ...unwritten, [key]: true },
+						cleanups: without(cleanups, key),
 					});
 					scheduleWrite();
 				},

@@ -1486,6 +1486,35 @@ describe("useWorkflowDrafts", () => {
 				expect(storedDrafts()).toEqual({});
 			});
 
+			test("keeps the edits rebased after a refused save when another window rewrote the slot", async () => {
+				// Arrange
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const allow = refuseLocalStorageWrites(KEY);
+				editStored("b");
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				allow();
+				useWorkflowDrafts.getState().rebase("Demo", "raise-gas", "v9");
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("b"), baseVersionId: "v9", edits: 1 },
+						},
+					},
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
 			const refuseTheCreate = async () => {
 				await useWorkflowDrafts
 					.getState()
