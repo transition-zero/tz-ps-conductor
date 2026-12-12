@@ -77,6 +77,9 @@ export function WorkflowNodeToolbar({
 						{t`Duplicate`}
 						{shortcut(keys.duplicate)}
 					</DropdownMenuItem>
+					<DropdownMenuItem onClick={actions.addAfter}>
+						{t`Add a step after`}
+					</DropdownMenuItem>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem
 						variant="destructive"

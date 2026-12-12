@@ -1,7 +1,7 @@
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { useDragDropMonitor, useDraggable } from "@dnd-kit/react";
 import { DRAG_DISTANCE } from "@/features/workflows/constants";
-import type { Place } from "@/features/workflows/form";
+import type { Gap } from "@/features/workflows/form";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 
 // The pointer only: the menu and ⌥↑/⌥↓ move a node from the keyboard.
@@ -23,8 +23,8 @@ export function useWorkflowNodeDrag(id: string) {
 	useDragDropMonitor({
 		onDragEnd: ({ operation: { source, target }, canceled }) => {
 			if (canceled || source?.id !== id) return;
-			const place = (target?.data as { place?: Place } | undefined)?.place;
-			if (place !== undefined) actions.moveTo(place);
+			const gap = (target?.data as { gap?: Gap } | undefined)?.gap;
+			if (gap !== undefined) actions.moveTo(gap);
 		},
 	});
 	return { ref, handleRef, isDragging: isDragSource };

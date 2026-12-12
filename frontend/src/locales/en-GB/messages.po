@@ -2691,6 +2691,10 @@ msgstr "Add a filter"
 msgid "Add a row"
 msgstr "Add a row"
 
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Add a step after"
+msgstr "Add a step after"
+
 #. placeholder {0}: above.id
 #: src/features/workflows/workflow-block.tsx
 msgid "Add a step after {0}"

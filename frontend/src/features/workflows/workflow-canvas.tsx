@@ -13,6 +13,7 @@ import { findNode, listIds, listOwners, ROOT } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
+import { useWorkflowPicker } from "@/features/workflows/use-workflow-picker";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { scrollToNode } from "@/features/workflows/utils";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
@@ -32,6 +33,7 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const column = buildColumn(form, steps);
 	const [focused, setFocused] = useState<string>();
 	const [toFocus, setToFocus] = useState<string>();
+	useEffect(() => () => useWorkflowPicker.getState().setOpenAt(undefined), []);
 	const frames = JSON.stringify(
 		listIds(form).filter((id) => findNode(form, id)?.kind !== "step"),
 	);
@@ -91,8 +93,10 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 					>
 						<WorkflowAddGap
 							place={{ block: ROOT, index: 0 }}
+							after={null}
 							label={t`Add the first step`}
 							isEnd
+							isTabStop
 						>
 							<span
 								aria-hidden

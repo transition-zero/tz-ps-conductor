@@ -234,9 +234,84 @@ test("lists the menu's shortcuts", async () => {
 	const items = await screen.findAllByRole("menuitem");
 	expect(items.map((item) => item.textContent)).toEqual(
 		ON_MAC
-			? ["Move up⌥↑", "Move down⌥↓", "Duplicate⌘D", "Delete⌫"]
-			: ["Move upAlt+↑", "Move downAlt+↓", "DuplicateCtrl+D", "Delete⌫"],
+			? [
+					"Move up⌥↑",
+					"Move down⌥↓",
+					"Duplicate⌘D",
+					"Add a step after",
+					"Delete⌫",
+				]
+			: [
+					"Move upAlt+↑",
+					"Move downAlt+↓",
+					"DuplicateCtrl+D",
+					"Add a step after",
+					"Delete⌫",
+				],
 	);
+});
+
+test("adds a step after a node from its menu", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await choose("load", /^Add a step after/);
+	const picker = within(await screen.findByRole("dialog"));
+	await userEvent.keyboard("chan");
+	expect(picker.getByLabelText("Find a step")).toHaveValue("chan");
+	await userEvent.click(await picker.findByRole("option", { name: "Change" }));
+
+	// Assert
+	expect(rootIds()).toEqual(["load", "change", "raise-loop", "save"]);
+	expect(
+		await screen.findByRole("treeitem", { name: "Change step change" }),
+	).toHaveFocus();
+});
+
+test("puts focus back on the node when its picker closes with nothing added", async () => {
+	// Arrange
+	await open();
+	await choose("load", /^Add a step after/);
+	await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await expect
+		.poll(() => document.activeElement?.getAttribute("aria-label"))
+		.toBe("Load step load");
+	expect(draftForm()).toBeUndefined();
+});
+
+test("keeps the (+) between steps out of the tab order, as the menu adds there", async () => {
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Add a step after load" }),
+	).toHaveAttribute("tabindex", "-1");
+	expect(
+		screen.getByRole("button", { name: "Add a step at the end" }),
+	).toHaveAttribute("tabindex", "-1");
+});
+
+test("takes a drop at the first place of a block", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const loop = await screen.findByRole("treeitem", {
+		name: "Loop until raise-loop",
+	});
+	const solve = within(loop).getByRole("treeitem", {
+		name: "Solve step solve",
+	});
+	expect(
+		solve.parentElement?.firstElementChild?.getAttribute("data-slot"),
+	).toBe("workflow-add-gap");
 });
 
 test("offers no menu in a workflow the server cannot read", async () => {

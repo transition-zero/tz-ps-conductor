@@ -1,7 +1,11 @@
 import { useDragOperation, useDroppable } from "@dnd-kit/react";
-import { type ReactNode, useContext, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { listOwners, type Place } from "@/features/workflows/form";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import {
+	placeKey,
+	useWorkflowPicker,
+} from "@/features/workflows/use-workflow-picker";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { WorkflowStepPicker } from "@/features/workflows/workflow-step-picker";
 import { cn } from "@/lib/utils";
@@ -10,22 +14,31 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
 /**
  * A place on a block's rail where a step may be added: between two nodes a (+) shown on
- * hover and focus, at a block's end a dashed one always shown. A dragged node drops here,
- * unless the place is inside it.
+ * hover and focus, at a block's end a dashed one always shown, and with no `label` none.
+ * A dragged node drops here, after the node `after` or first in the block, unless the
+ * place is inside it. Inside the tree a (+) is no tab stop, since a node's menu adds
+ * after it; `isTabStop` keeps one where no node is there to.
  */
 export function WorkflowAddGap({
 	place,
+	after,
 	label,
 	isEnd,
+	isTabStop = false,
 	children,
 }: {
 	place: Place;
-	label: string;
+	after: string | null;
+	label?: string;
 	isEnd: boolean;
+	isTabStop?: boolean;
 	children?: ReactNode;
 }) {
 	const stop = useContext(WorkflowTreeStop);
-	const [open, setOpen] = useState(false);
+	const key = placeKey(place);
+	const open = useWorkflowPicker((state) => state.openAt === key);
+	const setOpen = (next: boolean) =>
+		useWorkflowPicker.getState().setOpenAt(next ? key : undefined);
 	const added = useRef<string | undefined>(undefined);
 	const { form } = useWorkflowEditing();
 	const dragged = useDragOperation().source?.id;
@@ -36,8 +49,8 @@ export function WorkflowAddGap({
 		form !== null &&
 		(owner === dragged || listOwners(form, owner).includes(String(dragged)));
 	const { ref, isDropTarget } = useDroppable({
-		id: JSON.stringify(place),
-		data: { place },
+		id: key,
+		data: { gap: { block: place.block, after } },
 		disabled: isInsideDragged,
 	});
 	return (
@@ -65,39 +78,50 @@ export function WorkflowAddGap({
 					)}
 				/>
 			)}
-			<Popover
-				open={open}
-				onOpenChange={(next) => {
-					if (next) added.current = undefined;
-					setOpen(next);
-				}}
-			>
-				<PopoverTrigger
-					aria-label={label}
-					className={cn(
-						"absolute start-1.75 z-10 grid size-5 cursor-pointer place-items-center rounded-full border bg-card text-brand outline-none transition-opacity hover:bg-accent focus-visible:ring-2 focus-visible:ring-brand-soft",
-						isEnd
-							? "top-2 border-dashed border-border-strong text-foreground-secondary"
-							: "top-1/2 -translate-y-1/2 border-brand opacity-0 group-hover/gap:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
-					)}
+			{label !== undefined && (
+				<Popover
+					open={open}
+					onOpenChange={(next) => {
+						if (next) added.current = undefined;
+						setOpen(next);
+						const back = after ?? place.block.owner;
+						if (
+							!next &&
+							added.current === undefined &&
+							!isTabStop &&
+							back !== null
+						)
+							stop.focus(back);
+					}}
 				>
-					<PlusIcon className="size-3" strokeWidth={2.25} />
-				</PopoverTrigger>
-				<PopoverContent
-					align="start"
-					className="w-180 gap-0 p-0"
-					finalFocus={() => added.current === undefined}
-				>
-					<WorkflowStepPicker
-						place={place}
-						onDone={(id) => {
-							added.current = id;
-							setOpen(false);
-							stop.focus(id);
-						}}
-					/>
-				</PopoverContent>
-			</Popover>
+					<PopoverTrigger
+						aria-label={label}
+						tabIndex={isTabStop ? undefined : -1}
+						className={cn(
+							"absolute start-1.75 z-10 grid size-5 cursor-pointer place-items-center rounded-full border bg-card text-brand outline-none transition-opacity hover:bg-accent focus-visible:ring-2 focus-visible:ring-brand-soft",
+							isEnd
+								? "top-2 border-dashed border-border-strong text-foreground-secondary"
+								: "top-1/2 -translate-y-1/2 border-brand opacity-0 group-hover/gap:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
+						)}
+					>
+						<PlusIcon className="size-3" strokeWidth={2.25} />
+					</PopoverTrigger>
+					<PopoverContent
+						align="start"
+						className="w-180 gap-0 p-0"
+						finalFocus={() => added.current === undefined && isTabStop}
+					>
+						<WorkflowStepPicker
+							place={place}
+							onDone={(id) => {
+								added.current = id;
+								setOpen(false);
+								stop.focus(id);
+							}}
+						/>
+					</PopoverContent>
+				</Popover>
+			)}
 			{children}
 		</div>
 	);

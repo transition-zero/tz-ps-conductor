@@ -5,13 +5,14 @@ import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/work
 import { useContext } from "react";
 import {
 	findPlace,
+	type Gap,
 	getBlock,
 	listOwners,
 	listShown,
 	moveNode,
 	moveTo,
-	type Place,
 	removeNode,
+	resolveGap,
 } from "@/features/workflows/form";
 import {
 	insertCopy,
@@ -19,6 +20,10 @@ import {
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import {
+	placeKey,
+	useWorkflowPicker,
+} from "@/features/workflows/use-workflow-picker";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { toast } from "@/ui/toast";
 
@@ -60,7 +65,19 @@ export function useWorkflowNodeActions(id: string) {
 		hasCatalog: steps !== undefined,
 		moveUp: () => move((current) => moveNode(current, id, -1)),
 		moveDown: () => move((current) => moveNode(current, id, 1)),
-		moveTo: (to: Place) => move((current) => moveTo(current, id, to)),
+		// Resolved in the form the edit is given, so a gap another tab's write removed
+		// moves nothing.
+		moveTo: (gap: Gap) =>
+			move((current) => {
+				const place = resolveGap(current, gap);
+				return place === undefined ? current : moveTo(current, id, place);
+			}),
+		addAfter: () => {
+			if (place !== undefined)
+				useWorkflowPicker
+					.getState()
+					.setOpenAt(placeKey({ ...place, index: place.index + 1 }));
+		},
 		duplicate: () => {
 			if (steps === undefined) return;
 			let copy: string | undefined;
