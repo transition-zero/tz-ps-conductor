@@ -42,3 +42,6 @@ tz-ps-testing = { workspace = true }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
+markers = [
+    "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
+]

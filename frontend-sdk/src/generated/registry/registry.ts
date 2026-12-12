@@ -127,9 +127,13 @@ export const getListWorkflowStepsUrl = () => {
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export const listWorkflowSteps = async ( options?: Parameters<typeof customFetch>[1]): Promise<WorkflowStepPage> => {
@@ -179,9 +183,13 @@ export type ListWorkflowStepsQueryError = ErrorType<void>
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
@@ -197,9 +205,13 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
@@ -215,9 +227,13 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
@@ -227,9 +243,13 @@ export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkf
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
@@ -274,9 +294,13 @@ export type ListWorkflowStepsSuspenseQueryError = ErrorType<void>
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
@@ -286,9 +310,13 @@ export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof l
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
@@ -298,9 +326,13 @@ export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof l
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
@@ -310,9 +342,13 @@ export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof l
 /**
  * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
  * by name, with the type of each parameter and of its output. A step name that
- * two packages announce is in no listing, because neither step can be used.
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
  *
- * Installing a step package changes the listing; revalidate with `If-None-Match`.
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
  * @summary List the steps that this server installs.
  */
 export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(

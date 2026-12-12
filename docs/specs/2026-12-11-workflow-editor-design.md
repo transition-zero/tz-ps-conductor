@@ -344,7 +344,8 @@ here, in the same pull request.
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
 | 16 | `GET /workflow-variable-types` names the network type `NetworkRef`, as the POC does, but a stored form writes a network variable as `Annotated[NetworkRef, OfFramework("<framework>")]` and the parser refuses a bare `NetworkRef`; the editor must build the framework form for it | Covered by the catalog; the editor maps it | — | 5 |
-| 17 | A workflow `title` or `description` holding text UTF-8 cannot encode answers 500 on create, save, copy and restore, because it fails before anything is written; validate both before writing, in a layer this epic's rungs do not reach | Missing | None | later |
+| 17 | `add_step` validates an expression parameter but not a nullable one: `_find_marker` reads only a top-level `Annotated`, so a `None` value needs a rule | Not validated; the catalog describes such a parameter as a nullable expression | — | later |
+| 18 | A workflow `title` or `description` holding text UTF-8 cannot encode answers 500 on create, save, copy and restore, because it fails before anything is written; validate both before writing, in a layer this epic's rungs do not reach | Missing | None | later |
 
 ## Rungs
 

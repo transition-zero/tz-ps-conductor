@@ -20,7 +20,13 @@ from tz_ps_workflow._saved_versions import list_saved_versions, list_saved_versi
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._step_saves import SAVE_TITLE
-from tz_ps_workflow._step_types import StepField, StepParameter, StepValueKind, StepValueType
+from tz_ps_workflow._step_types import (
+    StepField,
+    StepParameter,
+    StepValueKind,
+    StepValueType,
+    is_utf8,
+)
 from tz_ps_workflow._types import VariableTypeDescription, list_variable_types
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
@@ -185,6 +191,7 @@ __all__ = [
     "WorkflowRunHandles",
     "for_each",
     "get_workflow_run",
+    "is_utf8",
     "list_saved_versions",
     "list_saved_versions_in",
     "list_steps",
