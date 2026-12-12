@@ -13,9 +13,11 @@ const isDockTab = (value: unknown): value is DockTab =>
 
 export function WorkflowDock({
 	defaultTab,
+	step,
 	code,
 }: {
 	defaultTab: DockTab;
+	step: ReactNode;
 	code: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -52,8 +54,8 @@ export function WorkflowDock({
 			<TabsContent value="output" className="p-4 text-sm text-muted-foreground">
 				{t`Select a step to see what it gave in the run.`}
 			</TabsContent>
-			<TabsContent value="step" className="p-4 text-sm text-muted-foreground">
-				{t`Select a step.`}
+			<TabsContent value="step" className="min-h-0">
+				<ScrollArea className="size-full">{step}</ScrollArea>
 			</TabsContent>
 			<TabsContent value="code" className="min-h-0">
 				<ScrollArea orientation="both" className="size-full">

@@ -18,6 +18,7 @@ import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
 import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
+import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import {
 	ResizableHandle,
 	ResizablePanel,
@@ -104,6 +105,9 @@ export function WorkflowEditorFrame() {
 				>
 					<WorkflowDock
 						defaultTab={shown?.form === null ? "code" : "output"}
+						step={
+							<WorkflowStepPane form={shown?.form ?? null} selected={step} />
+						}
 						code={
 							<WorkflowCodePane
 								check={check}

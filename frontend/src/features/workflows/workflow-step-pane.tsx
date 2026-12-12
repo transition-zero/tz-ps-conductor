@@ -1,0 +1,185 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { useId } from "react";
+import {
+	findNode,
+	type IdNode,
+	readFinishedWhen,
+} from "@/features/workflows/form";
+import {
+	findInputParameter,
+	findStep,
+	stepLabel,
+	stepListQueryOptions,
+} from "@/features/workflows/steps";
+import {
+	formatReference,
+	formatValue,
+	readChange,
+	readReference,
+} from "@/features/workflows/values";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+
+const words = (name: string) => {
+	const spaced = name.replaceAll("_", " ");
+	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+};
+
+function Field({
+	label,
+	value,
+	placeholder,
+	isCode,
+}: {
+	label: string;
+	value: string;
+	placeholder?: string;
+	isCode?: boolean;
+}) {
+	const id = useId();
+	return (
+		<div className="grid gap-1.5">
+			<Label htmlFor={id}>{label}</Label>
+			<Input
+				id={id}
+				readOnly
+				value={value}
+				placeholder={placeholder}
+				className={isCode ? "font-mono" : undefined}
+			/>
+		</div>
+	);
+}
+
+const isCode = (value: unknown) => readReference(value) !== undefined;
+
+/** The selected node, read only: what it is, then every value it holds as a field. */
+export function WorkflowStepPane({
+	form,
+	selected,
+}: {
+	form: WorkflowForm | null;
+	selected: string | undefined;
+}) {
+	const { t } = useLingui();
+	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const node: IdNode | undefined =
+		form === null || selected === undefined
+			? undefined
+			: findNode(form, selected);
+	if (node === undefined)
+		return (
+			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
+		);
+	const heading = (label: string) => (
+		<h2 className="flex items-baseline gap-2 text-base font-semibold">
+			{label}
+			<span className="font-mono text-sm font-normal text-foreground-faint">
+				{node.id}
+			</span>
+		</h2>
+	);
+	const field = (label: string, value: WorkflowValue | undefined) => (
+		<Field
+			key={label}
+			label={label}
+			value={formatValue(value)}
+			isCode={isCode(value)}
+		/>
+	);
+	if (node.kind !== "step") {
+		const fields =
+			node.kind === "loop_until"
+				? [
+						field(
+							t`Finished when`,
+							readFinishedWhen(node)?.condition ?? undefined,
+						),
+						field(t`At most`, node.max_passes ?? undefined),
+						field(
+							t`At the limit`,
+							node.on_limit === "stop" ? t`stop` : t`carry on`,
+						),
+						field(t`Gives`, readFinishedWhen(node)?.value ?? undefined),
+					]
+				: node.kind === "for_each"
+					? [field(t`Items`, node.items ?? undefined)]
+					: [field(t`Condition`, node.condition ?? undefined)];
+		const labels = {
+			loop_until: t`Loop until`,
+			for_each: t`For each`,
+			condition: t`If`,
+		};
+		return (
+			<div className="grid gap-4 p-4">
+				{heading(labels[node.kind])}
+				{fields}
+			</div>
+		);
+	}
+	const step = findStep(steps, node.step);
+	if (step === undefined)
+		return <div className="grid gap-4 p-4">{heading(node.step)}</div>;
+	const input = findInputParameter(step);
+	const declared = new Set(step.parameters.map((parameter) => parameter.name));
+	const keywords = node.keywords ?? {};
+	const operations = {
+		$set: (operand: string) => t`set to ${operand}`,
+		$add: (operand: string) => t`add ${operand}`,
+		$scale: (operand: string) => t`scale by ${operand}`,
+	};
+	return (
+		<div className="grid gap-4 p-4">
+			<div className="grid gap-1">
+				{heading(stepLabel(step))}
+				<span className="font-mono text-xs text-foreground-secondary">
+					{node.step}
+				</span>
+			</div>
+			{step.description !== null && (
+				<p className="text-sm text-foreground-secondary">{step.description}</p>
+			)}
+			{step.parameters.flatMap((parameter) => {
+				if (parameter.type.kind === "attribute_changes")
+					return Object.entries(keywords)
+						.filter(([name]) => !declared.has(name))
+						.map(([name, value]) => {
+							const change = readChange(value);
+							return (
+								<Field
+									key={`change:${name}`}
+									label={name}
+									value={
+										change === undefined
+											? formatValue(value)
+											: operations[change.operation](
+													formatValue(change.operand),
+												)
+									}
+								/>
+							);
+						});
+				const isInput = parameter === input;
+				const value = isInput ? node.input : keywords[parameter.name];
+				const reference = readReference(value);
+				const label =
+					isInput && reference !== undefined
+						? t`${words(parameter.name)} · reads ${formatReference(reference)}`
+						: words(parameter.name);
+				const fallback = formatValue(parameter.default);
+				return [
+					<Field
+						key={parameter.name}
+						label={label}
+						value={formatValue(value)}
+						placeholder={fallback === "" ? undefined : fallback}
+						isCode={reference !== undefined}
+					/>,
+				];
+			})}
+		</div>
+	);
+}
