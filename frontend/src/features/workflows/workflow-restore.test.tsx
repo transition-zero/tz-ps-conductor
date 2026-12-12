@@ -806,6 +806,29 @@ test("says nothing of the restored version once a newer one is read", async () =
 	expect(screen.queryByText("v8")).toBeNull();
 });
 
+test("says nothing of the restored version once a newer one is read after it", async () => {
+	// Arrange
+	serveRestore(() => restoredAs(8));
+	const { queryClient } = await open();
+	await userEvent.click(restoreButton(await openDialog()));
+	await screen.findByText("Saved v8");
+	expect(await screen.findByText("v8")).toBeVisible();
+
+	// Act
+	act(() => {
+		queryClient.setQueryData(
+			getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			storedWorkflow("raise-gas", RAISE_GAS, 9),
+		);
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "V9, open versions" }),
+	).toBeVisible();
+	expect(screen.queryByText("v8")).toBeNull();
+});
+
 test("cancels without writing", async () => {
 	// Arrange
 	const sent = serveRestore(() => restoredAs(8));

@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import {
 	savedNumberOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { WorkflowCollapseAll } from "@/features/workflows/workflow-collapse-all";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
 import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
@@ -110,6 +112,11 @@ export function WorkflowBar({
 		() => true,
 		() => canSave,
 	);
+	const head = useQuery({
+		...storedWorkflowQueryOptions(project, workflow),
+		staleTime: "static",
+		enabled: opens === "stored",
+	}).data?.version.version_number;
 	const savedNumber = useWorkflowSaved((state) =>
 		savedNumberOf(state.numbers, project, workflow),
 	);
@@ -151,7 +158,7 @@ export function WorkflowBar({
 							})}`}
 				</span>
 			)}
-			{!unsaved && savedNumber !== undefined && (
+			{!unsaved && savedNumber !== undefined && savedNumber === head && (
 				<span className="flex items-center gap-2 text-sm text-foreground-secondary">
 					<Badge variant="secondary">{t`v${i18n.number(savedNumber)}`}</Badge>
 					<span>{t`Saved`}</span>
