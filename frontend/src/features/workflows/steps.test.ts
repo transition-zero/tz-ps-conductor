@@ -1063,3 +1063,37 @@ test("copies a loop that carries on at its limit whose passes already do not giv
 	// Assert
 	expect(copied).toHaveProperty("id", "again-2");
 });
+
+test("leaves a new Save's target unset when the only network input is not what its source was loaded from", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "step",
+				id: "save",
+				step: "workflow.save",
+				keywords: { as_new_network: "scenario" },
+			},
+			{
+				kind: "step",
+				id: "load",
+				step: "workflow.load",
+				input: { $output: "save" },
+			},
+		],
+	};
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).not.toHaveProperty("keywords");
+});

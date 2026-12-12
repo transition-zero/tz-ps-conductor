@@ -156,17 +156,13 @@ function buildDefaults(
 	place: Place,
 	flowing: WorkflowStepValueType | undefined,
 ): Partial<WorkflowStepNode> {
-	const networks = form.variables.filter(
+	const network = form.variables.find(
 		(variable) => variable.type === "NetworkRef",
 	);
-	const [network] = networks;
 	if (step.name === LOAD_STEP && network !== undefined)
 		return { input: { $var: network.name } };
 	if (step.name === SAVE_STEP) {
-		const target =
-			networks.length === 1
-				? network?.name
-				: findSavedNetwork(form, steps, step, place, flowing);
+		const target = findSavedNetwork(form, steps, step, place, flowing);
 		if (target !== undefined)
 			return { keywords: { as_new_version_of: { $var: target } } };
 	}
@@ -420,7 +416,7 @@ function keepLowerReading(
 /**
  * The form with a new node of `step` at `place`, under an id the form has free. Load
  * reads the workflow's network input, Save writes a new version of the network input its
- * source was loaded from (the only one, else none), and a Solve in a loop carries on past
+ * source was loaded from (else none), and a Solve in a loop carries on past
  * an infeasible pass. A step that takes a field of what flows in
  * reads that field of the node above. The node below keeps reading what it read
  * (`keepLowerReading`); `Blocked` names a loop or an If it cannot keep so.
