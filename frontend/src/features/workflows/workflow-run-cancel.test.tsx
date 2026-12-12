@@ -238,3 +238,22 @@ test("announces an ended run once", async () => {
 	// Assert
 	expect(screen.getAllByText("raise-gas: Succeeded")).toHaveLength(1);
 });
+
+test("closes the cancel dialog when another run takes the ended one's place", async () => {
+	// Arrange
+	const sent = serveCancels();
+	await open();
+	await userEvent.click(await cancelButton());
+	await dialog();
+
+	// Act
+	held = live({ id: "7c1e9b20-4d3a-4f6e-8b2c-9a0d1e2f3a4b" });
+	await poll(5_000);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel run" })).toBeNull(),
+	);
+	expect(sent).toEqual([]);
+	expect(await cancelButton()).toBeEnabled();
+});

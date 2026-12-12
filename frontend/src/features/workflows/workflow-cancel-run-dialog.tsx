@@ -108,7 +108,7 @@ export function WorkflowCancelRunDialog({
 							</span>
 						)}
 					</span>
-					<WorkflowLiveRunStatus run={run} />
+					<WorkflowLiveRunStatus run={run} announces={false} />
 				</div>
 				<DialogFooter>
 					<Button

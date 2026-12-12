@@ -961,8 +961,8 @@ test("edits nothing on a step the catalog lacks", async () => {
 	expect(
 		within(step)
 			.queryAllByRole("button")
-			.map((button) => button.getAttribute("aria-label")),
-	).toEqual(["More for mystery"]);
+			.map((button) => button.getAttribute("aria-label") ?? button.textContent),
+	).toEqual(["Run to here", "Run from here", "More for mystery"]);
 	expect(within(step).queryByRole("combobox")).toBeNull();
 });
 

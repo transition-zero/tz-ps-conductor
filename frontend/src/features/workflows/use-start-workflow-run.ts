@@ -18,7 +18,10 @@ import {
 import { useCallback } from "react";
 import { hasDefault } from "@/features/workflows/form";
 import { useRaiseNewerVersion } from "@/features/workflows/use-raise-newer-version";
-import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
+import {
+	saveMutationKey,
+	useSaveWorkflow,
+} from "@/features/workflows/use-save-workflow";
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
@@ -206,6 +209,16 @@ export function useStartWorkflowRun(): {
 	const { mutate } = mutation;
 	const start = useCallback(
 		(request: RunRequest) => {
+			// A start while a save or start is in flight would send a second save on the old version.
+			if (
+				queryClient.isMutating({
+					mutationKey: saveMutationKey(project, workflow),
+				}) > 0 ||
+				queryClient.isMutating({
+					mutationKey: startRunMutationKey(project, workflow),
+				}) > 0
+			)
+				return;
 			const missing =
 				request.from === undefined &&
 				request.values === undefined &&
@@ -218,7 +231,7 @@ export function useStartWorkflowRun(): {
 			}
 			mutate(request);
 		},
-		[form, project, workflow, mutate],
+		[form, project, workflow, mutate, queryClient],
 	);
 	return { start, isStarting, savesFirst: isSavedFirst };
 }

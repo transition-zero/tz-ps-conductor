@@ -90,7 +90,8 @@ export function WorkflowBar({
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const [asking, setAsking] = useState(false);
-	const [cancelling, setCancelling] = useState(false);
+	// The run the cancel dialog asks about.
+	const [cancelling, setCancelling] = useState<string>();
 	if (asking && isReadOnly) setAsking(false);
 	const draft = useWorkflowDrafts((state) =>
 		workflowDraftOf(state.drafts, project, workflow, opens),
@@ -112,8 +113,9 @@ export function WorkflowBar({
 	);
 	const { save, isSaving } = useSaveWorkflow();
 	const { live } = useWorkflowRunContext();
-	// The dialog closes once the run is read as ended, whether or not it was cancelled.
-	if (cancelling && live === undefined) setCancelling(false);
+	// The dialog closes once its run is read as ended, whether or not it was cancelled.
+	if (cancelling !== undefined && cancelling !== live?.id)
+		setCancelling(undefined);
 	const { start, savesFirst } = useStartWorkflowRun();
 	const values = useWorkflowRunStarts((state) =>
 		askingOf(state.asking, project, workflow),
@@ -248,14 +250,16 @@ export function WorkflowBar({
 						<Button
 							variant="outline"
 							disabled={live.is_cancel_requested}
-							onClick={() => setCancelling(true)}
+							onClick={() => setCancelling(live.id)}
 						>
 							{t`Cancel run`}
 						</Button>
 						<WorkflowCancelRunDialog
 							run={live}
-							open={cancelling}
-							onOpenChange={setCancelling}
+							open={cancelling === live.id}
+							onOpenChange={(next) => {
+								if (!next) setCancelling(undefined);
+							}}
 						/>
 					</>
 				) : (

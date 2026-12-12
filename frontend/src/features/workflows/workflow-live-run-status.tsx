@@ -5,13 +5,20 @@ import { RunStatusLabelElapsed } from "@/features/runs/run-status-label";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 
 /** A live run's status on the bar: Queued, Running or Cancelling, with how long it has run. */
-export function WorkflowLiveRunStatus({ run }: { run: WorkflowRun }) {
+export function WorkflowLiveRunStatus({
+	run,
+	announces = true,
+}: {
+	run: WorkflowRun;
+	// Only one copy is a live region; the time is left out of it, as it ticks each second.
+	announces?: boolean;
+}) {
 	const { t } = useLingui();
 	const labels = useRunStatusLabels();
 	const isQueued = run.status === "queued";
 	return (
 		<span
-			role="status"
+			role={announces ? "status" : undefined}
 			className="flex items-center gap-2 text-sm text-foreground-secondary"
 		>
 			<RunStatusDot status={isQueued ? "queued" : "running"} />
@@ -22,9 +29,12 @@ export function WorkflowLiveRunStatus({ run }: { run: WorkflowRun }) {
 						? labels.queued
 						: labels.running}
 				{run.started_at !== null && (
-					<span className="text-muted-foreground tabular-nums">
+					<span aria-hidden className="text-muted-foreground tabular-nums">
 						{" "}
-						· <RunStatusLabelElapsed since={run.started_at} />
+						·{" "}
+						<span>
+							<RunStatusLabelElapsed since={run.started_at} />
+						</span>
 					</span>
 				)}
 			</span>

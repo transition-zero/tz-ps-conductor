@@ -572,3 +572,62 @@ test("lists the run actions at the top of the Runs tab", async () => {
 			expect(action).toBeDisabled();
 	});
 });
+
+test("starts nothing from a toolbar while a save is in flight", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const saved: unknown[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			saved.push(await request.json());
+			await held;
+			const next = storedWorkflow("raise-gas", RAISE_GAS, 8);
+			server.use(getGetWorkflowMockHandler(next));
+			return next;
+		}),
+	);
+	const sent = answerStarts();
+	await open();
+	editStored(50);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await waitFor(() => expect(saved).toHaveLength(1));
+
+	// Act
+	const solve = await screen.findByRole("treeitem", {
+		name: /^Solve step solve/,
+	});
+	await userEvent.click(
+		within(solve).getByRole("button", { name: "Run to here" }),
+	);
+	release();
+
+	// Assert
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(saved).toHaveLength(1);
+	expect(sent).toHaveLength(0);
+});
+
+test("announces the live status without its ticking time", async () => {
+	// Arrange
+	answerStarts();
+	await open();
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	const status = await liveStatus();
+	expect(
+		within(status)
+			.getByText(/^\d+s$/)
+			.closest("[aria-hidden]"),
+	).not.toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Cancel run" }));
+	const dialog = await screen.findByRole("dialog", { name: "Cancel run" });
+	expect(within(dialog).queryByRole("status")).toBeNull();
+});
