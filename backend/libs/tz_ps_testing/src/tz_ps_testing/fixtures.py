@@ -334,7 +334,9 @@ def install_step_package(
     monkeypatch.syspath_prepend(str(site))
     written: list[str] = []
 
-    def install(name: str, modules: Mapping[str, str], entry_points: Mapping[str, str]) -> None:
+    def write_package(
+        name: str, modules: Mapping[str, str], entry_points: Mapping[str, str]
+    ) -> None:
         for module, source in modules.items():
             _write_module(site, module, source)
             written.append(module)
@@ -343,7 +345,7 @@ def install_step_package(
         monkeypatch.setattr("tz_ps_workflow._registry._announced", None)
         monkeypatch.setattr("tz_ps_workflow._registry._discovered", None)
 
-    yield install
+    yield write_package
     # A package left in sys.modules keeps this folder as its path, so a later test reads it.
     for module in written:
         parts = module.split(".")

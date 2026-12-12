@@ -454,3 +454,56 @@ def test_the_registry_reads_no_signature_until_a_caller_asks(
     # Assert
     assert not cached_before
     assert "signature" in step.__dict__
+
+
+@pytest.mark.inspects_code
+def test_a_nullable_expression_parameter_is_a_nullable_expression(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    source = """\
+from typing import Annotated
+
+from tz_ps_workflow import step
+from tz_ps_workflow._expressions import OneNumberOver
+
+
+@step(name="marked.cap", version=1)
+def cap(value: float, limit: Annotated[str, OneNumberOver("net")] | None = None) -> float:
+    return value
+"""
+    _install(install_step_package, "marked", source)
+
+    # Act
+    limit = _find_parameter("marked.cap", "limit")
+
+    # Assert
+    assert limit.type == StepValueType(kind=StepValueKind.EXPRESSION, is_nullable=True)
+
+
+@pytest.mark.inspects_code
+def test_a_default_whose_shared_children_expand_exponentially_is_left_unread(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    source = """\
+from pydantic import JsonValue
+from tz_ps_workflow import step
+
+WIDE: JsonValue = 0
+for _ in range(30):
+    WIDE = {"left": WIDE, "right": WIDE}
+
+
+@step(name="wide.fan", version=1)
+def fan(value: float, held: dict[str, JsonValue] = WIDE) -> float:
+    return value
+"""
+    _install(install_step_package, "wide", source)
+
+    # Act
+    held = _find_parameter("wide.fan", "held")
+
+    # Assert
+    assert held.type.kind is StepValueKind.UNKNOWN
+    assert (held.has_default, held.default) == (False, None)

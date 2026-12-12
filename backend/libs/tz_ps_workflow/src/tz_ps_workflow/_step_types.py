@@ -80,6 +80,7 @@ class StepSignature:
 _MAX_SAFE_INTEGER: Final = 2**53 - 1
 # Margins well inside the depth that response serialisation accepts.
 _MAX_DEFAULT_DEPTH: Final = 64
+_MAX_DEFAULT_NODES: Final = 2_000
 _MAX_TYPE_DEPTH: Final = 32
 # Models that each hold another twice describe in time and size exponential in their depth.
 _MAX_TYPE_NODES: Final = 2_000
@@ -95,7 +96,7 @@ class _TypeTooLargeError(Exception):
 class _TypeBudget:
     remaining: int = _MAX_TYPE_NODES
 
-    def spend(self) -> None:
+    def record_node(self) -> None:
         self.remaining -= 1
         if self.remaining < 0:
             raise _TypeTooLargeError
@@ -146,7 +147,7 @@ def _build_parameter(
 
 def _read_default(value: object) -> tuple[bool, object]:
     try:
-        return _build_default(value)
+        return _build_default(value, _TypeBudget(_MAX_DEFAULT_NODES))
     except Exception:
         return False, None
 
@@ -184,12 +185,14 @@ def _build_parameter_type(
 def _build_type(
     annotation: object, seen: frozenset[type], depth: int, budget: _TypeBudget
 ) -> StepValueType:
-    budget.spend()
+    budget.record_node()
     if depth > _MAX_TYPE_DEPTH:
         raise _TypeTooLargeError
     if _is_expression(annotation):
         return StepValueType(kind=StepValueKind.EXPRESSION)
     plain, is_nullable = _build_without_none(_remove_annotation(annotation))
+    if is_nullable and _is_expression(plain):
+        return StepValueType(kind=StepValueKind.EXPRESSION, is_nullable=True)
     core = _remove_annotation(plain)
     built = _build_core(core, seen, depth, budget)
     if built is None:
@@ -332,13 +335,14 @@ def _iterate_held(value_type: StepValueType) -> Iterator[StepValueType]:
     yield from (field.type for field in value_type.fields or ())
 
 
-def _build_default(value: object, depth: int = 0) -> tuple[bool, object]:
+def _build_default(value: object, budget: _TypeBudget, depth: int = 0) -> tuple[bool, object]:
+    budget.record_node()
     if depth > _MAX_DEFAULT_DEPTH:
         return False, None
     match value:
         # Before str and int, which a StrEnum or an IntEnum member also is.
         case Enum():
-            return _build_default(value.value, depth)
+            return _build_default(value.value, budget, depth)
         case None | bool():
             return True, value
         case int():
@@ -348,11 +352,11 @@ def _build_default(value: object, depth: int = 0) -> tuple[bool, object]:
         case float():
             return (True, value) if math.isfinite(value) else (False, None)
         case BaseModel():
-            return _build_default_entries(build_written_fields(value), depth)
+            return _build_default_entries(build_written_fields(value), budget, depth)
         case list():
-            return _build_default_members(value, depth)
+            return _build_default_members(value, budget, depth)
         case dict():
-            return _build_default_entries(value, depth)
+            return _build_default_entries(value, budget, depth)
         case _:
             return False, None
 
@@ -365,18 +369,22 @@ def is_utf8(value: str) -> bool:
     return True
 
 
-def _build_default_members(values: list[object], depth: int) -> tuple[bool, object]:
-    built = [_build_default(member, depth + 1) for member in values]
+def _build_default_members(
+    values: list[object], budget: _TypeBudget, depth: int
+) -> tuple[bool, object]:
+    built = [_build_default(member, budget, depth + 1) for member in values]
     if not all(is_readable for is_readable, _ in built):
         return False, None
     return True, [member for _, member in built]
 
 
-def _build_default_entries(entries: Mapping[Any, object], depth: int) -> tuple[bool, object]:
+def _build_default_entries(
+    entries: Mapping[Any, object], budget: _TypeBudget, depth: int
+) -> tuple[bool, object]:
     # A key that is not a str would write as one, and WorkflowValue reserves a leading ``$``.
     if not all(type(key) is str and is_utf8(key) and not key.startswith("$") for key in entries):
         return False, None
-    built = {key: _build_default(entry, depth + 1) for key, entry in entries.items()}
+    built = {key: _build_default(entry, budget, depth + 1) for key, entry in entries.items()}
     if not all(is_readable for is_readable, _ in built.values()):
         return False, None
     return True, {key: entry for key, (_, entry) in built.items()}

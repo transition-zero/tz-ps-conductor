@@ -744,7 +744,7 @@ def test_a_step_that_cannot_be_described_is_logged_once_across_catalog_reads(
 
 
 @pytest.fixture(autouse=True)
-def _forget_logged_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+def _isolated_logged_steps(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(workflow_forms, "_logged_left_out", set())
 
 

@@ -230,7 +230,7 @@ def _list_entry_points_once_per_module() -> list[importlib.metadata.EntryPoint]:
 def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDescription]:
     for function_name, value in list(vars(module).items()):
         try:
-            description = _describe_member(module, package, function_name, value)
+            description = _find_step_description(module, package, function_name, value)
         except Exception:
             logger.warning(
                 "skipping the member %r of the module %r of %r, which cannot be read",
@@ -244,7 +244,7 @@ def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDe
             yield description
 
 
-def _describe_member(
+def _find_step_description(
     module: types.ModuleType, package: str, function_name: str, value: object
 ) -> StepDescription | None:
     if not inspect.isfunction(value):

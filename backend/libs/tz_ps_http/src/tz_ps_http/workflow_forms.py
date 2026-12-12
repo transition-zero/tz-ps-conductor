@@ -193,7 +193,7 @@ class StepCatalog:
 
 
 def build_step_catalog() -> StepCatalog:
-    described = ((step, _describe(step)) for step in list_steps())
+    described = ((step, _as_step_description(step)) for step in list_steps())
     return StepCatalog(
         {
             (step.module, step.function_name): description
@@ -331,7 +331,7 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
     )
 
 
-def _describe(step: StepDescription) -> WorkflowStepDescription | None:
+def _as_step_description(step: StepDescription) -> WorkflowStepDescription | None:
     # A step package can hold anything, and one step must not fail the catalog or a run graph.
     try:
         description = _build_step_description(step)
@@ -352,9 +352,9 @@ def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
     return WorkflowStepDescription(
         name=step.name,
         version=step.version,
-        label=_keep_utf8(step.label),
-        group=_keep_utf8(step.group),
-        description=_keep_utf8(step.description),
+        label=_as_utf8_text(step.label),
+        group=_as_utf8_text(step.group),
+        description=_as_utf8_text(step.description),
         package=step.package,
         is_editable=step.is_editable,
         parameters=[_build_step_parameter(held) for held in step.parameters],
@@ -362,7 +362,7 @@ def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
     )
 
 
-def _keep_utf8(text: str | None) -> str | None:
+def _as_utf8_text(text: str | None) -> str | None:
     return text if text is None or is_utf8(text) else None
 
 
