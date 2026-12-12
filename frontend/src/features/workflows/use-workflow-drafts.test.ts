@@ -23,6 +23,9 @@ const draft = (name: string): WorkflowSlots => ({
 const writeFromOtherTab = (drafts: Drafts) =>
 	localStorage.setItem(KEY, JSON.stringify({ state: { drafts }, version: 1 }));
 
+const recoveryKeys = () =>
+	Object.keys(localStorage).filter((key) => key.startsWith(`${KEY}:recovery:`));
+
 const storedDrafts = () =>
 	JSON.parse(localStorage.getItem(KEY) ?? "{}").state?.drafts;
 
@@ -554,37 +557,75 @@ describe("useWorkflowDrafts", () => {
 			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(form("e"));
 		});
 
-		test("writes pending edits when the page hides", async () => {
-			// Arrange
-			editStored("edited");
-
-			// Act
-			window.dispatchEvent(new Event("pagehide"));
-
-			// Assert
-			await expect
-				.poll(() => storedDrafts()?.Demo?.["raise-gas"]?.stored?.form)
-				.toEqual(form("edited"));
-		});
-
-		test("writes pending edits as the page closes, though another tab holds the lock", () => {
+		test("keeps pending edits in the window's own recovery entry as the page closes, though another tab holds the lock", () => {
 			// Arrange
 			holdElsewhere(KEY);
 			writeFromOtherTab({ Other: { retire: draft("retire") } });
+			const before = localStorage.getItem(KEY);
 			editStored("edited");
 
 			// Act
 			window.dispatchEvent(new Event("pagehide"));
 
 			// Assert
-			expect(storedDrafts()).toEqual({
-				Other: { retire: draft("retire") },
-				Demo: {
-					"raise-gas": {
-						stored: { form: form("edited"), baseVersionId: "v7", edits: 1 },
+			expect(localStorage.getItem(KEY)).toBe(before);
+			expect(recoveryKeys()).toHaveLength(1);
+		});
+
+		test("recovers a closed window's edits on the next load, though another tab wrote over the key after it closed", async () => {
+			// Arrange
+			const release = holdElsewhere(KEY);
+			await waitFor(async () =>
+				expect((await navigator.locks.query()).held).toHaveLength(1),
+			);
+			editStored("edited");
+			window.dispatchEvent(new Event("pagehide"));
+			release();
+			writeFromOtherTab({ Other: { retire: draft("retire") } });
+
+			// Act
+			vi.resetModules();
+			await import("@/features/workflows/use-workflow-drafts");
+
+			// Assert
+			await expect
+				.poll(() => storedDrafts())
+				.toEqual({
+					Other: { retire: draft("retire") },
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("edited"), baseVersionId: "v7", edits: 1 },
+						},
 					},
-				},
-			});
+				});
+			expect(recoveryKeys()).toEqual([]);
+		});
+
+		test("a locked write keeps the slot a window closing beside it recovered", async () => {
+			// Arrange
+			useWorkflowDrafts
+				.getState()
+				.edit("Demo", "raise-gas", "stored", renamed("mine"), { base });
+			localStorage.setItem(
+				`${KEY}:recovery:another-window`,
+				JSON.stringify({
+					edits: [
+						{
+							project: "Demo",
+							name: "sweep",
+							slot: "draft",
+							draft: draft("sweep").draft,
+						},
+					],
+				}),
+			);
+
+			// Act
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			expect(Object.keys(storedDrafts().Demo)).toEqual(["sweep", "raise-gas"]);
+			expect(recoveryKeys()).toEqual([]);
 		});
 
 		test("forgets the undo history of a draft another tab rewrote to the same form", async () => {

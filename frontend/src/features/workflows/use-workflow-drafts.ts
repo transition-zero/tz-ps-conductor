@@ -63,7 +63,8 @@ interface WorkflowDrafts {
 	undo: (project: string, name: string, slot: DraftSlot) => void;
 	redo: (project: string, name: string, slot: DraftSlot) => void;
 	flush: () => Promise<void>;
-	// Without the lock, for a closing page, which may never be granted it.
+	// For a closing page, which may never be granted the lock: keeps the unwritten slots in
+	// this window's recovery entry, which the next locked write merges into the drafts.
 	writeNow: () => void;
 }
 
@@ -129,17 +130,64 @@ const storedDrafts = (stored: unknown, version = DRAFTS_VERSION): Drafts => {
 		: drafts;
 };
 
+interface RecoveredEdit {
+	project: string;
+	name: string;
+	slot: DraftSlot;
+	draft?: WorkflowDraft;
+}
+
+const RECOVERY_PREFIX = `${DRAFTS_KEY}:recovery:`;
+
+const recoveryKey = `${RECOVERY_PREFIX}${crypto.randomUUID()}`;
+
+// Entries read since the last write, by key: removed once the drafts holding them are
+// stored, and only if no window has rewritten them since.
+const recovered = new Map<string, string>();
+
+function recoveryEntries(): [string, string][] {
+	const entries: [string, string][] = [];
+	for (let index = 0; index < localStorage.length; index += 1) {
+		const key = localStorage.key(index);
+		const raw = key?.startsWith(RECOVERY_PREFIX)
+			? localStorage.getItem(key)
+			: null;
+		if (key !== null && raw !== null) entries.push([key, raw]);
+	}
+	return entries;
+}
+
+function withRecovered(drafts: Drafts): Drafts {
+	let merged = drafts;
+	for (const [key, raw] of recoveryEntries()) {
+		try {
+			const { edits } = JSON.parse(raw) as { edits: RecoveredEdit[] };
+			for (const { project, name, slot, draft } of edits)
+				merged = withSlot(merged, project, name, slot, draft);
+			recovered.set(key, raw);
+		} catch {
+			localStorage.removeItem(key);
+		}
+	}
+	return merged;
+}
+
 // Another tab may have written since this one last heard, so each write starts from
-// what is stored; a missing key means every draft was cleared.
+// what is stored, with every closed window's recovery entry merged in; a missing key
+// means every draft was cleared.
 function latestDrafts(inMemory: Drafts): Drafts {
+	let stored = inMemory;
 	try {
 		const raw = localStorage.getItem(DRAFTS_KEY);
-		if (raw === null) return {};
-		const { state, version } = JSON.parse(raw);
-		return storedDrafts(state, version);
+		if (raw === null) stored = {};
+		else {
+			const { state, version } = JSON.parse(raw);
+			stored = storedDrafts(state, version);
+		}
 	} catch {
 		return inMemory;
 	}
+	return withRecovered(stored);
 }
 
 function withSlot(
@@ -208,6 +256,9 @@ function stored(drafts: Drafts): Drafts {
 		DRAFTS_KEY,
 		JSON.stringify({ state: { drafts }, version: DRAFTS_VERSION }),
 	);
+	for (const [key, raw] of recovered)
+		if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+	recovered.clear();
 	return drafts;
 }
 
@@ -324,7 +375,22 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				},
 				writeNow: () => {
 					clearTimeout(pendingWrite);
-					write();
+					const { drafts, unwritten } = get();
+					const edits = Object.keys(unwritten).map((key) => {
+						const [project, name, slot] = readHistoryKey(key);
+						return {
+							project,
+							name,
+							slot,
+							draft: workflowDraftOf(drafts, project, name, slot),
+						};
+					});
+					if (edits.length === 0) return;
+					try {
+						localStorage.setItem(recoveryKey, JSON.stringify({ edits }));
+					} catch {
+						// The page is closing, so there is no one to tell.
+					}
 				},
 				create: async (project, name, form, wanted) => {
 					await get().flush();
@@ -427,7 +493,8 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 );
 
 // Another tab's write lands here before this tab writes over it; a null key is a clear.
-// A closing or hidden page writes its pending edits at once.
+// A closing or hidden page writes its pending edits at once. A load merges the recovery
+// entries earlier windows left.
 if (typeof window !== "undefined") {
 	window.addEventListener("storage", (event) => {
 		if (event.key === DRAFTS_KEY || event.key === null)
@@ -436,6 +503,15 @@ if (typeof window !== "undefined") {
 	window.addEventListener("pagehide", () =>
 		useWorkflowDrafts.getState().writeNow(),
 	);
+	void underLock(() => {
+		if (recoveryEntries().length === 0) return;
+		try {
+			stored(latestDrafts(useWorkflowDrafts.getState().drafts));
+		} catch {
+			return;
+		}
+		return useWorkflowDrafts.persist.rehydrate();
+	});
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState === "hidden")
 			void useWorkflowDrafts.getState().flush();
