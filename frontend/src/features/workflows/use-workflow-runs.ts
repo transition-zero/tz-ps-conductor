@@ -15,6 +15,7 @@ import {
 	getListWorkflowsQueryKey,
 	listWorkflowRunNodes,
 	listWorkflowRunSteps,
+	listWorkflowRuns,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useMemo } from "react";
 import { RUN_POLL_MS } from "@/features/runs/constants";
@@ -29,18 +30,27 @@ import { isClientError } from "@/lib/errors";
 // The most a page of a run's steps may hold.
 const STEPS_PAGE = 200;
 
-export const workflowRunsQueryOptions = (project: string, name: string) =>
-	getListWorkflowRunsQueryOptions(project, {
-		workflow: name,
-		limit: WORKFLOW_RUNS_LISTED,
-	});
+/**
+ * The workflow's newest runs. A read that succeeds forgets the `Idempotency-Key` of each
+ * start that went unanswered before it was sent, whoever sent it.
+ */
+export const workflowRunsQueryOptions = (project: string, name: string) => {
+	const params = { workflow: name, limit: WORKFLOW_RUNS_LISTED };
+	return {
+		...getListWorkflowRunsQueryOptions(project, params),
+		queryFn: async ({ signal }: { signal: AbortSignal }) => {
+			const kept = useWorkflowRunStarts.getState().keptFor(project, name);
+			const page = await listWorkflowRuns(project, params, { signal });
+			useWorkflowRunStarts.getState().forget(kept);
+			return page;
+		},
+	};
+};
 
 /**
  * Reads the workflow's runs again once a start has answered, never joining a read sent
  * before it, which may predate the run. The run a start returned is listed at once, and
- * the project's workflows, which show each one's last run, are read again. Once the
- * runs are read, any run a kept `Idempotency-Key` named is listed, so the workflow's
- * keys are forgotten.
+ * the project's workflows, which show each one's last run, are read again.
  */
 export async function readRunsAfterStart(
 	client: QueryClient,
@@ -64,9 +74,6 @@ export async function readRunsAfterStart(
 	await client.invalidateQueries({
 		queryKey: getListWorkflowRunsQueryKey(project),
 	});
-	// A failed read leaves the query invalidated, holding the list from before it.
-	if (client.getQueryState(queryKey)?.isInvalidated === false)
-		useWorkflowRunStarts.getState().forget(project, name);
 }
 
 /**
@@ -104,7 +111,6 @@ const runStepsQueryOptions = (id: string) => {
  */
 const runNodesQueryOptions = (
 	project: string,
-	name: string,
 	id: string,
 	isListedLive: boolean,
 ) => {
@@ -129,7 +135,6 @@ const runNodesQueryOptions = (
 				void client
 					.cancelQueries({ queryKey: stepsKey, exact: true })
 					.then(() => client.invalidateQueries({ queryKey: stepsKey }));
-				useWorkflowRunStarts.getState().forget(project, name);
 			}
 			return nodes;
 		},
@@ -174,7 +179,7 @@ export function useWorkflowRuns(
 	const newest = runs?.[0];
 	const isListedLive = isRunLive(newest);
 	const nodes = useQuery({
-		...runNodesQueryOptions(project, name, newest?.id ?? "", isListedLive),
+		...runNodesQueryOptions(project, newest?.id ?? "", isListedLive),
 		enabled: newest !== undefined,
 	}).data;
 	const isLive = nodes === undefined ? isListedLive : isRunLive(nodes);

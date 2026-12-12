@@ -13,19 +13,23 @@ type Asking = {
 	detail: string | undefined;
 };
 
+// A new object for each failure, so a read sent before it cannot forget it.
+type Kept = { key: string };
+
 const startsKey = (project: string, name: string) =>
 	JSON.stringify([project, name]);
 
 /**
  * In memory: the start whose inputs the values dialog asks for, with the refusal of
- * each field and the server's own words when no field carries one, by workflow; and the `Idempotency-Key` of each start the server did not
- * answer, by what it sent, so sending it again names the same run. A workflow's keys
- * are forgotten once its runs are read after a start, or a run of it is seen ending,
- * since sending one again would name that run, not start a new one.
+ * each field and the server's own words when no field carries one, by workflow; and the
+ * `Idempotency-Key` of each start the server did not answer, by what it sent, so
+ * sending it again names any run the server recorded. A key is forgotten once a read of
+ * the workflow's runs sent after that failure succeeds: its answer lists any run the key
+ * names, and the server refuses a second live run started under a new key.
  */
 export const useWorkflowRunStarts = create<{
 	asking: Record<string, Asking>;
-	keys: Record<string, string>;
+	keys: Record<string, Kept>;
 	ask: (
 		project: string,
 		name: string,
@@ -37,7 +41,8 @@ export const useWorkflowRunStarts = create<{
 	keyFor: (sent: string) => string;
 	keep: (sent: string, key: string) => void;
 	retire: (sent: string) => void;
-	forget: (project: string, name: string) => void;
+	keptFor: (project: string, name: string) => [string, Kept][];
+	forget: (read: [string, Kept][]) => void;
 }>((set, get) => ({
 	asking: {},
 	keys: {},
@@ -55,21 +60,29 @@ export const useWorkflowRunStarts = create<{
 		}),
 	keyFor: (sent) => {
 		const { keys } = get();
-		return (Object.hasOwn(keys, sent) && keys[sent]) || crypto.randomUUID();
+		return (
+			(Object.hasOwn(keys, sent) && keys[sent]?.key) || crypto.randomUUID()
+		);
 	},
-	keep: (sent, key) => set(({ keys }) => ({ keys: { ...keys, [sent]: key } })),
+	keep: (sent, key) =>
+		set(({ keys }) => ({ keys: { ...keys, [sent]: { key } } })),
 	retire: (sent) =>
 		set(({ keys }) => {
 			const { [sent]: _, ...rest } = keys;
 			return { keys: rest };
 		}),
-	forget: (project, name) =>
+	keptFor: (project, name) =>
+		Object.entries(get().keys).filter(([sent]) => {
+			const [held, heldName] = JSON.parse(sent);
+			return held === project && heldName === name;
+		}),
+	forget: (read) =>
 		set(({ keys }) => ({
 			keys: Object.fromEntries(
-				Object.entries(keys).filter(([sent]) => {
-					const [held, heldName] = JSON.parse(sent);
-					return held !== project || heldName !== name;
-				}),
+				Object.entries(keys).filter(
+					([sent, kept]) =>
+						!read.some(([each, was]) => each === sent && was === kept),
+				),
 			),
 		})),
 }));

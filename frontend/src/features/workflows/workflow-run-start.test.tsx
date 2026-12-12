@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
@@ -737,6 +738,160 @@ test("sends a new key once the run a server error recorded has ended", async () 
 	await waitFor(() => expect(keys).toHaveLength(2));
 	expect(keys[1]).not.toBe(keys[0]);
 	expect(await liveStatus()).toHaveTextContent(/Running/);
+});
+
+// The server records a run under each new key and answers a key sent again with it.
+// The first start records an ended run and answers with `failFirst`.
+function recordByKey(failFirst: () => Promise<Response>) {
+	const recorded = new Map<string, WorkflowRun>();
+	const keys: string[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			const key = request.headers.get("Idempotency-Key") ?? "";
+			keys.push(key);
+			const replayed = recorded.get(key);
+			if (replayed !== undefined) return replayed;
+			if (recorded.size === 0) {
+				recorded.set(key, workflowRun({ id: "run-0" }));
+				throw await failFirst();
+			}
+			const run = liveRun({ id: `run-${recorded.size}` });
+			recorded.set(key, run);
+			serveLive(run);
+			return run;
+		}),
+	);
+	return keys;
+}
+
+const serveEnded = () =>
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun({ id: "run-0" }))),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+	);
+
+test("sends a new key once the runs are read on coming back to the window, after the read following a server error failed", async () => {
+	// Arrange
+	const keys = recordByKey(async () => {
+		server.use(
+			getListWorkflowRunsMockHandler(() => {
+				throw HttpResponse.error();
+			}),
+		);
+		return problem(500, "internal-error", "The server failed.");
+	});
+	await open();
+	await userEvent.click(await runButton());
+	await screen.findByText("The server failed.");
+	serveEnded();
+	act(() => {
+		focusManager.setFocused(false);
+		focusManager.setFocused(true);
+	});
+	await screen.findByRole("treeitem", { name: /^Load step load, Succeeded/ });
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("sends a new key once the runs are read on coming back to the editor a start went unanswered after", async () => {
+	// Arrange
+	let fail = () => {};
+	const failed = new Promise<void>((resolve) => {
+		fail = resolve;
+	});
+	const keys = recordByKey(async () => {
+		serveEnded();
+		await failed;
+		return problem(500, "internal-error", "The server failed.");
+	});
+	const { router } = await open();
+	await userEvent.click(await runButton());
+	await waitFor(() => expect(keys).toHaveLength(1));
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project",
+			params: { project: "Demo" },
+		});
+	});
+	fail();
+	await screen.findByText("The server failed.");
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "raise-gas" },
+		});
+	});
+	await screen.findByRole("treeitem", { name: /^Load step load, Succeeded/ });
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("sends the same key again for a start that failed after the runs read for another was sent", async () => {
+	// Arrange
+	let lists: "answer" | "hold" | "fail" = "answer";
+	let releaseList = () => {};
+	server.use(
+		getListWorkflowRunsMockHandler(async () => {
+			if (lists === "fail") throw HttpResponse.error();
+			if (lists === "hold")
+				await new Promise<void>((resolve) => {
+					releaseList = resolve;
+				});
+			return runPage();
+		}),
+	);
+	let failRunTo = () => {};
+	const sent = answerStarts(async ({ body }) => {
+		if (sent.length > 2) return undefined;
+		if (body.up_to === undefined) {
+			lists = "hold";
+			return problem(500, "internal-error", "The server failed.");
+		}
+		await new Promise<void>((resolve) => {
+			failRunTo = resolve;
+		});
+		lists = "fail";
+		return problem(503, "unavailable", "The server is busy.");
+	});
+	const runTo = async () => {
+		await pressOpen(await moreWays());
+		await userEvent.click(
+			await screen.findByRole("menuitem", {
+				name: /Run to raise-loop\/1\/solve/,
+			}),
+		);
+	};
+	const { queryClient } = await open("?step=solve");
+	await userEvent.click(await runButton());
+	await screen.findByText("The server failed.");
+	await runTo();
+	await waitFor(() => expect(sent).toHaveLength(2));
+	releaseList();
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+	failRunTo();
+	await screen.findByText("The server is busy.");
+
+	// Act
+	await runTo();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(3));
+	expect(sent[2]?.key).toBe(sent[1]?.key);
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
 
 test("sends a new key after a refusal", async () => {

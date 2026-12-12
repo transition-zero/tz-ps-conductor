@@ -129,7 +129,6 @@ export function useStartWorkflowRun(): {
 			const sent = JSON.stringify([project, version.name, versionId, body]);
 			const starts = useWorkflowRunStarts.getState();
 			const key = starts.keyFor(sent);
-			starts.keep(sent, key);
 			try {
 				const run = await createWorkflowRun(project, version.name, body, {
 					headers: { "If-Match": `"${versionId}"`, "Idempotency-Key": key },
@@ -139,6 +138,7 @@ export function useStartWorkflowRun(): {
 			} catch (error) {
 				if (error instanceof ApiError && error.status < 500)
 					starts.retire(sent);
+				else starts.keep(sent, key);
 				throw new StartRefused(error, isSaved);
 			}
 		},
