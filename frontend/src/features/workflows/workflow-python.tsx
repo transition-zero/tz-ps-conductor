@@ -27,7 +27,7 @@ export function WorkflowPython({
 	const start = marked?.[0];
 	useEffect(() => {
 		if (start !== undefined)
-			first.current?.scrollIntoView?.({ block: "nearest" });
+			first.current?.scrollIntoView?.({ block: "center" });
 	}, [start]);
 	return (
 		<pre

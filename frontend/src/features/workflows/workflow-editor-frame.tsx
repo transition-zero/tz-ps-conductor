@@ -77,14 +77,16 @@ export function WorkflowEditorFrame() {
 					className="min-w-0 bg-background"
 				>
 					{shown?.form === null ? (
-						<WorkflowEditorNotice>
-							<h2 className="font-medium">{t`This workflow cannot be shown as steps.`}</h2>
-							{shown.stored.unreadable_reason !== null && (
-								<p className="text-sm text-foreground-secondary">
-									{shown.stored.unreadable_reason}
-								</p>
-							)}
-						</WorkflowEditorNotice>
+						<div className="flex h-full">
+							<WorkflowEditorNotice>
+								<h2 className="font-medium">{t`This workflow cannot be shown as steps.`}</h2>
+								{shown.stored.unreadable_reason !== null && (
+									<p className="text-sm text-foreground-secondary">
+										{shown.stored.unreadable_reason}
+									</p>
+								)}
+							</WorkflowEditorNotice>
+						</div>
 					) : (
 						shown !== undefined && <WorkflowCanvas form={shown.form} />
 					)}
