@@ -1,0 +1,259 @@
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	EMPTY_WORKFLOW,
+	RAISE_GAS,
+	RAISE_GAS_CODE,
+	storedWorkflow,
+} from "@/test/workflows";
+
+const pill = (name: string) => screen.findByRole("treeitem", { name });
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+beforeEach(() => {
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", RAISE_GAS)));
+});
+
+test("draws each step as a pill with its label, values and id", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const load = await pill("Load step load");
+	expect(within(load).getByText("base")).toBeVisible();
+	expect(within(load).getByText("load")).toBeVisible();
+	const raise = await pill("Change step raise");
+	for (const text of ["loop input", "Generator", "gas", "add", "20", "to"])
+		expect(within(raise).getByText(text)).toBeVisible();
+	expect(within(raise).getByText("p_nom")).toBeVisible();
+	const solve = await pill("Solve step solve");
+	expect(within(solve).getByText("on infeasible")).toBeVisible();
+	expect(within(solve).getByText("continue")).toBeVisible();
+	const save = await pill("Save step save");
+	expect(within(save).getByText("as new version of")).toBeVisible();
+	expect(within(save).getByText("base")).toBeVisible();
+});
+
+test("colours a step's icon by its kind", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const icon = async (name: string) =>
+		(await pill(name)).querySelector("[data-slot=step-icon]");
+	expect(await icon("Load step load")).toHaveClass("bg-type-store");
+	expect(await icon("Solve step solve")).toHaveClass("bg-type-link");
+	expect(await icon("Change step raise")).toHaveClass("bg-brand");
+	expect(await icon("Save step save")).toHaveClass("bg-type-storage-unit");
+});
+
+test("shows the inputs with their defaults", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const inputs = await screen.findByRole("group", { name: "Inputs" });
+	expect(within(inputs).getByText("base")).toBeVisible();
+	expect(within(inputs).getByText("Demo / short-of-supply")).toBeVisible();
+	expect(within(inputs).getByText("gas_price")).toBeVisible();
+	expect(within(inputs).getByText("45")).toBeVisible();
+});
+
+test("opens a stored workflow without making a draft", async () => {
+	// Act
+	await open();
+
+	// Assert
+	await pill("Load step load");
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+});
+
+test("draws a draft from the browser", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+
+	// Act
+	await open("?draft=true");
+
+	// Assert
+	expect(await pill("Change step raise")).toBeVisible();
+});
+
+test("follows a draft another tab changed", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	await open("?draft=true");
+	await screen.findByText("Add the first step.");
+
+	// Act
+	act(() =>
+		useWorkflowDrafts.setState({
+			drafts: {
+				Demo: { "raise-gas": { form: RAISE_GAS, edits: 1 } },
+			},
+		}),
+	);
+
+	// Assert
+	expect(await pill("Save step save")).toBeVisible();
+});
+
+test("draws an empty workflow", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+
+	// Act
+	await open("?draft=true");
+
+	// Assert
+	expect(await screen.findByText("Add the first step.")).toBeVisible();
+	const canvas = screen.getByRole("tree", { name: "Workflow steps" });
+	expect(within(canvas).queryAllByRole("button")).toEqual([]);
+	expect(
+		within(screen.getByRole("group", { name: "Inputs" })).getByText("Inputs"),
+	).toBeVisible();
+});
+
+test("draws a step the catalog lacks by its name", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "step",
+						id: "odd",
+						step: "extra.odd",
+						keywords: { size: 3 },
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	const odd = await pill("extra.odd step odd");
+	expect(within(odd).queryByText("3")).toBeNull();
+});
+
+test("draws the steps when the catalog cannot be read", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler(() => {
+			throw HttpResponse.json({ detail: "down" }, { status: 500 });
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await pill("workflow.load step load")).toBeVisible();
+	expect(await pill("workflow.save step save")).toBeVisible();
+});
+
+test("selects a step by click and by keyboard", async () => {
+	// Arrange
+	const { router } = await open("?tab=step");
+
+	// Act
+	await userEvent.click(await pill("Change step raise"));
+
+	// Assert
+	expect(router.state.location.search).toEqual({ tab: "step", step: "raise" });
+	expect(await pill("Change step raise")).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	(await pill("Load step load")).focus();
+	await userEvent.keyboard("{Enter}");
+	expect(router.state.location.search).toEqual({ tab: "step", step: "load" });
+	expect(await pill("Change step raise")).toHaveAttribute(
+		"aria-selected",
+		"false",
+	);
+});
+
+test("clears the selection on the background", async () => {
+	// Arrange
+	const { router } = await open("?step=raise");
+	await pill("Change step raise");
+
+	// Act
+	await userEvent.click(screen.getByRole("tree", { name: "Workflow steps" }));
+
+	// Assert
+	expect(router.state.location.search).toEqual({});
+});
+
+test("opens an unreadable workflow read-only with its reason", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", null, {
+				unreadable_reason: "No step package tz-extra is installed.",
+				code: RAISE_GAS_CODE,
+			}),
+		),
+	);
+
+	// Act
+	await open("?tab=step&step=x");
+
+	// Assert
+	expect(
+		await screen.findByText("This workflow cannot be shown as steps."),
+	).toBeVisible();
+	expect(
+		screen.getByText("No step package tz-extra is installed."),
+	).toBeVisible();
+	expect(screen.queryByRole("treeitem")).toBeNull();
+	expect(screen.getByText("Select a step.")).toBeVisible();
+});
+
+test("opens an unreadable workflow on the Code tab", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", null, {
+				unreadable_reason: null,
+				code: RAISE_GAS_CODE,
+			}),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await screen.findByRole("tab", { name: "Code" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	expect(
+		screen.getByText("This workflow cannot be shown as steps."),
+	).toBeVisible();
+});

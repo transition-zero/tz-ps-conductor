@@ -9,9 +9,11 @@ import {
 	DOCK_WIDTH_DEFAULT,
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
+import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
+import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
 import {
@@ -31,6 +33,7 @@ export function WorkflowEditorFrame() {
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
+	const shown = useShownWorkflow(project, workflow, opens);
 	if (!workflowsAvailable(capabilities.data))
 		return (
 			<WorkflowEditorNotice>
@@ -63,7 +66,20 @@ export function WorkflowEditorFrame() {
 					id="designer"
 					minSize={DESIGNER_WIDTH_MIN}
 					className="min-w-0 bg-background"
-				/>
+				>
+					{shown?.form === null ? (
+						<WorkflowEditorNotice>
+							<h2 className="font-medium">{t`This workflow cannot be shown as steps.`}</h2>
+							{shown.stored.unreadable_reason !== null && (
+								<p className="text-sm text-foreground-secondary">
+									{shown.stored.unreadable_reason}
+								</p>
+							)}
+						</WorkflowEditorNotice>
+					) : (
+						shown !== undefined && <WorkflowCanvas form={shown.form} />
+					)}
+				</ResizablePanel>
 				<ResizableHandle
 					withHandle
 					aria-label={t`Resize dock`}
@@ -78,7 +94,7 @@ export function WorkflowEditorFrame() {
 					className="flex min-w-0"
 					style={{ overflow: "hidden" }}
 				>
-					<WorkflowDock />
+					<WorkflowDock defaultTab={shown?.form === null ? "code" : "output"} />
 				</ResizablePanel>
 			</ResizablePanelGroup>
 		</div>

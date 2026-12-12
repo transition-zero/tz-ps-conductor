@@ -9,9 +9,9 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 const isDockTab = (value: unknown): value is DockTab =>
 	DOCK_TABS.some((tab) => tab === value);
 
-export function WorkflowDock() {
+export function WorkflowDock({ defaultTab }: { defaultTab: DockTab }) {
 	const { t } = useLingui();
-	const { tab = "output" } = routeApi.useSearch();
+	const { tab = defaultTab } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
 	const labels: Record<DockTab, string> = {
 		output: t`Output`,
@@ -27,7 +27,7 @@ export function WorkflowDock() {
 				void navigate({
 					search: (prev) => ({
 						...prev,
-						tab: next === "output" ? undefined : next,
+						tab: next === defaultTab ? undefined : next,
 					}),
 					replace: true,
 				});

@@ -1,3 +1,20 @@
+import type { PythonTokenKind } from "@/features/workflows/python-tokens";
+import {
+	ArrowDownToLineIcon,
+	CalendarRangeIcon,
+	GitBranchIcon,
+	HardDriveDownloadIcon,
+	type LucideIcon,
+	PackagePlusIcon,
+	PencilLineIcon,
+	PlayIcon,
+	Repeat2Icon,
+	ScissorsIcon,
+	ShieldCheckIcon,
+	SigmaIcon,
+	SplitIcon,
+} from "@/ui/icons";
+
 export const WORKFLOW_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 // Python's lower-case keywords: a workflow's name, with "_" for "-", names its function.
@@ -52,3 +69,66 @@ export const DOCK_WIDTH_MIN = 280;
 export const DESIGNER_WIDTH_MIN = 384;
 
 export const PROJECT_CHECK_TIMEOUT_MS = 5000;
+
+export const STEP_ICONS: Record<string, LucideIcon> = {
+	"workflow.load": ArrowDownToLineIcon,
+	"workflow.save": HardDriveDownloadIcon,
+	"workflow.check": ShieldCheckIcon,
+	"workflow.change": PencilLineIcon,
+	"workflow.add_constraint": PencilLineIcon,
+	"workflow.update_constraint": PencilLineIcon,
+	"workflow.remove_constraint": PencilLineIcon,
+	"workflow.list_years": CalendarRangeIcon,
+	"workflow.slice_year": ScissorsIcon,
+	"workflow.add_built_assets": PackagePlusIcon,
+	"workflow.solve": PlayIcon,
+	"workflow.calculate": SigmaIcon,
+};
+
+export const FRAME_ICONS = {
+	loop_until: Repeat2Icon,
+	for_each: SplitIcon,
+	condition: GitBranchIcon,
+} as const;
+
+export type StepTone =
+	| "store"
+	| "link"
+	| "storage-unit"
+	| "generator"
+	| "brand"
+	| "node"
+	| "faint";
+
+// Whole class strings, so Tailwind finds them.
+export const STEP_TONE_CLASSES: Record<StepTone, string> = {
+	store: "bg-type-store",
+	link: "bg-type-link",
+	"storage-unit": "bg-type-storage-unit",
+	generator: "bg-type-generator",
+	brand: "bg-brand",
+	node: "bg-type-node",
+	faint: "bg-foreground-faint",
+};
+
+// Parameters whose value says what it is, so the sentence leaves their name out.
+export const HIDDEN_LABELS: ReadonlySet<string> = new Set([
+	"component_type",
+	"name",
+	"expression",
+	"year",
+]);
+
+export const CHECK_PAUSE_MS = 450;
+
+export const PYTHON_TOKEN_CLASSES: Record<PythonTokenKind, string | undefined> =
+	{
+		comment: "text-foreground-faint italic",
+		string: "text-syntax-string",
+		number: "text-syntax-number",
+		keyword: "text-syntax-keyword",
+		type: "text-syntax-function",
+		function: "text-syntax-function",
+		attribute: undefined,
+		plain: undefined,
+	};

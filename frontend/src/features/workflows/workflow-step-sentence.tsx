@@ -1,0 +1,134 @@
+import { useLingui } from "@lingui/react/macro";
+import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import type { ReactNode } from "react";
+import { HIDDEN_LABELS } from "@/features/workflows/constants";
+import type { ColumnStep } from "@/features/workflows/layout";
+import { findInputParameter } from "@/features/workflows/steps";
+import {
+	type ChangeOperation,
+	readChange,
+	readReference,
+} from "@/features/workflows/values";
+import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
+
+const words = (name: string) => name.replaceAll("_", " ");
+
+function Glue({ children }: { children: ReactNode }) {
+	return <span className="text-xs text-foreground-faint">{children}</span>;
+}
+
+/** A step's values as a sentence: what it reads, then each value worth showing on the rail. */
+export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
+	const { t } = useLingui();
+	const { node, step } = item;
+	if (step === undefined) return null;
+	const input = findInputParameter(step);
+	const declared = new Set(step.parameters.map((parameter) => parameter.name));
+	// Optional network targets of which a call gives one, as Save's two.
+	const oneOf = step.parameters.filter(
+		(parameter) =>
+			parameter.is_keyword_only &&
+			!parameter.is_required &&
+			parameter.type.kind === "network_ref" &&
+			parameter.type.is_nullable,
+	);
+	const isOneOf = oneOf.length > 1;
+	const keywords = node.keywords ?? {};
+	const operationWords: Record<ChangeOperation, string> = {
+		$set: t`set`,
+		$add: t`add`,
+		$scale: t`scale`,
+	};
+	const parts: ReactNode[] = [];
+	const shown = (
+		parameter: WorkflowStepParameter,
+		value: WorkflowValue | undefined,
+		label: ReactNode,
+	) => (
+		<span key={parameter.name} className="inline-flex items-center gap-1.5">
+			{label}
+			<WorkflowValueChip
+				value={value}
+				fallback={parameter.default ?? undefined}
+				tone={parameter.type.kind === "expression" ? "code" : "plain"}
+			/>
+		</span>
+	);
+
+	for (const [index, parameter] of step.parameters.entries()) {
+		if (isOneOf && oneOf.includes(parameter)) {
+			if (parameter !== oneOf[0]) continue;
+			const given =
+				oneOf.find((held) => keywords[held.name] != null) ?? parameter;
+			parts.push(
+				shown(
+					given,
+					keywords[given.name] ?? undefined,
+					<Glue>{words(given.name)}</Glue>,
+				),
+			);
+			continue;
+		}
+		if (parameter.type.kind === "attribute_changes") {
+			for (const [name, value] of Object.entries(keywords)) {
+				if (declared.has(name)) continue;
+				const change = readChange(value) ?? {
+					operation: "$set" as const,
+					operand: value,
+				};
+				const operation = (
+					<WorkflowValueChip value={operationWords[change.operation]} />
+				);
+				const attribute = <WorkflowValueChip value={name} tone="code" />;
+				const operand = <WorkflowValueChip value={change.operand} />;
+				parts.push(
+					<span
+						key={`change:${name}`}
+						className="inline-flex items-center gap-1.5"
+					>
+						{operation}
+						{change.operation === "$add" ? (
+							<>
+								{operand}
+								<Glue>{t`to`}</Glue>
+								{attribute}
+							</>
+						) : change.operation === "$scale" ? (
+							<>
+								{attribute}
+								<Glue>{t`by`}</Glue>
+								{operand}
+							</>
+						) : (
+							<>
+								{attribute}
+								<Glue>{t`to`}</Glue>
+								{operand}
+							</>
+						)}
+					</span>,
+				);
+			}
+			continue;
+		}
+		const isInput = index === 0 && input !== undefined;
+		const value = isInput ? node.input : keywords[parameter.name];
+		const isShown = isInput
+			? value != null || parameter.type.kind !== "network"
+			: value != null ||
+				parameter.is_required ||
+				parameter.type.kind === "enum" ||
+				parameter.type.kind === "boolean" ||
+				parameter.type.kind === "network_ref";
+		if (!isShown) continue;
+		const label = isInput
+			? value != null &&
+				readReference(value)?.kind === "output" && <Glue>{t`from`}</Glue>
+			: !HIDDEN_LABELS.has(parameter.name) && (
+					<Glue>{words(parameter.name)}</Glue>
+				);
+		parts.push(shown(parameter, value ?? undefined, label));
+	}
+	return <>{parts}</>;
+}

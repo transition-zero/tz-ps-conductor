@@ -1,0 +1,36 @@
+import { useLingui } from "@lingui/react/macro";
+import type { ColumnFrame } from "@/features/workflows/layout";
+import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
+import { WorkflowBlock } from "@/features/workflows/workflow-block";
+import { cn } from "@/lib/utils";
+
+/** A loop or a condition: its header, then its blocks inside a card on a rail of their own. */
+export function WorkflowFrame({ item }: { item: ColumnFrame }) {
+	const { t } = useLingui();
+	const { node } = item;
+	const { isSelected, onClick, onKeyDown } = useWorkflowSelection(node.id);
+	const labels = {
+		loop_until: t`Loop until`,
+		for_each: t`For each`,
+		condition: t`If`,
+	};
+	const label = labels[node.kind];
+	return (
+		<div
+			role="treeitem"
+			tabIndex={0}
+			aria-label={t`${label} ${node.id}`}
+			aria-selected={isSelected}
+			onClick={onClick}
+			onKeyDown={onKeyDown}
+			className={cn(
+				"w-full max-w-5xl min-w-0 cursor-pointer rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 outline-none transition-colors duration-200 focus-visible:border-brand motion-reduce:transition-none",
+				isSelected && "border-brand ring-3 ring-brand-soft",
+			)}
+		>
+			{item.blocks.map((block) => (
+				<WorkflowBlock key={block.ref.branch} items={block.items} />
+			))}
+		</div>
+	);
+}
