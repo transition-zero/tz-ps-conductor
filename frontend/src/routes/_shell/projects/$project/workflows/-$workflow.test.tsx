@@ -1,5 +1,4 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -26,6 +25,10 @@ import {
 	waitFor,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import {
+	EMPTY_WORKFLOW,
+	storedWorkflow as storedWorkflowOf,
+} from "@/test/workflows";
 
 const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
@@ -76,15 +79,8 @@ const version = (name: string) => ({
 	copied_from: null,
 });
 
-const storedWorkflow = (name: string): StoredWorkflow => ({
-	project: "Demo",
-	name,
-	version: version(name),
-	version_count: 1,
-	code: "",
-	workflow: null,
-	unreadable_reason: null,
-});
+const storedWorkflow = (name: string) =>
+	storedWorkflowOf(name, EMPTY_WORKFLOW(name));
 
 const draftWorkflow = (project: string, name: string) =>
 	useWorkflowDrafts
