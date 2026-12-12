@@ -13,11 +13,13 @@ const isDockTab = (value: unknown): value is DockTab =>
 
 export function WorkflowDock({
 	defaultTab,
+	output,
 	step,
 	code,
 	runs,
 }: {
 	defaultTab: DockTab;
+	output: ReactNode;
 	step: ReactNode;
 	code: ReactNode;
 	runs: ReactNode;
@@ -53,8 +55,8 @@ export function WorkflowDock({
 					</TabsTrigger>
 				))}
 			</TabsList>
-			<TabsContent value="output" className="p-4 text-sm text-muted-foreground">
-				{t`Select a step to see what it gave in the run.`}
+			<TabsContent value="output" className="min-h-0">
+				<ScrollArea className="size-full">{output}</ScrollArea>
 			</TabsContent>
 			<TabsContent value="step" className="min-h-0">
 				<ScrollArea className="size-full">{step}</ScrollArea>

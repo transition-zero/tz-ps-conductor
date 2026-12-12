@@ -47,6 +47,7 @@ import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notic
 import { WorkflowLeaveDialog } from "@/features/workflows/workflow-leave-dialog";
 import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-version-banner";
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
+import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
 import { WorkflowRunsTab } from "@/features/workflows/workflow-runs-tab";
@@ -276,6 +277,12 @@ function EditorBody({
 									(isReadOnly ? viewed?.workflow : shown?.form) === null
 										? "code"
 										: "output"
+								}
+								output={
+									<WorkflowOutputPane
+										selected={marked}
+										isReadOnly={isReadOnly}
+									/>
 								}
 								runs={<WorkflowRunsTab isReadOnly={isReadOnly} />}
 								step={

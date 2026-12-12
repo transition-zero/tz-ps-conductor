@@ -76,7 +76,9 @@ function serveRun(
 		getGetWorkflowRunStepPreviewMockHandler(({ request }) => {
 			const key = new URL(request.url).searchParams.get("step") ?? "";
 			requested.push(key);
-			return preview(key) as StepPreview;
+			const answer = preview(key);
+			if (answer instanceof Response) throw answer;
+			return answer;
 		}),
 	);
 }
@@ -326,13 +328,13 @@ test("marks nothing when the run's version cannot be read", async () => {
 		getGetWorkflowMockHandler(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			versions.push(version);
-			return version === null
-				? V7
-				: (refusal(
-						404,
-						"version-not-found",
-						"raise-gas has no version raise-gas-v6.",
-					) as never);
+			if (version !== null)
+				throw refusal(
+					404,
+					"version-not-found",
+					"raise-gas has no version raise-gas-v6.",
+				);
+			return V7;
 		}),
 	);
 	serveRun(

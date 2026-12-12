@@ -1,0 +1,505 @@
+import type { StepPreview } from "@tz-ps-conductor/sdk/generated/model/stepPreview";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import {
+	getCreateWorkflowRunMockHandler,
+	getGetWorkflowRunStepPreviewMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunStepsMockHandler,
+	getListWorkflowRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { delay, HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { setArgument } from "@/features/workflows/form";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	conditionNode,
+	PREVIEW_TABLES,
+	pressOpen,
+	RAISE_GAS,
+	runNodes,
+	runPage,
+	runPasses,
+	runSteps,
+	SOLVE_PREVIEW,
+	stepPreview,
+	storedWorkflow,
+	workflowRun,
+} from "@/test/workflows";
+
+const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
+const SOLVE_URL = "?tab=output&step=solve";
+const DETAIL = "HiGHS found no solution that meets every constraint.";
+
+const ended = (detail: string | null = null): WorkflowRunNodes => ({
+	...runNodes("succeeded", [
+		{ step_key: "load", status: "succeeded" },
+		{ step_key: "raise-loop", status: "stopped" },
+		...[1, 2, 3].flatMap((pass) => [
+			{
+				step_key: `raise-loop/${pass}/solve`,
+				status: "infeasible" as const,
+				detail: pass === 3 ? detail : null,
+			},
+			{ step_key: `raise-loop/${pass}/raise`, status: "succeeded" as const },
+		]),
+		{ step_key: "save", status: "not_started" },
+	]),
+	passes: runPasses("raise-loop", ["infeasible", "infeasible", "infeasible"]),
+});
+
+const refusal = (status: number, type: string, detail: string) =>
+	HttpResponse.json(
+		{ type: `/problems/${type}`, title: type, status, detail },
+		{ status },
+	);
+
+let requested: string[];
+
+function serveRun(
+	nodes: WorkflowRunNodes = ended(),
+	preview: (
+		key: string,
+	) => StepPreview | Response | Promise<StepPreview | Response> = (key) =>
+		key.endsWith("solve")
+			? { ...SOLVE_PREVIEW, step_key: key }
+			: stepPreview(key, { tables: PREVIEW_TABLES }),
+	run = workflowRun({
+		status: nodes.status,
+		finished_at: nodes.status === "running" ? null : "2026-12-12T10:00:30Z",
+	}),
+) {
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(run)),
+		getListWorkflowRunNodesMockHandler(nodes),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+		getGetWorkflowRunStepPreviewMockHandler(async ({ request }) => {
+			const key = new URL(request.url).searchParams.get("step") ?? "";
+			requested.push(key);
+			const answer = await preview(key);
+			if (answer instanceof Response) throw answer;
+			return answer;
+		}),
+	);
+}
+
+const open = (search = SOLVE_URL) =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const pane = () => screen.getByRole("tabpanel", { name: "Output" });
+
+const editLoad = () =>
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => setArgument(form, "load", "network", { $var: "other" }, true),
+				{ base: { form: RAISE_GAS, baseVersionId: V7.version.version_id } },
+			),
+	);
+
+beforeEach(() => {
+	requested = [];
+	server.use(getGetWorkflowMockHandler(V7));
+});
+
+test("shows the selected step's output in full", async () => {
+	// Arrange
+	serveRun();
+
+	// Act
+	await open();
+	const tables = await within(pane()).findByRole("grid", { name: "Tables" });
+
+	// Assert
+	const output = pane();
+	expect(within(output).getByText("Solve")).toBeVisible();
+	expect(within(output).getByText("solve")).toHaveClass("font-mono");
+	expect(within(output).getByText("Infeasible · pass 3")).toBeVisible();
+	const passes = within(output).getByRole("group", {
+		name: "Passes of raise-loop",
+	});
+	expect(within(passes).getByRole("button", { name: "3" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(within(output).getByText("showing pass 3")).toBeVisible();
+	expect(within(output).getByText("is feasible")).toBeVisible();
+	expect(within(output).getByText("No")).toBeVisible();
+	expect(
+		within(tables).getByRole("gridcell", { name: "Generator · p" }),
+	).toBeVisible();
+	expect(
+		within(tables).getAllByRole("gridcell", { name: "8,760 × 12" }),
+	).toHaveLength(1);
+	expect(within(tables).getAllByRole("row")).toHaveLength(4);
+});
+
+test("shows the node's detail under its values", async () => {
+	// Arrange
+	serveRun(ended(DETAIL));
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await within(pane()).findByText(DETAIL)).toBeVisible();
+	expect(within(pane()).getByText("Infeasible · pass 3")).toBeVisible();
+});
+
+test("opens a table's first rows", async () => {
+	// Arrange
+	serveRun();
+	await open();
+	const tables = await within(pane()).findByRole("grid", { name: "Tables" });
+
+	// Act
+	await userEvent.click(
+		within(tables).getByRole("gridcell", { name: "Generator · p" }),
+	);
+
+	// Assert
+	const rows = await within(pane()).findByRole("grid", {
+		name: "Generator · p",
+	});
+	expect(
+		within(rows).getByRole("columnheader", { name: "snapshot" }),
+	).toBeVisible();
+	expect(within(pane()).getByText("First 10 of 8,760 rows")).toBeVisible();
+});
+
+test("opens the table the card's menu picked", async () => {
+	// Arrange
+	serveRun();
+	await open("?tab=code");
+	const card = await screen.findByRole("region", { name: "Output of solve" });
+
+	// Act
+	await pressOpen(within(card).getByRole("button", { name: /Tables · 3/ }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Bus · marginal_price/ }),
+	);
+
+	// Assert
+	expect(
+		await within(pane()).findByRole("grid", { name: "Bus · marginal_price" }),
+	).toBeVisible();
+});
+
+test("picks a pass from the tab, and the canvas follows", async () => {
+	// Arrange
+	serveRun();
+	await open();
+	await within(pane()).findByText("Infeasible · pass 3");
+	const passes = within(pane()).getByRole("group", {
+		name: "Passes of raise-loop",
+	});
+
+	// Act
+	await userEvent.click(within(passes).getByRole("button", { name: "2" }));
+
+	// Assert
+	expect(await within(pane()).findByText("Infeasible · pass 2")).toBeVisible();
+	for (const group of screen.getAllByRole("group", {
+		name: "Passes of raise-loop",
+	}))
+		expect(within(group).getByRole("button", { name: "2" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+	expect(requested).toContain("raise-loop/2/solve");
+});
+
+test("shows skeletons while the preview loads", async () => {
+	// Arrange
+	serveRun(undefined, async (key) => {
+		if (key.endsWith("solve")) await delay("infinite");
+		return stepPreview(key);
+	});
+
+	// Act
+	await open();
+	await waitFor(() => expect(requested).toContain("raise-loop/3/solve"));
+
+	// Assert
+	expect(within(pane()).getByText("Solve")).toBeVisible();
+	expect(pane().querySelectorAll("[data-slot=skeleton]")).toHaveLength(3);
+});
+
+const LIVE = (solve: "not_started" | "running"): WorkflowRunNodes => ({
+	...runNodes("running", [
+		{ step_key: "load", status: solve === "running" ? "succeeded" : "running" },
+		{
+			step_key: "raise-loop",
+			status: solve === "running" ? "running" : "not_started",
+		},
+		{ step_key: "raise-loop/1/solve", status: solve },
+	]),
+	passes: runPasses("raise-loop", [solve]),
+});
+
+test.each([
+	{
+		case: "live and not started",
+		nodes: LIVE("not_started"),
+		sentence: "Solve has not finished, so it has no output to show yet.",
+	},
+	{
+		case: "running",
+		nodes: LIVE("running"),
+		sentence: "Solve has not finished, so it has no output to show yet.",
+	},
+	{
+		case: "ended and not started",
+		nodes: runNodes("failed", [
+			{ step_key: "load", status: "failed" },
+			{ step_key: "raise-loop/1/solve", status: "not_started" },
+		]),
+		sentence: "Run 3f9a2c71 ended before Solve.",
+	},
+	{
+		case: "skipped",
+		nodes: runNodes("succeeded", [
+			{ step_key: "raise-loop/1/solve", status: "skipped" },
+		]),
+		sentence: "Solve was skipped: the run took the other branch.",
+	},
+	{
+		case: "failed",
+		nodes: runNodes("failed", [
+			{
+				step_key: "raise-loop/1/solve",
+				status: "failed",
+				detail: "Solver error",
+			},
+		]),
+		sentence: "Solve failed, so it has no output.",
+		detail: "Solver error",
+	},
+	{
+		case: "cancelled",
+		nodes: runNodes("cancelled", [
+			{ step_key: "raise-loop/1/solve", status: "cancelled" },
+		]),
+		sentence: "Run 3f9a2c71 was cancelled before Solve ended.",
+	},
+])(
+	"says why a step has no output: $case",
+	async ({ nodes, sentence, detail }) => {
+		// Arrange
+		serveRun(nodes);
+		await open();
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("treeitem", { name: /^Solve step solve, / }),
+		);
+
+		// Assert
+		expect(await within(pane()).findByText(sentence)).toBeVisible();
+		expect(within(pane()).getByText("· run 3f9a2c71")).toBeVisible();
+		if (detail !== undefined)
+			expect(within(pane()).getByText(detail)).toBeVisible();
+		expect(requested).not.toContain("raise-loop/1/solve");
+	},
+);
+
+test("offers Save and run when the workflow has not run", async () => {
+	// Arrange
+	const sent: WorkflowRunCreate[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push((await request.json()) as WorkflowRunCreate);
+			return workflowRun({ status: "queued", finished_at: null });
+		}),
+	);
+	await open();
+
+	// Act
+	const run = await within(pane()).findByRole("button", {
+		name: "Save and run",
+	});
+	await userEvent.click(run);
+
+	// Assert
+	expect(
+		within(pane()).getByText("This workflow has not run yet."),
+	).toBeVisible();
+	await waitFor(() => expect(sent).toHaveLength(1));
+});
+
+test("points a loop to its steps", async () => {
+	// Arrange
+	serveRun();
+
+	// Act
+	await open("?tab=output&step=raise-loop");
+
+	// Assert
+	expect(
+		await within(pane()).findByText(
+			"Select a step inside raise-loop to see its output.",
+		),
+	).toBeVisible();
+	expect(await within(pane()).findByText("Stopped")).toBeVisible();
+	expect(
+		within(pane()).getByRole("group", { name: "Passes of raise-loop" }),
+	).toBeVisible();
+	expect(requested).not.toContain("raise-loop");
+});
+
+test("says a condition gives no output", async () => {
+	// Arrange
+	const branched: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps,
+			conditionNode("check", { $var: "gas_price" }, []),
+		],
+	};
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", branched, 7)),
+	);
+	serveRun();
+
+	// Act
+	await open("?tab=output&step=check");
+
+	// Assert
+	expect(
+		await within(pane()).findByText("A condition gives no output."),
+	).toBeVisible();
+});
+
+test.each([
+	[404, "step-preview-not-found", "No preview was written for this step."],
+	[409, "workflow-run-unreadable", "This run's record cannot be read."],
+	[422, "validation-failed", "The step key is malformed."],
+])(
+	"shows the server's detail on a %i refusal",
+	async (status, type, detail) => {
+		// Arrange
+		serveRun(undefined, (key) =>
+			key.endsWith("solve") ? refusal(status, type, detail) : stepPreview(key),
+		);
+
+		// Act
+		await open();
+
+		// Assert
+		expect(await within(pane()).findByText(detail)).toBeVisible();
+		expect(within(pane()).getByText("· run 3f9a2c71")).toBeVisible();
+	},
+);
+
+test("shows the server's detail when the run's outputs have expired", async () => {
+	// Arrange
+	const detail = "This run no longer keeps the output of its steps.";
+	serveRun(undefined, () => refusal(410, "step-output-expired", detail));
+
+	// Act
+	await open();
+	await within(pane()).findByText(detail);
+	await waitFor(() => expect(requested).toContain("load"));
+
+	// Assert
+	expect(new Set(requested).size).toBe(requested.length);
+	expect(screen.queryByRole("region", { name: /^Output of / })).toBeNull();
+});
+
+test("offers Try again when the preview could not be read", async () => {
+	// Arrange
+	let fails = true;
+	serveRun(undefined, (key) =>
+		key.endsWith("solve") && fails
+			? new HttpResponse(null, { status: 500 })
+			: key.endsWith("solve")
+				? { ...SOLVE_PREVIEW, step_key: key }
+				: stepPreview(key),
+	);
+	await open();
+	const again = await within(pane()).findByRole("button", {
+		name: "Try again",
+	});
+	expect(within(pane()).getByText("Could not load the output.")).toBeVisible();
+
+	// Act
+	fails = false;
+	await userEvent.click(again);
+
+	// Assert
+	expect(await within(pane()).findByText("is feasible")).toBeVisible();
+});
+
+test("marks the output out of date, and runs to it", async () => {
+	// Arrange
+	const sent: WorkflowRunCreate[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			const next = storedWorkflow("raise-gas", body.workflow, 8);
+			server.use(getGetWorkflowMockHandler(next));
+			return next;
+		}),
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push((await request.json()) as WorkflowRunCreate);
+			return workflowRun({ status: "queued", finished_at: null });
+		}),
+	);
+	serveRun();
+	await open();
+	await within(pane()).findByText("Infeasible · pass 3");
+
+	// Act
+	editLoad();
+	const box = await within(pane()).findByText("Out of date");
+	const badge = within(pane()).getByText("Before your edit to load");
+	await userEvent.click(
+		within(pane()).getByRole("button", { name: "Run to here" }),
+	);
+
+	// Assert
+	expect(box).toHaveTextContent("Out of date");
+	expect(badge).toHaveClass("text-warning-text");
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({ up_to: "raise-loop/3/solve" });
+});
+
+test("says an earlier version shows no run", async () => {
+	// Arrange
+	const v6 = storedWorkflow("raise-gas", RAISE_GAS, 6);
+	server.use(
+		getGetWorkflowMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") === null ? V7 : v6,
+		),
+	);
+	serveRun();
+
+	// Act
+	await open(`?version=${v6.version.version_id}&tab=output&step=solve`);
+
+	// Assert
+	expect(
+		await within(pane()).findByText("An earlier version shows no run."),
+	).toBeVisible();
+	expect(requested).toEqual([]);
+});
