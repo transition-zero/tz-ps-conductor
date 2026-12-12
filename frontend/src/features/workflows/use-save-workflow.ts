@@ -34,6 +34,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
+import { markShown } from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -132,7 +133,9 @@ export function useSaveWorkflow(): {
 			if (
 				opens === "draft" &&
 				matchRoute({ to, params, search: { draft: true }, pending })
-			)
+			) {
+				// The stored workflow is the one just created, seeded above: no read again.
+				markShown({ ...params, draft: false, cause: "stay" });
 				await navigate({
 					from: to,
 					to,
@@ -141,6 +144,7 @@ export function useSaveWorkflow(): {
 					replace: true,
 					ignoreBlocker: true,
 				}).catch(() => undefined);
+			}
 			await useWorkflowDrafts
 				.getState()
 				.markSaved(project, workflow, opens, sending, saved.version.version_id)

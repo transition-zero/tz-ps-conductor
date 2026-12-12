@@ -174,6 +174,35 @@ test("never says a new workflow is missing while it is created", async () => {
 	expect(shown()).not.toContain("No workflow named");
 });
 
+test("opens a created workflow from the create's answer, though reading it fails", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	server.use(
+		getCreateWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			server.use(
+				http.get(WORKFLOW_URL, () => new HttpResponse(null, { status: 500 })),
+			);
+			return storedWorkflow("raise-gas", body.workflow);
+		}),
+	);
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+	const shown = watchTexts();
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(shown()).not.toContain("Could not load the workflow");
+});
+
 test("opens a created workflow, and says nothing failed, when the browser refuses to keep it", async () => {
 	// Arrange
 	await useWorkflowDrafts
