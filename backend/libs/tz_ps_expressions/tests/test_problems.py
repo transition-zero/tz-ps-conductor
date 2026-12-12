@@ -38,6 +38,7 @@ class _Lookup:
     refused: str = ""
     """The attribute its catalogue refuses."""
     seen: list[str] = field(default_factory=list)
+    axis: TimeAxis | None = None
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         kind = _KINDS.get(attribute)
@@ -68,7 +69,8 @@ class _Lookup:
         return 1.0
 
     def find_time_axis(self) -> TimeAxis | None:
-        return None
+        self.seen.append("axis")
+        return self.axis
 
 
 class _HeatFramework(ComponentModelFramework):
@@ -227,3 +229,60 @@ def test_a_constraint_with_an_error_is_counted_not_at_all() -> None:
 
     # Assert
     assert counts == []
+
+
+def test_a_constraint_with_no_window_reads_no_time_axis() -> None:
+    # Arrange
+    lookup = _Lookup(axis=TimeAxis(("t0",), (1.0,)))
+
+    # Act
+    list_constraint_problems(_build_constraint("sum(Generator.p) <= 1"), lookup, _FRAMEWORK)
+
+    # Assert
+    assert "axis" not in lookup.seen
+
+
+def test_a_rolling_window_is_held_to_the_count_of_timesteps_the_lookup_gives() -> None:
+    # Arrange
+    lookup = _Lookup(axis=TimeAxis(("t0", "t1"), (1.0, 1.0)))
+
+    # Act
+    problems = list_constraint_problems(
+        _build_constraint("sum(Generator.p, over=rolling(3)) <= 1"), lookup, _FRAMEWORK
+    )
+
+    # Assert
+    assert [
+        (problem.message, problem.position, problem.end, problem.severity) for problem in problems
+    ] == [
+        (
+            "`over=rolling(3)` needs 3 timesteps, and the network has 2.",
+            22,
+            32,
+            ProblemSeverity.ERROR,
+        ),
+        ("it matches nothing", 0, 1, ProblemSeverity.WARNING),
+    ]
+
+
+def test_a_rolling_window_with_no_network_at_hand_is_held_to_no_count() -> None:
+    # Act
+    problems = list_constraint_problems(
+        _build_constraint("sum(Generator.p, over=rolling(3)) <= 1"), _Lookup(), _FRAMEWORK
+    )
+
+    # Assert
+    assert [problem.severity for problem in problems] == [ProblemSeverity.WARNING]
+
+
+def test_the_first_rolling_window_too_large_is_the_one_marked() -> None:
+    # Arrange
+    lookup = _Lookup(axis=TimeAxis(("t0", "t1"), (1.0, 1.0)))
+    expression = "sum(Generator.p, over=rolling(3)) <= 2 * sum(Generator.p, over=rolling(3))"
+
+    # Act
+    problems = list_constraint_problems(_build_constraint(expression), lookup, _FRAMEWORK)
+
+    # Assert
+    errors = [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
+    assert [(problem.position, problem.end) for problem in errors] == [(22, 32)]

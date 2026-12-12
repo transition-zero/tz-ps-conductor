@@ -23,7 +23,12 @@ from tz_ps_models.expressions import (
     TimeAxis,
     ValueLookup,
 )
-from tz_ps_models.snapshot_windows import PeriodSpans, UnreadableLabel, build_period_spans
+from tz_ps_models.snapshot_windows import (
+    PeriodSpans,
+    UnreadableLabel,
+    build_period_spans,
+    find_step_hours,
+)
 
 from tz_ps_expressions._checks import (
     build_constraint_shape,
@@ -37,6 +42,8 @@ from tz_ps_expressions._tree import (
     Call,
     Expression,
     ParsedConstraint,
+    RollingWindow,
+    build_window_text,
     iterate_calls,
     iterate_references,
 )
@@ -88,7 +95,11 @@ def list_form_problems(
         build_constraint_shape(parsed, lookup, framework)
     except ConstraintCheckError as refusal:
         return [ExpressionProblem(refusal.message, refusal.position, refusal.end)]
-    return [*_list_period_problems(parsed, lookup), *_list_matched_problems(held, lookup)]
+    return [
+        *_list_period_problems(parsed, lookup),
+        *_list_rolling_problems(parsed, lookup),
+        *_list_matched_problems(held, lookup),
+    ]
 
 
 def list_derived_form_problems(
@@ -213,6 +224,43 @@ def _list_period_problems(
 
 
 _WEIGHTED_BY_PERIOD = frozenset({"sum", "count"})
+
+
+def _list_rolling_problems(
+    parsed: ParsedConstraint, lookup: ConstraintLookup
+) -> list[ExpressionProblem]:
+    """An error at the first rolling window that holds more timesteps than the network has,
+    which would have no whole window and so no row."""
+    rolling = [held for held in iterate_calls(parsed) if isinstance(held.window, RollingWindow)]
+    if not rolling:
+        return []
+    axis = lookup.find_time_axis()
+    if axis is None:
+        return []
+    count = len(axis.labels)
+    step_hours = find_step_hours(axis.labels)
+    for call in rolling:
+        assert isinstance(call.window, RollingWindow)
+        assert call.over_position is not None and call.over_end is not None
+        if call.window.size > count:
+            message = (
+                f"`over={build_window_text(call.window)}` needs "
+                f"{_build_length(call.window.size, step_hours)}, and the network has "
+                f"{'none' if count == 0 else _build_length(count, step_hours, is_named=False)}."
+            )
+            return [ExpressionProblem(message, call.over_position, call.over_end)]
+    return []
+
+
+def _build_length(count: int, step_hours: float | None, *, is_named: bool = True) -> str:
+    """``24 timesteps (72 hours)``, with the hours only where the labels give them."""
+    timesteps = f"{count:,}"
+    if is_named:
+        timesteps += " timestep" if count == 1 else " timesteps"
+    if step_hours is None:
+        return timesteps
+    hours = f"{count * step_hours:,.2f}".rstrip("0").rstrip(".")
+    return f"{timesteps} ({hours} {'hour' if hours == '1' else 'hours'})"
 
 
 @dataclass(frozen=True)

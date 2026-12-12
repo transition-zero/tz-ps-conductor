@@ -8,6 +8,7 @@ differs by one snapshot answers a question nobody asks.
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -160,6 +161,19 @@ def build_period_spans(
         _is_part_way(moments, period, lone_step_hours, at_end=False),
         _is_part_way(moments, period, lone_step_hours, at_end=True),
     )
+
+
+def find_step_hours(labels: Sequence[str]) -> float | None:
+    """How long one timestep lasts, where every label is a date and each is as far in real
+    time from the one before. None otherwise: two labels a month apart do not say how long
+    either lasts."""
+    moments = _read_moments(labels)
+    if isinstance(moments, UnreadableLabel):
+        return None
+    steps = {later - earlier for (_, earlier), (_, later) in itertools.pairwise(moments)}
+    if len(steps) != 1 or min(steps) <= 0:
+        return None
+    return min(steps) / 3_600_000
 
 
 def _calculate_period_hours(

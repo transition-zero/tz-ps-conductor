@@ -7,6 +7,7 @@ import {
 import {
 	type ExpressionMode,
 	PERIODS,
+	ROLLING,
 } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	AttributeKind,
@@ -97,7 +98,12 @@ export function offersOf(
 		// A window is a constraint's alone, so only a constraint offers one.
 		const values =
 			mode === "constraint" ? [...DIMENSIONS, ...PERIODS] : DIMENSIONS;
-		return offersFor(completion, values).map((text) => ({ text }));
+		return [
+			...offersFor(completion, values).map((text) => ({ text })),
+			...offersFor(completion, mode === "constraint" ? [ROLLING] : []).map(
+				(text) => call(text),
+			),
+		];
 	}
 	if (completion.kind === "attribute") {
 		// An attribute is offered only once its label has loaded.

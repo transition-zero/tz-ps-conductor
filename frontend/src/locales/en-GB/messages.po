@@ -1846,6 +1846,15 @@ msgstr "{rest} and {last}"
 msgid "{rest} or {last}"
 msgstr "{rest} or {last}"
 
+#: src/features/expressions/expression-reference.tsx
+msgid "{rolling, plural, one {# timestep.} other {# timesteps.}}"
+msgstr "{rolling, plural, one {# timestep.} other {# timesteps.}}"
+
+#. placeholder {0}: rolling * hours
+#: src/features/expressions/expression-reference.tsx
+msgid "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."
+msgstr "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."
+
 #: src/features/series/fit.ts
 msgid "{rows, plural, one {# row} other {# rows}}"
 msgstr "{rows, plural, one {# row} other {# rows}}"
@@ -2400,6 +2409,10 @@ msgstr "A view named {name} exists now, so Undo was not applied."
 #: src/features/components/save-view-dialog.tsx
 msgid "A view named {taken} already exists."
 msgstr "A view named {taken} already exists."
+
+#: src/features/expressions/expression-reference.tsx
+msgid "A window starts at each timestep, and one that the last timestep cuts short has no row."
+msgstr "A window starts at each timestep, and one that the last timestep cuts short has no row."
 
 #: src/features/forms/field-help.tsx
 msgid "About {label}"

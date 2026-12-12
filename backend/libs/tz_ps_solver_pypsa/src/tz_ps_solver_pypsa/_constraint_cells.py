@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import linopy
 import numpy as np
@@ -23,6 +23,7 @@ from tz_ps_expressions import (
     Number,
     Operation,
     Operator,
+    Window,
     is_one_name,
 )
 from tz_ps_models import FailureReason
@@ -188,32 +189,47 @@ class CellBuilder:
         raise self.build_error("does not resolve on PyPSA")
 
     def _build_windowed(self, node: Call, value: Value) -> Value:
-        """One cell for each period, on the ``snapshot`` dimension at the period's first
+        """One cell for each window, on the ``snapshot`` dimension at the window's first
         timestep, so that two windowed sides align and a row is stored at that timestep."""
-        if not isinstance(node.window, Period) or SNAPSHOT not in value.dims:
+        window = node.window
+        if window is None or SNAPSHOT not in value.dims:
             raise self.build_error("does not resolve on PyPSA")
-        firsts = self._build_period_firsts(node.window)
         match node.function:
             case "sum":
-                reduced: Value = _build_scaled(value, self._weights).groupby(firsts).sum()
+                return self._build_window_sum(window, _build_scaled(value, self._weights))
             case "mean":
-                hours = self._weights.groupby(firsts).sum()
-                reduced = _build_scaled(value, self._weights).groupby(firsts).sum() / hours.where(
-                    hours != 0, 1.0
-                )
+                hours = self._build_window_sum(window, self._weights)
+                assert isinstance(hours, xr.DataArray)
+                weighted = self._build_window_sum(window, _build_scaled(value, self._weights))
+                return weighted / hours.where(hours != 0, 1.0)
             case "count":
                 ones = xr.ones_like(value if isinstance(value, xr.DataArray) else value.const)
-                reduced = (ones * self._weights).groupby(firsts).sum()
+                return self._build_window_sum(window, ones * self._weights)
             case "min" if isinstance(value, xr.DataArray):
-                reduced = value.groupby(firsts).min()
+                return self._build_at_firsts(window, self._build_split(window, value).min())
             case "max" if isinstance(value, xr.DataArray):
-                reduced = value.groupby(firsts).max()
-            case _:
-                raise self.build_error("does not resolve on PyPSA")
-        positions = np.asarray(reduced.indexes[_PERIOD].to_numpy(), dtype=np.int64)
-        return reduced.rename({_PERIOD: SNAPSHOT}).assign_coords(
-            {SNAPSHOT: self._snapshots[positions]}
-        )
+                return self._build_at_firsts(window, self._build_split(window, value).max())
+        raise self.build_error("does not resolve on PyPSA")
+
+    def _build_window_sum(self, window: Window, value: Value) -> Value:
+        return self._build_at_firsts(window, self._build_split(window, value).sum())
+
+    def _build_split(self, window: Window, value: Value) -> Any:
+        if isinstance(window, Period):
+            return value.groupby(self._build_period_firsts(window))
+        return value.rolling({SNAPSHOT: window.size})
+
+    def _build_at_firsts(self, window: Window, reduced: Value) -> Value:
+        """A rolling window comes labelled by its last timestep, and linopy keeps each one
+        the start of the timesteps cuts short, where xarray holds NaN. Only the whole
+        windows are kept, so a cut one has no row."""
+        if isinstance(window, Period):
+            positions = np.asarray(reduced.indexes[_PERIOD].to_numpy(), dtype=np.int64)
+            return reduced.rename({_PERIOD: SNAPSHOT}).assign_coords(
+                {SNAPSHOT: self._snapshots[positions]}
+            )
+        whole = reduced.isel({SNAPSHOT: slice(window.size - 1, None)})
+        return whole.assign_coords({SNAPSHOT: self._snapshots[: whole.sizes[SNAPSHOT]]})
 
     def _build_period_firsts(self, period: Period) -> xr.DataArray:
         """For each snapshot, the position of the first snapshot of its period."""

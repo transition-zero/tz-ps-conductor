@@ -164,6 +164,7 @@ interface EditorProps {
 	// Each key that reaches the editor's container, as "Control+Enter".
 	reached?: string[];
 	readOnly?: boolean;
+	timesteps?: string[];
 }
 
 function Editor({
@@ -171,6 +172,7 @@ function Editor({
 	mode = "constraint",
 	reached,
 	readOnly,
+	timesteps,
 }: EditorProps) {
 	const [value, setValue] = useState(initial);
 	const record = (event: KeyboardEvent) => {
@@ -185,7 +187,7 @@ function Editor({
 		<fieldset onKeyDown={record}>
 			<button type="button">Before</button>
 			<ExpressionEditor
-				network={NETWORK}
+				network={{ ...NETWORK, timesteps }}
 				mode={mode}
 				label="Expression"
 				required
@@ -497,7 +499,7 @@ test("in a derived expression a type's dot offers every number it holds, results
 	);
 });
 
-test("after over= a constraint offers the dimensions and the calendar windows", async () => {
+test("after over= a constraint offers the dimensions, the calendar windows and a rolling window", async () => {
 	// Arrange
 	const { box } = renderEditor({ initial: "sum(Generator.p, over=" });
 	await userEvent.click(box);
@@ -507,7 +509,131 @@ test("after over= a constraint offers the dimensions and the calendar windows", 
 
 	// Assert
 	await waitFor(() =>
-		expect(offered()).toEqual(["components", "time", "day", "month"]),
+		expect(offered()).toEqual([
+			"components",
+			"time",
+			"day",
+			"month",
+			"rolling",
+		]),
+	);
+});
+
+test("accepting a rolling window writes its brackets and puts the cursor in them", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p, over=ro" });
+	await userEvent.click(box);
+	await userEvent.keyboard("{Control>} {/Control}");
+	await waitFor(() => expect(offered()).toEqual(["rolling"]));
+
+	// Act
+	await userEvent.keyboard("{Enter}24");
+
+	// Assert
+	expect(box).toHaveValue("sum(Generator.p, over=rolling(24)");
+});
+
+test("inside a rolling window's brackets nothing is offered", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p, over=rolling(" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await queryObserversNotified();
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+});
+
+const THREE_HOURLY = Array.from(
+	{ length: 16 },
+	(_, step) =>
+		`2030-01-0${1 + Math.floor(step / 8)} ${String((step % 8) * 3).padStart(2, "0")}:00`,
+);
+
+test.each([
+	[
+		"timesteps 3 hours apart, its hours",
+		THREE_HOURLY,
+		"rolling(8)",
+		"8 timesteps (24 hours).",
+	],
+	[
+		"timesteps half an hour apart, its hours",
+		["2030-01-01 00:00", "2030-01-01 00:30", "2030-01-01 01:00"],
+		"rolling(3)",
+		"3 timesteps (1.5 hours).",
+	],
+	[
+		"one timestep an hour long, each in the singular",
+		["2030-01-01 00:00", "2030-01-01 01:00"],
+		"rolling(1)",
+		"1 timestep (1 hour).",
+	],
+	[
+		"timesteps that are not dates, no hours",
+		["t0", "t1", "t2"],
+		"rolling(2)",
+		"2 timesteps.",
+	],
+	[
+		"timesteps that are not evenly apart, no hours",
+		["2030-01-01", "2030-02-01", "2030-03-01"],
+		"rolling(2)",
+		"2 timesteps.",
+	],
+	["no timesteps at hand, no hours", undefined, "rolling(2)", "2 timesteps."],
+])(
+	"in a rolling window, At the cursor reads its length: with %s",
+	async (_, timesteps, written, length) => {
+		// Arrange
+		const text = `sum(Generator.p, over=${written}) <= 5`;
+		const { box } = renderEditor({ initial: text, timesteps });
+		await userEvent.click(box);
+
+		// Act
+		await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf(")")}/}`);
+
+		// Assert
+		const here = await screen.findByRole("region", { name: "At the cursor" });
+		await waitFor(() => expect(here).toHaveTextContent(written));
+		expect(here).toHaveTextContent(
+			`${length} A window starts at each timestep, and one that the last timestep cuts short has no row.`,
+		);
+	},
+);
+
+test("outside a rolling window's brackets, At the cursor reads no length", async () => {
+	// Arrange
+	const text = "sum(Generator.p, over=rolling(8)) <= 5";
+	const { box } = renderEditor({ initial: text, timesteps: THREE_HOURLY });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Assert
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() => expect(here).toHaveTextContent("Generator.p"));
+	expect(here).not.toHaveTextContent("A window starts at each timestep");
+});
+
+test("a derived value reads no length in brackets after rolling", async () => {
+	// Arrange
+	const text = "sum(Generator.p, over=rolling(8))";
+	const { box } = renderEditor({ initial: text, mode: "derived" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf(")")}/}`);
+
+	// Assert
+	await queryObserversNotified();
+	expect(document.body).not.toHaveTextContent(
+		"A window starts at each timestep",
 	);
 });
 
@@ -1819,6 +1945,30 @@ test("when the measures read fails, a call the language does not name is refused
 	expect(
 		await screen.findByText(/`mediam` is not a function or a measure/),
 	).toBeVisible();
+});
+
+test("a rolling window in text that does not parse yet is not refused as a call", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw problem(503, "Down.");
+		}),
+	);
+
+	// Act
+	renderChecked("sum(mediam(Generator.p), over=rolling(24))");
+
+	// Assert
+	expect(
+		await screen.findByText(/`mediam` is not a function or a measure/),
+	).toBeVisible();
+	expect(screen.queryByText(/`rolling` is not a function/)).toBeNull();
 });
 
 test("on a Calliope network, an unknown component type is named in Calliope's words", async () => {
