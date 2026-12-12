@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import {
 	findRunNode,
 	isRunTarget,
+	listLoopPasses,
 	stepKeyOf,
 } from "@/features/workflows/run-keys";
 import { conditionNode, RAISE_GAS } from "@/test/workflows";
@@ -51,6 +52,36 @@ test("keys a step in a loop by the loop's newest pass", () => {
 
 	// Assert
 	expect(key).toEqual({ key: "raise-loop/3/solve", passes: [3] });
+});
+
+test("keys a step in a loop by the picked pass", () => {
+	// Act
+	const key = stepKeyOf(RAISE_GAS, loopNodes(3), "solve", { "raise-loop": 2 });
+
+	// Assert
+	expect(key).toEqual({ key: "raise-loop/2/solve", passes: [2] });
+});
+
+test("keys a step by the newest pass when the picked one is absent", () => {
+	// Act
+	const key = stepKeyOf(RAISE_GAS, loopNodes(3), "solve", { "raise-loop": 7 });
+
+	// Assert
+	expect(key).toEqual({ key: "raise-loop/3/solve", passes: [3] });
+});
+
+test("lists a loop's passes in order", () => {
+	// Arrange
+	const nodes = loopNodes(3);
+	nodes.passes.reverse();
+
+	// Act
+	const passes = listLoopPasses(nodes, "raise-loop");
+
+	// Assert
+	expect(passes.map((pass) => pass.passes)).toEqual([[1], [2], [3]]);
+	expect(listLoopPasses(nodes, "other")).toEqual([]);
+	expect(listLoopPasses(undefined, "raise-loop")).toEqual([]);
 });
 
 test("keys a step in a loop the run has not reached by pass 1", () => {
