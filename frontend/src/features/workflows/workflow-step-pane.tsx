@@ -184,7 +184,7 @@ export function WorkflowStepPane({
 					/>
 				) : (
 					<WorkflowStepField
-						key={parameter.name}
+						key={`${node.id}:${parameter.name}`}
 						node={node}
 						parameter={parameter}
 						isInput={parameter === input}

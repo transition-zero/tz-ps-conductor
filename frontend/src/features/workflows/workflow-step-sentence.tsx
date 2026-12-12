@@ -13,6 +13,7 @@ import {
 	readKeyword,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useNamedArguments } from "@/features/workflows/use-named-arguments";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChanges } from "@/features/workflows/workflow-changes";
@@ -37,6 +38,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	const { t } = useLingui();
 	const { node, step } = item;
 	const { form, edit } = useWorkflowEditing();
+	const named = useNamedArguments(node);
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
 		outputs: [],
@@ -93,7 +95,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 								node.id,
 								parameter.name,
 								next,
-								isInput,
+								isInput && !named.has(parameter.name),
 							),
 						`${node.id}:${parameter.name}`,
 					)

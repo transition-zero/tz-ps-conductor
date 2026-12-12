@@ -405,3 +405,45 @@ test("counts one value that does not fit in the singular", async () => {
 		}),
 	).toBeVisible();
 });
+
+test("keeps a variadic first parameter's read under its name once it is cleared", async () => {
+	// Arrange
+	serve(
+		withSteps({
+			kind: "step",
+			id: "sum",
+			step: "extra.combine",
+			keywords: { values: [1, 2] },
+		}),
+	);
+	await open();
+	const step = await pill("Combine step sum");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read values from…" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /gas_price/ }),
+	);
+	await userEvent.click(
+		await within(step).findByRole("button", { name: "Values: gas_price" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(step).findByRole("button", { name: "Read values from…" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /gas_price/ }),
+	);
+
+	// Assert
+	expect(nodeOf("sum")).toEqual({
+		kind: "step",
+		id: "sum",
+		step: "extra.combine",
+		keywords: { values: { $var: "gas_price" } },
+	});
+});

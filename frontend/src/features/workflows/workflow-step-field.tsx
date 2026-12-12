@@ -3,12 +3,13 @@ import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { type ChangeEvent, type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { INPUT_STEMS } from "@/features/workflows/constants";
 import { setArgument, setVariables } from "@/features/workflows/form";
 import type { Scope } from "@/features/workflows/scope";
 import { readInputValue, readKeyword } from "@/features/workflows/steps";
+import { useNamedArguments } from "@/features/workflows/use-named-arguments";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
 	nextInputName,
@@ -135,23 +136,20 @@ function WorkflowStepFieldFixed({
 	const held = (current: WorkflowValue | undefined, fallback?: string) =>
 		current === null ? t`none` : current === "" ? '""' : fallback;
 	switch (controlFor(type, value)) {
-		case "text": {
-			const text = typeof value === "string" ? value : "";
-			const Box = text.includes("\n") ? Textarea : Input;
+		case "text":
 			return (
-				<Box
+				<Textarea
 					id={id}
 					aria-label={label}
-					value={text}
+					rows={1}
+					value={typeof value === "string" ? value : ""}
 					placeholder={held(value, placeholder)}
-					onChange={(
-						event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-					) =>
+					onChange={(event) =>
 						onChange(event.target.value === "" ? undefined : event.target.value)
 					}
+					className="min-h-7.5 resize-none rounded-md bg-card py-1"
 				/>
 			);
-		}
 		case "number":
 			return (
 				<WorkflowStepFieldNumber
@@ -384,6 +382,7 @@ export function WorkflowStepField({
 }) {
 	const { t } = useLingui();
 	const { edit } = useWorkflowEditing();
+	const named = useNamedArguments(node);
 	const value = isInput
 		? readInputValue(node, parameter)
 		: readKeyword(node, parameter.name);
@@ -405,7 +404,7 @@ export function WorkflowStepField({
 					node.id,
 					parameter.name,
 					next,
-					isInput,
+					isInput && !named.has(parameter.name),
 				),
 			`${node.id}:${parameter.name}`,
 		);

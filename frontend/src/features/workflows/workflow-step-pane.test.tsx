@@ -520,15 +520,18 @@ test("typing into a field is one undo step", async () => {
 	await userEvent.clear(amount);
 
 	// Act
+	const shown: [string | null, string | null][] = [];
 	for (const key of "200") {
 		await typeIn(amount, key);
-		// Assert
-		expect(
-			within(raise).getByRole("button", { name: "Amount of p_nom" }),
-		).toHaveTextContent(amount.getAttribute("value") ?? "");
+		shown.push([
+			within(raise).getByRole("button", { name: "Amount of p_nom" })
+				.textContent,
+			amount.getAttribute("value"),
+		]);
 	}
 
 	// Assert
+	for (const [onCanvas, typed] of shown) expect(onCanvas).toBe(typed);
 	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
 	expect(
 		within(raise).getByRole("button", { name: "Amount of p_nom" }),
@@ -933,4 +936,52 @@ test("refuses to delete a step a loop after it reads", async () => {
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();
 	expect(await canvasPill("Load step load")).toBeVisible();
+});
+
+test("keeps the focus in a text field as its last line break is deleted", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas\nx" },
+		},
+	]);
+	await open("raise");
+	const field = await (await pane()).findByLabelText("Name");
+
+	// Act
+	await typeIn(field, "{End}{Backspace}{Backspace}");
+
+	// Assert
+	const shown = (await pane()).getByLabelText("Name");
+	expect(shown).toHaveValue("gas");
+	expect(shown).toHaveFocus();
+});
+
+test("writes a variadic first parameter's values under its name, cleared or not", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "sum",
+			step: "extra.combine",
+			keywords: { values: [1, 2] },
+		},
+	]);
+	await open("sum");
+	const field = await (await pane()).findByLabelText("Values");
+
+	// Act
+	await userEvent.clear(field);
+	await typeIn(field, "[[3]");
+
+	// Assert
+	expect(draftNode("sum")).toEqual({
+		kind: "step",
+		id: "sum",
+		step: "extra.combine",
+		keywords: { values: [3] },
+	});
 });
