@@ -83,6 +83,7 @@ export function WorkflowBar({
 	draftForm,
 	isReadOnly = false,
 	viewedRun,
+	viewedVersionId,
 }: {
 	project: string;
 	workflow: string;
@@ -94,6 +95,8 @@ export function WorkflowBar({
 	isReadOnly?: boolean;
 	// A run is shown, which runs from its steps.
 	viewedRun?: { step: string | undefined };
+	// An earlier version is shown, which Make a copy copies.
+	viewedVersionId?: string;
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
@@ -294,6 +297,7 @@ export function WorkflowBar({
 					project={project}
 					name={workflow}
 					isDraft={opens === "draft"}
+					versionId={viewedVersionId}
 				/>
 			</div>
 			{canRun && draftForm !== undefined && (

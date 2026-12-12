@@ -13,6 +13,7 @@ import {
 import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
+	COPY_SUFFIX,
 	DOCK_TABS,
 	PYTHON_CONSTANTS,
 	PYTHON_KEYWORDS,
@@ -115,6 +116,14 @@ export function suggestWorkflowName(taken: ReadonlySet<string>) {
 	let suggestion = SUGGESTED_WORKFLOW_NAME;
 	for (let count = 2; taken.has(suggestion); count += 1)
 		suggestion = `${SUGGESTED_WORKFLOW_NAME}-${count}`;
+	return suggestion;
+}
+
+export function suggestCopyName(name: string, taken: ReadonlySet<string>) {
+	const stem = `${name}${COPY_SUFFIX}`;
+	let suggestion = stem;
+	for (let count = 2; taken.has(suggestion); count += 1)
+		suggestion = `${stem}-${count}`;
 	return suggestion;
 }
 

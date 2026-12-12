@@ -262,6 +262,9 @@ function EditorBody({
 						draftForm={form}
 						isReadOnly={isReadOnly}
 						viewedRun={view.kind === "run" ? { step: marked } : undefined}
+						viewedVersionId={
+							view.kind === "version" ? view.versionId : undefined
+						}
 					/>
 					{opens === "stored" && !isReadOnly && (
 						<WorkflowNewerVersionBanner project={project} workflow={workflow} />

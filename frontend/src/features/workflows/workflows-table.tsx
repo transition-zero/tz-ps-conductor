@@ -9,6 +9,7 @@ import {
 	type DataGridSort,
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
+import { useMakeWorkflowCopy } from "@/features/workflows/use-make-workflow-copy";
 import { useRenameWorkflow } from "@/features/workflows/use-rename-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import type { WorkflowRow } from "@/features/workflows/utils";
@@ -23,6 +24,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import {
+	CopyIcon,
 	EllipsisIcon,
 	FolderOpenIcon,
 	PencilIcon,
@@ -154,10 +156,20 @@ function ActionsCell({ data }: Cell) {
 						</DropdownMenuItem>
 					</>
 				) : (
-					<DropdownMenuItem onClick={rename}>
-						<PencilIcon />
-						{t`Rename…`}
-					</DropdownMenuItem>
+					<>
+						<DropdownMenuItem onClick={rename}>
+							<PencilIcon />
+							{t`Rename…`}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							onClick={() =>
+								useMakeWorkflowCopy.getState().open({ project, name })
+							}
+						>
+							<CopyIcon />
+							{t`Make a copy…`}
+						</DropdownMenuItem>
+					</>
 				)}
 			</DropdownMenuContent>
 		</DropdownMenu>

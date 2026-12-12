@@ -43,6 +43,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
+	getCopyWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
@@ -3006,4 +3007,72 @@ test("offers Open, Rename and Discard on an unsaved row", async () => {
 		"Rename…",
 		"Discard",
 	]);
+});
+
+test("makes a copy from a row", async () => {
+	// Arrange
+	const form: WorkflowForm = { name: "raise-gas", variables: [], steps: [] };
+	const head = {
+		project: "Aurelia",
+		name: "raise-gas",
+		version: workflowVersion("raise-gas", "2026-12-01T10:00:00Z"),
+		version_count: 1,
+		code: "",
+		workflow: form,
+		unreadable_reason: null,
+	};
+	const sent: (string | null)[] = [];
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	server.use(
+		getGetWorkflowMockHandler(({ params }) =>
+			params.name === "raise-gas"
+				? head
+				: {
+						...head,
+						name: params.name,
+						version: workflowVersion(params.name, "2026-12-02T10:00:00Z"),
+						workflow: { ...form, name: params.name },
+					},
+		),
+		getCopyWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push(request.headers.get("If-Match"));
+			return {
+				...head,
+				name: body.name,
+				version: workflowVersion(body.name, "2026-12-02T10:00:00Z"),
+				workflow: { ...form, name: body.name },
+			};
+		}),
+	);
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for raise-gas" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Make a copy…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Make a copy of raise-gas",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue(
+			"raise-gas-copy",
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Make a copy" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Copy saved")).toBeVisible();
+	expect(sent).toEqual(['"raise-gas-v1"']);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Aurelia/workflows/raise-gas-copy",
+		),
+	);
 });

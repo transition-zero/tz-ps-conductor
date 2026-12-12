@@ -69,6 +69,8 @@ export const RESERVED_WORKFLOW_NAME = "new";
 
 export const SUGGESTED_WORKFLOW_NAME = "new-workflow";
 
+export const COPY_SUFFIX = "-copy";
+
 export const WORKFLOWS_SORTS = ["name", "-name", "updated", "-updated"];
 
 export const DOCK_TABS = ["output", "step", "code", "runs"] as const;
