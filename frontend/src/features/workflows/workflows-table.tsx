@@ -9,12 +9,9 @@ import {
 	type DataGridSort,
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
-import { RunStatusDot } from "@/features/runs/run-status-dot";
-import { RunStatusLabelElapsed } from "@/features/runs/run-status-label";
-import { formatElapsed } from "@/features/runs/utils";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { useWorkflowRunStatusLabels } from "@/features/workflows/use-workflow-run-status-labels";
 import type { WorkflowRow } from "@/features/workflows/utils";
+import { WorkflowRunStatusWords } from "@/features/workflows/workflow-run-status-words";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -75,34 +72,11 @@ function NameCell({ data }: Cell) {
 }
 
 function LastRunCell({ data }: Cell) {
-	const { t, i18n } = useLingui();
-	const labels = useWorkflowRunStatusLabels();
+	const { t } = useLingui();
 	const run = data?.run;
 	if (!run)
 		return <span className="text-foreground-faint">{t`Never run`}</span>;
-	const { word, dot, partly } = labels[run.status];
-	let elapsed: ReactNode = null;
-	if (run.status === "running" && run.started_at)
-		elapsed = <RunStatusLabelElapsed since={run.started_at} />;
-	else if (run.started_at && run.finished_at)
-		elapsed = formatElapsed(
-			(Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000,
-			i18n,
-		);
-	return (
-		<span className="inline-flex items-center gap-2 text-foreground-secondary">
-			<RunStatusDot status={dot} partly={partly} />
-			<span>
-				{word}
-				{elapsed && (
-					<span className="text-muted-foreground tabular-nums">
-						{" "}
-						· {elapsed}
-					</span>
-				)}
-			</span>
-		</span>
-	);
+	return <WorkflowRunStatusWords run={run} />;
 }
 
 function UpdatedCell({ data }: Cell) {

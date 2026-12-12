@@ -13,6 +13,10 @@ msgctxt "Last solve, after its status"
 msgid " · {0}"
 msgstr " · {0}"
 
+#: src/features/workflows/workflow-run-banner.tsx
+msgid " · version {version}"
+msgstr " · version {version}"
+
 #: src/features/workflows/workflow-output-value.tsx
 msgid "—"
 msgstr "—"
@@ -4552,6 +4556,10 @@ msgstr "Could not load the workflows"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not load this network. Try again."
 msgstr "Could not load this network. Try again."
+
+#: src/features/workflows/workflow-run-unread.tsx
+msgid "Could not load this run."
+msgstr "Could not load this run."
 
 #: src/features/home/home-section.tsx
 msgid "Could not load this section"
@@ -10546,6 +10554,10 @@ msgstr "Start-up opex"
 msgid "Started"
 msgstr "Started"
 
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Started {time}"
+msgstr "Started {time}"
+
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "starting from"
 msgstr "starting from"
@@ -10727,6 +10739,10 @@ msgstr "Strikethrough"
 #: src/features/solve/run-timeline.tsx
 msgid "Submitted"
 msgstr "Submitted"
+
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Submitted {time}"
+msgstr "Submitted {time}"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
@@ -11781,6 +11797,10 @@ msgstr "This row takes no paste."
 msgid "This run did not record {shownLabel}"
 msgstr "This run did not record {shownLabel}"
 
+#: src/features/workflows/workflow-run-unread.tsx
+msgid "This run is not one of this workflow's runs."
+msgstr "This run is not one of this workflow's runs."
+
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
 msgid "This server does not import {framework} files."
@@ -12105,6 +12125,7 @@ msgstr "Try a different name."
 #: src/features/workflows/workflow-output-pane.tsx
 #: src/features/workflows/workflow-problems-pill.tsx
 #: src/features/workflows/workflow-restore-dialog.tsx
+#: src/features/workflows/workflow-run-unread.tsx
 #: src/features/workflows/workflow-version-unread.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -12554,9 +12575,21 @@ msgstr "View: {name}"
 msgid "viewing"
 msgstr "viewing"
 
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Viewing a run"
+msgstr "Viewing a run"
+
 #: src/features/workflows/workflow-version-banner.tsx
 msgid "Viewing an earlier version"
 msgstr "Viewing an earlier version"
+
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Viewing run <0>{id}</0>"
+msgstr "Viewing run <0>{id}</0>"
+
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Viewing run…"
+msgstr "Viewing run…"
 
 #: src/features/workflows/workflow-version-banner.tsx
 msgid "Viewing version {number}"

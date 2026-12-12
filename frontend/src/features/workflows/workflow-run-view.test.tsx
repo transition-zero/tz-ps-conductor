@@ -58,10 +58,15 @@ const R1_FORM: WorkflowForm = {
 
 const R1_CODE = "# raise_gas.py as run r1\ndef raise_gas(): ...\n";
 
+const TWO_HOURS_AGO = Date.now() - 2 * 60 * 60_000;
+
 const R1 = workflowRun({
 	id: "a1a1a1a1-0000-4000-8000-000000000001",
 	workflow_version_id: V6.version.version_id,
 	status: "succeeded",
+	submitted_at: new Date(TWO_HOURS_AGO - 1_000).toISOString(),
+	started_at: new Date(TWO_HOURS_AGO).toISOString(),
+	finished_at: new Date(TWO_HOURS_AGO + 121_000).toISOString(),
 });
 const R2 = workflowRun({
 	id: "b2b2b2b2-0000-4000-8000-000000000002",
@@ -183,6 +188,13 @@ const open = (search = "") =>
 	});
 
 const pill = (name: RegExp | string) => screen.findByRole("treeitem", { name });
+
+const banner = () => screen.findByRole("status", { name: /^Viewing/ });
+
+const controlsIn = (element: HTMLElement) => [
+	...within(element).queryAllByRole("button"),
+	...within(element).queryAllByRole("combobox"),
+];
 
 const inputs = () => screen.findByRole("group", { name: "Inputs" });
 
@@ -429,4 +441,128 @@ test("drops run from a version link", async () => {
 	);
 	expect(router.state.location.search).not.toHaveProperty("run");
 	expect(await screen.findByText("Viewing version 6")).toBeVisible();
+});
+
+test("names the run viewed, when it started, its version and its status", async () => {
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	const shown = await banner();
+	expect(within(shown).getByText("a1a1a1a1")).toHaveClass("font-mono");
+	expect(shown).toHaveAccessibleName("Viewing run a1a1a1a1");
+	await waitFor(() =>
+		expect(shown).toHaveTextContent(
+			"Started 2h ago · version 6 · Succeeded · 2m 1s",
+		),
+	);
+	expect(within(shown).getAllByRole("button")).toHaveLength(1);
+});
+
+test("says why a failed run failed", async () => {
+	// Arrange
+	serveRuns(R2_SERVED, {
+		...R1_SERVED,
+		run: { ...R1, status: "failed", note: "Solver error" },
+		nodes: { ...(R1_SERVED.nodes as WorkflowRunNodes), status: "failed" },
+	});
+
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await banner()).toHaveTextContent("Failed · Solver error"),
+	);
+});
+
+test("leaves out the version of a run no version names", async () => {
+	// Arrange
+	serveRuns(R2_SERVED, {
+		...R1_SERVED,
+		run: { ...R1, workflow_version_id: null },
+	});
+
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	const shown = await banner();
+	await waitFor(() => expect(shown).toHaveTextContent("Succeeded"));
+	expect(shown).not.toHaveTextContent("version");
+});
+
+test("goes back to editing from a run", async () => {
+	// Arrange
+	const { router } = await open(`?run=${R1.id}&tab=step&step=solve`);
+
+	// Act
+	await userEvent.click(
+		within(await banner()).getByRole("button", { name: "Back to editing" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("status", { name: /^Viewing/ })).toBeNull(),
+	);
+	expect(router.state.location.search).not.toHaveProperty("run");
+	expect(router.state.location.search).toMatchObject({
+		tab: "step",
+		step: "solve",
+	});
+	expect(controlsIn(await pill(/^Solve step solve/)).length).toBeGreaterThan(0);
+});
+
+test("shows a run that is not in the server as not found", async () => {
+	// Act
+	await open("?run=d4d4d4d4-0000-4000-8000-000000000004");
+
+	// Assert
+	expect(
+		await screen.findByText("This run is not one of this workflow's runs."),
+	).toBeVisible();
+	const shown = await banner();
+	expect(within(shown).getAllByRole("button")).toHaveLength(1);
+	expect(
+		within(shown).getByRole("button", { name: "Back to editing" }),
+	).toBeVisible();
+});
+
+test("shows a run of another workflow as not found", async () => {
+	// Arrange
+	serveRuns(R2_SERVED, { ...R1_SERVED, run: { ...R1, name: "other" } });
+
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	expect(
+		await screen.findByText("This run is not one of this workflow's runs."),
+	).toBeVisible();
+	expect(screen.queryByRole("tree", { name: "Workflow steps" })).toBeNull();
+	expect(document.querySelector("[data-slot=workflow-node-status]")).toBeNull();
+});
+
+test("offers to try again when a run will not load", async () => {
+	// Arrange
+	let isFailing = true;
+	server.use(
+		getGetWorkflowRunMockHandler(() => {
+			if (isFailing)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Server error", status: 500 },
+					{ status: 500 },
+				);
+			return R1;
+		}),
+	);
+	await open(`?run=${R1.id}`);
+
+	// Act
+	expect(await screen.findByText("Could not load this run.")).toBeVisible();
+	isFailing = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(await pill(/^Solve step solve, Succeeded/)).toBeVisible();
 });

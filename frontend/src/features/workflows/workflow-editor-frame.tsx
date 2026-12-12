@@ -50,7 +50,9 @@ import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
+import { WorkflowRunBanner } from "@/features/workflows/workflow-run-banner";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
+import { WorkflowRunUnread } from "@/features/workflows/workflow-run-unread";
 import { WorkflowRunsTab } from "@/features/workflows/workflow-runs-tab";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import { WorkflowVersionBanner } from "@/features/workflows/workflow-version-banner";
@@ -262,6 +264,7 @@ function EditorBody({
 						<WorkflowNewerVersionBanner project={project} workflow={workflow} />
 					)}
 					{view.kind === "version" && <WorkflowVersionBanner view={view} />}
+					{view.kind === "run" && <WorkflowRunBanner view={view} />}
 					<ResizablePanelGroup
 						orientation="horizontal"
 						className="min-h-0 flex-1"
@@ -279,7 +282,9 @@ function EditorBody({
 							className="min-w-0 bg-background"
 						>
 							{view.kind === "run" ? (
-								viewedForm === null ? null : (
+								view.run === undefined || viewedForm === null ? (
+									<WorkflowRunUnread view={view} />
+								) : (
 									<WorkflowCanvas form={viewedForm} />
 								)
 							) : view.kind === "version" ? (
