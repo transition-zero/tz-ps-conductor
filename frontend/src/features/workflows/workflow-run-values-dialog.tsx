@@ -182,8 +182,7 @@ function readValue(
 			// Number rounds a long fraction onto a whole number, so the text is checked as typed.
 			if (
 				variable.type === "int" &&
-				(!Number.isSafeInteger(number) ||
-					(/\.\d*[1-9]/.test(text) && !/e/i.test(text)))
+				(!Number.isSafeInteger(number) || !/^[+-]?\d+$/.test(text.trim()))
 			)
 				return { refusal: "whole" };
 			return { value: number };

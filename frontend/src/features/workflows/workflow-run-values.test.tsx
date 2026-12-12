@@ -124,6 +124,7 @@ test("refuses an empty number, and runs once it is given", async () => {
 test.each([
 	["a number that is not whole", "2.5"],
 	["a fraction a number would round to a whole one", "9007199254740990.5"],
+	["a fraction written with an exponent", "9007199254740990.5e0"],
 	["a whole number beyond what a number holds exactly", "9007199254740993"],
 ])("refuses %s for an int", async (_, typed) => {
 	// Arrange
