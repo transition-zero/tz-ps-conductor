@@ -54,6 +54,7 @@ from tz_ps_models import (
     ExtendedFloat,
     FloatArray,
     GroupedValues,
+    InvalidConstraintsError,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -145,6 +146,7 @@ from tz_ps_conductor.errors import (
 )
 from tz_ps_conductor.expression_checks import (
     build_constraint_check,
+    list_constraint_problems,
     list_derived_value_problems,
     validate_constraints,
     validate_derived_values,
@@ -1776,8 +1778,8 @@ class Project:
         number. A stale ``expected_version_id`` raises VersionConflictError before that
         check, so a client re-reads before it is told about series it may not see.
         Raises TimestepsHaveSeriesError while the network holds an input series,
-        InvalidSnapshotWeightingsError before anything is written, and otherwise what
-        ``save_network`` raises.
+        InvalidSnapshotWeightingsError, or InvalidConstraintsError for a constraint the new
+        axis breaks, before anything is written, and otherwise what ``save_network`` raises.
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
@@ -1796,10 +1798,11 @@ class Project:
             raise VersionConflictError(index.record.key, expected_version_id, current)
         if index.series:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
-        network = self.get_network(name)
+        network = self.get_network(name, version_id=current)
         network.timesteps = timesteps
         if snapshot_weightings is not None:
             network.snapshot_weightings = snapshot_weightings
+        validate_constraints(network.model)
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
         return self.save_network(
@@ -1969,7 +1972,10 @@ class Project:
         VersionConflictError rather than cutting the wrong positions.
 
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
-        the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
+        the axis, a repeated or out-of-order label, or an empty ``keep``, and
+        InvalidConstraintsError for a constraint the sliced axis breaks. A constraint's
+        warnings on the sliced axis, such as a calendar period it cuts, are answered as
+        ``constraint_warnings``. Warns
         PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
         in the sliced network, worked out from the parent before the write and reading no
         series, and answers it as ``part_year_investment``.
@@ -1977,14 +1983,18 @@ class Project:
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            held = self._find_sliced_part_year_investment(record, range(len(record.timesteps)))
+            held, held_warnings = self._build_slice_warnings(
+                record, range(len(record.timesteps)), refuses_errors=False
+            )
             if held is not None:
                 warnings.warn(held.message, PartYearInvestmentWarning, stacklevel=2)
-            return TimestepsSliceSummary(record.version, part_year_investment=held)
+            return TimestepsSliceSummary(
+                record.version, part_year_investment=held, constraint_warnings=held_warnings
+            )
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        found = self._find_sliced_part_year_investment(record, kept)
+        found, constraint_warnings = self._build_slice_warnings(record, kept, refuses_errors=True)
         # Before the write, so a warning filter that raises it writes nothing rather than
         # failing after the version is saved.
         if found is not None:
@@ -1996,14 +2006,34 @@ class Project:
             description=description,
             expected_version_id=current,
         )
-        return TimestepsSliceSummary(sliced, part_year_investment=found)
+        return TimestepsSliceSummary(
+            sliced, part_year_investment=found, constraint_warnings=constraint_warnings
+        )
 
-    def _find_sliced_part_year_investment(
-        self, record: NetworkRecord, kept: Sequence[int]
-    ) -> PartYearInvestment | None:
+    def _build_slice_warnings(
+        self, record: NetworkRecord, kept: Sequence[int], *, refuses_errors: bool
+    ) -> tuple[PartYearInvestment | None, tuple[ConstraintProblem, ...]]:
+        """What the sliced network holds that a solve may not expect, from one read of the
+        stored document, and none where nothing needs it. Raises InvalidConstraintsError
+        where ``refuses_errors`` and the sliced network breaks a constraint."""
         framework = get_framework_or_fallback(record.framework_name)
-        if framework.money_weighting_name is None or framework.part_year_cost_attribute is None:
-            return None
+        reads_investment = (
+            framework.money_weighting_name is not None
+            and framework.part_year_cost_attribute is not None
+        )
+        if not reads_investment and not record.constraints:
+            return None, ()
+        sliced = self._build_sliced_model(record, kept)
+        problems = list_constraint_problems(sliced, sliced.constraints)
+        errors = [found for found in problems if found.severity is ProblemSeverity.ERROR]
+        if errors and refuses_errors:
+            raise InvalidConstraintsError(errors)
+        return (
+            sliced.find_part_year_investment() if reads_investment else None,
+            tuple(found for found in problems if found.severity is ProblemSeverity.WARNING),
+        )
+
+    def _build_sliced_model(self, record: NetworkRecord, kept: Sequence[int]) -> NetworkModel:
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
         )
@@ -2016,7 +2046,7 @@ class Project:
                 ),
             }
         )
-        return sliced.find_part_year_investment()
+        return sliced
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
@@ -2334,6 +2364,7 @@ def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> No
 class TimestepsSliceSummary:
     version: VersionInfo
     part_year_investment: PartYearInvestment | None
+    constraint_warnings: tuple[ConstraintProblem, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -81,7 +81,9 @@ export interface TimestepsSliceWrite {
      * `part-year-investment`, located at `snapshot_weightings.<name>`, the
      * weighting that counts money: it sums to less than a year's 8760 hours
      * while a component holds an investment cost that the framework charges
-     * for those hours only.
+     * for those hours only. `constraint-warning`, located at the name of a custom
+     * constraint: a warning of that constraint on the timesteps the version
+     * holds, such as a calendar period that they cut short.
      */
   warnings: WriteWarning[];
 }

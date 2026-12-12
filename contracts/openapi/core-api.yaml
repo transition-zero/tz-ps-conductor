@@ -757,7 +757,9 @@ components:
             `part-year-investment`, located at `snapshot_weightings.<name>`, the
             weighting that counts money: it sums to less than a year's 8760 hours
             while a component holds an investment cost that the framework charges
-            for those hours only.
+            for those hours only. `constraint-warning`, located at the name of a custom
+            constraint: a warning of that constraint on the timesteps the version
+            holds, such as a calendar period that they cut short.
 
     NetworkSeriesWrite:
       type: object
@@ -6470,7 +6472,13 @@ paths:
         '422':
           description: |
             A snapshot weighting cannot be used (`/problems/invalid-snapshot-weightings`),
-            as `PUT …/snapshot-weightings` refuses it. Or a validation error
+            as `PUT …/snapshot-weightings` refuses it. Or a custom constraint the
+            network holds has an error on the new axis
+            (`/problems/invalid-constraints`), such as a calendar period over labels
+            that are not dates or are out of order: `errors` holds one entry per
+            error, located at `body.constraints.<n>.expression` with its `position`
+            and `end`, where `<n>` is the constraint's place in the network's list.
+            Change or remove the constraint first. Or a validation error
             (`validation-failed`): the body names no timesteps, or names another field,
             a label is blank, not a string or repeated, or the `If-Match` is not one
             strong entity-tag.
@@ -7338,7 +7346,10 @@ paths:
 
         Each snapshot weighting keeps the value of each kept snapshot. `warnings`
         says what the version answered holds that a solve may not expect, such as
-        investment costs charged for part of a year (`part-year-investment`).
+        investment costs charged for part of a year (`part-year-investment`), or a
+        warning of a custom constraint on the kept timesteps (`constraint-warning`),
+        such as a calendar period that the slice cuts short. A `constraint-warning`
+        is located by the constraint's name.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -7379,7 +7390,12 @@ paths:
             Validation error (`validation-failed`): `keep` is missing, empty, holds a
             blank, non-string or repeated label, or the body names another field; or a
             label is not on the network's axis or is out of axis order, located at
-            `body.keep.<n>`; or the `If-Match` is not one strong entity-tag.
+            `body.keep.<n>`; or the `If-Match` is not one strong entity-tag. Or a custom
+            constraint the network holds has an error on the kept timesteps
+            (`/problems/invalid-constraints`): `errors` holds one entry per error,
+            located at `body.constraints.<n>.expression` with its `position` and `end`,
+            where `<n>` is the constraint's place in the network's list. Change or
+            remove the constraint first.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

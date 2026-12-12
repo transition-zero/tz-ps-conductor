@@ -1481,6 +1481,115 @@ test("a slice the server warns about lists each warning in the toast", async () 
 	expect(within(toast).getByText("Another thing to know.")).toBeVisible();
 });
 
+test("a Save refused for constraints it cannot name lists what each error says after the server's summary", async () => {
+	// Arrange
+	current = { ...current, constraints: [] };
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-constraints",
+				"1 constraint problem, in 'daily'",
+				[
+					{
+						location: "body.constraints.0.expression",
+						message: "The labels are not dates.",
+					},
+				],
+			);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await waitFor(() => expect(indexReads).toBe(1));
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"1 constraint problem, in 'daily': The labels are not dates.",
+	);
+});
+
+test("a slice refused for constraints names each constraint beside what its error says", async () => {
+	// Arrange
+	series = held(1);
+	current = {
+		...current,
+		constraints: [
+			{ name: "daily", expression: "sum(Generator.p, over=day) <= 1" },
+			{ name: "monthly", expression: "sum(Generator.p, over=month) <= 1" },
+		],
+	};
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-constraints",
+				"2 constraint problems, in 'daily', 'monthly'",
+				[
+					{
+						location: "body.constraints.0.expression",
+						message: "The first thing is wrong.",
+					},
+					{
+						location: "body.constraints.1.expression",
+						message: "The second thing is wrong.",
+					},
+				],
+			);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = dialog.getByLabelText("Until");
+	await typeLabel(user, to, "2019-01-01 11:00");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"daily: The first thing is wrong. monthly: The second thing is wrong.",
+	);
+});
+
+test("a slice that a constraint warns about names the constraint beside each warning in the toast", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as TimestepsSlice;
+			current = { ...current, version_id: "v3", timesteps: body.keep };
+			return {
+				...version("v3", 3),
+				warnings: ["daily", "peak"].map((location) => ({
+					type: "constraint-warning",
+					location,
+					message: "The first day starts part-way through.",
+				})),
+			};
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = dialog.getByLabelText("Until");
+	await typeLabel(user, to, "2019-01-01 11:00");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	const toast = (await screen.findByText("Time axis sliced")).closest(
+		"[data-slot=toast-content]",
+	) as HTMLElement;
+	expect(
+		within(toast).getByText("daily: The first day starts part-way through."),
+	).toBeVisible();
+	expect(
+		within(toast).getByText("peak: The first day starts part-way through."),
+	).toBeVisible();
+});
+
 test("a label typed off the axis stays in its picker after the picker closes", async () => {
 	// Arrange
 	series = held(1);

@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from typing import Any
 
 from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import add_components, create_network, create_project, network_url, post
+from tests.steps.api_client import (
+    add_components,
+    create_network,
+    create_project,
+    network_url,
+    post,
+    put,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 BATTERY_COMPONENTS: tuple[dict[str, Any], ...] = (
@@ -111,6 +119,51 @@ def _(
         _check_url(project or "acme", network or "baseline"),
         {"constraints": json.loads(constraints)},
     )
+
+
+@when(
+    parsers.parse(
+        'the timesteps of the network are replaced with {count:d} hourly timesteps from "{day}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, count: int, day: str) -> None:
+    first = datetime.fromisoformat(day)
+    labels = [(first + timedelta(hours=hour)).strftime("%Y-%m-%d %H:%M") for hour in range(count)]
+    replaced = put(_client(lifecycle_context), f"{network_url()}/timesteps", {"timesteps": labels})
+    assert replaced.status_code == 200, replaced.text
+
+
+@when(
+    parsers.re(
+        r"the timesteps of the network are (?P<count>\d+) hourly timesteps from each of "
+        r"(?P<starts>\[.*\]), weighted (?P<weights>\[.*\])"
+    )
+)
+def _(lifecycle_context: LifecycleContext, count: str, starts: str, weights: str) -> None:
+    """One run of hours from each start, each hour of a run with that run's weighting."""
+    labels: list[str] = []
+    weightings: list[float] = []
+    for start, weight in zip(json.loads(starts), json.loads(weights), strict=True):
+        first = datetime.fromisoformat(start)
+        labels += [
+            (first + timedelta(hours=hour)).strftime("%Y-%m-%d %H:%M") for hour in range(int(count))
+        ]
+        weightings += [weight] * int(count)
+    body = {"timesteps": labels, "snapshot_weightings": {"generators": weightings}}
+    replaced = put(_client(lifecycle_context), f"{network_url()}/timesteps", body)
+    assert replaced.status_code == 200, replaced.text
+
+
+@then(parsers.re(r"the check's warnings are (?P<warnings>\[.*\])"))
+def _(lifecycle_context: LifecycleContext, warnings: str) -> None:
+    problems = _body(lifecycle_context)["constraints"][0]["problems"]
+    assert [found["severity"] for found in problems] == ["warning"] * len(problems), problems
+    assert [found["message"] for found in problems] == json.loads(warnings), problems
+
+
+@then("the slice answers the warnings")
+def _(lifecycle_context: LifecycleContext, docstring: str) -> None:
+    assert _body(lifecycle_context)["warnings"] == json.loads(docstring)
 
 
 @then("the check reports")
