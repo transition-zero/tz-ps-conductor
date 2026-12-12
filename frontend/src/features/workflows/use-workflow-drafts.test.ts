@@ -694,6 +694,59 @@ describe("useWorkflowDrafts", () => {
 			});
 		});
 
+		test("keeps another window's newer slot over the unwritten one a discard was found at", async () => {
+			// Arrange
+			editStored("mine");
+			const found = slotAsFound(
+				useWorkflowDrafts.getState().drafts,
+				"Demo",
+				"raise-gas",
+				"stored",
+			);
+			const later = { form: form("later"), baseVersionId: "v7", edits: 3 };
+			await anotherTab().locks.request(KEY, () =>
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: later } } }),
+			);
+
+			// Act
+			const discarded = await useWorkflowDrafts
+				.getState()
+				.discard("Demo", "raise-gas", "stored", found);
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			expect(discarded).toBe(false);
+			expect(storedDrafts()).toEqual({
+				Demo: { "raise-gas": { stored: later } },
+			});
+			expect(useWorkflowDrafts.getState().drafts).toEqual(storedDrafts());
+		});
+
+		test("keeps this tab's edit made after a discard's slot was found", async () => {
+			// Arrange
+			editStored("found");
+			await useWorkflowDrafts.getState().flush();
+			const found = slotAsFound(
+				useWorkflowDrafts.getState().drafts,
+				"Demo",
+				"raise-gas",
+				"stored",
+			);
+			editStored("mine");
+
+			// Act
+			const discarded = await useWorkflowDrafts
+				.getState()
+				.discard("Demo", "raise-gas", "stored", found);
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			expect(discarded).toBe(false);
+			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(
+				form("mine"),
+			);
+		});
+
 		test("writes a burst of edits to the browser once", async () => {
 			// Arrange
 			fakeTimers();

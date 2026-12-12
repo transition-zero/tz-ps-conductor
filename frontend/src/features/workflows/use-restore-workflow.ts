@@ -109,6 +109,7 @@ export function useRestoreWorkflow(project: string, name: string) {
 			const from = queryClient.getQueryData<StoredWorkflow>(
 				getGetWorkflowQueryKey(project, name, { version: versionId }),
 			)?.version.version_number;
+			await useWorkflowDrafts.getState().flush();
 			const confirmed = slotAsFound(
 				useWorkflowDrafts.getState().drafts,
 				project,

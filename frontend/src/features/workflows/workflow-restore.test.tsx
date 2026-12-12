@@ -372,6 +372,66 @@ test("keeps the changes another window made while the restore was sent", async (
 	});
 });
 
+test("discards the changes still unwritten as the restore is confirmed", async () => {
+	// Arrange
+	serveRestore(() => restoredAs(8));
+	await open();
+	const dialog = await openDialog();
+	editStored(50);
+
+	// Act
+	await userEvent.click(restoreButton(dialog));
+
+	// Assert
+	await screen.findByText("Saved v8");
+	expect(
+		screen.queryByText("Your later changes were kept in this browser."),
+	).toBeNull();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+	expect(localStorage.getItem("conductor:workflow-drafts")).not.toContain(
+		"raise-gas",
+	);
+});
+
+test("keeps another window's newer changes when this one's were unwritten as the restore was confirmed", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	await open();
+	const dialog = await openDialog();
+	editStored(50);
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	const later = {
+		form: { ...RAISE_GAS, name: "later" },
+		baseVersionId: V7.version.version_id,
+		edits: 2,
+	};
+	await anotherTab().locks.request("conductor:workflow-drafts", () =>
+		localStorage.setItem(
+			"conductor:workflow-drafts",
+			JSON.stringify({
+				state: { drafts: { Demo: { "raise-gas": { stored: later } } } },
+				version: 1,
+			}),
+		),
+	);
+
+	// Act
+	answer();
+
+	// Assert
+	expect(
+		await screen.findByText("Your later changes were kept in this browser."),
+	).toBeVisible();
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+	expect(
+		JSON.parse(localStorage.getItem("conductor:workflow-drafts") ?? "{}").state
+			.drafts,
+	).toEqual({ Demo: { "raise-gas": { stored: later } } });
+});
+
 test("sends one restore for a double click", async () => {
 	// Arrange
 	const sent = serveRestore(() => restoredAs(8));

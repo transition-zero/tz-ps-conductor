@@ -57,8 +57,9 @@ interface WorkflowDrafts {
 		form: WorkflowForm,
 		wanted?: () => boolean | Promise<boolean>,
 	) => Promise<boolean>;
-	// With `found`, from `slotAsFound`, discards only while the slot stands as found then,
-	// so no edit another window made since is lost; false when it kept the slot.
+	// With `found`, from `slotAsFound` once `flush` has written this tab's edits, drops
+	// this tab's slot only while it stands as found, and the stored one only while it does
+	// too, so no later edit here or in another window is lost; false when it kept either.
 	discard: (
 		project: string,
 		name: string,
@@ -832,37 +833,19 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					});
 				},
 				discard: async (project, name, slot, found) => {
-					await get().flush();
+					if (found === undefined) await get().flush();
 					return underLock(() => {
 						const key = historyKey(project, name, slot);
 						const fromStorage = latestDrafts(get().drafts);
-						if (found !== undefined) {
-							const {
-								drafts: inMemory,
-								unwritten,
-								cleanups,
-								fallbacks,
-							} = get();
-							const still = pending(
-								fromStorage,
-								unwritten,
-								cleanups,
-								fallbacks,
-							);
-							const latest = withUnwritten(
-								fromStorage,
-								inMemory,
-								still.unwritten,
-								still.restored,
-							);
-							if (slotText(latest, key) !== found) {
-								publish(fromStorage);
-								return false;
-							}
+						if (found !== undefined && slotText(get().drafts, key) !== found) {
+							publish(fromStorage);
+							return false;
 						}
-						const drafts = stored(
-							withSlot(fromStorage, project, name, slot, undefined),
-						);
+						const isStoredAsFound =
+							found === undefined || slotText(fromStorage, key) === found;
+						const drafts = isStoredAsFound
+							? stored(withSlot(fromStorage, project, name, slot, undefined))
+							: fromStorage;
 						const {
 							history,
 							unwritten,
@@ -880,7 +863,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							revisions: without(revisions, key),
 						});
 						publish(drafts);
-						return true;
+						return isStoredAsFound;
 					});
 				},
 				// A draft the new name already holds stays, and the old name keeps the one it displaced.
