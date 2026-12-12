@@ -1,6 +1,16 @@
+import { t } from "@lingui/core/macro";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { DRAFT_WRITE_PAUSE_MS } from "@/features/workflows/constants";
+import {
+	applyEdit,
+	applyRedo,
+	applyUndo,
+	type DraftHistory,
+	EMPTY_HISTORY,
+} from "@/features/workflows/draft-history";
+import { toast } from "@/ui/toast";
 
 export interface WorkflowDraft {
 	form: WorkflowForm;
@@ -31,7 +41,32 @@ interface WorkflowDrafts {
 	discard: (project: string, name: string, slot: DraftSlot) => Promise<void>;
 	moveProject: (from: string, to: string) => Promise<void>;
 	dropProject: (project: string) => Promise<void>;
+	// In memory only, by `historyKey`: the undo history ends with the tab.
+	history: Record<string, DraftHistory>;
+	// The slots this tab has changed since it last wrote them, by `historyKey`.
+	unwritten: Record<string, true>;
+	refused: boolean;
+	// Without the slot, `base` makes a stored workflow's on the version it was read at.
+	edit: (
+		project: string,
+		name: string,
+		slot: DraftSlot,
+		change: (form: WorkflowForm) => WorkflowForm,
+		options?: {
+			coalesce?: string;
+			base?: { form: WorkflowForm; baseVersionId: string };
+		},
+	) => void;
+	undo: (project: string, name: string, slot: DraftSlot) => void;
+	redo: (project: string, name: string, slot: DraftSlot) => void;
+	flush: () => Promise<void>;
 }
+
+export const historyKey = (project: string, name: string, slot: DraftSlot) =>
+	JSON.stringify([project, name, slot]);
+
+const readHistoryKey = (key: string) =>
+	JSON.parse(key) as [string, string, DraftSlot];
 
 const DRAFTS_KEY = "conductor:workflow-drafts";
 
@@ -102,6 +137,69 @@ function latestDrafts(inMemory: Drafts): Drafts {
 	}
 }
 
+function withSlot(
+	drafts: Drafts,
+	project: string,
+	name: string,
+	slot: DraftSlot,
+	draft: WorkflowDraft | undefined,
+): Drafts {
+	const slots = without(workflowSlotsOf(drafts, project, name) ?? {}, slot);
+	const named = without(projectDraftsOf(drafts, project), name);
+	const nextNamed =
+		draft === undefined && Object.keys(slots).length === 0
+			? named
+			: {
+					...named,
+					[name]: draft === undefined ? slots : { ...slots, [slot]: draft },
+				};
+	const others = without(drafts, project);
+	return Object.keys(nextNamed).length === 0
+		? others
+		: { ...others, [project]: nextNamed };
+}
+
+// Another tab's write replaces every slot but those this tab has yet to write.
+function withUnwritten(
+	drafts: Drafts,
+	inMemory: Drafts,
+	unwritten: Record<string, true>,
+): Drafts {
+	let merged = drafts;
+	for (const key of Object.keys(unwritten)) {
+		const [project, name, slot] = readHistoryKey(key);
+		merged = withSlot(
+			merged,
+			project,
+			name,
+			slot,
+			workflowDraftOf(inMemory, project, name, slot),
+		);
+	}
+	return merged;
+}
+
+// A slot's undo history holds only while no other tab has rewritten its form.
+function keptHistory(
+	history: Record<string, DraftHistory>,
+	before: Drafts,
+	after: Drafts,
+): Record<string, DraftHistory> {
+	const formOf = (drafts: Drafts, key: string) => {
+		const [project, name, slot] = readHistoryKey(key);
+		return JSON.stringify(workflowDraftOf(drafts, project, name, slot)?.form);
+	};
+	return Object.fromEntries(
+		Object.entries(history).filter(
+			([key]) =>
+				workflowDraftOf(after, ...readHistoryKey(key)) !== undefined &&
+				formOf(before, key) === formOf(after, key),
+		),
+	);
+}
+
+let pendingWrite: ReturnType<typeof setTimeout> | undefined;
+
 // Stored before the state changes, so a write the browser refuses changes nothing here.
 function stored(drafts: Drafts): Drafts {
 	localStorage.setItem(
@@ -120,81 +218,164 @@ async function underLock<T>(write: () => T | Promise<T>): Promise<T> {
 
 export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
-		(set, get) => ({
-			drafts: {},
-			create: (project, name, form, wanted) =>
-				underLock(async () => {
-					if (wanted !== undefined && !(await wanted())) return false;
-					const drafts = latestDrafts(get().drafts);
-					if (workflowDraftOf(drafts, project, name, "draft") !== undefined) {
-						set({ drafts });
-						return false;
-					}
-					set({
-						drafts: stored({
-							...drafts,
-							[project]: {
-								...projectDraftsOf(drafts, project),
-								[name]: {
-									...workflowSlotsOf(drafts, project, name),
-									draft: { form, edits: 0 },
-								},
-							},
-						}),
-					});
-					return true;
-				}),
-			discard: (project, name, slot) =>
-				underLock(() => {
-					const drafts = latestDrafts(get().drafts);
-					const projectDrafts = projectDraftsOf(drafts, project);
-					const kept = without(
-						workflowSlotsOf(drafts, project, name) ?? {},
+		(set, get) => {
+			// Publishes drafts read from storage, keeping this tab's unwritten edits.
+			const publish = (drafts: Drafts) => {
+				const { drafts: inMemory, unwritten, history } = get();
+				const next = withUnwritten(drafts, inMemory, unwritten);
+				set({ drafts: next, history: keptHistory(history, inMemory, next) });
+			};
+			const scheduleWrite = () => {
+				clearTimeout(pendingWrite);
+				pendingWrite = setTimeout(
+					() => void get().flush(),
+					DRAFT_WRITE_PAUSE_MS,
+				);
+			};
+			const step = (
+				project: string,
+				name: string,
+				slot: DraftSlot,
+				apply: (
+					draft: WorkflowDraft,
+					history: DraftHistory,
+				) => [WorkflowDraft, DraftHistory] | undefined,
+				base?: WorkflowDraft,
+			) => {
+				const { drafts, history, unwritten } = get();
+				const key = historyKey(project, name, slot);
+				const draft = workflowDraftOf(drafts, project, name, slot) ?? base;
+				if (draft === undefined) return;
+				const applied = apply(draft, history[key] ?? EMPTY_HISTORY);
+				if (applied === undefined) return;
+				set({
+					drafts: withSlot(drafts, project, name, slot, applied[0]),
+					history: { ...history, [key]: applied[1] },
+					unwritten: { ...unwritten, [key]: true },
+				});
+				scheduleWrite();
+			};
+			return {
+				drafts: {},
+				history: {},
+				unwritten: {},
+				refused: false,
+				edit: (project, name, slot, change, options = {}) => {
+					const { coalesce, base } = options;
+					step(
+						project,
+						name,
 						slot,
+						(draft, history) =>
+							applyEdit(draft, history, change, coalesce, Date.now()),
+						slot === "stored" && base !== undefined
+							? { ...base, edits: 0 }
+							: undefined,
 					);
-					const rest =
-						Object.keys(kept).length === 0
-							? without(projectDrafts, name)
-							: { ...projectDrafts, [name]: kept };
-					const others = without(drafts, project);
-					set({
-						drafts: stored(
-							Object.keys(rest).length === 0
-								? others
-								: { ...others, [project]: rest },
-						),
+				},
+				undo: (project, name, slot) => step(project, name, slot, applyUndo),
+				redo: (project, name, slot) => step(project, name, slot, applyRedo),
+				flush: async () => {
+					clearTimeout(pendingWrite);
+					if (Object.keys(get().unwritten).length === 0) return;
+					await underLock(() => {
+						const { drafts: inMemory, unwritten } = get();
+						if (Object.keys(unwritten).length === 0) return;
+						const merged = withUnwritten(
+							latestDrafts(inMemory),
+							inMemory,
+							unwritten,
+						);
+						try {
+							stored(merged);
+						} catch {
+							if (!get().refused)
+								toast.add({
+									title: t`Could not keep your changes in this browser. They stay while this tab is open.`,
+									type: "error",
+								});
+							set({ refused: true });
+							return;
+						}
+						set({
+							drafts: merged,
+							unwritten: {},
+							refused: false,
+							history: keptHistory(get().history, inMemory, merged),
+						});
 					});
-				}),
-			// A draft the new name already holds stays, and the old name keeps the one it displaced.
-			moveProject: (from, to) =>
-				underLock(() => {
-					const drafts = latestDrafts(get().drafts);
-					const moving = projectDraftsOf(drafts, from);
-					if (moving === NO_DRAFTS || from === to) {
-						set({ drafts });
-						return;
-					}
-					const target = projectDraftsOf(drafts, to);
-					const kept = Object.fromEntries(
-						Object.entries(moving).filter(([name]) =>
-							Object.hasOwn(target, name),
-						),
-					);
-					set({
-						drafts: stored({
-							...without(drafts, from),
-							[to]: { ...moving, ...target },
-							...(Object.keys(kept).length > 0 && { [from]: kept }),
-						}),
+				},
+				create: async (project, name, form, wanted) => {
+					await get().flush();
+					return underLock(async () => {
+						if (wanted !== undefined && !(await wanted())) return false;
+						const drafts = latestDrafts(get().drafts);
+						if (workflowDraftOf(drafts, project, name, "draft") !== undefined) {
+							publish(drafts);
+							return false;
+						}
+						publish(
+							stored(
+								withSlot(drafts, project, name, "draft", { form, edits: 0 }),
+							),
+						);
+						return true;
 					});
-				}),
-			dropProject: (project) =>
-				underLock(() => {
-					set({
-						drafts: stored(without(latestDrafts(get().drafts), project)),
+				},
+				discard: async (project, name, slot) => {
+					await get().flush();
+					return underLock(() => {
+						const drafts = stored(
+							withSlot(
+								latestDrafts(get().drafts),
+								project,
+								name,
+								slot,
+								undefined,
+							),
+						);
+						const key = historyKey(project, name, slot);
+						const { history, unwritten } = get();
+						set({
+							history: without(history, key),
+							unwritten: without(unwritten, key),
+						});
+						publish(drafts);
 					});
-				}),
-		}),
+				},
+				// A draft the new name already holds stays, and the old name keeps the one it displaced.
+				moveProject: async (from, to) => {
+					await get().flush();
+					return underLock(() => {
+						const drafts = latestDrafts(get().drafts);
+						const moving = projectDraftsOf(drafts, from);
+						if (moving === NO_DRAFTS || from === to) {
+							publish(drafts);
+							return;
+						}
+						const target = projectDraftsOf(drafts, to);
+						const kept = Object.fromEntries(
+							Object.entries(moving).filter(([name]) =>
+								Object.hasOwn(target, name),
+							),
+						);
+						publish(
+							stored({
+								...without(drafts, from),
+								[to]: { ...moving, ...target },
+								...(Object.keys(kept).length > 0 && { [from]: kept }),
+							}),
+						);
+					});
+				},
+				dropProject: async (project) => {
+					await get().flush();
+					return underLock(() => {
+						publish(stored(without(latestDrafts(get().drafts), project)));
+					});
+				},
+			};
+		},
 		{
 			name: DRAFTS_KEY,
 			// Read-only: each change writes once itself, under the lock, before it
@@ -207,17 +388,32 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 			version: DRAFTS_VERSION,
 			migrate: (stored, version) => ({ drafts: storedDrafts(stored, version) }),
 			partialize: ({ drafts }) => ({ drafts }),
-			merge: (stored, current) => ({
-				...current,
-				drafts: storedDrafts(stored),
-			}),
+			merge: (persisted, current) => {
+				const drafts = withUnwritten(
+					storedDrafts(persisted),
+					current.drafts,
+					current.unwritten,
+				);
+				return {
+					...current,
+					drafts,
+					history: keptHistory(current.history, current.drafts, drafts),
+				};
+			},
 		},
 	),
 );
 
 // Another tab's write lands here before this tab writes over it; a null key is a clear.
-if (typeof window !== "undefined")
+// A closing or hidden page writes its pending edits at once.
+if (typeof window !== "undefined") {
 	window.addEventListener("storage", (event) => {
 		if (event.key === DRAFTS_KEY || event.key === null)
 			void underLock(() => useWorkflowDrafts.persist.rehydrate());
 	});
+	const flush = () => void useWorkflowDrafts.getState().flush();
+	window.addEventListener("pagehide", flush);
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "hidden") flush();
+	});
+}

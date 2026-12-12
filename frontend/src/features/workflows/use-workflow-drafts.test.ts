@@ -1,12 +1,15 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	type Drafts,
+	historyKey,
 	useWorkflowDrafts,
 	type WorkflowSlots,
 } from "@/features/workflows/use-workflow-drafts";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import { waitFor } from "@/test/render";
 import { anotherTab, holdElsewhere, withoutWebLocks } from "@/test/web-locks";
+import { toast } from "@/ui/toast";
 
 const form = (name: string) => ({ name, variables: [], steps: [] });
 
@@ -489,5 +492,191 @@ describe("useWorkflowDrafts", () => {
 		// Assert
 		expect(created).toBe(true);
 		expect(Object.keys(storedDrafts().Demo)).toEqual(["raise-gas"]);
+	});
+
+	describe("editing", () => {
+		const renamed = (name: string) => (held: WorkflowForm) => ({
+			...held,
+			name,
+		});
+
+		const base = { form: form("raise-gas"), baseVersionId: "v7" };
+
+		const editStored = (name: string, coalesce?: string) =>
+			useWorkflowDrafts
+				.getState()
+				.edit("Demo", "raise-gas", "stored", renamed(name), {
+					coalesce,
+					base,
+				});
+
+		const fakeTimers = () => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+		};
+
+		test("makes a stored workflow's draft on its first edit, on the version it was read at", () => {
+			// Act
+			editStored("edited");
+
+			// Assert
+			expect(useWorkflowDrafts.getState().drafts).toEqual({
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("edited"), baseVersionId: "v7", edits: 1 },
+					},
+				},
+			});
+		});
+
+		test("writes a burst of edits to the browser once", async () => {
+			// Arrange
+			fakeTimers();
+			const setItem = vi.spyOn(Storage.prototype, "setItem");
+			onTestFinished(() => setItem.mockRestore());
+			const draftWrites = () =>
+				setItem.mock.calls.filter(([key]) => key === KEY).length;
+
+			// Act
+			for (const name of ["a", "b", "c", "d", "e"]) {
+				editStored(name);
+				await vi.advanceTimersByTimeAsync(100);
+			}
+			await vi.advanceTimersByTimeAsync(399);
+			const before = draftWrites();
+			await vi.advanceTimersByTimeAsync(1);
+
+			// Assert
+			expect(before).toBe(0);
+			expect(draftWrites()).toBe(1);
+			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(form("e"));
+		});
+
+		test("writes pending edits when the page hides", async () => {
+			// Arrange
+			editStored("edited");
+
+			// Act
+			window.dispatchEvent(new Event("pagehide"));
+
+			// Assert
+			await expect
+				.poll(() => storedDrafts()?.Demo?.["raise-gas"]?.stored?.form)
+				.toEqual(form("edited"));
+		});
+
+		test("keeps the undo history out of the browser", async () => {
+			// Arrange
+			editStored("a");
+			editStored("b");
+
+			// Act
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			const raw = localStorage.getItem(KEY) ?? "";
+			expect(raw).not.toMatch(/past|future|history|unwritten/);
+			expect(
+				useWorkflowDrafts.getState().history[
+					historyKey("Demo", "raise-gas", "stored")
+				]?.past,
+			).toHaveLength(2);
+		});
+
+		test("keeps this tab's unwritten edits when another tab writes", async () => {
+			// Arrange
+			editStored("edited");
+			writeFromOtherTab({ Other: { retire: draft("retire") } });
+
+			// Act
+			window.dispatchEvent(
+				new StorageEvent("storage", { key: KEY, storageArea: localStorage }),
+			);
+			await expect
+				.poll(() => Object.keys(useWorkflowDrafts.getState().drafts))
+				.toEqual(["Other", "Demo"]);
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			const expected = {
+				Other: { retire: draft("retire") },
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("edited"), baseVersionId: "v7", edits: 1 },
+					},
+				},
+			};
+			expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			expect(storedDrafts()).toEqual(expected);
+		});
+
+		test("forgets the undo history of a draft another tab rewrote", async () => {
+			// Arrange
+			editStored("edited");
+			await useWorkflowDrafts.getState().flush();
+			writeFromOtherTab({
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("theirs"), baseVersionId: "v7", edits: 3 },
+					},
+				},
+			});
+
+			// Act
+			await useWorkflowDrafts.persist.rehydrate();
+
+			// Assert
+			const state = useWorkflowDrafts.getState();
+			expect(state.drafts.Demo?.["raise-gas"]?.stored?.form).toEqual(
+				form("theirs"),
+			);
+			expect(state.history).toEqual({});
+		});
+
+		test("keeps the edits in memory when the browser refuses the write", async () => {
+			// Arrange
+			const add = vi.spyOn(toast, "add");
+			onTestFinished(() => add.mockRestore());
+			refuseLocalStorageWrites(KEY);
+			editStored("a");
+			await useWorkflowDrafts.getState().flush();
+
+			// Act
+			editStored("b");
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form,
+			).toEqual(form("b"));
+			expect(add).toHaveBeenCalledTimes(1);
+			expect(add).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title:
+						"Could not keep your changes in this browser. They stay while this tab is open.",
+				}),
+			);
+		});
+
+		test("undoes and redoes an edit", () => {
+			// Arrange
+			editStored("a");
+			editStored("b");
+			const { undo, redo } = useWorkflowDrafts.getState();
+
+			// Act
+			undo("Demo", "raise-gas", "stored");
+			const undone =
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored;
+			redo("Demo", "raise-gas", "stored");
+
+			// Assert
+			expect(undone).toMatchObject({ form: form("a"), edits: 1 });
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+			).toMatchObject({ form: form("b"), edits: 2 });
+		});
 	});
 });

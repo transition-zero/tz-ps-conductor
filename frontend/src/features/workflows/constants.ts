@@ -132,3 +132,9 @@ export const PYTHON_TOKEN_CLASSES: Record<PythonTokenKind, string | undefined> =
 		attribute: undefined,
 		plain: undefined,
 	};
+
+export const UNDO_HISTORY = 100;
+
+export const UNDO_COALESCE_MS = 1500;
+
+export const DRAFT_WRITE_PAUSE_MS = 500;
