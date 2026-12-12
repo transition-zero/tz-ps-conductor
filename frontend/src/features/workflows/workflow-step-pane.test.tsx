@@ -777,6 +777,61 @@ test("shows a number parameter set to text as JSON rather than an empty box", as
 	);
 });
 
+test("keeps the focus in a number parameter's JSON box as what is typed becomes a number", async () => {
+	// Arrange
+	serveExtra([
+		{ kind: "step", id: "cap", step: "extra.capped", input: "Infinity" },
+	]);
+	await open("cap");
+	const box = await (await pane()).findByLabelText("Limit");
+
+	// Act
+	await userEvent.clear(box);
+	await typeIn(box, "5");
+
+	// Assert
+	expect(box).toHaveFocus();
+	expect(box).toHaveValue("5");
+	expect(draftNode("cap")).toMatchObject({ input: 5 });
+});
+
+test("keeps the focus in an amount's JSON box as what is typed becomes a number", async () => {
+	// Arrange
+	server.use(...GENERATOR_HANDLERS);
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [
+					{
+						kind: "step",
+						id: "raise",
+						step: "workflow.change",
+						keywords: {
+							component_type: "Generator",
+							name: "gas",
+							carrier: { $set: { a: 1 } },
+						},
+					},
+				],
+			}),
+		),
+	);
+	await open("raise");
+	const box = await (await pane()).findByLabelText("Amount of carrier");
+
+	// Act
+	await userEvent.clear(box);
+	await typeIn(box, "5");
+
+	// Assert
+	expect(box).toHaveFocus();
+	expect(box).toHaveValue("5");
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { carrier: { $set: 5 } },
+	});
+});
+
 test("edits an amount of thousands without regrouping it as it is typed", async () => {
 	// Arrange
 	serveRaise({ $add: 1500 });

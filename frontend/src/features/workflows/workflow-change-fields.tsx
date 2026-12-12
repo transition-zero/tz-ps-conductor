@@ -42,6 +42,9 @@ const NUMBER = { kind: "number", is_nullable: false } as const;
 const amountText = (operand: WorkflowValue) =>
 	operand === null ? "" : String(operand);
 
+const isStructured = (operand: WorkflowValue) =>
+	typeof operand === "object" && operand !== null;
+
 function WorkflowChangeFieldsAmount({
 	label,
 	operand,
@@ -61,10 +64,12 @@ function WorkflowChangeFieldsAmount({
 	const [held, setHeld] = useState(operand);
 	const [text, setText] = useState(() => amountText(operand));
 	const [problem, setProblem] = useState(false);
+	const [isJson, setIsJson] = useState(() => isStructured(operand));
 	if (JSON.stringify(held) !== JSON.stringify(operand)) {
 		setHeld(operand);
 		setText(amountText(operand));
 		setProblem(false);
+		setIsJson(isStructured(operand));
 	}
 	const write = (next: WorkflowValue) => {
 		setHeld(next);
@@ -79,11 +84,11 @@ function WorkflowChangeFieldsAmount({
 			<Label htmlFor={id}>{t`Amount`}</Label>
 			{reference === undefined ? (
 				<div className="flex items-start gap-1">
-					{typeof operand === "object" && operand !== null ? (
+					{isJson ? (
 						<WorkflowJsonField
 							id={id}
 							label={label}
-							value={operand}
+							value={operand ?? undefined}
 							onChange={(next) => write(next ?? null)}
 						/>
 					) : (

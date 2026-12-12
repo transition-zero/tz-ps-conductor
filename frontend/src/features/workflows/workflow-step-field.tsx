@@ -13,6 +13,7 @@ import {
 } from "@/features/workflows/form";
 import type { Scope } from "@/features/workflows/scope";
 import { readInputValue, readKeyword } from "@/features/workflows/steps";
+import { useControlKind } from "@/features/workflows/use-control-kind";
 import { useNamedArguments } from "@/features/workflows/use-named-arguments";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
@@ -127,7 +128,7 @@ function WorkflowStepFieldFixed({
 	placeholder,
 	scope,
 	isNewNetwork = false,
-	onChange,
+	onChange: change,
 }: {
 	id: string;
 	label: string;
@@ -140,9 +141,14 @@ function WorkflowStepFieldFixed({
 }): ReactNode {
 	const { t } = useLingui();
 	const { form } = useWorkflowEditing();
+	const [kind, wrote] = useControlKind(type, value);
+	const onChange: WorkflowValueChange = (next, alsoChange) => {
+		wrote(next);
+		change(next, alsoChange);
+	};
 	const held = (current: WorkflowValue | undefined, fallback?: string) =>
 		current === null ? t`none` : current === "" ? '""' : fallback;
-	switch (controlFor(type, value)) {
+	switch (kind) {
 		case "text":
 			return (
 				<Textarea
