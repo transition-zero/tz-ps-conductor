@@ -9,4 +9,5 @@ export function refuseLocalStorageWrites(key: string) {
 			setItem.call(this, each, value);
 		});
 	onTestFinished(() => refused.mockRestore());
+	return () => refused.mockRestore();
 }

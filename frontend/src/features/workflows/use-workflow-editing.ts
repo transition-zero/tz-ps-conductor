@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useCallback } from "react";
+import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import {
 	type DraftSlot,
@@ -27,7 +28,10 @@ export interface WorkflowEditing {
 /** The form the editor shows, and how to change it: each change lands in its draft. */
 export function useWorkflowEditing(): WorkflowEditing {
 	const { project, workflow } = routeApi.useParams();
-	const slot = routeApi.useRouteContext({ select: (context) => context.opens });
+	const opens = routeApi.useRouteContext({
+		select: (context) => context.opens,
+	});
+	const slot = useEditedSlot(project, workflow, opens);
 	const form = useShownWorkflow(project, workflow, slot)?.form ?? null;
 	const stored = useQuery({
 		...getGetWorkflowQueryOptions(project, workflow),

@@ -442,7 +442,7 @@ test("opens an unreadable workflow read-only with its reason", async () => {
 	// Arrange
 	server.use(
 		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", null, {
+			storedWorkflow("raise-gas", null, 1, {
 				unreadable_reason: "No step package tz-extra is installed.",
 				code: RAISE_GAS_CODE,
 			}),
@@ -467,7 +467,7 @@ test("opens an unreadable workflow on the Code tab", async () => {
 	// Arrange
 	server.use(
 		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", null, {
+			storedWorkflow("raise-gas", null, 1, {
 				unreadable_reason: null,
 				code: RAISE_GAS_CODE,
 			}),

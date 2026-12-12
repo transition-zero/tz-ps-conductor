@@ -29,9 +29,11 @@ export function WorkflowListItems({
 	label,
 	items,
 	itemType,
+	describedBy,
 	onChange,
 }: {
 	label: string;
+	describedBy?: string;
 	items: readonly WorkflowValue[];
 	itemType: WorkflowStepValueType | undefined;
 	onChange: (items: WorkflowValue[]) => void;
@@ -99,8 +101,12 @@ export function WorkflowListItems({
 			{choices === undefined ? (
 				<Input
 					aria-label={t`Add to ${label}`}
-					aria-invalid={problem || undefined}
-					aria-describedby={problem ? problemId : undefined}
+					aria-invalid={problem || describedBy !== undefined || undefined}
+					aria-describedby={
+						[problem ? problemId : undefined, describedBy]
+							.filter((each) => each !== undefined)
+							.join(" ") || undefined
+					}
 					value={adding}
 					placeholder={t`Add an item`}
 					inputMode={isNumber ? "decimal" : undefined}
@@ -131,7 +137,12 @@ export function WorkflowListItems({
 						if (chosen !== undefined) onChange([...items, chosen.value]);
 					}}
 				>
-					<SelectTrigger aria-label={t`Add to ${label}`} className="w-full">
+					<SelectTrigger
+						aria-label={t`Add to ${label}`}
+						aria-invalid={describedBy !== undefined || undefined}
+						aria-describedby={describedBy}
+						className="w-full"
+					>
 						<span className="text-foreground-faint">{t`Add an item`}</span>
 					</SelectTrigger>
 					<SelectContent>

@@ -357,9 +357,12 @@ here, in the same pull request.
 | 16 | `GET /workflow-variable-types` names the network type `NetworkRef`, as the POC does, but a stored form writes a network variable as `Annotated[NetworkRef, OfFramework("<framework>")]` and the parser refuses a bare `NetworkRef`; the editor must build the framework form for it | Covered by the catalog; the editor maps it | — | 4b |
 | 17 | `add_step` validates an expression parameter but not a nullable one: `_find_marker` reads only a top-level `Annotated`, so a `None` value needs a rule | Not validated; the catalog describes such a parameter as a nullable expression | — | later |
 | 18 | A workflow `title` or `description` holding text UTF-8 cannot encode answers 500 on create, save, copy and restore, because it fails before anything is written; validate both before writing, in a layer this epic's rungs do not reach | Missing | None | later |
+| 19 | A workflow refusal carries `position` and `end`, from check and from save, so an expression's refusal is underlined without parsing "at position N" from the message | Missing; check's `PlacedError` has neither, and a save's `invalid-workflow` errors carry them only in the schema (only `invalid-constraints` and `invalid-derived-values` set them) | None | later; 4c reads the message meanwhile |
+| 20 | The 412 a stale save answers names the newer version, for "Someone saved version N" | Missing as a field: the `detail` names the newer version id in prose only; 4c re-reads `GET …/workflows/{name}` for its number | None | later |
 | 21 | Expression completions from a framework alone, for a workflow with no fixed network | Missing; offers need a network | None | later |
 | 23 | A control for `attribute_changes` parameters | The catalog lists the kind; the prototype had no control | — | 4b |
 | 24 | `GET /workflow-variable-types` gives an Enum type's allowed values, so an input of that type picks its default from a list | Missing; a type has only `name` and `label`, so the editor takes the default as text | None | later |
+| 29 | Check and save refuse a Save step that names neither or both of `as_new_version_of` and `as_new_network`, as a run does | Missing; only `validate_save_target`, at run time | None | later; 4c checks it in the client |
 
 ## Rungs
 

@@ -2,11 +2,12 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 import { findNode } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
+import { scrollToNode } from "@/features/workflows/utils";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowInputs } from "@/features/workflows/workflow-inputs";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -20,6 +21,9 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const column = buildColumn(form, steps);
 	const [focused, setFocused] = useState<string>();
+	useEffect(() => {
+		if (selected !== undefined) scrollToNode(selected);
+	}, [selected]);
 	const holds = (id: string | undefined) =>
 		id !== undefined && findNode(form, id) !== undefined;
 	const stop = [focused, selected].find(holds) ?? column[0]?.id;

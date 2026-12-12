@@ -11,6 +11,10 @@ import {
 	listFinishedWhen,
 	removeStep,
 } from "@/features/workflows/form";
+import {
+	keyedProblems,
+	type WorkflowProblem,
+} from "@/features/workflows/problems";
 import { findScope } from "@/features/workflows/scope";
 import {
 	findInputParameter,
@@ -19,10 +23,14 @@ import {
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
-import { WorkflowStepField } from "@/features/workflows/workflow-step-field";
+import {
+	WorkflowStepField,
+	WorkflowStepFieldProblems,
+} from "@/features/workflows/workflow-step-field";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
@@ -36,13 +44,20 @@ function Field({
 	value,
 	placeholder,
 	isCode,
+	problems,
 }: {
 	label: string;
 	value: string;
 	placeholder?: string;
 	isCode?: boolean;
+	problems: WorkflowProblem[];
 }) {
 	const id = useId();
+	const problemId = useId();
+	const described = {
+		"aria-describedby": problems.length === 0 ? undefined : problemId,
+		"aria-invalid": problems.length > 0 || undefined,
+	};
 	return (
 		<div className="grid gap-1.5">
 			<Label htmlFor={id}>{label}</Label>
@@ -51,6 +66,7 @@ function Field({
 					id={id}
 					readOnly
 					value={value}
+					{...described}
 					className={isCode ? "font-mono" : undefined}
 				/>
 			) : (
@@ -59,9 +75,11 @@ function Field({
 					readOnly
 					value={value}
 					placeholder={placeholder}
+					{...described}
 					className={isCode ? "font-mono" : undefined}
 				/>
 			)}
+			<WorkflowStepFieldProblems id={problemId} problems={problems} />
 		</div>
 	);
 }
@@ -79,6 +97,7 @@ export function WorkflowStepPane({
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const { edit } = useWorkflowEditing();
 	const navigate = routeApi.useNavigate();
+	const problems = useStepProblems(selected ?? "");
 	const node: IdNode | undefined =
 		form === null || selected === undefined
 			? undefined
@@ -87,20 +106,60 @@ export function WorkflowStepPane({
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
 		);
-	const heading = (label: string) => (
-		<h2 className="flex items-baseline gap-2 text-base font-semibold">
-			{label}
-			<span className="font-mono text-sm font-normal text-foreground-faint">
-				{node.id}
-			</span>
-		</h2>
+	const fieldNames = new Set<string>();
+	if (node.kind === "loop_until") {
+		fieldNames.add("max_passes");
+		fieldNames.add("on_limit");
+	} else if (node.kind === "for_each") {
+		if (node.start != null) fieldNames.add("start");
+		fieldNames.add("items");
+	} else if (node.kind === "condition") fieldNames.add("condition");
+	else {
+		const shownStep = findStep(steps, node.step);
+		for (const parameter of shownStep?.parameters ?? [])
+			if (parameter.type.kind !== "attribute_changes")
+				fieldNames.add(parameter.name);
+		if (
+			shownStep?.parameters.some(
+				(each) => each.type.kind === "attribute_changes",
+			)
+		)
+			for (const name of Object.keys(node.keywords ?? {})) fieldNames.add(name);
+	}
+	const headed = problems.filter(
+		(problem) =>
+			problem.parameter === undefined || !fieldNames.has(problem.parameter),
 	);
-	const field = (label: string, value: WorkflowValue | undefined) => (
+	const heading = (label: string) => (
+		<>
+			<h2 className="flex items-baseline gap-2 text-base font-semibold">
+				{label}
+				<span className="font-mono text-sm font-normal text-foreground-faint">
+					{node.id}
+				</span>
+			</h2>
+			{keyedProblems(headed).map(([key, problem]) => (
+				<p key={key} className="text-xs text-destructive">
+					{problem.message}
+				</p>
+			))}
+		</>
+	);
+	const field = (
+		label: string,
+		value: WorkflowValue | undefined,
+		parameter?: string,
+	) => (
 		<Field
 			key={label}
 			label={label}
 			value={formatValue(value)}
 			isCode={isCode(value)}
+			problems={
+				parameter === undefined
+					? []
+					: problems.filter((problem) => problem.parameter === parameter)
+			}
 		/>
 	);
 	if (node.kind !== "step") {
@@ -119,18 +178,22 @@ export function WorkflowStepPane({
 						field(isNumbered ? t`Gives (${n})` : t`Gives`, test.value),
 					];
 				}),
-				field(t`At most`, node.max_passes ?? undefined),
+				field(t`At most`, node.max_passes ?? undefined, "max_passes"),
 				field(
 					t`At the limit`,
 					node.on_limit === "stop" ? t`stop` : t`carry on`,
+					"on_limit",
 				),
 			];
 		} else if (node.kind === "for_each") {
 			fields = [
-				...(node.start != null ? [field(t`Starting from`, node.start)] : []),
-				field(t`Items`, node.items ?? undefined),
+				...(node.start != null
+					? [field(t`Starting from`, node.start, "start")]
+					: []),
+				field(t`Items`, node.items ?? undefined, "items"),
 			];
-		} else fields = [field(t`Condition`, node.condition ?? undefined)];
+		} else
+			fields = [field(t`Condition`, node.condition ?? undefined, "condition")];
 		const labels = {
 			loop_until: t`Loop until`,
 			for_each: t`For each`,
@@ -229,6 +292,9 @@ export function WorkflowStepPane({
 						parameter={parameter}
 						isInput={parameter === input}
 						scope={scope}
+						problems={problems.filter(
+							(problem) => problem.parameter === parameter.name,
+						)}
 					/>
 				),
 			)}

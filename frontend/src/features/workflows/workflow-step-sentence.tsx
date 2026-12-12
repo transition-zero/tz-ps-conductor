@@ -18,6 +18,7 @@ import {
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useNamedArguments } from "@/features/workflows/use-named-arguments";
+import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChanges } from "@/features/workflows/workflow-changes";
@@ -37,11 +38,19 @@ function Glue({ children }: { children: ReactNode }) {
 }
 
 /** A step's values as a sentence: what it reads, then each value worth showing on the rail. */
-export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
+export function WorkflowStepSentence({
+	item,
+	problemsId,
+}: {
+	item: ColumnStep;
+	// The id of the step's problem list, whose `n`th line is `<problemsId>-<n>`.
+	problemsId: string;
+}) {
 	const { t } = useLingui();
 	const { node, step } = item;
 	const { form, edit } = useWorkflowEditing();
 	const named = useNamedArguments(node);
+	const problems = useStepProblems(node.id);
 	const [pickedTarget, setPickedTarget] = useState<string>();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
@@ -75,51 +84,67 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 			: [];
 	const isOneOf = oneOf.length > 1;
 	const parts: ReactNode[] = [];
+	const problemOf = (names: readonly string[]) =>
+		problems.find(
+			(problem) =>
+				problem.parameter !== undefined && names.includes(problem.parameter),
+		);
 	const shown = (
 		parameter: WorkflowStepParameter,
 		value: WorkflowValue | undefined,
 		label: ReactNode,
 		isInput = false,
 		key = parameter.name,
-	) => (
-		<span key={key} className="inline-flex items-center gap-1.5">
-			{label}
-			<WorkflowValueControl
-				key={parameter.name}
-				type={parameter.type}
-				value={value}
-				placeholder={
-					parameter.default == null
-						? undefined
-						: formatValue(
-								parameter.default,
-								parameter.type.kind === "expression" &&
-									typeof parameter.default !== "string",
-							)
-				}
-				tone={parameter.type.kind === "expression" ? "code" : "plain"}
-				scope={scope}
-				label={capitalised(parameter.name)}
-				pinsNetwork
-				isNewNetwork={
-					step.name === SAVE_STEP && parameter.name === "as_new_network"
-				}
-				onChange={(next, alsoChange) =>
-					edit(
-						(current) =>
-							setArgument(
-								alsoChange === undefined ? current : alsoChange(current),
-								node.id,
-								parameter.name,
-								next,
-								isInput && !named.has(parameter.name),
-							),
-						`${node.id}:${parameter.name}`,
-					)
-				}
-			/>
-		</span>
-	);
+	) => {
+		const problem = problemOf(
+			oneOf.includes(parameter) ? SAVE_TARGETS : [parameter.name],
+		);
+		return (
+			<span key={key} className="inline-flex items-center gap-1.5">
+				{label}
+				<WorkflowValueControl
+					key={parameter.name}
+					type={parameter.type}
+					value={value}
+					placeholder={
+						parameter.default == null
+							? undefined
+							: formatValue(
+									parameter.default,
+									parameter.type.kind === "expression" &&
+										typeof parameter.default !== "string",
+								)
+					}
+					tone={parameter.type.kind === "expression" ? "code" : "plain"}
+					scope={scope}
+					label={capitalised(parameter.name)}
+					problem={problem}
+					describedBy={
+						problem === undefined
+							? undefined
+							: `${problemsId}-${problems.indexOf(problem)}`
+					}
+					pinsNetwork
+					isNewNetwork={
+						step.name === SAVE_STEP && parameter.name === "as_new_network"
+					}
+					onChange={(next, alsoChange) =>
+						edit(
+							(current) =>
+								setArgument(
+									alsoChange === undefined ? current : alsoChange(current),
+									node.id,
+									parameter.name,
+									next,
+									isInput && !named.has(parameter.name),
+								),
+							`${node.id}:${parameter.name}`,
+						)
+					}
+				/>
+			</span>
+		);
+	};
 
 	for (const [index, parameter] of step.parameters.entries()) {
 		if (isOneOf && oneOf.includes(parameter)) {
@@ -173,6 +198,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 					node={node}
 					declared={declared}
 					scope={scope}
+					problemsId={problemsId}
 				/>,
 			);
 			continue;

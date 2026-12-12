@@ -27,6 +27,12 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 		slots.draft === undefined ? [] : [name],
 	);
 
+export function scrollToNode(id: string) {
+	document
+		.querySelector(`[data-workflow-node="${CSS.escape(id)}"]`)
+		?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 // A pending or failed read counts as available; only the server's own no withholds them.
 export const workflowsAvailable = (capabilities: Capabilities | undefined) =>
 	capabilities?.workflow_runs.is_available !== false;

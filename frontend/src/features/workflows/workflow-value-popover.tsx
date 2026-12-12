@@ -23,6 +23,8 @@ export function WorkflowValuePopover<T>({
 	startsOpen = false,
 	onDismiss,
 	className,
+	invalid = false,
+	describedBy,
 	children,
 }: {
 	label: string;
@@ -34,6 +36,8 @@ export function WorkflowValuePopover<T>({
 	startsOpen?: boolean;
 	onDismiss?: () => void;
 	className?: string;
+	invalid?: boolean;
+	describedBy?: string;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -63,14 +67,23 @@ export function WorkflowValuePopover<T>({
 				setOpen(next);
 			}}
 		>
-			<PopoverTrigger aria-label={label} className={className}>
+			<PopoverTrigger
+				aria-label={label}
+				aria-invalid={invalid || undefined}
+				aria-describedby={describedBy}
+				className={className}
+			>
 				{children}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-64 gap-1.5 p-2">
 				<Input
 					aria-label={label}
-					aria-invalid={problem !== undefined || undefined}
-					aria-describedby={problem === undefined ? undefined : problemId}
+					aria-invalid={problem !== undefined || invalid || undefined}
+					aria-describedby={
+						[problem === undefined ? undefined : problemId, describedBy]
+							.filter(Boolean)
+							.join(" ") || undefined
+					}
 					value={draft}
 					inputMode={inputMode}
 					spellCheck={false}

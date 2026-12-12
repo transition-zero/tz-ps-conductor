@@ -3,6 +3,8 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { findStepLines } from "@/features/workflows/code-lines";
 import type { WorkflowCheckState } from "@/features/workflows/use-workflow-check";
+import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
+import { scrollToNode } from "@/features/workflows/utils";
 import { WorkflowPython } from "@/features/workflows/workflow-python";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -26,6 +28,9 @@ export function WorkflowCodePane({
 	const { t } = useLingui();
 	const navigate = routeApi.useNavigate();
 	const { code, refusal } = check;
+	const placed = useWorkflowProblemsContext()?.problems.find(
+		(problem) => problem.source === "check",
+	)?.stepId;
 	const marked = useMemo(
 		() =>
 			code === undefined || selectedStep === undefined
@@ -76,7 +81,7 @@ export function WorkflowCodePane({
 						<ScrollArea className="max-h-24 min-w-0 grow">
 							<span className="block wrap-anywhere">{refusal.message}</span>
 						</ScrollArea>
-						{refusal.step_id !== null && (
+						{placed !== undefined && (
 							<Button
 								variant="outline"
 								size="sm"
@@ -85,10 +90,10 @@ export function WorkflowCodePane({
 									void navigate({
 										search: (prev) => ({
 											...prev,
-											step: refusal.step_id ?? undefined,
+											step: placed,
 										}),
 										replace: true,
-									})
+									}).then(() => scrollToNode(placed))
 								}
 							>
 								{t`Show the step`}

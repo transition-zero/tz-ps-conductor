@@ -11,6 +11,7 @@ import { readsNumberIn, type Scope } from "@/features/workflows/scope";
 import { useAttributeProblem } from "@/features/workflows/use-attribute-problem";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
+import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { nextAttribute, workflowFramework } from "@/features/workflows/utils";
 import { operandFor, readChangeOf } from "@/features/workflows/values";
@@ -31,15 +32,18 @@ export function WorkflowChanges({
 	node,
 	declared,
 	scope,
+	problemsId,
 }: {
 	node: WorkflowStepNode;
 	declared: ReadonlySet<string>;
 	scope: Scope;
+	problemsId: string;
 }) {
 	const { t } = useLingui();
 	const { form, edit } = useWorkflowEditing();
 	const words = useChangeWords();
 	const problemWith = useAttributeProblem();
+	const problems = useStepProblems(node.id);
 	const componentType = node.keywords?.component_type;
 	const attributes = useComponentAttributes(
 		form === null ? undefined : workflowFramework(form),
@@ -130,6 +134,7 @@ export function WorkflowChanges({
 						/>
 					</WorkflowPicker>
 				);
+				const problem = problems.find((problem) => problem.parameter === name);
 				const operand = (
 					<WorkflowValueControl
 						type={change.operation === "$set" ? SCALAR : NUMBER}
@@ -138,6 +143,12 @@ export function WorkflowChanges({
 						value={change.operand ?? undefined}
 						scope={scope}
 						label={t`Amount of ${name}`}
+						problem={problem}
+						describedBy={
+							problem === undefined
+								? undefined
+								: `${problemsId}-${problems.indexOf(problem)}`
+						}
 						onChange={(next) =>
 							write(name, { [change.operation]: next ?? null })
 						}

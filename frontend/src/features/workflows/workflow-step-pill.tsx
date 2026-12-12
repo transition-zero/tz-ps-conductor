@@ -1,7 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
+import { useId } from "react";
 import { STEP_ICONS } from "@/features/workflows/constants";
 import type { ColumnStep } from "@/features/workflows/layout";
+import { keyedProblems } from "@/features/workflows/problems";
 import { stepLabel } from "@/features/workflows/steps";
+import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
 import { stepTone } from "@/features/workflows/utils";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
@@ -15,29 +18,57 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 	const { isSelected, tabIndex, onFocus, onClick, onKeyDown } =
 		useWorkflowSelection(node.id);
 	const label = step === undefined ? node.step : stepLabel(step);
+	const problems = useStepProblems(node.id);
+	const isRefused = problems.length > 0;
+	const problemsId = useId();
 	return (
 		<div
 			role="treeitem"
 			tabIndex={tabIndex}
 			aria-label={t`${label} step ${node.id}`}
 			aria-selected={isSelected}
+			aria-invalid={isRefused || undefined}
+			aria-describedby={isRefused ? problemsId : undefined}
+			data-workflow-node={node.id}
 			onFocus={onFocus}
 			onClick={onClick}
 			onKeyDown={onKeyDown}
-			className={cn(
-				"flex min-h-8.5 w-fit max-w-4xl cursor-pointer flex-wrap items-center gap-x-1.5 gap-y-1 rounded-2xl border border-border-strong bg-card py-1 ps-1 pe-2.5 shadow-xs outline-none transition-colors duration-200 hover:border-foreground-faint/60 focus-visible:border-brand motion-reduce:transition-none",
-				isSelected && "border-brand ring-3 ring-brand-soft hover:border-brand",
-			)}
+			className="group w-fit max-w-4xl cursor-pointer outline-none"
 		>
-			<WorkflowStepIcon
-				tone={stepTone(node.step, step?.group ?? null)}
-				icon={STEP_ICONS.get(node.step) ?? BoxIcon}
-			/>
-			<span className="text-sm font-semibold">{label}</span>
-			<WorkflowStepSentence item={item} />
-			<span className="ms-0.5 font-mono text-xs text-foreground-faint">
-				{node.id}
-			</span>
+			<div
+				className={cn(
+					"flex min-h-8.5 w-fit flex-wrap items-center gap-x-1.5 gap-y-1 rounded-2xl border border-border-strong bg-card py-1 ps-1 pe-2.5 shadow-xs transition-colors duration-200 hover:border-foreground-faint/60 group-focus-visible:border-brand motion-reduce:transition-none",
+					isSelected &&
+						"border-brand ring-3 ring-brand-soft hover:border-brand",
+					isRefused &&
+						"border-destructive ring-1 ring-destructive hover:border-destructive",
+				)}
+			>
+				<WorkflowStepIcon
+					tone={stepTone(node.step, step?.group ?? null)}
+					icon={STEP_ICONS.get(node.step) ?? BoxIcon}
+				/>
+				<span className="text-sm font-semibold">{label}</span>
+				<WorkflowStepSentence item={item} problemsId={problemsId} />
+				<span className="ms-0.5 font-mono text-xs text-foreground-faint">
+					{node.id}
+				</span>
+			</div>
+			{isRefused && (
+				<div className="flex">
+					<span aria-hidden className="ms-4 block w-0.5 shrink-0 bg-brand/40" />
+					<ul
+						id={problemsId}
+						className="grid gap-0.5 py-1.5 ps-7.5 text-xs text-destructive"
+					>
+						{keyedProblems(problems).map(([key, problem], index) => (
+							<li key={key} id={`${problemsId}-${index}`}>
+								{problem.message}
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
 		</div>
 	);
 }

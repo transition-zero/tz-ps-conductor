@@ -1,6 +1,9 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { DRAFT_RECOVERY_WAIT_MS } from "@/features/workflows/constants";
+import {
+	DRAFT_RECOVERY_WAIT_MS,
+	DRAFT_WRITE_PAUSE_MS,
+} from "@/features/workflows/constants";
 import {
 	type Drafts,
 	historyKey,
@@ -359,11 +362,21 @@ describe("useWorkflowDrafts", () => {
 		});
 	});
 
-	test("skips a capture holding a malformed edit, and removes it", async () => {
+	test.each([
+		["no edit", null],
+		[
+			"no cleanup",
+			{ project: "Demo", name: "old", slot: "draft", expected: null },
+		],
+		[
+			"a cleanup of no text",
+			{ project: "Demo", name: "old", slot: "draft", expected: { a: 1 } },
+		],
+	])("skips a capture holding %s, and removes it", async (_, edit) => {
 		// Arrange
 		localStorage.setItem(
 			`${KEY}:recovery:a-window:1`,
-			JSON.stringify({ closedAt: 1, edits: [null] }),
+			JSON.stringify({ closedAt: 1, edits: [edit] }),
 		);
 
 		// Act
@@ -1139,6 +1152,538 @@ describe("useWorkflowDrafts", () => {
 			expect(
 				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
 			).toMatchObject({ form: form("b"), edits: 2 });
+		});
+
+		describe("saving", () => {
+			const sending = (slot: "draft" | "stored") => {
+				const sent = useWorkflowDrafts
+					.getState()
+					.sending("Demo", "raise-gas", slot);
+				if (sent === undefined) throw new Error("No slot to send.");
+				return sent;
+			};
+
+			const editDraft = (name: string) =>
+				useWorkflowDrafts
+					.getState()
+					.edit("Demo", "raise-gas", "draft", renamed(name));
+
+			test("drops the slot once its form is saved", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				editStored("edited");
+				const created = sending("draft");
+				const edited = sending("stored");
+				const { markSaved } = useWorkflowDrafts.getState();
+
+				// Act
+				await markSaved("Demo", "raise-gas", "draft", created, "v1");
+				await markSaved("Demo", "raise-gas", "stored", edited, "v8");
+
+				// Assert
+				const state = useWorkflowDrafts.getState();
+				expect(state.drafts).toEqual({});
+				expect(state.history).toEqual({});
+				expect(storedDrafts()).toEqual({});
+			});
+
+			test("keeps an edit made while the save was in flight", async () => {
+				// Arrange
+				editStored("a");
+				editStored("b");
+				const sent = sending("stored");
+				editStored("c");
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+
+				// Assert
+				const expected = {
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("c"), baseVersionId: "v8", edits: 1 },
+						},
+					},
+				};
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+				expect(storedDrafts()).toEqual(expected);
+			});
+
+			test("moves a new workflow's edits made while creating it to the stored slot", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sent = sending("draft");
+				editDraft("later");
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+
+				// Assert
+				expect(useWorkflowDrafts.getState().drafts).toEqual({
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("later"), baseVersionId: "v1", edits: 1 },
+						},
+					},
+				});
+			});
+
+			test("clears the undo history at a save", async () => {
+				// Arrange
+				editStored("a");
+				const sent = sending("stored");
+				editStored("b");
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored");
+
+				// Assert
+				expect(
+					useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+				).toEqual({ form: form("b"), baseVersionId: "v8", edits: 1 });
+				expect(useWorkflowDrafts.getState().history).toEqual({});
+			});
+
+			test("leaves another window's draft written during the save on its own version", async () => {
+				// Arrange
+				editStored("a");
+				const sent = sending("stored");
+				await useWorkflowDrafts.getState().flush();
+				const theirs = { form: form("theirs"), baseVersionId: "v7", edits: 3 };
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+
+				// Assert
+				const expected = { Demo: { "raise-gas": { stored: theirs } } };
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+				expect(storedDrafts()).toEqual(expected);
+			});
+
+			test("leaves another window's edits made after this tab's on their version", async () => {
+				// Arrange
+				editStored("a");
+				const sent = sending("stored");
+				editStored("b");
+				await useWorkflowDrafts.getState().flush();
+				const theirs = { form: form("theirs"), baseVersionId: "v7", edits: 2 };
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+				await useWorkflowDrafts.persist.rehydrate();
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+
+				// Assert
+				expect(
+					useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+				).toEqual(theirs);
+			});
+
+			test("writes no other workflow's edit made while the save waited over a newer copy another window wrote", async () => {
+				// Arrange
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const release = holdElsewhere(KEY);
+				await waitFor(async () =>
+					expect((await navigator.locks.query()).held).toHaveLength(1),
+				);
+				const saved = useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				await waitFor(async () =>
+					expect((await navigator.locks.query()).pending).toHaveLength(1),
+				);
+				useWorkflowDrafts
+					.getState()
+					.edit("Demo", "sweep", "stored", renamed("ours"), {
+						base: { form: form("sweep"), baseVersionId: "v2" },
+					});
+				release();
+				await saved;
+				expect(storedDrafts().Demo.sweep.stored.form).toEqual(form("ours"));
+				const newer = { form: form("newer"), baseVersionId: "v2", edits: 4 };
+				writeFromOtherTab({ Demo: { sweep: { stored: newer } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				expect(storedDrafts()).toEqual({ Demo: { sweep: { stored: newer } } });
+			});
+
+			test("a create leaves the stored slot the name already holds", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sent = sending("draft");
+				editDraft("later");
+				await useWorkflowDrafts.getState().flush();
+				const older = { form: form("older"), baseVersionId: "v3", edits: 2 };
+				writeFromOtherTab({
+					Demo: {
+						"raise-gas": { ...storedDrafts().Demo["raise-gas"], stored: older },
+					},
+				});
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+
+				// Assert
+				expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toEqual(
+					{
+						draft: { form: form("later"), edits: 2 },
+						stored: older,
+					},
+				);
+			});
+
+			test("a create whose form is saved leaves the stored slot the name holds", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sent = sending("draft");
+				await useWorkflowDrafts.getState().flush();
+				const older = { form: form("older"), baseVersionId: "v3", edits: 2 };
+				writeFromOtherTab({
+					Demo: {
+						"raise-gas": { ...storedDrafts().Demo["raise-gas"], stored: older },
+					},
+				});
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+
+				// Assert
+				expect(useWorkflowDrafts.getState().drafts).toEqual({
+					Demo: { "raise-gas": { stored: older } },
+				});
+			});
+
+			test("keeps the save in memory, and says so, when the browser refuses it", async () => {
+				// Arrange
+				const add = vi.spyOn(toast, "add");
+				onTestFinished(() => add.mockRestore());
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				refuseLocalStorageWrites(KEY);
+
+				// Act
+				const saved = useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+
+				// Assert
+				await expect(saved).resolves.toBeUndefined();
+				expect(useWorkflowDrafts.getState().drafts).toEqual({});
+				expect(add).toHaveBeenCalledWith(
+					expect.objectContaining({ type: "error" }),
+				);
+			});
+
+			const refuseTheSave = async () => {
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const allow = refuseLocalStorageWrites(KEY);
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				allow();
+			};
+
+			const theirs = { form: form("theirs"), baseVersionId: "v7", edits: 3 };
+
+			test("drops a refused save's cleanup at the next write once another window rewrote the slot", async () => {
+				// Arrange
+				await refuseTheSave();
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = { Demo: { "raise-gas": { stored: theirs } } };
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			test("a project move carries no refused save's cleanup once another window rewrote the slot", async () => {
+				// Arrange
+				await refuseTheSave();
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+				const setItem = vi
+					.spyOn(Storage.prototype, "setItem")
+					.mockImplementationOnce(() => {
+						throw new DOMException("Full.", "QuotaExceededError");
+					});
+				onTestFinished(() => setItem.mockRestore());
+
+				// Act
+				await useWorkflowDrafts.getState().moveProject("Demo", "Demo v2");
+
+				// Assert
+				expect(storedDrafts()).toEqual({
+					"Demo v2": { "raise-gas": { stored: theirs } },
+				});
+			});
+
+			test("writes a refused save's cleanup at the next write while the slot is as the save found it", async () => {
+				// Arrange
+				await refuseTheSave();
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				expect(storedDrafts()).toEqual({});
+			});
+
+			test("a capture recovers a refused save's cleanup only while the slot is as the save found it", async () => {
+				// Arrange
+				await refuseTheSave();
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({
+					Demo: { "raise-gas": { stored: theirs } },
+				});
+			});
+
+			test("a capture recovers a refused save's cleanup when nothing rewrote the slot", async () => {
+				// Arrange
+				await refuseTheSave();
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({});
+			});
+
+			test("keeps the edits made while saving when the browser refused both writes and another window rewrote the slot", async () => {
+				// Arrange
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const allow = refuseLocalStorageWrites(KEY);
+				editStored("b");
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				allow();
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("b"), baseVersionId: "v8", edits: 1 },
+						},
+					},
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			test("keeps the edits rebased after a refused save when another window rewrote the slot", async () => {
+				// Arrange
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const allow = refuseLocalStorageWrites(KEY);
+				editStored("b");
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				allow();
+				useWorkflowDrafts.getState().rebase("Demo", "raise-gas", "v9");
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("b"), baseVersionId: "v9", edits: 1 },
+						},
+					},
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			const refuseTheCreate = async () => {
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sent = sending("draft");
+				editDraft("later");
+				await useWorkflowDrafts.getState().flush();
+				const allow = refuseLocalStorageWrites(KEY);
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+				allow();
+				const unsaved = storedDrafts().Demo["raise-gas"].draft;
+				writeFromOtherTab({
+					Demo: { "raise-gas": { draft: unsaved, stored: theirs } },
+				});
+				return unsaved;
+			};
+
+			test("keeps the new workflow's draft when another window took the stored slot a refused create moves it to", async () => {
+				// Arrange
+				const unsaved = await refuseTheCreate();
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: { "raise-gas": { draft: unsaved, stored: theirs } },
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			test("a capture keeps the new workflow's draft when another window took the stored slot a refused create moves it to", async () => {
+				// Arrange
+				const unsaved = await refuseTheCreate();
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({
+					Demo: { "raise-gas": { draft: unsaved, stored: theirs } },
+				});
+			});
+
+			const refuseTheCreateAndItsLaterEdit = async () => {
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("draft");
+				const allow = refuseLocalStorageWrites(KEY);
+				editDraft("later");
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+				allow();
+				writeFromOtherTab({
+					Demo: {
+						"raise-gas": {
+							...storedDrafts().Demo["raise-gas"],
+							stored: theirs,
+						},
+					},
+				});
+			};
+
+			const later = { form: form("later"), edits: 2 };
+
+			test("keeps the edit made while creating in the new workflow's draft when another window took the stored slot and the browser refused both writes", async () => {
+				// Arrange
+				await refuseTheCreateAndItsLaterEdit();
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: { "raise-gas": { draft: later, stored: theirs } },
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			test("a capture keeps the edit made while creating in the new workflow's draft when another window took the stored slot and the browser refused both writes", async () => {
+				// Arrange
+				await refuseTheCreateAndItsLaterEdit();
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({
+					Demo: { "raise-gas": { draft: later, stored: theirs } },
+				});
+			});
+
+			test("rebases the stored slot onto a newer version", async () => {
+				// Arrange
+				fakeTimers();
+				editStored("a");
+				editStored("b");
+				await useWorkflowDrafts.getState().flush();
+				const setItem = vi.spyOn(Storage.prototype, "setItem");
+				onTestFinished(() => setItem.mockRestore());
+
+				// Act
+				useWorkflowDrafts.getState().rebase("Demo", "raise-gas", "v8");
+				await vi.advanceTimersByTimeAsync(DRAFT_WRITE_PAUSE_MS);
+
+				// Assert
+				const expected = { form: form("b"), baseVersionId: "v8", edits: 2 };
+				expect(
+					useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+				).toEqual(expected);
+				expect(setItem.mock.calls.filter(([key]) => key === KEY)).toHaveLength(
+					1,
+				);
+				expect(storedDrafts().Demo["raise-gas"].stored).toEqual(expected);
+			});
 		});
 	});
 });

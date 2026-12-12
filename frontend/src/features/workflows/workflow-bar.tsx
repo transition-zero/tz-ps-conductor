@@ -1,8 +1,10 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
+import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
+import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
 import {
 	type DraftSlot,
 	historyKey,
@@ -10,7 +12,13 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowHistoryShortcuts } from "@/features/workflows/use-workflow-history-shortcuts";
+import {
+	savedNumberOf,
+	useWorkflowSaved,
+} from "@/features/workflows/use-workflow-saved";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
+import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
+import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Redo2Icon, Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
@@ -22,15 +30,21 @@ function WorkflowBarHistoryButton({
 	shortcut,
 	icon,
 	onClick,
+	disabled = false,
 }: {
 	label: string;
 	shortcut: string;
 	icon: ReactNode;
 	onClick: () => void;
+	disabled?: boolean;
 }) {
 	return (
 		<Tooltip>
-			<TooltipTrigger render={<Button variant="ghost" onClick={onClick} />}>
+			<TooltipTrigger
+				render={
+					<Button variant="ghost" onClick={onClick} disabled={disabled} />
+				}
+			>
 				{icon}
 				{label}
 			</TooltipTrigger>
@@ -51,7 +65,7 @@ export function WorkflowBar({
 	workflow: string;
 	opens: DraftSlot;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const [asking, setAsking] = useState(false);
@@ -73,9 +87,28 @@ export function WorkflowBar({
 		() => useWorkflowDrafts.getState().redo(project, workflow, opens),
 		[project, workflow, opens],
 	);
-	useWorkflowHistoryShortcuts({ undo, redo, canUndo, canRedo });
+	const { save, isSaving } = useSaveWorkflow();
+	useWorkflowHistoryShortcuts({
+		undo,
+		redo,
+		canUndo: canUndo && !isSaving,
+		canRedo: canRedo && !isSaving,
+	});
 	const edits = Math.max(draft?.edits ?? 0, 0);
 	const unsaved = draft !== undefined && (opens === "draft" || edits > 0);
+	const canSave = unsaved && !isSaving;
+	useSaveShortcut(
+		save,
+		() => true,
+		() => canSave,
+	);
+	const savedNumber = useWorkflowSaved((state) =>
+		savedNumberOf(state.numbers, project, workflow),
+	);
+	useEffect(() => {
+		if (unsaved) useWorkflowSaved.getState().forget(project, workflow);
+	}, [unsaved, project, workflow]);
+	const saveShortcut = ON_MAC ? t`⌘S` : t`Ctrl+S`;
 	const discard = async () => {
 		try {
 			await useWorkflowDrafts.getState().discard(project, workflow, opens);
@@ -109,12 +142,19 @@ export function WorkflowBar({
 							})}`}
 				</span>
 			)}
+			{!unsaved && savedNumber !== undefined && (
+				<span className="flex items-center gap-2 text-sm text-foreground-secondary">
+					<Badge variant="secondary">{t`v${i18n.number(savedNumber)}`}</Badge>
+					<span>{t`Saved`}</span>
+				</span>
+			)}
 			{canUndo && (
 				<WorkflowBarHistoryButton
 					label={t`Undo`}
 					shortcut={ON_MAC ? t`⌘Z` : t`Ctrl+Z`}
 					icon={<Undo2Icon strokeWidth={1.75} />}
 					onClick={undo}
+					disabled={isSaving}
 				/>
 			)}
 			{canRedo && (
@@ -123,11 +163,13 @@ export function WorkflowBar({
 					shortcut={ON_MAC ? t`⇧⌘Z` : t`Ctrl+Shift+Z`}
 					icon={<Redo2Icon strokeWidth={1.75} />}
 					onClick={redo}
+					disabled={isSaving}
 				/>
 			)}
 			{unsaved && (
 				<Button
 					variant="ghost"
+					disabled={isSaving}
 					onClick={() => {
 						if (edits > 0) setAsking(true);
 						else void discard();
@@ -136,6 +178,22 @@ export function WorkflowBar({
 					{t`Discard`}
 				</Button>
 			)}
+			<div className="ms-auto flex items-center gap-2">
+				<WorkflowProblemsPill />
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Button variant="outline" disabled={!canSave} onClick={save} />
+						}
+					>
+						{isSaving ? t`Saving…` : t`Save version`}
+					</TooltipTrigger>
+					<TooltipContent side="bottom">
+						{t`Save version`}
+						<Kbd>{saveShortcut}</Kbd>
+					</TooltipContent>
+				</Tooltip>
+			</div>
 			<WorkflowDiscardDialog
 				open={asking}
 				onOpenChange={setAsking}

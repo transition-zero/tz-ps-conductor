@@ -7,9 +7,11 @@ import {
 	CHANGE_OPERATIONS,
 	EMPTY_VALUE_CHIP_CLASS,
 	INPUT_STEMS,
+	PROBLEM_CHIP_CLASS,
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
 import { setVariables } from "@/features/workflows/form";
+import type { WorkflowProblem } from "@/features/workflows/problems";
 import { readsNumberIn, type Scope } from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
@@ -66,6 +68,9 @@ export interface WorkflowValueControlProps {
 	isOperand?: boolean;
 	// A network the project does not hold yet, named by typing its name.
 	isNewNetwork?: boolean;
+	// A problem placed on this value, which marks its chip.
+	problem?: WorkflowProblem;
+	describedBy?: string;
 }
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
@@ -108,6 +113,8 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				wants={wants}
 				scope={scope}
 				label={label}
+				invalid={props.problem !== undefined}
+				describedBy={props.describedBy}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				onClear={
 					!hasFixedControl
@@ -125,7 +132,13 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				wants={wants}
 				label={t`Choose what ${lowerFirst(label)} reads`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
-				className={cn(VALUE_CHIP_CLASS, EMPTY_VALUE_CHIP_CLASS)}
+				invalid={props.problem !== undefined}
+				describedBy={props.describedBy}
+				className={cn(
+					VALUE_CHIP_CLASS,
+					EMPTY_VALUE_CHIP_CLASS,
+					props.problem !== undefined && PROBLEM_CHIP_CLASS,
+				)}
 			>
 				{props.placeholder ?? t`choose`}
 			</WorkflowReferenceMenu>
@@ -162,6 +175,8 @@ function WorkflowFixedControl({
 	isScalar = false,
 	isOperand = false,
 	isNewNetwork = false,
+	problem,
+	describedBy,
 	startsOpen = false,
 	onDismiss,
 }: WorkflowValueControlProps & {
@@ -172,10 +187,12 @@ function WorkflowFixedControl({
 	const { form } = useWorkflowEditing();
 	const words = useChangeWords();
 	const isEmpty = value === undefined;
+	const invalid = problem !== undefined;
 	const chip = cn(
 		VALUE_CHIP_CLASS,
 		tone === "code" && "font-mono",
 		isEmpty && EMPTY_VALUE_CHIP_CLASS,
+		invalid && PROBLEM_CHIP_CLASS,
 	);
 	const shown = isEmpty ? (placeholder ?? t`no value`) : formatValue(value);
 	const readNumber = (text: string): WorkflowValueReading<number> => {
@@ -206,6 +223,8 @@ function WorkflowFixedControl({
 					onCommit={(next) => onChange(next)}
 					startsOpen={startsOpen}
 					onDismiss={onDismiss}
+					invalid={invalid}
+					describedBy={describedBy}
 					className={chip}
 				>
 					{shown}
@@ -222,6 +241,8 @@ function WorkflowFixedControl({
 						value: text === "" ? undefined : isScalar ? readScalar(text) : text,
 					})}
 					onCommit={(next) => onChange(next)}
+					invalid={invalid}
+					describedBy={describedBy}
 					className={chip}
 				>
 					{shown}
@@ -250,6 +271,8 @@ function WorkflowFixedControl({
 				>
 					<SelectTrigger
 						aria-label={label}
+						aria-invalid={invalid || undefined}
+						aria-describedby={describedBy}
 						className={cn(chip, "data-[size=default]:h-auto gap-1 pe-1")}
 					>
 						{chosen?.label ?? shown}
@@ -271,6 +294,8 @@ function WorkflowFixedControl({
 					withInputs={pinsNetwork && !isNewNetwork}
 					onPickInput={(name) => onChange({ $var: name })}
 					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
+					invalid={invalid}
+					describedBy={describedBy}
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
 						if (!pinsNetwork) return onChange(picked);
@@ -311,6 +336,8 @@ function WorkflowFixedControl({
 					}
 					placeholder={placeholder}
 					network={form === null ? undefined : workflowExpressionNetwork(form)}
+					problem={problem}
+					describedBy={describedBy}
 					onText={(text) => onChange(text === "" ? undefined : text)}
 				/>
 			);
@@ -352,6 +379,8 @@ function WorkflowFixedControl({
 						scope={scope}
 						label={t`Amount of ${lowerFirst(label)}`}
 						isOperand
+						problem={problem}
+						describedBy={describedBy}
 						onChange={(next, alsoChange) =>
 							onChange({ [change.operation]: next ?? null }, alsoChange)
 						}
