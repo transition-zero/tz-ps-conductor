@@ -262,8 +262,11 @@ const EARLIER = {
 
 const FROM = { from_run_id: RUN_ID, from_step_key: "raise-loop/1/solve" };
 
-async function refuseRunFrom(graph: Response | Record<string, unknown>) {
-	serve(CARBON);
+async function refuseRunFrom(
+	graph: Response | Record<string, unknown>,
+	form: WorkflowForm = CARBON,
+) {
+	serve(form);
 	server.use(
 		getListWorkflowRunsMockHandler(runPage(workflowRun())),
 		getListWorkflowRunNodesMockHandler(
@@ -279,7 +282,7 @@ async function refuseRunFrom(graph: Response | Record<string, unknown>) {
 				name: "raise-gas",
 				project: "Demo",
 				code: "",
-				workflow: CARBON,
+				workflow: form,
 				step_descriptions: {},
 				values: graph,
 			};
@@ -308,7 +311,6 @@ test("starts a refused Run from at the earlier run's values, and sends only a ch
 		"Demo / short-of-supply (pinned version)",
 	);
 	expect(await field("gas_price")).toHaveValue("50");
-	expect(await field("carbon_price")).toHaveValue("80");
 	await userEvent.clear(await field("carbon_price"));
 	await typeIn(await field("carbon_price"), "60");
 
@@ -321,10 +323,10 @@ test("starts a refused Run from at the earlier run's values, and sends only a ch
 	);
 });
 
-test("sends the default for an earlier run's value cleared on a refused Run from", async () => {
+test("starts a field the server refused on a Run from at its default, and sends it", async () => {
 	// Arrange
 	const sent = await refuseRunFrom(EARLIER);
-	await userEvent.clear(await field("carbon_price"));
+	expect(await field("carbon_price")).toHaveValue("10");
 
 	// Act
 	await submit();
@@ -332,6 +334,69 @@ test("sends the default for an earlier run's value cleared on a refused Run from
 	// Assert
 	await waitFor(() =>
 		expect(sent).toEqual([FROM, { ...FROM, values: { carbon_price: 10 } }]),
+	);
+});
+
+test("sends the default for an earlier run's value cleared on a refused Run from", async () => {
+	// Arrange
+	const sent = await refuseRunFrom(EARLIER);
+	await userEvent.clear(await field("gas_price"));
+
+	// Act
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			FROM,
+			{ ...FROM, values: { gas_price: 45, carbon_price: 10 } },
+		]),
+	);
+});
+
+const withInput = (variable: WorkflowForm["variables"][number]) => ({
+	...CARBON,
+	variables: [...CARBON.variables, variable],
+});
+
+test("shows an earlier run's 1 for an input now a bool as on, and leaves it to the server", async () => {
+	// Arrange
+	const sent = await refuseRunFrom(
+		{ ...EARLIER, strict: 1 },
+		withInput({ name: "strict", type: "bool", default: false }),
+	);
+	expect(
+		within(await dialog()).getByRole("switch", { name: "strict" }),
+	).toBeChecked();
+
+	// Act
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([FROM, { ...FROM, values: { carbon_price: 10 } }]),
+	);
+});
+
+test("starts an input the earlier run's value no longer fits at its default, and sends it", async () => {
+	// Arrange
+	const sent = await refuseRunFrom(
+		{ ...EARLIER, label: 20 },
+		withInput({ name: "label", type: "str", default: "low" }),
+	);
+	expect(await field("label")).toHaveValue("low");
+	await userEvent.clear(await field("label"));
+	await typeIn(await field("label"), "20");
+
+	// Act
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			FROM,
+			{ ...FROM, values: { carbon_price: 10, label: "20" } },
+		]),
 	);
 });
 

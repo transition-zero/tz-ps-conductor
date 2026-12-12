@@ -48,19 +48,77 @@ const isNetwork = (
 	typeof (value as Network).project === "string" &&
 	typeof (value as Network).name === "string";
 
-// The value a field starts at: on a Run from, the one the earlier run gave, which the
-// server takes for a field left out; otherwise the default.
-type Held = { value: unknown } | undefined;
+// The value a field starts at, and whether leaving it out runs it: on a Run from, the one
+// the earlier run gave, which the server takes for a field left out; otherwise the default.
+type Held = { value: unknown; omits: boolean } | undefined;
 
-const heldOf = (
+// What a field starts from on a Run from: the earlier run's values, and the inputs the
+// server has refused since the dialog opened.
+type Earlier = {
+	values: Record<string, unknown> | undefined;
+	refused: ReadonlySet<string>;
+};
+
+const NO_FIT = Symbol("no fit");
+
+const TRUE_WORDS = new Set(["1", "on", "t", "true", "y", "yes"]);
+const FALSE_WORDS = new Set(["0", "off", "f", "false", "n", "no"]);
+const WHOLE = /^[+-]?\d+$/;
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/**
+ * An earlier run's value as the server reads it through the variable's type now (pydantic's
+ * lax mode), or `NO_FIT` where the server refuses it or this cannot tell. A value taken
+ * for one that fits would be shown as one thing and run as another, so a doubtful case
+ * does not fit.
+ */
+function asType(variable: WorkflowVariable, value: unknown): unknown {
+	switch (variable.type) {
+		case "bool":
+			if (typeof value === "boolean") return value;
+			if (value === 0 || value === 1) return value === 1;
+			if (typeof value === "string") {
+				const word = value.toLowerCase();
+				if (TRUE_WORDS.has(word)) return true;
+				if (FALSE_WORDS.has(word)) return false;
+			}
+			return NO_FIT;
+		case "int":
+			if (typeof value === "boolean") return Number(value);
+			if (Number.isSafeInteger(value)) return value;
+			if (typeof value === "string" && WHOLE.test(value)) return Number(value);
+			return NO_FIT;
+		case "float":
+			if (typeof value === "boolean") return Number(value);
+			if (typeof value === "number" && Number.isFinite(value)) return value;
+			if (typeof value === "string" && DECIMAL.test(value))
+				return Number(value);
+			return NO_FIT;
+		case "str":
+			return typeof value === "string" ? value : NO_FIT;
+		case "NetworkRef":
+			return isNetwork(value) ? value : NO_FIT;
+		default:
+			// An Enum's members are not in the form; the server's refusal names the field.
+			return value;
+	}
+}
+
+function heldOf(
 	variable: WorkflowVariable,
-	earlier: Record<string, unknown> | undefined,
-): Held =>
-	earlier !== undefined && Object.hasOwn(earlier, variable.name)
-		? { value: earlier[variable.name] }
-		: hasDefault(variable)
-			? { value: variable.default }
-			: undefined;
+	earlier: Earlier | undefined,
+): Held {
+	const byDefault = (omits: boolean) =>
+		hasDefault(variable) ? { value: variable.default, omits } : undefined;
+	if (earlier === undefined) return byDefault(true);
+	const { values, refused } = earlier;
+	if (values === undefined || !Object.hasOwn(values, variable.name))
+		return byDefault(true);
+	const value = refused.has(variable.name)
+		? NO_FIT
+		: asType(variable, values[variable.name]);
+	return value === NO_FIT ? byDefault(false) : { value, omits: true };
+}
 
 function startingText(variable: WorkflowVariable, held: Held): string {
 	const value = held?.value;
@@ -74,14 +132,14 @@ function startingText(variable: WorkflowVariable, held: Held): string {
  * The value a field's text gives its input, undefined to leave the input out so the
  * server takes the value the field started at, or the refusal when it has none or the
  * text does not parse. Emptied, a field with a default sends it, since leaving it out
- * would take an earlier run's value instead.
+ * could take an earlier run's value instead.
  */
 function readValue(
 	variable: WorkflowVariable,
 	text: string,
 	held: Held,
 ): { value?: unknown; refusal?: "number" | "whole" | "network" | "value" } {
-	if (held !== undefined && text === startingText(variable, held)) return {};
+	if (held?.omits === true && text === startingText(variable, held)) return {};
 	if (variable.type === "bool") return { value: text === "true" };
 	if (text.trim() === "") {
 		if (!hasDefault(variable))
@@ -95,7 +153,9 @@ function readValue(
 								? "number"
 								: "value",
 			};
-		return held?.value === variable.default ? {} : { value: variable.default };
+		return held?.omits === true && held.value === variable.default
+			? {}
+			: { value: variable.default };
 	}
 	switch (variable.type) {
 		case "NetworkRef": {
@@ -159,6 +219,7 @@ export function WorkflowRunValuesDialog({
 				{request !== undefined && (
 					<WorkflowRunValuesForm
 						form={form}
+						isFrom={request.from !== undefined}
 						earlier={earlier}
 						errors={errors}
 						detail={detail}
@@ -174,7 +235,8 @@ export function WorkflowRunValuesDialog({
 
 function WorkflowRunValuesForm({
 	form: workflow,
-	earlier,
+	isFrom,
+	earlier: earlierValues,
 	errors,
 	detail,
 	savesFirst,
@@ -182,6 +244,7 @@ function WorkflowRunValuesForm({
 	onClose,
 }: {
 	form: WorkflowForm;
+	isFrom: boolean;
 	earlier: Record<string, unknown> | undefined;
 	errors: Record<string, string>;
 	detail: string | undefined;
@@ -196,10 +259,19 @@ function WorkflowRunValuesForm({
 	// The server's refusal of a field holds until the field changes, or the next refusal.
 	const [answered, setAnswered] = useState(errors);
 	const [changed, setChanged] = useState<ReadonlySet<string>>(new Set());
+	// Every input refused while the dialog is open, so one refused once is never left to
+	// inherit the value refused again.
+	const [refused, setRefused] = useState<ReadonlySet<string>>(
+		() => new Set(Object.keys(errors)),
+	);
 	if (answered !== errors) {
 		setAnswered(errors);
 		setChanged(new Set());
+		setRefused((held) => new Set([...held, ...Object.keys(errors)]));
 	}
+	const earlier: Earlier | undefined = isFrom
+		? { values: earlierValues, refused }
+		: undefined;
 	const refusals = {
 		number: t`Enter a number.`,
 		whole: t`Enter a whole number.`,
