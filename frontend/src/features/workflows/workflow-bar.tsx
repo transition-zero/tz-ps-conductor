@@ -225,23 +225,25 @@ export function WorkflowBar({
 				{!isReadOnly && (
 					<>
 						<WorkflowProblemsPill />
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										variant="outline"
-										disabled={!canSave}
-										onClick={save}
-									/>
-								}
-							>
-								{isSaving ? t`Saving…` : t`Save version`}
-							</TooltipTrigger>
-							<TooltipContent side="bottom">
-								{t`Save version`}
-								<Kbd>{saveShortcut}</Kbd>
-							</TooltipContent>
-						</Tooltip>
+						{(live === undefined || unsaved) && (
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											variant="outline"
+											disabled={!canSave}
+											onClick={save}
+										/>
+									}
+								>
+									{isSaving ? t`Saving…` : t`Save version`}
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t`Save version`}
+									<Kbd>{saveShortcut}</Kbd>
+								</TooltipContent>
+							</Tooltip>
+						)}
 					</>
 				)}
 				{live !== undefined ? (

@@ -167,6 +167,7 @@ test("runs the saved workflow", async () => {
 	expect(await liveStatus()).toHaveTextContent(/^Running · \ds$/);
 	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /Save version/ })).toBeNull();
 	expect(sent).toEqual([
 		{ body: {}, ifMatch: '"raise-gas-v7"', key: expect.any(String) },
 	]);
@@ -630,4 +631,19 @@ test("announces the live status without its ticking time", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Cancel run" }));
 	const dialog = await screen.findByRole("dialog", { name: "Cancel run" });
 	expect(within(dialog).queryByRole("status")).toBeNull();
+});
+
+test("keeps Save version beside a live run while the draft holds edits", async () => {
+	// Arrange
+	serveLive(liveRun());
+	await open();
+	await liveStatus();
+
+	// Act
+	editStored(50);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: /Save version/ }),
+	).toBeEnabled();
 });

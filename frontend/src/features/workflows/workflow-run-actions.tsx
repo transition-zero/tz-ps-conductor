@@ -127,7 +127,11 @@ function WorkflowRunActionsItem({ action }: { action: Action }) {
 	return (
 		<>
 			{action.key === "inputs" && <DropdownMenuSeparator />}
-			<DropdownMenuItem disabled={action.disabled} onClick={action.onClick}>
+			<DropdownMenuItem
+				disabled={action.disabled}
+				onClick={action.onClick}
+				className="whitespace-nowrap"
+			>
 				{action.icon}
 				{action.label}
 				{action.aside}

@@ -50,7 +50,7 @@ export function WorkflowRunButton() {
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-80">
+				<DropdownMenuContent align="end" className="w-auto min-w-80">
 					<WorkflowRunActions as="menu" />
 				</DropdownMenuContent>
 			</DropdownMenu>
