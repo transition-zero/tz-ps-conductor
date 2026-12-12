@@ -1,10 +1,12 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import {
+	getCreateWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	renderWithRouter,
@@ -103,6 +105,82 @@ test("keeps the changes when leaving", async () => {
 		.poll(() => router.state.location.pathname)
 		.toBe("/projects/Demo");
 	expect(storedForm()).toEqual(setGasPrice(50)(RAISE_GAS));
+});
+
+test("stays when the browser refuses to keep the changes on Leave", async () => {
+	// Arrange
+	const { router } = await open();
+	editStored(50);
+	leaveFor(router, "/projects/Demo");
+	const dialog = await screen.findByRole("dialog", {
+		name: "Leave without saving?",
+	});
+	refuseLocalStorageWrites(KEY);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Could not keep your changes in this browser. They stay while this tab is open.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
+test("asks before switching from a stored workflow's changes to the unsaved draft of its name", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	const { router } = await open();
+	editStored(50);
+
+	// Act
+	leaveFor(router, "/projects/Demo/workflows/raise-gas?draft=true");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Leave without saving?" }),
+	).toBeVisible();
+	expect(router.state.location.search).not.toHaveProperty("draft");
+});
+
+test("does not ask when a new workflow with changes is created", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+	server.use(
+		getCreateWorkflowMockHandler(async ({ request }) => {
+			const saved = storedWorkflow(
+				"raise-gas",
+				(await request.json()).workflow,
+			);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	const { router } = await open("?draft=true");
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "draft", setGasPrice(50)),
+	);
+	await screen.findByText("Unsaved · 1 change");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("does not ask when only the step or tab changes", async () => {

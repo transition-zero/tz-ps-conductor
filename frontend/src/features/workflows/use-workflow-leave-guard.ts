@@ -16,10 +16,14 @@ const editsOf = (project: string, workflow: string, slot: DraftSlot) =>
 		0,
 	);
 
+const opensDraft = (search: object) =>
+	"draft" in search && search.draft === true;
+
 /**
- * Asks before the editor is left for another page while its draft holds edits; a change
- * of step or tab never asks. Closing the tab does not ask: the draft is written as the
- * page hides.
+ * Asks before the editor is left for another page, or for the other slot of its name,
+ * while its draft holds edits; a change of step or tab never asks, and a create opens its
+ * stored workflow without asking. Leave stays when the browser refuses the draft. Closing
+ * the tab does not ask: the draft is written as the page hides.
  */
 export function useWorkflowLeaveGuard(
 	project: string,
@@ -39,7 +43,8 @@ export function useWorkflowLeaveGuard(
 	);
 	const blocker = useBlocker({
 		shouldBlockFn: ({ current, next }) =>
-			current.pathname !== next.pathname &&
+			(current.pathname !== next.pathname ||
+				opensDraft(current.search) !== opensDraft(next.search)) &&
 			editsOf(project, workflow, slot) > 0,
 		withResolver: true,
 		enableBeforeUnload: false,
@@ -54,8 +59,7 @@ export function useWorkflowLeaveGuard(
 		},
 		leave: async () => {
 			if (blocker.status !== "blocked") return;
-			await useWorkflowDrafts.getState().flush();
-			blocker.proceed();
+			if (await useWorkflowDrafts.getState().flush()) blocker.proceed();
 		},
 	};
 }
