@@ -238,11 +238,11 @@ def _list_rolling_problems(
     if axis is None:
         return []
     count = len(axis.labels)
-    step_hours = find_step_hours(axis.labels)
     for call in rolling:
         assert isinstance(call.window, RollingWindow)
         assert call.over_position is not None and call.over_end is not None
         if call.window.size > count:
+            step_hours = find_step_hours(axis.labels)
             message = (
                 f"`over={build_window_text(call.window)}` needs "
                 f"{_build_length(call.window.size, step_hours)}, and the network has "

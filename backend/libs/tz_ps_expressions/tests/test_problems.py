@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import pytest
@@ -263,6 +264,24 @@ def test_a_rolling_window_is_held_to_the_count_of_timesteps_the_lookup_gives() -
         ),
         ("it matches nothing", 0, 1, ProblemSeverity.WARNING),
     ]
+
+
+class _CountedLabels(tuple[str, ...]):
+    def __iter__(self) -> Iterator[str]:
+        raise AssertionError("the labels were read")
+
+
+def test_a_rolling_window_the_timesteps_hold_reads_no_label() -> None:
+    # Arrange
+    lookup = _Lookup(axis=TimeAxis(_CountedLabels(("t0", "t1", "t2")), (1.0, 1.0, 1.0)))
+
+    # Act
+    problems = list_constraint_problems(
+        _build_constraint("sum(Generator.p, over=rolling(3)) <= 1"), lookup, _FRAMEWORK
+    )
+
+    # Assert
+    assert [problem.severity for problem in problems] == [ProblemSeverity.WARNING]
 
 
 def test_a_rolling_window_with_no_network_at_hand_is_held_to_no_count() -> None:
