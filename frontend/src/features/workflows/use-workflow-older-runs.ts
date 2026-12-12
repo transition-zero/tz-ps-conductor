@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import { listWorkflowRuns } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -22,8 +22,10 @@ export function useWorkflowOlderRuns(
 	isLoading: boolean;
 } {
 	const [isShown, setIsShown] = useState(false);
+	const queryClient = useQueryClient();
+	const queryKey = ["workflow-runs-older", project, name];
 	const query = useInfiniteQuery({
-		queryKey: ["workflow-runs-older", project, name],
+		queryKey,
 		queryFn: ({ pageParam, signal }) =>
 			listWorkflowRuns(
 				project,
@@ -44,8 +46,15 @@ export function useWorkflowOlderRuns(
 	useEffect(() => {
 		if (readFor.current === newestId) return;
 		readFor.current = newestId;
-		if (isShown) void refetch();
-	}, [isShown, newestId, refetch]);
+		// A refetch joins a first page in flight, which was read at the old offsets.
+		if (isShown)
+			void queryClient
+				.cancelQueries({
+					queryKey: ["workflow-runs-older", project, name],
+					exact: true,
+				})
+				.then(() => refetch());
+	}, [isShown, newestId, refetch, queryClient, project, name]);
 	const runs = useMemo(
 		() => data?.pages.flatMap((page) => page.items) ?? [],
 		[data],

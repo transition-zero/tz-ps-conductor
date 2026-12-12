@@ -323,6 +323,66 @@ test("keeps every older run listed when a new run starts", async () => {
 	expect(within(list).getAllByRole("link")).toHaveLength(20);
 });
 
+test("keeps every older run listed when a run starts while the first older page is being read", async () => {
+	// Arrange
+	const runs = [
+		...RUNS,
+		...Array.from({ length: 19 }, (_, index) => olderRun(index + 1)),
+	];
+	serveRuns(runs, 23);
+	const { queryClient } = await open("?tab=runs");
+	await waitFor(async () => expect(await rows()).toHaveLength(10));
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let isFirstOlder = true;
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const url = new URL(request.url);
+			const offset = Number(url.searchParams.get("offset") ?? 0);
+			const limit = Number(url.searchParams.get("limit") ?? 10);
+			const page = {
+				items: runs.slice(offset, offset + limit),
+				total: runs.length,
+				limit,
+				offset,
+			};
+			if (offset === 10 && isFirstOlder) {
+				isFirstOlder = false;
+				await held;
+			}
+			return page;
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	);
+
+	// Act
+	runs.unshift(
+		ranAgo("f9f9f9f9-0000-4000-8000-000000000009", 1, {
+			workflow_version_id: V7.version.version_id,
+			status: "succeeded",
+		}),
+	);
+	await queryClient.invalidateQueries({
+		queryKey: getListWorkflowRunsQueryKey("Demo", {
+			workflow: "raise-gas",
+			limit: 10,
+		}),
+	});
+	const list = await earlierRuns();
+	await within(list).findByText("f9f9f9f9");
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(list).getAllByRole("link")).toHaveLength(20),
+	);
+	expect(within(list).getByText("e0000006")).toBeVisible();
+});
+
 test("reads older runs afresh when the Runs tab opens again", async () => {
 	// Arrange
 	const runs = [
