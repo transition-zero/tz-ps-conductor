@@ -8,7 +8,7 @@ import { Input } from "@/ui/input";
 
 // `key` is the text in the name box and `name` the key it writes; only a name that was
 // typed is trimmed. `value` is what the row holds; only text typed into it is read again,
-// and stays text when the entry held text.
+// and stays text when the entry held text other than "".
 // A row added or whose name was typed empty is unnamed; an entry's empty key is a name.
 type Row = {
 	id: number;
