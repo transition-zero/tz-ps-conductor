@@ -2135,6 +2135,25 @@ test("keeps the selection and says why when the latest draft refuses the deletio
 	).toBeVisible();
 });
 
+test("keeps the selection when the drafts apply no edit yet", async () => {
+	// Arrange
+	const { edit } = useWorkflowDrafts.getState();
+	useWorkflowDrafts.setState({ edit: () => undefined });
+	onTestFinished(() => {
+		useWorkflowDrafts.setState({ edit });
+	});
+	const { router } = await open("raise");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(router.state.location.search).toHaveProperty("step", "raise");
+	expect(await canvasPill("Change step raise")).toBeVisible();
+});
+
 test("deletes a step before an If whose branches each name what they read", async () => {
 	// Arrange
 	solveThenCheck([

@@ -130,6 +130,7 @@ export function useWorkflowNodeActions(id: string) {
 		remove: () => {
 			if (form === null || steps === undefined) return;
 			let refusal: string | undefined;
+			let isRemoved = false;
 			edit((current) => {
 				const removed = removeNode(current, id, readsPrevious);
 				if ("blockedBy" in removed) {
@@ -142,12 +143,14 @@ export function useWorkflowNodeActions(id: string) {
 					refusal = t`${id} cannot be deleted: the stop test of ${loop} reads it.`;
 					return current;
 				}
+				isRemoved = true;
 				return removed.form;
 			});
 			if (refusal !== undefined) {
 				toast.add({ title: refusal, type: "error" });
 				return;
 			}
+			if (!isRemoved) return;
 			const index = place?.index ?? 0;
 			const next =
 				shown[index + 1]?.id ?? shown[index - 1]?.id ?? place?.block.owner;
