@@ -545,6 +545,23 @@ test("draws every test of a loop until in order, each with what it gives", async
 	expect(order).toEqual([...order].sort((x, y) => x - y));
 });
 
+test.each([
+	[1, "pass, then"],
+	[3, "passes, then"],
+	[{ $var: "most" }, "passes, then"],
+])("counts the passes of a loop limited to %j", async (max, words) => {
+	// Arrange
+	serveSteps([
+		{ ...TWO_TESTS[0], max_passes: max } as WorkflowForm["steps"][0],
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(within(await pill("Loop until twice")).getByText(words)).toBeVisible();
+});
+
 test("draws the start a for each names", async () => {
 	// Arrange
 	serveSteps([

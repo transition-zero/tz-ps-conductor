@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
@@ -60,7 +61,14 @@ export function WorkflowFrameHeader({
 			<>
 				<Glue>{t`at most`}</Glue>
 				<Slot value={node.max_passes ?? undefined} />
-				<Glue>{t`passes, then`}</Glue>
+				<Glue>
+					{typeof node.max_passes === "number"
+						? plural(node.max_passes, {
+								one: "pass, then",
+								other: "passes, then",
+							})
+						: t`passes, then`}
+				</Glue>
 				<WorkflowValueChip
 					value={node.on_limit === "stop" ? t`stop` : t`carry on`}
 				/>

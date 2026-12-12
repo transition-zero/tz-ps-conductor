@@ -323,6 +323,11 @@ msgstr "{0, plural, one {Import # network} other {Import # networks}}"
 msgid "{0, plural, one {Import # series} other {Import # series}}"
 msgstr "{0, plural, one {Import # series} other {Import # series}}"
 
+#. placeholder {0}: node.max_passes
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "{0, plural, one {pass, then} other {passes, then}}"
+msgstr "{0, plural, one {pass, then} other {passes, then}}"
+
 #. placeholder {0}: taken.length
 #: src/features/series/series-page-values.tsx
 #: src/features/series/series-panel.tsx
