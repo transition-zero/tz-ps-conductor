@@ -135,3 +135,48 @@ test("writes a number in an expression without grouping, as Python would read it
 	// Assert
 	expect(shown).toBe("x > 1000000");
 });
+
+test.each([
+	[
+		{ $output: "solve", attributes: ["network", 7] },
+		"{$output: solve, attributes: [network, 7]}",
+	],
+	[{ $set: 5, why: "x" }, "{$set: 5, why: x}"],
+	[{ $not: 1, note: "x" }, "{$not: 1, note: x}"],
+	[
+		{ $compare: { left: 1, operator: "<", right: 2, extra: 3 } },
+		"{$compare: {left: 1, operator: <, right: 2, extra: 3}}",
+	],
+	[{ $any: [1, 2], note: "x" }, "{$any: [1, 2], note: x}"],
+	[{ $abs: 1, note: "x" }, "{$abs: 1, note: x}"],
+])("shows %j as a whole object", (value, text) => {
+	// Act
+	const shown = formatValue(value);
+
+	// Assert
+	expect(shown).toBe(text);
+});
+
+test("writes the numbers of a list inside an expression ungrouped", () => {
+	// Act
+	const shown = formatValue({
+		$compare: { left: a, operator: "==", right: [1000, 2000] },
+	});
+
+	// Assert
+	expect(shown).toBe("a == [1000, 2000]");
+});
+
+test("writes a boolean or none inside an expression as Python does", () => {
+	// Act
+	const shown = formatValue({
+		$all: [
+			{ $compare: { left: a, operator: "==", right: true } },
+			{ $compare: { left: b, operator: "!=", right: null } },
+			{ $compare: { left: c, operator: "==", right: false } },
+		],
+	});
+
+	// Assert
+	expect(shown).toBe("a == True and b != None and c == False");
+});

@@ -38,11 +38,12 @@ export function readReference(value: unknown): Reference | undefined {
 		typeof value.$output === "string" &&
 		hasOnly(value, "$output", "attributes")
 	) {
-		const attributes = Array.isArray(value.attributes)
-			? value.attributes.filter(
-					(name): name is string => typeof name === "string",
-				)
-			: [];
+		const attributes = value.attributes ?? [];
+		if (
+			!Array.isArray(attributes) ||
+			!attributes.every((name) => typeof name === "string")
+		)
+			return undefined;
 		return { kind: "output", step: value.$output, attributes };
 	}
 	if ("$loop_input" in value && hasOnly(value, "$loop_input"))
@@ -59,7 +60,7 @@ export function readChange(
 ): { operation: ChangeOperation; operand: WorkflowValue } | undefined {
 	if (!isValueObject(value)) return undefined;
 	for (const operation of CHANGE_OPERATIONS) {
-		if (operation in value)
+		if (operation in value && hasOnly(value, operation))
 			return { operation, operand: value[operation] as WorkflowValue };
 	}
 	return undefined;
@@ -88,9 +89,7 @@ const atom = (text: string): Written => ({ text, rank: RANK.atom });
 
 // `above` is the least rank an operand may have and stay bare.
 const operand = (value: unknown, above: number) => {
-	if (typeof value === "string") return JSON.stringify(value);
-	if (typeof value === "number") return formatNumber(value, false);
-	const written = writeValue(value);
+	const written = writeValue(value, true);
 	return written.rank >= above ? written.text : `(${written.text})`;
 };
 
@@ -117,24 +116,27 @@ const formatNumber = (value: number, useGrouping = true) =>
 			: { maximumFractionDigits: 20, useGrouping },
 	);
 
-function writeValue(value: unknown): Written {
+// `isCode` writes as Python would: quoted strings, ungrouped numbers, True/False/None.
+function writeValue(value: unknown, isCode = false): Written {
+	const text = (inner: unknown) => writeValue(inner, isCode).text;
 	if (value === undefined) return atom("");
-	if (value === null) return atom(t`none`);
-	if (typeof value === "boolean") return atom(value ? t`yes` : t`no`);
-	if (typeof value === "number") return atom(formatNumber(value));
-	if (Array.isArray(value))
-		return atom(`[${value.map(formatValue).join(", ")}]`);
-	if (!isValueObject(value))
-		return atom(typeof value === "string" ? value : JSON.stringify(value));
+	if (value === null) return atom(isCode ? "None" : t`none`);
+	if (typeof value === "boolean")
+		return atom(isCode ? (value ? "True" : "False") : value ? t`yes` : t`no`);
+	if (typeof value === "number") return atom(formatNumber(value, !isCode));
+	if (typeof value === "string")
+		return atom(isCode ? JSON.stringify(value) : value);
+	if (Array.isArray(value)) return atom(`[${value.map(text).join(", ")}]`);
+	if (!isValueObject(value)) return atom(JSON.stringify(value));
 	const reference = readReference(value);
 	if (reference !== undefined) return atom(formatReference(reference));
 	const change = readChange(value);
 	if (change !== undefined)
-		return atom(
-			`${CHANGE_SIGNS[change.operation]} ${formatValue(change.operand)}`,
-		);
+		return atom(`${CHANGE_SIGNS[change.operation]} ${text(change.operand)}`);
 	if (
+		hasOnly(value, "$compare") &&
 		isValueObject(value.$compare) &&
+		hasOnly(value.$compare, "left", "operator", "right") &&
 		typeof value.$compare.operator === "string" &&
 		COMPARISON_OPERATORS.has(value.$compare.operator)
 	) {
@@ -144,21 +146,26 @@ function writeValue(value: unknown): Written {
 			rank: RANK.compare,
 		};
 	}
-	if (Array.isArray(value.$any)) return chain(value.$any, t`or`, RANK.or);
-	if (Array.isArray(value.$all)) return chain(value.$all, t`and`, RANK.and);
-	if ("$not" in value)
+	if (Array.isArray(value.$any) && hasOnly(value, "$any"))
+		return chain(value.$any, t`or`, RANK.or);
+	if (Array.isArray(value.$all) && hasOnly(value, "$all"))
+		return chain(value.$all, t`and`, RANK.and);
+	if ("$not" in value && hasOnly(value, "$not"))
 		return {
 			text: `${t`not`} ${operand(value.$not, RANK.not)}`,
 			rank: RANK.not,
 		};
-	if ("$abs" in value) return atom(`abs(${operand(value.$abs, 0)})`);
-	if ("$previous" in value)
+	if ("$abs" in value && hasOnly(value, "$abs"))
+		return atom(`abs(${operand(value.$abs, 0)})`);
+	if ("$previous" in value && hasOnly(value, "$previous"))
 		return {
 			text: `${t`previous`} ${operand(value.$previous, RANK.prefix)}`,
 			rank: RANK.prefix,
 		};
-	if ("$subtract" in value) return pair(value.$subtract, "-", RANK.subtract);
-	if ("$divide" in value) return pair(value.$divide, "/", RANK.divide);
+	if ("$subtract" in value && hasOnly(value, "$subtract"))
+		return pair(value.$subtract, "-", RANK.subtract);
+	if ("$divide" in value && hasOnly(value, "$divide"))
+		return pair(value.$divide, "/", RANK.divide);
 	if (
 		typeof value.project === "string" &&
 		typeof value.name === "string" &&
@@ -174,7 +181,7 @@ function writeValue(value: unknown): Written {
 	}
 	return atom(
 		`{${Object.entries(value)
-			.map(([name, field]) => `${name}: ${formatValue(field)}`)
+			.map(([name, field]) => `${name}: ${text(field)}`)
 			.join(", ")}}`,
 	);
 }

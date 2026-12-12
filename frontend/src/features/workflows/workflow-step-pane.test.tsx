@@ -233,6 +233,49 @@ test.each([
 	expect(await (await pane()).findByLabelText(label)).toHaveValue("none");
 });
 
+test("shows an omitted parameter named like an inherited property as unset", async () => {
+	// Arrange
+	serveExtra([{ kind: "step", id: "guard", step: "extra.guarded" }]);
+
+	// Act
+	await open("guard");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Constructor")).toHaveValue("");
+	expect(step.getByLabelText("Constructor")).toHaveAttribute(
+		"placeholder",
+		"yes",
+	);
+});
+
+test("shows an explicit empty string as a value, not as the default", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "step",
+						id: "save",
+						step: "workflow.save",
+						keywords: { title: "" },
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("save");
+
+	// Assert
+	const title = await (await pane()).findByLabelText("Title");
+	expect(title).toHaveValue('""');
+	expect(title).not.toHaveAttribute("placeholder");
+});
+
 test("shows the values of a step whose first parameter is variadic", async () => {
 	// Arrange
 	serveExtra([

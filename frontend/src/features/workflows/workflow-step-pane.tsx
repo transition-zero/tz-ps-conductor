@@ -12,6 +12,7 @@ import {
 	findInputParameter,
 	findStep,
 	readInputValue,
+	readKeyword,
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
@@ -199,7 +200,7 @@ export function WorkflowStepPane({
 				const isInput = parameter === input;
 				const value = isInput
 					? readInputValue(node, parameter)
-					: keywords[parameter.name];
+					: readKeyword(node, parameter.name);
 				const reference = readReference(value);
 				const label =
 					isInput && reference !== undefined
@@ -210,9 +211,11 @@ export function WorkflowStepPane({
 					<Field
 						key={parameter.name}
 						label={label}
-						value={formatValue(value)}
-						placeholder={fallback === "" ? undefined : fallback}
-						isCode={reference !== undefined}
+						value={value === "" ? '""' : formatValue(value)}
+						placeholder={
+							value !== undefined || fallback === "" ? undefined : fallback
+						}
+						isCode={reference !== undefined || value === ""}
 					/>,
 				];
 			})}

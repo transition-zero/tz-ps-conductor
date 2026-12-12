@@ -4,7 +4,11 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import type { ReactNode } from "react";
 import { HIDDEN_LABELS } from "@/features/workflows/constants";
 import type { ColumnStep } from "@/features/workflows/layout";
-import { findInputParameter, readInputValue } from "@/features/workflows/steps";
+import {
+	findInputParameter,
+	readInputValue,
+	readKeyword,
+} from "@/features/workflows/steps";
 import {
 	type ChangeOperation,
 	readChange,
@@ -74,11 +78,11 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		if (isOneOf && oneOf.includes(parameter)) {
 			if (parameter !== oneOf[0]) continue;
 			const given =
-				oneOf.find((held) => keywords[held.name] != null) ?? parameter;
+				oneOf.find((held) => readKeyword(node, held.name) != null) ?? parameter;
 			parts.push(
 				shown(
 					given,
-					keywords[given.name] ?? undefined,
+					readKeyword(node, given.name) ?? undefined,
 					<Glue>{words(given.name)}</Glue>,
 				),
 			);
@@ -129,7 +133,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		const isInput = index === 0 && input !== undefined;
 		const value = isInput
 			? readInputValue(node, parameter)
-			: keywords[parameter.name];
+			: readKeyword(node, parameter.name);
 		const isShown = isInput
 			? value !== undefined || parameter.type.kind !== "network"
 			: value !== undefined ||

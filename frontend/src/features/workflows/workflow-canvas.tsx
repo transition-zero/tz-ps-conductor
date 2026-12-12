@@ -26,7 +26,9 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const clear = (event?: MouseEvent) => {
 		if (
 			event?.target instanceof Element &&
-			event.target.closest("[data-slot=scroll-area-scrollbar]")
+			event.target.closest(
+				"[data-slot=scroll-area-scrollbar], [data-slot=scroll-area-corner]",
+			)
 		)
 			return;
 		void navigate({

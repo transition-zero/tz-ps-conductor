@@ -299,6 +299,24 @@ test("draws an explicit null input as none, not as the default", async () => {
 	).toBeVisible();
 });
 
+test("draws an omitted parameter named like an inherited property as unset", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+		}),
+	);
+	serveSteps([{ kind: "step", id: "guard", step: "extra.guarded" }]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(await pill("Guarded step guard")).getByText("yes"),
+	).toBeVisible();
+});
+
 test("draws the values of a step whose first parameter is variadic", async () => {
 	// Arrange
 	server.use(

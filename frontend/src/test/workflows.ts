@@ -193,6 +193,15 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 			default: 5,
 		},
 	]),
+	extraStep("extra.guarded", "Guarded", [
+		{
+			name: "constructor",
+			type: { kind: "boolean", is_nullable: false },
+			is_required: false,
+			is_keyword_only: true,
+			default: true,
+		},
+	]),
 	extraStep("extra.combine", "Combine", [
 		{
 			name: "values",
