@@ -365,6 +365,7 @@ here, in the same pull request.
 | 29 | Check and save refuse a Save step that names neither or both of `as_new_version_of` and `as_new_network`, as a run does | Missing; only `validate_save_target`, at run time | None | later; 4c checks it in the client |
 | 30 | The step catalog says why a step is not editable (which parameter has no control), so the step picker can give each folded-away step its own reason | Missing; `is_editable` is a bare flag | None | later; 5a gives one reason for them all |
 | 33 | The step catalog marks whether a step keeps a record of each pass, so the editor offers "a pass before" only for recorded steps | Missing; a step's `Recovery` is internal, and check refuses a pass before of a RECOMPUTE step | None | later; 5b offers it for every step of the loop's own body |
+| 36 | A node of `GET /workflow-runs/{id}/nodes` carries its `started_at`, `finished_at` and `reused_from_run_id`, so one poll gives a step's status words ("Succeeded · 2s", "Reused from run 3f9a2c") | Missing: a `WorkflowRunNode` has only its status and `detail`; the times and the source run are on `GET …/steps`, matched by step key | None | later; 7 polls both |
 
 ## Rungs
 
