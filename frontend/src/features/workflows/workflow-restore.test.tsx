@@ -401,6 +401,35 @@ test("keeps the changes another window made while the restore was sent", async (
 	});
 });
 
+test("says nothing was kept when another window discarded the changes while the restore was sent", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	editStored(50);
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+	await open();
+	const dialog = await openDialog();
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await anotherTab().locks.request(DRAFTS_KEY, () =>
+		localStorage.setItem(
+			DRAFTS_KEY,
+			JSON.stringify({ state: { drafts: {} }, version: 1 }),
+		),
+	);
+
+	// Act
+	answer();
+
+	// Assert
+	expect(await screen.findByText("Saved v8")).toBeVisible();
+	expect(
+		screen.queryByText("Your later changes were kept in this browser."),
+	).toBeNull();
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+});
+
 test("discards the changes still unwritten as the restore is confirmed", async () => {
 	// Arrange
 	serveRestore(() => restoredAs(8));

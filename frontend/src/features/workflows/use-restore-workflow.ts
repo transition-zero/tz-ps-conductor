@@ -14,6 +14,7 @@ import { useRef, useState } from "react";
 import {
 	slotAsFound,
 	useWorkflowDrafts,
+	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
 import { problemOf } from "@/lib/errors";
@@ -147,7 +148,14 @@ export function useRestoreWorkflow(project: string, name: string) {
 				const isDiscarded = await useWorkflowDrafts
 					.getState()
 					.discard(project, name, "stored", confirmed);
-				if (!isDiscarded)
+				const isKept =
+					workflowDraftOf(
+						useWorkflowDrafts.getState().drafts,
+						project,
+						name,
+						"stored",
+					) !== undefined;
+				if (!isDiscarded && isKept)
 					toast.add({
 						title: t`Your later changes were kept in this browser.`,
 						type: "info",
