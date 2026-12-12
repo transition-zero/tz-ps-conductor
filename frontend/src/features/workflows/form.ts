@@ -250,23 +250,25 @@ const FRAME_NAMES: Record<IdNode["kind"], readonly string[]> = {
 };
 
 /**
- * The name a new frame of `kind` needs, whatever its id, that the workflow or an input
- * already holds, as the server's `validate_module_names` rules. A name a frame of the
- * form already needs is not new, so it does not count.
+ * The name a new frame of `kind` needs, whatever its id, that the workflow, an input or
+ * a node's own names already hold, as the server's `validate_module_names` rules. A
+ * name a frame of the form already needs is not new, so it does not count.
  */
 export function findFrameNameClash(
 	form: WorkflowForm,
 	kind: IdNode["kind"],
 ): NameClash | undefined {
 	const needed = new Set<string>();
-	walk(form.steps, ROOT, (node) => {
-		for (const name of FRAME_NAMES[node.kind]) needed.add(name);
-	});
 	const held = new Map<string, NameHolder>([
 		[pythonName(form.name), { kind: "workflow" }],
 	]);
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
+	walk(form.steps, ROOT, (node) => {
+		for (const name of FRAME_NAMES[node.kind]) needed.add(name);
+		for (const name of listGeneratedNames(node.id, node.kind))
+			held.set(name, { kind: "node", id: node.id });
+	});
 	for (const name of FRAME_NAMES[kind]) {
 		const holder = held.get(name);
 		if (holder !== undefined && !needed.has(name)) return { name, holder };

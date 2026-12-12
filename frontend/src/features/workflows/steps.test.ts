@@ -1381,3 +1381,28 @@ test("refuses a frame edit that leaves a loop's stop test comparing what the che
 	// Assert
 	expect(blocked).toEqual({ blockedBy: "outer", reason: "tests" });
 });
+
+test("refuses a frame that needs a name a node's generated name holds", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowNode,
+			{ kind: "for_each", id: "current", items: { $var: "base" }, body: [] },
+			LOAD_SAVE.steps[1] as WorkflowNode,
+		],
+	};
+
+	// Act
+	const loop = insertFrame(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		"loop_until",
+	);
+
+	// Assert
+	expect(loop).toEqual({
+		clash: { name: "current_pass", holder: { kind: "node", id: "current" } },
+	});
+});
