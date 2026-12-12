@@ -38,6 +38,8 @@ import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
+import { WorkflowVersionBanner } from "@/features/workflows/workflow-version-banner";
+import { WorkflowVersionUnread } from "@/features/workflows/workflow-version-unread";
 import {
 	ResizableHandle,
 	ResizablePanel,
@@ -189,6 +191,7 @@ function EditorBody({
 				{opens === "stored" && !isReadOnly && (
 					<WorkflowNewerVersionBanner project={project} workflow={workflow} />
 				)}
+				{view.kind === "version" && <WorkflowVersionBanner view={view} />}
 				<ResizablePanelGroup
 					orientation="horizontal"
 					className="min-h-0 flex-1"
@@ -203,15 +206,19 @@ function EditorBody({
 						minSize={DESIGNER_WIDTH_MIN}
 						className="min-w-0 bg-background"
 					>
-						{isReadOnly
-							? viewed?.workflow === null
-								? unreadable(viewed)
-								: viewed !== undefined && (
-										<WorkflowCanvas form={viewed.workflow} />
-									)
-							: shown?.form === null
-								? unreadable(shown.stored)
-								: shown !== undefined && <WorkflowCanvas form={shown.form} />}
+						{view.kind === "version" ? (
+							viewed === undefined ? (
+								<WorkflowVersionUnread view={view} />
+							) : viewed.workflow === null ? (
+								unreadable(viewed)
+							) : (
+								<WorkflowCanvas form={viewed.workflow} />
+							)
+						) : shown?.form === null ? (
+							unreadable(shown.stored)
+						) : (
+							shown !== undefined && <WorkflowCanvas form={shown.form} />
+						)}
 					</ResizablePanel>
 					<ResizableHandle
 						withHandle
