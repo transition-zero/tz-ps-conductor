@@ -1,6 +1,7 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
@@ -444,6 +445,47 @@ test.each([
 		screen.queryByRole("option", { name: "Use “fresh” as a new network" }),
 	).toBeNull();
 	expect(nodeOf("save")).toBeUndefined();
+});
+
+test("refuses only the names the project holds while a failed re-read keeps its list", async () => {
+	// Arrange
+	serve(
+		withSteps(load, {
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_network: { $var: "base" } },
+		}),
+	);
+	const { queryClient } = await open();
+	const step = await pill("Save step save");
+	await userEvent.click(
+		await within(step).findByRole("button", { name: "As new network" }),
+	);
+	server.use(
+		getListNetworksMockHandler(() => {
+			throw HttpResponse.json({ detail: "down" }, { status: 500 });
+		}),
+	);
+	await queryClient.refetchQueries({
+		queryKey: getListNetworksQueryKey("Demo"),
+	});
+
+	// Act
+	await userEvent.type(
+		await screen.findByPlaceholderText("Name the new network"),
+		"fresh",
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: "Use “fresh” as a new network" }),
+	).not.toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.queryByRole("option", {
+			name: "Could not read the networks in Demo",
+		}),
+	).toBeNull();
 });
 
 test("reuses the input that already names a network", async () => {

@@ -35,9 +35,10 @@ export function WorkflowNetworkChoice({
 	const networks = data?.items;
 	const variables = useWorkflowEditing().form?.variables ?? [];
 	const refusal = (name: string) => {
-		if (isError) return t`Could not read the networks in ${project}`;
 		if (networks === undefined)
-			return t`Waiting for the networks in ${project}`;
+			return isError
+				? t`Could not read the networks in ${project}`
+				: t`Waiting for the networks in ${project}`;
 		return networks.some((network) => network.name === name)
 			? t`${name} already exists`
 			: undefined;
