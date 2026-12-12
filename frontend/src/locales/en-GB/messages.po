@@ -1751,6 +1751,10 @@ msgstr "{name} holds no values."
 msgid "{name} is a curve"
 msgstr "{name} is a curve"
 
+#: src/features/workflows/use-attribute-problem.ts
+msgid "{name} is a Python keyword."
+msgstr "{name} is a Python keyword."
+
 #: src/features/components/utils.ts
 msgid "{name} is a series"
 msgstr "{name} is a series"
@@ -1786,6 +1790,10 @@ msgstr "{name} is read-only"
 #: src/features/components/utils.ts
 msgid "{name} is required"
 msgstr "{name} is required"
+
+#: src/features/workflows/use-attribute-problem.ts
+msgid "{name} is reserved for the step's id."
+msgstr "{name} is reserved for the step's id."
 
 #: src/features/networks/utils.ts
 msgid "{name} isn't a .nc file. Drop only .nc files."
@@ -11348,6 +11356,10 @@ msgstr "Use {text}"
 #: src/features/workflows/workflow-reference-menu.tsx
 msgid "Use a fixed value"
 msgstr "Use a fixed value"
+
+#: src/features/workflows/use-attribute-problem.ts
+msgid "Use letters, digits and underscores, starting with a letter or underscore."
+msgstr "Use letters, digits and underscores, starting with a letter or underscore."
 
 #: src/features/workflows/utils.ts
 msgid "Use lower-case letters, digits and hyphens."

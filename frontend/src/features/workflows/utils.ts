@@ -287,3 +287,13 @@ export function nextAttribute(
 		)
 	);
 }
+
+/** Why the server would refuse `name` as the keyword of a change. */
+export function attributeNameFault(
+	name: string,
+): "reserved" | "keyword" | "identifier" | undefined {
+	if (name === "id") return "reserved";
+	if (PYTHON_KEYWORDS.has(name)) return "keyword";
+	if (!/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(name)) return "identifier";
+	return undefined;
+}

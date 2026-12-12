@@ -316,6 +316,42 @@ test("types the attribute by hand when the framework is unknown", async () => {
 	expect(keywordsOf("raise")).toMatchObject({ efficiency: { $add: 20 } });
 });
 
+test.each([
+	["id", "id is reserved for the step's id."],
+	["class", "class is a Python keyword."],
+	[
+		"a-b",
+		"Use letters, digits and underscores, starting with a letter or underscore.",
+	],
+])("refuses %s as an attribute typed on the canvas", async (typed, message) => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [{ name: "gas_price", type: "float", default: 45 }],
+		steps: [change({ p_nom: { $add: 20 } })],
+	});
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", {
+			name: "Attribute of the change of p_nom",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("combobox", { name: /Search/ }),
+		typed,
+	);
+
+	// Assert
+	expect(await screen.findByRole("option", { name: message })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	expect(keywordsOf("raise")).toBeUndefined();
+});
+
 test("keeps a change from taking the name of one of the step's own parameters", async () => {
 	// Arrange
 	serve({

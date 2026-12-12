@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { CHANGE_OPERATIONS } from "@/features/workflows/constants";
 import { renameKeyword, setArgument } from "@/features/workflows/form";
 import type { Scope } from "@/features/workflows/scope";
+import { useAttributeProblem } from "@/features/workflows/use-attribute-problem";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
@@ -150,6 +151,8 @@ export function WorkflowChangeFields({
 	const { t } = useLingui();
 	const { form, edit } = useWorkflowEditing();
 	const words = useChangeWords();
+	const problemWith = useAttributeProblem();
+	const [problems, setProblems] = useState<Record<string, string>>({});
 	const attributeId = useId();
 	const componentType = node.keywords?.component_type;
 	const attributes = useComponentAttributes(
@@ -167,6 +170,9 @@ export function WorkflowChangeFields({
 		);
 	const rename = (from: string, to: string) => {
 		if (to === from || to.trim() === "" || taken.includes(to)) return;
+		const problem = problemWith(to);
+		if (problem !== undefined)
+			return setProblems((held) => ({ ...held, [from]: problem }));
 		edit((current) => renameKeyword(current, node.id, from, to, declared));
 	};
 	return (
@@ -218,9 +224,18 @@ export function WorkflowChangeFields({
 									<Input
 										id={`${attributeId}-${index}`}
 										aria-label={t`Attribute of the change of ${name}`}
+										aria-invalid={problems[name] !== undefined || undefined}
+										aria-describedby={
+											problems[name] === undefined
+												? undefined
+												: `${attributeId}-${index}-problem`
+										}
 										defaultValue={name}
 										spellCheck={false}
 										className="font-mono"
+										onChange={() =>
+											setProblems(({ [name]: _, ...rest }) => rest)
+										}
 										onBlur={(event) => rename(name, event.target.value.trim())}
 										onKeyDown={(event) => {
 											if (event.key === "Enter")
@@ -267,6 +282,14 @@ export function WorkflowChangeFields({
 									<XIcon />
 								</Button>
 							</div>
+							{problems[name] !== undefined && (
+								<p
+									id={`${attributeId}-${index}-problem`}
+									className="text-xs text-destructive"
+								>
+									{problems[name]}
+								</p>
+							)}
 						</div>
 					</fieldset>
 				);

@@ -836,6 +836,42 @@ test("keeps a change typed in the Step tab from taking a parameter's name", asyn
 });
 
 test.each([
+	["id", "id is reserved for the step's id."],
+	["class", "class is a Python keyword."],
+	[
+		"a-b",
+		"Use letters, digits and underscores, starting with a letter or underscore.",
+	],
+])(
+	"refuses %s as an attribute typed in the Step tab",
+	async (typed, message) => {
+		// Arrange
+		serveExtra([
+			{
+				kind: "step",
+				id: "raise",
+				step: "workflow.change",
+				keywords: { component_type: "Generator", name: "gas", p_nom: 20 },
+			},
+		]);
+		await open("raise");
+		const step = await pane();
+		const attribute = await step.findByLabelText(
+			"Attribute of the change of p_nom",
+		);
+
+		// Act
+		await userEvent.clear(attribute);
+		await typeIn(attribute, `${typed}{Enter}`);
+
+		// Assert
+		expect(step.getByText(message)).toBeVisible();
+		expect(attribute).toBeInvalid();
+		expect(draftNode("raise")).toBeUndefined();
+	},
+);
+
+test.each([
 	["add", "$add", 0],
 	["scale", "$scale", 1],
 ])(

@@ -8,6 +8,7 @@ import {
 } from "@/features/workflows/constants";
 import { renameKeyword, setArgument } from "@/features/workflows/form";
 import type { Scope } from "@/features/workflows/scope";
+import { useAttributeProblem } from "@/features/workflows/use-attribute-problem";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
@@ -38,6 +39,7 @@ export function WorkflowChanges({
 	const { t } = useLingui();
 	const { form, edit } = useWorkflowEditing();
 	const words = useChangeWords();
+	const problemWith = useAttributeProblem();
 	const componentType = node.keywords?.component_type;
 	const attributes = useComponentAttributes(
 		form === null ? undefined : workflowFramework(form),
@@ -105,9 +107,11 @@ export function WorkflowChanges({
 						]}
 						onTyped={{
 							label: (text) => t`Use ${text}`,
+							refusal: problemWith,
 							onSelect: (text) =>
 								text !== name &&
 								!taken.includes(text) &&
+								problemWith(text) === undefined &&
 								edit((current) =>
 									renameKeyword(current, node.id, name, text, declared),
 								),
