@@ -6,8 +6,8 @@ import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 
 /**
- * The node `id`'s entry in the shown run, matched by its id and passes where the run's
- * version held it, which may differ from where the draft holds it.
+ * The node `id`'s entry in the shown run, at its key where the run's version held it,
+ * which may differ from where the draft holds it.
  */
 export function useWorkflowNodeRun(id: string):
 	| {
@@ -28,7 +28,7 @@ export function useWorkflowNodeRun(id: string):
 	if (place === undefined) return undefined;
 	return {
 		key: place.key,
-		node: findRunNode(nodes, id, place.passes),
+		node: findRunNode(nodes, place.key),
 		step: steps.get(place.key),
 		isLive,
 	};

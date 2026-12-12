@@ -427,6 +427,65 @@ test("marks nothing when the run's version cannot be read", async () => {
 	).toBeNull();
 });
 
+test("shows no status or output for a step moved to another loop while the run's version cannot be read", async () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	const raise = loop?.kind === "loop_until" ? loop.body.at(-1) : undefined;
+	if (
+		load === undefined ||
+		loop?.kind !== "loop_until" ||
+		raise === undefined ||
+		save === undefined
+	)
+		throw new Error("RAISE_GAS has three top-level nodes");
+	const moved = storedWorkflow(
+		"raise-gas",
+		{
+			...RAISE_GAS,
+			steps: [
+				load,
+				{ ...loop, body: loop.body.slice(0, -1) },
+				{
+					kind: "loop_until",
+					id: "other-loop",
+					max_passes: 3,
+					on_limit: "stop",
+					body: [raise],
+				},
+				save,
+			],
+		},
+		7,
+	);
+	server.use(
+		getGetWorkflowMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw refusal(
+					404,
+					"version-not-found",
+					"raise-gas has no version raise-gas-v6.",
+				);
+			return moved;
+		}),
+	);
+	serveRun(
+		undefined,
+		undefined,
+		workflowRun({ workflow_version_id: "raise-gas-v6" }),
+	);
+
+	// Act
+	await open();
+	await card("solve");
+	await waitFor(() => expect(requested).toContain("load"));
+
+	// Assert
+	expect(await pill(/^Change step raise/)).not.toHaveAccessibleName(
+		/Succeeded/,
+	);
+	expect(requested).not.toContain("other-loop/1/raise");
+});
+
 test("shows no card while the preview is refused", async () => {
 	// Arrange
 	serveRun(undefined, () =>

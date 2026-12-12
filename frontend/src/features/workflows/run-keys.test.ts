@@ -2,7 +2,6 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
 import { expect, test } from "vitest";
 import {
-	findRunNode,
 	isRunTarget,
 	listLoopPasses,
 	stepKeyOf,
@@ -120,17 +119,4 @@ test("has no key for a condition", () => {
 	expect(isRunTarget(BRANCHED, "years")).toBe(true);
 	expect(isRunTarget(RAISE_GAS, "raise-loop")).toBe(true);
 	expect(isRunTarget(RAISE_GAS, "gone")).toBe(false);
-});
-
-test("finds a run node by id and passes", () => {
-	// Arrange
-	const nodes = loopNodes(3);
-
-	// Act
-	const found = findRunNode(nodes, "solve", [2]);
-
-	// Assert
-	expect(found?.step_key).toBe("raise-loop/2/solve");
-	expect(findRunNode(nodes, "solve", [])).toBeUndefined();
-	expect(findRunNode(undefined, "solve", [2])).toBeUndefined();
 });

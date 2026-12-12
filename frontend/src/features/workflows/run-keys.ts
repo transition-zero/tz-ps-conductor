@@ -85,18 +85,11 @@ export function stepKeyOf(
 		: nodePlaceOf(form, nodes, id, picked);
 }
 
-export function findRunNode(
+export const findRunNode = (
 	nodes: WorkflowRunNodes | undefined,
-	id: string,
-	passes: readonly number[],
-): WorkflowRunNode | undefined {
-	return nodes?.nodes.find(
-		(node) =>
-			node.step_id === id &&
-			node.passes.length === passes.length &&
-			node.passes.every((pass, index) => pass === passes[index]),
-	);
-}
+	key: string,
+): WorkflowRunNode | undefined =>
+	nodes?.nodes.find((node) => node.step_key === key);
 
 /** Whether a run can stop after or start from `id`: a step, a loop or a for-each. */
 export const isRunTarget = (form: WorkflowForm, id: string) =>
