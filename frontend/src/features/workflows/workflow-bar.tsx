@@ -260,7 +260,10 @@ export function WorkflowBar({
 							run={live}
 							open={cancelling === live.id}
 							onOpenChange={(next) => {
-								if (!next) setCancelling(undefined);
+								const { id } = live;
+								// A cancel answered late closes only its own run's dialog.
+								if (!next)
+									setCancelling((held) => (held === id ? undefined : held));
 							}}
 						/>
 					</>

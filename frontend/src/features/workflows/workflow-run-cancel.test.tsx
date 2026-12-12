@@ -257,3 +257,43 @@ test("closes the cancel dialog when another run takes the ended one's place", as
 	expect(sent).toEqual([]);
 	expect(await cancelButton()).toBeEnabled();
 });
+
+test("keeps the next run's dialog open when the last run's cancel answers late", async () => {
+	// Arrange
+	let release = () => {};
+	const late = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let isAnswered = false;
+	const first = held;
+	server.use(
+		getCancelWorkflowRunMockHandler(async () => {
+			await late;
+			isAnswered = true;
+			return { ...first, is_cancel_requested: true };
+		}),
+	);
+	await open();
+	await userEvent.click(await cancelButton());
+	await userEvent.click(
+		within(await dialog()).getByRole("button", { name: "Cancel run" }),
+	);
+	held = live({ id: "7c1e9b20-4d3a-4f6e-8b2c-9a0d1e2f3a4b" });
+	await poll(5_000);
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel run" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(await cancelButton());
+	const next = await dialog();
+	release();
+	await waitFor(() => expect(isAnswered).toBe(true));
+	await poll(1_000);
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Cancel run" })).toBe(next);
+	expect(
+		within(next).getByRole("button", { name: "Cancel run" }),
+	).toBeEnabled();
+});
