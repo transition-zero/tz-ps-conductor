@@ -1,0 +1,209 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import {
+	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
+
+const KEY = "conductor:workflow-drafts";
+
+const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
+
+const setGasPrice = (price: number) => (form: WorkflowForm) => ({
+	...form,
+	variables: form.variables.map((variable) =>
+		variable.name === "gas_price" ? { ...variable, default: price } : variable,
+	),
+});
+
+const editStored = (price: number) =>
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "stored", setGasPrice(price), {
+				base: { form: RAISE_GAS, baseVersionId: V7.version.version_id },
+			}),
+	);
+
+const open = async (search = "") => {
+	const rendered = await renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+	await screen.findByRole("group", { name: "Inputs" });
+	return rendered;
+};
+
+const leaveFor = (
+	router: Awaited<ReturnType<typeof open>>["router"],
+	to: string,
+) => act(() => void router.history.push(to));
+
+const storedForm = () =>
+	JSON.parse(localStorage.getItem(KEY) ?? "{}").state?.drafts?.Demo?.[
+		"raise-gas"
+	]?.stored?.form;
+
+beforeEach(() => {
+	server.use(getGetWorkflowMockHandler(V7));
+});
+
+test("asks before leaving with unsaved changes, and stays on Stay", async () => {
+	// Arrange
+	const { router } = await open();
+	editStored(50);
+	editStored(55);
+
+	// Act
+	leaveFor(router, "/projects/Demo");
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Leave without saving?",
+	});
+	expect(
+		within(dialog).getByText(
+			"Your 2 changes stay in this browser, and the workflow opens with them next time.",
+		),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+
+	// Assert
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
+test("keeps the changes when leaving", async () => {
+	// Arrange
+	const { router } = await open();
+	editStored(50);
+	leaveFor(router, "/projects/Demo");
+	const dialog = await screen.findByRole("dialog", {
+		name: "Leave without saving?",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo");
+	expect(storedForm()).toEqual(setGasPrice(50)(RAISE_GAS));
+});
+
+test("does not ask when only the step or tab changes", async () => {
+	// Arrange
+	const { router } = await open();
+	editStored(50);
+
+	// Act
+	leaveFor(router, "/projects/Demo/workflows/raise-gas?tab=code&step=raise");
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.toEqual({ tab: "code", step: "raise" });
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("does not ask with nothing changed, or for a new workflow with no changes", async () => {
+	// Arrange
+	const { router } = await open();
+
+	// Act
+	leaveFor(router, "/projects/Demo");
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo");
+	expect(screen.queryByRole("dialog")).toBeNull();
+
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "fresh", EMPTY_WORKFLOW("fresh"));
+	leaveFor(router, "/projects/Demo/workflows/fresh?draft=true");
+	await screen.findByText("Unsaved");
+
+	// Act
+	leaveFor(router, "/projects/Demo");
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo");
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("does not ask after a save", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const saved = storedWorkflow(
+				"raise-gas",
+				(await request.json()).workflow,
+				8,
+			);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	const { router } = await open();
+	editStored(50);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByText("Saved");
+
+	// Act
+	leaveFor(router, "/projects/Demo");
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo");
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("forgets Saved once the editor is left", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const saved = storedWorkflow(
+				"raise-gas",
+				(await request.json()).workflow,
+				8,
+			);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	const { unmount } = await open();
+	editStored(50);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByText("Saved");
+
+	// Act
+	unmount();
+	await open();
+
+	// Assert
+	expect(screen.queryByText("Saved")).toBeNull();
+});

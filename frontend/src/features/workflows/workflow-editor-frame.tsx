@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { type CSSProperties, useRef } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import {
 	DESIGNER_WIDTH_MIN,
@@ -18,13 +18,16 @@ import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowLeaveGuard } from "@/features/workflows/use-workflow-leave-guard";
 import { useWorkflowProblems } from "@/features/workflows/use-workflow-problems";
+import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
 import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
 import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
+import { WorkflowLeaveDialog } from "@/features/workflows/workflow-leave-dialog";
 import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-version-banner";
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
@@ -44,6 +47,10 @@ export function WorkflowEditorFrame() {
 		select: (context) => context.opens,
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	useEffect(
+		() => () => useWorkflowSaved.getState().forget(project, workflow),
+		[project, workflow],
+	);
 	if (!workflowsAvailable(capabilities.data))
 		return (
 			<WorkflowEditorNotice>
@@ -85,6 +92,7 @@ function EditorBody({
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
 	const { saveProblems } = useSaveWorkflow();
+	const leaving = useWorkflowLeaveGuard(project, workflow, opens);
 	const problems = useWorkflowProblems(
 		shown?.form ?? null,
 		check,
@@ -173,6 +181,12 @@ function EditorBody({
 					</ResizablePanel>
 				</ResizablePanelGroup>
 			</div>
+			<WorkflowLeaveDialog
+				open={leaving.isAsking}
+				edits={leaving.edits}
+				onStay={leaving.stay}
+				onLeave={() => void leaving.leave()}
+			/>
 		</WorkflowProblemsProvider>
 	);
 }
