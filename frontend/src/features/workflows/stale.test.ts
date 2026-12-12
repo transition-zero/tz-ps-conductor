@@ -312,3 +312,15 @@ test("marks the loop a step was moved into when a step before it was also remove
 	// Assert
 	expect([...stale.keys()]).toEqual(["a", "x", "y", "b", "z"]);
 });
+
+test("marks nothing when an argument is removed and put back, whatever order its keywords come in", () => {
+	// Arrange
+	const removed = setArgument(RAISE_GAS, "raise", "name", undefined, false);
+	const restored = setArgument(removed, "raise", "name", "gas", false);
+
+	// Act
+	const stale = findStaleSteps(restored, RAISE_GAS);
+
+	// Assert
+	expect(stale.size).toBe(0);
+});

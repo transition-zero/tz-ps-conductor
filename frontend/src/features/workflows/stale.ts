@@ -7,6 +7,13 @@ import {
 	listOwners,
 } from "@/features/workflows/form";
 
+const sortKeys = (_: string, value: unknown): unknown =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+		? Object.fromEntries(
+				Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+			)
+		: value;
+
 interface Entry {
 	id: string;
 	parent: string | null;
@@ -25,7 +32,7 @@ function flatten(
 		for (const [branch, inside] of listBlocks(node))
 			own[branch] = inside.filter((held) => !hasId(held));
 		return [
-			{ id: node.id, parent, signature: JSON.stringify(own) },
+			{ id: node.id, parent, signature: JSON.stringify(own, sortKeys) },
 			...listBlocks(node).flatMap(([branch, inside]) =>
 				flatten(inside, `${node.id}/${branch}`),
 			),
