@@ -12045,7 +12045,7 @@ msgstr "V…"
 
 #. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(number)
-#. placeholder {0}: i18n.number(savedNumber)
+#. placeholder {0}: i18n.number(saved.number)
 #: src/features/drafts/use-stale-words.ts
 #: src/features/history/compare-versions.tsx
 #: src/features/history/version-panel.tsx
