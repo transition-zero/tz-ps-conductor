@@ -20,6 +20,7 @@ export function WorkflowStepSummary({
 	const typeWords = useTypeWords();
 	const tone = stepTone(step.name, step.group);
 	const input = findInputParameter(step);
+	const { package: pkg, version } = step;
 	const row = "flex gap-3 *:first:w-24 *:first:shrink-0";
 	return (
 		<div className="grid content-start gap-3">
@@ -29,7 +30,7 @@ export function WorkflowStepSummary({
 					icon={STEP_ICONS.get(step.name) ?? BoxIcon}
 				/>
 				<b className="text-sm">{stepLabel(step)}</b>
-				<Badge variant="secondary">{`${step.package} · v${step.version}`}</Badge>
+				<Badge variant="secondary">{t`${pkg} · v${version}`}</Badge>
 			</div>
 			{step.description !== null && (
 				<p className="text-sm text-foreground-secondary">{step.description}</p>

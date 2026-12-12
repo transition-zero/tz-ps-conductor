@@ -1992,6 +1992,10 @@ msgstr "{outside, plural, one {# time of the source network falls outside the ne
 msgid "{owner} holds an error: {message}"
 msgstr "{owner} holds an error: {message}"
 
+#: src/features/workflows/workflow-step-summary.tsx
+msgid "{pkg} · v{version}"
+msgstr "{pkg} · v{version}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{planRows} · {planColumns}"
 msgstr "{planRows} · {planColumns}"
