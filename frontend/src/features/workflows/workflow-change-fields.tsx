@@ -228,7 +228,7 @@ export function WorkflowChangeFields({
 			`${node.id}:${name}`,
 		);
 	const rename = (from: string, to: string) => {
-		if (to === from || to.trim() === "") return;
+		if (to === from) return;
 		const problem = taken.includes(to)
 			? t`The step already sets ${to}.`
 			: problemWith(to);
@@ -243,6 +243,11 @@ export function WorkflowChangeFields({
 				const refused = placed.filter((problem) => problem.parameter === name);
 				const refusedId = `${attributeId}-${index}-refused`;
 				const problem = problems.get(name);
+				const settle = (input: HTMLInputElement) => {
+					const to = input.value.trim();
+					if (to === "") input.value = name;
+					else rename(name, to);
+				};
 				return (
 					<fieldset
 						key={`change:${name}`}
@@ -275,6 +280,7 @@ export function WorkflowChangeFields({
 							</ToggleGroup>
 						</div>
 						<WorkflowChangeFieldsAmount
+							key={change.operation}
 							label={t`Amount of ${name}`}
 							operand={change.operand}
 							isNumber={change.operation !== "$set"}
@@ -306,13 +312,13 @@ export function WorkflowChangeFields({
 												return next;
 											})
 										}
-										onBlur={(event) => rename(name, event.target.value.trim())}
+										onBlur={(event) => settle(event.target)}
 										onKeyDown={(event) => {
 											if (
 												event.key === "Enter" &&
 												!event.nativeEvent.isComposing
 											)
-												rename(name, event.currentTarget.value.trim());
+												settle(event.currentTarget);
 										}}
 									/>
 								) : (

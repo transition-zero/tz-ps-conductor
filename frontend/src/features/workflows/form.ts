@@ -133,8 +133,13 @@ export function setArgument(
 			node.input === undefined &&
 			node.keywords?.[name] !== undefined;
 		if (isInput && !isHeldByName) {
-			const { input: _, ...rest } = node;
-			return value === undefined ? rest : { ...node, input: value };
+			const { input: _, keywords: held, ...rest } = node;
+			const { [name]: __, ...others } = held ?? {};
+			const withKeywords =
+				Object.keys(others).length > 0 ? { ...rest, keywords: others } : rest;
+			return value === undefined
+				? withKeywords
+				: { ...withKeywords, input: value };
 		}
 		const keywords = { ...node.keywords };
 		if (value === undefined) delete keywords[name];

@@ -200,6 +200,45 @@ test("makes defaults set on two inputs two undo steps", async () => {
 	expect(screen.getByText("Unsaved · 2 changes")).toBeVisible();
 });
 
+test("makes defaults set on two inputs of one name two undo steps", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					...RAISE_GAS.variables,
+					{ name: "dup", type: "int", default: 1 },
+					{ name: "dup", type: "int", default: 2 },
+				],
+			}),
+		),
+	);
+	await open();
+	const setNth = async (nth: number, text: string) => {
+		const buttons = (await inputs()).getAllByRole("button", {
+			name: "Default of dup",
+		});
+		const button = buttons[nth];
+		if (button === undefined) throw new Error(`No input ${nth}`);
+		await userEvent.click(button);
+		const box = await screen.findByRole("textbox", { name: "Default of dup" });
+		await userEvent.clear(box);
+		await typeIn(box, `${text}{Enter}`);
+	};
+
+	// Act
+	await setNth(0, "3");
+	await setNth(1, "4");
+
+	// Assert
+	expect(variables()?.filter((variable) => variable.name === "dup")).toEqual([
+		{ name: "dup", type: "int", default: 3 },
+		{ name: "dup", type: "int", default: 4 },
+	]);
+	expect(screen.getByText("Unsaved · 2 changes")).toBeVisible();
+});
+
 test("sets an input's default", async () => {
 	// Arrange
 	await open();

@@ -109,6 +109,23 @@ test("takes one target of a Save at a time, as the server rules", async () => {
 	});
 });
 
+test("opens a network parameter's picker from its label", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
+	await open("save");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByText("As new network", { selector: "label" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByPlaceholderText("Name the new network"),
+	).toBeVisible();
+});
+
 test("adds an input for a network rather than reuse one that pins a version", async () => {
 	// Arrange
 	const form = structuredClone(RAISE_GAS);
@@ -1147,6 +1164,59 @@ const serveTwoChanges = () =>
 		},
 	]);
 
+test("shows the amount afresh when how it changes is chosen with the amount left blank", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: { $add: 20 },
+			},
+		},
+	]);
+	await open("raise");
+	const step = await pane();
+	await userEvent.clear(await step.findByLabelText("Amount of p_nom"));
+
+	// Act
+	await userEvent.click(step.getByRole("button", { name: "set" }));
+
+	// Assert
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { p_nom: { $set: 20 } },
+	});
+	expect(step.getByLabelText("Amount of p_nom")).toHaveValue("20");
+	expect(step.queryByText("Enter a number.")).toBeNull();
+});
+
+test("restores the attribute of a change left blank in the Step tab", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas", p_nom: 20 },
+		},
+	]);
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+
+	// Act
+	await userEvent.clear(attribute);
+	await userEvent.tab();
+
+	// Assert
+	expect(attribute).toHaveValue("p_nom");
+	expect(draftNode("raise")).toBeUndefined();
+});
+
 test("refuses an attribute another change in the Step tab sets", async () => {
 	// Arrange
 	serveTwoChanges();
@@ -1684,6 +1754,23 @@ test("shows the value Undo restores in a JSON box left invalid", async () => {
 	expect(screen.queryByText("This is not valid JSON.")).toBeNull();
 });
 
+test("empties a JSON box left invalid when Undo unsets its value", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const field = await (await pane()).findByLabelText("Extra");
+	await typeIn(field, "[[2]");
+	await typeIn(field, "x");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await expect.poll(() => tuneKeywords()).toBeUndefined();
+	expect(field).toHaveValue("");
+	expect(screen.queryByText("This is not valid JSON.")).toBeNull();
+});
+
 test("shows the number Undo restores in a box left invalid", async () => {
 	// Arrange
 	serveExtra([
@@ -2084,6 +2171,36 @@ test("reads a step anew in a newer version that holds its first parameter by nam
 		step: "extra.combine",
 		keywords: { values: [3] },
 	});
+});
+
+test("writes the input of a step another tab gave one, though it held its first parameter by name", async () => {
+	// Arrange
+	const sum = { kind: "step", id: "sum", step: "extra.combine" } as const;
+	serveExtra([{ ...sum, keywords: { values: [1, 2] } }]);
+	await open("sum");
+	await (await pane()).findByLabelText("Values");
+	useWorkflowDrafts
+		.getState()
+		.edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => ({ ...form, steps: [{ ...sum, input: [5] }] }),
+			{
+				base: {
+					form: EMPTY_WORKFLOW("raise-gas"),
+					baseVersionId: "raise-gas-v1",
+				},
+			},
+		);
+	const field = await (await pane()).findByDisplayValue(/5/);
+
+	// Act
+	await userEvent.clear(field);
+	await typeIn(field, "[[3]");
+
+	// Assert
+	expect(draftNode("sum")).toEqual({ ...sum, input: [3] });
 });
 
 test("keeps a variadic first parameter under its name after it is cleared and the step is shown again", async () => {

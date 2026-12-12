@@ -11,6 +11,7 @@ import { ChevronDownIcon } from "@/ui/icons";
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 export function WorkflowNetworkChoice({
+	id,
 	label,
 	withInputs,
 	onPickInput,
@@ -21,6 +22,7 @@ export function WorkflowNetworkChoice({
 	describedBy,
 	children,
 }: {
+	id?: string;
 	label: string;
 	withInputs: boolean;
 	onPickInput?: (name: string) => void;
@@ -49,6 +51,7 @@ export function WorkflowNetworkChoice({
 	};
 	return (
 		<WorkflowPicker
+			id={id}
 			label={label}
 			placeholder={
 				onNewName === undefined ? t`Find a network` : t`Name the new network`

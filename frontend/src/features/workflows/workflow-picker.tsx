@@ -41,6 +41,7 @@ const findByKeywords = (_: string, search: string, keywords?: string[]) =>
 		: 0;
 
 export function WorkflowPicker({
+	id,
 	label,
 	placeholder,
 	groups,
@@ -52,6 +53,7 @@ export function WorkflowPicker({
 	invalid = false,
 	describedBy,
 }: {
+	id?: string;
 	label: string;
 	placeholder: string;
 	groups: WorkflowPickerGroup[];
@@ -109,6 +111,7 @@ export function WorkflowPicker({
 			}}
 		>
 			<PopoverTrigger
+				id={id}
 				aria-label={label}
 				aria-invalid={invalid || undefined}
 				aria-describedby={describedBy}

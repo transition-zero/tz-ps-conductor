@@ -154,6 +154,26 @@ test("refuses a number it cannot read", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("stays open with its problem when a click outside meets a number it cannot read", async () => {
+	// Arrange
+	serve(withSteps(load, capped));
+	await open();
+	const step = await pill("Capped step capped");
+	await userEvent.click(within(step).getByRole("button", { name: "Limit" }));
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Limit" }),
+		"lots",
+	);
+
+	// Act
+	await userEvent.click(document.body);
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Limit" })).toBeInvalid();
+	expect(screen.getByText("Enter a number.")).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("picks a choice", async () => {
 	// Arrange
 	serve(withSteps(load, solve));
