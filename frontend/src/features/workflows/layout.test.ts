@@ -90,5 +90,7 @@ test("lays out a step the catalog lacks without its description", () => {
 
 	// Assert
 	const odd = column[0];
-	expect(odd?.kind === "step" && odd.step).toBeUndefined();
+	expect(odd).toMatchObject({ id: "odd", kind: "step" });
+	if (odd?.kind !== "step") throw new Error("no unknown step");
+	expect(odd.step).toBeUndefined();
 });

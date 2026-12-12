@@ -86,6 +86,26 @@ test("shows the inputs with their defaults", async () => {
 	expect(within(inputs).getByText("45")).toBeVisible();
 });
 
+test("shows an explicit null default as none", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				variables: [{ name: "cap", type: "float", default: null }],
+			}),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	const inputs = await screen.findByRole("group", { name: "Inputs" });
+	expect(within(inputs).getByText("cap")).toBeVisible();
+	expect(within(inputs).getByText("none")).toBeVisible();
+});
+
 test("opens a stored workflow without making a draft", async () => {
 	// Act
 	await open();

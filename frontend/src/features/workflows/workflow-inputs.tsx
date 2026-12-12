@@ -77,7 +77,7 @@ export function WorkflowInputs({
 				!isEditable ? (
 					<span key={variable.name} className="inline-flex items-center gap-1">
 						<WorkflowValueChip value={variable.name} tone="code" />
-						<WorkflowValueChip value={variable.default ?? undefined} />
+						<WorkflowValueChip value={variable.default} />
 					</span>
 				) : (
 					<span key={keys[index]} className="inline-flex items-center gap-1">
@@ -107,7 +107,7 @@ export function WorkflowInputs({
 						) : (
 							<WorkflowValueControl
 								type={defaultType(variable)}
-								value={variable.default ?? undefined}
+								value={variable.default}
 								scope={NO_SCOPE}
 								label={t`Default of ${variable.name}`}
 								placeholder={t`no default`}
