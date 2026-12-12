@@ -579,7 +579,7 @@ test("sends a new key after a refusal", async () => {
 	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
 
-test("starts with ⌘↵, and not from inside a dialog", async () => {
+test("starts with ⌘↵, and not from inside a menu", async () => {
 	// Arrange
 	const sent = answerStarts();
 	await open();
@@ -592,6 +592,45 @@ test("starts with ⌘↵, and not from inside a dialog", async () => {
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	expect(sent).toHaveLength(0);
 	fireEvent.keyDown(document.body, { key: "Enter", ...MOD });
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+});
+
+test("starts nothing with ⌘↵ while the inputs dialog is open", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open();
+	await pressOpen(await moreWays());
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Run with other inputs…" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Run raise-gas" });
+
+	// Act
+	fireEvent.keyDown(document.body, { key: "Enter", ...MOD });
+	const price = within(dialog).getByLabelText("gas_price");
+	await userEvent.clear(price);
+	await userEvent.type(price, "50");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent.map(({ body }) => body)).toEqual([
+			{ values: { gas_price: 50 } },
+		]),
+	);
+});
+
+test("starts with ⌘↵ from a focused step", async () => {
+	// Arrange
+	const sent = answerStarts();
+	await open();
+	const save = await screen.findByRole("treeitem", { name: /^Save step save/ });
+	save.focus();
+
+	// Act
+	fireEvent.keyDown(save, { key: "Enter", ...MOD });
 
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(1));
