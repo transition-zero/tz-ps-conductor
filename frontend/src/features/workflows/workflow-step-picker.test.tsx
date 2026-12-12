@@ -4,6 +4,7 @@ import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workfl
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	findNode,
 	insertNode,
 	listIds,
 	ROOT,
@@ -110,14 +111,11 @@ test("adds a step at the end of a loop body, after its test", async () => {
 	await addFrom("Add a step at the end of raise-loop", "Calculate");
 
 	// Assert
-	expect(draftIds()).toEqual([
-		"load",
-		"raise-loop",
-		"solve",
-		"raise",
-		"calculate",
-		"save",
-	]);
+	const loop = findNode(draftForm() ?? RAISE_GAS, "raise-loop");
+	expect(
+		loop?.kind === "loop_until" &&
+			loop.body.map((node) => ("id" in node ? node.id : node.kind)),
+	).toEqual(["solve", "finished_when", "raise", "calculate"]);
 });
 
 test("adds a step to each branch of an If", async () => {
