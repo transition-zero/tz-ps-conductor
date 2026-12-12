@@ -3,6 +3,7 @@ import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/wor
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getCreateWorkflowRunMockHandler,
+	getGetWorkflowRunGraphMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
 	getListWorkflowRunsMockHandler,
@@ -245,9 +246,24 @@ test("shows the server's refusal in the dialog when no field carries it", async 
 	).toBeVisible();
 });
 
-test("sends every input again on a refused Run from", async () => {
-	// Arrange
-	serve(RAISE_GAS);
+const CARBON: WorkflowForm = {
+	...RAISE_GAS,
+	variables: [
+		...RAISE_GAS.variables,
+		{ name: "carbon_price", type: "float", default: 10 },
+	],
+};
+
+const EARLIER = {
+	base: { project: "Demo", name: "short-of-supply", version_id: "v1" },
+	gas_price: 50,
+	carbon_price: 80,
+};
+
+const FROM = { from_run_id: RUN_ID, from_step_key: "raise-loop/1/solve" };
+
+async function refuseRunFrom(graph: Response | Record<string, unknown>) {
+	serve(CARBON);
 	server.use(
 		getListWorkflowRunsMockHandler(runPage(workflowRun())),
 		getListWorkflowRunNodesMockHandler(
@@ -256,8 +272,20 @@ test("sends every input again on a refused Run from", async () => {
 			]),
 		),
 		getListWorkflowRunStepsMockHandler(runSteps([])),
+		getGetWorkflowRunGraphMockHandler(() => {
+			if (graph instanceof Response) throw graph;
+			return {
+				id: RUN_ID,
+				name: "raise-gas",
+				project: "Demo",
+				code: "",
+				workflow: CARBON,
+				step_descriptions: {},
+				values: graph,
+			};
+		}),
 	);
-	const refusals = [refusedValue("gas_price", "Must be at most 40.")];
+	const refusals = [refusedValue("carbon_price", "Must be at most 60.")];
 	const sent = answerStarts(() => refusals.shift());
 	await open("?step=solve");
 	await screen.findByRole("treeitem", { name: /Solve step solve, Succeeded/ });
@@ -269,24 +297,57 @@ test("sends every input again on a refused Run from", async () => {
 			name: /Run from raise-loop\/1\/solve/,
 		}),
 	);
-	await within(await dialog()).findByText("Must be at most 40.");
+	await within(await dialog()).findByText("Must be at most 60.");
+	return sent;
+}
+
+test("starts a refused Run from at the earlier run's values, and sends only a change", async () => {
+	// Arrange
+	const sent = await refuseRunFrom(EARLIER);
+	expect(await field("base")).toHaveTextContent(
+		"Demo / short-of-supply (pinned version)",
+	);
+	expect(await field("gas_price")).toHaveValue("50");
+	expect(await field("carbon_price")).toHaveValue("80");
+	await userEvent.clear(await field("carbon_price"));
+	await typeIn(await field("carbon_price"), "60");
 
 	// Act
 	await submit();
 
 	// Assert
-	const from = { from_run_id: RUN_ID, from_step_key: "raise-loop/1/solve" };
 	await waitFor(() =>
-		expect(sent).toEqual([
-			from,
-			{
-				...from,
-				values: {
-					base: { project: "Demo", name: "short-of-supply" },
-					gas_price: 45,
-				},
-			},
-		]),
+		expect(sent).toEqual([FROM, { ...FROM, values: { carbon_price: 60 } }]),
+	);
+});
+
+test("sends the default for an earlier run's value cleared on a refused Run from", async () => {
+	// Arrange
+	const sent = await refuseRunFrom(EARLIER);
+	await userEvent.clear(await field("carbon_price"));
+
+	// Act
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([FROM, { ...FROM, values: { carbon_price: 10 } }]),
+	);
+});
+
+test("sends only a change on a refused Run from whose earlier values cannot be read", async () => {
+	// Arrange
+	const sent = await refuseRunFrom(new HttpResponse(null, { status: 500 }));
+	expect(await field("gas_price")).toHaveValue("45");
+	await userEvent.clear(await field("carbon_price"));
+	await typeIn(await field("carbon_price"), "60");
+
+	// Act
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([FROM, { ...FROM, values: { carbon_price: 60 } }]),
 	);
 });
 

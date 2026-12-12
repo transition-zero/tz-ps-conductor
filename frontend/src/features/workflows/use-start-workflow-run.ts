@@ -12,6 +12,7 @@ import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/wor
 import {
 	createWorkflowRun,
 	getCreateWorkflowRunMutationKey,
+	getGetWorkflowRunGraphQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useCallback } from "react";
 import { hasDefault } from "@/features/workflows/form";
@@ -172,6 +173,14 @@ export function useStartWorkflowRun(): {
 				const isOnField = (form?.variables ?? []).some((variable) =>
 					Object.hasOwn(errors, variable.name),
 				);
+				// The dialog starts a Run from at the earlier run's values; unread, at the defaults.
+				if (request.from !== undefined)
+					await queryClient
+						.fetchQuery({
+							...getGetWorkflowRunGraphQueryOptions(request.from.runId),
+							staleTime: "static",
+						})
+						.catch(() => undefined);
 				useWorkflowRunStarts
 					.getState()
 					.ask(

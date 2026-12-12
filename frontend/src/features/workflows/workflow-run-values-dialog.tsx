@@ -5,6 +5,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetWorkflowRunGraphQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
 import { hasDefault } from "@/features/workflows/form";
 import type { RunRequest } from "@/features/workflows/use-workflow-run-starts";
@@ -47,32 +48,57 @@ const isNetwork = (
 	typeof (value as Network).project === "string" &&
 	typeof (value as Network).name === "string";
 
-function startingText(variable: WorkflowVariable): string {
-	const held = variable.default;
-	if (held === undefined || held === null) return "";
+// The value a field starts at: on a Run from, the one the earlier run gave, which the
+// server takes for a field left out; otherwise the default.
+type Held = { value: unknown } | undefined;
+
+const heldOf = (
+	variable: WorkflowVariable,
+	earlier: Record<string, unknown> | undefined,
+): Held =>
+	earlier !== undefined && Object.hasOwn(earlier, variable.name)
+		? { value: earlier[variable.name] }
+		: hasDefault(variable)
+			? { value: variable.default }
+			: undefined;
+
+function startingText(variable: WorkflowVariable, held: Held): string {
+	const value = held?.value;
+	if (value === undefined || value === null) return "";
 	if (variable.type === "NetworkRef")
-		return isNetwork(held) ? networkKey(held) : "";
-	return typeof held === "string" ? held : JSON.stringify(held);
+		return isNetwork(value) ? networkKey(value) : "";
+	return typeof value === "string" ? value : JSON.stringify(value);
 }
 
 /**
- * The value a field's text gives its input, undefined to leave the input at its
- * default, or the refusal when it has none or the text does not parse. A run from a
- * step takes an input left out from the earlier run, not the default, so `sendsAll`
- * sends the default too.
+ * The value a field's text gives its input, undefined to leave the input out so the
+ * server takes the value the field started at, or the refusal when it has none or the
+ * text does not parse. Emptied, a field with a default sends it, since leaving it out
+ * would take an earlier run's value instead.
  */
 function readValue(
 	variable: WorkflowVariable,
 	text: string,
-	sendsAll: boolean,
+	held: Held,
 ): { value?: unknown; refusal?: "number" | "whole" | "network" | "value" } {
-	const empty = text.trim() === "";
-	const isDefault = hasDefault(variable) && text === startingText(variable);
-	const leftOut = sendsAll ? { value: variable.default } : {};
+	if (held !== undefined && text === startingText(variable, held)) return {};
+	if (variable.type === "bool") return { value: text === "true" };
+	if (text.trim() === "") {
+		if (!hasDefault(variable))
+			return {
+				refusal:
+					variable.type === "NetworkRef"
+						? "network"
+						: variable.type === "int"
+							? "whole"
+							: variable.type === "float"
+								? "number"
+								: "value",
+			};
+		return held?.value === variable.default ? {} : { value: variable.default };
+	}
 	switch (variable.type) {
 		case "NetworkRef": {
-			if (empty) return hasDefault(variable) ? leftOut : { refusal: "network" };
-			if (isDefault) return leftOut;
 			const [project, name, version_id] = JSON.parse(text) as string[];
 			return {
 				value: {
@@ -84,22 +110,15 @@ function readValue(
 		}
 		case "int":
 		case "float": {
-			if (empty)
-				return hasDefault(variable)
-					? leftOut
-					: { refusal: variable.type === "int" ? "whole" : "number" };
 			const number = Number(text.trim());
 			if (!Number.isFinite(number))
 				return { refusal: variable.type === "int" ? "whole" : "number" };
 			if (variable.type === "int" && !Number.isInteger(number))
 				return { refusal: "whole" };
-			return isDefault ? leftOut : { value: number };
+			return { value: number };
 		}
-		case "bool":
-			return isDefault ? leftOut : { value: text === "true" };
 		default:
-			if (empty) return hasDefault(variable) ? leftOut : { refusal: "value" };
-			return isDefault ? leftOut : { value: text };
+			return { value: text };
 	}
 }
 
@@ -122,6 +141,13 @@ export function WorkflowRunValuesDialog({
 	onRun: (values: Record<string, unknown>) => void;
 	onClose: () => void;
 }) {
+	// Only what the start's refusal read: a read that lands once the form is open would
+	// not reach the fields.
+	const earlier = useQuery({
+		...getGetWorkflowRunGraphQueryOptions(request?.from?.runId ?? ""),
+		enabled: false,
+		select: (graph) => graph.values,
+	}).data;
 	return (
 		<Dialog
 			open={request !== undefined}
@@ -133,7 +159,7 @@ export function WorkflowRunValuesDialog({
 				{request !== undefined && (
 					<WorkflowRunValuesForm
 						form={form}
-						sendsAll={request.from !== undefined}
+						earlier={earlier}
 						errors={errors}
 						detail={detail}
 						savesFirst={savesFirst}
@@ -148,7 +174,7 @@ export function WorkflowRunValuesDialog({
 
 function WorkflowRunValuesForm({
 	form: workflow,
-	sendsAll,
+	earlier,
 	errors,
 	detail,
 	savesFirst,
@@ -156,7 +182,7 @@ function WorkflowRunValuesForm({
 	onClose,
 }: {
 	form: WorkflowForm;
-	sendsAll: boolean;
+	earlier: Record<string, unknown> | undefined;
 	errors: Record<string, string>;
 	detail: string | undefined;
 	savesFirst: boolean;
@@ -182,12 +208,19 @@ function WorkflowRunValuesForm({
 	};
 	const values = useForm({
 		defaultValues: Object.fromEntries(
-			variables.map((variable) => [variable.name, startingText(variable)]),
+			variables.map((variable) => [
+				variable.name,
+				startingText(variable, heldOf(variable, earlier)),
+			]),
 		) as Record<string, string>,
 		onSubmit: ({ value }) => {
 			const sent: Record<string, unknown> = {};
 			for (const variable of variables) {
-				const read = readValue(variable, value[variable.name] ?? "", sendsAll);
+				const read = readValue(
+					variable,
+					value[variable.name] ?? "",
+					heldOf(variable, earlier),
+				);
 				if (read.value !== undefined) sent[variable.name] = read.value;
 			}
 			onRun(sent);
@@ -202,7 +235,7 @@ function WorkflowRunValuesForm({
 						frameworkName(variable.framework),
 			)
 			.map(({ project: owner, name }) => ({ project: owner, name }));
-		const held = variable.default;
+		const held = heldOf(variable, earlier)?.value;
 		return isNetwork(held) &&
 			!listed.some((each) => networkKey(each) === networkKey(held))
 			? [
@@ -238,7 +271,11 @@ function WorkflowRunValuesForm({
 					name={variable.name}
 					validators={{
 						onSubmit: ({ value }) => {
-							const refusal = readValue(variable, value, sendsAll).refusal;
+							const refusal = readValue(
+								variable,
+								value,
+								heldOf(variable, earlier),
+							).refusal;
 							return refusal === undefined ? undefined : refusals[refusal];
 						},
 					}}
