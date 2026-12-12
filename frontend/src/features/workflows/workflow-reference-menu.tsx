@@ -63,16 +63,18 @@ export function WorkflowReferenceMenu({
 		const label = isLoop
 			? (loopWords[offer.reference.kind] ?? written)
 			: written;
+		const loop = offer.takenBy;
 		return {
 			key: `${offer.group}:${written}`,
 			label,
 			keywords: [written, label],
-			detail: typeWord(offer.type),
+			detail: loop === undefined ? typeWord(offer.type) : t`Taken by ${loop}`,
 			isDisabled:
-				(wants === "operand" ||
+				loop !== undefined ||
+				((wants === "operand" ||
 					wants === "items" ||
 					typeof wants === "function") &&
-				other.includes(offer),
+					other.includes(offer)),
 			isCode: !isLoop,
 			className: isLoop ? undefined : "text-brand",
 			onSelect: () => onPick(offer.reference),

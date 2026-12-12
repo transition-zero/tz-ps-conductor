@@ -36,7 +36,26 @@ export interface Scope {
 	// test may read. The server reads only a step that keeps a record of each pass, which
 	// the catalog does not say, so every step of the body is offered.
 	previousSteps?: readonly string[];
+	// Set only in a loop body: each keyword of the call of a loop whose body holds the node,
+	// naming that loop. The generated code passes an input the body reads to that call
+	// beside its own keywords, so the server refuses an input of such a name there.
+	loopKeywords?: Readonly<Record<string, string>>;
 }
+
+const LOOP_KEYWORDS = {
+	loop_until: ["start", "max_passes", "on_limit", "id"],
+	for_each: ["start", "items", "id"],
+} as const;
+
+const addLoopKeywords = (
+	scope: Scope,
+	loop: { kind: keyof typeof LOOP_KEYWORDS; id: string },
+): Readonly<Record<string, string>> => ({
+	...scope.loopKeywords,
+	...Object.fromEntries(
+		LOOP_KEYWORDS[loop.kind].map((name) => [name, loop.id]),
+	),
+});
 
 export const UNKNOWN_TYPE: WorkflowStepValueType = Object.freeze({
 	kind: "unknown",
@@ -278,7 +297,12 @@ function walkScopes(
 					);
 					block(
 						node.body,
-						{ outputs: [], loopInput, previousSteps },
+						{
+							outputs: [],
+							loopInput,
+							previousSteps,
+							loopKeywords: addLoopKeywords(scope, node),
+						},
 						loopInput,
 						node.id,
 					);
@@ -303,7 +327,12 @@ function walkScopes(
 					const loopItem = items?.items?.[0] ?? UNKNOWN_TYPE;
 					block(
 						node.body,
-						{ outputs: [], loopInput, loopItem },
+						{
+							outputs: [],
+							loopInput,
+							loopItem,
+							loopKeywords: addLoopKeywords(scope, node),
+						},
 						loopInput,
 						node.id,
 					);
@@ -488,6 +517,8 @@ export interface ReferenceOffer {
 	reference: Reference;
 	type: WorkflowStepValueType | undefined;
 	group: "inputs" | "steps" | "loop";
+	// The loop whose call takes this input's name as a keyword, which its body cannot read.
+	takenBy?: string;
 }
 
 /**
@@ -506,6 +537,11 @@ export function listReferenceOffers(
 				reference: { kind: "var", name: variable.name },
 				type: variableType(variable),
 				group: "inputs",
+				takenBy:
+					scope.loopKeywords !== undefined &&
+					Object.hasOwn(scope.loopKeywords, variable.name)
+						? scope.loopKeywords[variable.name]
+						: undefined,
 			}),
 		),
 		...scope.outputs.flatMap((output): ReferenceOffer[] => [

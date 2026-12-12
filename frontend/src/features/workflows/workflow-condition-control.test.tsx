@@ -809,3 +809,26 @@ test("keeps a comparison with a network picked on its right editable", async () 
 		}),
 	).toBeVisible();
 });
+
+test("disables an input in a loop's test whose name the loop takes as a keyword", async () => {
+	// Arrange
+	const form = withLoopedCondition(null);
+	serve({
+		...form,
+		variables: [...form.variables, { name: "max_passes", type: "int" }],
+	});
+	await open();
+	const loop = await frame("Loop until raise-loop");
+
+	// Act
+	await userEvent.click(
+		within(loop).getByRole("button", {
+			name: "Test of raise-loop: solve.is_feasible",
+		}),
+	);
+
+	// Assert
+	const option = await screen.findByRole("option", { name: /^max_passes/ });
+	expect(option).toHaveAttribute("aria-disabled", "true");
+	expect(option).toHaveTextContent("Taken by raise-loop");
+});

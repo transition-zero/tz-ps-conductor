@@ -6,6 +6,7 @@ import { moveToGap, ROOT, removeNode } from "@/features/workflows/form";
 import {
 	findScope,
 	findStopTestBreak,
+	findTestScope,
 	isFitting,
 	isLoopKept,
 	isReadable,
@@ -264,6 +265,46 @@ describe("listReferenceOffers", () => {
 		// Assert
 		expect(fitting).toEqual(
 			expect.arrayContaining(["solve", "solve.network", "solve.is_feasible"]),
+		);
+	});
+
+	test("names the loop that takes an input's name as a keyword, in its body and its test", () => {
+		// Arrange
+		const variables = [
+			...RAISE_GAS.variables,
+			{ name: "max_passes", type: "int" },
+			{ name: "items", type: "int" },
+		];
+		const form: WorkflowForm = { ...RAISE_GAS, variables };
+		const takenBy = (scope: Scope, isLoopTest = false) => {
+			const { fitting, other } = listReferenceOffers(
+				scope,
+				variables,
+				undefined,
+				{ isLoopTest },
+			);
+			return Object.fromEntries(
+				[...fitting, ...other]
+					.filter((offer) => offer.group === "inputs")
+					.map((offer) => [formatReference(offer.reference), offer.takenBy]),
+			);
+		};
+
+		// Act
+		const body = takenBy(scopeAt(form, "raise"));
+		const test = takenBy(findTestScope(form, STEPS, "raise-loop"), true);
+		const outside = takenBy(scopeAt(form, "save"));
+
+		// Assert
+		expect(body).toEqual({
+			base: undefined,
+			gas_price: undefined,
+			max_passes: "raise-loop",
+			items: undefined,
+		});
+		expect(test).toEqual(body);
+		expect(Object.values(outside).every((loop) => loop === undefined)).toBe(
+			true,
 		);
 	});
 
