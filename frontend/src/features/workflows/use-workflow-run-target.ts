@@ -16,6 +16,8 @@ export function useWorkflowRunTarget(id: string | undefined): {
 	loops: TargetLoop[];
 	from: { runId: string; stepKey: string } | undefined;
 	fromRunId: string | undefined;
+	// The shown run has no stored version, which a run from it needs.
+	isUnstored: boolean;
 } {
 	const { form, nodes, shown, isLive } = useWorkflowRunContext();
 	const picked = useWorkflowPasses((state) =>
@@ -32,13 +34,16 @@ export function useWorkflowRunTarget(id: string | undefined): {
 			: place.key;
 	const fromRunId =
 		shown === undefined || isLive || isPending ? undefined : shown.id;
+	const isUnstored =
+		fromRunId !== undefined && shown?.workflow_version_id === null;
 	return {
 		key,
 		loops: key === undefined ? [] : (place?.loops ?? []),
 		from:
-			key === undefined || fromRunId === undefined
+			key === undefined || fromRunId === undefined || isUnstored
 				? undefined
 				: { runId: fromRunId, stepKey: key },
 		fromRunId,
+		isUnstored,
 	};
 }

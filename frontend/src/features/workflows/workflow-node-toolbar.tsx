@@ -48,7 +48,7 @@ export function WorkflowNodeToolbar({
 	const hasStepOutput = hasOutput(run?.node?.status);
 	const { start, isBusy } = useStartWorkflowRun();
 	const target = useWorkflowRunTarget(id);
-	const { key, from } = target;
+	const { key, from, isUnstored } = target;
 	const keys = {
 		up: ON_MAC ? t`⌥↑` : t`Alt+↑`,
 		down: ON_MAC ? t`⌥↓` : t`Alt+↓`,
@@ -81,17 +81,26 @@ export function WorkflowNodeToolbar({
 						<PlayIcon />
 						{t`Run to here`}
 					</Button>
-					<Button
-						variant="ghost"
-						size="xs"
-						disabled={isBusy || from === undefined}
-						onClick={() => {
-							if (from !== undefined) start({ from });
-						}}
-					>
-						<ArrowRightToLineIcon />
-						{t`Run from here`}
-					</Button>
+					<Tooltip disabled={!isUnstored}>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="xs"
+									disabled={isBusy || from === undefined}
+									focusableWhenDisabled={isUnstored}
+									className="aria-disabled:opacity-50"
+									onClick={() => {
+										if (from !== undefined) start({ from });
+									}}
+								/>
+							}
+						>
+							<ArrowRightToLineIcon />
+							{t`Run from here`}
+						</TooltipTrigger>
+						<TooltipContent>{t`This run was not made from a saved version, so it cannot be run from.`}</TooltipContent>
+					</Tooltip>
 				</>
 			)}
 			{shown !== undefined &&

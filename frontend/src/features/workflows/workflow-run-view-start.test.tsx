@@ -283,6 +283,31 @@ test("keeps run actions off in a viewed run while the workflow's runs failed to 
 	);
 });
 
+test("offers no Run from over a viewed run that was not made from a saved version", async () => {
+	// Arrange
+	serveRuns({ ...R1, workflow_version_id: null });
+	await open(`?run=${R1.id}&step=solve&tab=runs`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+	const reason =
+		"This run was not made from a saved version, so it cannot be run from.";
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Run" })).toBeEnabled();
+	const fromHere = solve.getByRole("button", { name: "Run from here" });
+	expect(fromHere).toHaveAttribute("aria-disabled", "true");
+	const listed = await screen.findAllByRole("button", {
+		name: /^Run from (?!here)/,
+	});
+	expect(listed).toHaveLength(1);
+	expect(listed[0]).toHaveAttribute("aria-disabled", "true");
+
+	// Act
+	await userEvent.hover(fromHere);
+
+	// Assert
+	expect(await screen.findByText(reason)).toBeVisible();
+});
+
 test("reads Run on the bar with no step selected in a viewed run", async () => {
 	// Arrange
 	serveRuns();

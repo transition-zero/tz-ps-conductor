@@ -11843,6 +11843,11 @@ msgstr "This run did not record {shownLabel}"
 msgid "This run is not one of this workflow's runs."
 msgstr "This run is not one of this workflow's runs."
 
+#: src/features/workflows/workflow-node-toolbar.tsx
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "This run was not made from a saved version, so it cannot be run from."
+msgstr "This run was not made from a saved version, so it cannot be run from."
+
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
 msgid "This server does not import {framework} files."
