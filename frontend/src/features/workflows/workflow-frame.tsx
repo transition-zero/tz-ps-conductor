@@ -23,6 +23,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			tabIndex={tabIndex}
 			aria-label={t`${label} ${node.id}`}
 			aria-selected={isSelected}
+			aria-expanded={true}
 			onFocus={onFocus}
 			onClick={onClick}
 			onKeyDown={onKeyDown}

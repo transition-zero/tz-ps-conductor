@@ -30,27 +30,7 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 		});
 	return (
 		<ScrollArea orientation="both" className="size-full canvas-dots">
-			<div
-				role="tree"
-				aria-label={t`Workflow steps`}
-				onClick={clear}
-				onKeyDown={(event) => {
-					if (event.key === "Escape") clear();
-					if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-					const items = [
-						...event.currentTarget.querySelectorAll<HTMLElement>(
-							"[role=treeitem]",
-						),
-					];
-					const active = document.activeElement;
-					const at = active instanceof HTMLElement ? items.indexOf(active) : -1;
-					const next = items[at + (event.key === "ArrowDown" ? 1 : -1)];
-					if (at === -1 || next === undefined) return;
-					event.preventDefault();
-					next.focus();
-				}}
-				className="flex min-h-full min-w-fit flex-col items-start p-6"
-			>
+			<div className="flex min-h-full min-w-fit flex-col items-start p-6">
 				<WorkflowInputs variables={form.variables} />
 				{column.length === 0 ? (
 					<div className="flex items-center gap-4">
@@ -58,9 +38,32 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 						<span className="text-sm text-foreground-faint">{t`Add the first step.`}</span>
 					</div>
 				) : (
-					<WorkflowTreeStop value={{ id: stop, move: setFocused }}>
-						<WorkflowBlock items={column} />
-					</WorkflowTreeStop>
+					<div
+						role="tree"
+						aria-label={t`Workflow steps`}
+						onClick={clear}
+						onKeyDown={(event) => {
+							if (event.key === "Escape") clear();
+							if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+							const items = [
+								...event.currentTarget.querySelectorAll<HTMLElement>(
+									"[role=treeitem]",
+								),
+							];
+							const active = document.activeElement;
+							const at =
+								active instanceof HTMLElement ? items.indexOf(active) : -1;
+							const next = items[at + (event.key === "ArrowDown" ? 1 : -1)];
+							if (at === -1 || next === undefined) return;
+							event.preventDefault();
+							next.focus();
+						}}
+						className="flex w-full flex-1 flex-col items-start"
+					>
+						<WorkflowTreeStop value={{ id: stop, move: setFocused }}>
+							<WorkflowBlock items={column} />
+						</WorkflowTreeStop>
+					</div>
 				)}
 			</div>
 		</ScrollArea>

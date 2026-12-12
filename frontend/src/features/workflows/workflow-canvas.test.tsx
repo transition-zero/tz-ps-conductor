@@ -137,12 +137,28 @@ test("draws an empty workflow", async () => {
 	await open("?draft=true");
 
 	// Assert
-	expect(await screen.findByText("Add the first step.")).toBeVisible();
-	const canvas = screen.getByRole("tree", { name: "Workflow steps" });
-	expect(within(canvas).queryAllByRole("button")).toEqual([]);
+	const empty = await screen.findByText("Add the first step.");
+	expect(empty).toBeVisible();
+	expect(empty.closest("[role=tree]")).toBeNull();
+	expect(screen.queryByRole("button", { name: /step/ })).toBeNull();
 	expect(
 		within(screen.getByRole("group", { name: "Inputs" })).getByText("Inputs"),
 	).toBeVisible();
+});
+
+test("keeps the inputs out of the steps tree, and marks a frame expanded", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const tree = await screen.findByRole("tree", { name: "Workflow steps" });
+	expect(within(tree).queryByRole("group", { name: "Inputs" })).toBeNull();
+	expect(screen.getByRole("group", { name: "Inputs" })).toBeVisible();
+	expect(await pill("Loop until raise-loop")).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
+	expect(await pill("Load step load")).not.toHaveAttribute("aria-expanded");
 });
 
 test("draws a step the catalog lacks by its name", async () => {
