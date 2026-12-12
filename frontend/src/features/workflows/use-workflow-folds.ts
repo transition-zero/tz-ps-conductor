@@ -72,6 +72,8 @@ interface WorkflowFolds {
 	renameFolded: (scope: FoldScope, from: string, to: string) => void;
 	// Forgets the folds of frames the workflow no longer holds.
 	keepFolded: (scope: FoldScope, ids: readonly string[]) => void;
+	// A version's or a run's folds of `from` are dropped, not moved.
+	moveFolds: (project: string, from: string, to: string) => void;
 }
 
 const heldIn = (folds: Folds, key: string) =>
@@ -120,6 +122,27 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 			change(scope, (held) => held.map((id) => (id === from ? to : id))),
 		keepFolded: (scope, ids) =>
 			change(scope, (held) => held.filter((id) => ids.includes(id))),
+		moveFolds: (project, from, to) =>
+			set((state) => {
+				const fromKey = foldsKey({ project, name: from });
+				const isFrom = (key: string) => {
+					const [held, name] = JSON.parse(key) as string[];
+					return held === project && name === from;
+				};
+				const stored = Object.entries(readStored()).filter(
+					([held]) => !unsaved.has(held),
+				);
+				const merged = { ...state.folds, ...Object.fromEntries(stored) };
+				const moving = heldIn(merged, fromKey);
+				const folds = Object.fromEntries([
+					...Object.entries(merged).filter(([key]) => !isFrom(key)),
+					...(moving.length > 0
+						? [[foldsKey({ project, name: to }), moving] as const]
+						: []),
+				]);
+				if (writeStored(folds)) unsaved.clear();
+				return { folds };
+			}),
 	};
 });
 

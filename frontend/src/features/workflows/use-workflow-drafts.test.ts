@@ -1809,4 +1809,173 @@ describe("useWorkflowDrafts", () => {
 			});
 		});
 	});
+
+	describe("moving a workflow", () => {
+		const marked = (marker: string) => (held: WorkflowForm) => ({
+			...held,
+			variables: [{ name: marker } as WorkflowForm["variables"][number]],
+		});
+
+		const editStored = (marker: string, name = "raise-gas") =>
+			useWorkflowDrafts
+				.getState()
+				.edit("Demo", name, "stored", marked(marker), {
+					base: { form: form(name), baseVersionId: "v7" },
+				});
+
+		const stored = (name: string, marker: string, edits: number) => ({
+			form: { ...form(name), variables: [{ name: marker }] },
+			baseVersionId: "v7",
+			edits,
+		});
+
+		const moveRaiseGas = (onto?: { from: string; to: string }) =>
+			useWorkflowDrafts
+				.getState()
+				.moveWorkflow("Demo", "raise-gas", "raise-gas-price", "stored", onto);
+
+		test("moves a stored workflow's changes to the new name", async () => {
+			// Arrange
+			editStored("a");
+			editStored("b");
+			await useWorkflowDrafts.getState().flush();
+
+			// Act
+			const moved = await moveRaiseGas();
+
+			// Assert
+			expect(moved).toBe("moved");
+			const expected = {
+				Demo: {
+					"raise-gas-price": { stored: stored("raise-gas-price", "b", 2) },
+				},
+			};
+			expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			expect(storedDrafts()).toEqual(expected);
+		});
+
+		test("puts the moved changes on the rename's version", async () => {
+			// Arrange
+			editStored("a");
+
+			// Act
+			await moveRaiseGas({ from: "v7", to: "v8" });
+
+			// Assert
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas-price"]?.stored
+					?.baseVersionId,
+			).toBe("v8");
+		});
+
+		test("keeps the base of changes made on an older version", async () => {
+			// Arrange
+			editStored("a");
+
+			// Act
+			await moveRaiseGas({ from: "v8", to: "v9" });
+
+			// Assert
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas-price"]?.stored
+					?.baseVersionId,
+			).toBe("v7");
+		});
+
+		test("ends the undo history of moved changes", async () => {
+			// Arrange
+			editStored("a");
+			editStored("b");
+
+			// Act
+			await moveRaiseGas();
+			useWorkflowDrafts.getState().undo("Demo", "raise-gas-price", "stored");
+
+			// Assert
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas-price"]?.stored,
+			).toEqual(stored("raise-gas-price", "b", 2));
+		});
+
+		test("moves only the slot it is asked to", async () => {
+			// Arrange
+			await useWorkflowDrafts
+				.getState()
+				.create("Demo", "raise-gas", form("raise-gas"));
+			editStored("a");
+
+			// Act
+			await moveRaiseGas();
+
+			// Assert
+			expect(useWorkflowDrafts.getState().drafts).toEqual({
+				Demo: {
+					"raise-gas": draft("raise-gas"),
+					"raise-gas-price": { stored: stored("raise-gas-price", "a", 1) },
+				},
+			});
+		});
+
+		test("keeps the changes under the old name when the new name holds some", async () => {
+			// Arrange
+			editStored("mine");
+			editStored("theirs", "raise-gas-price");
+
+			// Act
+			const moved = await moveRaiseGas();
+
+			// Assert
+			expect(moved).toBe("kept");
+			expect(useWorkflowDrafts.getState().drafts).toEqual({
+				Demo: {
+					"raise-gas": { stored: stored("raise-gas", "mine", 1) },
+					"raise-gas-price": { stored: stored("raise-gas-price", "theirs", 1) },
+				},
+			});
+		});
+
+		test("answers none when the old name holds no changes", async () => {
+			// Act
+			const moved = await moveRaiseGas();
+
+			// Assert
+			expect(moved).toBe("none");
+			expect(useWorkflowDrafts.getState().drafts).toEqual({});
+		});
+
+		test("moves this tab's unwritten changes", async () => {
+			// Arrange
+			editStored("a");
+			await useWorkflowDrafts.getState().flush();
+			editStored("b");
+
+			// Act
+			await moveRaiseGas();
+
+			// Assert
+			expect(storedDrafts()).toEqual({
+				Demo: {
+					"raise-gas-price": { stored: stored("raise-gas-price", "b", 2) },
+				},
+			});
+		});
+
+		test("changes nothing when the browser refuses the move", async () => {
+			// Arrange
+			editStored("a");
+			await useWorkflowDrafts.getState().flush();
+			refuseLocalStorageWrites(KEY);
+
+			// Act
+			const moved = moveRaiseGas();
+
+			// Assert
+			await expect(moved).rejects.toThrow();
+			const expected = {
+				Demo: { "raise-gas": { stored: stored("raise-gas", "a", 1) } },
+			};
+			expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			expect(storedDrafts()).toEqual(expected);
+		});
+	});
 });
