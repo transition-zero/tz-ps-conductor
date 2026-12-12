@@ -176,18 +176,18 @@ export function readsByPosition(
 }
 
 // What a node reading by position at `place` reads, named: the node above, else the
-// loop's input at a loop body's start. An If's branch has nothing to name it by.
+// loop's input at a loop body's start, else what flows into the If at a branch's start.
 function nameFlowing(
 	form: WorkflowForm,
 	place: Place,
-	above: string | undefined,
 ): WorkflowValue | undefined {
-	if (above !== undefined) return { $output: above };
-	const owner =
-		place.block.owner === null ? undefined : findNode(form, place.block.owner);
-	return owner !== undefined && owner.kind !== "condition"
-		? { $loop_input: {} }
-		: undefined;
+	const above = listShown(getBlock(form, place.block))[place.index - 1];
+	if (above !== undefined) return { $output: above.id };
+	if (place.block.owner === null) return undefined;
+	if (findNode(form, place.block.owner)?.kind !== "condition")
+		return { $loop_input: {} };
+	const owner = findPlace(form, place.block.owner);
+	return owner === undefined ? undefined : nameFlowing(form, owner);
 }
 
 // The types the nodes that read a frame's input by position take: the first node of a
@@ -232,8 +232,8 @@ function keepLowerReading(
 	gives: WorkflowStepValueType | undefined,
 ): WorkflowForm | { blockedBy: string } {
 	const lower = listShown(getBlock(form, place.block))[place.index];
-	const { type, above } = findFlowingAt(form, steps, place);
-	const read = nameFlowing(form, place, above);
+	const { type } = findFlowingAt(form, steps, place);
+	const read = nameFlowing(form, place);
 	if (lower === undefined) return next;
 	switch (lower.kind) {
 		case "step": {
@@ -332,11 +332,7 @@ export function insertCopy(
 	const place = findPlace(form, id);
 	const duplicated = duplicateNode(form, id);
 	if (place === undefined || duplicated.id === undefined) return undefined;
-	const read = nameFlowing(
-		form,
-		place,
-		findFlowingAt(form, steps, place).above,
-	);
+	const read = nameFlowing(form, place);
 	const after = { ...place, index: place.index + 1 };
 	const pinned =
 		read === undefined

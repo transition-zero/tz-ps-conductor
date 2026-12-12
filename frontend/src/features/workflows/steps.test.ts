@@ -359,3 +359,53 @@ test("lets the step after a copy read it when the copy gives what it takes", () 
 		form.steps[1],
 	]);
 });
+
+const LOAD_CHECK_SOLVE: WorkflowForm = {
+	...LOAD_SAVE,
+	steps: [
+		LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+		conditionNode("check", true, [
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+		]),
+	],
+};
+
+const THEN_START = {
+	block: { owner: "check", branch: "then" },
+	index: 0,
+} as const;
+
+test("pins a copy first in an If's branch to what flows into the If", () => {
+	// Act
+	const { form } = inserted(
+		insertCopy(LOAD_CHECK_SOLVE, WORKFLOW_STEPS, "solve"),
+	);
+
+	// Assert
+	expect(findNode(form, "solve-2")).toEqual({
+		kind: "step",
+		id: "solve-2",
+		step: "workflow.solve",
+		input: { $output: "load" },
+	});
+});
+
+test("keeps the first step of an If's branch reading the If's input when a step goes before it", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			LOAD_CHECK_SOLVE,
+			WORKFLOW_STEPS,
+			THEN_START,
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, "solve")).toEqual({
+		kind: "step",
+		id: "solve",
+		step: "workflow.solve",
+		input: { $output: "load" },
+	});
+});
