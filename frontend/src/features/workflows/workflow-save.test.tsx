@@ -404,6 +404,51 @@ test("says why a save was refused, and places its errors", async () => {
 	).toHaveAttribute("aria-invalid", "true");
 });
 
+test("shows every error a refused save gives one field of the Step tab", async () => {
+	// Arrange
+	const location = "body.workflow.steps.1.body.0.keywords.on_infeasible";
+	server.use(
+		http.put(WORKFLOW_URL, () =>
+			problem(422, "/problems/invalid-workflow", "Refused.", {
+				errors: [
+					{
+						location,
+						message: "Choose what happens when it cannot be solved.",
+						step_id: "solve",
+						parameter: "on_infeasible",
+					},
+					{
+						location,
+						message: "Stop is not offered here.",
+						step_id: "solve",
+						parameter: "on_infeasible",
+					},
+				],
+			}),
+		),
+	);
+	await open("?tab=step&step=solve");
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	const panel = await screen.findByRole("tabpanel");
+	const choice = await within(panel).findByRole("combobox", {
+		name: "On infeasible",
+	});
+	await expect.poll(() => choice.getAttribute("aria-invalid")).toBe("true");
+	expect(
+		within(panel).getByText("Choose what happens when it cannot be solved."),
+	).toBeVisible();
+	expect(within(panel).getByText("Stop is not offered here.")).toBeVisible();
+	expect(choice).toHaveAccessibleDescription(
+		"Choose what happens when it cannot be solved. Stop is not offered here.",
+	);
+});
+
 test("drops a refused save's errors after the next edit", async () => {
 	// Arrange
 	refuseSave();

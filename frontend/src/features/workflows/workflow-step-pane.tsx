@@ -38,19 +38,19 @@ function Field({
 	value,
 	placeholder,
 	isCode,
-	problem,
+	problems,
 }: {
 	label: string;
 	value: string;
 	placeholder?: string;
 	isCode?: boolean;
-	problem?: WorkflowProblem;
+	problems: WorkflowProblem[];
 }) {
 	const id = useId();
 	const problemId = useId();
 	const described = {
-		"aria-describedby": problem === undefined ? undefined : problemId,
-		"aria-invalid": problem !== undefined || undefined,
+		"aria-describedby": problems.length === 0 ? undefined : problemId,
+		"aria-invalid": problems.length > 0 || undefined,
 	};
 	return (
 		<div className="grid gap-1.5">
@@ -73,10 +73,17 @@ function Field({
 					className={isCode ? "font-mono" : undefined}
 				/>
 			)}
-			{problem !== undefined && (
-				<p id={problemId} className="text-xs text-destructive">
-					{problem.message}
-				</p>
+			{problems.length > 0 && (
+				<div id={problemId} className="grid gap-1">
+					{problems.map((problem) => (
+						<p
+							key={JSON.stringify(problem)}
+							className="text-xs text-destructive"
+						>
+							{problem.message}
+						</p>
+					))}
+				</div>
 			)}
 		</div>
 	);
@@ -153,10 +160,10 @@ export function WorkflowStepPane({
 			label={label}
 			value={formatValue(value)}
 			isCode={isCode(value)}
-			problem={
+			problems={
 				parameter === undefined
-					? undefined
-					: problems.find((problem) => problem.parameter === parameter)
+					? []
+					: problems.filter((problem) => problem.parameter === parameter)
 			}
 		/>
 	);
@@ -286,7 +293,7 @@ export function WorkflowStepPane({
 						parameter={parameter}
 						isInput={parameter === input}
 						scope={scope}
-						problem={problems.find(
+						problems={problems.filter(
 							(problem) => problem.parameter === parameter.name,
 						)}
 					/>

@@ -381,18 +381,22 @@ function WorkflowStepFieldFixed({
 	}
 }
 
-function WorkflowStepFieldProblem({
+function WorkflowStepFieldProblems({
 	id,
-	problem,
+	problems,
 }: {
 	id?: string;
-	problem?: WorkflowProblem;
+	problems: WorkflowProblem[];
 }) {
 	return (
-		problem !== undefined && (
-			<p id={id} className="text-xs text-destructive">
-				{problem.message}
-			</p>
+		problems.length > 0 && (
+			<div id={id} className="grid gap-1">
+				{problems.map((problem) => (
+					<p key={JSON.stringify(problem)} className="text-xs text-destructive">
+						{problem.message}
+					</p>
+				))}
+			</div>
 		)
 	);
 }
@@ -401,12 +405,12 @@ function WorkflowStepFieldBox({
 	label,
 	control,
 	link,
-	problem,
+	problems = [],
 }: {
 	label: string;
 	control: (id: string, label: string, describedBy?: string) => ReactNode;
 	link?: ReactNode;
-	problem?: WorkflowProblem;
+	problems?: WorkflowProblem[];
 }) {
 	const id = useId();
 	const problemId = useId();
@@ -415,11 +419,11 @@ function WorkflowStepFieldBox({
 			<Label htmlFor={id}>{label}</Label>
 			<div className="flex items-start gap-1">
 				<div className="grid min-w-0 flex-1 gap-1">
-					{control(id, label, problem === undefined ? undefined : problemId)}
+					{control(id, label, problems.length === 0 ? undefined : problemId)}
 				</div>
 				{link}
 			</div>
-			<WorkflowStepFieldProblem id={problemId} problem={problem} />
+			<WorkflowStepFieldProblems id={problemId} problems={problems} />
 		</div>
 	);
 }
@@ -429,13 +433,13 @@ export function WorkflowStepField({
 	parameter,
 	isInput,
 	scope,
-	problem,
+	problems,
 }: {
 	node: WorkflowStepNode;
 	parameter: WorkflowStepParameter;
 	isInput: boolean;
 	scope: Scope;
-	problem?: WorkflowProblem;
+	problems: WorkflowProblem[];
 }) {
 	const { t } = useLingui();
 	const { edit } = useWorkflowEditing();
@@ -505,13 +509,13 @@ export function WorkflowStepField({
 						className={cn(AS_INPUT, "min-h-7.5 font-mono text-sm")}
 					/>
 				)}
-				<WorkflowStepFieldProblem problem={problem} />
+				<WorkflowStepFieldProblems problems={problems} />
 			</div>
 		);
 	return (
 		<WorkflowStepFieldBox
 			label={label}
-			problem={problem}
+			problems={problems}
 			control={(id, _, describedBy) => (
 				<>
 					<WorkflowStepFieldFixed
