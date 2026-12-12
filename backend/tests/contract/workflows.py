@@ -1553,3 +1553,85 @@ def test_a_name_a_nested_loop_s_pass_type_imports_is_placed_on_that_loop(
     assert refusal["step_id"] == "inner"
     assert saved.status_code == 422, saved.text
     assert saved.json()["errors"] == [refusal]
+
+
+def _build_pass_type_loop(step_id: str) -> dict[str, Any]:
+    return {
+        "kind": "loop_until",
+        "id": step_id,
+        "max_passes": 2,
+        "on_limit": "stop",
+        "body": [
+            {"kind": "finished_when", "condition": {"$var": "is_on"}, "value": {"$loop_input": {}}}
+        ],
+    }
+
+
+def test_a_clash_is_placed_on_the_step_that_introduced_the_owner_and_not_on_a_reuse_of_the_old_one(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    odd_steps = (
+        _MODE_STEPS
+        + """
+
+@step(name="odd.modes", version=1)
+def modes(net: Network) -> tuple[mode, ...]:
+    return (mode.FAST,)
+"""
+    )
+    install_step_package("odd-steps", {"odd_steps": odd_steps}, {"odd": "odd_steps"})
+    install_step_package(
+        "other-steps",
+        {
+            "other_steps": _MODE_STEPS.replace("odd.pick", "other.pick").replace(
+                "def pick", "def pick_other"
+            )
+        },
+        {"other": "other_steps"},
+    )
+    _create(client)
+    branch = _build_condition_node(
+        "if-on",
+        [
+            _build_load_node("fetch-other"),
+            {"kind": "step", "id": "other-pick", "step": "other.pick"},
+            _build_pass_type_loop("introduce"),
+            _build_load_node("fetch-again"),
+            {"kind": "step", "id": "again", "step": "odd.pick"},
+            _build_pass_type_loop("reuse"),
+            _build_load_node("fetch-last"),
+        ],
+        [],
+    )
+    existing = {
+        "kind": "for_each",
+        "id": "existing",
+        "start": {"$output": "fetch"},
+        "items": {"$output": "modes"},
+        "body": [_build_load_node("inner-load")],
+    }
+    form = _build_nested_clash_form(
+        "other",
+        [
+            _build_load_node("fetch"),
+            {"kind": "step", "id": "modes", "step": "odd.modes"},
+            existing,
+            branch,
+        ],
+    )
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    saved = client.put(
+        _WORKFLOW,
+        json={"title": "Clash", "workflow": form},
+        headers={"If-Match": f'"{_read_version_id(client)}"'},
+    )
+
+    # Assert
+    assert checked.status_code == 200, checked.text
+    refusal = checked.json()["refusal"]
+    assert refusal["step_id"] == "introduce"
+    assert saved.status_code == 422, saved.text
+    assert saved.json()["errors"] == [refusal]

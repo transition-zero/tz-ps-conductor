@@ -46,9 +46,12 @@ class _Claim(NamedTuple):
 def validate_module_names(graph: WorkflowGraph, previous: WorkflowGraph | None = None) -> None:
     """Every step reserves the name of its output, whether or not a later step reads it.
 
-    A refusal is placed on the claim that ``previous`` did not hold, so a node a builder
-    adds is the one a clash is placed on, whatever order the claims are visited in."""
-    held_before = set() if previous is None else set(_iterate_claims(previous))
+    A clash is placed on the claim that ``previous`` did not hold."""
+    held_before = (
+        set()
+        if previous is None
+        else {(claim.name, claim.owner) for claim in _iterate_claims(previous)}
+    )
     owners: dict[str, _Claim] = {}
     own_owner = f"the workflow {graph.name!r}"
     for claim in _iterate_claims(graph):
@@ -61,7 +64,7 @@ def validate_module_names(graph: WorkflowGraph, previous: WorkflowGraph | None =
 
 
 def _build_clash(
-    held: _Claim, claim: _Claim, own_owner: str, held_before: set[_Claim]
+    held: _Claim, claim: _Claim, own_owner: str, held_before: set[tuple[str, str]]
 ) -> ReservedNameError:
     message = (
         f"{claim.owner} would take the name {claim.name!r} in the generated module, "
@@ -70,8 +73,8 @@ def _build_clash(
     if own_owner in (held.owner, claim.owner):
         return WorkflowNameClashError(message)
     refusal = ReservedNameError(message)
-    introduced, other = (held, claim) if claim in held_before else (claim, held)
-    refusal.step_id = introduced.step_id or other.step_id
+    introduced = held if (claim.name, claim.owner) in held_before else claim
+    refusal.step_id = introduced.step_id
     return refusal
 
 

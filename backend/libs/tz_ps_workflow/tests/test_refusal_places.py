@@ -337,3 +337,12 @@ def test_a_nested_load_whose_import_clashes_with_a_variable_names_that_load() ->
 
     # Assert
     assert _find_place(refusal) == ("fetch", None)
+
+
+def test_a_variable_that_clashes_with_a_step_s_output_names_no_step() -> None:
+    workflow = _build_loaded_workflow()
+
+    with pytest.raises(WorkflowError) as refusal:
+        workflow.add_variable("load_output", float, default=1.0)
+
+    assert _find_place(refusal) == (None, None)
