@@ -464,6 +464,69 @@ test("offers older runs again when they fail to load", async () => {
 	await waitFor(async () => expect(await rows()).toHaveLength(20));
 });
 
+test("offers a retry when older runs already read fail to read again", async () => {
+	// Arrange
+	const runs = [
+		...RUNS,
+		...Array.from({ length: 19 }, (_, index) => olderRun(index + 1)),
+	];
+	let isFailing = false;
+	let failures = 0;
+	const serve = () =>
+		server.use(
+			getListWorkflowRunsMockHandler(({ request }) => {
+				const offset = Number(new URL(request.url).searchParams.get("offset"));
+				if (offset > 0 && isFailing) {
+					failures += 1;
+					throw HttpResponse.json(
+						{ type: "about:blank", title: "Server error", status: 500 },
+						{ status: 500 },
+					);
+				}
+				return {
+					items: runs.slice(offset, offset + 10),
+					total: runs.length,
+					limit: 10,
+					offset,
+				};
+			}),
+		);
+	serve();
+	const { queryClient } = await open("?tab=runs");
+	await waitFor(async () => expect(await rows()).toHaveLength(10));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	);
+	await waitFor(async () => expect(await rows()).toHaveLength(20));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	);
+	await waitFor(async () => expect(await rows()).toHaveLength(23));
+	isFailing = true;
+	runs.unshift(
+		ranAgo("f9f9f9f9-0000-4000-8000-000000000009", 1, {
+			workflow_version_id: V7.version.version_id,
+			status: "succeeded",
+		}),
+	);
+
+	// Act
+	await queryClient.invalidateQueries({
+		queryKey: getListWorkflowRunsQueryKey("Demo", {
+			workflow: "raise-gas",
+			limit: 10,
+		}),
+	});
+	await waitFor(() => expect(failures).toBeGreaterThan(0));
+	isFailing = false;
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	);
+
+	// Assert
+	await waitFor(async () => expect(await rows()).toHaveLength(24));
+});
+
 test("lists the runs without the run actions in an earlier version", async () => {
 	// Act
 	await open(`?tab=runs&version=${V6.version.version_id}`);
