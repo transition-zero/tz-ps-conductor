@@ -53,7 +53,9 @@ export function WorkflowOutputValue({
 							className="rounded-md bg-accent px-1.5 py-0.5 text-xs"
 						>
 							{/* A list's whole numbers are years or counts, never grouped as thousands. */}
-							{Number.isInteger(item) ? String(item) : plain(item)}
+							{typeof item === "number" && Number.isInteger(item)
+								? i18n.number(item, { useGrouping: false })
+								: plain(item)}
 						</span>
 					);
 				})}
