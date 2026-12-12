@@ -83,7 +83,9 @@ export function WorkflowPicker({
 			}
 			onSelect={() => {
 				item.onSelect();
-				if (!item.keepsOpen) setOpen(false);
+				if (item.keepsOpen) return;
+				setOpen(false);
+				setSearch("");
 			}}
 			className={cn("h-8 rounded-md px-2 text-sm", item.className)}
 		>

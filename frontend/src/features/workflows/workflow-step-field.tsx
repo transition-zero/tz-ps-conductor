@@ -91,6 +91,14 @@ function WorkflowStepFieldNumber({
 	const [text, setText] = useState(shown);
 	const [problem, setProblem] = useState(false);
 	const held = text.trim() === "" ? undefined : Number(text);
+	const [seen, setSeen] = useState(value);
+	if (seen !== value) {
+		setSeen(value);
+		if (problem) {
+			setProblem(false);
+			setText(shown);
+		}
+	}
 	if (!problem && held !== value && shown !== text) setText(shown);
 	return (
 		<>
@@ -544,7 +552,9 @@ export function WorkflowStepField({
 				</>
 			)}
 			link={
-				parameter.type.kind === "expression" || isNewNetwork ? undefined : (
+				parameter.type.kind === "expression" ||
+				parameter.type.kind === "bound_change" ||
+				isNewNetwork ? undefined : (
 					<WorkflowReferenceMenu
 						scope={scope}
 						wants={parameter.type}

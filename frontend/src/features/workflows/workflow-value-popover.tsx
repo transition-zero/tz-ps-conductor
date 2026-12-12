@@ -89,7 +89,7 @@ export function WorkflowValuePopover<T>({
 						setProblem(undefined);
 					}}
 					onKeyDown={(event) => {
-						if (event.key !== "Enter") return;
+						if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 						event.preventDefault();
 						if (commit()) setOpen(false);
 					}}

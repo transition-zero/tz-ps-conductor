@@ -834,6 +834,11 @@ test("draws both optional network arguments of an extension step", async () => {
 const goneIn = (frame: HTMLElement) =>
 	within(frame).queryAllByText("· needs a source").length;
 
+const goneReads = (frame: HTMLElement) =>
+	within(frame)
+		.queryAllByText("· needs a source")
+		.map((mark) => mark.parentElement?.firstChild?.textContent);
+
 test("marks a loop's reads of a step or input that is gone", async () => {
 	// Arrange
 	serveSteps([
@@ -864,7 +869,10 @@ test("marks a loop's reads of a step or input that is gone", async () => {
 	await open();
 
 	// Assert
-	expect(goneIn(await pill("Loop until raise-loop"))).toBe(2);
+	expect(goneReads(await pill("Loop until raise-loop"))).toEqual([
+		"limit",
+		"gone",
+	]);
 });
 
 test("marks a for each's reads of a step or input that is gone", async () => {

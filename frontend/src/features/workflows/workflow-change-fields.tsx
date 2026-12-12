@@ -206,7 +206,9 @@ export function WorkflowChangeFields({
 	const { form, edit } = useWorkflowEditing();
 	const words = useChangeWords();
 	const problemWith = useAttributeProblem();
-	const [problems, setProblems] = useState<Record<string, string>>({});
+	const [problems, setProblems] = useState<ReadonlyMap<string, string>>(
+		new Map(),
+	);
 	const placed = useStepProblems(node.id);
 	const attributeId = useId();
 	const componentType = node.keywords?.component_type;
@@ -225,10 +227,12 @@ export function WorkflowChangeFields({
 			`${node.id}:${name}`,
 		);
 	const rename = (from: string, to: string) => {
-		if (to === from || to.trim() === "" || taken.includes(to)) return;
-		const problem = problemWith(to);
+		if (to === from || to.trim() === "") return;
+		const problem = taken.includes(to)
+			? t`The step already sets ${to}.`
+			: problemWith(to);
 		if (problem !== undefined)
-			return setProblems((held) => ({ ...held, [from]: problem }));
+			return setProblems((held) => new Map(held).set(from, problem));
 		edit((current) => renameKeyword(current, node.id, from, to, declared));
 	};
 	return (
@@ -237,6 +241,7 @@ export function WorkflowChangeFields({
 				const change = readChangeOf(value);
 				const refused = placed.find((problem) => problem.parameter === name);
 				const refusedId = `${attributeId}-${index}-refused`;
+				const problem = problems.get(name);
 				return (
 					<fieldset
 						key={`change:${name}`}
@@ -284,9 +289,9 @@ export function WorkflowChangeFields({
 									<Input
 										id={`${attributeId}-${index}`}
 										aria-label={t`Attribute of the change of ${name}`}
-										aria-invalid={problems[name] !== undefined || undefined}
+										aria-invalid={problem !== undefined || undefined}
 										aria-describedby={
-											problems[name] === undefined
+											problem === undefined
 												? undefined
 												: `${attributeId}-${index}-problem`
 										}
@@ -294,11 +299,18 @@ export function WorkflowChangeFields({
 										spellCheck={false}
 										className="font-mono"
 										onChange={() =>
-											setProblems(({ [name]: _, ...rest }) => rest)
+											setProblems((held) => {
+												const next = new Map(held);
+												next.delete(name);
+												return next;
+											})
 										}
 										onBlur={(event) => rename(name, event.target.value.trim())}
 										onKeyDown={(event) => {
-											if (event.key === "Enter")
+											if (
+												event.key === "Enter" &&
+												!event.nativeEvent.isComposing
+											)
 												rename(name, event.currentTarget.value.trim());
 										}}
 									/>
@@ -342,12 +354,12 @@ export function WorkflowChangeFields({
 									<XIcon />
 								</Button>
 							</div>
-							{problems[name] !== undefined && (
+							{problem !== undefined && (
 								<p
 									id={`${attributeId}-${index}-problem`}
 									className="text-xs text-destructive"
 								>
-									{problems[name]}
+									{problem}
 								</p>
 							)}
 						</div>

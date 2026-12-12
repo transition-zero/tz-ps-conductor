@@ -8,7 +8,13 @@ import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workfl
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import {
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 import {
 	BOUNDED_STEP,
@@ -109,6 +115,23 @@ test("drops an edit on Escape", async () => {
 	await expect
 		.poll(() => screen.queryByRole("textbox", { name: "Limit" }))
 		.toBeNull();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("writes nothing when Enter confirms a composition", async () => {
+	// Arrange
+	serve(withSteps(load, capped));
+	await open();
+	const step = await pill("Capped step capped");
+	await userEvent.click(within(step).getByRole("button", { name: "Limit" }));
+	const field = await screen.findByRole("textbox", { name: "Limit" });
+	await userEvent.type(field, "30");
+
+	// Act
+	fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(field).toBeVisible();
 	expect(draftForm()).toBeUndefined();
 });
 
@@ -281,6 +304,33 @@ test("marks a read whose source is gone", async () => {
 	);
 	expect(chip).toHaveTextContent("gone· needs a source");
 	expect(chip).toHaveClass("border-dashed", "text-destructive");
+});
+
+test("opens a picker again with its search cleared after a choice", async () => {
+	// Arrange
+	await open();
+	const inputs = within(await screen.findByRole("group", { name: "Inputs" }));
+	await userEvent.click(
+		inputs.getByRole("button", { name: "Default of base" }),
+	);
+	await userEvent.type(
+		within(await screen.findByRole("dialog")).getByRole("combobox"),
+		"other",
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ other/ }),
+	);
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+
+	// Act
+	await userEvent.click(
+		inputs.getByRole("button", { name: "Default of base" }),
+	);
+
+	// Assert
+	expect(
+		within(await screen.findByRole("dialog")).getByRole("combobox"),
+	).toHaveValue("");
 });
 
 test("picks a project network for a step and reads it through an input", async () => {

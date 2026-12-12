@@ -61,8 +61,8 @@ export function controlFor(
 			return "bound_change";
 		case "attribute_changes":
 			return "changes";
-		case "list":
-		case "tuple": {
+		// A tuple's length is fixed, which a list's add and remove would break.
+		case "list": {
 			const kinds = new Set((type.items ?? []).map((item) => item.kind));
 			return [...kinds].every((kind) => ITEM_KINDS.has(kind)) &&
 				kinds.size <= 1 &&

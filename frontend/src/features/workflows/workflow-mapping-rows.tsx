@@ -8,22 +8,25 @@ import { Input } from "@/ui/input";
 
 // `key` is the text in the name box and `name` the key it writes; only a name that was
 // typed is trimmed. `value` is what the row holds; only text typed into it is read again.
+// A row added or whose name was typed empty is unnamed; an entry's empty key is a name.
 type Row = {
 	id: number;
 	key: string;
 	name: string;
+	isUnnamed: boolean;
 	text: string;
 	value: WorkflowValue;
 };
 
 let rowIds = 0;
 
-const rowOf = (key: string, value: WorkflowValue): Row => {
+const rowOf = (key: string, value: WorkflowValue, isUnnamed = false): Row => {
 	rowIds += 1;
 	return {
 		id: rowIds,
 		key,
 		name: key,
+		isUnnamed,
 		text: value === null ? "" : String(value),
 		value,
 	};
@@ -35,13 +38,14 @@ const rowsOf = (entries: Record<string, WorkflowValue>): Row[] =>
 // A row with no name is held here until it has one.
 const entriesOf = (rows: readonly Row[]): Record<string, WorkflowValue> =>
 	Object.fromEntries(
-		rows.filter((row) => row.name !== "").map((row) => [row.name, row.value]),
+		rows.filter((row) => !row.isUnnamed).map((row) => [row.name, row.value]),
 	);
 
 // The later of two rows with one name, as its index; Object.fromEntries would drop one.
 const isRepeated = (rows: readonly Row[], index: number) =>
-	rows[index]?.name !== "" &&
-	rows.findIndex((row) => row.name === rows[index]?.name) !== index;
+	rows[index]?.isUnnamed === false &&
+	rows.findIndex((row) => !row.isUnnamed && row.name === rows[index]?.name) !==
+		index;
 
 export function WorkflowMappingRows({
 	label,
@@ -92,6 +96,7 @@ export function WorkflowMappingRows({
 													...held,
 													key: event.target.value,
 													name: event.target.value.trim(),
+													isUnnamed: event.target.value.trim() === "",
 												}
 											: held,
 									),
@@ -136,7 +141,7 @@ export function WorkflowMappingRows({
 				variant="ghost"
 				size="sm"
 				className="w-fit"
-				onClick={() => setRows([...rows, rowOf("", "")])}
+				onClick={() => setRows([...rows, rowOf("", "", true)])}
 			>
 				<PlusIcon />
 				{t`Add a row`}

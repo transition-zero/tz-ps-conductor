@@ -41,8 +41,20 @@ export function WorkflowInputName({
 			setProblem(t`Another input is named ${next}.`);
 			return;
 		}
+		// A read of a name two inputs hold cannot say which it means, so it stays.
+		const isShared =
+			(form?.variables.filter((held) => held.name === variable.name).length ??
+				0) > 1;
 		if (next !== variable.name)
-			edit((current) => renameVariable(current, variable.name, next));
+			edit((current) =>
+				isShared
+					? setVariables(current, (variables) =>
+							variables.map((held, at) =>
+								at === index ? { ...held, name: next } : held,
+							),
+						)
+					: renameVariable(current, variable.name, next),
+			);
 		setOpen(false);
 	};
 	return (
@@ -73,7 +85,7 @@ export function WorkflowInputName({
 						setProblem(undefined);
 					}}
 					onKeyDown={(event) => {
-						if (event.key !== "Enter") return;
+						if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 						event.preventDefault();
 						rename();
 					}}

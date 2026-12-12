@@ -10701,6 +10701,10 @@ msgstr "The source network's first time, {start}, is matched to the network's fi
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
 
+#: src/features/workflows/workflow-change-fields.tsx
+msgid "The step already sets {to}."
+msgstr "The step already sets {to}."
+
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "The tool answered no chart data."
 msgstr "The tool answered no chart data."

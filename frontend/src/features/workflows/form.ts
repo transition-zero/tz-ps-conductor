@@ -149,12 +149,33 @@ export function setArgument(
 
 export type StepRemoval = { form: WorkflowForm } | { blockedBy: string };
 
+// A condition hands what flows in to the first node of each branch, and an empty branch
+// gives it on.
+function readsPreviousIn(
+	node: WorkflowNode,
+	readsPrevious: (node: WorkflowStepNode) => boolean,
+): boolean {
+	switch (node.kind) {
+		case "step":
+			return node.input === undefined && readsPrevious(node);
+		case "for_each":
+			return node.start == null;
+		case "condition":
+			return [node.then, node.otherwise].some((branch) => {
+				const [first] = branch;
+				return first === undefined || readsPreviousIn(first, readsPrevious);
+			});
+		default:
+			return true;
+	}
+}
+
 /**
  * The form without the step `id`. The node after it that read it by naming no input,
  * a step for which `readsPrevious` holds or a for each with no start, now names it, so
- * the read is shown as needing a source rather than moving to the node before. A loop or
- * condition after it reads it with no value to name it in, so the step stays and
- * `blockedBy` names that node.
+ * the read is shown as needing a source rather than moving to the node before. A loop
+ * after it, or a condition with a branch that reads it, reads it with no value to name
+ * it in, so the step stays and `blockedBy` names that node.
  */
 export function removeStep(
 	form: WorkflowForm,
@@ -190,7 +211,10 @@ export function removeStep(
 				if (readsPrevious(reader)) inner[next] = { ...reader, input: named };
 			} else if (reader.kind === "for_each" && reader.start == null)
 				inner[next] = { ...reader, start: named };
-			else if (reader.kind === "loop_until" || reader.kind === "condition")
+			else if (
+				reader.kind === "loop_until" ||
+				(reader.kind === "condition" && readsPreviousIn(reader, readsPrevious))
+			)
 				blockedBy = reader.id;
 		}
 		return inner.filter((_, index) => index !== at);

@@ -2,12 +2,14 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListWorkflowStepsQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -17,6 +19,7 @@ import {
 import { server } from "@/test/server";
 import {
 	BOUNDED_STEP,
+	conditionNode,
 	DEMO_NETWORKS,
 	EMPTY_WORKFLOW,
 	EXTRA_STEPS,
@@ -254,18 +257,19 @@ test("deletes a step the catalog lacks", async () => {
 
 test("offers no delete while the catalog cannot be read", async () => {
 	// Arrange
-	let refused = 0;
 	server.use(
 		getListWorkflowStepsMockHandler(() => {
-			refused += 1;
 			throw HttpResponse.json({ detail: "down" }, { status: 500 });
 		}),
 	);
-	await open("load");
-	await expect.poll(() => refused).toBeGreaterThan(0);
 
 	// Act
-	await new Promise((done) => setTimeout(done, 50));
+	const { queryClient } = await open("load");
+	await expect
+		.poll(
+			() => queryClient.getQueryState(getListWorkflowStepsQueryKey())?.status,
+		)
+		.toBe("error");
 
 	// Assert
 	expect(
@@ -1124,6 +1128,119 @@ test("keeps a change typed in the Step tab from taking a parameter's name", asyn
 
 	// Assert
 	expect(draftNode("raise")).toBeUndefined();
+	expect(screen.getByText("The step already sets name.")).toBeVisible();
+	expect(attribute).toBeInvalid();
+});
+
+const serveTwoChanges = () =>
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: 20,
+				marginal_cost: { $set: 1 },
+			},
+		},
+	]);
+
+test("refuses an attribute another change in the Step tab sets", async () => {
+	// Arrange
+	serveTwoChanges();
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+
+	// Act
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "marginal_cost{Enter}");
+
+	// Assert
+	expect(
+		screen.getByText("The step already sets marginal_cost."),
+	).toBeVisible();
+	expect(attribute).toBeInvalid();
+	expect(draftNode("raise")).toBeUndefined();
+});
+
+test("keeps an attribute being composed when Enter confirms the composition", async () => {
+	// Arrange
+	serveTwoChanges();
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "p_max");
+
+	// Act
+	fireEvent.keyDown(attribute, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(draftNode("raise")).toBeUndefined();
+	expect(attribute).toHaveFocus();
+});
+
+test("shows a change of an attribute named __proto__", async () => {
+	// Arrange
+	serveTwoChanges();
+	await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+
+	// Act
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "__proto__{Enter}");
+
+	// Assert
+	expect(
+		await (await pane()).findByLabelText(
+			"Attribute of the change of __proto__",
+		),
+	).not.toBeInvalid();
+});
+
+test("drops a refused attribute when another change step is selected", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "raise",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas", p_nom: 20 },
+		},
+		{
+			kind: "step",
+			id: "lower",
+			step: "workflow.change",
+			keywords: { component_type: "Generator", name: "gas", p_nom: 10 },
+		},
+	]);
+	const { router } = await open("raise");
+	const attribute = await (await pane()).findByLabelText(
+		"Attribute of the change of p_nom",
+	);
+	await userEvent.clear(attribute);
+	await typeIn(attribute, "class{Enter}");
+
+	// Act
+	await router.navigate({
+		to: ".",
+		search: (prev) => ({ ...prev, step: "lower" }),
+	});
+
+	// Assert
+	await expect
+		.poll(() => screen.queryByText("class is a Python keyword."))
+		.toBeNull();
+	expect(
+		await (await pane()).findByLabelText("Attribute of the change of p_nom"),
+	).toHaveValue("p_nom");
 });
 
 test.each([
@@ -1265,6 +1382,7 @@ test("reads a bound's amount from an input in the Step tab", async () => {
 	);
 
 	// Assert
+	expect(step.queryByRole("button", { name: "Read bound from…" })).toBeNull();
 	expect(draftNode("bounded")).toMatchObject({
 		keywords: { bound: { $add: { $var: "gas_price" } } },
 	});
@@ -1548,6 +1666,64 @@ test("edits other values as JSON, and refuses JSON it cannot read", async () => 
 	expect(tuneKeywords()).toEqual({ extra: { a: [1] } });
 });
 
+test("shows the value Undo restores in a JSON box left invalid", async () => {
+	// Arrange
+	serveTune({ extra: { a: 1 } });
+	await open("tune");
+	const field = await (await pane()).findByLabelText("Extra");
+	await userEvent.clear(field);
+	await typeIn(field, "[[2]");
+	await typeIn(field, "x");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await expect.poll(() => tuneKeywords()).toBeUndefined();
+	expect(field).toHaveValue(JSON.stringify({ a: 1 }, null, 2));
+	expect(screen.queryByText("This is not valid JSON.")).toBeNull();
+});
+
+test("shows the number Undo restores in a box left invalid", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step", id: "cap", step: "extra.capped", input: 5 },
+	]);
+	await open("cap");
+	const field = await (await pane()).findByLabelText("Limit");
+	await userEvent.clear(field);
+	await typeIn(field, "12");
+	await typeIn(field, "e");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await expect.poll(() => draftNode("cap")).toBeUndefined();
+	expect(field).toHaveValue("5");
+	expect(screen.queryByText("Enter a number.")).toBeNull();
+});
+
+test("keeps a mapping's entry whose name is empty when another row changes", async () => {
+	// Arrange
+	serveTune({ options: { "": 1, x: 2 } });
+	await open("tune");
+	const value = await (await pane()).findByLabelText("Options, value 2");
+
+	// Act
+	await userEvent.clear(value);
+	await typeIn(value, "3");
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ options: { "": 1, x: 3 } });
+});
+
 test("deletes the step and clears the selection", async () => {
 	// Arrange
 	const { router } = await open("raise");
@@ -1703,6 +1879,73 @@ test("refuses to delete a step a loop after it reads", async () => {
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();
 	expect(await canvasPill("Load step load")).toBeVisible();
+});
+
+const solveThenCheck = (otherwise: WorkflowForm["steps"]) =>
+	serveExtra([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		conditionNode(
+			"check",
+			{ $compare: { left: { $var: "gas_price" }, operator: ">", right: 3 } },
+			[
+				{
+					kind: "step",
+					id: "save-a",
+					step: "workflow.save",
+					input: { $output: "load" },
+					keywords: { as_new_network: "a" },
+				},
+			],
+			otherwise,
+		),
+	]);
+
+test("deletes a step before an If whose branches each name what they read", async () => {
+	// Arrange
+	solveThenCheck([
+		{
+			kind: "step",
+			id: "save-b",
+			step: "workflow.save",
+			input: { $output: "load" },
+			keywords: { as_new_network: "b" },
+		},
+	]);
+	await open("solve");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	await expect.poll(() => draftNode("solve")).toBeUndefined();
+	expect(draftNode("check")).toBeDefined();
+});
+
+test("refuses to delete a step an If after it gives on through an empty branch", async () => {
+	// Arrange
+	solveThenCheck([]);
+	await open("solve");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"solve cannot be deleted: check after it reads it.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
 });
 
 test("keeps the focus in a text field as its last line break is deleted", async () => {
