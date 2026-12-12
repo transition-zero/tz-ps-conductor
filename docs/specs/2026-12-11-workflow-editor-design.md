@@ -326,10 +326,13 @@ names, values, code and server sentences are placeholders.
     slot, so neither overwrites the other.
   - Undo and redo history is kept in memory only. The browser copy of the draft is
     written at most once per burst of edits, not on every keystroke.
-  - A step's icon colour comes from its catalog group, using main's component-type
-    tokens: load `--type-store`, solve `--type-link`, change `--brand`, save
-    `--type-storage-unit`, flow `--type-node`, calculate `--type-generator`, function
-    `--info`.
+  - A step's icon colour uses main's component-type tokens. The catalog has only the
+    groups `Storage`, `Model` and `Calculate`, so the step name decides first: load
+    `--type-store`, solve `--type-link`, save `--type-storage-unit`; then the group:
+    `Model` `--brand`, `Calculate` `--type-generator`; frames `--type-node`; functions
+    `--info`; anything else faint.
+  - The canvas's dotted background is a `canvas-dots` utility built from
+    `--border-strong`, with no new token.
   - Python in the Code tab uses main's `--syntax-*` tokens: keywords and strings keep
     their own tokens, function and type names use `syntax-function`, numbers use
     `syntax-number`, attributes are plain text and comments are faint.
