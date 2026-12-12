@@ -1697,6 +1697,10 @@ msgstr "{n, plural, one {every # year} other {every # years}}"
 msgid "{name} ({unit})"
 msgstr "{name} ({unit})"
 
+#: src/features/workflows/workflow-network-choice.tsx
+msgid "{name} already exists"
+msgstr "{name} already exists"
+
 #: src/features/visualisation/cards.ts
 msgid "{name} and {count} more by {rows}"
 msgstr "{name} and {count} more by {rows}"

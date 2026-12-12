@@ -44,6 +44,10 @@ export function WorkflowNetworkChoice({
 					: {
 							label: (name) => t`Use “${name}” as a new network`,
 							onSelect: (name) => onNewName({ project, name }),
+							refusal: (name) =>
+								networks?.some((network) => network.name === name)
+									? t`${name} already exists`
+									: undefined,
 						}
 			}
 			className={className}

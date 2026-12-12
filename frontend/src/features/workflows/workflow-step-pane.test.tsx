@@ -97,6 +97,36 @@ test("takes one target of a Save at a time, as the server rules", async () => {
 	});
 });
 
+test("offers no input or reference for a new network, and refuses a name the project holds", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
+	await open("save");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: "As new network" }),
+	);
+	await userEvent.type(
+		await screen.findByPlaceholderText("Name the new network"),
+		"other",
+	);
+
+	// Assert
+	const choices = within(await screen.findByRole("listbox"));
+	expect(choices.queryByText("Inputs")).toBeNull();
+	expect(choices.queryByRole("option", { name: "base" })).toBeNull();
+	expect(
+		step.queryByRole("button", { name: /Read as new network from/ }),
+	).toBeNull();
+	expect(
+		await screen.findByRole("option", { name: "other already exists" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.queryByRole("option", { name: "Use “other” as a new network" }),
+	).toBeNull();
+});
+
 test("lists every parameter, including those the sentence leaves out", async () => {
 	// Act
 	await open("save");

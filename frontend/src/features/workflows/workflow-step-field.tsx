@@ -210,7 +210,7 @@ function WorkflowStepFieldFixed({
 			return (
 				<WorkflowNetworkChoice
 					label={label}
-					withInputs
+					withInputs={!isNewNetwork}
 					onPickInput={(name) => onChange({ $var: name })}
 					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
 					onPickNetwork={(network) => {
@@ -391,6 +391,8 @@ export function WorkflowStepField({
 	const value = isInput
 		? readInputValue(node, parameter)
 		: readKeyword(node, parameter.name);
+	const isNewNetwork =
+		node.step === SAVE_STEP && parameter.name === "as_new_network";
 	const reference = readReference(value);
 	const label = words(parameter.name);
 	const placeholder =
@@ -415,7 +417,10 @@ export function WorkflowStepField({
 		);
 	const pick = (next: Parameters<typeof buildReferenceValue>[0]) =>
 		onChange(buildReferenceValue(next));
-	if (reference !== undefined || parameter.type.kind === "network")
+	if (
+		!isNewNetwork &&
+		(reference !== undefined || parameter.type.kind === "network")
+	)
 		return (
 			<div className="grid gap-1.5">
 				<span className="text-sm leading-none font-medium">
@@ -459,12 +464,10 @@ export function WorkflowStepField({
 						id={id}
 						label={label}
 						type={parameter.type}
-						value={value}
+						value={isNewNetwork && reference !== undefined ? undefined : value}
 						placeholder={placeholder}
 						scope={scope}
-						isNewNetwork={
-							node.step === SAVE_STEP && parameter.name === "as_new_network"
-						}
+						isNewNetwork={isNewNetwork}
 						onChange={onChange}
 					/>
 					{value !== undefined &&
@@ -482,7 +485,7 @@ export function WorkflowStepField({
 				</>
 			)}
 			link={
-				parameter.type.kind === "expression" ? undefined : (
+				parameter.type.kind === "expression" || isNewNetwork ? undefined : (
 					<WorkflowReferenceMenu
 						scope={scope}
 						wants={parameter.type}

@@ -80,6 +80,13 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const reference = readReference(value);
 	const kind = controlFor(type, value);
 	const hasFixedControl = type.kind !== "network";
+	if (props.isNewNetwork)
+		return (
+			<WorkflowFixedControl
+				{...props}
+				value={reference === undefined ? value : undefined}
+			/>
+		);
 	if (reference !== undefined)
 		return (
 			<WorkflowReferenceChip
@@ -227,7 +234,7 @@ function WorkflowFixedControl({
 			return (
 				<WorkflowNetworkChoice
 					label={label}
-					withInputs={pinsNetwork}
+					withInputs={pinsNetwork && !isNewNetwork}
 					onPickInput={(name) => onChange({ $var: name })}
 					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
 					onPickNetwork={(network) => {

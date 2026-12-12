@@ -356,6 +356,43 @@ test("saves as a new network under a name typed in, and as a new version of no n
 	).toHaveTextContent("Demo / fresh");
 });
 
+test("offers no input or reference for a new network, and refuses a name the project holds", async () => {
+	// Arrange
+	serve(
+		withSteps(load, {
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_network: { $var: "base" } },
+		}),
+	);
+	await open();
+	const step = await pill("Save step save");
+
+	// Act
+	await userEvent.click(
+		await within(step).findByRole("button", { name: "As new network" }),
+	);
+	await userEvent.type(
+		await screen.findByPlaceholderText("Name the new network"),
+		"other",
+	);
+
+	// Assert
+	const choices = within(await screen.findByRole("listbox"));
+	expect(choices.queryByText("Inputs")).toBeNull();
+	expect(choices.queryByRole("option", { name: "base" })).toBeNull();
+	expect(
+		within(step).queryByRole("button", { name: /Read as new network from/ }),
+	).toBeNull();
+	expect(
+		await screen.findByRole("option", { name: "other already exists" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.queryByRole("option", { name: "Use “other” as a new network" }),
+	).toBeNull();
+});
+
 test("reuses the input that already names a network", async () => {
 	// Arrange
 	serve(withSteps(load, { kind: "step", id: "save", step: "workflow.save" }));

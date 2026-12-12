@@ -23,6 +23,7 @@ export interface WorkflowPickerItem {
 	className?: string;
 	// Keeps the list open, as a row that shows more rows does.
 	keepsOpen?: boolean;
+	isDisabled?: boolean;
 	onSelect: () => void;
 }
 
@@ -58,6 +59,8 @@ export function WorkflowPicker({
 	onTyped?: {
 		label: (text: string) => string;
 		onSelect: (text: string) => void;
+		// The label of a typed text that may not be chosen, shown disabled.
+		refusal?: (text: string) => string | undefined;
 	};
 }) {
 	const { t } = useLingui();
@@ -67,6 +70,7 @@ export function WorkflowPicker({
 		<CommandItem
 			key={item.key}
 			value={item.key}
+			disabled={item.isDisabled}
 			keywords={
 				item.keywords ??
 				(typeof item.label === "string" ? [item.label] : undefined)
@@ -124,8 +128,9 @@ export function WorkflowPicker({
 							<CommandGroup>
 								{row({
 									key: `typed:${typed}`,
-									label: onTyped.label(typed),
+									label: onTyped.refusal?.(typed) ?? onTyped.label(typed),
 									keywords: [typed],
+									isDisabled: onTyped.refusal?.(typed) !== undefined,
 									onSelect: () => onTyped.onSelect(typed),
 								})}
 							</CommandGroup>
