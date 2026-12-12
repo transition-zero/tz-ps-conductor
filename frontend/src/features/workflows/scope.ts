@@ -659,7 +659,8 @@ const isWritten = (value: unknown) =>
 	value === null || ["string", "number", "boolean"].includes(typeof value);
 
 // Whether each comparison a condition holds, however deep, compares what the server's
-// check takes, as `scope` types its reads.
+// check takes, and each read it tests alone is a yes or no that cannot be none, as
+// `scope` types its reads.
 function isEachComparable(
 	value: unknown,
 	scope: Scope,
@@ -667,6 +668,11 @@ function isEachComparable(
 ): boolean {
 	if (Array.isArray(value))
 		return value.every((each) => isEachComparable(each, scope, variables));
+	const tested = readReference(value);
+	if (tested !== undefined) {
+		const type = testedType(tested, scope, variables);
+		return type === undefined || isFitting(type, BOOLEAN);
+	}
 	if (!isValueObject(value)) return true;
 	const compared = value.$compare;
 	if (!isValueObject(compared))

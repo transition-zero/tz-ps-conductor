@@ -1481,3 +1481,35 @@ test("refuses a frame edit that leaves an If's condition reading what it no long
 	// Assert
 	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
 });
+
+test("refuses a frame edit that leaves an If testing a read that is no yes or no", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [
+			...RAISE_GAS.variables,
+			{ name: "flag", type: "bool", default: true },
+			{ name: "count", type: "int", default: 1 },
+		],
+		steps: [
+			{
+				kind: "for_each",
+				id: "each",
+				start: { $var: "flag" },
+				items: { $var: "base" },
+				body: [],
+			},
+			conditionNode("check", { $not: { $output: "each" } }, []),
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "each", "start", { $var: "count" }),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
+});
