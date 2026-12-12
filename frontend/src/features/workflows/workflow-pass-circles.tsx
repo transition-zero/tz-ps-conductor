@@ -35,7 +35,7 @@ const BORDERS = {
 
 /** A loop's passes in the shown run, as numbered circles that pick the one shown. */
 export function WorkflowPassCircles({ loopId }: { loopId: string }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { form, ran, nodes, shown, isLive, drawsStatuses } =
 		useWorkflowRunContext();
 	const picked = useWorkflowPasses((state) =>
@@ -74,7 +74,7 @@ export function WorkflowPassCircles({ loopId }: { loopId: string }) {
 			isLive,
 			null,
 		);
-		const number = passNumber(pass);
+		const number = i18n.number(passNumber(pass), { useGrouping: false });
 		const item = pass.item;
 		const words =
 			item === null
@@ -138,7 +138,7 @@ export function WorkflowPassCircles({ loopId }: { loopId: string }) {
 									"border-brand bg-brand text-brand-foreground hover:bg-brand",
 							)}
 						>
-							{number}
+							{i18n.number(number, { useGrouping: false })}
 						</TooltipTrigger>
 						<TooltipContent>{words}</TooltipContent>
 					</Tooltip>
