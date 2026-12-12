@@ -286,9 +286,12 @@ test("refuses a step before a loop or an If whose first step would read what it 
 		...LOAD_SAVE,
 		steps: [
 			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
-			conditionNode("check", true, [
-				{ kind: "step", id: "solve", step: "workflow.solve" },
-			]),
+			conditionNode(
+				"check",
+				true,
+				[{ kind: "step", id: "solve", step: "workflow.solve" }],
+				[{ kind: "step", id: "other-solve", step: "workflow.solve" }],
+			),
 		],
 	};
 	const place = { block: ROOT, index: 1 };
@@ -474,7 +477,7 @@ test("refuses to copy a loop whose first step would not take what the loop gives
 	expect(copied).toEqual({ blockedBy: "raise-loop", reason: "reads" });
 });
 
-test("refuses to copy an If whose branch starts with a loop that would not take what the If gives", () => {
+test("names the loop first in a copied If's branch whose first step would not take what the If gives", () => {
 	// Arrange
 	const calculate = (id: string) => ({
 		kind: "step" as const,
@@ -520,7 +523,7 @@ test("refuses to copy an If whose branch starts with a loop that would not take 
 	const copied = insertCopy(form, WORKFLOW_STEPS, "check");
 
 	// Assert
-	expect(copied).toEqual({ blockedBy: "check", reason: "reads" });
+	expect(copied).toEqual({ blockedBy: "again", reason: "reads" });
 });
 
 test("copies an If whose branches start with steps, each pinned to what flows into the If", () => {
@@ -733,4 +736,39 @@ test("refuses to copy a loop that carries on at its limit when its passes give w
 
 	// Assert
 	expect(copied).toEqual({ blockedBy: "again", reason: "carries" });
+});
+
+test("lets a step go before a loop whose passes already do not give back what it starts from", () => {
+	// Arrange
+	const form = afterLoad(
+		loopOver("again", [{ kind: "step", id: "solve", step: "workflow.solve" }]),
+	);
+
+	// Act
+	const calculate = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		named("workflow.calculate"),
+	);
+
+	// Assert
+	expect(calculate).toHaveProperty("id", "calculate");
+});
+
+test("copies a loop that carries on at its limit whose passes already do not give back what it starts from", () => {
+	// Arrange
+	const form = afterLoad({
+		kind: "loop_until",
+		id: "again",
+		max_passes: 3,
+		on_limit: "continue",
+		body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+	});
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "again");
+
+	// Assert
+	expect(copied).toHaveProperty("id", "again-2");
 });

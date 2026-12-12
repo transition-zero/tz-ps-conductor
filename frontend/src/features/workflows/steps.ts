@@ -195,34 +195,6 @@ function nameFlowing(
 	return owner === undefined ? undefined : nameFlowing(form, owner);
 }
 
-// The types the nodes that read a frame's input by position take: the first node of a
-// loop's body, or of each branch of an If.
-function listFirstWants(
-	node: IdNode | undefined,
-	steps: readonly WorkflowStepDescription[],
-): WorkflowStepValueType[] {
-	switch (node?.kind) {
-		case "step": {
-			const wants = findInputParameter(findStep(steps, node.step));
-			return wants !== undefined && readsByPosition(node, steps)
-				? [wants.type]
-				: [];
-		}
-		case "loop_until":
-			return listFirstWants(listShown(node.body)[0], steps);
-		case "for_each":
-			return node.start == null
-				? listFirstWants(listShown(node.body)[0], steps)
-				: [];
-		case "condition":
-			return [node.then, node.otherwise].flatMap((branch) =>
-				listFirstWants(listShown(branch)[0], steps),
-			);
-		default:
-			return [];
-	}
-}
-
 // The frames that start from what flows into `node`: itself, or one first in a loop's
 // body or in a branch, at any depth. A for each with a start of its own starts from that.
 function listReachedFrames(node: IdNode | undefined): IdNode[] {
@@ -255,11 +227,40 @@ export interface Blocked {
 	reason: "reads" | "carries" | "branches";
 }
 
-const isFrameKept = (
+// Whether each step first in a block of the frame `id` that reads by position takes
+// what flows into it.
+function isReadKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
-) => isLoopKept(form, steps, id) && isIfKept(form, steps, id);
+): boolean {
+	const node = findNode(form, id);
+	const branches =
+		node?.kind === "condition"
+			? (["then", "otherwise"] as const)
+			: (["body"] as const);
+	return branches.every((branch) => {
+		const block = { owner: id, branch };
+		const first = listShown(getBlock(form, block))[0];
+		if (first?.kind !== "step" || !readsByPosition(first, steps)) return true;
+		const wants = findInputParameter(findStep(steps, first.step));
+		const { type } = findFlowingAt(form, steps, { block, index: 0 });
+		return (
+			wants === undefined || type === undefined || isFitting(type, wants.type)
+		);
+	});
+}
+
+function findFrameBreak(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	id: string,
+): Blocked["reason"] | undefined {
+	if (!isReadKept(form, steps, id)) return "reads";
+	if (!isLoopKept(form, steps, id)) return "carries";
+	if (!isIfKept(form, steps, id)) return "branches";
+	return undefined;
+}
 
 // The first of `frames` in `next` that the server's check keeps in `form` and refuses in
 // `next`. A frame of a copy is judged in `form` by the frame it copies, which
@@ -271,16 +272,13 @@ function findBroken(
 	frames: readonly IdNode[],
 	original: (id: string) => string = (id) => id,
 ): Blocked | undefined {
-	const broken = frames.find(
-		(frame) =>
-			isFrameKept(form, steps, original(frame.id)) &&
-			!isFrameKept(next, steps, frame.id),
-	);
-	if (broken === undefined) return undefined;
-	return {
-		blockedBy: original(broken.id),
-		reason: broken.kind === "condition" ? "branches" : "carries",
-	};
+	for (const frame of frames) {
+		const blockedBy = original(frame.id);
+		if (findFrameBreak(form, steps, blockedBy) !== undefined) continue;
+		const reason = findFrameBreak(next, steps, frame.id);
+		if (reason !== undefined) return { blockedBy, reason };
+	}
+	return undefined;
 }
 
 /**
@@ -289,7 +287,7 @@ function findBroken(
  * does not take is pinned to what it read. A loop or an If cannot be pinned, so a change
  * that leaves its first step reading what it does not take, a loop's passes not giving
  * back what it starts from, or an If's branches giving different types, is blocked,
- * unless that already held before it.
+ * unless the server's check already refused that frame.
  */
 function keepLowerReading(
 	form: WorkflowForm,
@@ -321,13 +319,6 @@ function keepLowerReading(
 			if (read === undefined) return { blockedBy: lower.id, reason: "reads" };
 			kept = updateNode(next, lower.id, (node) => ({ ...node, start: read }));
 			break;
-		default:
-			if (
-				listFirstWants(lower, steps).some(
-					(wants) => isFitting(type, wants) && !isFitting(gives, wants),
-				)
-			)
-				return { blockedBy: lower.id, reason: "reads" };
 	}
 	return findBroken(form, kept, steps, listReachedFrames(lower)) ?? kept;
 }
@@ -394,9 +385,9 @@ function pinCopy(
 /**
  * Duplicates the node `id` after itself (`duplicateNode`). Where the original reads by
  * position, the copy reads what flows into the original, named; and the node after it
- * keeps reading as an inserted step's does. A copy is refused where the original is kept
- * and the copy is not: with `blockedBy` naming the original when the copy would read by
- * position what the original gives and not take it, else the frame whose copy breaks.
+ * keeps reading as an inserted step's does. A copy is refused where a frame of it breaks
+ * that the server's check keeps in the original, with `blockedBy` naming that frame of
+ * the original.
  */
 export function insertCopy(
 	form: WorkflowForm,
@@ -424,14 +415,6 @@ export function insertCopy(
 				);
 	const copy = findNode(pinned, duplicated.id);
 	const at = { ...place, index: place.index + 1 };
-	const before = findFlowingAt(form, steps, place).type;
-	const inflow = findFlowingAt(pinned, steps, at).type;
-	if (
-		listFirstWants(copy, steps).some(
-			(wants) => isFitting(before, wants) && !isFitting(inflow, wants),
-		)
-	)
-		return { blockedBy: id, reason: "reads" };
 	const copied = listIds({ ...form, steps: [original] });
 	const originals = new Map(
 		listIds({ ...pinned, steps: copy === undefined ? [] : [copy] }).map(
