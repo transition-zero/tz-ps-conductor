@@ -622,6 +622,48 @@ test("sends the same key again after a server error", async () => {
 	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
 
+test("sends a new key once the run a server error recorded has ended", async () => {
+	// Arrange
+	const recorded = new Map<string, WorkflowRun>();
+	const keys: (string | null)[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(({ request }) => {
+			const key = request.headers.get("Idempotency-Key") ?? "";
+			keys.push(key);
+			const replayed = recorded.get(key);
+			if (replayed !== undefined) return replayed;
+			const run = liveRun({ id: `run-${recorded.size}` });
+			recorded.set(key, run);
+			serveLive(run);
+			if (recorded.size === 1)
+				throw problem(500, "internal-error", "The server failed.");
+			return run;
+		}),
+	);
+	await open();
+	await userEvent.click(await runButton());
+	await screen.findByText("The server failed.");
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	const ended = workflowRun({ id: "run-0" });
+	for (const [key, run] of recorded)
+		if (run.id === ended.id) recorded.set(key, ended);
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(ended)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+	);
+	await runButton();
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	await waitFor(() => expect(keys).toHaveLength(2));
+	expect(keys[1]).not.toBe(keys[0]);
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+});
+
 test("sends a new key after a refusal", async () => {
 	// Arrange
 	const refusals = [

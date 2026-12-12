@@ -19,7 +19,9 @@ const startsKey = (project: string, name: string) =>
 /**
  * In memory: the start whose inputs the values dialog asks for, with the refusal of
  * each field and the server's own words when no field carries one, by workflow; and the `Idempotency-Key` of each start the server did not
- * answer, by what it sent, so sending it again names the same run.
+ * answer, by what it sent, so sending it again names the same run. A workflow's keys
+ * are forgotten once a run of it is seen live or ending, since sending one again would
+ * name that run, not start a new one.
  */
 export const useWorkflowRunStarts = create<{
 	asking: Record<string, Asking>;
@@ -35,6 +37,7 @@ export const useWorkflowRunStarts = create<{
 	keyFor: (sent: string) => string;
 	keep: (sent: string, key: string) => void;
 	retire: (sent: string) => void;
+	forget: (project: string, name: string) => void;
 }>((set, get) => ({
 	asking: {},
 	keys: {},
@@ -60,6 +63,15 @@ export const useWorkflowRunStarts = create<{
 			const { [sent]: _, ...rest } = keys;
 			return { keys: rest };
 		}),
+	forget: (project, name) =>
+		set(({ keys }) => ({
+			keys: Object.fromEntries(
+				Object.entries(keys).filter(([sent]) => {
+					const [held, heldName] = JSON.parse(sent);
+					return held !== project || heldName !== name;
+				}),
+			),
+		})),
 }));
 
 export const askingOf = (

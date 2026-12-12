@@ -23,6 +23,7 @@ import {
 	WORKFLOW_RUNS_LISTED,
 } from "@/features/workflows/constants";
 import { isRunLive } from "@/features/workflows/run-keys";
+import { useWorkflowRunStarts } from "@/features/workflows/use-workflow-run-starts";
 import { isClientError } from "@/lib/errors";
 
 // The most a page of a run's steps may hold.
@@ -61,6 +62,8 @@ export async function readRunsAfterStart(
 	await client.invalidateQueries({
 		queryKey: getListWorkflowRunsQueryKey(project),
 	});
+	if (client.getQueryData<WorkflowRunPage>(queryKey)?.items.some(isRunLive))
+		useWorkflowRunStarts.getState().forget(project, name);
 }
 
 /**
@@ -98,6 +101,7 @@ const runStepsQueryOptions = (id: string) => {
  */
 const runNodesQueryOptions = (
 	project: string,
+	name: string,
 	id: string,
 	isListedLive: boolean,
 ) => {
@@ -120,6 +124,7 @@ const runNodesQueryOptions = (
 				void client.invalidateQueries({
 					queryKey: getListWorkflowRunStepsQueryKey(id),
 				});
+				useWorkflowRunStarts.getState().forget(project, name);
 			}
 			return nodes;
 		},
@@ -162,7 +167,7 @@ export function useWorkflowRuns(
 	const newest = runs?.[0];
 	const isListedLive = isRunLive(newest);
 	const nodes = useQuery({
-		...runNodesQueryOptions(project, newest?.id ?? "", isListedLive),
+		...runNodesQueryOptions(project, name, newest?.id ?? "", isListedLive),
 		enabled: newest !== undefined,
 	}).data;
 	const isLive = nodes === undefined ? isListedLive : isRunLive(nodes);
