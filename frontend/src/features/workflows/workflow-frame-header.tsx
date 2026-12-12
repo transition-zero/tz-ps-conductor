@@ -216,7 +216,7 @@ export function WorkflowFrameHeader({
 				)}
 				<Glue>{t`· gives`}</Glue>
 				{givesOf(0, first?.value)}
-				{form !== null && (
+				{form !== null && first !== undefined && (
 					<button
 						type="button"
 						aria-label={t`Add a test to ${node.id}`}
