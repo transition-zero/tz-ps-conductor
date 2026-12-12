@@ -201,9 +201,9 @@ export function useStartWorkflowRun(): {
 					workflow,
 					"stored",
 				);
-				await raiseNewer(base?.baseVersionId);
+				const isRaised = await raiseNewer(base?.baseVersionId);
 				// The banner offers what to do with edits; with none, the editor shows the newer version.
-				if ((base?.edits ?? 0) > 0) return;
+				if (isRaised && (base?.edits ?? 0) > 0) return;
 			}
 			// A server error or no answer may have come after the server recorded the run.
 			const isAnswered = isClientError(cause);

@@ -515,6 +515,36 @@ test("reads the newer version again on a stale start", async () => {
 	);
 });
 
+test("shows a stale start's refusal when the newer version cannot be read", async () => {
+	// Arrange
+	answerSaves();
+	answerStarts(() => {
+		editStored(60);
+		server.use(
+			getGetWorkflowMockHandler(() => {
+				throw HttpResponse.json({ detail: "down" }, { status: 500 });
+			}),
+		);
+		return problem(
+			412,
+			"precondition-failed",
+			"Workflow changed since the version the If-Match names",
+		);
+	});
+	await open();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Workflow changed since the version the If-Match names",
+		),
+	).toBeVisible();
+});
+
 test("shows the server's detail on any other refusal", async () => {
 	// Arrange
 	const refusals = [
