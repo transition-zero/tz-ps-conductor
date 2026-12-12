@@ -33,8 +33,6 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 		slots.draft === undefined ? [] : [name],
 	);
 
-// Orders this window's reads and writes of a stored workflow: when each request began,
-// and when each answer landed in the cache.
 let clock = 0;
 const begun = new WeakMap<object, number>();
 const landed = new WeakMap<object, number>();
@@ -57,7 +55,7 @@ export async function inOrder<T extends object>(
  * cache holds landed may be older: it is kept out when the held version's number is
  * higher. Any later write is taken whatever its number or time, since a workflow
  * renamed or made again starts another history. Answers not sent through `inOrder`
- * count as begun when written.
+ * are always taken.
  */
 export const storedWorkflowQueryOptions = (project: string, name: string) =>
 	getGetWorkflowQueryOptions(project, name, undefined, {
