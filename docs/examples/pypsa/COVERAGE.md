@@ -82,7 +82,7 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 
 | # | Gap | Kind | Examples affected | Workaround |
 |---|---|---|---|---|
-| 2 | [Custom constraints sum over the whole horizon only](#2-custom-constraints-sum-over-the-whole-horizon-only) | Wrong answer, refused | 4 | None |
+| 2 | [Custom constraints cannot add a variable](#2-custom-constraints-cannot-add-a-variable) | Wrong answer, refused | 3 | None |
 | 3 | [No access to the optimisation model](#3-no-access-to-the-optimisation-model) | No API | 11 | Some, case by case |
 | 4 | [Investment periods, and `build_year` and `lifetime` ignored](#4-investment-periods) | No API, silent loss | 1 | None |
 | 5 | [Stochastic scenarios](#5-stochastic-scenarios) | No API | 1 | Extensive form by hand |
@@ -92,30 +92,38 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 | 9 | [Statistics](#9-statistics) | No API | most | Rebuild from prices and dispatch |
 | 10 | [Solve options PyPSA takes and Conductor refuses](#10-solve-options) | Refused | 3 | Mostly none needed |
 | 11 | [Diagnosis of an infeasible model](#11-diagnosis-of-an-infeasible-model) | No API | 1 | By hand |
-| 12 | [Periodic operating limits as series](#12-periodic-operating-limits) | Refused | 1 | None |
+| 12 | [Periodic operating limits as series](#12-periodic-operating-limits) | Refused | 1 | A custom constraint with `over=month` |
 | 13 | [Import refuses an unnamed network](#13-import-refuses-an-unnamed-network) | Refused | 1 | Pass `name=` |
 
 ## The gaps
 
-### 2. Custom constraints sum over the whole horizon only
+### 2. Custom constraints cannot add a variable
 
-A custom constraint on a dispatch quantity (`Generator.p`, `Link.p0`, `Link.p1`,
-`StorageUnit.p_dispatch`) is the weighted sum over every snapshot
-(`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/_custom_constraints.py`). It
-cannot hold for each snapshot, and it cannot pick a time window.
+A custom constraint is linear in the quantities a network already holds. It can hold at
+each snapshot, over all snapshots, or over a window of snapshots: each day, each month or
+each rolling window. `backend/README.md` gives the rules for a window. A custom
+constraint cannot add a decision variable.
 
 | Example | Upstream constraint | Conductor |
 |---|---|---|
-| power-to-gas-boiler-chp | Back-pressure and fuel-line limits for each snapshot | Without them the model solves, with no warning, to 75,351 against PyPSA's 162,254, and breaks the back-pressure limit by 7.5 MW in a snapshot. |
 | reserve-power | A new `p_reserve` variable and reserve limits for each snapshot | `p_reserve` is refused as an attribute and as a constraint quantity. 1,954 against 2,303. |
-| periodic-operational-limits | Monthly minimum and maximum CCGT energy | One annual bound is the closest the grammar allows. It does not bind: 6,825,120,818 against 6,939,903,613. |
-| line-loading-limits | A rolling two-snapshot overload budget on a line | No line flow quantity, no new variable, no window. 5,867 against 4,667. |
+| line-loading-limits | A new `excess` variable on a line's flow limits, and a rolling two-snapshot budget on it | A constraint cannot add the variable. 5,867 against 4,667. |
 
-What works: a linear relation between capacities, with coefficients. This covers the
-battery charger ratio in 3-node-cem, the CHP capacity ratio in power-to-gas-boiler-chp, the
-Store and Link sizes in replace-generator-storage-units-with-store, the shared capacities of
-the stochastic extensive form, and the flow-based domain in both fbmc examples, which has
-one snapshot. Each matches PyPSA exactly, with duals.
+power-to-gas-boiler-chp is counted here too. Its notebook does not write upstream's
+back-pressure and fuel-line limits, which hold for each snapshot. Without them the model
+solves, with no warning, to 75,351 against PyPSA's 162,254, and breaks the back-pressure
+limit by 7.5 MW in a snapshot.
+
+What works:
+
+- A linear relation between capacities, with coefficients. This covers the battery
+  charger ratio in 3-node-cem, the CHP capacity ratio in power-to-gas-boiler-chp, the
+  Store and Link sizes in replace-generator-storage-units-with-store, the shared
+  capacities of the stochastic extensive form, and the flow-based domain in both fbmc
+  examples, which has one snapshot. Each matches PyPSA exactly, with duals.
+- A limit for each month. In periodic-operational-limits, two constraints on
+  `mean(Generator[name=CCGT].p, over=month)` hold the monthly minimum and maximum CCGT
+  energy. The objective, the sizes and the CCGT energy match PyPSA, at 6,939,903,613.
 
 ### 3. No access to the optimisation model
 
@@ -125,7 +133,8 @@ raises `InvalidSolveParamsError`. Solver variables, such as `Link-n_mod`, are no
 
 | Example | Use upstream | Conductor |
 |---|---|---|
-| power-to-gas-boiler-chp, reserve-power, periodic-operational-limits, line-loading-limits | Constraints for each snapshot, new variables | Gap 2 |
+| power-to-gas-boiler-chp, reserve-power, line-loading-limits | Constraints for each snapshot, new variables | Gap 2 |
+| periodic-operational-limits | Monthly energy limits | Custom constraints with `over=month` match. |
 | imperfect-competition | Adds a Cournot term to the objective | Matches, because each term is one generator's own output and goes into `marginal_cost_quadratic`. A term that couples two generators has no workaround. |
 | fbmc-simple-example | Adds a net-position variable to the nodal balance | The link-and-pool formulation gives the same answer. |
 | 3-node-cem, replace-generator-storage-units-with-store | Capacity ratios | Custom constraints match. |
@@ -195,7 +204,9 @@ infeasible set, and `n.model.format_infeasibilities()` has no equivalent.
 ### 12. Periodic operating limits
 
 `p_min_periodic` and `p_max_periodic` as series are refused with
-`InvalidComponentAttributesError` ("not series-capable for this component").
+`InvalidComponentAttributesError` ("not series-capable for this component"). In
+periodic-operational-limits, custom constraints with `over=month` hold the same limits and
+match PyPSA.
 
 ### 13. Import refuses an unnamed network
 
@@ -221,6 +232,8 @@ These matched PyPSA exactly and need no change:
 - Line `s_max_pu` as a constant and as a series, `v_ang_max`, extendable lines, standard and
   custom `LineType` and `TransformerType`, tap positions and phase shifters in the
   optimisation.
+- A custom constraint for each calendar month (`over=month`), with a weighted mean over
+  the month.
 - Duals: bus prices, custom constraint duals, and, with `assign_all_duals` (on by default), the link and line
   `mu_lower` and `mu_upper`.
 - `overnight_cost`, `discount_rate`, `lifetime` and `fom_cost`, with the annuity charged for
@@ -283,7 +296,7 @@ the EEV and VSS evaluation in stochastic-optimization.
 | modular-expansion | [size_a_nuclear_plant_in_modules](modular-expansion/size_a_nuclear_plant_in_modules.ipynb) | Yes | - |
 | multi-investment-optimisation | [plan_investments_across_four_periods](multi-investment-optimisation/plan_investments_across_four_periods.ipynb) | No | 4 |
 | negative-prices-kvl-baker | [show_negative_prices_from_a_congested_line](negative-prices-kvl-baker/show_negative_prices_from_a_congested_line.ipynb) | Yes | - |
-| periodic-operational-limits | [limit_a_generator_by_month](periodic-operational-limits/limit_a_generator_by_month.ipynb) | Baseline only | 2, 3, 12 |
+| periodic-operational-limits | [limit_a_generator_by_month](periodic-operational-limits/limit_a_generator_by_month.ipynb) | Yes | 3, 12 |
 | piecewise-constraints | [price_an_electrolyser_with_piecewise_curves](piecewise-constraints/price_an_electrolyser_with_piecewise_curves.ipynb) | Yes | 10 |
 | power-to-gas-boiler-chp | [model_a_boiler_and_chp_with_a_feasible_operating_region](power-to-gas-boiler-chp/model_a_boiler_and_chp_with_a_feasible_operating_region.ipynb) | No | 2, 3 |
 | power-to-heat-water-tank | [store_heat_in_a_water_tank](power-to-heat-water-tank/store_heat_in_a_water_tank.ipynb) | Yes | - |

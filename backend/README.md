@@ -633,6 +633,145 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 `network-file-unreadable` with the reader's `error`. When the import succeeds,
 `network` holds the new network and `warnings` holds the reader's warnings.
 
+## Windows of timesteps in a custom constraint
+
+A reduction in a custom constraint on a PyPSA network can work over a window of timesteps.
+The constraint then has one row for each window. This section holds the rules for a
+window. The
+[expression language](https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language)
+page describes the rest of the language.
+
+```
+sum(Generator["gas"].p, over=day) <= 1600
+sum(Generator["gas"].p, over=month) <= 40000
+sum(Generator["gas"].p, over=rolling(24)) <= 1600
+```
+
+| Value of `over=` | The constraint has one row for |
+| --- | --- |
+| `day` | each calendar day |
+| `month` | each calendar month |
+| `rolling(N)` | each run of N timesteps in a row |
+
+`sum`, `mean`, `count`, `min` and `max` take a window. `min`, `max` and `count` work over
+inputs only, as they do with `over=time`. `week` and `year` are not windows.
+
+A windowed side can stand against a number, a value with no time, or a side with the
+same window:
+
+```
+mean(Generator["gas"].p, over=month) >= 300
+sum(Generator["gas"].p, over=day) <= 0.5 * sum(Load["demand"].p_set, over=day)
+```
+
+### How a window weighs a timestep
+
+A window weighs each timestep as `over=time` does, with the `generators` snapshot
+weighting.
+
+- `sum` multiplies each timestep by its weighting. The sum of a power is an energy, so
+  the limit of 1,600 above is 1,600 MWh on hourly timesteps, and on 3-hourly timesteps
+  with a weighting of 3.
+- `count` gives the weighted hours of the window.
+- `mean` divides the weighted sum by the weighted hours of the window.
+- `min` and `max` do not use the weighting.
+
+### Calendar periods
+
+- **Each timestep label must be a date, and the labels must be in order of time.** A
+  label is a date, or a date and a time, such as `2030-01-01` or `2030-01-01 06:00`. The
+  check, the save and the solve refuse any other label, and the message names it:
+  "`over=day` needs a date for each timestep, and `t0` is not one."
+- **A period is read from the date and time written in the label,** whatever UTC offset
+  the label carries. A chart puts the same timesteps in a day or a month.
+- **A month belongs to one year.** January 2030 and January 2031 are two periods.
+- **A period's row sits at the period's first timestep.** The results hold the period's
+  value, slack, dual and binding there, and nothing at the period's other timesteps.
+
+#### A period that the timesteps cut short
+
+A period holds only the timesteps that are present. Where the timesteps start or end
+part-way through a period, the limit of that period covers only part of a day or month,
+and a `>=` limit there can be impossible to meet. The check gives a warning, and the save
+and the solve continue. For 24 hourly timesteps from 12:00:
+
+> The first day starts part-way through, at `2030-01-01 12:00`, and the last ends
+> part-way through, at `2030-01-02 11:00`, so their limits cover only part of a day.
+
+A first or last period is not cut when it lacks no more than its largest weighting. For
+example, hourly timesteps from 01:00 give no warning.
+
+#### Weightings that are not the lengths of the timesteps
+
+On a sampled network, the weighting of a timestep can stand for many days. A `sum` or a
+`count` over a period multiplies by that weighting. If the timesteps of one day have a
+total weighting of 1,248 hours, `sum(Generator["gas"].p, over=day) <= 1600` limits 52
+days of dispatch to 1,600 MWh. The constraint is valid, so the check gives a warning and
+does not refuse it. For two such days:
+
+> Days sum 2,496 weighted hours in total, not 48, so each limit covers about 52 days of
+> dispatch.
+
+The check follows these rules:
+
+- A period's length comes from the real times of its labels, UTC offsets included. A day
+  of 23 hours at a clock change is therefore not a mismatch.
+- A period is allowed its largest weighting. It warns only when its weighted hours differ
+  from its length by more than the largest weighting in the period. This allows for a
+  timestep that crosses the boundary of the period.
+- A period that the timesteps cut short is left out of this check, because it has its
+  own warning.
+- When no remaining period warns alone, the check compares the total over the remaining
+  periods, with the largest weighting among them as the allowance.
+- A constraint gets one warning, not one for each period.
+- Only `sum` and `count` multiply by the weighting, so a constraint with only `mean`,
+  `min` or `max` over a period gets no such warning.
+
+Hourly timesteps with a weighting of 1, and 3-hourly timesteps with a weighting of 3,
+give no warning. Labels one day apart with the default weighting of 1 do: each day sums
+1 weighted hour, not 24.
+
+### Rolling windows
+
+- **The size is a count of timesteps, not a duration.** On 3-hourly timesteps,
+  `rolling(8)` covers 24 hours. The labels do not have to be dates.
+- **A row at a timestep holds the window that starts there:** that timestep and the
+  N-1 timesteps after it. The last N-1 timesteps start no whole window, so they have no
+  row. A `>=` limit is therefore never held on part of a window.
+- **A rolling constraint has no total.** A timestep counts in up to N windows, so the
+  sum of the rows has no meaning. The results API answers `"total": null` for each row,
+  and the MCP tool `read_constraint_cells` answers an empty `totals`.
+- **The size is a whole number from 1 to 999,999,999, and at most the count of
+  timesteps.** A larger size has no whole window. The check, the save and the solve
+  refuse it. A slice of a stored network, and new timesteps for it, are refused when
+  they leave fewer timesteps than the size. A workflow's `slice_year` step slices a
+  network in memory, so the refusal for that slice comes at the solve.
+- **A message states the hours where it can.** Where every label is a date and the
+  labels are evenly apart, a message gives the length in hours:
+  "`over=rolling(5)` needs 5 timesteps (60 hours), and the network has 4 (48 hours)."
+- **A rolling window gets no warning for the weightings.** A rolling `sum` still
+  multiplies each timestep by its weighting.
+
+### What a window cannot do
+
+| Form | Refusal |
+| --- | --- |
+| A windowed side against a side for each timestep, such as `sum(Generator["gas"].p, over=day) <= Generator["gas"].p` | "One side has a value for each day and the other a value for each timestep. Reduce the other side with `over=day` too, or over all of time." |
+| Two different windows, such as `over=day` against `over=rolling(24)` | "One side has a value for each day and the other a value for each `rolling(24)` window. Use the same window on both sides." |
+| A second reduction over time, such as `sum(sum(Generator.p, over=day))` | "This value is already reduced for each day, so `sum` can't reduce it over time again." |
+| A window on a value with no time, such as `Generator.p_nom` | "`over=day` needs a value over time." |
+| A window in a derived value | "A window such as `over=day` works only in a constraint." |
+| A window on a Calliope network | The check accepts it, and the run fails as invalid: "Custom constraint `windowed` uses `over=day`, and Calliope cannot build a window yet." |
+
+The first row is stricter than `over=time`, which accepts
+`sum(Generator["gas"].p, over=time) <= Generator["gas"].p`. A second reduction is refused
+because an outer sum over time would weigh each window again. A reduction over
+components is accepted: `sum(sum(Generator.p, over=day), over=components) <= 5000`.
+
+A constraint is stored as text, so a window needs no migration. An app older than
+windows refuses a stored window, so it can neither save nor solve that network until the
+constraint is rewritten.
+
 ## Layout
 
 ```
