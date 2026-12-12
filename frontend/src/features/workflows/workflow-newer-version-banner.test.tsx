@@ -1,0 +1,217 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import {
+	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
+
+const WORKFLOW_URL = "*/projects/:project/workflows/:name";
+
+const setGasPrice = (price: number) => (form: WorkflowForm) => ({
+	...form,
+	variables: form.variables.map((variable) =>
+		variable.name === "gas_price" ? { ...variable, default: price } : variable,
+	),
+});
+
+const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
+
+const V8 = storedWorkflow("raise-gas", setGasPrice(80)(RAISE_GAS), 8);
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const inputs = () => screen.findByRole("group", { name: "Inputs" });
+
+const banner = () => screen.findByRole("alert");
+
+const editStored = (price: number) =>
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "stored", setGasPrice(price), {
+				base: { form: RAISE_GAS, baseVersionId: V7.version.version_id },
+			}),
+	);
+
+const stale = () =>
+	HttpResponse.json(
+		{
+			type: "/problems/version-mismatch",
+			title: "Precondition failed",
+			status: 412,
+			detail: "raise-gas is at version raise-gas-v8, not raise-gas-v7.",
+		},
+		{ status: 412 },
+	);
+
+// The first save is stale, and someone else's version 8 is then read.
+function saveFindsNewer() {
+	server.use(
+		http.put(
+			WORKFLOW_URL,
+			() => {
+				server.use(getGetWorkflowMockHandler(V8));
+				return stale();
+			},
+			{ once: true },
+		),
+	);
+}
+
+async function openStale() {
+	await open();
+	await inputs();
+	editStored(50);
+	editStored(55);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	return banner();
+}
+
+beforeEach(() => {
+	server.use(getGetWorkflowMockHandler(V7));
+});
+
+test("shows the banner when a save finds a newer version", async () => {
+	// Arrange
+	saveFindsNewer();
+
+	// Act
+	const shown = await openStale();
+
+	// Assert
+	expect(
+		within(shown).getByText("This workflow changed since you opened it."),
+	).toBeVisible();
+	expect(within(shown).getByText("Someone saved version 8.")).toBeVisible();
+	expect(screen.queryByText("Could not save the workflow")).toBeNull();
+	expect(screen.getByText("Unsaved · 2 changes")).toBeVisible();
+});
+
+test("shows the banner on opening changes made on an older version", async () => {
+	// Arrange
+	server.use(getGetWorkflowMockHandler(V8));
+	editStored(50);
+	await useWorkflowDrafts.getState().flush();
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(await banner()).getByText("Someone saved version 8."),
+	).toBeVisible();
+	expect(within(await inputs()).getByText("50")).toBeVisible();
+});
+
+test("reloads the newer version, dropping my changes", async () => {
+	// Arrange
+	saveFindsNewer();
+	const shown = await openStale();
+
+	// Act
+	await userEvent.click(within(shown).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(within(await inputs()).getByText("80")).toBeVisible();
+	await expect.poll(() => screen.queryByRole("alert")).toBeNull();
+	expect(screen.queryByText(/Unsaved/)).toBeNull();
+});
+
+test("keeps my changes and saves over the newer version", async () => {
+	// Arrange
+	saveFindsNewer();
+	const shown = await openStale();
+	const sent: (string | null)[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			sent.push(request.headers.get("If-Match"));
+			const saved = storedWorkflow(
+				"raise-gas",
+				(await request.json()).workflow,
+				9,
+			);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		within(shown).getByRole("button", { name: "Keep my changes" }),
+	);
+
+	// Assert
+	await expect.poll(() => screen.queryByRole("alert")).toBeNull();
+	expect(screen.getByText("Unsaved · 2 changes")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /Save version/ }));
+
+	// Assert
+	expect(await screen.findByText("v9")).toBeVisible();
+	expect(sent).toEqual([`"${V8.version.version_id}"`]);
+	expect(within(await inputs()).getByText("55")).toBeVisible();
+});
+
+test("says why when the newer version cannot be read", async () => {
+	// Arrange
+	server.use(
+		http.put(
+			WORKFLOW_URL,
+			() => {
+				server.use(
+					http.get(WORKFLOW_URL, () =>
+						HttpResponse.json({ detail: "Broken." }, { status: 500 }),
+					),
+				);
+				return stale();
+			},
+			{ once: true },
+		),
+	);
+	await open();
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Could not save the workflow")).toBeVisible();
+	expect(
+		screen.getByText("raise-gas is at version raise-gas-v8, not raise-gas-v7."),
+	).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("shows no banner for a new workflow", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+
+	// Act
+	await open("?draft=true");
+	await screen.findByText("Unsaved");
+
+	// Assert
+	expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -23,6 +23,7 @@ import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
 import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
+import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-version-banner";
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import {
@@ -96,6 +97,9 @@ function EditorBody({
 			className="flex h-(--workflow-height) min-h-0 flex-col"
 		>
 			<WorkflowBar project={project} workflow={workflow} opens={opens} />
+			{opens === "stored" && (
+				<WorkflowNewerVersionBanner project={project} workflow={workflow} />
+			)}
 			<ResizablePanelGroup
 				orientation="horizontal"
 				className="min-h-0 flex-1"
