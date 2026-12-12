@@ -400,6 +400,31 @@ test("starts an input the earlier run's value no longer fits at its default, and
 	);
 });
 
+test("offers the input's default network beside the earlier run's on a refused Run from", async () => {
+	// Arrange
+	await refuseRunFrom(EARLIER, {
+		...CARBON,
+		variables: CARBON.variables.map((variable) =>
+			variable.name === "base"
+				? { ...variable, default: { project: "Elsewhere", name: "far" } }
+				: variable,
+		),
+	});
+
+	// Act
+	await pressOpen(await field("base"));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((each) => each.textContent),
+	).toEqual([
+		"Demo / short-of-supply (pinned version)",
+		"Elsewhere / far",
+		"Demo / short-of-supply",
+		"Demo / other",
+	]);
+});
+
 test("sends only a change on a refused Run from whose earlier values cannot be read", async () => {
 	// Arrange
 	const sent = await refuseRunFrom(new HttpResponse(null, { status: 500 }));

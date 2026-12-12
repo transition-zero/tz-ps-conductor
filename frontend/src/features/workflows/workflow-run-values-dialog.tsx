@@ -307,19 +307,22 @@ function WorkflowRunValuesForm({
 						frameworkName(variable.framework),
 			)
 			.map(({ project: owner, name }) => ({ project: owner, name }));
-		const held = heldOf(variable, earlier)?.value;
-		return isNetwork(held) &&
-			!listed.some((each) => networkKey(each) === networkKey(held))
-			? [
-					{
-						project: held.project,
-						name: held.name,
-						version_id:
-							typeof held.version_id === "string" ? held.version_id : null,
-					},
-					...listed,
-				]
-			: listed;
+		const offered: Network[] = [];
+		for (const value of [heldOf(variable, earlier)?.value, variable.default]) {
+			if (
+				isNetwork(value) &&
+				![...offered, ...listed].some(
+					(each) => networkKey(each) === networkKey(value),
+				)
+			)
+				offered.push({
+					project: value.project,
+					name: value.name,
+					version_id:
+						typeof value.version_id === "string" ? value.version_id : null,
+				});
+		}
+		return [...offered, ...listed];
 	};
 	const networkLabel = (network: Network) =>
 		network.version_id == null
