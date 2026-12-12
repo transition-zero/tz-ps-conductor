@@ -70,8 +70,8 @@ interface WorkflowDrafts {
 	refused: boolean;
 	// In memory only, by `historyKey`: dropped once another tab rewrites the slot.
 	revisions: Record<string, SlotRevisions>;
-	// The unwritten slots a refused save changed, by `historyKey`, each with the stored
-	// text the save found of every slot it changes, by `historyKey`.
+	// The unwritten slots a refused save changed, by `historyKey`, each mapped to the
+	// stored text it found for every slot that save changes.
 	cleanups: Record<string, Record<string, string>>;
 	// Without the slot, `base` makes a stored workflow's on the version it was read at.
 	edit: (
