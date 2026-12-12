@@ -649,6 +649,40 @@ test.each([
 	);
 });
 
+test.each([
+	[{ $set: [1, 2] }, "[\n  1,\n  2\n]"],
+	[{ $set: { a: 1 } }, '{\n  "a": 1\n}'],
+])(
+	"shows the amount %j as JSON rather than an empty box",
+	async (p_nom, json) => {
+		// Arrange
+		serveRaise(p_nom);
+
+		// Act
+		await open("raise");
+
+		// Assert
+		expect(await (await pane()).findByLabelText("Amount of p_nom")).toHaveValue(
+			json,
+		);
+	},
+);
+
+test("shows a number parameter set to text as JSON rather than an empty box", async () => {
+	// Arrange
+	serveExtra([
+		{ kind: "step", id: "cap", step: "extra.capped", input: "Infinity" },
+	]);
+
+	// Act
+	await open("cap");
+
+	// Assert
+	expect(await (await pane()).findByLabelText("Limit")).toHaveValue(
+		'"Infinity"',
+	);
+});
+
 test("edits an amount of thousands without regrouping it as it is typed", async () => {
 	// Arrange
 	serveRaise({ $add: 1500 });

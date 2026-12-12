@@ -50,7 +50,7 @@ export function controlFor(
 			return "boolean";
 		case "number":
 		case "integer":
-			return "number";
+			return value == null || typeof value === "number" ? "number" : "json";
 		case "string":
 			return "text";
 		case "enum":

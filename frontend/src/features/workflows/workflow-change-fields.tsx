@@ -16,6 +16,7 @@ import {
 	readReference,
 	readScalar,
 } from "@/features/workflows/values";
+import { WorkflowJsonField } from "@/features/workflows/workflow-json-field";
 import { WorkflowReferenceChip } from "@/features/workflows/workflow-reference-chip";
 import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
 import { Button } from "@/ui/button";
@@ -36,7 +37,7 @@ const NUMBER = { kind: "number", is_nullable: false } as const;
 // Text that `readScalar` reads back as the operand: a number ungrouped, a boolean as
 // `true` or `false`.
 const amountText = (operand: WorkflowValue) =>
-	operand === null || typeof operand === "object" ? "" : String(operand);
+	operand === null ? "" : String(operand);
 
 function WorkflowChangeFieldsAmount({
 	label,
@@ -75,26 +76,36 @@ function WorkflowChangeFieldsAmount({
 			<Label htmlFor={id}>{t`Amount`}</Label>
 			{reference === undefined ? (
 				<div className="flex items-start gap-1">
-					<Input
-						id={id}
-						aria-label={label}
-						aria-invalid={problem || undefined}
-						aria-describedby={problem ? problemId : undefined}
-						value={text}
-						inputMode={isNumber ? "decimal" : undefined}
-						onChange={(event) => {
-							const next = event.target.value;
-							setText(next);
-							if (next.trim() === "") {
+					{typeof operand === "object" && operand !== null ? (
+						<WorkflowJsonField
+							id={id}
+							label={label}
+							value={operand}
+							onChange={(next) => write(next ?? null)}
+						/>
+					) : (
+						<Input
+							id={id}
+							aria-label={label}
+							aria-invalid={problem || undefined}
+							aria-describedby={problem ? problemId : undefined}
+							value={text}
+							inputMode={isNumber ? "decimal" : undefined}
+							onChange={(event) => {
+								const next = event.target.value;
+								setText(next);
+								if (next.trim() === "") {
+									setProblem(false);
+									return write(null);
+								}
+								const number = Number(next);
+								if (isNumber && !Number.isFinite(number))
+									return setProblem(true);
 								setProblem(false);
-								return write(null);
-							}
-							const number = Number(next);
-							if (isNumber && !Number.isFinite(number)) return setProblem(true);
-							setProblem(false);
-							write(isNumber ? number : readScalar(next));
-						}}
-					/>
+								write(isNumber ? number : readScalar(next));
+							}}
+						/>
+					)}
 					<WorkflowReferenceMenu
 						scope={scope}
 						wants={wants}
