@@ -370,6 +370,7 @@ here, in the same pull request.
 | 22 | An optional version title on save | Missing; `title` is required | None | later |
 | 23 | A control for `attribute_changes` parameters | The catalog lists the kind; the prototype had no control | — | 4b |
 | 24 | `GET /workflow-variable-types` gives an Enum type's allowed values, so an input of that type picks its default from a list | Missing; a type has only `name` and `label`, so the editor takes the default as text | None | later |
+| 25 | The step catalog marks a variadic parameter (`*values`), so the editor writes its values under the parameter name in `keywords`, not as `input` | Missing; the catalog lists it as an ordinary positional parameter | None | later |
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
