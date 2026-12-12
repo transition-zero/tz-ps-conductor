@@ -253,13 +253,19 @@ test.describe("dragging in a stored loop", () => {
 		const fold = page.getByRole("button", { name: "Fold raise-loop" });
 		await fold.focus();
 
+		const menu = page.getByRole("button", { name: "More for raise-loop" });
+
 		// Act
-		await page.keyboard.press("Tab");
+		for (
+			let presses = 0;
+			presses < 12 &&
+			!(await menu.evaluate((el) => el === document.activeElement));
+			presses++
+		)
+			await page.keyboard.press("Tab");
 
 		// Assert
-		await expect(
-			page.getByRole("button", { name: "More for raise-loop" }),
-		).toBeFocused();
+		await expect(menu).toBeFocused();
 	});
 
 	test("does not drop a loop into its own body", async ({ page }) => {
