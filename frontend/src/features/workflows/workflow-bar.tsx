@@ -60,6 +60,7 @@ export function WorkflowBar({
 								matchRoute({
 									to: "/projects/$project/workflows/$workflow",
 									params: { project, workflow },
+									search: { draft: true },
 								})
 							)
 								void navigate({

@@ -207,6 +207,32 @@ test("leaves the user where they went when a discard waits for another tab's loc
 	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/other");
 });
 
+test("stays on the stored workflow the user switched to while a same-named draft's discard waits", async () => {
+	// Arrange
+	serveStored("sweep");
+	await draftWorkflow("Demo", "sweep");
+	const { router } = await open("sweep", "?draft=true");
+	await screen.findByText("Unsaved");
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).pending).toHaveLength(1),
+	);
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "sweep" },
+	});
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(useWorkflowDrafts.getState().drafts["Demo"] ?? {}).toEqual({}),
+	);
+	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/sweep");
+});
+
 test("opens a stored workflow", async () => {
 	// Arrange
 	serveStored("raise-gas");
