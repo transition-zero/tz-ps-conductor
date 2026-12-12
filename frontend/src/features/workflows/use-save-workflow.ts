@@ -4,10 +4,13 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import {
+	getRouteApi,
+	useMatchRoute,
+	useNavigate,
+} from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
-import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListWorkflowsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	createWorkflow,
@@ -25,6 +28,7 @@ import {
 } from "@/features/workflows/problems";
 import {
 	historyKey,
+	type SentDraft,
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
@@ -41,12 +45,6 @@ export const saveMutationKey = (project: string, name: string) => [
 ];
 
 const INVALID_WORKFLOW = "/problems/invalid-workflow";
-
-interface Sending {
-	form: WorkflowForm;
-	text: string;
-	edits: number;
-}
 
 /**
  * Save version for the editor's route: creates a workflow never saved, or stores a new
@@ -65,6 +63,7 @@ export function useSaveWorkflow(): {
 	});
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const matchRoute = useMatchRoute();
 	const key = historyKey(project, workflow, opens);
 	const mutationKey = saveMutationKey(project, workflow);
 	const isSaving = useIsMutating({ mutationKey }) > 0;
@@ -78,16 +77,10 @@ export function useSaveWorkflow(): {
 	const mutation = useMutation({
 		mutationKey,
 		mutationFn: async (
-			sending: Sending,
-		): Promise<{ saved: StoredWorkflow; sending: Sending }> => {
+			sending: SentDraft,
+		): Promise<{ saved: StoredWorkflow; sending: SentDraft }> => {
 			const stored = queryClient.getQueryData<StoredWorkflow>(
 				getGetWorkflowQueryKey(project, workflow),
-			);
-			const draft = workflowDraftOf(
-				useWorkflowDrafts.getState().drafts,
-				project,
-				workflow,
-				opens,
 			);
 			const saved =
 				opens === "draft" || stored === undefined
@@ -105,41 +98,49 @@ export function useSaveWorkflow(): {
 							},
 							{
 								headers: {
-									"If-Match": `"${draft?.baseVersionId ?? stored.version.version_id}"`,
+									"If-Match": `"${sending.baseVersionId ?? stored.version.version_id}"`,
 								},
 							},
 						);
 			return { saved, sending };
 		},
+		// The server holds the save whatever happens here: nothing below may fail it.
 		onSuccess: async ({ saved, sending }) => {
 			queryClient.setQueryData(
-				getGetWorkflowQueryKey(project, saved.name),
+				getGetWorkflowQueryKey(project, workflow),
 				saved,
 			);
 			void queryClient.invalidateQueries({
 				queryKey: getListWorkflowsQueryKey(project),
 			});
 			void queryClient.invalidateQueries({
-				queryKey: getListWorkflowVersionsQueryKey(project, saved.name),
+				queryKey: getListWorkflowVersionsQueryKey(project, workflow),
 			});
-			await useWorkflowDrafts
-				.getState()
-				.markSaved(
-					project,
-					saved.name,
-					opens,
-					sending,
-					saved.version.version_id,
-				);
-			useWorkflowSaved
-				.getState()
-				.setNumber(project, saved.name, saved.version.version_number);
-			if (opens === "draft")
+			useWorkflowSaved.getState().settle(key);
+			const params = { project, workflow };
+			const to = "/projects/$project/workflows/$workflow";
+			// Saved is said only in the editor the save came from, which forgets it on leaving.
+			if (matchRoute({ to, params }))
+				useWorkflowSaved
+					.getState()
+					.setNumber(project, workflow, saved.version.version_number);
+			// Before the draft is dropped, which would leave its editor nothing to show.
+			if (
+				opens === "draft" &&
+				matchRoute({ to, params, search: { draft: true } })
+			)
 				await navigate({
-					to: ".",
+					from: to,
+					to,
+					params,
 					search: (previous) => ({ ...previous, draft: undefined }),
 					replace: true,
-				});
+					ignoreBlocker: true,
+				}).catch(() => undefined);
+			await useWorkflowDrafts
+				.getState()
+				.markSaved(project, workflow, opens, sending, saved.version.version_id)
+				.catch(() => undefined);
 		},
 		onError: async (error, sending) => {
 			if (error instanceof ApiError && error.status === 412) {
@@ -157,7 +158,7 @@ export function useSaveWorkflow(): {
 					refused: {
 						...refused,
 						[key]: {
-							text: sending.text,
+							revision: sending.revision,
 							errors: problem.errors as PlaceableError[],
 						},
 					},
@@ -166,21 +167,18 @@ export function useSaveWorkflow(): {
 		},
 	});
 	const save = useCallback(() => {
-		const draft = workflowDraftOf(
-			useWorkflowDrafts.getState().drafts,
-			project,
-			workflow,
-			opens,
-		);
-		if (draft === undefined) return;
-		mutation.mutate({
-			form: draft.form,
-			text: JSON.stringify(draft.form),
-			edits: draft.edits,
-		});
+		const sending = useWorkflowDrafts
+			.getState()
+			.sending(project, workflow, opens);
+		if (sending !== undefined) mutation.mutate(sending);
 	}, [project, workflow, opens, mutation.mutate]);
 	const form = useWorkflowDrafts(
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.form,
+	);
+	const revision = useWorkflowDrafts((state) =>
+		Object.hasOwn(state.revisions, key)
+			? state.revisions[key]?.last
+			: undefined,
 	);
 	const refused = useWorkflowSaved((state) =>
 		Object.hasOwn(state.refused, key) ? state.refused[key] : undefined,
@@ -189,10 +187,10 @@ export function useSaveWorkflow(): {
 		() =>
 			form === undefined ||
 			refused === undefined ||
-			JSON.stringify(form) !== refused.text
+			revision !== refused.revision
 				? []
 				: refused.errors.map((error) => placeProblem(error, form, "save")),
-		[form, refused],
+		[form, refused, revision],
 	);
 	return { save, isSaving, saveProblems };
 }

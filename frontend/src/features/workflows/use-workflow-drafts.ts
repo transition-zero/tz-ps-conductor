@@ -30,6 +30,22 @@ export type ProjectDrafts = Record<string, WorkflowSlots>;
 
 export type Drafts = Record<string, ProjectDrafts>;
 
+// The slot as a save sends it. `revision` is this tab's, so `markSaved` can tell this
+// tab's later edits from another window's.
+export interface SentDraft {
+	form: WorkflowForm;
+	text: string;
+	edits: number;
+	baseVersionId?: string;
+	revision: number;
+}
+
+// The revisions of this tab's unbroken line of edits to a slot, oldest and newest.
+export interface SlotRevisions {
+	first: number;
+	last: number;
+}
+
 interface WorkflowDrafts {
 	drafts: Drafts;
 	// False, and nothing written, when the project already has an unsaved draft of that name or
@@ -52,6 +68,8 @@ interface WorkflowDrafts {
 	// it back, by `historyKey`.
 	undone: Record<string, WorkflowDraft>;
 	refused: boolean;
+	// In memory only, by `historyKey`: dropped once another tab rewrites the slot.
+	revisions: Record<string, SlotRevisions>;
 	// Without the slot, `base` makes a stored workflow's on the version it was read at.
 	edit: (
 		project: string,
@@ -65,18 +83,27 @@ interface WorkflowDrafts {
 	) => void;
 	undo: (project: string, name: string, slot: DraftSlot) => void;
 	redo: (project: string, name: string, slot: DraftSlot) => void;
-	// Ends the slot's undo history. Drops the slot when its form is `sent.text`; else keeps
-	// the edits made since as the `stored` slot on `versionId`, counted from the save.
+	// The slot as it stands, to send; starts this tab's line of revisions when it has none.
+	sending: (
+		project: string,
+		name: string,
+		slot: DraftSlot,
+	) => SentDraft | undefined;
+	// Ends the slot's undo history. Drops the slot when it holds the form sent; moves this
+	// tab's edits since onto `versionId` as the `stored` slot, counted from the save,
+	// unless a create finds a `stored` slot there; leaves any other slot as it is. A write
+	// the browser refuses stays in memory, and is said, rather than thrown.
 	markSaved: (
 		project: string,
 		name: string,
 		slot: DraftSlot,
-		sent: { text: string; edits: number },
+		sent: SentDraft,
 		versionId: string,
 	) => Promise<void>;
 	// Moves the `stored` slot onto `versionId`, keeping its form and count; none, no change.
 	rebase: (project: string, name: string, versionId: string) => void;
-	flush: () => Promise<void>;
+	// False when the browser refused the write.
+	flush: () => Promise<boolean>;
 	writeNow: () => void;
 }
 
@@ -256,21 +283,33 @@ function withUnwritten(
 	return merged;
 }
 
-// A slot's undo history holds only while no other tab has rewritten the slot: its form,
-// its count of edits or its version.
-function keptHistory(
-	history: Record<string, DraftHistory>,
+const slotText = (drafts: Drafts, key: string) =>
+	JSON.stringify(workflowDraftOf(drafts, ...readHistoryKey(key)) ?? null);
+
+// A slot's undo history and revisions hold only while no other tab has rewritten the
+// slot: its form, its count of edits or its version.
+function kept<T>(
+	record: Record<string, T>,
 	before: Drafts,
 	after: Drafts,
-): Record<string, DraftHistory> {
-	const slotOf = (drafts: Drafts, key: string) =>
-		JSON.stringify(workflowDraftOf(drafts, ...readHistoryKey(key)) ?? null);
+): Record<string, T> {
 	return Object.fromEntries(
-		Object.entries(history).filter(
-			([key]) => slotOf(before, key) === slotOf(after, key),
+		Object.entries(record).filter(
+			([key]) => slotText(before, key) === slotText(after, key),
 		),
 	);
 }
+
+let revision = 0;
+
+const nextRevisions = (
+	revisions: Record<string, SlotRevisions>,
+	key: string,
+): SlotRevisions => {
+	revision += 1;
+	const held = Object.hasOwn(revisions, key) ? revisions[key] : undefined;
+	return { first: held?.first ?? revision, last: revision };
+};
 
 let pendingWrite: ReturnType<typeof setTimeout> | undefined;
 
@@ -295,11 +334,17 @@ async function underLock<T>(
 
 // Publishes drafts read from storage, keeping this tab's unwritten edits.
 function publish(drafts: Drafts) {
-	const { drafts: inMemory, unwritten, history } = useWorkflowDrafts.getState();
+	const {
+		drafts: inMemory,
+		unwritten,
+		history,
+		revisions,
+	} = useWorkflowDrafts.getState();
 	const next = withUnwritten(drafts, inMemory, unwritten);
 	useWorkflowDrafts.setState({
 		drafts: next,
-		history: keptHistory(history, inMemory, next),
+		history: kept(history, inMemory, next),
+		revisions: kept(revisions, inMemory, next),
 	});
 }
 
@@ -345,6 +390,9 @@ const recoverUnderLock = (signal?: AbortSignal) =>
  *   change nothing, and the editor's route waits for it.
  * - Undo goes back no further than a save: `markSaved` ends the slot's history, since
  *   undoing a stored slot to no edits drops it.
+ * - A save moves on only what this tab sent and its own edits since: each edit, undo or
+ *   redo here takes a new revision, the line breaks when another tab rewrites the slot,
+ *   and `markSaved` leaves any slot not on that line, on the version sent, as it is.
  */
 export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
@@ -358,7 +406,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 			};
 			const write = () => {
 				const { drafts: inMemory, unwritten } = get();
-				if (Object.keys(unwritten).length === 0) return;
+				if (Object.keys(unwritten).length === 0) return true;
 				const merged = withUnwritten(
 					latestDrafts(inMemory),
 					inMemory,
@@ -368,14 +416,16 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					stored(merged);
 				} catch {
 					refuse();
-					return;
+					return false;
 				}
 				set({
 					drafts: merged,
 					unwritten: {},
 					refused: false,
-					history: keptHistory(get().history, inMemory, merged),
+					history: kept(get().history, inMemory, merged),
+					revisions: kept(get().revisions, inMemory, merged),
 				});
+				return true;
 			};
 			const step = (
 				project: string,
@@ -388,7 +438,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				base?: WorkflowDraft,
 			) => {
 				if (!recovered) return;
-				const { drafts, history, unwritten, undone } = get();
+				const { drafts, history, unwritten, undone, revisions } = get();
 				const key = historyKey(project, name, slot);
 				const draft =
 					workflowDraftOf(drafts, project, name, slot) ??
@@ -411,6 +461,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					history: { ...history, [key]: nextHistory },
 					unwritten: { ...unwritten, [key]: true },
 					undone: isUndone ? { ...undone, [key]: next } : without(undone, key),
+					revisions: { ...revisions, [key]: nextRevisions(revisions, key) },
 				});
 				scheduleWrite();
 			};
@@ -419,6 +470,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				history: {},
 				unwritten: {},
 				undone: {},
+				revisions: {},
 				refused: false,
 				edit: (project, name, slot, change, options = {}) => {
 					const { coalesce, base } = options;
@@ -434,44 +486,107 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					);
 				},
 				undo: (project, name, slot) => step(project, name, slot, applyUndo),
+				sending: (project, name, slot) => {
+					const draft = workflowDraftOf(get().drafts, project, name, slot);
+					if (draft === undefined) return undefined;
+					const key = historyKey(project, name, slot);
+					const { revisions } = get();
+					const held = Object.hasOwn(revisions, key)
+						? revisions[key]
+						: undefined;
+					const line = held ?? nextRevisions(revisions, key);
+					if (held === undefined)
+						set({ revisions: { ...revisions, [key]: line } });
+					return {
+						form: draft.form,
+						text: JSON.stringify(draft.form),
+						edits: draft.edits,
+						...(draft.baseVersionId !== undefined && {
+							baseVersionId: draft.baseVersionId,
+						}),
+						revision: line.last,
+					};
+				},
 				markSaved: async (project, name, slot, sent, versionId) => {
 					await get().flush();
 					return underLock(() => {
-						const { drafts: inMemory, unwritten, history, undone } = get();
+						const {
+							drafts: inMemory,
+							unwritten,
+							history,
+							undone,
+							revisions,
+						} = get();
 						const latest = withUnwritten(
 							latestDrafts(inMemory),
 							inMemory,
 							unwritten,
 						);
+						const key = historyKey(project, name, slot);
 						const held = workflowDraftOf(latest, project, name, slot);
-						const kept =
-							held === undefined || JSON.stringify(held.form) === sent.text
-								? undefined
-								: {
+						const line = Object.hasOwn(revisions, key)
+							? revisions[key]
+							: undefined;
+						const isOnSent =
+							held !== undefined && held.baseVersionId === sent.baseVersionId;
+						const isSent = isOnSent && JSON.stringify(held.form) === sent.text;
+						const isLater =
+							isOnSent &&
+							!isSent &&
+							line !== undefined &&
+							line.first <= sent.revision &&
+							sent.revision <= line.last &&
+							slotText(latest, key) === slotText(inMemory, key);
+						const storedKey = historyKey(project, name, "stored");
+						const movesLater =
+							isLater &&
+							(slot === "stored" ||
+								workflowDraftOf(latest, project, name, "stored") === undefined);
+						const changed = [
+							...(isSent || movesLater ? [key] : []),
+							...(movesLater && slot !== "stored" ? [storedKey] : []),
+						];
+						const cleared = withSlot(
+							latest,
+							project,
+							name,
+							slot,
+							isSent || movesLater ? undefined : held,
+						);
+						const next =
+							movesLater && held !== undefined
+								? withSlot(cleared, project, name, "stored", {
 										form: held.form,
 										baseVersionId: versionId,
 										edits: Math.max(1, held.edits - sent.edits),
-									};
-						const drafts = stored(
-							withSlot(
-								withSlot(latest, project, name, slot, undefined),
-								project,
-								name,
-								"stored",
-								kept,
-							),
-						);
-						const keys = [slot, "stored" as const].map((each) =>
-							historyKey(project, name, each),
-						);
+									})
+								: cleared;
 						const dropped = <T>(record: Record<string, T>) =>
-							keys.reduce(without, record);
+							changed.reduce(without, record);
+						let wrote = true;
+						try {
+							stored(next);
+						} catch {
+							refuse();
+							wrote = false;
+						}
 						set({
 							history: dropped(history),
-							unwritten: dropped(unwritten),
 							undone: dropped(undone),
+							revisions: dropped(revisions),
+							unwritten: {
+								...dropped(unwritten),
+								...(!wrote &&
+									Object.fromEntries(changed.map((each) => [each, true]))),
+							},
 						});
-						publish(drafts);
+						if (wrote) publish(next);
+						else
+							set(({ history, revisions }) => ({
+								drafts: next,
+								history: kept(history, inMemory, next),
+								revisions: kept(revisions, inMemory, next),
+							}));
 					});
 				},
 				rebase: (project, name, versionId) => {
@@ -494,8 +609,8 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				redo: (project, name, slot) => step(project, name, slot, applyRedo),
 				flush: async () => {
 					clearTimeout(pendingWrite);
-					if (Object.keys(get().unwritten).length === 0) return;
-					await underLock(write);
+					if (Object.keys(get().unwritten).length === 0) return true;
+					return underLock(write);
 				},
 				writeNow: () => {
 					clearTimeout(pendingWrite);
@@ -550,11 +665,12 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							),
 						);
 						const key = historyKey(project, name, slot);
-						const { history, unwritten, undone } = get();
+						const { history, unwritten, undone, revisions } = get();
 						set({
 							history: without(history, key),
 							unwritten: without(unwritten, key),
 							undone: without(undone, key),
+							revisions: without(revisions, key),
 						});
 						publish(drafts);
 					});
@@ -613,7 +729,8 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				return {
 					...current,
 					drafts,
-					history: keptHistory(current.history, current.drafts, drafts),
+					history: kept(current.history, current.drafts, drafts),
+					revisions: kept(current.revisions, current.drafts, drafts),
 				};
 			},
 		},

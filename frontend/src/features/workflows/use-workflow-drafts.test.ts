@@ -999,10 +999,13 @@ describe("useWorkflowDrafts", () => {
 		});
 
 		describe("saving", () => {
-			const sent = (name: string, edits: number) => ({
-				text: JSON.stringify(form(name)),
-				edits,
-			});
+			const sending = (slot: "draft" | "stored") => {
+				const sent = useWorkflowDrafts
+					.getState()
+					.sending("Demo", "raise-gas", slot);
+				if (sent === undefined) throw new Error("No slot to send.");
+				return sent;
+			};
 
 			const editDraft = (name: string) =>
 				useWorkflowDrafts
@@ -1016,11 +1019,13 @@ describe("useWorkflowDrafts", () => {
 					.create("Demo", "raise-gas", form("raise-gas"));
 				editDraft("created");
 				editStored("edited");
+				const created = sending("draft");
+				const edited = sending("stored");
 				const { markSaved } = useWorkflowDrafts.getState();
 
 				// Act
-				await markSaved("Demo", "raise-gas", "draft", sent("created", 1), "v1");
-				await markSaved("Demo", "raise-gas", "stored", sent("edited", 1), "v8");
+				await markSaved("Demo", "raise-gas", "draft", created, "v1");
+				await markSaved("Demo", "raise-gas", "stored", edited, "v8");
 
 				// Assert
 				const state = useWorkflowDrafts.getState();
@@ -1033,13 +1038,13 @@ describe("useWorkflowDrafts", () => {
 				// Arrange
 				editStored("a");
 				editStored("b");
-				const sending = sent("b", 2);
+				const sent = sending("stored");
 				editStored("c");
 
 				// Act
 				await useWorkflowDrafts
 					.getState()
-					.markSaved("Demo", "raise-gas", "stored", sending, "v8");
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
 
 				// Assert
 				const expected = {
@@ -1059,13 +1064,13 @@ describe("useWorkflowDrafts", () => {
 					.getState()
 					.create("Demo", "raise-gas", form("raise-gas"));
 				editDraft("created");
-				const sending = sent("created", 1);
+				const sent = sending("draft");
 				editDraft("later");
 
 				// Act
 				await useWorkflowDrafts
 					.getState()
-					.markSaved("Demo", "raise-gas", "draft", sending, "v1");
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
 
 				// Assert
 				expect(useWorkflowDrafts.getState().drafts).toEqual({
@@ -1080,13 +1085,13 @@ describe("useWorkflowDrafts", () => {
 			test("clears the undo history at a save", async () => {
 				// Arrange
 				editStored("a");
-				const sending = sent("a", 1);
+				const sent = sending("stored");
 				editStored("b");
 
 				// Act
 				await useWorkflowDrafts
 					.getState()
-					.markSaved("Demo", "raise-gas", "stored", sending, "v8");
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
 				useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored");
 
 				// Assert
@@ -1094,6 +1099,124 @@ describe("useWorkflowDrafts", () => {
 					useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
 				).toEqual({ form: form("b"), baseVersionId: "v8", edits: 1 });
 				expect(useWorkflowDrafts.getState().history).toEqual({});
+			});
+
+			test("leaves another window's draft written during the save on its own version", async () => {
+				// Arrange
+				editStored("a");
+				const sent = sending("stored");
+				await useWorkflowDrafts.getState().flush();
+				const theirs = { form: form("theirs"), baseVersionId: "v7", edits: 3 };
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+
+				// Assert
+				const expected = { Demo: { "raise-gas": { stored: theirs } } };
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+				expect(storedDrafts()).toEqual(expected);
+			});
+
+			test("leaves another window's edits made after this tab's on their version", async () => {
+				// Arrange
+				editStored("a");
+				const sent = sending("stored");
+				editStored("b");
+				await useWorkflowDrafts.getState().flush();
+				const theirs = { form: form("theirs"), baseVersionId: "v7", edits: 2 };
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+				await useWorkflowDrafts.persist.rehydrate();
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+
+				// Assert
+				expect(
+					useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+				).toEqual(theirs);
+			});
+
+			test("a create leaves the stored slot the name already holds", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sent = sending("draft");
+				editDraft("later");
+				await useWorkflowDrafts.getState().flush();
+				const older = { form: form("older"), baseVersionId: "v3", edits: 2 };
+				writeFromOtherTab({
+					Demo: {
+						"raise-gas": { ...storedDrafts().Demo["raise-gas"], stored: older },
+					},
+				});
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+
+				// Assert
+				expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toEqual(
+					{
+						draft: { form: form("later"), edits: 2 },
+						stored: older,
+					},
+				);
+			});
+
+			test("a create whose form is saved leaves the stored slot the name holds", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sent = sending("draft");
+				await useWorkflowDrafts.getState().flush();
+				const older = { form: form("older"), baseVersionId: "v3", edits: 2 };
+				writeFromOtherTab({
+					Demo: {
+						"raise-gas": { ...storedDrafts().Demo["raise-gas"], stored: older },
+					},
+				});
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+
+				// Assert
+				expect(useWorkflowDrafts.getState().drafts).toEqual({
+					Demo: { "raise-gas": { stored: older } },
+				});
+			});
+
+			test("keeps the save in memory, and says so, when the browser refuses it", async () => {
+				// Arrange
+				const add = vi.spyOn(toast, "add");
+				onTestFinished(() => add.mockRestore());
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				refuseLocalStorageWrites(KEY);
+
+				// Act
+				const saved = useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+
+				// Assert
+				await expect(saved).resolves.toBeUndefined();
+				expect(useWorkflowDrafts.getState().drafts).toEqual({});
+				expect(add).toHaveBeenCalledWith(
+					expect.objectContaining({ type: "error" }),
+				);
 			});
 
 			test("rebases the stored slot onto a newer version", async () => {

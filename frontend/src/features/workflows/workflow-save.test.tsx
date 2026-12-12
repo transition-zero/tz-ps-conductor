@@ -6,8 +6,9 @@ import {
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	renderWithRouter,
@@ -79,6 +80,41 @@ function answerSaves({ held = false } = {}) {
 	return { sent, release };
 }
 
+// Answers a create with version 1, once `release` is called when it is held.
+function answerCreates({ held = false } = {}) {
+	const sent: { title: string; workflow: WorkflowForm }[] = [];
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getCreateWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push(body);
+			if (held) await waiting;
+			const saved: StoredWorkflow = storedWorkflow("raise-gas", body.workflow);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	return { sent, release };
+}
+
+// Every text the page showed from now on, however briefly.
+function watchTexts() {
+	const seen = new Set<string>();
+	const observer = new MutationObserver(() => {
+		seen.add(document.body.textContent ?? "");
+	});
+	observer.observe(document.body, {
+		childList: true,
+		subtree: true,
+		characterData: true,
+	});
+	onTestFinished(() => observer.disconnect());
+	return () => [...seen].join("\n");
+}
+
 beforeEach(() => {
 	server.use(getGetWorkflowMockHandler(V7));
 });
@@ -115,6 +151,78 @@ test("creates a new workflow on Save version and opens it as stored", async () =
 		.poll(() => router.state.location.search)
 		.not.toHaveProperty("draft");
 	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+});
+
+test("never says a new workflow is missing while it is created", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	answerCreates();
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+	const shown = watchTexts();
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("Saved")).toBeVisible();
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(shown()).not.toContain("No workflow named");
+});
+
+test("opens a created workflow, and says nothing failed, when the browser refuses to keep it", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	const { sent } = answerCreates();
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	const shown = watchTexts();
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(shown()).not.toContain("Could not save the workflow");
+	expect(sent).toHaveLength(1);
+});
+
+test("leaves the page the user went to when a create answers late", async () => {
+	// Arrange
+	const { create } = useWorkflowDrafts.getState();
+	await create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	await create("Demo", "fresh", EMPTY_WORKFLOW("fresh"));
+	const { release, sent } = answerCreates({ held: true });
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+	await userEvent.click(await saveButton());
+	await expect.poll(() => sent).toHaveLength(1);
+	act(
+		() => void router.history.push("/projects/Demo/workflows/fresh?draft=true"),
+	);
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo/workflows/fresh");
+
+	// Act
+	release();
+
+	// Assert
+	await expect
+		.poll(() => useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"])
+		.toBeUndefined();
+	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/fresh");
+	expect(router.state.location.search).toHaveProperty("draft", true);
 });
 
 test("saves a stored workflow's changes with the version it was read at", async () => {
@@ -275,6 +383,13 @@ test("drops a refused save's errors after the next edit", async () => {
 
 	// Assert
 	await expect.poll(() => change.getAttribute("aria-invalid")).toBeNull();
+
+	// Act
+	act(() => useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored"));
+
+	// Assert
+	expect(within(await inputs()).getByText("50")).toBeVisible();
+	expect(change).not.toHaveAttribute("aria-invalid");
 });
 
 test("says when the server did not answer", async () => {
