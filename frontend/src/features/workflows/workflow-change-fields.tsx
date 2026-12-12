@@ -66,8 +66,14 @@ function WorkflowChangeFieldsAmount({
 	const [isEntering, setIsEntering] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const isOpeningEntry = useRef(false);
+	const chipRef = useRef<HTMLDivElement>(null);
+	const isReturningFocus = useRef(false);
 	useEffect(() => {
 		if (isEntering) inputRef.current?.focus();
+		else if (isReturningFocus.current) {
+			isReturningFocus.current = false;
+			chipRef.current?.querySelector("button")?.focus();
+		}
 	}, [isEntering]);
 	const stopEntering = () => {
 		isOpeningEntry.current = false;
@@ -125,6 +131,7 @@ function WorkflowChangeFieldsAmount({
 							onKeyDown={(event) => {
 								if (event.key !== "Escape" || !isEntering) return;
 								event.stopPropagation();
+								isReturningFocus.current = true;
 								stopEntering();
 							}}
 							onChange={(event) => {
@@ -156,23 +163,25 @@ function WorkflowChangeFieldsAmount({
 					</WorkflowReferenceMenu>
 				</div>
 			) : (
-				<WorkflowReferenceChip
-					reference={reference}
-					wants={wants}
-					scope={scope}
-					label={label}
-					onPick={pick}
-					onClear={
-						isNumber
-							? () => {
-									isOpeningEntry.current = true;
-									setIsEntering(true);
-								}
-							: () => replace(null)
-					}
-					finalFocus={() => !isOpeningEntry.current}
-					className="min-h-7.5 w-full justify-start font-mono text-sm"
-				/>
+				<div ref={chipRef} className="contents">
+					<WorkflowReferenceChip
+						reference={reference}
+						wants={wants}
+						scope={scope}
+						label={label}
+						onPick={pick}
+						onClear={
+							isNumber
+								? () => {
+										isOpeningEntry.current = true;
+										setIsEntering(true);
+									}
+								: () => replace(null)
+						}
+						finalFocus={() => !isOpeningEntry.current}
+						className="min-h-7.5 w-full justify-start font-mono text-sm"
+					/>
+				</div>
 			)}
 			{problem && (
 				<p id={problemId} className="text-xs text-destructive">

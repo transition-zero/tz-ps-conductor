@@ -978,11 +978,11 @@ test("a fixed value chosen for an amount and left empty keeps the read", async (
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(
-		await (await pane()).findByRole("button", {
-			name: "Amount of p_nom: gas_price",
-		}),
-	).toBeVisible();
+	const chip = await (await pane()).findByRole("button", {
+		name: "Amount of p_nom: gas_price",
+	});
+	expect(chip).toBeVisible();
+	await waitFor(() => expect(chip).toHaveFocus());
 	expect(draftNode("raise")).toBeUndefined();
 });
 
