@@ -74,7 +74,7 @@ export function useWorkflowNodeActions(id: string) {
 			if (reason === "reads")
 				return t`${id} cannot be duplicated: the first step of ${frame} would read what it gives.`;
 			if (reason === "follows")
-				return t`${id} cannot be duplicated: the step after ${frame} would read what it gives.`;
+				return t`${id} cannot be duplicated: a step that reads ${frame} would read what it gives.`;
 			return reason === "carries"
 				? t`${id} cannot be duplicated: ${frame} would start from what it gives, and its passes give something else.`
 				: t`${id} cannot be duplicated: the branches of ${frame} would give different types.`;
@@ -82,7 +82,7 @@ export function useWorkflowNodeActions(id: string) {
 		if (reason === "reads")
 			return t`${id} cannot be duplicated: the first step of its copy would read what it gives.`;
 		if (reason === "follows")
-			return t`${id} cannot be duplicated: the step after its copy would read what it gives.`;
+			return t`${id} cannot be duplicated: a step that reads its copy would read what it gives.`;
 		return reason === "carries"
 			? t`${id} cannot be duplicated: its copy would start from what it gives, and its passes give something else.`
 			: t`${id} cannot be duplicated: the branches of its copy would give different types.`;
@@ -130,6 +130,7 @@ export function useWorkflowNodeActions(id: string) {
 		remove: () => {
 			if (form === null || steps === undefined) return;
 			let refusal: string | undefined;
+			let isRemoved = false;
 			edit((current) => {
 				const removed = removeNode(current, id, readsPrevious);
 				if ("blockedBy" in removed) {
@@ -142,12 +143,14 @@ export function useWorkflowNodeActions(id: string) {
 					refusal = t`${id} cannot be deleted: the stop test of ${loop} reads it.`;
 					return current;
 				}
+				isRemoved = true;
 				return removed.form;
 			});
 			if (refusal !== undefined) {
 				toast.add({ title: refusal, type: "error" });
 				return;
 			}
+			if (!isRemoved) return;
 			const index = place?.index ?? 0;
 			const next =
 				shown[index + 1]?.id ?? shown[index - 1]?.id ?? place?.block.owner;

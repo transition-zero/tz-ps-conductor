@@ -281,3 +281,33 @@ test("keeps the folds another tab stored for other workflows", () => {
 	expect(isFoldedIn(stored, "Demo", "other", "loop")).toBe(true);
 	expect(isFoldedIn(stored, "Demo", "raise-gas", "raise-loop")).toBe(true);
 });
+
+test("keeps an unfold the browser would not store when another workflow's folds change", () => {
+	// Arrange
+	localStorage.setItem(
+		FOLDS_STORAGE_KEY,
+		JSON.stringify({ [JSON.stringify(["Demo", "raise-gas"])]: ["raise-loop"] }),
+	);
+	useWorkflowFolds.setState({
+		folds: { [JSON.stringify(["Demo", "raise-gas"])]: ["raise-loop"] },
+	});
+	const setItem = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementationOnce(() => {
+			throw new Error("QuotaExceededError");
+		});
+	useWorkflowFolds
+		.getState()
+		.setFolded("Demo", "raise-gas", ["raise-loop"], false);
+	setItem.mockRestore();
+
+	// Act
+	useWorkflowFolds.getState().setFolded("Demo", "other", ["loop"], true);
+
+	// Assert
+	const { folds } = useWorkflowFolds.getState();
+	expect(isFoldedIn(folds, "Demo", "raise-gas", "raise-loop")).toBe(false);
+	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
+	expect(isFoldedIn(stored, "Demo", "raise-gas", "raise-loop")).toBe(false);
+	expect(isFoldedIn(stored, "Demo", "other", "loop")).toBe(true);
+});
