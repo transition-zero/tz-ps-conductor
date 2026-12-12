@@ -1,0 +1,172 @@
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
+import {
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+} from "@/test/render";
+import { server } from "@/test/server";
+import { RAISE_GAS, storedWorkflow } from "@/test/workflows";
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const loop = () =>
+	screen.findByRole("treeitem", { name: "Loop until raise-loop" });
+
+beforeEach(() => {
+	localStorage.removeItem(FOLDS_STORAGE_KEY);
+	useWorkflowFolds.setState({ folds: {} });
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", RAISE_GAS)));
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+test("folds a frame to one line with its count of steps, and unfolds it", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+
+	// Assert
+	expect(await loop()).toHaveAttribute("aria-expanded", "false");
+	expect(screen.getByText("2 steps")).toBeVisible();
+	expect(
+		screen.queryByRole("treeitem", { name: "Solve step solve" }),
+	).toBeNull();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Unfold raise-loop" }),
+	);
+	expect(
+		await screen.findByRole("treeitem", { name: "Solve step solve" }),
+	).toBeVisible();
+	expect(await loop()).toHaveAttribute("aria-expanded", "true");
+});
+
+test("folds with ← and unfolds with → on the focused frame", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+	frame.focus();
+
+	// Act
+	fireEvent.keyDown(frame, { key: "ArrowLeft" });
+
+	// Assert
+	expect(await loop()).toHaveAttribute("aria-expanded", "false");
+	fireEvent.keyDown(frame, { key: "ArrowRight" });
+	expect(await loop()).toHaveAttribute("aria-expanded", "true");
+});
+
+test("collapses every frame and expands them again from the bar", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Collapse all" }),
+	);
+
+	// Assert
+	expect(await loop()).toHaveAttribute("aria-expanded", "false");
+	await userEvent.click(screen.getByRole("button", { name: "Expand all" }));
+	expect(await loop()).toHaveAttribute("aria-expanded", "true");
+	expect(screen.getByRole("button", { name: "Collapse all" })).toBeVisible();
+});
+
+test("disables Collapse all in a workflow with no frames", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [{ kind: "step", id: "load", step: "workflow.load" }],
+			}),
+		),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Collapse all" }),
+	).toBeDisabled();
+});
+
+test("keeps the folds after a reload", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+
+	// Act
+	vi.resetModules();
+	const { useWorkflowFolds: reloaded } = await import(
+		"@/features/workflows/use-workflow-folds"
+	);
+
+	// Assert
+	expect(reloaded.getState().folds).toEqual({
+		[JSON.stringify(["Demo", "raise-gas"])]: ["raise-loop"],
+	});
+});
+
+test("keeps folding when the browser will not store the folds", async () => {
+	// Arrange
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new Error("QuotaExceededError");
+	});
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+
+	// Assert
+	expect(await loop()).toHaveAttribute("aria-expanded", "false");
+});
+
+test("unfolds the frames around the step the URL selects", async () => {
+	// Arrange
+	act(() =>
+		useWorkflowFolds
+			.getState()
+			.setFolded("Demo", "raise-gas", ["raise-loop"], true),
+	);
+
+	// Act
+	await open("?step=raise");
+
+	// Assert
+	expect(
+		await screen.findByRole("treeitem", { name: "Change step raise" }),
+	).toBeVisible();
+});
+
+test("leaves the draft alone when folding", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Collapse all" }),
+	);
+
+	// Assert
+	expect(await loop()).toHaveAttribute("aria-expanded", "false");
+	expect(screen.queryByText(/Unsaved/)).toBeNull();
+});

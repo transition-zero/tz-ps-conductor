@@ -182,3 +182,8 @@ export const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
 
 // A Python identifier in snake case: what the backend takes for an input's name.
 export const VARIABLE_NAME = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+
+export const FOLDS_STORAGE_KEY = "conductor.workflow-folds";
+
+// The dashboard tabs' distance, so a click still selects.
+export const DRAG_DISTANCE = 5;

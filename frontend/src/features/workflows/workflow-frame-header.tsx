@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
 import { FRAME_ICONS } from "@/features/workflows/constants";
-import { listFinishedWhen } from "@/features/workflows/form";
+import { countSteps, listFinishedWhen } from "@/features/workflows/form";
 import type { ColumnFrame } from "@/features/workflows/layout";
 import {
 	findFinishedWhenScopes,
@@ -21,6 +21,7 @@ import {
 	type WorkflowValueTone,
 } from "@/features/workflows/workflow-value-chip";
 import { cn } from "@/lib/utils";
+import { ChevronRightIcon } from "@/ui/icons";
 
 function Glue({ children }: { children: ReactNode }) {
 	return <span className="text-xs text-foreground-faint">{children}</span>;
@@ -50,10 +51,14 @@ export function WorkflowFrameHeader({
 	item,
 	label,
 	isSelected,
+	isFolded,
+	onFold,
 }: {
 	item: ColumnFrame;
 	label: string;
 	isSelected: boolean;
+	isFolded: boolean;
+	onFold: () => void;
 }) {
 	const { t } = useLingui();
 	const { node } = item;
@@ -109,7 +114,7 @@ export function WorkflowFrameHeader({
 		more = rest.map((test, index) => (
 			<span
 				key={node.body.indexOf(test)}
-				className="flex min-w-0 flex-wrap items-center gap-1.5 ps-8"
+				className="flex min-w-0 flex-wrap items-center gap-1.5 ps-14"
 			>
 				<Glue>{t`or`}</Glue>
 				<Slot
@@ -150,19 +155,34 @@ export function WorkflowFrameHeader({
 		<div className="group/header flex items-start gap-3 py-2">
 			<div className="grid min-w-0 flex-1 gap-1">
 				<span className="flex min-h-7 min-w-0 flex-wrap items-center gap-1.5">
+					<button
+						type="button"
+						aria-label={isFolded ? t`Unfold ${node.id}` : t`Fold ${node.id}`}
+						onClick={onFold}
+						className="grid size-5 cursor-pointer place-items-center rounded-md text-foreground-faint outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand-soft"
+					>
+						<ChevronRightIcon
+							className={cn(
+								"size-3.5 transition-transform motion-reduce:transition-none",
+								!isFolded && "rotate-90",
+							)}
+						/>
+					</button>
 					<WorkflowStepIcon tone="node" icon={FRAME_ICONS[node.kind]} />
 					<b className="text-sm">{label}</b>
 					{lead}
 				</span>
-				{detail !== undefined && (
-					<span className="flex min-w-0 flex-wrap items-center gap-1.5 ps-8">
+				{!isFolded && detail !== undefined && (
+					<span className="flex min-w-0 flex-wrap items-center gap-1.5 ps-14">
 						{detail}
 					</span>
 				)}
-				{more}
+				{!isFolded && more}
 			</div>
 			<span className="flex h-7 shrink-0 items-center font-mono text-xs text-foreground-faint">
-				{node.id}
+				{isFolded
+					? plural(countSteps(node), { one: "# step", other: "# steps" })
+					: node.id}
 			</span>
 			<WorkflowNodeToolbar
 				id={node.id}

@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type MouseEvent, useEffect, useState } from "react";
-import { findNode, ROOT } from "@/features/workflows/form";
+import { findNode, listOwners, ROOT } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { scrollToNode } from "@/features/workflows/utils";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
@@ -18,11 +19,19 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const { t } = useLingui();
 	const navigate = routeApi.useNavigate();
+	const { project, workflow } = routeApi.useParams();
 	const selected = routeApi.useSearch({ select: (search) => search.step });
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const column = buildColumn(form, steps);
 	const [focused, setFocused] = useState<string>();
 	const [toFocus, setToFocus] = useState<string>();
+	const owners =
+		selected === undefined ? "[]" : JSON.stringify(listOwners(form, selected));
+	useEffect(() => {
+		const unfolded = JSON.parse(owners) as string[];
+		if (unfolded.length > 0)
+			useWorkflowFolds.getState().setFolded(project, workflow, unfolded, false);
+	}, [owners, project, workflow]);
 	useEffect(() => {
 		if (selected !== undefined) scrollToNode(selected);
 	}, [selected]);

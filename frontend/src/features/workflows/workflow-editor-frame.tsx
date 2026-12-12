@@ -143,7 +143,12 @@ function EditorBody({
 				}
 				className="flex h-(--workflow-height) min-h-0 flex-col"
 			>
-				<WorkflowBar project={project} workflow={workflow} opens={opens} />
+				<WorkflowBar
+					project={project}
+					workflow={workflow}
+					opens={opens}
+					form={form}
+				/>
 				{opens === "stored" && (
 					<WorkflowNewerVersionBanner project={project} workflow={workflow} />
 				)}
