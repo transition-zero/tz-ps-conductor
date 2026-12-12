@@ -189,7 +189,8 @@ def _build_type(
     if depth > _MAX_TYPE_DEPTH:
         raise _TypeTooLargeError
     if _is_expression(annotation):
-        return StepValueType(kind=StepValueKind.EXPRESSION)
+        _, is_nullable = _build_without_none(_remove_annotation(annotation))
+        return StepValueType(kind=StepValueKind.EXPRESSION, is_nullable=is_nullable)
     plain, is_nullable = _build_without_none(_remove_annotation(annotation))
     if is_nullable and _is_expression(plain):
         return StepValueType(kind=StepValueKind.EXPRESSION, is_nullable=True)
@@ -261,7 +262,7 @@ def _build_mapping(
     # A JSON control gives JSON, so a dict of anything else has no control.
     if values and values[0] is not JsonValue:
         held = _build_type(values[0], seen, depth + 1, budget)
-        if _holds_unknown(held) or _holds_tuple(held):
+        if _holds_unknown(held) or _holds_tuple(held) or _holds_non_json(held):
             return None
     return StepValueType(kind=StepValueKind.MAPPING)
 
@@ -330,6 +331,12 @@ def _holds_tuple(value_type: StepValueType) -> bool:
     return any(map(_holds_tuple, _iterate_held(value_type)))
 
 
+def _holds_non_json(value_type: StepValueType) -> bool:
+    if value_type.kind in _NON_JSON_KINDS:
+        return True
+    return any(map(_holds_non_json, _iterate_held(value_type)))
+
+
 def _iterate_held(value_type: StepValueType) -> Iterator[StepValueType]:
     yield from value_type.items or ()
     yield from (field.type for field in value_type.fields or ())
@@ -389,6 +396,14 @@ def _build_default_entries(
         return False, None
     return True, {key: entry for key, (_, entry) in built.items()}
 
+
+_NON_JSON_KINDS: Final = frozenset(
+    {
+        StepValueKind.NETWORK,
+        StepValueKind.ATTRIBUTE_CHANGES,
+        StepValueKind.BOUND_CHANGE,
+    }
+)
 
 _SCALAR_KINDS: Final[tuple[tuple[object, StepValueKind], ...]] = (
     (Network, StepValueKind.NETWORK),
