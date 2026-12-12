@@ -450,6 +450,25 @@ test("settles the banner and the version chip when a version will not load", asy
 	expect(screen.queryByText(/…/)).toBeNull();
 });
 
+test("settles the Code tab when a version will not load", async () => {
+	// Arrange
+	serveVersions({
+		[V1.version.version_id]: HttpResponse.json(
+			{ type: "about:blank", title: "Server error", status: 500 },
+			{ status: 500 },
+		),
+	});
+
+	// Act
+	await open(`?version=${V1.version.version_id}&tab=code`);
+
+	// Assert
+	const code = await screen.findByRole("tabpanel", { name: "Code" });
+	expect(
+		await within(code).findByText("Could not load this version."),
+	).toBeVisible();
+});
+
 test("shows a version the server cannot read as an id as not found", async () => {
 	// Arrange
 	serveVersions({

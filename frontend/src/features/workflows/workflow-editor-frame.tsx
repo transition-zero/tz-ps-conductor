@@ -247,15 +247,21 @@ function EditorBody({
 								/>
 							}
 							code={
-								<WorkflowCodePane
-									check={isReadOnly ? viewedCheck : check}
-									fileName={`${workflow.replaceAll("-", "_")}.py`}
-									isDraft={
-										!isReadOnly &&
-										(opens === "draft" || (isEdited && form != null))
-									}
-									selectedStep={marked}
-								/>
+								view.kind === "version" &&
+								viewed === undefined &&
+								(view.isError || view.isNotFound) ? (
+									<WorkflowVersionUnread view={view} />
+								) : (
+									<WorkflowCodePane
+										check={isReadOnly ? viewedCheck : check}
+										fileName={`${workflow.replaceAll("-", "_")}.py`}
+										isDraft={
+											!isReadOnly &&
+											(opens === "draft" || (isEdited && form != null))
+										}
+										selectedStep={marked}
+									/>
+								)
 							}
 						/>
 					</ResizablePanel>
