@@ -17,7 +17,13 @@ export function WorkflowVersionBanner({
 	const [isAsking, setIsAsking] = useState(false);
 	const { stored } = view;
 	if (stored === undefined)
-		return <WorkflowReadOnlyBanner heading={t`Viewing version…`} />;
+		return (
+			<WorkflowReadOnlyBanner
+				heading={
+					view.isError ? t`Viewing an earlier version` : t`Viewing version…`
+				}
+			/>
+		);
 	const number = i18n.number(stored.version.version_number);
 	const saved = relative(stored.version.created_at);
 	const { author } = stored.version;

@@ -1098,7 +1098,12 @@ export function WorkflowVersionBadge({
 	const viewed = locked
 		? view.stored?.version.version_number
 		: stored.version.version_number;
-	const chip = viewed === undefined ? t`V…` : t`V${i18n.number(viewed)}`;
+	const chip =
+		viewed !== undefined
+			? t`V${i18n.number(viewed)}`
+			: locked && view.isError
+				? t`Earlier version`
+				: t`V…`;
 	return (
 		<Switcher
 			label={

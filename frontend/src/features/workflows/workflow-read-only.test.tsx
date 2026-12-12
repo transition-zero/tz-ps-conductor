@@ -411,11 +411,43 @@ test("shows a version that is not in the history as not found", async () => {
 	expect(
 		await screen.findByText("This version is not in the workflow's history."),
 	).toBeVisible();
-	const shown = await screen.findByRole("status", { name: /Viewing version/ });
+	const shown = await screen.findByRole("status", {
+		name: "Viewing an earlier version",
+	});
 	expect(
 		within(shown).getByRole("button", { name: "Back to editing" }),
 	).toBeVisible();
 	expect(within(shown).queryByRole("button", { name: /Restore/ })).toBeNull();
+	expect(
+		screen.getByRole("button", {
+			name: "Earlier version, read-only, open versions",
+		}),
+	).toBeVisible();
+});
+
+test("settles the banner and the version chip when a version will not load", async () => {
+	// Arrange
+	serveVersions({
+		[V1.version.version_id]: HttpResponse.json(
+			{ type: "about:blank", title: "Server error", status: 500 },
+			{ status: 500 },
+		),
+	});
+
+	// Act
+	await open(`?version=${V1.version.version_id}`);
+
+	// Assert
+	expect(await screen.findByText("Could not load this version.")).toBeVisible();
+	expect(
+		screen.getByRole("status", { name: "Viewing an earlier version" }),
+	).toBeVisible();
+	expect(
+		screen.getByRole("button", {
+			name: "Earlier version, read-only, open versions",
+		}),
+	).toBeVisible();
+	expect(screen.queryByText(/…/)).toBeNull();
 });
 
 test("shows a version the server cannot read as an id as not found", async () => {

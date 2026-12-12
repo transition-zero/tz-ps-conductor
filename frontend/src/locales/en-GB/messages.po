@@ -5423,6 +5423,10 @@ msgstr "Each timestep takes the source network's value at its start."
 msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
 
+#: src/features/shell/crumbs.tsx
+msgid "Earlier version"
+msgstr "Earlier version"
+
 #: src/features/components/components-page.tsx
 #: src/features/statistics/custom-statistic-actions.tsx
 #: src/features/visualisation/visualisation-tab.tsx
@@ -12229,6 +12233,10 @@ msgstr "View: {name}"
 #: src/features/shell/crumbs.tsx
 msgid "viewing"
 msgstr "viewing"
+
+#: src/features/workflows/workflow-version-banner.tsx
+msgid "Viewing an earlier version"
+msgstr "Viewing an earlier version"
 
 #: src/features/workflows/workflow-version-banner.tsx
 msgid "Viewing version {number}"
