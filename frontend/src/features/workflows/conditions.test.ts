@@ -1,0 +1,150 @@
+import { expect, test } from "vitest";
+import {
+	operatorsFor,
+	readCondition,
+	writeCondition,
+	writeTest,
+} from "@/features/workflows/conditions";
+
+const feasible = { $output: "solve", attributes: ["is_feasible"] };
+
+test("reads and writes a bare read as is true", () => {
+	// Act
+	const condition = readCondition(feasible);
+
+	// Assert
+	expect(condition).toEqual({
+		kind: "test",
+		test: {
+			isNegated: false,
+			left: { kind: "output", step: "solve", attributes: ["is_feasible"] },
+			operator: null,
+			right: null,
+		},
+	});
+	expect(writeCondition(condition)).toEqual(feasible);
+});
+
+test("reads and writes a comparison", () => {
+	// Arrange
+	const value = {
+		$compare: { left: { $var: "gas_price" }, operator: ">", right: 100 },
+	};
+
+	// Act
+	const condition = readCondition(value);
+
+	// Assert
+	expect(condition).toEqual({
+		kind: "test",
+		test: {
+			isNegated: false,
+			left: { kind: "var", name: "gas_price" },
+			operator: ">",
+			right: 100,
+		},
+	});
+	expect(writeCondition(condition)).toEqual(value);
+});
+
+test("reads and writes a test turned with not", () => {
+	// Arrange
+	const value = { $not: feasible };
+
+	// Act
+	const condition = readCondition(value);
+
+	// Assert
+	expect(condition).toMatchObject({ kind: "test", test: { isNegated: true } });
+	expect(writeCondition(condition)).toEqual(value);
+});
+
+test("reads and writes a join of and and or", () => {
+	// Arrange
+	const all = { $all: [feasible, { $not: { $var: "flag" } }] };
+	const any = { $any: [feasible, null] };
+
+	// Act
+	const read = readCondition(all);
+
+	// Assert
+	expect(read).toMatchObject({
+		kind: "join",
+		join: "$all",
+		parts: [
+			{ isNegated: false, left: { kind: "output" } },
+			{ isNegated: true, left: { kind: "var", name: "flag" } },
+		],
+	});
+	expect(writeCondition(read)).toEqual(all);
+	expect(readCondition(any)).toMatchObject({ join: "$any", parts: [{}, null] });
+	expect(writeCondition(readCondition(any))).toEqual(any);
+});
+
+test("writes a join of one part as that part", () => {
+	// Arrange
+	const condition = readCondition({ $all: [feasible, { $var: "flag" }] });
+	if (condition.kind !== "join") throw new Error("not a join");
+
+	// Act
+	const written = writeCondition({
+		...condition,
+		parts: condition.parts.slice(0, 1),
+	});
+
+	// Assert
+	expect(written).toEqual(feasible);
+});
+
+test("writes an empty test as null", () => {
+	// Act
+	const written = writeTest({
+		isNegated: true,
+		left: null,
+		operator: null,
+		right: null,
+	});
+
+	// Assert
+	expect(written).toBeNull();
+	expect(readCondition(null)).toEqual({
+		kind: "test",
+		test: { isNegated: false, left: null, operator: null, right: null },
+	});
+});
+
+test("reads a shape it cannot build as other", () => {
+	// Arrange
+	const absolute = {
+		$compare: { left: { $abs: { $var: "gap" } }, operator: "<", right: 1 },
+	};
+	const nested = { $all: [feasible, { $any: [feasible, feasible] }] };
+
+	// Act
+	const read = [absolute, nested].map(readCondition);
+
+	// Assert
+	expect(read).toEqual([
+		{ kind: "other", value: absolute },
+		{ kind: "other", value: nested },
+	]);
+	expect(writeCondition(read[0] ?? { kind: "other", value: null })).toEqual(
+		absolute,
+	);
+});
+
+test("offers is true and equality for a yes-or-no, the orderings for a number, and all for anything else", () => {
+	// Act
+	const offers = (
+		["boolean", "number", "integer", "string", undefined] as const
+	).map(operatorsFor);
+
+	// Assert
+	expect(offers).toEqual([
+		[null, "==", "!="],
+		["<", "<=", ">", ">=", "==", "!="],
+		["<", "<=", ">", ">=", "==", "!="],
+		[null, "<", "<=", ">", ">=", "==", "!="],
+		[null, "<", "<=", ">", ">=", "==", "!="],
+	]);
+});
