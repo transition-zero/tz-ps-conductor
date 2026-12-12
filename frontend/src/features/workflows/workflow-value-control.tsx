@@ -58,6 +58,8 @@ export interface WorkflowValueControlProps {
 	// Text that reads as a number or `true`/`false` when it is one, as a set's amount does;
 	// such a value may also read any scalar: a boolean, number, text or none.
 	isScalar?: boolean;
+	// A network the project does not hold yet, named by typing its name.
+	isNewNetwork?: boolean;
 }
 
 const lowerFirst = (text: string) =>
@@ -128,6 +130,7 @@ function WorkflowFixedControl({
 	pinsNetwork = false,
 	tone = "plain",
 	isScalar = false,
+	isNewNetwork = false,
 }: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { form } = useWorkflowEditing();
@@ -226,6 +229,7 @@ function WorkflowFixedControl({
 					label={label}
 					withInputs={pinsNetwork}
 					onPickInput={(name) => onChange({ $var: name })}
+					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
 						if (!pinsNetwork) return onChange(picked);

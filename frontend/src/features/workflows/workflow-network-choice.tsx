@@ -15,6 +15,7 @@ export function WorkflowNetworkChoice({
 	withInputs,
 	onPickInput,
 	onPickNetwork,
+	onNewName,
 	className,
 	children,
 }: {
@@ -22,6 +23,8 @@ export function WorkflowNetworkChoice({
 	withInputs: boolean;
 	onPickInput?: (name: string) => void;
 	onPickNetwork: (network: Network) => void;
+	// Takes a name typed in for a network the project does not hold, and lists none it does.
+	onNewName?: (network: { project: string; name: string }) => void;
 	className?: string;
 	children: ReactNode;
 }) {
@@ -32,7 +35,17 @@ export function WorkflowNetworkChoice({
 	return (
 		<WorkflowPicker
 			label={label}
-			placeholder={t`Find a network`}
+			placeholder={
+				onNewName === undefined ? t`Find a network` : t`Name the new network`
+			}
+			onTyped={
+				onNewName === undefined
+					? undefined
+					: {
+							label: (name) => t`Use “${name}” as a new network`,
+							onSelect: (name) => onNewName({ project, name }),
+						}
+			}
 			className={className}
 			groups={[
 				{
@@ -51,12 +64,14 @@ export function WorkflowNetworkChoice({
 				},
 				{
 					heading: t`Networks in ${project}`,
-					items: (networks ?? []).map((network) => ({
-						key: `network:${network.name}`,
-						label: `${network.project} / ${network.name}`,
-						detail: network.framework,
-						onSelect: () => onPickNetwork(network),
-					})),
+					items: (onNewName === undefined ? (networks ?? []) : []).map(
+						(network) => ({
+							key: `network:${network.name}`,
+							label: `${network.project} / ${network.name}`,
+							detail: network.framework,
+							onSelect: () => onPickNetwork(network),
+						}),
+					),
 				},
 			]}
 		>

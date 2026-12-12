@@ -7002,6 +7002,10 @@ msgstr "Name of {0}"
 msgid "Name taken"
 msgstr "Name taken"
 
+#: src/features/workflows/workflow-network-choice.tsx
+msgid "Name the new network"
+msgstr "Name the new network"
+
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
 msgstr "Named by its formula"
@@ -8832,6 +8836,10 @@ msgstr "Save a new version"
 #: src/features/runs/solve-form.tsx
 msgid "Save and solve"
 msgstr "Save and solve"
+
+#: src/features/workflows/workflow-step-sentence.tsx
+msgid "Save as"
+msgstr "Save as"
 
 #: src/features/components/view-picker.tsx
 msgid "Save current columns as a view…"
@@ -11316,6 +11324,10 @@ msgstr "URL"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Usage data"
 msgstr "Usage data"
+
+#: src/features/workflows/workflow-network-choice.tsx
+msgid "Use “{name}” as a new network"
+msgstr "Use “{name}” as a new network"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion}"

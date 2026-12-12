@@ -6,7 +6,11 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { type ReactNode, useId, useState } from "react";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { INPUT_STEMS } from "@/features/workflows/constants";
-import { setArgument, setVariables } from "@/features/workflows/form";
+import {
+	SAVE_STEP,
+	setArgument,
+	setVariables,
+} from "@/features/workflows/form";
 import type { Scope } from "@/features/workflows/scope";
 import { readInputValue, readKeyword } from "@/features/workflows/steps";
 import { useNamedArguments } from "@/features/workflows/use-named-arguments";
@@ -122,6 +126,7 @@ function WorkflowStepFieldFixed({
 	value,
 	placeholder,
 	scope,
+	isNewNetwork = false,
 	onChange,
 }: {
 	id: string;
@@ -130,6 +135,7 @@ function WorkflowStepFieldFixed({
 	value: WorkflowValue | undefined;
 	placeholder?: string;
 	scope: Scope;
+	isNewNetwork?: boolean;
 	onChange: WorkflowValueChange;
 }): ReactNode {
 	const { t } = useLingui();
@@ -206,6 +212,7 @@ function WorkflowStepFieldFixed({
 					label={label}
 					withInputs
 					onPickInput={(name) => onChange({ $var: name })}
+					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
 						const held = form?.variables.find(
@@ -455,6 +462,9 @@ export function WorkflowStepField({
 						value={value}
 						placeholder={placeholder}
 						scope={scope}
+						isNewNetwork={
+							node.step === SAVE_STEP && parameter.name === "as_new_network"
+						}
 						onChange={onChange}
 					/>
 					{value !== undefined &&

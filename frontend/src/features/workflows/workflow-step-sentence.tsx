@@ -2,9 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { HIDDEN_LABELS } from "@/features/workflows/constants";
-import { setArgument } from "@/features/workflows/form";
+import {
+	SAVE_STEP,
+	SAVE_TARGETS,
+	setArgument,
+} from "@/features/workflows/form";
 import type { ColumnStep } from "@/features/workflows/layout";
 import { findScope, type Scope } from "@/features/workflows/scope";
 import {
@@ -19,8 +23,7 @@ import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChanges } from "@/features/workflows/workflow-changes";
 import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
-
-const SAVE_TARGETS = new Set(["as_new_version_of", "as_new_network"]);
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
 const words = (name: string) => name.replaceAll("_", " ");
 
@@ -39,6 +42,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	const { node, step } = item;
 	const { form, edit } = useWorkflowEditing();
 	const named = useNamedArguments(node);
+	const [pickedTarget, setPickedTarget] = useState<string>();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
 		outputs: [],
@@ -64,8 +68,10 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	);
 	// Save names one of its two targets; any other step's arguments stand alone.
 	const oneOf =
-		step.name === "workflow.save"
-			? step.parameters.filter((parameter) => SAVE_TARGETS.has(parameter.name))
+		step.name === SAVE_STEP
+			? step.parameters.filter((parameter) =>
+					SAVE_TARGETS.includes(parameter.name),
+				)
 			: [];
 	const isOneOf = oneOf.length > 1;
 	const parts: ReactNode[] = [];
@@ -93,6 +99,9 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 				scope={scope}
 				label={capitalised(parameter.name)}
 				pinsNetwork
+				isNewNetwork={
+					step.name === SAVE_STEP && parameter.name === "as_new_network"
+				}
 				onChange={(next, alsoChange) =>
 					edit(
 						(current) =>
@@ -114,12 +123,41 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		if (isOneOf && oneOf.includes(parameter)) {
 			if (parameter !== oneOf[0]) continue;
 			const given =
-				oneOf.find((held) => readKeyword(node, held.name) != null) ?? parameter;
+				oneOf.find((held) => readKeyword(node, held.name) != null) ??
+				oneOf.find((held) => held.name === pickedTarget) ??
+				parameter;
 			parts.push(
 				shown(
 					given,
 					readKeyword(node, given.name) ?? undefined,
-					<Glue>{words(given.name)}</Glue>,
+					<Select
+						value={given.name}
+						onValueChange={(next) => {
+							if (next === null || next === given.name) return;
+							setPickedTarget(next);
+							edit((current) =>
+								oneOf.reduce(
+									(form, held) =>
+										setArgument(form, node.id, held.name, undefined, false),
+									current,
+								),
+							);
+						}}
+					>
+						<SelectTrigger
+							aria-label={t`Save as`}
+							className="data-[size=default]:h-auto gap-1 border-transparent bg-transparent px-0 text-xs text-foreground-faint"
+						>
+							{words(given.name)}
+						</SelectTrigger>
+						<SelectContent alignItemWithTrigger={false} align="start">
+							{oneOf.map((held) => (
+								<SelectItem key={held.name} value={held.name}>
+									{words(held.name)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>,
 				),
 			);
 			continue;

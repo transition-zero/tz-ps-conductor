@@ -308,6 +308,54 @@ test("picks a project network for a step and reads it through an input", async (
 	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
 });
 
+test("saves as a new network under a name typed in, and as a new version of no network at once", async () => {
+	// Arrange
+	serve(
+		withSteps(load, {
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_version_of: { $var: "base" } },
+		}),
+	);
+	await open();
+	const step = await pill("Save step save");
+
+	// Act
+	await pressOpen(within(step).getByRole("combobox", { name: "Save as" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "as new network" }),
+	);
+
+	// Assert
+	expect(nodeOf("save")).toEqual({
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+	});
+
+	// Act
+	await userEvent.click(
+		await within(step).findByRole("button", { name: "As new network" }),
+	);
+	await userEvent.type(
+		await screen.findByPlaceholderText("Name the new network"),
+		"fresh",
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use “fresh” as a new network" }),
+	);
+
+	// Assert
+	expect(screen.queryByRole("option", { name: /Demo \/ other/ })).toBeNull();
+	expect(nodeOf("save")).toMatchObject({
+		keywords: { as_new_network: { project: "Demo", name: "fresh" } },
+	});
+	expect(
+		await within(step).findByRole("button", { name: "As new network" }),
+	).toHaveTextContent("Demo / fresh");
+});
+
 test("reuses the input that already names a network", async () => {
 	// Arrange
 	serve(withSteps(load, { kind: "step", id: "save", step: "workflow.save" }));

@@ -106,9 +106,18 @@ export function updateNode(
 	);
 }
 
+export const SAVE_STEP = "workflow.save";
+
+/** The two ways a Save step names where it writes; the server takes exactly one. */
+export const SAVE_TARGETS: readonly string[] = [
+	"as_new_version_of",
+	"as_new_network",
+];
+
 /**
  * Sets a step's input or one of its keywords; undefined removes it. A variadic first
- * parameter, which the form holds under its name in `keywords`, stays there.
+ * parameter, which the form holds under its name in `keywords`, stays there. Setting a
+ * Save step's target removes the other.
  */
 export function setArgument(
 	form: WorkflowForm,
@@ -130,6 +139,9 @@ export function setArgument(
 		const keywords = { ...node.keywords };
 		if (value === undefined) delete keywords[name];
 		else keywords[name] = value;
+		if (node.step === SAVE_STEP && SAVE_TARGETS.includes(name) && value != null)
+			for (const other of SAVE_TARGETS)
+				if (other !== name) delete keywords[other];
 		const { keywords: __, ...rest } = node;
 		return Object.keys(keywords).length > 0 ? { ...rest, keywords } : rest;
 	});

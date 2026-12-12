@@ -1,5 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
@@ -7,6 +8,7 @@ import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	DEMO_NETWORKS,
 	EMPTY_WORKFLOW,
 	EXTRA_STEPS,
 	GENERATOR_HANDLERS,
@@ -53,6 +55,46 @@ test("shows the selected step's name, id, package step and description", async (
 	expect(
 		step.getByRole("button", { name: "add", pressed: true }),
 	).toBeVisible();
+});
+
+test("takes one target of a Save at a time, as the server rules", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
+	await open("save");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: "As new network" }),
+	);
+	await userEvent.type(
+		await screen.findByPlaceholderText("Name the new network"),
+		"fresh",
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use “fresh” as a new network" }),
+	);
+
+	// Assert
+	expect(draftNode("save")).toMatchObject({
+		keywords: { as_new_network: { project: "Demo", name: "fresh" } },
+	});
+	expect(
+		(draftNode("save") as { keywords: object }).keywords,
+	).not.toHaveProperty("as_new_version_of");
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: "As new version of" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ short-of-supply/ }),
+	);
+
+	// Assert
+	expect((draftNode("save") as { keywords: object }).keywords).toEqual({
+		as_new_version_of: { $var: "base" },
+	});
 });
 
 test("lists every parameter, including those the sentence leaves out", async () => {
