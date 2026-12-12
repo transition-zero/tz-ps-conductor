@@ -107,6 +107,7 @@ test("describes a refused frame with its message and how to move it", async () =
 	refuse({
 		message: "The loop gives no network.",
 		step_id: "raise-loop",
+		parameter: null,
 		location: "body.workflow.steps.1",
 	});
 
