@@ -74,6 +74,7 @@ function WorkflowStepFieldNumber({
 	type,
 	value,
 	placeholder,
+	describedBy,
 	onChange,
 }: {
 	id: string;
@@ -81,6 +82,7 @@ function WorkflowStepFieldNumber({
 	type: WorkflowStepValueType;
 	value: WorkflowValue | undefined;
 	placeholder?: string;
+	describedBy?: string;
 	onChange: (value: WorkflowValue | undefined) => void;
 }) {
 	const { t } = useLingui();
@@ -95,8 +97,12 @@ function WorkflowStepFieldNumber({
 			<Input
 				id={id}
 				aria-label={label}
-				aria-invalid={problem || undefined}
-				aria-describedby={problem ? problemId : undefined}
+				aria-invalid={problem || describedBy !== undefined || undefined}
+				aria-describedby={
+					[problem ? problemId : undefined, describedBy]
+						.filter((each) => each !== undefined)
+						.join(" ") || undefined
+				}
 				inputMode={type.kind === "integer" ? "numeric" : "decimal"}
 				value={text}
 				placeholder={placeholder}
@@ -130,6 +136,7 @@ function WorkflowStepFieldFixed({
 	placeholder,
 	scope,
 	isNewNetwork = false,
+	describedBy,
 	onChange: change,
 }: {
 	id: string;
@@ -139,6 +146,7 @@ function WorkflowStepFieldFixed({
 	placeholder?: string;
 	scope: Scope;
 	isNewNetwork?: boolean;
+	describedBy?: string;
 	onChange: WorkflowValueChange;
 }): ReactNode {
 	const { t } = useLingui();
@@ -150,12 +158,17 @@ function WorkflowStepFieldFixed({
 	};
 	const held = (current: WorkflowValue | undefined, fallback?: string) =>
 		current === null ? t`none` : current === "" ? '""' : fallback;
+	const described = {
+		"aria-describedby": describedBy,
+		"aria-invalid": describedBy !== undefined || undefined,
+	};
 	switch (kind) {
 		case "text":
 			return (
 				<Textarea
 					id={id}
 					aria-label={label}
+					{...described}
 					rows={1}
 					value={typeof value === "string" ? value : ""}
 					placeholder={held(value, placeholder)}
@@ -173,6 +186,7 @@ function WorkflowStepFieldFixed({
 					type={type}
 					value={value}
 					placeholder={held(value, placeholder)}
+					describedBy={describedBy}
 					onChange={onChange}
 				/>
 			);
@@ -201,7 +215,12 @@ function WorkflowStepFieldFixed({
 						onChange(choices.find((choice) => choice.key === key)?.value)
 					}
 				>
-					<SelectTrigger id={id} aria-label={label} className="w-full">
+					<SelectTrigger
+						id={id}
+						aria-label={label}
+						{...described}
+						className="w-full"
+					>
 						<SelectValue placeholder={placeholder} />
 					</SelectTrigger>
 					<SelectContent>
@@ -270,6 +289,7 @@ function WorkflowStepFieldFixed({
 				<Input
 					id={id}
 					aria-label={label}
+					{...described}
 					value={text}
 					placeholder={placeholder}
 					spellCheck={false}
@@ -351,6 +371,7 @@ function WorkflowStepFieldFixed({
 				<WorkflowJsonField
 					id={id}
 					label={label}
+					describedBy={describedBy}
 					value={value}
 					onChange={onChange}
 				/>
@@ -358,10 +379,18 @@ function WorkflowStepFieldFixed({
 	}
 }
 
-function WorkflowStepFieldProblem({ problem }: { problem?: WorkflowProblem }) {
+function WorkflowStepFieldProblem({
+	id,
+	problem,
+}: {
+	id?: string;
+	problem?: WorkflowProblem;
+}) {
 	return (
 		problem !== undefined && (
-			<p className="text-xs text-destructive">{problem.message}</p>
+			<p id={id} className="text-xs text-destructive">
+				{problem.message}
+			</p>
 		)
 	);
 }
@@ -373,19 +402,22 @@ function WorkflowStepFieldBox({
 	problem,
 }: {
 	label: string;
-	control: (id: string, label: string) => ReactNode;
+	control: (id: string, label: string, describedBy?: string) => ReactNode;
 	link?: ReactNode;
 	problem?: WorkflowProblem;
 }) {
 	const id = useId();
+	const problemId = useId();
 	return (
 		<div className="grid gap-1.5">
 			<Label htmlFor={id}>{label}</Label>
 			<div className="flex items-start gap-1">
-				<div className="grid min-w-0 flex-1 gap-1">{control(id, label)}</div>
+				<div className="grid min-w-0 flex-1 gap-1">
+					{control(id, label, problem === undefined ? undefined : problemId)}
+				</div>
 				{link}
 			</div>
-			<WorkflowStepFieldProblem problem={problem} />
+			<WorkflowStepFieldProblem id={problemId} problem={problem} />
 		</div>
 	);
 }
@@ -478,11 +510,12 @@ export function WorkflowStepField({
 		<WorkflowStepFieldBox
 			label={label}
 			problem={problem}
-			control={(id) => (
+			control={(id, _, describedBy) => (
 				<>
 					<WorkflowStepFieldFixed
 						id={id}
 						label={label}
+						describedBy={describedBy}
 						type={parameter.type}
 						value={isNewNetwork && reference !== undefined ? undefined : value}
 						placeholder={placeholder}

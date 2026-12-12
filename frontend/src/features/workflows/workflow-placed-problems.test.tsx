@@ -170,6 +170,52 @@ test("marks the refused field in the Step tab", async () => {
 	).toBeVisible();
 });
 
+test("describes a refused field of the Step tab with its message", async () => {
+	// Arrange
+	refuse({
+		message: "Choose what happens when it cannot be solved.",
+		step_id: "solve",
+		parameter: "on_infeasible",
+		location: "body.workflow.steps.1.body.0.keywords.on_infeasible",
+	});
+
+	// Act
+	await openDraft(RAISE_GAS, "&tab=step&step=solve");
+
+	// Assert
+	const choice = await within(await screen.findByRole("tabpanel")).findByRole(
+		"combobox",
+		{ name: "On infeasible" },
+	);
+	await expect.poll(() => choice.getAttribute("aria-invalid")).toBe("true");
+	expect(choice).toHaveAccessibleDescription(
+		"Choose what happens when it cannot be solved.",
+	);
+});
+
+test("places a loop's refusal on the field that shows its parameter", async () => {
+	// Arrange
+	refuse({
+		message: "A loop needs at least one pass.",
+		step_id: "raise-loop",
+		parameter: "max_passes",
+		location: "body.workflow.steps.1",
+	});
+
+	// Act
+	await openDraft(RAISE_GAS, "&tab=step&step=raise-loop");
+
+	// Assert
+	const most = await screen.findByLabelText("At most");
+	await expect.poll(() => most.getAttribute("aria-describedby")).not.toBeNull();
+	expect(most).toHaveAccessibleDescription("A loop needs at least one pass.");
+	expect(
+		within(screen.getByRole("tabpanel")).getAllByText(
+			"A loop needs at least one pass.",
+		),
+	).toHaveLength(1);
+});
+
 test("shows the step a refusal names from the pill, and scrolls to it", async () => {
 	// Arrange
 	refuse(AMOUNT);

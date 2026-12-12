@@ -10,11 +10,13 @@ const written = (value: WorkflowValue | undefined) =>
 export function WorkflowJsonField({
 	id,
 	label,
+	describedBy,
 	value,
 	onChange,
 }: {
 	id?: string;
 	label: string;
+	describedBy?: string;
 	value: WorkflowValue | undefined;
 	onChange: (value: WorkflowValue | undefined) => void;
 }) {
@@ -40,8 +42,12 @@ export function WorkflowJsonField({
 			<Textarea
 				id={id}
 				aria-label={label}
-				aria-invalid={!isValid || undefined}
-				aria-describedby={isValid ? undefined : problemId}
+				aria-invalid={!isValid || describedBy !== undefined || undefined}
+				aria-describedby={
+					[isValid ? undefined : problemId, describedBy]
+						.filter((each) => each !== undefined)
+						.join(" ") || undefined
+				}
 				value={text}
 				spellCheck={false}
 				className="font-mono text-sm"
