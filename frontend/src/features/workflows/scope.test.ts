@@ -571,3 +571,31 @@ test("finds the loop whose stop test reads a field of a step that a move changes
 	// Assert
 	expect(findStopTestBreak(form, moved, STEPS)).toBe("raise-loop");
 });
+
+test("does not count an ordering of a read of unknown type against a stop test", () => {
+	// Arrange
+	const loop: WorkflowNode = {
+		kind: "loop_until",
+		id: "raise-loop",
+		max_passes: 10,
+		on_limit: "stop",
+		body: [
+			step("solve", "workflow.solve"),
+			{
+				kind: "finished_when",
+				condition: {
+					$compare: { left: { $loop_input: {} }, operator: ">", right: 5 },
+				},
+				value: { $loop_input: {} },
+			},
+		],
+	};
+	const form = formOf([loop]);
+	const next = formOf([step("load", "workflow.load"), loop]);
+
+	// Act
+	const found = findStopTestBreak(form, next, STEPS);
+
+	// Assert
+	expect(found).toBe("raise-loop");
+});

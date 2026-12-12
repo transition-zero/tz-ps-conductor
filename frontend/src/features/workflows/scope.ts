@@ -185,7 +185,7 @@ export function isFitting(
 
 // The kinds the server's check orders, by exact type: an int or a float, and a str. A
 // bool, which Python takes as an int, and an Enum of str have no order.
-const ORDER_FAMILIES: Record<string, string> = {
+export const ORDER_FAMILIES: Record<string, string> = {
 	number: "number",
 	integer: "number",
 	string: "string",
@@ -204,18 +204,16 @@ export function isComparable(
 	operator: string | null,
 	right: WorkflowStepValueType | undefined,
 ): boolean {
-	if (
-		operator === null ||
-		left === undefined ||
-		right === undefined ||
-		left.kind === "unknown" ||
-		right.kind === "unknown"
-	)
+	if (operator === null || left === undefined || right === undefined)
 		return true;
-	if (operator === "==" || operator === "!=")
-		return isFitting(left, right) || isFitting(right, left);
-	const family = findOrderFamily(left);
-	return family !== undefined && family === findOrderFamily(right);
+	if (operator !== "==" && operator !== "!=") {
+		const known = [left, right].filter((side) => side.kind !== "unknown");
+		if (known.some((side) => findOrderFamily(side) === undefined)) return false;
+		if (known.length < 2) return true;
+		return findOrderFamily(left) === findOrderFamily(right);
+	}
+	if (left.kind === "unknown" || right.kind === "unknown") return true;
+	return isFitting(left, right) || isFitting(right, left);
 }
 
 /** The type a reference reads where `scope` says; undefined where it cannot read it. */
@@ -651,6 +649,7 @@ function isEachComparable(
 	if (read === undefined || !isWritten(written)) return true;
 	if (operator === "==" || operator === "!=")
 		return isLiteralFitting(written, read);
+	if (read.kind === "unknown") return true;
 	const family = findOrderFamily(read);
 	return family !== undefined && family === ORDER_FAMILIES[typeof written];
 }

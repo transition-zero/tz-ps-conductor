@@ -389,6 +389,10 @@ test("compares as the server's check takes two reads", () => {
 		isComparable(nullable, "==", NUMBER),
 		isComparable(TEXT, "==", NUMBER),
 		isComparable(UNKNOWN_TYPE, ">", BOOLEAN),
+		isComparable(UNKNOWN_TYPE, ">", choice),
+		isComparable(choice, ">=", UNKNOWN_TYPE),
+		isComparable(UNKNOWN_TYPE, ">", TEXT),
+		isComparable(UNKNOWN_TYPE, "==", BOOLEAN),
 	];
 
 	// Assert
@@ -401,6 +405,34 @@ test("compares as the server's check takes two reads", () => {
 		false,
 		true,
 		false,
+		false,
+		false,
+		false,
+		true,
 		true,
 	]);
+});
+
+test("keeps a read of the pass before on the right only where it compares with the new operator", () => {
+	// Arrange
+	const feasible: Reference = { kind: "var", name: "strict" };
+	const test: ConditionTest = {
+		isNegated: false,
+		left: cost,
+		operator: "==",
+		right: { $previous: { $output: "cost" } },
+	};
+	const toStrict = {
+		...test,
+		left: feasible,
+		right: { $previous: { $var: "strict" } },
+	};
+
+	// Act
+	const toOrdering = changeOperator(test, ">", typeOf);
+	const toStrictOrdering = changeOperator(toStrict, ">", typeOf);
+
+	// Assert
+	expect(toOrdering.right).toEqual({ $previous: { $output: "cost" } });
+	expect(toStrictOrdering.right).toBeUndefined();
 });

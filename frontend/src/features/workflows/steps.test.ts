@@ -1334,6 +1334,49 @@ test("refuses a frame that needs a name an input or the workflow holds, unless a
 	expect(branch).toHaveProperty("id");
 });
 
+test("refuses a frame whose imported function name an input already holds", () => {
+	// Arrange
+	const place = { block: ROOT, index: 1 };
+	const named = (name: string): WorkflowForm => ({
+		...LOAD_SAVE,
+		variables: [...LOAD_SAVE.variables, { name, type: "int" }],
+	});
+
+	// Act
+	const each = insertFrame(
+		named("for_each"),
+		WORKFLOW_STEPS,
+		place,
+		"for_each",
+	);
+	const finished = insertFrame(
+		named("Finished"),
+		WORKFLOW_STEPS,
+		place,
+		"loop_until",
+	);
+	const loop = insertFrame(
+		named("loop_until"),
+		WORKFLOW_STEPS,
+		place,
+		"loop_until",
+	);
+
+	// Assert
+	expect(each).toEqual({
+		clash: { name: "for_each", holder: { kind: "input", name: "for_each" } },
+	});
+	expect(finished).toEqual({
+		clash: { name: "Finished", holder: { kind: "input", name: "Finished" } },
+	});
+	expect(loop).toEqual({
+		clash: {
+			name: "loop_until",
+			holder: { kind: "input", name: "loop_until" },
+		},
+	});
+});
+
 test("refuses a frame edit that leaves a loop's stop test comparing what the check cannot", () => {
 	// Arrange
 	const [, , raise] = (RAISE_GAS.steps[1] as WorkflowLoopUntilNode).body;

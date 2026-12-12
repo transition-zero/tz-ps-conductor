@@ -241,11 +241,18 @@ export function buildNodeId(
 	}
 }
 
-// The names the generated module gives every frame of a kind, whatever its id.
+// The names the generated module gives every frame of a kind, whatever its id: its
+// body's parameters and the functions it imports.
 const FRAME_NAMES: Record<IdNode["kind"], readonly string[]> = {
 	step: [],
-	loop_until: ["loop_input", "current_pass"],
-	for_each: ["loop_input", "loop_item"],
+	loop_until: [
+		"loop_input",
+		"current_pass",
+		"loop_until",
+		"Finished",
+		"NextPass",
+	],
+	for_each: ["loop_input", "loop_item", "for_each"],
 	condition: [],
 };
 

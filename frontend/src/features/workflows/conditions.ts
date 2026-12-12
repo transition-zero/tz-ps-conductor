@@ -4,6 +4,7 @@ import { CONDITION_OPERATORS } from "@/features/workflows/constants";
 import {
 	isComparable,
 	isLiteralFitting,
+	ORDER_FAMILIES,
 	type Scope,
 } from "@/features/workflows/scope";
 import {
@@ -141,8 +142,7 @@ export function writeCondition(condition: Condition): WorkflowValue | null {
 	}
 }
 
-// The kinds the server's check orders: an int or a float, and a str. An Enum of str has no order.
-const ORDERED_KINDS = new Set(["number", "integer", "string"]);
+const ORDERED_KINDS = new Set(Object.keys(ORDER_FAMILIES));
 
 /**
  * The operators a test of a read of `type` offers, null being "is true", as the server's
@@ -216,7 +216,9 @@ function keepRight(
 	readType: ReadType,
 ): WorkflowValue | undefined {
 	if (operator === null || right === undefined) return undefined;
-	const read = readReference(right);
+	const read = readReference(
+		isValueObject(right) && "$previous" in right ? right.$previous : right,
+	);
 	if (read !== undefined)
 		return isComparable(type, operator, readType(read)) ? right : undefined;
 	if (isValueObject(right) || type === undefined || type.kind === "unknown")
