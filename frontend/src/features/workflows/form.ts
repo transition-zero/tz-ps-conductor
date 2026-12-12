@@ -215,7 +215,8 @@ export function findNameClash(
 /**
  * A free node id built from a step name or an id, past any number it ends in. Free means
  * no node holds it, no `$output` names it, and the generated module has its names free,
- * `previous` as `findNameClash` takes it, of the form's nodes and of `reserved`.
+ * `previous` as `findNameClash` takes it, and none of them is in `reserved`: the names
+ * the other new nodes of one change already take.
  * @example buildNodeId(form, "workflow.update_component") // "update-component", or "update-component-2"
  */
 export function buildNodeId(
