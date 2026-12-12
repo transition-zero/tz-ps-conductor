@@ -17,6 +17,7 @@ import {
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
+import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Redo2Icon, Undo2Icon } from "@/ui/icons";
@@ -178,6 +179,7 @@ export function WorkflowBar({
 				</Button>
 			)}
 			<div className="ms-auto flex items-center gap-2">
+				<WorkflowProblemsPill />
 				<Tooltip>
 					<TooltipTrigger
 						render={

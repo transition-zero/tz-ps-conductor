@@ -319,12 +319,17 @@ test("offers Try again when the check fails", async () => {
 	// Arrange
 	serveChecks("fail", { code: RAISE_GAS_CODE, refusal: null });
 	await openDraft();
-	expect(
-		await screen.findByText("Could not write the code. Try again."),
-	).toBeVisible();
+	const failed = await screen.findByText(
+		"Could not write the code. Try again.",
+	);
+	expect(failed).toBeVisible();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+	await userEvent.click(
+		within(failed.parentElement as HTMLElement).getByRole("button", {
+			name: "Try again",
+		}),
+	);
 
 	// Assert
 	expect(await screen.findByText("· the draft as it stands")).toBeVisible();

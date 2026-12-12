@@ -1,0 +1,88 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { CheckIcon } from "@/ui/icons";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+
+// A mark, as the mockup draws it, not a word.
+const PROBLEM_MARK = "!";
+
+const PILL_CLASS =
+	"flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium";
+
+export function WorkflowProblemsPill() {
+	const { t } = useLingui();
+	const held = useWorkflowProblemsContext();
+	if (held === null) return null;
+	const { problems, check } = held;
+	if (check.hasFailed)
+		return (
+			<span className="flex items-center gap-2 text-sm">
+				<span className="text-foreground-secondary">{t`Could not check the workflow.`}</span>
+				<Button variant="outline" onClick={check.retry}>
+					{t`Try again`}
+				</Button>
+			</span>
+		);
+	if (check.isChecking)
+		return (
+			<span
+				className={cn(
+					PILL_CLASS,
+					"bg-muted font-normal text-foreground-secondary",
+				)}
+			>
+				<span
+					aria-hidden
+					className="size-2 animate-pulse rounded-full bg-warning"
+				/>
+				{t`Checking…`}
+			</span>
+		);
+	if (problems.length === 0)
+		return (
+			<span className={cn(PILL_CLASS, "bg-success/10 text-success")}>
+				<CheckIcon aria-hidden className="size-4" />
+				{t`No problems`}
+			</span>
+		);
+	const count = t`${plural(problems.length, {
+		one: "# problem",
+		other: "# problems",
+	})}`;
+	return (
+		<Popover>
+			<PopoverTrigger
+				aria-label={count}
+				className={cn(
+					PILL_CLASS,
+					"bg-destructive/10 text-destructive hover:bg-destructive/15",
+				)}
+			>
+				<span aria-hidden>{PROBLEM_MARK}</span>
+				{count}
+			</PopoverTrigger>
+			<PopoverContent
+				aria-label={t`Problems`}
+				align="end"
+				className="w-96 gap-1 p-1.5"
+			>
+				<ul className="flex flex-col gap-1">
+					{problems.map((problem) => (
+						<li
+							key={JSON.stringify(problem)}
+							className="flex items-start gap-2 rounded-sm px-2 py-1.5 text-sm"
+						>
+							<span aria-hidden className="font-medium text-destructive">
+								{PROBLEM_MARK}
+							</span>
+							<span className="grow">{problem.message}</span>
+						</li>
+					))}
+				</ul>
+			</PopoverContent>
+		</Popover>
+	);
+}
