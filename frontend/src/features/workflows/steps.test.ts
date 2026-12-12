@@ -337,6 +337,65 @@ test("leaves a new Save's target unset where steps read each other in a cycle", 
 	expect(findNode(added, id)).not.toHaveProperty("keywords");
 });
 
+test("leaves a new Save's target unset when a step on the way reads what it does not take", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TWO_INPUTS,
+		steps: [
+			{
+				kind: "step",
+				id: "load",
+				step: "workflow.load",
+				input: { $var: "scenario" },
+			},
+			{ kind: "step", id: "calculate", step: "workflow.calculate" },
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+		],
+	};
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 3 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).not.toHaveProperty("keywords");
+});
+
+test("leaves a new Save's target unset when its source's Load reads a removed input", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TWO_INPUTS,
+		steps: [
+			{
+				kind: "step",
+				id: "load",
+				step: "workflow.load",
+				input: { $var: "removed" },
+			},
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+		],
+	};
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).not.toHaveProperty("keywords");
+});
+
 const SOLVED_LOOP: WorkflowForm = {
 	...RAISE_GAS,
 	steps: [

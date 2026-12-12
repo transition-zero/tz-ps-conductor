@@ -165,7 +165,8 @@ export function isFitting(
 	return kinds.includes(type.kind) && isSameShape(type, wants);
 }
 
-function referenceType(
+/** The type a reference reads where `scope` says; undefined where it cannot read it. */
+export function referenceType(
 	reference: Reference | undefined,
 	scope: Scope,
 	variables: readonly WorkflowVariable[],

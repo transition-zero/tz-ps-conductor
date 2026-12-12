@@ -26,8 +26,9 @@ import {
 	isFitting,
 	isIfKept,
 	isLoopKept,
+	referenceType,
 } from "@/features/workflows/scope";
-import { readReference } from "@/features/workflows/values";
+import { type Reference, readReference } from "@/features/workflows/values";
 
 // The server reads its steps once per process, so the list moves only on a restart.
 export function stepListQueryOptions() {
@@ -165,9 +166,7 @@ function buildDefaults(
 		const target =
 			networks.length === 1
 				? network?.name
-				: flowing !== undefined && matchInput(step, flowing) !== undefined
-					? findLoadedNetwork(form, steps, nameFlowing(form, place))
-					: undefined;
+				: findSavedNetwork(form, steps, step, place, flowing);
 		if (target !== undefined)
 			return { keywords: { as_new_version_of: { $var: target } } };
 	}
@@ -178,6 +177,35 @@ function buildDefaults(
 	)
 		return { keywords: { on_infeasible: "continue" } };
 	return {};
+}
+
+// The network input what flows into a Save at `place` traces back to, read whole or by
+// the field the Save takes.
+function findSavedNetwork(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	step: WorkflowStepDescription,
+	place: Place,
+	flowing: WorkflowStepValueType | undefined,
+): string | undefined {
+	const read = nameFlowing(form, place);
+	const match = flowing === undefined ? undefined : matchInput(step, flowing);
+	if (read === undefined || !("$output" in read) || match === undefined)
+		return undefined;
+	const via = match.via;
+	return findLoadedNetwork(
+		form,
+		steps,
+		{
+			kind: "output",
+			step: read.$output,
+			attributes: via === undefined ? [] : [via],
+		},
+		via === undefined
+			? flowing
+			: flowing?.fields?.find((field) => field.name === via)?.type,
+		findInputParameter(step),
+	);
 }
 
 /** Whether a step reads by position: it names no input and its input parameter has no value. */
@@ -208,38 +236,57 @@ function nameFlowing(
 	return owner === undefined ? undefined : nameFlowing(form, owner);
 }
 
-// The network input a value traces back to through steps' outputs, by name or by
-// position, to a Load of one input. A cycle, or a read of a step out of the reader's
-// scope, traces to none.
+// The network input a read traces back to through steps' outputs, by name or by
+// position, to a Load of a network input. A cycle, or a hop whose read is out of the
+// reader's scope or is not what it takes, traces to none.
 function findLoadedNetwork(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
-	value: unknown,
-	reader?: string,
+	read: Reference | undefined,
+	type: WorkflowStepValueType | undefined,
+	wants: WorkflowStepParameter | undefined,
 	visited: ReadonlySet<string> = new Set(),
 ): string | undefined {
-	const read = readReference(value);
-	if (read?.kind !== "output" || visited.has(read.step)) return undefined;
 	if (
-		reader !== undefined &&
-		!findScope(form, steps, reader)?.outputs.some(
-			(output) => output.id === read.step,
-		)
+		read?.kind !== "output" ||
+		visited.has(read.step) ||
+		wants === undefined ||
+		!isFitting(type, wants.type)
 	)
 		return undefined;
 	const node = findNode(form, read.step);
 	if (node?.kind !== "step") return undefined;
-	const seen = new Set(visited).add(read.step);
 	if (node.step === LOAD_STEP) {
 		const loaded = readReference(node.input);
-		return loaded?.kind === "var" ? loaded.name : undefined;
+		return loaded?.kind === "var" &&
+			form.variables.some(
+				(variable) =>
+					variable.name === loaded.name && variable.type === "NetworkRef",
+			)
+			? loaded.name
+			: undefined;
 	}
-	if (node.input != null)
-		return findLoadedNetwork(form, steps, node.input, node.id, seen);
+	const parameter = findInputParameter(findStep(steps, node.step));
 	const place = findPlace(form, node.id);
-	return place === undefined || !readsByPosition(node, steps)
-		? undefined
-		: findLoadedNetwork(form, steps, nameFlowing(form, place), node.id, seen);
+	const value = readsByPosition(node, steps)
+		? place === undefined
+			? undefined
+			: nameFlowing(form, place)
+		: parameter === undefined
+			? undefined
+			: readInputValue(node, parameter);
+	const next = readReference(value);
+	const scope = findScope(form, steps, node.id);
+	return findLoadedNetwork(
+		form,
+		steps,
+		next,
+		scope === undefined
+			? undefined
+			: referenceType(next, scope, form.variables),
+		parameter,
+		new Set(visited).add(read.step),
+	);
 }
 
 // The frames that start from what flows into `node`: itself, or one first in a loop's
