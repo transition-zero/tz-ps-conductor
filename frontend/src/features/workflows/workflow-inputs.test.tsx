@@ -184,6 +184,47 @@ test("sets an input's default", async () => {
 	});
 });
 
+test("clears the default of a boolean and of a network input, keeping the inputs with none first", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					...RAISE_GAS.variables.slice(0, 1),
+					{ name: "flag", type: "bool", default: true },
+				],
+			}),
+		),
+	);
+	await open();
+
+	// Act
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: "No default for flag" }),
+	);
+
+	// Assert
+	expect(variables()).toEqual([
+		{ name: "flag", type: "bool" },
+		RAISE_GAS.variables[0],
+	]);
+
+	// Act
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: "No default for base" }),
+	);
+
+	// Assert
+	expect(variables()).toEqual([
+		{ name: "flag", type: "bool" },
+		{ name: "base", type: "NetworkRef", framework: "pypsa" },
+	]);
+	expect(
+		(await inputs()).queryByRole("button", { name: /^No default for/ }),
+	).toBeNull();
+});
+
 test("picks a network input's default and takes its framework", async () => {
 	// Arrange
 	await open();

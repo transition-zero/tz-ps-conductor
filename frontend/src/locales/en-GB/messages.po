@@ -7280,6 +7280,11 @@ msgstr "No custom statistics"
 msgid "no default"
 msgstr "no default"
 
+#. placeholder {0}: variable.name
+#: src/features/workflows/workflow-inputs.tsx
+msgid "No default for {0}"
+msgstr "No default for {0}"
+
 #: src/features/networks/overview-header.tsx
 msgid "No description."
 msgstr "No description."

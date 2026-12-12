@@ -16,6 +16,8 @@ import { WorkflowNetworkChoice } from "@/features/workflows/workflow-network-cho
 import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { XIcon } from "@/ui/icons";
 
 const NO_SCOPE = { outputs: [] };
 
@@ -114,6 +116,19 @@ export function WorkflowInputs({
 								}
 							/>
 						)}
+						{variable.default != null &&
+							(variable.type === "NetworkRef" || variable.type === "bool") && (
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label={t`No default for ${variable.name}`}
+									onClick={() =>
+										change(index, (held) => withDefault(held, undefined))
+									}
+								>
+									<XIcon />
+								</Button>
+							)}
 					</span>
 				),
 			)}
