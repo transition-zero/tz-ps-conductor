@@ -225,6 +225,44 @@ test("leaves the page the user went to when a create answers late", async () => 
 	expect(router.state.location.search).toHaveProperty("draft", true);
 });
 
+test("leaves the page the user is going to when a create answers while it loads", async () => {
+	// Arrange
+	await useWorkflowDrafts
+		.getState()
+		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
+	const { release, sent } = answerCreates({ held: true });
+	let loaded = () => {};
+	const loading = new Promise<void>((resolve) => {
+		loaded = resolve;
+	});
+	const other = storedWorkflow("other", RAISE_GAS, 2);
+	server.use(
+		http.get("*/projects/Demo/workflows/other", async () => {
+			await loading;
+			return HttpResponse.json(other);
+		}),
+	);
+	const { router } = await open("?draft=true");
+	await screen.findByText("Unsaved");
+	await userEvent.click(await saveButton());
+	await expect.poll(() => sent).toHaveLength(1);
+	act(() => void router.history.push("/projects/Demo/workflows/other"));
+	await expect.poll(() => router.state.status).toBe("pending");
+
+	// Act
+	release();
+	await expect
+		.poll(() => useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"])
+		.toBeUndefined();
+	loaded();
+
+	// Assert
+	await expect
+		.poll(() => router.state.resolvedLocation?.pathname)
+		.toBe("/projects/Demo/workflows/other");
+	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/other");
+});
+
 test("saves a stored workflow's changes with the version it was read at", async () => {
 	// Arrange
 	const { sent } = answerSaves();

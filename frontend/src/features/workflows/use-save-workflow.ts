@@ -8,6 +8,7 @@ import {
 	getRouteApi,
 	useMatchRoute,
 	useNavigate,
+	useRouter,
 } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
@@ -64,6 +65,7 @@ export function useSaveWorkflow(): {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
+	const router = useRouter();
 	const key = historyKey(project, workflow, opens);
 	const mutationKey = saveMutationKey(project, workflow);
 	const isSaving = useIsMutating({ mutationKey }) > 0;
@@ -119,15 +121,17 @@ export function useSaveWorkflow(): {
 			useWorkflowSaved.getState().settle(key);
 			const params = { project, workflow };
 			const to = "/projects/$project/workflows/$workflow";
+			// Without `pending`, a navigation still loading matches the page it leaves.
+			const pending = router.state.status === "pending";
 			// Saved is said only in the editor the save came from, which forgets it on leaving.
-			if (matchRoute({ to, params }))
+			if (matchRoute({ to, params, pending }))
 				useWorkflowSaved
 					.getState()
 					.setNumber(project, workflow, saved.version.version_number);
 			// Before the draft is dropped, which would leave its editor nothing to show.
 			if (
 				opens === "draft" &&
-				matchRoute({ to, params, search: { draft: true } })
+				matchRoute({ to, params, search: { draft: true }, pending })
 			)
 				await navigate({
 					from: to,
