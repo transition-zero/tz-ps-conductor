@@ -55,6 +55,13 @@ export function readReference(value: unknown): Reference | undefined {
 	return undefined;
 }
 
+export function listReads(value: unknown): Reference[] {
+	const reference = readReference(value);
+	if (reference !== undefined) return [reference];
+	if (Array.isArray(value)) return value.flatMap(listReads);
+	return isValueObject(value) ? Object.values(value).flatMap(listReads) : [];
+}
+
 export function buildReferenceValue(reference: Reference): WorkflowValue {
 	switch (reference.kind) {
 		case "var":

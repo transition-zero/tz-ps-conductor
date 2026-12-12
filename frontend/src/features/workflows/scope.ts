@@ -3,9 +3,12 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
-import { listShown } from "@/features/workflows/form";
 import { findStep } from "@/features/workflows/steps";
-import { type Reference, readReference } from "@/features/workflows/values";
+import {
+	listReads,
+	type Reference,
+	readReference,
+} from "@/features/workflows/values";
 
 export interface ScopeOutput {
 	id: string;
@@ -97,26 +100,23 @@ function referenceType(
 	}
 }
 
-/**
- * The scope of the node `id`, walked as the server's check walks the form: a loop body
- * reads only its own steps and its loop; a frame is read by its own id, never by the
- * steps inside it. Undefined when the form holds no such node.
- */
-export function findScope(
+// Visits every node with the scope it reads in; `owner` is the frame whose block holds it.
+function walkScopes(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
-	id: string,
-): Scope | undefined {
-	let found: Scope | undefined;
+	visit: (node: WorkflowNode, scope: Scope, owner: string | null) => void,
+) {
 	const block = (
 		nodes: readonly WorkflowNode[],
 		start: Scope,
 		given: WorkflowStepValueType | undefined,
+		owner: string | null,
 	): WorkflowStepValueType | undefined => {
 		let scope = start;
 		let flowing = given;
-		for (const node of listShown(nodes)) {
-			if (node.id === id) found = scope;
+		for (const node of nodes) {
+			visit(node, scope, owner);
+			if (node.kind === "finished_when") continue;
 			let gives: WorkflowStepValueType | undefined;
 			switch (node.kind) {
 				case "step":
@@ -124,7 +124,7 @@ export function findScope(
 					break;
 				case "loop_until": {
 					const loopInput = flowing ?? UNKNOWN_TYPE;
-					block(node.body, { outputs: [], loopInput }, loopInput);
+					block(node.body, { outputs: [], loopInput }, loopInput, node.id);
 					gives =
 						node.on_limit === "stop"
 							? loopInput
@@ -153,13 +153,18 @@ export function findScope(
 						form.variables,
 					);
 					const loopItem = items?.items?.[0] ?? UNKNOWN_TYPE;
-					block(node.body, { outputs: [], loopInput, loopItem }, loopInput);
+					block(
+						node.body,
+						{ outputs: [], loopInput, loopItem },
+						loopInput,
+						node.id,
+					);
 					gives = loopInput;
 					break;
 				}
 				case "condition":
-					gives = block(node.then, scope, flowing);
-					block(node.otherwise, scope, flowing);
+					gives = block(node.then, scope, flowing, node.id);
+					block(node.otherwise, scope, flowing, node.id);
 					break;
 			}
 			const type = gives ?? UNKNOWN_TYPE;
@@ -168,7 +173,36 @@ export function findScope(
 		}
 		return flowing;
 	};
-	block(form.steps, { outputs: [] }, undefined);
+	block(form.steps, { outputs: [] }, undefined, null);
+}
+
+/**
+ * The scope of the node `id`, walked as the server's check walks the form: a loop body
+ * reads only its own steps and its loop; a frame is read by its own id, never by the
+ * steps inside it. Undefined when the form holds no such node.
+ */
+export function findScope(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): Scope | undefined {
+	let found: Scope | undefined;
+	walkScopes(form, steps, (node, scope) => {
+		if (node.kind !== "finished_when" && node.id === id) found = scope;
+	});
+	return found;
+}
+
+/** The scope each finished-when test of the loop `id` reads in, in the order of its body. */
+export function findFinishedWhenScopes(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): Scope[] {
+	const found: Scope[] = [];
+	walkScopes(form, steps, (node, scope, owner) => {
+		if (node.kind === "finished_when" && owner === id) found.push(scope);
+	});
 	return found;
 }
 
@@ -244,4 +278,21 @@ export function isReadable(
 ): boolean {
 	if (reference.kind === "pass_number") return false;
 	return referenceType(reference, scope, variables) !== undefined;
+}
+
+/**
+ * Whether a value reads, however deep, something its scope cannot: a deleted step or a
+ * removed input. A pass number is readable only in a loop's finished-when test.
+ */
+export function readsGone(
+	value: unknown,
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+	isLoopTest = false,
+): boolean {
+	return listReads(value).some((reference) =>
+		reference.kind === "pass_number"
+			? !isLoopTest
+			: !isReadable(scope, variables, reference),
+	);
 }

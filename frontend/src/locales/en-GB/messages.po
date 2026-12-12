@@ -40,6 +40,7 @@ msgid "· gives"
 msgstr "· gives"
 
 #: src/features/workflows/workflow-reference-chip.tsx
+#: src/features/workflows/workflow-value-chip.tsx
 msgid "· needs a source"
 msgstr "· needs a source"
 

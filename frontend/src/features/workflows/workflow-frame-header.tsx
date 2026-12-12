@@ -1,10 +1,18 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
 import { FRAME_ICONS } from "@/features/workflows/constants";
 import { listFinishedWhen } from "@/features/workflows/form";
 import type { ColumnFrame } from "@/features/workflows/layout";
+import {
+	findFinishedWhenScopes,
+	findScope,
+	readsGone,
+} from "@/features/workflows/scope";
+import { stepListQueryOptions } from "@/features/workflows/steps";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { readReference } from "@/features/workflows/values";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import {
@@ -19,9 +27,11 @@ function Glue({ children }: { children: ReactNode }) {
 function Slot({
 	value,
 	tone,
+	isGone = false,
 }: {
 	value: WorkflowValue | undefined;
 	tone?: WorkflowValueTone;
+	isGone?: boolean;
 }) {
 	if (value === undefined)
 		return (
@@ -30,7 +40,7 @@ function Slot({
 				className="inline-flex h-5.5 w-10 rounded-md border border-dashed border-border-strong"
 			/>
 		);
-	return <WorkflowValueChip value={value} tone={tone} />;
+	return <WorkflowValueChip value={value} tone={tone} isGone={isGone} />;
 }
 
 /** A frame's sentence: what it tests or walks, and for a loop how it stops and what it gives. */
@@ -43,6 +53,11 @@ export function WorkflowFrameHeader({
 }) {
 	const { t } = useLingui();
 	const { node } = item;
+	const { form } = useWorkflowEditing();
+	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const variables = form?.variables ?? [];
+	const scope = (form && findScope(form, steps, node.id)) ?? { outputs: [] };
+	const isGone = (value: unknown) => readsGone(value, scope, variables);
 	let lead: ReactNode;
 	let detail: ReactNode;
 	let more: ReactNode;
@@ -50,17 +65,28 @@ export function WorkflowFrameHeader({
 		readReference(condition) !== undefined && <Glue>{t`is true`}</Glue>;
 	if (node.kind === "loop_until") {
 		const [first, ...rest] = listFinishedWhen(node);
+		const testScopes =
+			form === null ? [] : findFinishedWhenScopes(form, steps, node.id);
+		const isGoneInTest = (value: unknown, index: number) =>
+			readsGone(value, testScopes[index] ?? scope, variables, true);
 		const condition = first?.condition ?? undefined;
 		lead = (
 			<>
-				<Slot value={condition} tone="condition" />
+				<Slot
+					value={condition}
+					tone="condition"
+					isGone={isGoneInTest(condition, 0)}
+				/>
 				{isTrue(condition)}
 			</>
 		);
 		detail = (
 			<>
 				<Glue>{t`at most`}</Glue>
-				<Slot value={node.max_passes ?? undefined} />
+				<Slot
+					value={node.max_passes ?? undefined}
+					isGone={isGone(node.max_passes)}
+				/>
 				<Glue>
 					{typeof node.max_passes === "number"
 						? plural(node.max_passes, {
@@ -73,19 +99,23 @@ export function WorkflowFrameHeader({
 					value={node.on_limit === "stop" ? t`stop` : t`carry on`}
 				/>
 				<Glue>{t`· gives`}</Glue>
-				<Slot value={first?.value} />
+				<Slot value={first?.value} isGone={isGoneInTest(first?.value, 0)} />
 			</>
 		);
-		more = rest.map((test) => (
+		more = rest.map((test, index) => (
 			<span
 				key={node.body.indexOf(test)}
 				className="flex min-w-0 flex-wrap items-center gap-1.5 ps-8"
 			>
 				<Glue>{t`or`}</Glue>
-				<Slot value={test.condition ?? undefined} tone="condition" />
+				<Slot
+					value={test.condition ?? undefined}
+					tone="condition"
+					isGone={isGoneInTest(test.condition, index + 1)}
+				/>
 				{isTrue(test.condition ?? undefined)}
 				<Glue>{t`· gives`}</Glue>
-				<Slot value={test.value} />
+				<Slot value={test.value} isGone={isGoneInTest(test.value, index + 1)} />
 			</span>
 		));
 	} else if (node.kind === "for_each") {
@@ -93,18 +123,24 @@ export function WorkflowFrameHeader({
 			<>
 				<WorkflowValueChip value={t`item`} tone="code" />
 				<Glue>{t`in`}</Glue>
-				<Slot value={node.items ?? undefined} />
+				<Slot value={node.items ?? undefined} isGone={isGone(node.items)} />
 			</>
 		);
 		if (node.start != null)
 			detail = (
 				<>
 					<Glue>{t`starting from`}</Glue>
-					<Slot value={node.start} />
+					<Slot value={node.start} isGone={isGone(node.start)} />
 				</>
 			);
 	} else {
-		lead = <Slot value={node.condition ?? undefined} tone="condition" />;
+		lead = (
+			<Slot
+				value={node.condition ?? undefined}
+				tone="condition"
+				isGone={isGone(node.condition)}
+			/>
+		);
 	}
 	return (
 		<div className="flex items-start gap-3 py-2">

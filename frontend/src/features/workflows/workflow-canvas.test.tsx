@@ -810,3 +810,75 @@ test("draws both optional network arguments of an extension step", async () => {
 	expect(within(copy).getByText("Demo / from-here")).toBeVisible();
 	expect(within(copy).getByText("Demo / to-there")).toBeVisible();
 });
+
+const goneIn = (frame: HTMLElement) =>
+	within(frame).queryAllByText("· needs a source").length;
+
+test("marks a loop's reads of a step or input that is gone", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "loop_until",
+			id: "raise-loop",
+			max_passes: { $var: "limit" },
+			on_limit: "stop",
+			body: [
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+				{
+					kind: "finished_when",
+					condition: {
+						$compare: { left: { $pass_number: {} }, operator: ">=", right: 3 },
+					},
+					value: { $output: "gone" },
+				},
+				{
+					kind: "finished_when",
+					condition: { $output: "solve", attributes: ["is_feasible"] },
+					value: { $output: "solve", attributes: ["network"] },
+				},
+			],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(goneIn(await pill("Loop until raise-loop"))).toBe(2);
+});
+
+test("marks a for each's reads of a step or input that is gone", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "for_each",
+			id: "years",
+			items: { $output: "list-years" },
+			start: { $var: "base" },
+			body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(goneIn(await pill("For each years"))).toBe(2);
+});
+
+test("marks an If's read of an input that is gone", async () => {
+	// Arrange
+	serveSteps([
+		conditionNode(
+			"if-cheap",
+			{ $compare: { left: { $var: "gas_price" }, operator: "<", right: 50 } },
+			[{ kind: "step", id: "solve", step: "workflow.solve" }],
+		),
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(goneIn(await pill("If if-cheap"))).toBe(1);
+});
