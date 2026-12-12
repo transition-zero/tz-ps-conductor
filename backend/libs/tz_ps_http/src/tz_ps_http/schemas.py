@@ -101,6 +101,11 @@ class LocatedError(BaseModel):
     message: str
 
 
+class PlacedError(LocatedError):
+    step_id: str | None
+    parameter: str | None
+
+
 class PositionedError(LocatedError):
     position: int
     """The 0-based offset, in code points, of the character at fault in the text the
@@ -1323,6 +1328,20 @@ class StoredWorkflowUpdate(BaseModel):
     title: StorableText
     description: StorableText = ""
     workflow: WorkflowForm
+
+
+class WorkflowCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workflow: WorkflowForm
+
+
+class WorkflowCheck(BaseModel):
+    """Exactly one of `code` and `refusal` is null."""
+
+    code: str | None
+    """The module text a save would store."""
+    refusal: PlacedError | None
 
 
 class StoredWorkflowRestore(BaseModel):

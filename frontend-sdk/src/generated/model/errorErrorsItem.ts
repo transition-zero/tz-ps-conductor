@@ -66,4 +66,14 @@ export type ErrorErrorsItem = {
      * @minimum 0
      */
   end?: number;
+  /**
+     * On `/problems/invalid-workflow`, the step the refusal belongs to, or null where it names none. Always present there.
+     * @nullable
+     */
+  step_id?: string | null;
+  /**
+     * On `/problems/invalid-workflow`, the parameter of that step, or null where the refusal names none. Always present there.
+     * @nullable
+     */
+  parameter?: string | null;
 };

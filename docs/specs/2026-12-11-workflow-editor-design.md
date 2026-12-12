@@ -174,7 +174,8 @@ lacks. It keeps every feature of the prototype.
   step, and on the chip of its `parameter` when it has one. A refusal with only a
   `location` inside a function is drawn on that function's frame. Any other refusal is
   listed under the problems pill. Save stays enabled. A save the server refuses shows the
-  server's `detail` in the same places.
+  server's `detail` in the same places. Check and save both refuse a reserved or malformed
+  name.
 - **Run ▾.** The button is split, like Save and solve. Running saves the draft first,
   as the prototype's "Save and run" does. The menu, and the top of the dock's Runs tab,
   hold:
@@ -344,6 +345,7 @@ here, in the same pull request.
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
 | 16 | `GET /workflow-variable-types` names the network type `NetworkRef`, as the POC does, but a stored form writes a network variable as `Annotated[NetworkRef, OfFramework("<framework>")]` and the parser refuses a bare `NetworkRef`; the editor must build the framework form for it | Covered by the catalog; the editor maps it | — | 5 |
 | 17 | `add_step` validates an expression parameter but not a nullable one: `_find_marker` reads only a top-level `Annotated`, so a `None` value needs a rule | Not validated; the catalog describes such a parameter as a nullable expression | — | later |
+| 18 | A workflow `title` or `description` holding text UTF-8 cannot encode answers 500 on create, save, copy and restore, because it fails before anything is written; validate both before writing, in a layer this epic's rungs do not reach | Missing | None | later |
 
 ## Rungs
 
