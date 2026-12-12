@@ -117,10 +117,7 @@ def build_period_keys(labels: Sequence[str], period: Period) -> list[int] | Unre
 
 @dataclass(frozen=True)
 class PeriodSpan:
-    """One calendar period of an axis of labels."""
-
     first: int
-    """The position of the period's first label."""
     count: int
     hours: float
     """The period's length in real time, so a day of a clock change is 23 or 25."""
@@ -137,7 +134,11 @@ class PeriodSpans:
     """The same for a timestep one step after the last, in the last period."""
 
 
-def build_period_spans(labels: Sequence[str], period: Period) -> PeriodSpans | UnreadableLabel:
+def build_period_spans(
+    labels: Sequence[str], period: Period, *, lone_step_hours: float = 0.0
+) -> PeriodSpans | UnreadableLabel:
+    """``lone_step_hours`` is how long a label that stands alone lasts, since one label
+    gives no step to its neighbour."""
     moments = _read_moments(labels)
     if isinstance(moments, UnreadableLabel):
         return moments
@@ -156,8 +157,8 @@ def build_period_spans(labels: Sequence[str], period: Period) -> PeriodSpans | U
     )
     return PeriodSpans(
         spans,
-        _is_part_way(moments, period, at_end=False),
-        _is_part_way(moments, period, at_end=True),
+        _is_part_way(moments, period, lone_step_hours, at_end=False),
+        _is_part_way(moments, period, lone_step_hours, at_end=True),
     )
 
 
@@ -174,14 +175,17 @@ def _calculate_period_hours(
     return (ends_at - starts_at) / 3_600_000
 
 
-def _is_part_way(moments: Sequence[tuple[int, int]], period: Period, *, at_end: bool) -> bool:
-    if len(moments) < 2:
-        return False
+def _is_part_way(
+    moments: Sequence[tuple[int, int]], period: Period, lone_step_hours: float, *, at_end: bool
+) -> bool:
+    lone = len(moments) < 2
     if at_end:
         wall = moments[-1][0]
-        beyond = wall + (moments[-1][1] - moments[-2][1])
-        return beyond < _build_period_bounds(wall, period)[1]
+        step = lone_step_hours * 3_600_000 if lone else moments[-1][1] - moments[-2][1]
+        return wall + step < _build_period_bounds(wall, period)[1]
     wall = moments[0][0]
+    if lone:
+        return wall > _build_period_bounds(wall, period)[0]
     beyond = wall - (moments[1][1] - moments[0][1])
     return beyond >= _build_period_bounds(wall, period)[0]
 

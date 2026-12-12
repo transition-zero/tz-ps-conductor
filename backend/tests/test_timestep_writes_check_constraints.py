@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 import tz_ps_pypsa
+from tz_ps_datawarehouse import VersionConflictError
 from tz_ps_models import CustomConstraint, InvalidConstraintsError
 
 from tz_ps_conductor import Network, Project
@@ -57,3 +58,28 @@ def test_a_slice_that_keeps_every_label_answers_the_warnings_the_network_holds()
             "Days sum 2 weighted hours, not 24, so the limit covers about 0.083 days of dispatch.",
         ),
     ]
+
+
+def test_new_labels_are_checked_against_the_version_read_so_a_write_since_is_a_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    project = Project.create("acme")
+    network = Network("baseline", tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ["2030-01-01", "2030-01-02"]
+    network.add_component("Bus", "electricity")
+    network.add_component("Generator", "gas", bus="electricity", p_nom=100.0)
+    project.save_network(network, title="create")
+    read_index = Project.get_series_index
+
+    def read_then_write_a_constraint(self: Project, name: str) -> object:
+        index = read_index(self, name)
+        monkeypatch.setattr(Project, "get_series_index", read_index)
+        self.update_constraints(name, [_DAILY], title="constrain")
+        return index
+
+    monkeypatch.setattr(Project, "get_series_index", read_then_write_a_constraint)
+
+    # Act / Assert
+    with pytest.raises(VersionConflictError):
+        project.update_timesteps("baseline", ["t0", "t1"], title="relabel")

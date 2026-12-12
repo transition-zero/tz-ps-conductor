@@ -176,6 +176,8 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | an early end             | day    | 25  | ["2030-01-01 00:00", "2030-01-01 06:00", "2030-01-01 12:00", "2030-01-01 18:00", "2030-01-02 00:00", "2030-01-02 06:00"] | [6, 6, 6, 6, 6, 6] | The last day ends part-way through, at `2030-01-02 06:00`, so its limit covers only part of a day. |
       | both                     | day    | 25  | ["2030-01-01 12:00", "2030-01-01 18:00", "2030-01-02 00:00", "2030-01-02 06:00", "2030-01-02 12:00", "2030-01-02 18:00", "2030-01-03 00:00", "2030-01-03 06:00"] | [6, 6, 6, 6, 6, 6, 6, 6] | The first day starts part-way through, at `2030-01-01 12:00`, and the last ends part-way through, at `2030-01-03 06:00`, so their limits cover only part of a day. |
       | one period, cut twice    | month  | 27  | ["2030-01-10", "2030-01-11", "2030-01-12"] | [24, 24, 24] | The only month starts part-way through, at `2030-01-10`, and ends part-way through, at `2030-01-12`, so its limit covers only part of a month. |
+      | one timestep, which lasts its weighting | day | 25 | ["2030-01-01 00:00"] | [1] | The only day ends part-way through, at `2030-01-01 00:00`, so its limit covers only part of a day. |
+      | one timestep late in the day | day | 25 | ["2030-01-01 23:00"] | [1] | The only day starts part-way through, at `2030-01-01 23:00`, so its limit covers only part of a day. |
 
   Scenario Outline: A check finds no problem in periods the timesteps do not cut, <case>
     Given a running API against an empty warehouse
@@ -196,6 +198,8 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | timesteps that cross a day's boundary     | day    | ["2030-01-01 00:00", "2030-01-01 07:00", "2030-01-01 14:00", "2030-01-01 21:00", "2030-01-02 04:00", "2030-01-02 11:00", "2030-01-02 18:00"] | [7, 7, 7, 7, 7, 7, 6] |
       | segments of uneven length that end at midnight | day | ["2030-01-01 00:00", "2030-01-01 03:00", "2030-01-01 08:00", "2030-01-01 12:00", "2030-01-01 18:00", "2030-01-02 00:00", "2030-01-02 10:00", "2030-01-02 21:00", "2030-01-02 22:00"] | [3, 5, 4, 6, 6, 10, 11, 1, 2] |
       | three days that stand for a month         | month  | ["2030-01-01", "2030-01-02", "2030-01-03"] | [248, 248, 248] |
+      | one timestep that lasts the day           | day    | ["2030-01-01 00:00"] | [24] |
+      | one timestep that lasts the month         | month  | ["2030-01-01"] | [744] |
       | a half day at steps of 12 hours, which one timestep's weighting allows | day | ["2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"] | [12, 12, 12] |
 
   Scenario: A check finds no problem on an hourly axis that weighs each timestep 1
@@ -247,8 +251,9 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | a max for each of those days does not | 24 | ["2030-01-15 00:00", "2030-02-15 00:00"] | [31, 28] | max(Generator.p_max_pu, over=day) <= 1 | [] |
       | a min for each of those days does not | 24 | ["2030-01-15 00:00", "2030-02-15 00:00"] | [31, 28] | min(Generator.p_max_pu, over=day) >= 0 | [] |
       | a half day weighted 52 is not short of hours, so the weightings warn | 36 | ["2030-01-01 12:00"] | [52] | sum(Generator.p, over=day) <= 1600 | ["Days sum 624 to 1,248 weighted hours, not 24, so the limit covers about 26 to 52 days of dispatch."] |
-      | days a little over 24 weighted hours read as 1 day, in the singular | 24 | ["2030-01-01 00:00"] | [1.045] | sum(Generator.p, over=day) <= 1600 | ["Days sum 25 weighted hours, not 24, so the limit covers about 1 day of dispatch."] |
+      | days a little over 24 weighted hours show by how much | 24 | ["2030-01-01 00:00"] | [1.045] | sum(Generator.p, over=day) <= 1600 | ["Days sum 25 weighted hours, not 24, so the limit covers about 1.04 days of dispatch."] |
       | a leap year weighted to 8760 hours reads as 1 day for each day | 8784 | ["2032-01-01 00:00"] | [0.9972677595628415] | sum(Generator.p, over=day) <= 1600 | [] |
+      | months of that leap year differ by more than a timestep, and show by how much | 8784 | ["2032-01-01 00:00"] | [0.9972677595628415] | sum(Generator.p, over=month) <= 1600 | ["Months sum 694 to 742 weighted hours, not 696 to 744, so the limit covers about 0.997 months of dispatch."] |
 
   Scenario: A save keeps a calendar period that the timesteps cut short
     Given a running API against an empty warehouse

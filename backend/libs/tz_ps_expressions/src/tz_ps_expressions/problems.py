@@ -195,7 +195,8 @@ def _list_period_problems(
     if not axis.labels:
         message = f"`over={period}` needs a date for each timestep, and the network has none."
         return [ExpressionProblem(message, call.over_position, call.over_end)]
-    read = build_period_spans(axis.labels, period)
+    lone_step_hours = axis.weightings[0] if len(axis.labels) == 1 else 0.0
+    read = build_period_spans(axis.labels, period, lone_step_hours=lone_step_hours)
     if isinstance(read, UnreadableLabel):
         message = _build_label_message(period, read)
         return [ExpressionProblem(message, call.over_position, call.over_end)]
@@ -281,7 +282,9 @@ def _build_weighting_message(period: Period, periods: _WeighedPeriods) -> str | 
     if differing:
         sums = _build_range([held.weighted for held in differing])
         lengths = _build_range([held.length for held in differing])
-        covered = _build_range([held.weighted / held.length for held in differing])
+        covered = _build_range(
+            [held.weighted / held.length for held in differing], differs_from_one=True
+        )
         return (
             f"{name} sum {sums} weighted {_build_noun('hour', sums)}, not {lengths}, so the "
             f"limit covers about {covered} {_build_noun(period, covered)} of dispatch."
@@ -301,14 +304,27 @@ def _build_weighting_message(period: Period, periods: _WeighedPeriods) -> str | 
     )
 
 
-def _build_range(values: Sequence[float]) -> str:
-    low, high = _build_number(min(values)), _build_number(max(values))
+def _build_range(values: Sequence[float], *, differs_from_one: bool = False) -> str:
+    """Where ``differs_from_one``, an end that would read as 1 takes the figures that show
+    how far from 1 it is."""
+    low, high = (
+        _build_ratio(value) if differs_from_one else _build_number(value)
+        for value in (min(values), max(values))
+    )
     return low if low == high else f"{low} to {high}"
 
 
-def _build_number(value: float) -> str:
-    """Two significant figures below 100, and whole above, never with an exponent."""
-    rounded = float(f"{value:.2g}")
+def _build_ratio(value: float) -> str:
+    for figures in range(2, 7):
+        shown = _build_number(value, figures)
+        if shown != "1" or value == 1:
+            return shown
+    return shown
+
+
+def _build_number(value: float, figures: int = 2) -> str:
+    """``figures`` significant figures below 100, and whole above, never with an exponent."""
+    rounded = float(f"{value:.{figures}g}")
     if abs(rounded) >= 100:
         return f"{value:,.0f}"
     return f"{rounded:.10f}".rstrip("0").rstrip(".")
