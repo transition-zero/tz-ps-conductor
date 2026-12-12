@@ -18,6 +18,7 @@ export function WorkflowNetworkChoice({
 	onNewName,
 	className,
 	invalid,
+	describedBy,
 	children,
 }: {
 	label: string;
@@ -28,6 +29,7 @@ export function WorkflowNetworkChoice({
 	onNewName?: (network: { project: string; name: string }) => void;
 	className?: string;
 	invalid?: boolean;
+	describedBy?: string;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -64,6 +66,7 @@ export function WorkflowNetworkChoice({
 			}
 			className={className}
 			invalid={invalid}
+			describedBy={describedBy}
 			groups={[
 				{
 					heading: t`Inputs`,

@@ -264,6 +264,8 @@ function WorkflowStepFieldFixed({
 						);
 					}}
 					className={AS_INPUT}
+					invalid={describedBy !== undefined}
+					describedBy={describedBy}
 				>
 					<span
 						className={cn(

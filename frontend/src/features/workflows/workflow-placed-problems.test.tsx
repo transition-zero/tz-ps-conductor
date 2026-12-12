@@ -193,6 +193,35 @@ test("describes a refused field of the Step tab with its message", async () => {
 	);
 });
 
+test("describes a refused network field of the Step tab with its message", async () => {
+	// Arrange
+	refuse({
+		message: "No network named base.",
+		step_id: "load",
+		parameter: "version",
+		location: "body.workflow.steps.0.input",
+	});
+	const loadsBase: WorkflowForm = {
+		...RAISE_GAS,
+		steps: RAISE_GAS.steps.map((step) =>
+			step.kind === "step" && step.id === "load"
+				? { ...step, input: { project: "Demo", name: "base" } }
+				: step,
+		),
+	};
+
+	// Act
+	await openDraft(loadsBase, "&tab=step&step=load");
+
+	// Assert
+	const version = await within(await screen.findByRole("tabpanel")).findByRole(
+		"button",
+		{ name: "Version" },
+	);
+	await expect.poll(() => version.getAttribute("aria-invalid")).toBe("true");
+	expect(version).toHaveAccessibleDescription("No network named base.");
+});
+
 test("places a loop's refusal on the field that shows its parameter", async () => {
 	// Arrange
 	refuse({
