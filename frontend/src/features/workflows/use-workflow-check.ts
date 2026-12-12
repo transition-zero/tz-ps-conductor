@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { PlacedError } from "@tz-ps-conductor/sdk/generated/model/placedError";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { checkWorkflow } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect, useState } from "react";
@@ -11,6 +12,8 @@ export interface WorkflowCheckState {
 	code: string | undefined;
 	// Whether `code` is the code of the form as it stands.
 	isCodeCurrent: boolean;
+	// Whether `code` is the stored code of the stored form, unchanged, with no check passed.
+	isStoredCode: boolean;
 	// Whether the last check got no answer, as when the server went away.
 	hasFailed: boolean;
 	retry: () => void;
@@ -18,16 +21,17 @@ export interface WorkflowCheckState {
 
 /**
  * The form checked by the server a pause after it last changed; the first check of a
- * form runs at once. `seedCode` is the code shown until a check passes, and the code of
- * a null form, which is never checked. Its state belongs to one workflow: remount the
- * caller when the workflow it shows changes.
+ * form runs at once. The stored workflow's code is shown until a check passes, and is
+ * the code of a null form, which is never checked. Its state belongs to one workflow:
+ * remount the caller when the workflow it shows changes.
  */
 export function useWorkflowCheck(
 	project: string,
 	form: WorkflowForm | null,
-	seedCode?: string,
+	stored?: StoredWorkflow,
 ): WorkflowCheckState {
 	const text = form === null ? undefined : JSON.stringify(form);
+	const seedCode = stored?.code;
 	const [settled, setSettled] = useState(text);
 	useEffect(() => {
 		const timer = setTimeout(() => setSettled(text), CHECK_PAUSE_MS);
@@ -59,6 +63,7 @@ export function useWorkflowCheck(
 			refusal: null,
 			code: seedCode,
 			isCodeCurrent: true,
+			isStoredCode: seedCode !== undefined,
 			hasFailed: false,
 			retry: () => {},
 		};
@@ -66,6 +71,11 @@ export function useWorkflowCheck(
 		refusal: isCurrent ? check.data?.refusal : undefined,
 		code: passed ?? seedCode,
 		isCodeCurrent: answered != null,
+		isStoredCode:
+			passed === undefined &&
+			seedCode !== undefined &&
+			stored?.workflow != null &&
+			text === JSON.stringify(stored.workflow),
 		hasFailed: isCurrent && check.isError,
 		retry: () => void check.refetch(),
 	};

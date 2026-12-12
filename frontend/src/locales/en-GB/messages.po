@@ -9762,6 +9762,10 @@ msgstr "The change to {shown} was not applied."
 msgid "The chart readout covers {value} to {last}"
 msgstr "The chart readout covers {value} to {last}"
 
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "The code as saved."
+msgstr "The code as saved."
+
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
 msgstr "The comparison could not be read."

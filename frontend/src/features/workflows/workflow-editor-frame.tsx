@@ -74,11 +74,7 @@ function EditorBody({
 		step === undefined || form == null || findNode(form, step) !== undefined
 			? step
 			: undefined;
-	const check = useWorkflowCheck(
-		project,
-		shown?.form ?? null,
-		shown?.stored?.code,
-	);
+	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
 	return (
 		<div
 			style={

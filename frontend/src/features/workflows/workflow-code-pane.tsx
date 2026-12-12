@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { findStepLines } from "@/features/workflows/code-lines";
 import type { WorkflowCheckState } from "@/features/workflows/use-workflow-check";
 import { WorkflowPython } from "@/features/workflows/workflow-python";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
@@ -35,7 +36,7 @@ export function WorkflowCodePane({
 			toast.add({ title: t`Could not copy the code.`, type: "error" });
 		}
 	};
-	if (check.hasFailed && refusal == null)
+	if (check.hasFailed && refusal == null && !check.isStoredCode)
 		return (
 			<div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
 				<p className="font-medium">{t`Could not write the code. Try again.`}</p>
@@ -86,10 +87,12 @@ export function WorkflowCodePane({
 							<WorkflowPython
 								code={code}
 								marked={marked}
-								className="py-2 opacity-60"
+								className={cn("py-2", !check.isStoredCode && "opacity-60")}
 							/>
 							<p className="shrink-0 px-3 py-2 text-xs text-foreground-secondary">
-								{t`Out of date: the code from before the last change.`}
+								{check.isStoredCode
+									? t`The code as saved.`
+									: t`Out of date: the code from before the last change.`}
 							</p>
 						</>
 					)}

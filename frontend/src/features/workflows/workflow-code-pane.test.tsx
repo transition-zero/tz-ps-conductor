@@ -315,6 +315,36 @@ test("offers Try again when the check fails", async () => {
 	expect(line('    load_output = load(base, id="load")')).toBeVisible();
 });
 
+test("shows a stored workflow's code when its check fails", async () => {
+	// Arrange
+	serveChecks("fail");
+
+	// Act
+	await openStored();
+
+	// Assert
+	await waitFor(() => expect(checks).toBe(1));
+	await settle();
+	expect(screen.queryByText("Could not write the code. Try again.")).toBeNull();
+	expect(line('    load_output = load(base, id="load")')).toBeVisible();
+});
+
+test("shows a stored workflow's code beside its refusal as saved, not out of date", async () => {
+	// Arrange
+	serveChecks(REFUSED);
+
+	// Act
+	await openStored();
+
+	// Assert
+	expect(await screen.findByText("Amount needs a number.")).toBeVisible();
+	expect(screen.getByText("The code as saved.")).toBeVisible();
+	expect(
+		screen.queryByText("Out of date: the code from before the last change."),
+	).toBeNull();
+	expect(line('    load_output = load(base, id="load")')).toBeVisible();
+});
+
 test("checks again 450 ms after the draft changes", async () => {
 	// Arrange
 	const posted: WorkflowForm[] = [];
