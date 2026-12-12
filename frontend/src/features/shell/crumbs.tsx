@@ -984,7 +984,7 @@ function WorkflowVersionList({
 		!versions.isFetching &&
 		!versions.data.items.some((each) => each.version_id === storedId);
 	// Still unlisted once read again, the workflow was renamed away or made again.
-	useQuery({
+	const unlisted = useQuery({
 		queryKey: ["workflow-unlisted", project, name, storedId],
 		queryFn: async ({ signal }) => {
 			const { queryKey } = getListWorkflowVersionsQueryOptions(project, name);
@@ -997,7 +997,12 @@ function WorkflowVersionList({
 		enabled: isUnlisted,
 		staleTime: "static",
 	});
-	const failed = versions.data === undefined ? versions : isBehind && reread;
+	const failed =
+		versions.data === undefined
+			? versions
+			: isBehind
+				? reread
+				: isUnlisted && unlisted;
 	if (failed !== false && failed.isError)
 		return (
 			<div className="flex flex-col items-center gap-2 px-3 py-4 text-center">

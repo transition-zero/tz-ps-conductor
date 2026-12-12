@@ -503,6 +503,41 @@ test("reads the workflow again when its versions no longer hold the one read", a
 	await waitFor(() => expect(rowTexts(menu)).toEqual(["v1Latest4d ago"]));
 });
 
+test("offers to try again when the versions no longer hold the workflow read and its newest cannot be read", async () => {
+	// Arrange
+	const REMADE = versionOf(1, 100, { version_id: "remade-v1" });
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	serve([REMADE]);
+	let reads = 0;
+	server.use(
+		getGetWorkflowMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw new Error("Only the newest is read");
+			reads += 1;
+			if (reads === 1)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Server error", status: 500 },
+					{ status: 500 },
+				);
+			return REMADE;
+		}),
+	);
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	expect(
+		await within(menu).findByText("Could not load the versions."),
+	).toBeVisible();
+	await userEvent.click(
+		within(menu).getByRole("button", { name: "Try again" }),
+	);
+	await waitFor(() => expect(rowTexts(menu)).toEqual(["v1Latest4d ago"]));
+});
+
 test("reads the versions again when a save lands while they are first read", async () => {
 	// Arrange
 	serve([V1, V2, V3], V3);
