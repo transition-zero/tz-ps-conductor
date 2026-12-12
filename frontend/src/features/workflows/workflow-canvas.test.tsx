@@ -92,7 +92,7 @@ test("shows an explicit null default as none", async () => {
 		getGetWorkflowMockHandler(
 			storedWorkflow("raise-gas", {
 				...EMPTY_WORKFLOW("raise-gas"),
-				variables: [{ name: "cap", default: null }],
+				variables: [{ name: "cap", type: "float", default: null }],
 			}),
 		),
 	);
