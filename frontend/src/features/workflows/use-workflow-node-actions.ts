@@ -38,7 +38,7 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
  */
 export function useWorkflowNodeActions(id: string) {
 	const { t } = useLingui();
-	const { form, edit } = useWorkflowEditing();
+	const { form, edit, isReadOnly } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const navigate = routeApi.useNavigate();
 	const selected = routeApi.useSearch({ select: (search) => search.step });
@@ -92,6 +92,7 @@ export function useWorkflowNodeActions(id: string) {
 	const readsPrevious = (held: WorkflowStepNode) =>
 		findStep(steps, held.step) === undefined || readsByPosition(held, steps);
 	return {
+		isReadOnly,
 		canMoveUp: place !== undefined && place.index > 0,
 		canMoveDown: place !== undefined && place.index < shown.length - 1,
 		hasCatalog: steps !== undefined,

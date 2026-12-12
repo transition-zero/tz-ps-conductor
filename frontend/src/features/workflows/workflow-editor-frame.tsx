@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import {
@@ -25,6 +26,7 @@ import {
 	handoverOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
 import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
@@ -105,18 +107,40 @@ function EditorBody({
 	opens: "draft" | "stored";
 }) {
 	const { t } = useLingui();
+	const navigate = routeApi.useNavigate();
 	const step = routeApi.useSearch({ select: (search) => search.step });
+	const version = routeApi.useSearch({ select: (search) => search.version });
+	const view = useWorkflowView();
+	const isReadOnly = view.kind !== "editing";
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
 	const slot = useEditedSlot(project, workflow, opens);
 	const shown = useShownWorkflow(project, workflow, slot);
 	const form = shown?.form;
+	const viewed = view.kind === "version" ? view.stored : undefined;
+	const shownForm = isReadOnly ? viewed?.workflow : form;
 	// The code may still be an older form's, which holds a step the form no longer does.
 	const marked =
-		step === undefined || form == null || findNode(form, step) !== undefined
+		step === undefined ||
+		(isReadOnly
+			? shownForm != null && findNode(shownForm, step) !== undefined
+			: form == null || findNode(form, step) !== undefined)
 			? step
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
+	const viewedCheck = useWorkflowCheck(project, null, viewed);
+	const current = shown?.stored?.version.version_id;
+	const isIgnoredVersion =
+		version !== undefined &&
+		!isReadOnly &&
+		(opens === "draft" || current !== undefined);
+	useEffect(() => {
+		if (isIgnoredVersion)
+			void navigate({
+				search: (prev) => ({ ...prev, version: undefined }),
+				replace: true,
+			});
+	}, [isIgnoredVersion, navigate]);
 	const { saveProblems } = useSaveWorkflow();
 	const leaving = useWorkflowLeaveGuard(project, workflow, opens);
 	const problems = useWorkflowProblems(
@@ -128,12 +152,24 @@ function EditorBody({
 		(state) =>
 			(workflowDraftOf(state.drafts, project, workflow, slot)?.edits ?? 0) > 0,
 	);
+	const unreadable = (stored: StoredWorkflow) => (
+		<div className="flex h-full">
+			<WorkflowEditorNotice>
+				<h2 className="font-medium">{t`This workflow cannot be shown as steps.`}</h2>
+				{stored.unreadable_reason !== null && (
+					<p className="text-sm text-foreground-secondary">
+						{stored.unreadable_reason}
+					</p>
+				)}
+			</WorkflowEditorNotice>
+		</div>
+	);
 	// The route found the draft, so it has been discarded since, here or in another tab.
 	if (opens === "draft" && shown === undefined) return <WorkflowNotFound />;
 	return (
 		<WorkflowProblemsProvider
-			problems={problems}
-			check={shown?.form == null ? undefined : check}
+			problems={isReadOnly ? [] : problems}
+			check={isReadOnly || shown?.form == null ? undefined : check}
 		>
 			<div
 				style={
@@ -147,9 +183,10 @@ function EditorBody({
 					project={project}
 					workflow={workflow}
 					opens={opens}
-					form={form}
+					form={shownForm}
+					isReadOnly={isReadOnly}
 				/>
-				{opens === "stored" && (
+				{opens === "stored" && !isReadOnly && (
 					<WorkflowNewerVersionBanner project={project} workflow={workflow} />
 				)}
 				<ResizablePanelGroup
@@ -166,20 +203,15 @@ function EditorBody({
 						minSize={DESIGNER_WIDTH_MIN}
 						className="min-w-0 bg-background"
 					>
-						{shown?.form === null ? (
-							<div className="flex h-full">
-								<WorkflowEditorNotice>
-									<h2 className="font-medium">{t`This workflow cannot be shown as steps.`}</h2>
-									{shown.stored.unreadable_reason !== null && (
-										<p className="text-sm text-foreground-secondary">
-											{shown.stored.unreadable_reason}
-										</p>
-									)}
-								</WorkflowEditorNotice>
-							</div>
-						) : (
-							shown !== undefined && <WorkflowCanvas form={shown.form} />
-						)}
+						{isReadOnly
+							? viewed?.workflow === null
+								? unreadable(viewed)
+								: viewed !== undefined && (
+										<WorkflowCanvas form={viewed.workflow} />
+									)
+							: shown?.form === null
+								? unreadable(shown.stored)
+								: shown !== undefined && <WorkflowCanvas form={shown.form} />}
 					</ResizablePanel>
 					<ResizableHandle
 						withHandle
@@ -196,15 +228,25 @@ function EditorBody({
 						style={{ overflow: "hidden" }}
 					>
 						<WorkflowDock
-							defaultTab={shown?.form === null ? "code" : "output"}
+							defaultTab={
+								(isReadOnly ? viewed?.workflow : shown?.form) === null
+									? "code"
+									: "output"
+							}
 							step={
-								<WorkflowStepPane form={shown?.form ?? null} selected={step} />
+								<WorkflowStepPane
+									form={(isReadOnly ? viewed?.workflow : shown?.form) ?? null}
+									selected={step}
+								/>
 							}
 							code={
 								<WorkflowCodePane
-									check={check}
+									check={isReadOnly ? viewedCheck : check}
 									fileName={`${workflow.replaceAll("-", "_")}.py`}
-									isDraft={opens === "draft" || (isEdited && form != null)}
+									isDraft={
+										!isReadOnly &&
+										(opens === "draft" || (isEdited && form != null))
+									}
 									selectedStep={marked}
 								/>
 							}

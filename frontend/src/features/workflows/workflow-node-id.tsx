@@ -19,7 +19,7 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 /** The Step tab's heading: the node's label, then its id, which a click renames. */
 export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 	const { t } = useLingui();
-	const { edit } = useWorkflowEditing();
+	const { edit, isReadOnly } = useWorkflowEditing();
 	const navigate = routeApi.useNavigate();
 	const { project, workflow } = routeApi.useParams();
 	const [refusal, setRefusal] = useState<string>();
@@ -75,6 +75,15 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 			replace: true,
 		});
 	};
+	if (isReadOnly)
+		return (
+			<h2 className="flex items-baseline gap-1 text-base font-semibold">
+				{label}
+				<span className="font-mono text-sm font-normal text-foreground-faint">
+					{id}
+				</span>
+			</h2>
+		);
 	return (
 		<Editable
 			value={id}

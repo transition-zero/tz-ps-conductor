@@ -37,8 +37,8 @@ export function WorkflowInputs({
 	variables: readonly WorkflowVariable[];
 }) {
 	const { t } = useLingui();
-	const { edit, form } = useWorkflowEditing();
-	const isEditable = form !== null;
+	const { edit, form, isReadOnly } = useWorkflowEditing();
+	const isEditable = form !== null && !isReadOnly;
 	// A form written as code may hold a name twice.
 	const seen = new Map<string, number>();
 	const keys = variables.map((variable) => {

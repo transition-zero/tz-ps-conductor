@@ -1,0 +1,56 @@
+import { useQuery } from "@tanstack/react-query";
+import { useMatch } from "@tanstack/react-router";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import { isApiNotFound } from "@/lib/errors";
+
+export type WorkflowView =
+	| { kind: "editing" }
+	| {
+			kind: "version";
+			versionId: string;
+			stored: StoredWorkflow | undefined;
+			isNotFound: boolean;
+			isError: boolean;
+			retry: () => void;
+	  };
+
+/**
+ * What the editor shows: the workflow being edited, or an earlier version named by the
+ * route's `version`, read only. A `version` on a draft, or naming the current version,
+ * is read as editing, as is any place outside the editor's route.
+ */
+export function useWorkflowView(): WorkflowView {
+	const match = useMatch({
+		from: "/_shell/projects/$project/workflows/$workflow",
+		shouldThrow: false,
+	});
+	const project = match?.params.project ?? "";
+	const workflow = match?.params.workflow ?? "";
+	const version = match?.search.version;
+	const opensStored = match?.context.opens === "stored";
+	const current = useQuery({
+		...getGetWorkflowQueryOptions(project, workflow),
+		staleTime: "static",
+		enabled: opensStored && version !== undefined,
+	}).data?.version.version_id;
+	const isVersion =
+		opensStored &&
+		version !== undefined &&
+		current !== undefined &&
+		version !== current;
+	const viewed = useQuery({
+		...getGetWorkflowQueryOptions(project, workflow, { version }),
+		staleTime: "static",
+		enabled: isVersion,
+	});
+	if (!isVersion) return { kind: "editing" };
+	return {
+		kind: "version",
+		versionId: version,
+		stored: viewed.data,
+		isNotFound: isApiNotFound(viewed.error),
+		isError: viewed.isError,
+		retry: () => void viewed.refetch(),
+	};
+}

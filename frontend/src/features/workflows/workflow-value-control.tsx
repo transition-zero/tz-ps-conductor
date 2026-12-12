@@ -102,6 +102,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const { t } = useLingui();
 	const { type, value, onChange, scope, label, isFixed = false } = props;
 	const [isEnteringFixed, setIsEnteringFixed] = useState(false);
+	const { isReadOnly } = useWorkflowEditing();
 	const wants =
 		props.wants ??
 		(props.isScalar ? "scalar" : props.isOperand ? "operand" : type);
@@ -109,6 +110,14 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const kind = props.readsOnly ? "reference" : controlFor(type, value);
 	const hasFixedControl = type.kind !== "network" && !props.readsOnly;
 	const invalid = props.problem !== undefined || props.invalid === true;
+	if (isReadOnly && reference === undefined)
+		return (
+			<WorkflowValueChip
+				value={value}
+				fallback={props.placeholder}
+				tone={type.kind === "expression" ? "code" : props.tone}
+			/>
+		);
 	if (props.isNewNetwork)
 		return (
 			<WorkflowFixedControl

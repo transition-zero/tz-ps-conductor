@@ -63,11 +63,14 @@ export function WorkflowBar({
 	workflow,
 	opens,
 	form,
+	isReadOnly = false,
 }: {
 	project: string;
 	workflow: string;
 	opens: DraftSlot;
 	form: WorkflowForm | null | undefined;
+	// An earlier version is shown: the draft's count stays, its controls go.
+	isReadOnly?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
@@ -95,12 +98,12 @@ export function WorkflowBar({
 	useWorkflowHistoryShortcuts({
 		undo,
 		redo,
-		canUndo: canUndo && !isSaving,
-		canRedo: canRedo && !isSaving,
+		canUndo: canUndo && !isSaving && !isReadOnly,
+		canRedo: canRedo && !isSaving && !isReadOnly,
 	});
 	const edits = Math.max(draft?.edits ?? 0, 0);
 	const unsaved = draft !== undefined && (opens === "draft" || edits > 0);
-	const canSave = unsaved && !isSaving;
+	const canSave = unsaved && !isSaving && !isReadOnly;
 	useSaveShortcut(
 		save,
 		() => true,
@@ -152,7 +155,7 @@ export function WorkflowBar({
 					<span>{t`Saved`}</span>
 				</span>
 			)}
-			{canUndo && (
+			{canUndo && !isReadOnly && (
 				<WorkflowBarHistoryButton
 					label={t`Undo`}
 					shortcut={ON_MAC ? t`⌘Z` : t`Ctrl+Z`}
@@ -161,7 +164,7 @@ export function WorkflowBar({
 					disabled={isSaving}
 				/>
 			)}
-			{canRedo && (
+			{canRedo && !isReadOnly && (
 				<WorkflowBarHistoryButton
 					label={t`Redo`}
 					shortcut={ON_MAC ? t`⇧⌘Z` : t`Ctrl+Shift+Z`}
@@ -170,7 +173,7 @@ export function WorkflowBar({
 					disabled={isSaving}
 				/>
 			)}
-			{unsaved && (
+			{unsaved && !isReadOnly && (
 				<Button
 					variant="ghost"
 					disabled={isSaving}
@@ -184,20 +187,28 @@ export function WorkflowBar({
 			)}
 			<div className="ms-auto flex items-center gap-2">
 				{form != null && <WorkflowCollapseAll form={form} />}
-				<WorkflowProblemsPill />
-				<Tooltip>
-					<TooltipTrigger
-						render={
-							<Button variant="outline" disabled={!canSave} onClick={save} />
-						}
-					>
-						{isSaving ? t`Saving…` : t`Save version`}
-					</TooltipTrigger>
-					<TooltipContent side="bottom">
-						{t`Save version`}
-						<Kbd>{saveShortcut}</Kbd>
-					</TooltipContent>
-				</Tooltip>
+				{!isReadOnly && (
+					<>
+						<WorkflowProblemsPill />
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="outline"
+										disabled={!canSave}
+										onClick={save}
+									/>
+								}
+							>
+								{isSaving ? t`Saving…` : t`Save version`}
+							</TooltipTrigger>
+							<TooltipContent side="bottom">
+								{t`Save version`}
+								<Kbd>{saveShortcut}</Kbd>
+							</TooltipContent>
+						</Tooltip>
+					</>
+				)}
 			</div>
 			<WorkflowDiscardDialog
 				open={asking}
