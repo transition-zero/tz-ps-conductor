@@ -333,17 +333,17 @@ test("offers Save and run when the workflow has not run", async () => {
 		}),
 	);
 	await open();
+	const sentence = await within(pane()).findByText(
+		"This workflow has not run yet.",
+	);
+	expect(sentence).toBeVisible();
 
 	// Act
-	const run = await within(pane()).findByRole("button", {
-		name: "Save and run",
-	});
-	await userEvent.click(run);
+	await userEvent.click(
+		within(pane()).getByRole("button", { name: "Save and run" }),
+	);
 
 	// Assert
-	expect(
-		within(pane()).getByText("This workflow has not run yet."),
-	).toBeVisible();
 	await waitFor(() => expect(sent).toHaveLength(1));
 });
 
