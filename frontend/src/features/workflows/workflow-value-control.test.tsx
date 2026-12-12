@@ -416,6 +416,71 @@ test("reuses the input that already names a network", async () => {
 	expect(draftForm()?.variables).toHaveLength(2);
 });
 
+test.each([
+	["add", "$add", null, 0],
+	["scale", "$scale", { $var: "fuel" }, 1],
+	["scale", "$scale", { $var: "gas_price" }, { $var: "gas_price" }],
+])(
+	"switching a bound change to %s (%s) from %j reads the operand as a number",
+	async (word, operation, operand, expected) => {
+		// Arrange
+		server.use(
+			getListWorkflowStepsMockHandler({
+				items: [
+					...WORKFLOW_STEPS,
+					{
+						name: "extra.bounded",
+						version: 1,
+						label: "Bounded",
+						group: null,
+						description: null,
+						package: "tz-extra",
+						is_editable: true,
+						output: { kind: "network_ref", is_nullable: false },
+						parameters: [
+							{
+								name: "bound",
+								type: { kind: "bound_change", is_nullable: false },
+								is_required: true,
+								is_keyword_only: false,
+							},
+						],
+					},
+				],
+			}),
+		);
+		serve({
+			...RAISE_GAS,
+			variables: [
+				...RAISE_GAS.variables,
+				{ name: "fuel", type: "str", default: "gas" },
+			],
+			steps: [
+				load,
+				{
+					kind: "step",
+					id: "bounded",
+					step: "extra.bounded",
+					keywords: { bound: { $set: operand } },
+				},
+			],
+		});
+		await open();
+		const step = await pill("Bounded step bounded");
+
+		// Act
+		await pressOpen(
+			within(step).getByRole("combobox", { name: "How bound changes" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: word }));
+
+		// Assert
+		expect(nodeOf("bounded")).toMatchObject({
+			keywords: { bound: { [operation]: expected } },
+		});
+	},
+);
+
 test("edits nothing on a step the catalog lacks", async () => {
 	// Arrange
 	serve(

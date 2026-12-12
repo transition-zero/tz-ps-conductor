@@ -7,7 +7,7 @@ import {
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
 import { renameKeyword, setArgument } from "@/features/workflows/form";
-import type { Scope } from "@/features/workflows/scope";
+import { readsNumberIn, type Scope } from "@/features/workflows/scope";
 import { useAttributeProblem } from "@/features/workflows/use-attribute-problem";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
@@ -49,6 +49,7 @@ export function WorkflowChanges({
 		([name]) => !declared.has(name),
 	);
 	const taken = [...declared, ...changes.map(([name]) => name)];
+	const readsNumber = readsNumberIn(scope, form?.variables ?? []);
 	const write = (name: string, value: WorkflowValue | undefined) =>
 		edit(
 			(current) => setArgument(current, node.id, name, value, false),
@@ -63,7 +64,9 @@ export function WorkflowChanges({
 						value={change.operation}
 						onValueChange={(next) => {
 							if (next !== null)
-								write(name, { [next]: operandFor(next, change.operand) });
+								write(name, {
+									[next]: operandFor(next, change.operand, readsNumber),
+								});
 						}}
 					>
 						<SelectTrigger

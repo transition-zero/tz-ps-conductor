@@ -101,18 +101,18 @@ export function readChange(
 export const readChangeOf = (value: WorkflowValue | undefined) =>
 	readChange(value) ?? { operation: "$set" as const, operand: value ?? null };
 
-/** The operand an add or scale keeps from a set: a number or a reference stays, other text or booleans give way to 0 or 1. */
+/**
+ * The operand an add or scale keeps from a set, which the server takes only as a float:
+ * a number, or a reference `readsNumber` holds, stays; anything else gives way to 0 or 1.
+ */
 export const operandFor = (
 	operation: ChangeOperation,
 	operand: WorkflowValue,
+	readsNumber: (reference: Reference) => boolean,
 ): WorkflowValue => {
-	if (
-		operation === "$set" ||
-		operand === null ||
-		typeof operand === "number" ||
-		readReference(operand) !== undefined
-	)
-		return operand;
+	if (operation === "$set" || typeof operand === "number") return operand;
+	const reference = readReference(operand);
+	if (reference !== undefined && readsNumber(reference)) return operand;
 	return operation === "$add" ? 0 : 1;
 };
 

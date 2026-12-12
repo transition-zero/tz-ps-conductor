@@ -164,6 +164,41 @@ test.each([
 	},
 );
 
+test.each([
+	["add", "$add", null, 0],
+	["scale", "$scale", null, 1],
+	["add", "$add", { $var: "fuel" }, 0],
+	["scale", "$scale", { $var: "fuel" }, 1],
+	["add", "$add", { $var: "gas_price" }, { $var: "gas_price" }],
+	["add", "$add", 7, 7],
+])(
+	"switching a set to %s (%s) from %j reads the operand as a number",
+	async (word, operation, operand, expected) => {
+		// Arrange
+		serve({
+			...RAISE_GAS,
+			variables: [
+				...RAISE_GAS.variables,
+				{ name: "fuel", type: "str", default: "gas" },
+			],
+			steps: [load, change({ p_nom: { $set: operand } })],
+		});
+		await open();
+		const step = await pill("Change step raise");
+
+		// Act
+		await pressOpen(
+			within(step).getByRole("combobox", { name: "How p_nom changes" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: word }));
+
+		// Assert
+		expect(keywordsOf("raise")).toMatchObject({
+			p_nom: { [operation]: expected },
+		});
+	},
+);
+
 test("offers the component type's input attributes", async () => {
 	// Arrange
 	await open();

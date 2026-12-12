@@ -4,7 +4,7 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { useId, useState } from "react";
 import { CHANGE_OPERATIONS } from "@/features/workflows/constants";
 import { renameKeyword, setArgument } from "@/features/workflows/form";
-import type { Scope } from "@/features/workflows/scope";
+import { readsNumberIn, type Scope } from "@/features/workflows/scope";
 import { useAttributeProblem } from "@/features/workflows/use-attribute-problem";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
@@ -168,6 +168,7 @@ export function WorkflowChangeFields({
 		([name]) => !declared.has(name),
 	);
 	const taken = [...declared, ...changes.map(([name]) => name)];
+	const readsNumber = readsNumberIn(scope, form?.variables ?? []);
 	const write = (name: string, value: WorkflowValue | undefined) =>
 		edit(
 			(current) => setArgument(current, node.id, name, value, false),
@@ -202,6 +203,7 @@ export function WorkflowChangeFields({
 											[chosen]: operandFor(
 												chosen as ChangeOperation,
 												change.operand,
+												readsNumber,
 											),
 										});
 								}}

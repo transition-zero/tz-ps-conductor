@@ -317,6 +317,14 @@ export function listReferenceOffers(
 	};
 }
 
+const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
+
+/** Whether a reference reads, where `scope` says, a value that may fill a number. */
+export const readsNumberIn =
+	(scope: Scope, variables: readonly WorkflowVariable[]) =>
+	(reference: Reference): boolean =>
+		isFitting(referenceType(reference, scope, variables), NUMBER);
+
 export function isReadable(
 	scope: Scope,
 	variables: readonly WorkflowVariable[],

@@ -9,7 +9,7 @@ import {
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
 import { setVariables } from "@/features/workflows/form";
-import type { Scope } from "@/features/workflows/scope";
+import { readsNumberIn, type Scope } from "@/features/workflows/scope";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
@@ -20,6 +20,7 @@ import { controlFor } from "@/features/workflows/value-control";
 import {
 	buildReferenceValue,
 	formatValue,
+	operandFor,
 	readChangeOf,
 	readReference,
 	readScalar,
@@ -132,6 +133,7 @@ function WorkflowFixedControl({
 	type,
 	value,
 	onChange,
+	scope,
 	label,
 	placeholder,
 	pinsNetwork = false,
@@ -290,7 +292,14 @@ function WorkflowFixedControl({
 					<Select
 						value={change.operation}
 						onValueChange={(next) => {
-							if (next !== null) onChange({ [next]: change.operand });
+							if (next !== null)
+								onChange({
+									[next]: operandFor(
+										next,
+										change.operand,
+										readsNumberIn(scope, form?.variables ?? []),
+									),
+								});
 						}}
 					>
 						<SelectTrigger
