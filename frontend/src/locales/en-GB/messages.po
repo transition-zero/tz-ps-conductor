@@ -13,6 +13,10 @@ msgctxt "Last solve, after its status"
 msgid " · {0}"
 msgstr " · {0}"
 
+#: src/features/workflows/workflow-output-value.tsx
+msgid "—"
+msgstr "—"
+
 #: src/features/visualisation/utils.ts
 msgid ", coloured by {colour}"
 msgstr ", coloured by {colour}"
@@ -52,6 +56,10 @@ msgstr "· now v{number}"
 #: src/features/shell/crumbs.tsx
 msgid "· on v{number}"
 msgstr "· on v{number}"
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "· run {run}"
+msgstr "· run {run}"
 
 #: src/features/workflows/workflow-code-pane.tsx
 msgid "· the draft as it stands"
@@ -237,7 +245,9 @@ msgid "{0, plural, one {# problem} other {# problems}}"
 msgstr "{0, plural, one {# problem} other {# problems}}"
 
 #. placeholder {0}: plan?.rows.length ?? 0
+#. placeholder {0}: table.row_count
 #: src/features/components/import-dialog.tsx
+#: src/features/workflows/workflow-output-tables.tsx
 msgid "{0, plural, one {# row} other {# rows}}"
 msgstr "{0, plural, one {# row} other {# rows}}"
 
@@ -410,6 +420,11 @@ msgstr "{0} · {1} kV"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: status.words
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{0} · pass {pass}"
+msgstr "{0} · pass {pass}"
 
 #. placeholder {0}: i18n.number(statistics.nan)
 #. placeholder {1}: i18n.number(statistics.infinite)
@@ -1109,6 +1124,10 @@ msgstr "{count, plural, one {Your # change was drafted on {was}.} other {Your # 
 msgid "{count} · {0} installed"
 msgstr "{count} · {0} installed"
 
+#: src/features/workflows/workflow-output-tables.tsx
+msgid "{count} × {width}"
+msgstr "{count} × {width}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{count} columns are outputs and are ignored: {listed}."
 msgstr "{count} columns are outputs and are ignored: {listed}."
@@ -1566,6 +1585,10 @@ msgstr "{label} cannot go here: the first step of {frame} would read what it giv
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{label} failed, so it has no output."
+msgstr "{label} failed, so it has no output."
+
 #: src/features/visualisation/filters.ts
 msgid "{label} has a value"
 msgstr "{label} has a value"
@@ -1574,9 +1597,17 @@ msgstr "{label} has a value"
 msgid "{label} has no component type {quoted}."
 msgstr "{label} has no component type {quoted}."
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{label} has no output in this run."
+msgstr "{label} has no output in this run."
+
 #: src/features/visualisation/filters.ts
 msgid "{label} has no value"
 msgstr "{label} has no value"
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{label} has not finished, so it has no output to show yet."
+msgstr "{label} has not finished, so it has no output to show yet."
 
 #: src/features/visualisation/filters.ts
 msgid "{label} is {answer}"
@@ -1633,6 +1664,10 @@ msgstr "{label} reads {reads}, and takes {takes}; choose what it reads"
 #: src/features/workflows/workflow-step-pill.tsx
 msgid "{label} step {0}"
 msgstr "{label} step {0}"
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{label} was skipped: the run took the other branch."
+msgstr "{label} was skipped: the run took the other branch."
 
 #. placeholder {0}: lowerFirst(fieldLabel)
 #: src/features/workflows/workflow-step-field.tsx
@@ -2082,6 +2117,10 @@ msgstr "{rest} or {last}"
 #: src/features/series/fit.ts
 msgid "{rows, plural, one {# row} other {# rows}}"
 msgstr "{rows, plural, one {# row} other {# rows}}"
+
+#: src/features/workflows/workflow-output-tables-menu.tsx
+msgid "{rows} × {columns}"
+msgstr "{rows} × {columns}"
 
 #: src/features/components/type-switcher.tsx
 msgid "{rows} of {total}"
@@ -2557,6 +2596,10 @@ msgstr "A component cannot be named {name}."
 #: src/features/series/series-page-values.tsx
 msgid "A component the change wrote to has gone from the draft, so it was not made."
 msgstr "A component the change wrote to has gone from the draft, so it was not made."
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "A condition gives no output."
+msgstr "A condition gives no output."
 
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
@@ -3038,6 +3081,10 @@ msgstr "All components"
 msgid "All networks in this project"
 msgstr "All networks in this project"
 
+#: src/features/workflows/workflow-pass-circles.tsx
+msgid "All passes"
+msgstr "All passes"
+
 #: src/features/shell/crumbs.tsx
 msgid "All projects"
 msgstr "All projects"
@@ -3098,6 +3145,10 @@ msgstr "an earlier version"
 #: src/features/series/series-panel.tsx
 msgid "An earlier version is read-only."
 msgstr "An earlier version is read-only."
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "An earlier version shows no run."
+msgstr "An earlier version shows no run."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
@@ -3372,6 +3423,14 @@ msgstr "Becomes network"
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
 msgstr "Before"
+
+#: src/features/workflows/workflow-step-output.tsx
+msgid "before your edit to {staleFrom}"
+msgstr "before your edit to {staleFrom}"
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Before your edit to {staleFrom}"
+msgstr "Before your edit to {staleFrom}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Begins with"
@@ -4470,6 +4529,10 @@ msgstr "Could not load the dashboards"
 #: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Could not load the output."
+msgstr "Could not load the output."
 
 #: src/features/shell/crumbs.tsx
 msgid "Could not load the versions."
@@ -6062,6 +6125,10 @@ msgstr "Finished when"
 msgid "Finished when ({n})"
 msgstr "Finished when ({n})"
 
+#: src/features/workflows/workflow-output-tables.tsx
+msgid "First {first} of {all} rows"
+msgstr "First {first} of {all} rows"
+
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "First dashboard"
 msgstr "First dashboard"
@@ -7065,6 +7132,10 @@ msgstr "Links"
 msgid "List"
 msgstr "List"
 
+#: src/features/workflows/workflow-output-value.tsx
+msgid "Lists are cut to their first {count} items."
+msgstr "Lists are cut to their first {count} items."
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "load"
@@ -7748,6 +7819,7 @@ msgstr "no"
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-filters.tsx
+#: src/features/workflows/workflow-output-value.tsx
 msgid "No"
 msgstr "No"
 
@@ -7912,6 +7984,10 @@ msgstr "No networks yet"
 #: src/features/component-panel/grouped-fields.tsx
 msgid "No other field matches “{0}”."
 msgstr "No other field matches “{0}”."
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "No output in this run"
+msgstr "No output in this run"
 
 #: src/features/workflows/workflow-problems-pill.tsx
 msgid "No problems"
@@ -8551,6 +8627,10 @@ msgstr "other than {value}"
 msgid "Otherwise"
 msgstr "Otherwise"
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Out of date"
+msgstr "Out of date"
+
 #: src/features/workflows/workflow-code-pane.tsx
 msgid "Out of date: the code from before the last change."
 msgstr "Out of date: the code from before the last change."
@@ -8568,8 +8648,13 @@ msgid "Outcome"
 msgstr "Outcome"
 
 #: src/features/workflows/workflow-dock.tsx
+#: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Output"
 msgstr "Output"
+
+#: src/features/workflows/workflow-step-output.tsx
+msgid "Output of {id}"
+msgstr "Output of {id}"
 
 #. placeholder {0}: shortId(runId)
 #: src/features/series/series-page.tsx
@@ -8644,6 +8729,25 @@ msgstr "partly converged"
 #: src/features/workflows/values.ts
 msgid "pass"
 msgstr "pass"
+
+#: src/features/workflows/workflow-pass-circles.tsx
+msgid "Pass"
+msgstr "Pass"
+
+#. placeholder {0}: label.words
+#: src/features/workflows/workflow-pass-circles.tsx
+msgid "Pass {number} · {0}"
+msgstr "Pass {number} · {0}"
+
+#. placeholder {0}: typeof item === "string" ? item : JSON.stringify(item)
+#. placeholder {1}: label.words
+#: src/features/workflows/workflow-pass-circles.tsx
+msgid "Pass {number} · {0} · {1}"
+msgstr "Pass {number} · {0} · {1}"
+
+#: src/features/workflows/workflow-pass-circles.tsx
+msgid "Passes of {loopId}"
+msgstr "Passes of {loopId}"
 
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "passes, then"
@@ -9361,6 +9465,7 @@ msgid "Row {shown} has a value but no time."
 msgstr "Row {shown} has a value but no time."
 
 #: src/features/visualisation/table-settings.tsx
+#: src/features/workflows/workflow-output-tables.tsx
 msgid "Rows"
 msgstr "Rows"
 
@@ -9406,6 +9511,14 @@ msgstr "Run {0} already solved this network's inputs with these options."
 msgid "Run {0} already solved v{1} with these options."
 msgstr "Run {0} already solved v{1} with these options."
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Run {run} ended before {label}."
+msgstr "Run {run} ended before {label}."
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Run {run} was cancelled before {label} ended."
+msgstr "Run {run} was cancelled before {label} ended."
+
 #: src/features/visualisation/metric-settings.tsx
 msgid "Run fact"
 msgstr "Run fact"
@@ -9436,6 +9549,7 @@ msgid "Run to {key}"
 msgstr "Run to {key}"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
+#: src/features/workflows/workflow-output-pane.tsx
 msgid "Run to here"
 msgstr "Run to here"
 
@@ -9497,6 +9611,7 @@ msgstr "Save a change or solve it to compare."
 msgid "Save a new version"
 msgstr "Save a new version"
 
+#: src/features/workflows/workflow-output-pane.tsx
 #: src/features/workflows/workflow-run-actions.tsx
 #: src/features/workflows/workflow-run-values-dialog.tsx
 #: src/features/workflows/workflow-runs-tab.tsx
@@ -9732,7 +9847,12 @@ msgstr "Search…"
 msgid "See what changed between versions and go back to any earlier one."
 msgstr "See what changed between versions and go back to any earlier one."
 
-#: src/features/workflows/workflow-dock.tsx
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Select a step inside {0} to see its output."
+msgstr "Select a step inside {0} to see its output."
+
+#: src/features/workflows/workflow-output-pane.tsx
 msgid "Select a step to see what it gave in the run."
 msgstr "Select a step to see what it gave in the run."
 
@@ -10081,9 +10201,17 @@ msgstr "Showing {shown} of {of} · open full view for all"
 msgid "Showing all fields. Click to show set fields only."
 msgstr "Showing all fields. Click to show set fields only."
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "showing pass {showing}"
+msgstr "showing pass {showing}"
+
 #: src/features/component-panel/grouped-fields.tsx
 msgid "Showing set fields. Click to show all."
 msgstr "Showing set fields. Click to show all."
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Shown as it was. Run to here to see the new one."
+msgstr "Shown as it was. Run to here to see the new one."
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Shown at the size it takes on the dashboard"
@@ -10634,12 +10762,21 @@ msgstr "System"
 #: src/features/projects/projects-page.tsx
 #: src/features/visualisation/add-card-menu.tsx
 #: src/features/visualisation/table-settings.tsx
+#: src/features/workflows/workflow-output-tables.tsx
 msgid "Table"
 msgstr "Table"
 
 #: src/features/statistics/statistics-tab.tsx
 msgid "Table status"
 msgstr "Table status"
+
+#: src/features/workflows/workflow-output-tables.tsx
+msgid "Tables"
+msgstr "Tables"
+
+#: src/features/workflows/workflow-output-tables-menu.tsx
+msgid "Tables · {count}"
+msgstr "Tables · {count}"
 
 #: src/features/drafts/take-over-button.tsx
 #: src/features/shell/crumbs.tsx
@@ -11696,6 +11833,10 @@ msgstr "This workflow cannot be shown as steps."
 msgid "This workflow changed since you opened it."
 msgstr "This workflow changed since you opened it."
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "This workflow has not run yet."
+msgstr "This workflow has not run yet."
+
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
 #: src/features/series/import-sheet-dialog.tsx
@@ -11957,6 +12098,7 @@ msgstr "Try a different name."
 #: src/features/statistics/statistics-tab.tsx
 #: src/features/visualisation/use-dashboards.ts
 #: src/features/workflows/workflow-code-pane.tsx
+#: src/features/workflows/workflow-output-pane.tsx
 #: src/features/workflows/workflow-problems-pill.tsx
 #: src/features/workflows/workflow-restore-dialog.tsx
 #: src/features/workflows/workflow-version-unread.tsx
@@ -12728,6 +12870,7 @@ msgstr "yes"
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-filters.tsx
+#: src/features/workflows/workflow-output-value.tsx
 msgid "Yes"
 msgstr "Yes"
 

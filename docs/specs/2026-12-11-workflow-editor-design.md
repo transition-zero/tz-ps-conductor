@@ -346,7 +346,7 @@ here, in the same pull request.
 | 5 | Functions and call nodes in the form, fluent API, generator, parser, engine and contract | Missing | `poc/workflow-editor-functions`; issue #3296 | 11 |
 | 6 | List stored workflows | Covered: `GET /projects/{p}/workflows` | — (do not port `stored-workflows`) | — |
 | 7 | Copy sends `If-Match` | Covered; the UI must send it | — | 10 |
-| 8 | Preview's 409/410/422 | Covered; the UI must handle them | — | 8 |
+| 8 | Preview's refusals: 404 `step-preview-not-found` (the step did not run, failed, or its preview was not written), 409 `workflow-run-unreadable`, 410 `step-output-expired` and 422 `validation-failed` (a malformed key). A step that has not finished is told by its status before any read, and every output has a preview | Covered; the UI must handle them | — | 8 |
 | 9 | Delete a workflow | Missing | None | later |
 | 10 | Delete a workflow run | Missing | Draft PRs #2016, #2011 | later |
 | 11 | Save a step's network output | Covered (`:save-step-output`, `saved-versions`) | — | later |
@@ -366,6 +366,8 @@ here, in the same pull request.
 | 30 | The step catalog says why a step is not editable (which parameter has no control), so the step picker can give each folded-away step its own reason | Missing; `is_editable` is a bare flag | None | later; 5a gives one reason for them all |
 | 33 | The step catalog marks whether a step keeps a record of each pass, so the editor offers "a pass before" only for recorded steps | Missing; a step's `Recovery` is internal, and check refuses a pass before of a RECOMPUTE step | None | later; 5b offers it for every step of the loop's own body |
 | 36 | A node of `GET /workflow-runs/{id}/nodes` carries its `started_at`, `finished_at` and `reused_from_run_id`, so one poll gives a step's status words ("Succeeded · 2s", "Reused from run 3f9a2c") | Missing: a `WorkflowRunNode` has only its status and `detail`; the times and the source run are on `GET …/steps`, matched by step key | None | later; 7 polls both |
+| 38 | A preview of a loop's output, the value a `loop_until` or `for_each` gives, at its loop key | Missing: the engine writes a preview for a step only, so a loop's key answers 404 | None | later; 8 shows a loop's status and passes, and points to its steps |
+| 39 | A preview names each field of a model's value with a display label, so `is_feasible` can be translated; today the client reads the Python name with `_` as a space | Missing: `StepPreview.value` carries field names only | None | later |
 | 37 | A run accepts an Enum input given as its member name or value in JSON, so a start or a Run from can set one | Missing: the override path checks strictly and demands the Enum member itself, which JSON cannot carry; every string spelling is refused, on a fresh start as on a Run from, so an Enum input cannot be overridden | None | later; 7 starts an Enum input at the earlier run's value only by omitting it, and a refused one cannot be recovered |
 
 ## Rungs

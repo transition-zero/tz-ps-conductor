@@ -569,3 +569,81 @@ test("runs a workflow and sees each step end", async ({ page, request }) => {
 	await page.goto(`/projects/${project}`);
 	await expect(page.getByText(/^Succeeded/)).toBeVisible();
 });
+
+test("runs a workflow and reads what Solve gave", async ({ page, request }) => {
+	// Arrange
+	const project = `outputs-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const posted = async (path: string, data: object) =>
+		expect(await request.post(path, { data })).toBeOK();
+	await posted("/api/projects", { name: project });
+	await posted(`/api/projects/${project}/networks`, {
+		name: "grid",
+		framework: "PyPSA",
+		timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
+	});
+	const create = (type: string, name: string, body: object) => ({
+		op: "create",
+		type,
+		name,
+		body,
+	});
+	await posted(`/api/projects/${project}/networks/grid/components:batch`, {
+		operations: [
+			create("carriers", "gas", { co2_emissions: 0.2 }),
+			create("buses", "north", { x: 10, y: 54 }),
+			create("generators", "gas-north", {
+				bus: "north",
+				carrier: "gas",
+				p_nom: 300,
+				marginal_cost: 50,
+			}),
+			create("loads", "demand", { bus: "north", p_set: 100 }),
+		],
+		title: "Seed",
+	});
+	await posted(`/api/projects/${project}/workflows`, {
+		title: "solve-demo",
+		workflow: {
+			name: "solve-demo",
+			variables: [
+				{
+					name: "base",
+					type: "NetworkRef",
+					framework: "pypsa",
+					default: { project, name: "grid" },
+				},
+			],
+			steps: [
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+			],
+		},
+	});
+	await page.goto(`/projects/${project}/workflows/solve-demo`);
+	await page.getByRole("button", { name: "Run", exact: true }).click();
+	const solve = page.getByRole("treeitem", {
+		name: /^Solve step solve, Succeeded/,
+	});
+	await expect(solve).toBeVisible({ timeout: 60_000 });
+
+	// Act
+	await solve.click();
+	await page.getByRole("tab", { name: "Output" }).click();
+	const output = page.getByRole("tabpanel", { name: "Output" });
+	const tables = output.getByRole("grid", { name: "Tables" });
+	await tables
+		.getByRole("gridcell", { name: /^Generator/ })
+		.first()
+		.click();
+
+	// Assert
+	const card = page.getByRole("region", { name: "Output of solve" });
+	await expect(card.getByText("is feasible")).toBeVisible();
+	await expect(card.getByText("Yes")).toBeVisible();
+	await expect(output.getByText(/^\d+ rows?$|^First /)).toBeVisible();
+});
