@@ -321,14 +321,15 @@ function WorkflowFixedControl({
 					<Select
 						value={change.operation}
 						onValueChange={(next) => {
-							if (next !== null)
-								onChange({
-									[next]: operandFor(
-										next,
-										change.operand,
-										readsNumberIn(scope, form?.variables ?? []),
-									),
-								});
+							if (next === null) return;
+							const readsNumber = readsNumberIn(scope, form?.variables ?? []);
+							const read = readReference(change.operand);
+							onChange({
+								[next]:
+									next === "$set" && read !== undefined && !readsNumber(read)
+										? 0
+										: operandFor(next, change.operand, readsNumber),
+							});
 						}}
 					>
 						<SelectTrigger

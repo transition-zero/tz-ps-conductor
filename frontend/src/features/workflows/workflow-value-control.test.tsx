@@ -728,6 +728,30 @@ test.each([
 	},
 );
 
+test.each([
+	[{ $var: "fuel" }, 0],
+	[{ $var: "gas_price" }, { $var: "gas_price" }],
+])(
+	"switching a bound change to set from a read of %j keeps only a number",
+	async (operand, expected) => {
+		// Arrange
+		serveBounded({ $add: operand });
+		await open();
+		const step = await pill("Bounded step bounded");
+
+		// Act
+		await pressOpen(
+			within(step).getByRole("combobox", { name: "How bound changes" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: "set" }));
+
+		// Assert
+		expect(nodeOf("bounded")).toMatchObject({
+			keywords: { bound: { $set: expected } },
+		});
+	},
+);
+
 test("reads a bound's amount from an input, offering no yes/no one as fitting", async () => {
 	// Arrange
 	serveBounded({ $add: 5 });
