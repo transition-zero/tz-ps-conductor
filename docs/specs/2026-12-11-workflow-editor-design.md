@@ -320,6 +320,28 @@ names, values, code and server sentences are placeholders.
 
 ![The workflow menu, Rename and Make a copy](2026-12-11-workflow-editor-mockups/19-rename-and-copy.png)
 
+- **Rung 4 calls** (made while the owner was away, for the owner to check):
+  - Rung 4 is split into 4a, 4b and 4c (see Rungs).
+  - A stored workflow and an unsaved draft of the same name each get their own draft
+    slot, so neither overwrites the other.
+  - Undo and redo history is kept in memory only. The browser copy of the draft is
+    written at most once per burst of edits, not on every keystroke.
+  - A step's icon colour comes from its catalog group, using main's component-type
+    tokens: load `--type-store`, solve `--type-link`, change `--brand`, save
+    `--type-storage-unit`, flow `--type-node`, calculate `--type-generator`, function
+    `--info`.
+  - Python in the Code tab uses main's `--syntax-*` tokens: keywords and strings keep
+    their own tokens, function and type names use `syntax-function`, numbers use
+    `syntax-number`, attributes are plain text and comments are faint.
+  - An expression completes against the network the workflow's Load step names, when
+    it names one. Otherwise it is highlighted without completions (API needs row 21).
+  - A new workflow's version title is its name; a save keeps the stored title (row 22).
+  - 4a draws loops, for-each and conditions as plain, read-only frames; folding and
+    editing them stays in rung 5.
+  - A workflow the server cannot read opens read-only, showing its reason and its
+    stored code.
+  - The check runs 450 ms after the last edit, as in the prototype.
+
 ## API needs log
 
 The log records every API need the UI finds. A rung that finds a new one adds a row
@@ -339,6 +361,11 @@ here, in the same pull request.
 | 10 | Delete a workflow run | Missing | Draft PRs #2016, #2011 | later |
 | 11 | Save a step's network output | Covered (`:save-step-output`, `saved-versions`) | — | later |
 | 12 | A rename moves the version history; whether the workflow's runs follow it is not stated. The menu rung checks, and if they stay under the old name, adds the fix here | Unknown | — | 10 |
+| 19 | The check's refusals carry `position` and `end`, as a save's do, so an expression's refusal is underlined without parsing the message | Missing; check's `PlacedError` has neither | None | 4c |
+| 20 | The 412 a stale save answers names the newer version, for "Someone saved version N" | Unknown; else the UI re-reads the workflow | — | 4c |
+| 21 | Expression completions from a framework alone, for a workflow with no fixed network | Missing; offers need a network | None | later |
+| 22 | An optional version title on save | Missing; `title` is required | None | later |
+| 23 | A control for `attribute_changes` parameters | The catalog lists the kind; the prototype had no control | — | 4b |
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
@@ -364,15 +391,17 @@ built on an open API rung below it.
 3. **Workflows on the project page.** The Workflows section with its Unsaved rows, the
    New workflow dialog, `WorkflowCrumb`, the route, the unavailable state, and the
    editor's empty frame: the bar and the dock.
-4. **The designer, read and edit.**
-   - the rail, step pills with their icons, and layout
-   - the Inputs strip
-   - values edited in place, the reference menu and mapping rows
-   - the dock with its Step tab
-   - the draft with undo, redo and discard
-   - Save version, a refused save, and the newer-version banner
-   - check as you type, with placed refusals and the problems pill
-   - the dock's Code tab, with Python highlighting
+4. **The designer**, in three pull requests:
+   - **4a, read-only.** The rail, step pills with their icons, and layout; loops,
+     for-each and conditions as plain frames; the Inputs strip; selecting a step, and the
+     dock's Step tab, read-only; the dock's Code tab with Python highlighting; an
+     unreadable workflow.
+   - **4b, editing.** Values edited in place, the reference menu and mapping rows; the
+     Step tab's fields and Delete step; adding and editing inputs (API needs row 16); the
+     draft with undo, redo and discard.
+   - **4c, saving and checking.** Save version, a refused save, and the newer-version
+     banner; check as you type, with placed refusals and the problems pill; leaving with
+     unsaved changes.
 5. **Building a workflow.**
    - (+) and the two-pane step picker, with folded-away steps
    - the hover toolbar and ⋯ menu, without the run actions
