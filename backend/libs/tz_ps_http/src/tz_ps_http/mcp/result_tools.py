@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from mcp.server import MCPServer
@@ -313,7 +315,12 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         row that varies over time, ``totals`` holds the plain sum of each field over
         every timestep, with no snapshot weighting applied, so its ``value`` is not the
         value of a constraint written with ``sum(...)``; its ``binding`` counts the
-        cells that bind, and it holds no ``dual``. A field the solve stored
+        cells that bind, and it holds no ``dual``. A constraint over a rolling window
+        holds no ``totals``: a timestep counts in several of its windows, so the sum of
+        its rows is no quantity. Its cell at a timestep holds the window that starts
+        there, so the last cells, one fewer than the window's size, are null. A calendar
+        period's row is at the first timestep of the period, and null at every other
+        timestep. A field the solve stored
         nothing for is null with no total, as a ``dual`` is where ``dual_detail`` says
         why the solve reports none. A ``binding`` cell is 1 where it
         binds. A dual is the price at its own cell: do not add duals up and call the sum
@@ -345,13 +352,18 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                     version_id=record.version.version_id,
                 )
 
-            identities = read_values(RunValueKind.BINDING, is_over_time=False)
+            def read_rows(row_filters: Mapping[str, frozenset[str]]) -> RunValueTable:
+                return _read_binding_rows(
+                    lambda names, is_over_time: read_values(
+                        RunValueKind.BINDING, is_over_time=is_over_time, row_filters=row_filters
+                    ),
+                    [name],
+                )
+
+            identities = read_rows(filters)
             row_count = len(identities.groups)
             if row_count == 0:
-                if (
-                    filters
-                    and read_values(RunValueKind.BINDING, is_over_time=False, row_filters={}).groups
-                ):
+                if filters and read_rows({}).groups:
                     raise ConstraintRowsNotFoundError(name, component_type, component_names)
                 raise ConstraintHasNoCellsError(name)
             if row_count > MAX_NAMED_ROWS:
@@ -608,15 +620,8 @@ def _read_binding_counts(
     if not names:
         return {}
     try:
-        table = owner.read_run_values(
-            network,
-            RunValuesQuery(
-                kind=RunValueKind.BINDING,
-                names=frozenset(names),
-                group_by=_list_row_keys(model.framework_name),
-                is_over_time=False,
-            ),
-            version_id=version_id,
+        table = _read_binding_rows(
+            _build_binding_reader(owner, network, version_id, model.framework_name), names
         )
     except RunValuesNotKeptError:
         return {}
@@ -633,6 +638,42 @@ def _read_binding_counts(
     }
 
 
+_BindingReader = Callable[[frozenset[str], bool], RunValueTable]
+"""Reads the binding flags of the constraints named, over time or as totals alone."""
+
+
+def _build_binding_reader(
+    owner: Project, network: str, version_id: VersionId, framework_name: str
+) -> _BindingReader:
+    def read(names: frozenset[str], is_over_time: bool) -> RunValueTable:
+        return owner.read_run_values(
+            network,
+            RunValuesQuery(
+                kind=RunValueKind.BINDING,
+                names=names,
+                group_by=_list_row_keys(framework_name),
+                is_over_time=is_over_time,
+            ),
+            version_id=version_id,
+        )
+
+    return read
+
+
+def _read_binding_rows(read: _BindingReader, names: Sequence[str]) -> RunValueTable:
+    """Each row of ``names`` with the count of its cells that bind as its ``total``. A
+    constraint over a rolling window stores no total, so its cells are counted."""
+    totals = read(frozenset(names), False)
+    uncounted = frozenset(names) - {group.name for group in totals.groups}
+    if not uncounted:
+        return totals
+    counted = tuple(
+        replace(group, total=float(sum(value or 0.0 for value in group.values or ())))
+        for group in read(uncounted, True).groups
+    )
+    return replace(totals, groups=(*totals.groups, *counted))
+
+
 def _list_rows_by_binding_count(groups: Sequence[RunValueGroup]) -> list[dict[str, Any]]:
     return [
         {**_build_row_identity(group), "binding_count": int(group.total)}
@@ -644,15 +685,9 @@ def _build_constraint_rows_page(
     owner: Project, network: str, record: NetworkRecord, name: str, offset: int, count: int
 ) -> SummaryGroup:
     _validate_constraint_is_held(record, name)
-    table = owner.read_run_values(
-        network,
-        RunValuesQuery(
-            kind=RunValueKind.BINDING,
-            names=frozenset({name}),
-            group_by=_list_row_keys(record.framework_name),
-            is_over_time=False,
-        ),
-        version_id=record.version.version_id,
+    table = _read_binding_rows(
+        _build_binding_reader(owner, network, record.version.version_id, record.framework_name),
+        [name],
     )
     if not table.groups:
         raise ConstraintHasNoCellsError(name)
@@ -742,7 +777,8 @@ def _list_constraint_rows(
     identities: RunValueTable, tables: Mapping[RunValueKind, RunValueTable], window: Sequence[int]
 ) -> list[ConstraintRow]:
     """One row for each group of ``identities``, with null for a field whose table holds
-    no group of that row."""
+    no group of that row. A row over time whose total is NaN stored none, as a rolling
+    window's does not, and holds no total."""
     rows: dict[tuple[str | None, ...], ConstraintRow] = {
         group.group: {
             **_build_row_identity(group),  # type: ignore[typeddict-item]
@@ -754,7 +790,7 @@ def _list_constraint_rows(
     for kind, table in tables.items():
         for group in table.groups:
             row = rows[group.group]
-            if kind is not RunValueKind.DUAL or group.values is None:
+            if group.values is None or not (kind is RunValueKind.DUAL or math.isnan(group.total)):
                 row["totals"][kind.value] = serialize_json_number(group.total)  # type: ignore[assignment]
             row["cells"][kind.value] = (
                 None

@@ -185,6 +185,8 @@ def _iterate_refusals(node: Any) -> Iterator[ConstraintSyntaxError]:
             yield _build_token_refusal(build_refusal_message("window_size_whole"), size.symbol)
         elif size is not None and len(size.getText().lstrip("0")) > _MOST_SIZE_DIGITS:
             yield _build_token_refusal(build_refusal_message("number_too_large"), size.symbol)
+        elif size is not None and not size.getText().strip("0"):
+            yield _build_token_refusal(build_refusal_message("window_size_zero"), size.symbol)
     elif isinstance(node, ExpressionParser.ArgumentsContext):
         overs = [argument for argument in node.argument() if argument.OVER() is not None]
         if len(overs) > 1:
