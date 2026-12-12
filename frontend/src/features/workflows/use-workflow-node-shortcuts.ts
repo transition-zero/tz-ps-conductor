@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
+import { isKey } from "@/features/workflows/use-workflow-history-shortcuts";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 
 /**
@@ -18,7 +19,7 @@ export function useWorkflowNodeShortcuts(
 			act = actions.canMoveUp ? actions.moveUp : () => {};
 		else if (event.altKey && !isMod && event.key === "ArrowDown")
 			act = actions.canMoveDown ? actions.moveDown : () => {};
-		else if (isMod && !event.altKey && event.key.toLowerCase() === "d")
+		else if (isMod && !event.altKey && isKey(event, "d"))
 			act = actions.duplicate;
 		else if (isPlain && (event.key === "Backspace" || event.key === "Delete"))
 			act = actions.remove;
