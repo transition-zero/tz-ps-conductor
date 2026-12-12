@@ -266,6 +266,44 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 					},
 				],
 				[
+					"flags",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [{ kind: "boolean", is_nullable: false }],
+					},
+				],
+				[
+					"modes",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [
+							{
+								kind: "enum",
+								is_nullable: false,
+								allowed_values: ["fast", "slow"],
+							},
+						],
+					},
+				],
+				[
+					"things",
+					{
+						kind: "list",
+						is_nullable: true,
+						items: [
+							{
+								kind: "model",
+								is_nullable: false,
+								fields: [
+									{ name: "id", type: { kind: "string", is_nullable: false } },
+								],
+							},
+						],
+					},
+				],
+				[
 					"bounds",
 					{
 						kind: "model",

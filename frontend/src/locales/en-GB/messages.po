@@ -5254,6 +5254,7 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 #: src/features/runs/utils.ts
 #: src/features/series/cell-edits.ts
 #: src/features/workflows/workflow-change-fields.tsx
+#: src/features/workflows/workflow-list-items.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a number."
@@ -7175,6 +7176,7 @@ msgstr "Next page"
 
 #: src/features/visualisation/filters.ts
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-list-items.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "no"
@@ -8537,11 +8539,16 @@ msgstr "Required fields left empty"
 msgid "Reset"
 msgstr "Reset"
 
+#: src/features/workflows/workflow-step-field.tsx
+msgid "Reset {label} to default"
+msgstr "Reset {label} to default"
+
 #: src/features/components/column-chooser.tsx
 msgid "Reset column widths"
 msgstr "Reset column widths"
 
 #: src/features/components/utils.ts
+#: src/features/workflows/workflow-step-field.tsx
 msgid "Reset to default"
 msgstr "Reset to default"
 
@@ -11790,6 +11797,7 @@ msgstr "Years differ"
 
 #: src/features/visualisation/filters.ts
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-list-items.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "yes"

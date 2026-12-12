@@ -815,7 +815,7 @@ test("edits a mapping as rows", async () => {
 	);
 
 	// Assert
-	expect(tuneKeywords()).toBeUndefined();
+	expect(tuneKeywords()).toEqual({ options: {} });
 });
 
 test("edits one row of a mapping and keeps the others' values as they were", async () => {
@@ -895,6 +895,65 @@ test("edits a list", async () => {
 
 	// Assert
 	expect(tuneKeywords()).toEqual({ years: [2040] });
+
+	// Act
+	await userEvent.click(
+		step.getByRole("button", { name: "Remove 2040 from Years" }),
+	);
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ years: [] });
+});
+
+test("reads a list's items as the type they are declared to be", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const step = await pane();
+
+	// Act
+	await typeIn(await step.findByLabelText("Add to Years"), "2030.7{Enter}");
+	await typeIn(step.getByLabelText("Add to Years"), "lots{Enter}");
+
+	// Assert
+	expect(await step.findByText("Enter a number.")).toBeVisible();
+	expect(tuneKeywords()).toEqual({ years: [2030] });
+
+	// Act
+	await pressOpen(step.getByRole("combobox", { name: "Add to Flags" }));
+	await userEvent.click(await screen.findByRole("option", { name: "yes" }));
+	await pressOpen(step.getByRole("combobox", { name: "Add to Modes" }));
+	await userEvent.click(await screen.findByRole("option", { name: "slow" }));
+	await typeIn(step.getByLabelText("Things"), '[[{{"id": "a"}]');
+
+	// Assert
+	expect(tuneKeywords()).toEqual({
+		years: [2030],
+		flags: [true],
+		modes: ["slow"],
+		things: [{ id: "a" }],
+	});
+});
+
+test.each([
+	["options", "Options", { threads: 4 }],
+	["years", "Years", [2030]],
+])("resets %s to its default by removing it", async (name, label, value) => {
+	// Arrange
+	serveTune({ [name]: value as WorkflowValue });
+	await open("tune");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: `Reset ${label} to default` }),
+	);
+
+	// Assert
+	expect(tuneKeywords()).toBeUndefined();
+	expect(
+		step.queryByRole("button", { name: `Reset ${label} to default` }),
+	).toBeNull();
 });
 
 test("edits a model of plain fields as its fields", async () => {

@@ -1,17 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { readScalar } from "@/features/workflows/values";
+import { Button } from "@/ui/button";
+import { XIcon } from "@/ui/icons";
+import { Input } from "@/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
+
+const NUMBERS = new Set(["number", "integer"]);
 
 // An item as written, a year with no grouping: 2030, not 2,030.
 const written = (item: WorkflowValue) =>
 	typeof item === "string" ? item : JSON.stringify(item);
-
-import { Button } from "@/ui/button";
-import { XIcon } from "@/ui/icons";
-import { Input } from "@/ui/input";
-
-const NUMBERS = new Set(["number", "integer", "unknown"]);
 
 // A list may hold one value twice, so each copy is keyed by its value and its count.
 function keyItems(items: readonly WorkflowValue[]) {
@@ -36,13 +37,39 @@ export function WorkflowListItems({
 	onChange: (items: WorkflowValue[]) => void;
 }) {
 	const { t } = useLingui();
+	const problemId = useId();
 	const [adding, setAdding] = useState("");
-	const isNumber = itemType === undefined || NUMBERS.has(itemType.kind);
+	const [problem, setProblem] = useState(false);
+	const kind = itemType?.kind;
+	const isNumber = kind !== undefined && NUMBERS.has(kind);
+	const choices =
+		kind === "boolean"
+			? [
+					{ key: "yes", label: t`yes`, value: true },
+					{ key: "no", label: t`no`, value: false },
+				]
+			: kind === "enum"
+				? (itemType?.allowed_values ?? []).map((choice) => ({
+						key: choice,
+						label: choice,
+						value: choice as WorkflowValue,
+					}))
+				: undefined;
 	const add = () => {
 		const text = adding.trim();
 		if (text === "") return;
 		const number = Number(text);
-		onChange([...items, isNumber && Number.isFinite(number) ? number : text]);
+		if (isNumber && !Number.isFinite(number)) return setProblem(true);
+		onChange([
+			...items,
+			isNumber
+				? kind === "integer"
+					? Math.trunc(number)
+					: number
+				: kind === undefined || kind === "unknown"
+					? readScalar(text)
+					: text,
+		]);
 		setAdding("");
 	};
 	return (
@@ -67,19 +94,54 @@ export function WorkflowListItems({
 					))}
 				</ul>
 			)}
-			<Input
-				aria-label={t`Add to ${label}`}
-				value={adding}
-				placeholder={t`Add an item`}
-				inputMode={isNumber ? "decimal" : undefined}
-				onChange={(event) => setAdding(event.target.value)}
-				onBlur={add}
-				onKeyDown={(event) => {
-					if (event.key !== "Enter" && event.key !== ",") return;
-					event.preventDefault();
-					add();
-				}}
-			/>
+			{choices === undefined ? (
+				<Input
+					aria-label={t`Add to ${label}`}
+					aria-invalid={problem || undefined}
+					aria-describedby={problem ? problemId : undefined}
+					value={adding}
+					placeholder={t`Add an item`}
+					inputMode={isNumber ? "decimal" : undefined}
+					onChange={(event) => {
+						setAdding(event.target.value);
+						setProblem(false);
+					}}
+					onBlur={add}
+					onKeyDown={(event) => {
+						if (event.key !== "Enter" && event.key !== ",") return;
+						event.preventDefault();
+						add();
+					}}
+				/>
+			) : (
+				<Select
+					value={null}
+					items={choices.map((choice) => ({
+						value: choice.key,
+						label: choice.label,
+					}))}
+					onValueChange={(key) => {
+						const chosen = choices.find((choice) => choice.key === key);
+						if (chosen !== undefined) onChange([...items, chosen.value]);
+					}}
+				>
+					<SelectTrigger aria-label={t`Add to ${label}`} className="w-full">
+						<span className="text-foreground-faint">{t`Add an item`}</span>
+					</SelectTrigger>
+					<SelectContent>
+						{choices.map((choice) => (
+							<SelectItem key={choice.key} value={choice.key}>
+								{choice.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			)}
+			{problem && (
+				<p id={problemId} className="text-xs text-destructive">
+					{t`Enter a number.`}
+				</p>
+			)}
 		</div>
 	);
 }

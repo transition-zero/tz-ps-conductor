@@ -20,6 +20,16 @@ export type ValueControlKind =
 // A model of plain fields is a row of its own controls; anything else opens as JSON.
 const FLAT_KINDS = new Set(["string", "number", "integer", "boolean", "enum"]);
 
+// A list of these is a row of items; a list of anything else opens as JSON.
+const ITEM_KINDS = new Set([
+	"string",
+	"number",
+	"integer",
+	"boolean",
+	"enum",
+	"unknown",
+]);
+
 const isScalar = (value: unknown) =>
 	["string", "number", "boolean"].includes(typeof value);
 
@@ -52,10 +62,14 @@ export function controlFor(
 		case "attribute_changes":
 			return "changes";
 		case "list":
-		case "tuple":
-			return value == null || (Array.isArray(value) && value.every(isScalar))
+		case "tuple": {
+			const kinds = new Set((type.items ?? []).map((item) => item.kind));
+			return [...kinds].every((kind) => ITEM_KINDS.has(kind)) &&
+				kinds.size <= 1 &&
+				(value == null || (Array.isArray(value) && value.every(isScalar)))
 				? "list"
 				: "json";
+		}
 		case "model":
 			return (type.fields ?? []).every((field) =>
 				FLAT_KINDS.has(field.type.kind),

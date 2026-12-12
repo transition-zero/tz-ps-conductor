@@ -31,6 +31,7 @@ import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-m
 import type { WorkflowValueChange } from "@/features/workflows/workflow-value-control";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Link2Icon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
@@ -279,7 +280,7 @@ function WorkflowStepFieldFixed({
 					label={label}
 					items={Array.isArray(value) ? (value as WorkflowValue[]) : []}
 					itemType={type.items?.[0]}
-					onChange={(items) => onChange(items.length === 0 ? undefined : items)}
+					onChange={onChange}
 				/>
 			);
 		case "mapping":
@@ -287,9 +288,7 @@ function WorkflowStepFieldFixed({
 				<WorkflowMappingRows
 					label={label}
 					entries={isPlainObject(value) ? value : {}}
-					onChange={(entries) =>
-						onChange(Object.keys(entries).length === 0 ? undefined : entries)
-					}
+					onChange={onChange}
 				/>
 			);
 		case "fields": {
@@ -448,15 +447,29 @@ export function WorkflowStepField({
 		<WorkflowStepFieldBox
 			label={label}
 			control={(id) => (
-				<WorkflowStepFieldFixed
-					id={id}
-					label={label}
-					type={parameter.type}
-					value={value}
-					placeholder={placeholder}
-					scope={scope}
-					onChange={onChange}
-				/>
+				<>
+					<WorkflowStepFieldFixed
+						id={id}
+						label={label}
+						type={parameter.type}
+						value={value}
+						placeholder={placeholder}
+						scope={scope}
+						onChange={onChange}
+					/>
+					{value !== undefined &&
+						["list", "mapping"].includes(controlFor(parameter.type, value)) && (
+							<Button
+								variant="ghost"
+								size="sm"
+								className="w-fit"
+								aria-label={t`Reset ${label} to default`}
+								onClick={() => onChange(undefined)}
+							>
+								{t`Reset to default`}
+							</Button>
+						)}
+				</>
 			)}
 			link={
 				parameter.type.kind === "expression" ? undefined : (
