@@ -10394,6 +10394,7 @@ msgstr "Table status"
 msgid "Take over"
 msgstr "Take over"
 
+#: src/features/workflows/workflow-network-choice.tsx
 #: src/features/workflows/workflow-reference-menu.tsx
 msgid "Taken by {loop}"
 msgstr "Taken by {loop}"

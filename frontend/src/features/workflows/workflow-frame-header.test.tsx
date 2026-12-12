@@ -138,6 +138,28 @@ test("refuses a pass limit below one", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("refuses a fractional pass limit", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Most passes of raise-loop" }),
+	);
+	const field = await screen.findByRole("textbox", {
+		name: "Most passes of raise-loop",
+	});
+	await userEvent.clear(field);
+	await userEvent.type(field, "2.9{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText("Enter a whole number of at least 1."),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("reads a loop's pass limit from an input", async () => {
 	// Arrange
 	serve({

@@ -248,7 +248,10 @@ function WorkflowFixedControl({
 						if (!read.ok || read.value === undefined || type.kind !== "integer")
 							return read;
 						const whole = Math.trunc(read.value);
-						if (atLeast !== undefined && whole < atLeast) {
+						if (
+							atLeast !== undefined &&
+							(whole !== read.value || whole < atLeast)
+						) {
 							const least = i18n.number(atLeast);
 							return {
 								ok: false,
