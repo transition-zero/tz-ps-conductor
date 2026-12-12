@@ -220,6 +220,23 @@ test("offers a step in a loop body neither the steps before the loop nor an item
 	).toBeNull();
 });
 
+test("finds a loop's values by the words the menu shows", async () => {
+	// Arrange
+	await open();
+	const step = await pill("Change step raise");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Net: loop input" }),
+	);
+	const menu = within(await screen.findByRole("dialog"));
+
+	// Act
+	await userEvent.type(menu.getByPlaceholderText("Find a value"), "pass");
+
+	// Assert
+	expect(menu.getByRole("option", { name: /The pass's input/ })).toBeVisible();
+	expect(menu.queryByRole("option", { name: /^solve\b/ })).toBeNull();
+});
+
 test("returns a read value to a fixed one", async () => {
 	// Arrange
 	serve(

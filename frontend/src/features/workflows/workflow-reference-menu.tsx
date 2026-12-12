@@ -65,10 +65,13 @@ export function WorkflowReferenceMenu({
 	const itemOf = (offer: ReferenceOffer): WorkflowPickerItem => {
 		const written = formatReference(offer.reference);
 		const isLoop = offer.group === "loop";
+		const label = isLoop
+			? (loopWords[offer.reference.kind] ?? written)
+			: written;
 		return {
 			key: `${offer.group}:${written}`,
-			label: isLoop ? (loopWords[offer.reference.kind] ?? written) : written,
-			keywords: [written],
+			label,
+			keywords: [written, label],
 			detail: typeWord(offer.type),
 			isCode: !isLoop,
 			className: isLoop ? undefined : "text-brand",
