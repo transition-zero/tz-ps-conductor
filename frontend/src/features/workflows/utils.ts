@@ -1,14 +1,12 @@
 import { t } from "@lingui/core/macro";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
-import {
-	getGetWorkflowQueryOptions,
-	getWorkflow,
-} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
@@ -33,19 +31,21 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	);
 
 /**
- * The current version of a stored workflow. Every read of it keeps the newer of what
- * it read and what the cache holds, since a read that started earlier can land later.
+ * The current version of a stored workflow. Every write of it, read or set, keeps the
+ * newer of what it writes and what the cache holds, since a read that started earlier
+ * can land later.
  */
 export const storedWorkflowQueryOptions = (project: string, name: string) =>
 	getGetWorkflowQueryOptions(project, name, undefined, {
 		query: {
-			queryFn: async ({ client, queryKey, signal }) => {
-				const read = await getWorkflow(project, name, undefined, { signal });
-				const held = client.getQueryData<StoredWorkflow>(queryKey);
-				return held !== undefined &&
-					held.version.version_number > read.version.version_number
-					? held
-					: read;
+			// Runs on a `select`'s result too, so a read of this query selects nothing.
+			structuralSharing: (held: unknown, next: unknown) => {
+				const kept = held as StoredWorkflow | undefined;
+				const written = next as StoredWorkflow;
+				return kept !== undefined &&
+					kept.version.version_number > written.version.version_number
+					? kept
+					: replaceEqualDeep(kept, written);
 			},
 		},
 	});

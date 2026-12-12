@@ -965,14 +965,11 @@ function WorkflowVersionList({
 			const key = getGetWorkflowQueryKey(project, name);
 			// A read under way may have started before the newer version was saved.
 			await queryClient.cancelQueries({ queryKey: key, exact: true });
-			// Not through the cache's own read, which a restore's answer cancels, and a
+			// Not through the cache's own read, which another write's re-read cancels, and a
 			// cancelled read settles with the older version cached.
-			const read = await getWorkflow(project, name, undefined, { signal });
-			const installed = queryClient.setQueryData<StoredWorkflow>(key, (held) =>
-				held !== undefined &&
-				held.version.version_number > read.version.version_number
-					? held
-					: read,
+			const installed = queryClient.setQueryData<StoredWorkflow>(
+				key,
+				await getWorkflow(project, name, undefined, { signal }),
 			);
 			const listKey = getListWorkflowVersionsQueryOptions(
 				project,

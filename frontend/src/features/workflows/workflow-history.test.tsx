@@ -4,6 +4,7 @@ import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workf
 import {
 	getGetWorkflowMockHandler,
 	getListWorkflowVersionsMockHandler,
+	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
@@ -400,6 +401,50 @@ test("reads the versions again when the workflow read is newer than every one li
 			"v13d ago",
 		]),
 	);
+});
+
+test("keeps a newer version the versions read in over a save that answers after it", async () => {
+	// Arrange
+	const V5 = versionOf(5, 1);
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => ({ ...form, description: "Edited" }),
+				{ base: { form: RAISE_GAS, baseVersionId: V3.version.version_id } },
+			),
+	);
+	const { waiting, release } = gate();
+	onTestFinished(release);
+	server.use(
+		getSaveWorkflowMockHandler(async () => {
+			await waiting;
+			return V4;
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	serve([V1, V2, V3, V4, V5]);
+	await openList();
+	await badge("V5, open versions");
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(),
+	);
+	expect(await badge("V5, open versions")).toBeVisible();
+	expect(screen.queryByText("Saved")).toBeNull();
 });
 
 test("offers no way back to the latest version the workflow read is still behind", async () => {

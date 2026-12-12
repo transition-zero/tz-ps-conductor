@@ -101,11 +101,6 @@ export function useSaveWorkflow(): {
 		},
 		// The server holds the save whatever happens here: nothing below may fail it.
 		onSuccess: async ({ saved, sending }) => {
-			// A read started before the save could land after it and show the older version.
-			await queryClient.cancelQueries({
-				queryKey: getGetWorkflowQueryKey(project, workflow),
-				exact: true,
-			});
 			queryClient.setQueryData(
 				getGetWorkflowQueryKey(project, workflow),
 				saved,
@@ -152,10 +147,15 @@ export function useSaveWorkflow(): {
 						queryKey: getGetWorkflowQueryKey(project, workflow),
 						exact: true,
 					});
-					const read = await queryClient.fetchQuery({
+					const fetched = await queryClient.fetchQuery({
 						...storedWorkflowQueryOptions(project, workflow),
 						staleTime: 0,
 					});
+					// The answer as read, which the cache keeps only when it is the newer.
+					const read =
+						queryClient.getQueryData<StoredWorkflow>(
+							getGetWorkflowQueryKey(project, workflow),
+						) ?? fetched;
 					if (sending.baseVersionId !== undefined)
 						useWorkflowSaved
 							.getState()
