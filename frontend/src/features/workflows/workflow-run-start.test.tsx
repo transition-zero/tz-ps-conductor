@@ -719,6 +719,7 @@ test("sends a new key once the runs read after a server error list the run as en
 	await open();
 	await userEvent.click(await runButton());
 	await screen.findByText("The server failed.");
+	await screen.findByRole("treeitem", { name: /^Load step load, Failed/ });
 
 	// Act
 	await userEvent.click(await runButton());
