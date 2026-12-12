@@ -348,3 +348,60 @@ test("editing a chip keeps the selection", async () => {
 	// Assert
 	expect(router.state.location.search).toMatchObject({ step: "load" });
 });
+
+test("keeps Use a fixed value and Show more whatever the search", async () => {
+	// Arrange
+	serve(withSteps(load, { ...capped, input: { $var: "gas_price" } }));
+	await open();
+	const step = await pill("Capped step capped");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Limit: gas_price" }),
+	);
+	const menu = within(await screen.findByRole("dialog"));
+
+	// Act
+	await userEvent.type(menu.getByRole("combobox", { name: /Search/ }), "zzz");
+
+	// Assert
+	expect(menu.getByRole("option", { name: "Use a fixed value" })).toBeVisible();
+	expect(menu.getByRole("option", { name: /^Show \d+ more/ })).toBeVisible();
+});
+
+test("finds a value by its name, not by the name of its group", async () => {
+	// Arrange
+	serve(withSteps(load, capped));
+	await open();
+	const step = await pill("Capped step capped");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read limit from…" }),
+	);
+	const menu = within(await screen.findByRole("dialog"));
+
+	// Act
+	await userEvent.type(
+		menu.getByRole("combobox", { name: /Search/ }),
+		"inputs",
+	);
+
+	// Assert
+	expect(menu.queryByRole("option", { name: /gas_price/ })).toBeNull();
+});
+
+test("counts one value that does not fit in the singular", async () => {
+	// Arrange
+	serve(withSteps(capped));
+	await open();
+	const step = await pill("Capped step capped");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Read limit from…" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("option", {
+			name: "Show 1 more that does not fit",
+		}),
+	).toBeVisible();
+});

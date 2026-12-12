@@ -1362,6 +1362,10 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
+#: src/features/workflows/workflow-reference-menu.tsx
+msgid "{hidden, plural, one {Show # more that does not fit} other {Show # more that do not fit}}"
+msgstr "{hidden, plural, one {Show # more that does not fit} other {Show # more that do not fit}}"
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "{highs} comes with Conductor. Use Gurobi if you have a licence."
 msgstr "{highs} comes with Conductor. Use Gurobi if you have a licence."
@@ -9226,10 +9230,6 @@ msgstr "Show {display}"
 #: src/features/components/column-chooser.tsx
 msgid "Show {display} (required)"
 msgstr "Show {display} (required)"
-
-#: src/features/workflows/workflow-reference-menu.tsx
-msgid "Show {hidden} more that do not fit"
-msgstr "Show {hidden} more that do not fit"
 
 #: src/features/visualisation/table-settings.tsx
 msgid "Show {label}"

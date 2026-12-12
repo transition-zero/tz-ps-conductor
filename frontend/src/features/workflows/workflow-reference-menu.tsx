@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { type ReactNode, useState } from "react";
@@ -92,7 +93,10 @@ export function WorkflowReferenceMenu({
 					? [
 							{
 								key: "show-more",
-								label: t`Show ${hidden} more that do not fit`,
+								label: plural(hidden, {
+									one: "Show # more that does not fit",
+									other: "Show # more that do not fit",
+								}),
 								className: "text-foreground-faint",
 								keepsOpen: true,
 								onSelect: () => setShowsAll(true),

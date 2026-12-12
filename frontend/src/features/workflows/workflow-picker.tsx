@@ -31,6 +31,14 @@ export interface WorkflowPickerGroup {
 	items: WorkflowPickerItem[];
 }
 
+// A row's value is its unique key, which may name its group; a search reads only its words.
+const findByKeywords = (_: string, search: string, keywords?: string[]) =>
+	(keywords ?? []).some((keyword) =>
+		keyword.toLowerCase().includes(search.trim().toLowerCase()),
+	)
+		? 1
+		: 0;
+
 /** A searchable list of choices in a popover, opened from a chip or a field. */
 export function WorkflowPicker({
 	label,
@@ -93,7 +101,7 @@ export function WorkflowPicker({
 				{children}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-72 gap-0 p-0">
-				<Command>
+				<Command filter={findByKeywords}>
 					<CommandInput
 						placeholder={placeholder}
 						value={search}
