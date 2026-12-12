@@ -1939,6 +1939,10 @@ msgstr "{name}: {0}"
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
 
+#: src/features/workflows/use-workflow-run-ended.ts
+msgid "{name}: {word}"
+msgstr "{name}: {word}"
+
 #: src/features/expressions/reading.ts
 msgid "{name}'s {step}"
 msgstr "{name}'s {step}"
@@ -3565,6 +3569,7 @@ msgid "Cancel import"
 msgstr "Cancel import"
 
 #: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
 msgid "Cancel run"
 msgstr "Cancel run"
 
@@ -4325,6 +4330,10 @@ msgstr "Could not cancel the export. Try again."
 #: src/features/networks/import-tray-row.tsx
 msgid "Could not cancel the import. Try again."
 msgstr "Could not cancel the import. Try again."
+
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
+msgid "Could not cancel the run"
+msgstr "Could not cancel the run"
 
 #: src/features/runs/cancel-solve.tsx
 msgid "Could not cancel the solve. Try again."
@@ -6803,6 +6812,10 @@ msgstr "Keep my changes"
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Keep one dashboard that shows before a solve"
 msgstr "Keep one dashboard that shows before a solve"
+
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
+msgid "Keep running"
+msgstr "Keep running"
 
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
@@ -11963,6 +11976,7 @@ msgstr "Try again, or switch to another tab."
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 #: src/features/workflows/use-start-workflow-run.ts
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
 msgid "Try again."
 msgstr "Try again."
 
@@ -12196,6 +12210,7 @@ msgstr "V…"
 #: src/features/solve/logs-sheet.tsx
 #: src/features/solve/run-outcome.tsx
 #: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
 msgid "v{0}"
 msgstr "v{0}"
 
