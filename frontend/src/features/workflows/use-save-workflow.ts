@@ -156,7 +156,7 @@ export function useSaveWorkflow(): {
 						...storedWorkflowQueryOptions(project, workflow),
 						staleTime: 0,
 					});
-					// The answer as read, which the cache keeps only when it is the newer.
+					// The cache keeps a newer version written while this was read over its answer.
 					const read =
 						queryClient.getQueryData<StoredWorkflow>(
 							getGetWorkflowQueryKey(project, workflow),
