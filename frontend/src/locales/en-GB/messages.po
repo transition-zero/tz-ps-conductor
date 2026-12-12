@@ -39,6 +39,7 @@ msgstr ".nc file"
 msgid "· gives"
 msgstr "· gives"
 
+#: src/features/workflows/workflow-condition-test.tsx
 #: src/features/workflows/workflow-reference-chip.tsx
 #: src/features/workflows/workflow-value-chip.tsx
 msgid "· needs a source"
@@ -10590,6 +10591,10 @@ msgstr "That change is refused: the first step of {frame} would read what it doe
 #: src/features/workflows/use-workflow-frame-edit.ts
 msgid "That change is refused: the step after {frame} would read what it no longer gives."
 msgstr "That change is refused: the step after {frame} would read what it no longer gives."
+
+#: src/features/workflows/use-workflow-frame-edit.ts
+msgid "That change is refused: the step catalog has not loaded."
+msgstr "That change is refused: the step catalog has not loaded."
 
 #: src/features/workflows/use-workflow-frame-edit.ts
 msgid "That change is refused: the stop test of {frame} would read what it no longer can."

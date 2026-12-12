@@ -3,12 +3,15 @@ import type { WorkflowForEachNode } from "@tz-ps-conductor/sdk/generated/model/w
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { findNode, listFinishedWhen } from "@/features/workflows/form";
+import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	renderWithRouter,
@@ -30,10 +33,18 @@ import {
 const serve = (form: WorkflowForm) =>
 	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
 
-const open = (step: string) =>
-	renderWithRouter({
+const open = async (step: string) => {
+	const result = await renderWithRouter({
 		initialLocation: `/projects/Demo/workflows/raise-gas?tab=step&step=${step}`,
 	});
+	const { queryClient } = result;
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(stepListQueryOptions().queryKey),
+		).toBeDefined(),
+	);
+	return result;
+};
 
 const pane = async () => within(await screen.findByRole("tabpanel"));
 
@@ -104,6 +115,34 @@ test("edits a loop's fields, and the header follows", async () => {
 	).toHaveTextContent("carry on");
 });
 
+test("refuses a frame edit while the step catalog is unavailable", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler(() => {
+			throw HttpResponse.json({ detail: "down" }, { status: 500 });
+		}),
+	);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Demo/workflows/raise-gas?tab=step&step=raise-loop",
+	});
+	const step = await pane();
+
+	// Act
+	await userEvent.click(await step.findByLabelText("At most"));
+	const box = await screen.findByRole("textbox", { name: "At most" });
+	await userEvent.clear(box);
+	await userEvent.type(box, "5{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"That change is refused: the step catalog has not loaded.",
+		),
+	).toBeVisible();
+	expect(draftNode<WorkflowLoopUntilNode>("raise-loop")).toBeUndefined();
+});
+
 test("edits each test of a loop", async () => {
 	// Arrange
 	const loopNode = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
@@ -147,6 +186,37 @@ test("edits each test of a loop", async () => {
 		condition: { $var: "gas_price" },
 		value: { $output: "raise" },
 	});
+});
+
+test("keeps focus on a loop test's field when the edit moves the test down the body", async () => {
+	// Arrange
+	const loopNode = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				...loopNode,
+				body: [
+					...loopNode.body,
+					{ kind: "finished_when", condition: null, value: null },
+				],
+			},
+		],
+	});
+	await open("raise-loop");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: "Gives (1): solve.network" }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^raise/ }));
+
+	// Assert
+	expect(
+		await step.findByRole("button", { name: /^Gives \(1\): raise/ }),
+	).toHaveFocus();
 });
 
 test("sets a for each's start from the Step tab, and clears it", async () => {

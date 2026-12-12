@@ -18,13 +18,17 @@ export function useWorkflowFrameEdit() {
 	const { edit } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	return (change: (form: WorkflowForm) => WorkflowForm, coalesce?: string) => {
+		if (steps === undefined) {
+			toast.add({
+				title: t`That change is refused: the step catalog has not loaded.`,
+				type: "error",
+			});
+			return;
+		}
 		let blocked: FrameEditBlocked | undefined;
 		edit((current) => {
 			const next = change(current);
-			blocked =
-				steps === undefined
-					? undefined
-					: findFrameEditBreak(current, next, steps);
+			blocked = findFrameEditBreak(current, next, steps);
 			return blocked === undefined ? next : current;
 		}, coalesce);
 		if (blocked === undefined) return;

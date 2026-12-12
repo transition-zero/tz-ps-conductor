@@ -130,9 +130,9 @@ export function readCondition(
 
 /** A test as the form holds it; a test that reads nothing is null. */
 export function writeTest(test: ConditionTest): WorkflowValue | null {
-	if (test.left === null) return null;
-	const left = buildReferenceValue(test.left);
 	const { operator, right } = test;
+	if (test.left === null && operator === null) return null;
+	const left = test.left === null ? null : buildReferenceValue(test.left);
 	const written: WorkflowValue =
 		operator === null
 			? left

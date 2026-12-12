@@ -216,11 +216,12 @@ export function WorkflowFrameHeader({
 				{givesOf(0, first?.value)}
 			</>
 		);
+		const places = rest.map((_, at) => `test-${at}`);
 		more = rest.map((test, at) => {
 			const index = at + 1;
 			return (
 				<span
-					key={node.body.indexOf(test)}
+					key={places[at]}
 					className="group/test flex min-w-0 flex-wrap items-center gap-1.5 ps-14"
 				>
 					<Glue>{t`or`}</Glue>

@@ -10,6 +10,7 @@ import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-m
 import { cn } from "@/lib/utils";
 
 export function WorkflowReferenceChip({
+	id,
 	reference,
 	wants,
 	scope,
@@ -23,6 +24,7 @@ export function WorkflowReferenceChip({
 	describedBy,
 	isLoopTest = false,
 }: {
+	id?: string;
 	reference: Reference;
 	wants?: Wants;
 	scope: Scope;
@@ -63,6 +65,7 @@ export function WorkflowReferenceChip({
 		);
 	return (
 		<WorkflowReferenceMenu
+			id={id}
 			scope={scope}
 			wants={wants}
 			label={name}

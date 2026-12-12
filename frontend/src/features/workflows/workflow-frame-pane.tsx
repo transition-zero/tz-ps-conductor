@@ -124,6 +124,8 @@ export function WorkflowFramePane({
 		const tests = listFinishedWhen(node);
 		const shown = tests.length === 0 ? [undefined] : tests;
 		const isNumbered = shown.length > 1;
+		// Keyed by ordinal, which an edit keeps, not by body position, which it moves.
+		const places = shown.map((_, at) => `test-${at}`);
 		fields = (
 			<>
 				{shown.flatMap((test, index) => {
@@ -132,10 +134,9 @@ export function WorkflowFramePane({
 						? t`Finished when (${n})`
 						: t`Finished when`;
 					const gives = isNumbered ? t`Gives (${n})` : t`Gives`;
-					const at = test === undefined ? -1 : node.body.indexOf(test);
 					return [
 						<WorkflowFramePaneField
-							key={`condition:${at}`}
+							key={`condition:${places[index]}`}
 							label={finished}
 							isGone={readsGone(test?.condition, endScope, variables, true)}
 							control={({ describedBy }) => (
@@ -159,7 +160,7 @@ export function WorkflowFramePane({
 							)}
 						/>,
 						<WorkflowFramePaneField
-							key={`value:${at}`}
+							key={`value:${places[index]}`}
 							label={gives}
 							isGone={readsGone(test?.value, endScope, variables)}
 							control={(described) => (

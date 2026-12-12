@@ -108,6 +108,7 @@ export function WorkflowConditionControl({
 					{...shared}
 					test={test}
 					label={label}
+					chooserId={`${chooserId}-0`}
 					onChange={(next) => onChange(writeTest(next))}
 				/>
 				{test.left !== null && (
@@ -183,7 +184,10 @@ export function WorkflowConditionControl({
 							<button
 								type="button"
 								aria-label={t`Remove test ${n} of ${named}`}
-								onClick={() => write(parts.filter((_, index) => index !== at))}
+								onClick={() => {
+									write(parts.filter((_, index) => index !== at));
+									setFocusedPart(Math.min(at, parts.length - 2));
+								}}
 								className="grid size-4 cursor-pointer place-items-center rounded-sm text-foreground-faint hover:text-foreground"
 							>
 								<XIcon aria-hidden className="size-3" />
