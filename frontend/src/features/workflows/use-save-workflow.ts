@@ -147,6 +147,11 @@ export function useSaveWorkflow(): {
 		onError: async (error, sending) => {
 			if (error instanceof ApiError && error.status === 412) {
 				try {
+					// A read under way may have started before the save that made this one stale.
+					await queryClient.cancelQueries({
+						queryKey: getGetWorkflowQueryKey(project, workflow),
+						exact: true,
+					});
 					const read = await queryClient.fetchQuery({
 						...getGetWorkflowQueryOptions(project, workflow),
 						staleTime: 0,
@@ -174,11 +179,18 @@ export function useSaveWorkflow(): {
 						},
 					},
 				}));
+			if (typeof problem?.detail === "string") {
+				refuse(problem.detail);
+				return;
+			}
+			const isKept = await useWorkflowDrafts
+				.getState()
+				.flush()
+				.catch(() => false);
 			refuse(
-				problem?.detail ??
-					(useWorkflowDrafts.getState().refused
-						? t`The server did not answer.`
-						: t`The server did not answer. Your changes are kept in this browser.`),
+				isKept
+					? t`The server did not answer. Your changes are kept in this browser.`
+					: t`The server did not answer.`,
 			);
 		},
 	});

@@ -640,8 +640,8 @@ const refuseSave = () =>
 						{
 							location: "body.workflow.steps.1.body.2.keywords.p_nom",
 							message: "Amount needs a number.",
-							step_id: "raise",
-							parameter: "p_nom",
+							step_id: null,
+							parameter: null,
 						},
 					],
 				},
@@ -843,6 +843,31 @@ test("says when the server did not answer", async () => {
 			"The server did not answer. Your changes are kept in this browser.",
 		),
 	).toBeVisible();
+});
+
+test("keeps the changes in this browser before saying so", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(() => {
+			throw HttpResponse.error();
+		}),
+	);
+	await open();
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The server did not answer. Your changes are kept in this browser.",
+		),
+	).toBeVisible();
+	expect(localStorage.getItem("conductor:workflow-drafts")).toContain(
+		'"default":50',
+	);
 });
 
 test("says only that the server did not answer when the browser refused the changes", async () => {
