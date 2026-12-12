@@ -283,6 +283,36 @@ test("says why a step cannot go before a loop whose first step would not take it
 	expect(draftForm()).toBeUndefined();
 });
 
+test("says why a step cannot go before an If whose branches would then give different types", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+			conditionNode("check", true, [
+				{
+					kind: "step",
+					id: "reload",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+			]),
+		],
+	});
+	await open();
+
+	// Act
+	await addFrom("Add a step after load", "Solve");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Solve cannot go here: the branches of check would give different types.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("names a second Calculate calculate-2", async () => {
 	// Arrange
 	await open();

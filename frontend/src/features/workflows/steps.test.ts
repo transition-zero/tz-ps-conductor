@@ -576,3 +576,134 @@ test("refuses to copy a loop whose passes would not give back what the loop give
 	// Assert
 	expect(copied).toEqual({ blockedBy: "again", reason: "carries" });
 });
+
+const reload = (id: string) => ({
+	kind: "step" as const,
+	id,
+	step: "workflow.load",
+	input: { $var: "base" },
+});
+
+const loopOver = (
+	id: string,
+	body: WorkflowForm["steps"],
+	kind: "loop_until" | "for_each" = "loop_until",
+): WorkflowForm["steps"][number] =>
+	kind === "loop_until"
+		? { kind, id, max_passes: 3, on_limit: "stop", body }
+		: { kind, id, items: { $var: "base" }, body };
+
+const afterLoad = (...steps: WorkflowForm["steps"]): WorkflowForm => ({
+	...LOAD_SAVE,
+	steps: [LOAD_SAVE.steps[0] as WorkflowForm["steps"][number], ...steps],
+});
+
+test("refuses a step before an If whose branches would then give different types", () => {
+	// Arrange
+	const form = afterLoad(conditionNode("check", true, [reload("reload")]));
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const solve = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.solve"),
+	);
+	const change = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.change"),
+	);
+
+	// Assert
+	expect(solve).toEqual({ blockedBy: "check", reason: "branches" });
+	expect(change).toHaveProperty("id", "change");
+});
+
+test("refuses a step before a for each whose passes would not give back what it gives", () => {
+	// Arrange
+	const form = afterLoad(
+		conditionNode("check", true, [
+			loopOver("each", [reload("reload")], "for_each"),
+		]),
+	);
+
+	// Act
+	const blocked = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		named("workflow.calculate"),
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "each", reason: "carries" });
+});
+
+test("copies a loop whose passes already do not give back what it starts from", () => {
+	// Arrange
+	const form = afterLoad(
+		loopOver("again", [{ kind: "step", id: "solve", step: "workflow.solve" }]),
+	);
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "again");
+
+	// Assert
+	expect(copied).toHaveProperty("id", "again-2");
+});
+
+test("names the loop first in a copied If's branch that its copy could not start", () => {
+	// Arrange
+	const solve = (id: string) => ({
+		kind: "step" as const,
+		id,
+		step: "workflow.solve",
+	});
+	const form = afterLoad(
+		conditionNode(
+			"check",
+			true,
+			[loopOver("again", [reload("reload")]), solve("solve")],
+			[solve("other-solve")],
+		),
+	);
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "check");
+
+	// Assert
+	expect(copied).toEqual({ blockedBy: "again", reason: "carries" });
+});
+
+test("lets a step go before an If whose branches already give different types", () => {
+	// Arrange
+	const form = afterLoad(
+		conditionNode(
+			"check",
+			true,
+			[reload("reload")],
+			[
+				{
+					kind: "step",
+					id: "solve",
+					step: "workflow.solve",
+					input: { $output: "load" },
+				},
+			],
+		),
+	);
+
+	// Act
+	const solve = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		named("workflow.solve"),
+	);
+
+	// Assert
+	expect(solve).toHaveProperty("id", "solve-2");
+});

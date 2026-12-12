@@ -1401,6 +1401,14 @@ msgid "{id} cannot be duplicated: its copy would start from what it gives, and i
 msgstr "{id} cannot be duplicated: its copy would start from what it gives, and its passes give something else."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be duplicated: the branches of {frame} would give different types."
+msgstr "{id} cannot be duplicated: the branches of {frame} would give different types."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be duplicated: the branches of its copy would give different types."
+msgstr "{id} cannot be duplicated: the branches of its copy would give different types."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be duplicated: the first step of {frame} would read what it gives."
 msgstr "{id} cannot be duplicated: the first step of {frame} would read what it gives."
 
@@ -1502,6 +1510,10 @@ msgstr "{label} between {from} and {to}"
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot go here: {frame} would start from what it gives, and its passes give something else."
 msgstr "{label} cannot go here: {frame} would start from what it gives, and its passes give something else."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot go here: the branches of {frame} would give different types."
+msgstr "{label} cannot go here: the branches of {frame} would give different types."
 
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot go here: the first step of {frame} would read what it gives."

@@ -13,6 +13,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	conditionNode,
 	GENERATOR_HANDLERS,
 	pressOpen,
 	RAISE_GAS,
@@ -144,6 +145,55 @@ test("says why a loop whose copy would not take what it gives cannot be duplicat
 	expect(
 		await screen.findByText(
 			"raise-loop cannot be duplicated: the first step of its copy would read what it gives.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("names the loop in a copied If's branch that its copy could not start", async () => {
+	// Arrange
+	const solve = (id: string) => ({
+		kind: "step" as const,
+		id,
+		step: "workflow.solve",
+	});
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+			conditionNode(
+				"check",
+				true,
+				[
+					{
+						kind: "loop_until",
+						id: "again",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [
+							{
+								kind: "step",
+								id: "reload",
+								step: "workflow.load",
+								input: { $var: "base" },
+							},
+						],
+					},
+					solve("solve"),
+				],
+				[solve("other-solve")],
+			),
+		],
+	});
+	await open();
+
+	// Act
+	await choose("check", /^Duplicate/);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"check cannot be duplicated: again would start from what it gives, and its passes give something else.",
 		),
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();

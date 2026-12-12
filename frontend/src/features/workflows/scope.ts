@@ -361,6 +361,29 @@ export function isLoopKept(
 	});
 }
 
+/**
+ * Whether both branches of the If `id` give one type, as the server's check requires. An
+ * empty branch gives what flows into the If.
+ */
+export function isIfKept(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): boolean {
+	const node = findNode(form, id);
+	if (node?.kind !== "condition") return true;
+	const [then, otherwise] = (["then", "otherwise"] as const).map(
+		(branch) =>
+			findFlowingAt(form, steps, {
+				block: { owner: id, branch },
+				index: listShown(getBlock(form, { owner: id, branch })).length,
+			}).type,
+	);
+	return (
+		then === undefined || otherwise === undefined || isSameType(then, otherwise)
+	);
+}
+
 export interface ReferenceOffer {
 	reference: Reference;
 	type: WorkflowStepValueType | undefined;

@@ -58,13 +58,18 @@ export function useWorkflowNodeActions(id: string) {
 		select(id);
 	};
 	const describeCopyRefusal = ({ blockedBy: frame, reason }: Blocked) => {
-		if (frame !== id)
-			return reason === "reads"
-				? t`${id} cannot be duplicated: the first step of ${frame} would read what it gives.`
-				: t`${id} cannot be duplicated: ${frame} would start from what it gives, and its passes give something else.`;
-		return reason === "reads"
-			? t`${id} cannot be duplicated: the first step of its copy would read what it gives.`
-			: t`${id} cannot be duplicated: its copy would start from what it gives, and its passes give something else.`;
+		if (frame !== id) {
+			if (reason === "reads")
+				return t`${id} cannot be duplicated: the first step of ${frame} would read what it gives.`;
+			return reason === "carries"
+				? t`${id} cannot be duplicated: ${frame} would start from what it gives, and its passes give something else.`
+				: t`${id} cannot be duplicated: the branches of ${frame} would give different types.`;
+		}
+		if (reason === "reads")
+			return t`${id} cannot be duplicated: the first step of its copy would read what it gives.`;
+		return reason === "carries"
+			? t`${id} cannot be duplicated: its copy would start from what it gives, and its passes give something else.`
+			: t`${id} cannot be duplicated: the branches of its copy would give different types.`;
 	};
 	const readsPrevious = (held: WorkflowStepNode) =>
 		readsByPosition(held, steps);

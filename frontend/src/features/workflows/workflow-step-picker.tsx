@@ -111,13 +111,12 @@ export function WorkflowStepPicker({
 		if (blocked !== undefined) {
 			const label = stepLabel(step);
 			const frame = blocked.blockedBy;
-			toast.add({
-				title:
-					blocked.reason === "reads"
-						? t`${label} cannot go here: the first step of ${frame} would read what it gives.`
-						: t`${label} cannot go here: ${frame} would start from what it gives, and its passes give something else.`,
-				type: "error",
-			});
+			const reasons: Record<Blocked["reason"], string> = {
+				reads: t`${label} cannot go here: the first step of ${frame} would read what it gives.`,
+				carries: t`${label} cannot go here: ${frame} would start from what it gives, and its passes give something else.`,
+				branches: t`${label} cannot go here: the branches of ${frame} would give different types.`,
+			};
+			toast.add({ title: reasons[blocked.reason], type: "error" });
 			return;
 		}
 		if (isGone) onDone();
