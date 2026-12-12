@@ -1481,7 +1481,7 @@ test("a slice the server warns about lists each warning in the toast", async () 
 	expect(within(toast).getByText("Another thing to know.")).toBeVisible();
 });
 
-test("a Save refused for constraints lists what each constraint's error says", async () => {
+test("a Save refused for constraints it cannot name lists what each error says after the server's summary", async () => {
 	// Arrange
 	server.use(
 		getWriteNetworkTimestepsMockHandler(() => {
@@ -1511,9 +1511,16 @@ test("a Save refused for constraints lists what each constraint's error says", a
 	);
 });
 
-test("a slice refused for constraints lists what each constraint's error says", async () => {
+test("a slice refused for constraints names each constraint beside what its error says", async () => {
 	// Arrange
 	series = held(1);
+	current = {
+		...current,
+		constraints: [
+			{ name: "daily", expression: "sum(Generator.p, over=day) <= 1" },
+			{ name: "monthly", expression: "sum(Generator.p, over=month) <= 1" },
+		],
+	};
 	server.use(
 		getSliceNetworkTimestepsMockHandler(() => {
 			throw problem(
@@ -1542,8 +1549,44 @@ test("a slice refused for constraints lists what each constraint's error says", 
 
 	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"2 constraint problems, in 'daily', 'monthly': The first thing is wrong. The second thing is wrong.",
+		"daily: The first thing is wrong. monthly: The second thing is wrong.",
 	);
+});
+
+test("a slice that a constraint warns about names the constraint beside each warning in the toast", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as TimestepsSlice;
+			current = { ...current, version_id: "v3", timesteps: body.keep };
+			return {
+				...version("v3", 3),
+				warnings: ["daily", "peak"].map((location) => ({
+					type: "constraint-warning",
+					location,
+					message: "The first day starts part-way through.",
+				})),
+			};
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = dialog.getByLabelText("Until");
+	await typeLabel(user, to, "2019-01-01 11:00");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	const toast = (await screen.findByText("Time axis sliced")).closest(
+		"[data-slot=toast-content]",
+	) as HTMLElement;
+	expect(
+		within(toast).getByText("daily: The first day starts part-way through."),
+	).toBeVisible();
+	expect(
+		within(toast).getByText("peak: The first day starts part-way through."),
+	).toBeVisible();
 });
 
 test("a label typed off the axis stays in its picker after the picker closes", async () => {

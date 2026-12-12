@@ -1983,23 +1983,18 @@ class Project:
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            held = self._find_sliced_part_year_investment(record, range(len(record.timesteps)))
+            held, held_warnings = self._build_slice_warnings(
+                record, range(len(record.timesteps)), refuses_errors=False
+            )
             if held is not None:
                 warnings.warn(held.message, PartYearInvestmentWarning, stacklevel=2)
             return TimestepsSliceSummary(
-                record.version,
-                part_year_investment=held,
-                constraint_warnings=self._list_sliced_constraint_warnings(
-                    record, range(len(record.timesteps)), refuses_errors=False
-                ),
+                record.version, part_year_investment=held, constraint_warnings=held_warnings
             )
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        constraint_warnings = self._list_sliced_constraint_warnings(
-            record, kept, refuses_errors=True
-        )
-        found = self._find_sliced_part_year_investment(record, kept)
+        found, constraint_warnings = self._build_slice_warnings(record, kept, refuses_errors=True)
         # Before the write, so a warning filter that raises it writes nothing rather than
         # failing after the version is saved.
         if found is not None:
@@ -2015,27 +2010,28 @@ class Project:
             sliced, part_year_investment=found, constraint_warnings=constraint_warnings
         )
 
-    def _list_sliced_constraint_warnings(
+    def _build_slice_warnings(
         self, record: NetworkRecord, kept: Sequence[int], *, refuses_errors: bool
-    ) -> tuple[ConstraintProblem, ...]:
-        """Raises InvalidConstraintsError where ``refuses_errors`` and the sliced network
-        breaks a constraint."""
-        if not record.constraints:
-            return ()
+    ) -> tuple[PartYearInvestment | None, tuple[ConstraintProblem, ...]]:
+        """What the sliced network holds that a solve may not expect, from one read of the
+        stored document, and none where nothing needs it. Raises InvalidConstraintsError
+        where ``refuses_errors`` and the sliced network breaks a constraint."""
+        framework = get_framework_or_fallback(record.framework_name)
+        reads_investment = (
+            framework.money_weighting_name is not None
+            and framework.part_year_cost_attribute is not None
+        )
+        if not reads_investment and not record.constraints:
+            return None, ()
         sliced = self._build_sliced_model(record, kept)
         problems = list_constraint_problems(sliced, sliced.constraints)
         errors = [found for found in problems if found.severity is ProblemSeverity.ERROR]
         if errors and refuses_errors:
             raise InvalidConstraintsError(errors)
-        return tuple(found for found in problems if found.severity is ProblemSeverity.WARNING)
-
-    def _find_sliced_part_year_investment(
-        self, record: NetworkRecord, kept: Sequence[int]
-    ) -> PartYearInvestment | None:
-        framework = get_framework_or_fallback(record.framework_name)
-        if framework.money_weighting_name is None or framework.part_year_cost_attribute is None:
-            return None
-        return self._build_sliced_model(record, kept).find_part_year_investment()
+        return (
+            sliced.find_part_year_investment() if reads_investment else None,
+            tuple(found for found in problems if found.severity is ProblemSeverity.WARNING),
+        )
 
     def _build_sliced_model(self, record: NetworkRecord, kept: Sequence[int]) -> NetworkModel:
         stored = self._warehouse.networks.get_document(

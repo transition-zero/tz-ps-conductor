@@ -119,19 +119,34 @@ function heldSeries(
 	);
 }
 
-// Located as `Type.component.attribute`; a component name may itself hold dots.
-// The detail of a refusal for constraints names only the constraints, so each error's
-// message says why.
-function axisRefusalOf(error: unknown, fallback: string): DialogRefusal {
+// An error of a refusal for constraints is located by the constraint's place in the
+// network's list, `body.constraints.<n>.expression`, and holds no name. Where the list at
+// hand names every one, each message follows its constraint's name; otherwise the
+// messages follow the server's summary, which names the constraints together.
+function axisRefusalOf(
+	error: unknown,
+	fallback: string,
+	constraints: Network["constraints"],
+): DialogRefusal {
 	const refusal = refusalOf(error, fallback);
 	const problem = problemOf(error);
 	if (refusal.stale || problem?.type !== "/problems/invalid-constraints")
 		return refusal;
-	const said = (problem.errors ?? []).map(({ message }) => message);
-	if (said.length === 0) return refusal;
-	return { stale: false, detail: `${refusal.detail}: ${said.join(" ")}` };
+	const errors = problem.errors ?? [];
+	if (errors.length === 0) return refusal;
+	const named = errors.map(({ location, message }) => {
+		const place = /^body\.constraints\.(\d+)\./.exec(location)?.[1];
+		const name =
+			place === undefined ? undefined : constraints?.[Number(place)]?.name;
+		return name === undefined ? undefined : `${name}: ${message}`;
+	});
+	const detail = named.every((line) => line !== undefined)
+		? named.join(" ")
+		: `${refusal.detail}: ${errors.map(({ message }) => message).join(" ")}`;
+	return { stale: false, detail };
 }
 
+// Located as `Type.component.attribute`; a component name may itself hold dots.
 function seriesInTheWay(problem: Partial<ApiProblem> | null): HeldSeries[] {
 	return (problem?.errors ?? []).map(({ location }) => {
 		const parts = location.split(".");
@@ -463,7 +478,11 @@ function ReplaceForm({
 					onSeriesHeld(problem);
 				else
 					onRefused(
-						axisRefusalOf(error, t`Could not save the time axis. Try again.`),
+						axisRefusalOf(
+							error,
+							t`Could not save the time axis. Try again.`,
+							network.constraints,
+						),
 					);
 			} finally {
 				onSubmittingChange(false);
@@ -626,7 +645,9 @@ function SliceForm({
 									key={`${warning.type}:${warning.location}:${warning.message}`}
 									className="block"
 								>
-									{warning.message}
+									{warning.type === "constraint-warning"
+										? `${warning.location}: ${warning.message}`
+										: warning.message}
 								</span>
 							))
 						: undefined,
@@ -634,7 +655,11 @@ function SliceForm({
 				onDone();
 			} catch (error) {
 				onRefused(
-					axisRefusalOf(error, t`Could not slice the time axis. Try again.`),
+					axisRefusalOf(
+						error,
+						t`Could not slice the time axis. Try again.`,
+						network.constraints,
+					),
 				);
 			} finally {
 				onSubmittingChange(false);

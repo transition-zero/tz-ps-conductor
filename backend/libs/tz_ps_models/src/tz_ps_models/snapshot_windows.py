@@ -129,12 +129,12 @@ class PeriodSpan:
 @dataclass(frozen=True)
 class PeriodSpans:
     spans: tuple[PeriodSpan, ...]
-    is_cut_at_start: bool
-    is_cut_at_end: bool
-    """A first or last period is cut where a timestep one step further out would fall in
-    it, and it holds fewer timesteps than another period. Labels do not say how long a
-    timestep lasts, so the count tells a cut period from a sampled one: a day that stands
-    for each month, from 15 January, cuts nothing."""
+    starts_part_way: bool
+    """True where a timestep one step before the first would fall in the first period.
+    Labels do not say how long a timestep lasts, so this alone does not say the period is
+    cut: a day that stands for a month starts part-way too."""
+    ends_part_way: bool
+    """The same for a timestep one step after the last, in the last period."""
 
 
 def build_period_spans(labels: Sequence[str], period: Period) -> PeriodSpans | UnreadableLabel:
@@ -156,8 +156,8 @@ def build_period_spans(labels: Sequence[str], period: Period) -> PeriodSpans | U
     )
     return PeriodSpans(
         spans,
-        _is_cut(moments, spans, period, at_end=False),
-        _is_cut(moments, spans, period, at_end=True),
+        _is_part_way(moments, period, at_end=False),
+        _is_part_way(moments, period, at_end=True),
     )
 
 
@@ -174,18 +174,8 @@ def _calculate_period_hours(
     return (ends_at - starts_at) / 3_600_000
 
 
-def _is_cut(
-    moments: Sequence[tuple[int, int]],
-    spans: Sequence[PeriodSpan],
-    period: Period,
-    *,
-    at_end: bool,
-) -> bool:
+def _is_part_way(moments: Sequence[tuple[int, int]], period: Period, *, at_end: bool) -> bool:
     if len(moments) < 2:
-        return False
-    span = spans[-1] if at_end else spans[0]
-    others = [other.count for other in spans if other is not span]
-    if others and span.count >= max(others):
         return False
     if at_end:
         wall = moments[-1][0]

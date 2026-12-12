@@ -511,7 +511,9 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
 
         Pass exactly one of ``timesteps``, ``span`` or ``csv``, as for create_network.
         The axis can change only while the network holds no series; write the series
-        after it. An axis the network already holds writes nothing.
+        after it. An axis the network already holds writes nothing. A custom constraint
+        that the new axis breaks, such as a calendar window over labels that are not
+        dates, refuses the write.
         """
         with raise_refusals_as_tool_errors():
             labels = read_timesteps(timesteps, span, csv, allowed_folder=settings.import_folder)
