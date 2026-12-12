@@ -23,7 +23,10 @@ export function useWorkflowOlderRuns(
 } {
 	const [isShown, setIsShown] = useState(false);
 	const queryClient = useQueryClient();
-	const queryKey = ["workflow-runs-older", project, name];
+	const queryKey = useMemo(
+		() => ["workflow-runs-older", project, name],
+		[project, name],
+	);
 	const query = useInfiniteQuery({
 		queryKey,
 		queryFn: ({ pageParam, signal }) =>
@@ -49,12 +52,9 @@ export function useWorkflowOlderRuns(
 		// A refetch joins a first page in flight, which was read at the old offsets.
 		if (isShown)
 			void queryClient
-				.cancelQueries({
-					queryKey: ["workflow-runs-older", project, name],
-					exact: true,
-				})
+				.cancelQueries({ queryKey, exact: true })
 				.then(() => refetch());
-	}, [isShown, newestId, refetch, queryClient, project, name]);
+	}, [isShown, newestId, refetch, queryClient, queryKey]);
 	const runs = useMemo(
 		() => data?.pages.flatMap((page) => page.items) ?? [],
 		[data],
