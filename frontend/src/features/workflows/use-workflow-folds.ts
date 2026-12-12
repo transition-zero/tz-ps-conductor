@@ -75,6 +75,8 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 				changed.every((id, index) => id === held[index])
 			)
 				return state;
+			if (scope.version !== undefined)
+				return { folds: { ...state.folds, [key]: changed } };
 			// Another tab may have stored other workflows' folds since this one read them.
 			const stored = Object.entries(readStored()).filter(
 				([held]) => !unsaved.has(held),

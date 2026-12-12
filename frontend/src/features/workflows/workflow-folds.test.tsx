@@ -321,3 +321,33 @@ test("keeps an unfold the browser would not store when another workflow's folds 
 		true,
 	);
 });
+
+test("leaves the stored folds as another window wrote them when an old version is folded", () => {
+	// Arrange
+	useWorkflowFolds.setState({
+		folds: { [JSON.stringify(["Demo", "raise-gas"])]: ["raise-loop"] },
+	});
+	const written = JSON.stringify({
+		[JSON.stringify(["Demo", "other"])]: ["loop"],
+	});
+	localStorage.setItem(FOLDS_STORAGE_KEY, written);
+
+	// Act
+	useWorkflowFolds
+		.getState()
+		.setFolded(
+			{ project: "Demo", name: "raise-gas", version: "raise-gas-v1" },
+			["raise-loop"],
+			true,
+		);
+
+	// Assert
+	expect(
+		isFoldedIn(
+			useWorkflowFolds.getState().folds,
+			{ project: "Demo", name: "raise-gas", version: "raise-gas-v1" },
+			"raise-loop",
+		),
+	).toBe(true);
+	expect(localStorage.getItem(FOLDS_STORAGE_KEY)).toBe(written);
+});
