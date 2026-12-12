@@ -714,6 +714,28 @@ test("keeps the restored version over an older read of the workflow under way", 
 	).toBe(8);
 });
 
+test("keeps a newer version read while the restore was sent", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	const { queryClient } = await open();
+	const dialog = await openDialog();
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	const key = getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey;
+	act(() => {
+		queryClient.setQueryData(key, storedWorkflow("raise-gas", RAISE_GAS, 9));
+	});
+
+	// Act
+	answer();
+
+	// Assert
+	await screen.findByText("Saved v8");
+	expect(
+		queryClient.getQueryData<StoredWorkflow>(key)?.version.version_number,
+	).toBe(9);
+});
+
 test("cancels without writing", async () => {
 	// Arrange
 	const sent = serveRestore(() => restoredAs(8));

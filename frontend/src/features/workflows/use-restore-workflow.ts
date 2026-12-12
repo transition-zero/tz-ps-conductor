@@ -61,7 +61,13 @@ export function useRestoreWorkflow(project: string, name: string) {
 		onSuccess: async (restored) => {
 			// A read started before the restore could land after it and show the older version.
 			await queryClient.cancelQueries({ queryKey: workflowKey, exact: true });
-			queryClient.setQueryData(workflowKey, restored);
+			// Another window may have saved on top of it, and History read that already.
+			queryClient.setQueryData<StoredWorkflow>(workflowKey, (held) =>
+				held !== undefined &&
+				held.version.version_number > restored.version.version_number
+					? held
+					: restored,
+			);
 			void queryClient.invalidateQueries({
 				queryKey: getListWorkflowVersionsQueryKey(project, name),
 			});
