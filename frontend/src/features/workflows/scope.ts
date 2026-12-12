@@ -39,6 +39,28 @@ export const UNKNOWN_TYPE: WorkflowStepValueType = Object.freeze({
 
 const BOOLEAN: WorkflowStepValueType = { kind: "boolean", is_nullable: false };
 
+/**
+ * The `LoopResult[T]` a loop that carries on at its limit gives. The catalog names no
+ * model's class, so only this mark tells it from a model of the same fields, and the
+ * server takes it for nothing but a `LoopResult` of the same `T`.
+ */
+interface LoopResultType extends WorkflowStepValueType {
+	isLoopResult: true;
+}
+
+const isLoopResult = (type: WorkflowStepValueType) =>
+	(type as Partial<LoopResultType>).isLoopResult === true;
+
+const buildLoopResult = (value: WorkflowStepValueType): LoopResultType => ({
+	kind: "model",
+	is_nullable: false,
+	fields: [
+		{ name: "value", type: value },
+		{ name: "is_converged", type: BOOLEAN },
+	],
+	isLoopResult: true,
+});
+
 const VARIABLE_KINDS: Record<string, WorkflowStepValueType["kind"]> = {
 	NetworkRef: "network_ref",
 	float: "number",
@@ -79,10 +101,19 @@ const SCALAR_KINDS = new Set([
  */
 export type Wants = WorkflowStepValueType | "scalar" | "operand";
 
+const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
+	type?.fields?.find((field) => field.name === name)?.type;
+
 const isSameShape = (
 	a: WorkflowStepValueType,
 	b: WorkflowStepValueType,
 ): boolean => {
+	if (isLoopResult(a) || isLoopResult(b))
+		return (
+			isLoopResult(a) &&
+			isLoopResult(b) &&
+			isSameType(fieldOf(a, "value") ?? UNKNOWN_TYPE, fieldOf(b, "value"))
+		);
 	if (a.kind === "enum" && a.allowed_values && b.allowed_values)
 		return (
 			a.allowed_values.length === b.allowed_values.length &&
@@ -111,7 +142,8 @@ const isSameType = (
  * rules: an unknown type fits anything and takes anything, a value that may be null fits
  * only where null is wanted, and a boolean or whole number fits a number, except where
  * both may be null. List items and a choice's values must match; a model fits a model of
- * any fields, which the server tells apart by class.
+ * any fields, which the server tells apart by class, but a loop result only a loop
+ * result of the same type.
  */
 export function isFitting(
 	type: WorkflowStepValueType | undefined,
@@ -132,9 +164,6 @@ export function isFitting(
 		: (NUMBERS[wants.kind] ?? [wants.kind]);
 	return kinds.includes(type.kind) && isSameShape(type, wants);
 }
-
-const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
-	type?.fields?.find((field) => field.name === name)?.type;
 
 function referenceType(
 	reference: Reference | undefined,
@@ -194,16 +223,7 @@ function walkScopes(
 					const loopInput = flowing ?? UNKNOWN_TYPE;
 					block(node.body, { outputs: [], loopInput }, loopInput, node.id);
 					gives =
-						node.on_limit === "stop"
-							? loopInput
-							: {
-									kind: "model",
-									is_nullable: false,
-									fields: [
-										{ name: "value", type: loopInput },
-										{ name: "is_converged", type: BOOLEAN },
-									],
-								};
+						node.on_limit === "stop" ? loopInput : buildLoopResult(loopInput);
 					break;
 				}
 				case "for_each": {

@@ -707,3 +707,30 @@ test("lets a step go before an If whose branches already give different types", 
 	// Assert
 	expect(solve).toHaveProperty("id", "solve-2");
 });
+
+test("refuses to copy a loop that carries on at its limit when its passes give what the loop starts from, not its loop result", () => {
+	// Arrange
+	const form = afterLoad(
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		{
+			kind: "loop_until",
+			id: "again",
+			max_passes: 3,
+			on_limit: "continue",
+			body: [
+				{
+					kind: "step",
+					id: "resolve",
+					step: "workflow.solve",
+					input: { $loop_input: {}, attributes: ["network"] },
+				},
+			],
+		},
+	);
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "again");
+
+	// Assert
+	expect(copied).toEqual({ blockedBy: "again", reason: "carries" });
+});
