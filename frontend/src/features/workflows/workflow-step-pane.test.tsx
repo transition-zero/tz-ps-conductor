@@ -7,7 +7,13 @@ import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workfl
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 import {
 	BOUNDED_STEP,
@@ -966,12 +972,9 @@ test("a fixed value chosen for an amount and left empty keeps the read", async (
 	await userEvent.click(
 		await screen.findByRole("option", { name: "Use a fixed value" }),
 	);
-	const amount = await (await pane()).findByRole("textbox", {
-		name: "Amount of p_nom",
-	});
+	await (await pane()).findByRole("textbox", { name: "Amount of p_nom" });
 
 	// Act
-	amount.focus();
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -981,6 +984,68 @@ test("a fixed value chosen for an amount and left empty keeps the read", async (
 		}),
 	).toBeVisible();
 	expect(draftNode("raise")).toBeUndefined();
+});
+
+const chooseFixedAmount = async () => {
+	serveRaise({ $scale: { $var: "gas_price" } });
+	await open("raise");
+	await userEvent.click(
+		await (await pane()).findByRole("button", {
+			name: "Amount of p_nom: gas_price",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+	return (await pane()).findByRole("textbox", { name: "Amount of p_nom" });
+};
+
+test("a fixed value chosen for an amount that reads takes the focus", async () => {
+	// Act
+	const amount = await chooseFixedAmount();
+
+	// Assert
+	await waitFor(() => expect(amount).toHaveFocus());
+});
+
+test("a fixed value left invalid restores the read and starts the next entry clean", async () => {
+	// Arrange
+	const amount = await chooseFixedAmount();
+	await typeIn(amount, "-");
+	expect(amount).toBeInvalid();
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	const step = await pane();
+	await userEvent.click(
+		await step.findByRole("button", { name: "Amount of p_nom: gas_price" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Use a fixed value" }),
+	);
+	const again = await step.findByRole("textbox", { name: "Amount of p_nom" });
+	expect(again).toHaveValue("");
+	expect(again).toBeValid();
+	expect(draftNode("raise")).toBeUndefined();
+});
+
+test("a fixed value typed after a read stays a number box through Escape", async () => {
+	// Arrange
+	const amount = await chooseFixedAmount();
+
+	// Act
+	await typeIn(amount, "7{Escape}");
+
+	// Assert
+	const step = await pane();
+	const kept = step.getByRole("textbox", { name: "Amount of p_nom" });
+	expect(kept.tagName).toBe("INPUT");
+	expect(kept).toHaveValue("7");
+	expect(draftNode("raise")).toMatchObject({
+		keywords: { p_nom: { $scale: 7 } },
+	});
 });
 
 test("a fixed value chosen after a read drops the amount typed before it", async () => {

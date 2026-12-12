@@ -13,6 +13,7 @@ export function WorkflowReferenceChip({
 	label,
 	onPick,
 	onClear,
+	finalFocus,
 	className,
 }: {
 	reference: Reference;
@@ -21,6 +22,7 @@ export function WorkflowReferenceChip({
 	label: string;
 	onPick: (reference: Reference) => void;
 	onClear?: () => void;
+	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 }) {
 	const { t } = useLingui();
@@ -38,6 +40,7 @@ export function WorkflowReferenceChip({
 			}
 			onPick={onPick}
 			onClear={onClear}
+			finalFocus={finalFocus}
 			className={cn(
 				VALUE_CHIP_CLASS,
 				"font-mono text-brand",

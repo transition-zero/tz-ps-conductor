@@ -275,12 +275,18 @@ export const inputOfNetwork = (
 		return (variable.default as { version_id?: unknown }).version_id == null;
 	});
 
-/** The network the workflow's own Load step reads by default, which expressions complete against. */
+/** The network, at the version, the workflow's own Load step reads by default, which expressions complete against. */
 export function workflowExpressionNetwork(
 	form: WorkflowForm,
 ): ExpressionNetwork | undefined {
-	const network = namedNetwork(loadedInput(form));
-	return network === undefined ? undefined : { ...network, version_id: null };
+	const input = loadedInput(form);
+	const network = namedNetwork(input);
+	if (input === undefined || network === undefined) return undefined;
+	const { version_id } = input.default as { version_id?: unknown };
+	return {
+		...network,
+		version_id: typeof version_id === "string" ? version_id : null,
+	};
 }
 
 /** The framework the workflow's steps work in: its Load step's network's, else its first network input's. */

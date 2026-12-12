@@ -21,6 +21,7 @@ export function WorkflowReferenceMenu({
 	label,
 	onPick,
 	onClear,
+	finalFocus,
 	className,
 	children,
 }: {
@@ -29,6 +30,7 @@ export function WorkflowReferenceMenu({
 	label: string;
 	onPick: (reference: Reference) => void;
 	onClear?: () => void;
+	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 	children: ReactNode;
 }) {
@@ -92,6 +94,7 @@ export function WorkflowReferenceMenu({
 				{ heading: t`Steps above`, items: group("steps") },
 				{ heading: t`This loop`, items: group("loop") },
 			]}
+			finalFocus={finalFocus}
 			footer={[
 				...(hidden > 0 && !showsAll
 					? [

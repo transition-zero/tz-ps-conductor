@@ -48,11 +48,13 @@ export function WorkflowPicker({
 	className,
 	children,
 	onTyped,
+	finalFocus,
 }: {
 	label: string;
 	placeholder: string;
 	groups: WorkflowPickerGroup[];
 	footer?: WorkflowPickerItem[];
+	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 	children: ReactNode;
 	// Offers the text typed in the search box as a choice of its own.
@@ -103,7 +105,11 @@ export function WorkflowPicker({
 			<PopoverTrigger aria-label={label} className={className}>
 				{children}
 			</PopoverTrigger>
-			<PopoverContent align="start" className="w-72 gap-0 p-0">
+			<PopoverContent
+				align="start"
+				className="w-72 gap-0 p-0"
+				finalFocus={finalFocus}
+			>
 				<Command filter={findByKeywords}>
 					<CommandInput
 						placeholder={placeholder}

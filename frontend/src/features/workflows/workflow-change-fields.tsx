@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CHANGE_OPERATIONS } from "@/features/workflows/constants";
 import { renameKeyword, setArgument } from "@/features/workflows/form";
 import { readsNumberIn, type Scope } from "@/features/workflows/scope";
@@ -64,7 +64,19 @@ function WorkflowChangeFieldsAmount({
 	const [problem, setProblem] = useState(false);
 	const [isJson, setIsJson] = useState(() => isStructured(operand));
 	const [isEntering, setIsEntering] = useState(false);
+	const inputRef = useRef<HTMLInputElement>(null);
+	const isOpeningEntry = useRef(false);
+	useEffect(() => {
+		if (isEntering) inputRef.current?.focus();
+	}, [isEntering]);
+	const stopEntering = () => {
+		isOpeningEntry.current = false;
+		setIsEntering(false);
+		setProblem(false);
+		setText(amountText(operand));
+	};
 	const show = (next: WorkflowValue) => {
+		isOpeningEntry.current = false;
 		setHeld(next);
 		setIsEntering(false);
 		setText(amountText(next));
@@ -101,18 +113,19 @@ function WorkflowChangeFieldsAmount({
 					) : (
 						<Input
 							id={id}
+							ref={inputRef}
 							aria-label={label}
 							aria-invalid={problem || undefined}
 							aria-describedby={problem ? problemId : undefined}
 							value={text}
 							inputMode={isNumber ? "decimal" : undefined}
 							onBlur={() => {
-								if (isEntering && text.trim() === "") setIsEntering(false);
+								if (isEntering) stopEntering();
 							}}
 							onKeyDown={(event) => {
 								if (event.key !== "Escape" || !isEntering) return;
 								event.stopPropagation();
-								setIsEntering(false);
+								stopEntering();
 							}}
 							onChange={(event) => {
 								const next = event.target.value;
@@ -123,7 +136,11 @@ function WorkflowChangeFieldsAmount({
 									isNumber && (isBlank || !Number.isFinite(number));
 								setProblem(isRefused);
 								if (isRefused) return;
-								if (isNumber) return write(number);
+								if (isNumber) {
+									setIsEntering(false);
+									setIsJson(false);
+									return write(number);
+								}
 								write(isBlank ? null : readScalar(next));
 							}}
 						/>
@@ -145,7 +162,15 @@ function WorkflowChangeFieldsAmount({
 					scope={scope}
 					label={label}
 					onPick={pick}
-					onClear={isNumber ? () => setIsEntering(true) : () => replace(null)}
+					onClear={
+						isNumber
+							? () => {
+									isOpeningEntry.current = true;
+									setIsEntering(true);
+								}
+							: () => replace(null)
+					}
+					finalFocus={() => !isOpeningEntry.current}
 					className="min-h-7.5 w-full justify-start font-mono text-sm"
 				/>
 			)}
