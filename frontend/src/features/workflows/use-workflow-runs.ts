@@ -65,29 +65,32 @@ export async function readRunsAfterStart(
 
 /**
  * Every step a run started, read page by page: the newest pass of a loop is listed last.
+ * The list only grows, and a step that has finished never changes, so a read again
+ * keeps the steps up to the first one still running and reads on from it.
  */
-const runStepsQueryOptions = (id: string) =>
-	queryOptions({
-		queryKey: getListWorkflowRunStepsQueryKey(id),
-		queryFn: async ({ signal }) => {
-			const first = await listWorkflowRunSteps(
-				id,
-				{ limit: STEPS_PAGE },
-				{ signal },
-			);
-			const items = [...first.items];
-			while (items.length < first.total) {
+const runStepsQueryOptions = (id: string) => {
+	const queryKey = getListWorkflowRunStepsQueryKey(id);
+	return queryOptions({
+		queryKey,
+		queryFn: async ({ client, signal }) => {
+			const was = client.getQueryData<WorkflowRunStep[]>(queryKey) ?? [];
+			const running = was.findIndex((step) => step.status === "running");
+			const items = was.slice(0, running === -1 ? was.length : running);
+			let total = Number.POSITIVE_INFINITY;
+			while (items.length < total) {
 				const page = await listWorkflowRunSteps(
 					id,
 					{ limit: STEPS_PAGE, offset: items.length },
 					{ signal },
 				);
+				total = page.total;
 				if (page.items.length === 0) break;
 				items.push(...page.items);
 			}
 			return items;
 		},
 	});
+};
 
 /**
  * A run's node statuses, read again while the run is live. The read that sees the run

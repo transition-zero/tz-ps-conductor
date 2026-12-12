@@ -358,3 +358,63 @@ test("reads a late pass's timing past the steps' first page", async () => {
 	// Assert
 	expect(await pill(/^Solve step solve, Succeeded · 2s$/)).toBeVisible();
 });
+
+test("reads a live run's steps again only from the first one not finished", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let isSolved = false;
+	const offsets: number[] = [];
+	const steps = () =>
+		runSteps([
+			{ step_key: "load" },
+			...Array.from({ length: 248 }, (_, index) => ({
+				step_key: `raise-loop/2/filler-${index}`,
+			})),
+			isSolved
+				? { step_key: "raise-loop/3/solve" }
+				: {
+						step_key: "raise-loop/3/solve",
+						status: "running",
+						finished_at: null,
+					},
+		]).items;
+	const nodes = () =>
+		runNodes("running", [
+			{ step_key: "load", status: "succeeded" },
+			{
+				step_key: "raise-loop/3/solve",
+				status: isSolved ? "succeeded" : "running",
+			},
+		]);
+	serveRun(nodes());
+	server.use(
+		getListWorkflowRunNodesMockHandler(() => nodes()),
+		getListWorkflowRunStepsMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			const limit = Number(url.searchParams.get("limit") ?? 50);
+			const offset = Number(url.searchParams.get("offset") ?? 0);
+			offsets.push(offset);
+			const all = steps();
+			return {
+				items: all.slice(offset, offset + limit),
+				total: all.length,
+				limit,
+				offset,
+			};
+		}),
+	);
+	await open();
+	await pill(/^Solve step solve, Running/);
+	await waitFor(() => expect(offsets).toEqual([0, 200]));
+
+	// Act
+	isSolved = true;
+	await act(async () => {
+		await vi.advanceTimersByTimeAsync(1_000);
+	});
+
+	// Assert
+	expect(await pill(/^Solve step solve, Succeeded · 2s$/)).toBeVisible();
+	expect(offsets.slice(2)).toEqual([249]);
+	vi.useRealTimers();
+});
