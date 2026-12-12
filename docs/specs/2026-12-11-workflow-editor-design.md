@@ -375,6 +375,7 @@ here, in the same pull request.
 | 27 | The step catalog gives a mapping parameter's value type, so a `dict[str, str]` row typed `2030` is written as text | Missing; a mapping carries no value type | None | later |
 | 28 | The step catalog carries a display label for each step parameter, so a parameter's name can be translated; today the client humanises the Python identifier | Missing; parameters carry only their name | None | later |
 | 29 | Check and save refuse a Save step that names neither or both of `as_new_version_of` and `as_new_network`, as a run does | Missing; only `validate_save_target`, at run time | None | later; 4c checks it in the client |
+| 30 | The step catalog says why a step is not editable (which parameter has no control), so the step picker can give each folded-away step its own reason | Missing; `is_editable` is a bare flag | None | later; 5a gives one reason for them all |
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
@@ -411,11 +412,15 @@ built on an open API rung below it.
    - **4c, saving and checking.** Save version, a refused save, and the newer-version
      banner; check as you type, with placed refusals and the problems pill; leaving with
      unsaved changes.
-5. **Building a workflow.**
-   - (+) and the two-pane step picker, with folded-away steps
-   - the hover toolbar and ⋯ menu, without the run actions
-   - drag to reorder, folding frames, and Collapse all
-   - loops, for-each and conditions as frames
+5. **Building a workflow**, in two pull requests:
+   - **5a, adding and arranging.** (+) and the two-pane step picker, with folded-away
+     steps; the hover toolbar and ⋯ menu, without the run actions: move up and down,
+     duplicate and delete; drag to reorder; folding frames and Collapse all; the chip a
+     step shows when it reads by position a value it does not take; renaming a step's id.
+   - **5b, loops, for each and conditions.** Adding them from the picker's Flow group;
+     their header values edited in place, with conditions built from reads, comparisons,
+     not, and and or; their fields in the Step tab, marking reads that are gone, and
+     their Delete.
 6. **Read-only views and History.** The read-only view and its banner, the version
    badge's history, viewing an old version, and restore. The run views in rung 9 reuse this.
 7. **Start and cancel a run.**
