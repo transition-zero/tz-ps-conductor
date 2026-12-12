@@ -103,7 +103,7 @@ export function WorkflowStepPicker({
 				reads: t`${label} cannot go here: the first step of ${frame} would read what it gives.`,
 				carries: t`${label} cannot go here: ${frame} would start from what it gives, and its passes give something else.`,
 				branches: t`${label} cannot go here: the branches of ${frame} would give different types.`,
-				follows: t`${label} cannot go here: the step after ${frame} would read what it gives.`,
+				follows: t`${label} cannot go here: a step that reads ${frame} would read what it gives.`,
 			};
 			toast.add({ title: reasons[blocked.reason], type: "error" });
 			return;

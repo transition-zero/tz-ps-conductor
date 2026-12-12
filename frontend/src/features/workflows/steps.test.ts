@@ -1182,3 +1182,37 @@ test("refuses a step before an If whose output the step after it reads by positi
 		step: "workflow.save",
 	});
 });
+
+test("refuses a step before an If whose output a later step reads by name and would then not take", () => {
+	// Arrange
+	const form = afterLoad(conditionNode("check", true, []), {
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+		input: { $output: "check" },
+	});
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const calculate = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.calculate"),
+	);
+	const change = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.change"),
+	);
+
+	// Assert
+	expect(calculate).toEqual({ blockedBy: "check", reason: "follows" });
+	expect(findNode(inserted(change).form, "save")).toEqual({
+		kind: "step",
+		id: "save",
+		step: "workflow.save",
+		input: { $output: "check" },
+	});
+});
