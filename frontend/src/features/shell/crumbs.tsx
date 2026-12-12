@@ -974,12 +974,15 @@ function WorkflowVersionList({
 		items.map((each) => [each.version_id, each.version_number]),
 	);
 	const noteOf = (version: (typeof items)[number]) => {
-		if (version.version_id === latestId) return t`Latest`;
 		const from =
 			version.restored_from === null
 				? undefined
 				: numberOf.get(version.restored_from);
-		if (from !== undefined) return t`from v${i18n.number(from)}`;
+		const restored =
+			from === undefined ? undefined : t`from v${i18n.number(from)}`;
+		if (version.version_id === latestId)
+			return restored === undefined ? t`Latest` : t`Latest · ${restored}`;
+		if (restored !== undefined) return restored;
 		if (version.copied_from !== null) {
 			const source = version.copied_from.workflow;
 			return t`copy of ${source}`;
