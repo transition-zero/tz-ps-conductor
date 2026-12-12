@@ -11425,6 +11425,10 @@ msgid "The version was saved, but {name} now has a newer version, so nothing was
 msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
 
 #: src/features/workflows/use-start-workflow-run.ts
+msgid "The version was saved, but the run may not have started. {description}"
+msgstr "The version was saved, but the run may not have started. {description}"
+
+#: src/features/workflows/use-start-workflow-run.ts
 msgid "The version was saved, but the run was not started. {description}"
 msgstr "The version was saved, but the run was not started. {description}"
 

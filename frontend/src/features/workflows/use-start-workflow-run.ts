@@ -94,12 +94,14 @@ export function useStartWorkflowRun(): {
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.edits,
 	);
 	const isSavedFirst = savesFirst(opens, edits);
-	const refuse = (description: string, isSaved: boolean) =>
+	const refuse = (description: string, isSaved: boolean, isAnswered: boolean) =>
 		toast.add({
 			title: t`Could not start the run`,
-			description: isSaved
-				? t`The version was saved, but the run was not started. ${description}`
-				: description,
+			description: !isSaved
+				? description
+				: isAnswered
+					? t`The version was saved, but the run was not started. ${description}`
+					: t`The version was saved, but the run may not have started. ${description}`,
 			type: "error",
 		});
 	const mutation = useMutation({
@@ -198,16 +200,17 @@ export function useStartWorkflowRun(): {
 				// The banner offers what to do with edits; with none, the editor shows the newer version.
 				if ((base?.edits ?? 0) > 0) return;
 			}
-			if (typeof problem?.detail === "string") {
-				refuse(problem.detail, isSaved);
-				return;
-			}
-			void refetch();
+			// A server error or no answer may have come after the server recorded the run.
+			const isAnswered = isClientError(cause);
+			if (!isAnswered) void refetch();
 			refuse(
-				isClientError(cause)
-					? t`Try again.`
-					: t`The server did not answer. Try again.`,
+				typeof problem?.detail === "string"
+					? problem.detail
+					: isAnswered
+						? t`Try again.`
+						: t`The server did not answer. Try again.`,
 				isSaved,
+				isAnswered,
 			);
 		},
 	});

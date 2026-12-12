@@ -462,27 +462,44 @@ test("says the version was saved when the start after it is refused", async () =
 	).toBeVisible();
 });
 
-test("sends the same key again after a start the server did not answer", async () => {
+test("shows the run a start the server recorded but did not answer", async () => {
 	// Arrange
-	let isFirst = true;
-	const sent = answerStarts(() => {
-		if (!isFirst) return undefined;
-		isFirst = false;
+	answerStarts(() => {
+		serveLive(liveRun());
 		return HttpResponse.error();
 	});
 	await open();
 
 	// Act
 	await userEvent.click(await runButton());
+
+	// Assert
 	expect(
 		await screen.findByText("The server did not answer. Try again."),
 	).toBeVisible();
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+});
+
+test("reads the runs again after a server error, which may have recorded the run", async () => {
+	// Arrange
+	answerSaves();
+	answerStarts(() => {
+		serveLive(liveRun());
+		return problem(500, "internal-error", "The server failed.");
+	});
+	await open();
+	editStored(50);
+
+	// Act
 	await userEvent.click(await runButton());
 
 	// Assert
+	expect(
+		await screen.findByText(
+			"The version was saved, but the run may not have started. The server failed.",
+		),
+	).toBeVisible();
 	expect(await liveStatus()).toHaveTextContent(/Running/);
-	expect(sent).toHaveLength(2);
-	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
 
 test("starts with ⌘↵, and not from inside a dialog", async () => {
