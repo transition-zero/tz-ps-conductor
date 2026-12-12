@@ -287,6 +287,26 @@ test("shows an omitted parameter named like an inherited property as unset", asy
 	expect(await step.findByLabelText("Constructor")).toHaveTextContent("yes");
 });
 
+test("writes an expression parameter's value and default as the canvas does", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "scale",
+			step: "extra.scaled",
+			keywords: { flag: true },
+		},
+	]);
+
+	// Act
+	await open("scale");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Flag")).toHaveValue("True");
+	expect(step.getByLabelText("Factor")).toHaveAttribute("placeholder", "1000");
+});
+
 test("shows an explicit empty string as empty text, not as the default", async () => {
 	// Arrange
 	server.use(

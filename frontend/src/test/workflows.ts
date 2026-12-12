@@ -211,6 +211,21 @@ export const EXTRA_STEPS: WorkflowStepDescription[] = [
 			default: 5,
 		},
 	]),
+	extraStep("extra.scaled", "Scaled", [
+		{
+			name: "factor",
+			type: { kind: "expression", is_nullable: false },
+			is_required: false,
+			is_keyword_only: true,
+			default: 1000,
+		},
+		{
+			name: "flag",
+			type: { kind: "expression", is_nullable: false },
+			is_required: false,
+			is_keyword_only: true,
+		},
+	]),
 	extraStep("extra.guarded", "Guarded", [
 		{
 			name: "constructor",
