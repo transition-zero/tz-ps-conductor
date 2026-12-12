@@ -1449,3 +1449,35 @@ test("refuses a frame that needs a name a node's generated name holds", () => {
 		clash: { name: "current_pass", holder: { kind: "node", id: "current" } },
 	});
 });
+
+test("refuses a frame edit that leaves an If's condition reading what it no longer can", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				kind: "loop_until",
+				id: "inner",
+				max_passes: 5,
+				on_limit: "continue",
+				body: [],
+			},
+			conditionNode(
+				"check",
+				{ $output: "inner", attributes: ["is_converged"] },
+				[],
+			),
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "inner", "on_limit", "stop"),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
+});

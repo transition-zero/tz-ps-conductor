@@ -11,7 +11,7 @@ import { toast } from "@/ui/toast";
 
 /**
  * Edits a frame's own values, refusing a change that breaks a frame the server's check
- * keeps or a loop's stop test (`findFrameEditBreak`), with a toast naming it.
+ * keeps, a loop's stop test or an If's condition (`findFrameEditBreak`), with a toast naming it.
  */
 export function useWorkflowFrameEdit() {
 	const { t } = useLingui();
@@ -34,6 +34,7 @@ export function useWorkflowFrameEdit() {
 			carries: t`That change is refused: ${frame} would start from what its passes do not give.`,
 			branches: t`That change is refused: the branches of ${frame} would give different types.`,
 			tests: t`That change is refused: the stop test of ${frame} would read what it no longer can.`,
+			condition: t`That change is refused: the condition of ${frame} would read what it no longer can.`,
 		};
 		toast.add({ title: reasons[blocked.reason], type: "error" });
 	};

@@ -693,3 +693,33 @@ export function findStopTestBreak(
 		);
 	});
 }
+
+// Whether the If `id`'s condition reads, however deep, what it cannot, or compares what
+// the server's check refuses; undefined where `id` is no If.
+function isIfTestBroken(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): boolean | undefined {
+	const node = findNode(form, id);
+	if (node?.kind !== "condition") return undefined;
+	const scope = findScope(form, steps, id);
+	return (
+		scope === undefined ||
+		readsGone(node.condition, scope, form.variables) ||
+		!isEachComparable(node.condition, scope, form.variables)
+	);
+}
+
+/** The If whose condition breaks in `next` as `findStopTestBreak` finds a loop's test break. */
+export function findIfTestBreak(
+	form: WorkflowForm,
+	next: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+): string | undefined {
+	return listIds(next).find(
+		(id) =>
+			isIfTestBroken(next, steps, id) === true &&
+			isIfTestBroken(form, steps, id) === false,
+	);
+}

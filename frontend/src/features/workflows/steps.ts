@@ -28,6 +28,7 @@ import {
 } from "@/features/workflows/form";
 import {
 	findFlowingAt,
+	findIfTestBreak,
 	findScope,
 	findStopTestBreak,
 	isFitting,
@@ -406,15 +407,19 @@ function findBroken(
 }
 
 /**
- * Why a frame edit is refused: as `Blocked`, or the loop `blockedBy` has a finished-when
- * test that would read what it no longer can.
+ * Why a frame edit is refused: as `Blocked`, the loop `blockedBy` has a finished-when
+ * test, or the If `blockedBy` a condition, that would read or compare what it no longer
+ * can.
  */
-export type FrameEditBlocked = Blocked | { blockedBy: string; reason: "tests" };
+export type FrameEditBlocked =
+	| Blocked
+	| { blockedBy: string; reason: "tests" | "condition" };
 
 /**
  * The first frame of `next` that the server's check keeps in `form` and refuses in
  * `next`, as a change to a frame's own values may leave it, then the first loop whose
- * stop test reads in `next` what it could in `form` (`findStopTestBreak`).
+ * stop test (`findStopTestBreak`), then the first If whose condition
+ * (`findIfTestBreak`), breaks in `next`.
  */
 export function findFrameEditBreak(
 	form: WorkflowForm,
@@ -432,7 +437,11 @@ export function findFrameEditBreak(
 	);
 	if (broken !== undefined) return broken;
 	const loop = findStopTestBreak(form, next, steps);
-	return loop === undefined ? undefined : { blockedBy: loop, reason: "tests" };
+	if (loop !== undefined) return { blockedBy: loop, reason: "tests" };
+	const branch = findIfTestBreak(form, next, steps);
+	return branch === undefined
+		? undefined
+		: { blockedBy: branch, reason: "condition" };
 }
 
 /**

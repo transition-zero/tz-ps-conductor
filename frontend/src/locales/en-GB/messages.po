@@ -10470,6 +10470,10 @@ msgid "That change is refused: the branches of {frame} would give different type
 msgstr "That change is refused: the branches of {frame} would give different types."
 
 #: src/features/workflows/use-workflow-frame-edit.ts
+msgid "That change is refused: the condition of {frame} would read what it no longer can."
+msgstr "That change is refused: the condition of {frame} would read what it no longer can."
+
+#: src/features/workflows/use-workflow-frame-edit.ts
 msgid "That change is refused: the first step of {frame} would read what it does not take."
 msgstr "That change is refused: the first step of {frame} would read what it does not take."
 
