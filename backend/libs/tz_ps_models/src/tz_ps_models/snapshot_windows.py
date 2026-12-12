@@ -8,6 +8,7 @@ differs by one snapshot answers a question nobody asks.
 
 from __future__ import annotations
 
+import calendar
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -196,12 +197,10 @@ def _build_period_bounds(wall: int, period: Period) -> tuple[int, int]:
     if period is Period.DAY:
         return day * _DAY_MILLISECONDS, (day + 1) * _DAY_MILLISECONDS
     moment = date.fromordinal(_EPOCH.toordinal() + day)
-    start = date(moment.year, moment.month, 1)
-    end = date(moment.year + moment.month // 12, moment.month % 12 + 1, 1)
-    return (
-        (start.toordinal() - _EPOCH.toordinal()) * _DAY_MILLISECONDS,
-        (end.toordinal() - _EPOCH.toordinal()) * _DAY_MILLISECONDS,
-    )
+    start = date(moment.year, moment.month, 1).toordinal() - _EPOCH.toordinal()
+    # Counted in days, because the month after December 9999 starts on no ``date``.
+    end = start + calendar.monthrange(moment.year, moment.month)[1]
+    return start * _DAY_MILLISECONDS, end * _DAY_MILLISECONDS
 
 
 def _parse_labels(labels: Sequence[str]) -> list[int] | None:

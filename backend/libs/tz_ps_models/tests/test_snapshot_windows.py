@@ -66,3 +66,12 @@ def test_a_period_is_as_long_as_its_real_time_so_a_clock_change_makes_a_day_of_2
         (0, 2, 23.0),
         (2, 2, 24.0),
     ]
+
+
+def test_the_last_month_a_date_can_name_is_as_long_as_its_31_days() -> None:
+    # Act
+    read = build_period_spans(["9999-12-01", "9999-12-31"], Period.MONTH)
+
+    # Assert
+    assert isinstance(read, PeriodSpans)
+    assert [(span.first, span.count, span.hours) for span in read.spans] == [(0, 2, 744.0)]
