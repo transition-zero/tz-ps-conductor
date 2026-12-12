@@ -758,6 +758,43 @@ test("edits one row of a mapping and keeps the others' values as they were", asy
 	});
 });
 
+// Types over the whole text in one input event, so the box is never empty.
+const replaceIn = async (target: HTMLElement, text: string) => {
+	target.focus();
+	await userEvent.type(target, text, {
+		skipClick: true,
+		initialSelectionStart: 0,
+		initialSelectionEnd: (target as HTMLInputElement).value.length,
+	});
+};
+
+test.each([["a"], ["a "]])(
+	"holds a row named %j like another row's, writing nothing until it is renamed",
+	async (name) => {
+		// Arrange
+		serveTune({ options: { a: 1, b: 2, " c": 3 } });
+		await open("tune");
+		const step = await pane();
+		const second = await step.findByLabelText("Options, name 2");
+
+		// Act
+		await replaceIn(second, name);
+
+		// Assert
+		expect(await step.findByText("Another row is named a.")).toBeVisible();
+		expect(second).toBeInvalid();
+		expect(step.getByLabelText("Options, value 2")).toHaveValue("2");
+		expect(tuneKeywords()).toBeUndefined();
+
+		// Act
+		await replaceIn(second, "z");
+
+		// Assert
+		expect(step.queryByText("Another row is named a.")).toBeNull();
+		expect(tuneKeywords()).toEqual({ options: { a: 1, z: 2, " c": 3 } });
+	},
+);
+
 test("edits a list", async () => {
 	// Arrange
 	serveTune();

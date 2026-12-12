@@ -2907,6 +2907,11 @@ msgstr "Another dashboard has this name"
 msgid "Another input is named {next}."
 msgstr "Another input is named {next}."
 
+#. placeholder {0}: row.name
+#: src/features/workflows/workflow-mapping-rows.tsx
+msgid "Another row is named {0}."
+msgstr "Another row is named {0}."
+
 #: src/features/drafts/store.ts
 msgid "Another tab changed the draft, so Undo was not applied."
 msgstr "Another tab changed the draft, so Undo was not applied."
