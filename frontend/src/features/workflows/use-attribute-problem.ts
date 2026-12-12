@@ -12,6 +12,12 @@ export function useAttributeProblem(): (name: string) => string | undefined {
 				return t`${name} is a Python keyword.`;
 			case "identifier":
 				return t`Use letters, digits and underscores, starting with a letter or underscore.`;
+			case "unassignable":
+				return t`Python cannot assign ${name}.`;
+			case "normalised": {
+				const read = name.normalize("NFKC");
+				return t`Python reads ${name} as ${read}.`;
+			}
 			default:
 				return undefined;
 		}

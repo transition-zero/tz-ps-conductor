@@ -54,6 +54,13 @@ export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
 	"yield",
 ]);
 
+// Python's keywords that start with a capital, which a lower-case workflow name never is.
+export const PYTHON_CONSTANTS: ReadonlySet<string> = new Set([
+	"False",
+	"None",
+	"True",
+]);
+
 // The editor's route reads "new" as a path segment of its own.
 export const RESERVED_WORKFLOW_NAME = "new";
 

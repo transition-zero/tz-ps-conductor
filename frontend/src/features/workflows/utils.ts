@@ -8,6 +8,7 @@ import type { ExpressionNetwork } from "@/features/expressions/expression-editor
 import { searchText } from "@/features/projects/utils";
 import {
 	DOCK_TABS,
+	PYTHON_CONSTANTS,
 	PYTHON_KEYWORDS,
 	RESERVED_WORKFLOW_NAME,
 	type StepTone,
@@ -288,12 +289,20 @@ export function nextAttribute(
 	);
 }
 
-/** Why the server would refuse `name` as the keyword of a change. */
+/** Why the server would refuse `name` as the keyword of a change, as `validate_keyword_name` rules. */
 export function attributeNameFault(
 	name: string,
-): "reserved" | "keyword" | "identifier" | undefined {
+):
+	| "reserved"
+	| "keyword"
+	| "identifier"
+	| "unassignable"
+	| "normalised"
+	| undefined {
 	if (name === "id") return "reserved";
-	if (PYTHON_KEYWORDS.has(name)) return "keyword";
-	if (!/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(name)) return "identifier";
+	if (!/^[\p{XID_Start}_]\p{XID_Continue}*$/u.test(name)) return "identifier";
+	if (PYTHON_KEYWORDS.has(name) || PYTHON_CONSTANTS.has(name)) return "keyword";
+	if (name === "__debug__") return "unassignable";
+	if (name.normalize("NFKC") !== name) return "normalised";
 	return undefined;
 }

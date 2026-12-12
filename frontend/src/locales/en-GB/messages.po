@@ -8255,6 +8255,14 @@ msgstr "PyPSA netCDF (.nc)"
 msgid "PyPSA netCDF (.nc) files"
 msgstr "PyPSA netCDF (.nc) files"
 
+#: src/features/workflows/use-attribute-problem.ts
+msgid "Python cannot assign {name}."
+msgstr "Python cannot assign {name}."
+
+#: src/features/workflows/use-attribute-problem.ts
+msgid "Python reads {name} as {read}."
+msgstr "Python reads {name} as {read}."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "quarterly"
 msgstr "quarterly"

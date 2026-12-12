@@ -1,9 +1,13 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { field } from "@/test/components";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
@@ -319,8 +323,16 @@ test("types the attribute by hand when the framework is unknown", async () => {
 test.each([
 	["id", "id is reserved for the step's id."],
 	["class", "class is a Python keyword."],
+	["None", "None is a Python keyword."],
+	["True", "True is a Python keyword."],
+	["__debug__", "Python cannot assign __debug__."],
+	["\uFB01", "Python reads \uFB01 as fi."],
 	[
 		"a-b",
+		"Use letters, digits and underscores, starting with a letter or underscore.",
+	],
+	[
+		"\u037A",
 		"Use letters, digits and underscores, starting with a letter or underscore.",
 	],
 ])("refuses %s as an attribute typed on the canvas", async (typed, message) => {
@@ -350,6 +362,56 @@ test.each([
 		"true",
 	);
 	expect(keywordsOf("raise")).toBeUndefined();
+});
+
+test("neither offers nor picks an attribute Python cannot take as a keyword", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkComponentTypeMockHandler({
+			component_type: "Generator",
+			url_token: "generators",
+			display: {
+				glyph: "generic",
+				rank: 1,
+				visibility: "always",
+				section: { slug: "supply_and_demand", rank: 30 },
+				parent: null,
+			},
+			fields: [field("None"), field("p_nom"), field("marginal_cost")],
+			port_families: [],
+			referenced_by: [],
+		}),
+	);
+	await open();
+	const step = await pill("Change step raise");
+
+	// Act
+	await userEvent.click(
+		within(step).getByRole("button", {
+			name: "Attribute of the change of p_nom",
+		}),
+	);
+
+	// Assert
+	const menu = within(await screen.findByRole("dialog"));
+	expect(
+		await menu.findByRole("option", { name: "marginal_cost" }),
+	).toBeVisible();
+	expect(menu.queryByRole("option", { name: "None" })).toBeNull();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		within(step).getByRole("button", { name: "Change another value" }),
+	);
+
+	// Assert
+	expect(keywordsOf("raise")).toEqual({
+		component_type: "Generator",
+		name: "gas",
+		p_nom: { $add: 20 },
+		marginal_cost: { $set: null },
+	});
 });
 
 test("keeps a change from taking the name of one of the step's own parameters", async () => {
