@@ -4,8 +4,11 @@ import {
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
-import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
+import {
+	type Drafts,
+	useWorkflowDrafts,
+} from "@/features/workflows/use-workflow-drafts";
 import {
 	act,
 	renderWithRouter,
@@ -82,6 +85,16 @@ async function openStale() {
 	);
 	return banner();
 }
+
+// Another tab's write, as its storage event brings it here.
+const writeFromOtherTab = (drafts: Drafts) =>
+	act(async () => {
+		localStorage.setItem(
+			"conductor:workflow-drafts",
+			JSON.stringify({ state: { drafts }, version: 1 }),
+		);
+		await useWorkflowDrafts.persist.rehydrate();
+	});
 
 beforeEach(() => {
 	server.use(getGetWorkflowMockHandler(V7));
@@ -214,4 +227,52 @@ test("shows no banner for a new workflow", async () => {
 
 	// Assert
 	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("shows the version another tab saved once its save drops the changes here", async () => {
+	// Arrange
+	await open();
+	await inputs();
+	editStored(50);
+	await useWorkflowDrafts.getState().flush();
+	expect(within(await inputs()).getByText("50")).toBeVisible();
+	server.use(getGetWorkflowMockHandler(V8));
+
+	// Act
+	await writeFromOtherTab({});
+
+	// Assert
+	expect(await within(await inputs()).findByText("80")).toBeVisible();
+	expect(screen.queryByText(/Unsaved/)).toBeNull();
+});
+
+test("reads the workflow again before offering changes made on a version newer than it holds", async () => {
+	// Arrange
+	await open();
+	await inputs();
+	server.use(getGetWorkflowMockHandler(V8));
+	const seen = new Set<string>();
+	const observer = new MutationObserver(() =>
+		seen.add(document.body.textContent ?? ""),
+	);
+	observer.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => observer.disconnect());
+
+	// Act
+	await writeFromOtherTab({
+		Demo: {
+			"raise-gas": {
+				stored: {
+					form: setGasPrice(50)(RAISE_GAS),
+					baseVersionId: V8.version.version_id,
+					edits: 1,
+				},
+			},
+		},
+	});
+
+	// Assert
+	expect(await within(await inputs()).findByText("50")).toBeVisible();
+	await expect.poll(() => screen.queryByRole("alert")).toBeNull();
+	expect([...seen].join("\n")).not.toContain("Someone saved version 7.");
 });

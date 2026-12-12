@@ -1,8 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import { useIsMutating, useQuery } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useIsMutating,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import { useEffect, useState } from "react";
 import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import {
+	type Drafts,
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
@@ -10,11 +17,24 @@ import { Button } from "@/ui/button";
 import { TriangleAlertIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
+// The editor reads the workflow as static, which an invalidation does not read again.
+const readAgain = (
+	queryClient: QueryClient,
+	project: string,
+	workflow: string,
+) =>
+	queryClient.fetchQuery({
+		...getGetWorkflowQueryOptions(project, workflow),
+		staleTime: 0,
+	});
+
 /**
  * Shown while the edits to a stored workflow build on an older version than the stored
  * one: a save refused as stale re-reads it, and a draft opened from an earlier session
  * may already be behind. Hidden while a save of the workflow is in flight, whose answer
- * moves both.
+ * moves both. Edits on a version the cache does not hold may be on a newer one, so the
+ * workflow is read again before the banner offers it; and once another tab drops the
+ * edits, as its save does, the workflow is read again too.
  */
 export function WorkflowNewerVersionBanner({
 	project,
@@ -24,6 +44,7 @@ export function WorkflowNewerVersionBanner({
 	workflow: string;
 }) {
 	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
 	const base = useWorkflowDrafts(
 		(state) =>
 			workflowDraftOf(state.drafts, project, workflow, "stored")?.baseVersionId,
@@ -34,11 +55,48 @@ export function WorkflowNewerVersionBanner({
 	}).data;
 	const isSaving =
 		useIsMutating({ mutationKey: saveMutationKey(project, workflow) }) > 0;
-	if (
+	const behind =
 		base === undefined ||
 		stored === undefined ||
-		isSaving ||
 		base === stored.version.version_id
+			? undefined
+			: JSON.stringify([base, stored.version.version_id]);
+	const [confirmed, setConfirmed] = useState<string>();
+	useEffect(() => {
+		if (behind === undefined || behind === confirmed) return;
+		let isCurrent = true;
+		const [held] = JSON.parse(behind) as [string, string];
+		readAgain(queryClient, project, workflow)
+			.then((read) => {
+				if (isCurrent)
+					setConfirmed(JSON.stringify([held, read.version.version_id]));
+			})
+			.catch(() => undefined);
+		return () => {
+			isCurrent = false;
+		};
+	}, [behind, confirmed, queryClient, project, workflow]);
+	useEffect(() => {
+		let held = false;
+		const isHeld = (state: { drafts: Drafts }) =>
+			workflowDraftOf(state.drafts, project, workflow, "stored") !== undefined;
+		const stopBefore = useWorkflowDrafts.persist.onHydrate((state) => {
+			held = isHeld(state);
+		});
+		const stopAfter = useWorkflowDrafts.persist.onFinishHydration((state) => {
+			if (held && !isHeld(state))
+				void readAgain(queryClient, project, workflow).catch(() => undefined);
+		});
+		return () => {
+			stopBefore();
+			stopAfter();
+		};
+	}, [queryClient, project, workflow]);
+	if (
+		stored === undefined ||
+		isSaving ||
+		behind === undefined ||
+		behind !== confirmed
 	)
 		return null;
 	const reload = async () => {
