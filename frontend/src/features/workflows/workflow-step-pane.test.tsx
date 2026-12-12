@@ -1,4 +1,5 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -1514,6 +1515,95 @@ test("writes a variadic first parameter's values under its name, cleared or not"
 			keywords: { values: [1, 2] },
 		},
 	]);
+	await open("sum");
+	const field = await (await pane()).findByLabelText("Values");
+
+	// Act
+	await userEvent.clear(field);
+	await typeIn(field, "[[3]");
+
+	// Assert
+	expect(draftNode("sum")).toEqual({
+		kind: "step",
+		id: "sum",
+		step: "extra.combine",
+		keywords: { values: [3] },
+	});
+});
+
+test("reads a step anew in a draft discarded and made again under the same name", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+		}),
+	);
+	const withSum = (sum: Partial<WorkflowStepNode>): WorkflowForm => ({
+		...EMPTY_WORKFLOW("raise-gas"),
+		steps: [{ kind: "step", id: "sum", step: "extra.combine", ...sum }],
+	});
+	const drafts = useWorkflowDrafts.getState();
+	await drafts.create(
+		"Demo",
+		"raise-gas",
+		withSum({ keywords: { values: [1, 2] } }),
+	);
+	const openDraft = () =>
+		renderWithRouter({
+			initialLocation:
+				"/projects/Demo/workflows/raise-gas?draft=true&tab=step&step=sum",
+		});
+	const { unmount } = await openDraft();
+	await (await pane()).findByLabelText("Values");
+	unmount();
+	await drafts.discard("Demo", "raise-gas", "draft");
+	await drafts.create("Demo", "raise-gas", withSum({ input: [1, 2] }));
+	await openDraft();
+	const field = await (await pane()).findByLabelText("Values");
+
+	// Act
+	await userEvent.clear(field);
+	await typeIn(field, "[[3]");
+
+	// Assert
+	expect(
+		useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.draft?.form.steps,
+	).toEqual([{ kind: "step", id: "sum", step: "extra.combine", input: [3] }]);
+});
+
+test("reads a step anew in a newer version that holds its first parameter by name", async () => {
+	// Arrange
+	serveExtra([
+		{ kind: "step", id: "sum", step: "extra.combine", input: [1, 2] },
+	]);
+	const { unmount } = await open("sum");
+	await (await pane()).findByLabelText("Values");
+	unmount();
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow(
+				"raise-gas",
+				{
+					...EMPTY_WORKFLOW("raise-gas"),
+					steps: [
+						{
+							kind: "step",
+							id: "sum",
+							step: "extra.combine",
+							keywords: { values: [1, 2] },
+						},
+					],
+				},
+				{
+					version: {
+						...storedWorkflow("raise-gas", null).version,
+						version_id: "raise-gas-v2",
+						version_number: 2,
+					},
+				},
+			),
+		),
+	);
 	await open("sum");
 	const field = await (await pane()).findByLabelText("Values");
 

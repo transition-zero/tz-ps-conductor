@@ -7,6 +7,7 @@ import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import {
 	type DraftSlot,
 	useWorkflowDrafts,
+	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -19,6 +20,8 @@ export interface WorkflowEditing {
 		coalesce?: string,
 	) => void;
 	slot: DraftSlot;
+	// The stored version the edits build on; none for a workflow never saved.
+	baseVersionId?: string;
 }
 
 /** The form the editor shows, and how to change it: each change lands in its draft. */
@@ -31,6 +34,11 @@ export function useWorkflowEditing(): WorkflowEditing {
 		staleTime: "static",
 		enabled: slot === "stored",
 	}).data;
+	const baseVersionId =
+		useWorkflowDrafts(
+			(state) =>
+				workflowDraftOf(state.drafts, project, workflow, slot)?.baseVersionId,
+		) ?? stored?.version.version_id;
 	const edit = useCallback(
 		(change: (form: WorkflowForm) => WorkflowForm, coalesce?: string) =>
 			useWorkflowDrafts.getState().edit(project, workflow, slot, change, {
@@ -45,5 +53,10 @@ export function useWorkflowEditing(): WorkflowEditing {
 			}),
 		[project, workflow, slot, stored],
 	);
-	return { form, edit, slot };
+	return {
+		form,
+		edit,
+		slot,
+		baseVersionId: slot === "stored" ? baseVersionId : undefined,
+	};
 }
