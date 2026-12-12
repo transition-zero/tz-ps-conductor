@@ -299,6 +299,43 @@ describe("listReferenceOffers", () => {
 		);
 	});
 
+	test.each([
+		["integer", "number", true],
+		["number", "integer", false],
+		["boolean", "integer", true],
+		["boolean", "number", true],
+		["integer", "boolean", false],
+		["mapping", "mapping", true],
+		["string", "mapping", false],
+		["model", "mapping", false],
+		["list", "tuple", false],
+		["tuple", "list", false],
+	] as const)(
+		"%s fits where %s is wanted: %s, as the server's check rules",
+		(kind, wanted, fits) => {
+			// Act
+			const fitting = isFitting(
+				{ kind, is_nullable: false },
+				{ kind: wanted, is_nullable: false },
+			);
+
+			// Assert
+			expect(fitting).toBe(fits);
+		},
+	);
+
+	test("fits a value that may be null only where null is wanted too", () => {
+		// Arrange
+		const nullable = { kind: "number", is_nullable: true } as const;
+		const plain = { kind: "number", is_nullable: false } as const;
+
+		// Assert
+		expect(isFitting(nullable, plain)).toBe(false);
+		expect(isFitting(nullable, nullable)).toBe(true);
+		expect(isFitting(plain, nullable)).toBe(true);
+		expect(isFitting({ ...UNKNOWN_TYPE, is_nullable: true }, plain)).toBe(true);
+	});
+
 	test("cannot read a step that was deleted or an input that was removed", () => {
 		// Arrange
 		const form = removeNode(RAISE_GAS, "load");

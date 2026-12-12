@@ -574,15 +574,15 @@ test("reads a parameter through the reference menu from the Step tab", async () 
 		await step.findByRole("button", { name: "Read name from…" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("option", { name: /^solve\.detail/ }),
+		await screen.findByRole("option", { name: /^solve\.run_id/ }),
 	);
 
 	// Assert
 	expect(
-		await step.findByRole("button", { name: "Name: solve.detail" }),
+		await step.findByRole("button", { name: "Name: solve.run_id" }),
 	).toBeVisible();
 	expect(draftNode("raise")).toMatchObject({
-		keywords: { name: { $output: "solve", attributes: ["detail"] } },
+		keywords: { name: { $output: "solve", attributes: ["run_id"] } },
 	});
 });
 

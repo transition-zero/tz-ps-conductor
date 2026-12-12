@@ -46,24 +46,25 @@ export const variableType = (
 	is_nullable: false,
 });
 
-const NUMBERS = new Set(["number", "integer"]);
-const LISTS = new Set(["list", "tuple"]);
+// What fills a number as Python's subclassing and its int-for-float rule allow.
+const NUMBERS: Record<string, readonly string[]> = {
+	number: ["number", "integer", "boolean"],
+	integer: ["integer", "boolean"],
+};
 
-/** Whether a value of `type` may fill one of `wants`: a whole number fits a number, and an unknown type fits anything. */
+/**
+ * Whether a value of `type` may fill one of `wants`, as the server's `is_assignable`
+ * rules: an unknown type fits anything and takes anything, a value that may be null fits
+ * only where null is wanted, and a boolean or whole number fits a number.
+ */
 export function isFitting(
 	type: WorkflowStepValueType | undefined,
 	wants: WorkflowStepValueType,
 ): boolean {
 	if (type === undefined) return false;
-	if (
-		wants.kind === "unknown" ||
-		wants.kind === "mapping" ||
-		type.kind === "unknown"
-	)
-		return true;
-	if (NUMBERS.has(wants.kind) && NUMBERS.has(type.kind)) return true;
-	if (LISTS.has(wants.kind) && LISTS.has(type.kind)) return true;
-	return type.kind === wants.kind;
+	if (wants.kind === "unknown" || type.kind === "unknown") return true;
+	if (type.is_nullable && !wants.is_nullable) return false;
+	return (NUMBERS[wants.kind] ?? [wants.kind]).includes(type.kind);
 }
 
 const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
