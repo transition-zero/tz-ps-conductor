@@ -400,8 +400,8 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 		},
 		{
 			name: DRAFTS_KEY,
-			// Read-only: each change writes once itself, under the lock, before it
-			// publishes, so no second write can fail after the draft is stored.
+			// Read-only: each change writes once itself before it publishes, so no
+			// second write can fail after the draft is stored.
 			storage: createJSONStorage(() => ({
 				getItem: (name) => localStorage.getItem(name),
 				setItem: () => {},
