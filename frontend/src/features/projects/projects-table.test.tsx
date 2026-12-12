@@ -305,10 +305,12 @@ test("deleting several projects drops the unsaved workflows of each that went", 
 
 	// Assert
 	await screen.findByText(/Could not delete beta/);
-	expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual([
-		"beta",
-		"gamma",
-	]);
+	await waitFor(() =>
+		expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual([
+			"beta",
+			"gamma",
+		]),
+	);
 }, 15000);
 
 test("deleting several projects whose unsaved workflows cannot be dropped says so once, without Web Locks", async () => {

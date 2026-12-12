@@ -9,6 +9,7 @@ import { SearchBox } from "@/components/search-box";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { filterByName } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import { WORKFLOWS_SORTS } from "@/features/workflows/constants";
 import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
@@ -22,6 +23,7 @@ import {
 	WorkflowsTable,
 	WorkflowsTableSkeleton,
 } from "@/features/workflows/workflows-table";
+import { isClientError } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import { BanIcon, WorkflowIcon } from "@/ui/icons";
 
@@ -36,7 +38,16 @@ export function WorkflowsSection({ project }: { project: string }) {
 	const openNew = useNewWorkflow((state) => state.open);
 	const drafts = useWorkflowDrafts((state) => state.drafts);
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const workflows = useQuery(getListWorkflowsQueryOptions(project));
+	const workflows = useQuery({
+		...getListWorkflowsQueryOptions(project),
+		refetchInterval: ({ state }) =>
+			state.data?.items.some(
+				({ latest_run }) =>
+					latest_run?.status === "queued" || latest_run?.status === "running",
+			) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
 	const failed = workflows.error !== null && workflows.data === undefined;
 	const rows = useMemo(
 		() =>

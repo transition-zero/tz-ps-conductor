@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useNavigate } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
@@ -19,6 +19,7 @@ export function WorkflowBar({
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
+	const matchRoute = useMatchRoute();
 	const draft = useWorkflowDrafts((state) => {
 		const found = workflowDraftOf(state.drafts, project, workflow);
 		return found !== undefined &&
@@ -54,7 +55,14 @@ export function WorkflowBar({
 								});
 								return;
 							}
-							if (draft.baseVersionId === undefined)
+							if (
+								draft.baseVersionId === undefined &&
+								matchRoute({
+									to: "/projects/$project/workflows/$workflow",
+									params: { project, workflow },
+									search: { draft: true },
+								})
+							)
 								void navigate({
 									to: "/projects/$project",
 									params: { project },
