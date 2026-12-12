@@ -5,7 +5,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { useState } from "react";
 import { STEP_ICONS } from "@/features/workflows/constants";
-import type { Place } from "@/features/workflows/form";
+import { type Gap, resolveGap } from "@/features/workflows/form";
 import {
 	type Blocked,
 	findStep,
@@ -65,13 +65,16 @@ function WorkflowStepPickerRow({
 	);
 }
 
-/** The catalog's steps to add at `place`: searched on the left, the highlighted one described on the right. */
+/**
+ * The catalog's steps to add at `gap`: searched on the left, the highlighted one
+ * described on the right. `onDone` gets no id when the gap is gone from the form.
+ */
 export function WorkflowStepPicker({
-	place,
+	gap,
 	onDone,
 }: {
-	place: Place;
-	onDone: (id: string) => void;
+	gap: Gap;
+	onDone: (id?: string) => void;
 }) {
 	const { t } = useLingui();
 	const { form, edit } = useWorkflowEditing();
@@ -90,7 +93,13 @@ export function WorkflowStepPicker({
 	const add = (step: WorkflowStepDescription) => {
 		let id: string | undefined;
 		let blocked: Blocked | undefined;
+		let isGone = false;
 		edit((current) => {
+			const place = resolveGap(current, gap);
+			if (place === undefined) {
+				isGone = true;
+				return current;
+			}
 			const inserted = insertStep(current, steps, place, step);
 			if ("blockedBy" in inserted) {
 				blocked = inserted;
@@ -111,6 +120,7 @@ export function WorkflowStepPicker({
 			});
 			return;
 		}
+		if (isGone) onDone();
 		if (id === undefined) return;
 		const added = id;
 		void navigate({

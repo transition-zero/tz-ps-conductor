@@ -3,9 +3,20 @@ import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { listIds } from "@/features/workflows/form";
+import {
+	insertNode,
+	listIds,
+	ROOT,
+	removeNode,
+} from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
-import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 import {
 	conditionNode,
@@ -312,4 +323,74 @@ test("offers no (+) in a workflow the server cannot read", async () => {
 		await screen.findByText("This workflow cannot be shown as steps."),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: /^Add a step/ })).toBeNull();
+});
+
+// Another tab's edit, as the drafts store takes it.
+const editElsewhere = (change: (form: WorkflowForm) => WorkflowForm) =>
+	useWorkflowDrafts.getState().edit("Demo", "raise-gas", "stored", change, {
+		base: { form: RAISE_GAS, baseVersionId: "raise-gas-v1" },
+	});
+
+test("adds after the node its picker opened after, though a step went in before it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step after load" }),
+	);
+	await picker();
+	act(() =>
+		editElsewhere((form) =>
+			insertNode(
+				form,
+				{ block: ROOT, index: 0 },
+				{ kind: "step", id: "first", step: "workflow.load" },
+			),
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		await (await picker()).findByRole("option", { name: "Change" }),
+	);
+
+	// Assert
+	expect(draftIds()).toEqual([
+		"first",
+		"load",
+		"change",
+		"raise-loop",
+		"solve",
+		"raise",
+		"save",
+	]);
+});
+
+test("adds nothing and closes when the frame its picker opened in is gone", async () => {
+	// Arrange
+	const { router } = await open();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Add a step at the end of raise-loop",
+		}),
+	);
+	const option = await (await picker()).findByRole("option", {
+		name: "Calculate",
+	});
+	window.addEventListener(
+		"click",
+		() =>
+			editElsewhere((form) => {
+				const removal = removeNode(form, "raise-loop", () => true);
+				return "form" in removal ? removal.form : form;
+			}),
+		{ capture: true, once: true },
+	);
+
+	// Act
+	await userEvent.click(option);
+
+	// Assert
+	expect(draftIds()).toEqual(["load", "save"]);
+	expect(router.state.location.search).not.toHaveProperty("step");
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 });

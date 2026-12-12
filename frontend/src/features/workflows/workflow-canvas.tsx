@@ -99,8 +99,7 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 						value={{ id: undefined, move: setFocused, focus: setToFocus }}
 					>
 						<WorkflowAddGap
-							place={{ block: ROOT, index: 0 }}
-							after={null}
+							gap={{ block: ROOT, after: null }}
 							label={t`Add the first step`}
 							isEnd
 							isTabStop

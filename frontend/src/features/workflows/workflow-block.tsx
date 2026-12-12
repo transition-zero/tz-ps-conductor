@@ -23,8 +23,7 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 				return (
 					<div key={item.id} className="flex w-full flex-col items-start">
 						<WorkflowAddGap
-							place={{ block: ref, index }}
-							after={above?.id ?? null}
+							gap={{ block: ref, after: above?.id ?? null }}
 							label={
 								above === undefined
 									? undefined
@@ -41,8 +40,7 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 				);
 			})}
 			<WorkflowAddGap
-				place={{ block: ref, index: items.length }}
-				after={items.at(-1)?.id ?? null}
+				gap={{ block: ref, after: items.at(-1)?.id ?? null }}
 				label={endLabel}
 				isEnd
 				isTabStop={items.length === 0}

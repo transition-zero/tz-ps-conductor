@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import type { Place } from "@/features/workflows/form";
+import type { Gap } from "@/features/workflows/form";
 
 interface WorkflowPicker {
-	// The gap whose step picker is open, by `placeKey`.
+	// The gap whose step picker is open, by `gapKey`.
 	openAt: string | undefined;
 	setOpenAt: (key: string | undefined) => void;
 }
@@ -13,4 +13,6 @@ export const useWorkflowPicker = create<WorkflowPicker>()((set) => ({
 	setOpenAt: (openAt) => set({ openAt }),
 }));
 
-export const placeKey = (place: Place) => JSON.stringify(place);
+// A gap's own identity, which holds while steps come and go around it.
+export const gapKey = (gap: Gap) =>
+	JSON.stringify([gap.block.owner, gap.block.branch, gap.after]);

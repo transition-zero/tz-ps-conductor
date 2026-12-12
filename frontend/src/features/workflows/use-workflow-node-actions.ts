@@ -22,7 +22,7 @@ import {
 } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
-	placeKey,
+	gapKey,
 	useWorkflowPicker,
 } from "@/features/workflows/use-workflow-picker";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
@@ -86,7 +86,7 @@ export function useWorkflowNodeActions(id: string) {
 			if (place !== undefined)
 				useWorkflowPicker
 					.getState()
-					.setOpenAt(placeKey({ ...place, index: place.index + 1 }));
+					.setOpenAt(gapKey({ block: place.block, after: id }));
 		},
 		duplicate: () => {
 			if (steps === undefined) return;

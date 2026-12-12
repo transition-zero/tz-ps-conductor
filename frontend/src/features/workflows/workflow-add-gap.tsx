@@ -1,9 +1,9 @@
 import { useDragOperation, useDroppable } from "@dnd-kit/react";
 import { type ReactNode, useContext, useRef } from "react";
-import { listOwners, type Place } from "@/features/workflows/form";
+import { type Gap, listOwners } from "@/features/workflows/form";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
-	placeKey,
+	gapKey,
 	useWorkflowPicker,
 } from "@/features/workflows/use-workflow-picker";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
@@ -31,34 +31,32 @@ const underPointer: CollisionDetector = ({ dragOperation, droppable }) => {
 /**
  * A place on a block's rail where a step may be added: between two nodes a (+) shown on
  * hover and focus, at a block's end a dashed one always shown, and with no `label` none.
- * A dragged node drops here, after the node `after` or first in the block, unless the
- * place is inside it. Inside the tree a (+) is no tab stop, since a node's menu adds
+ * A dragged node drops here, after the node `gap.after` or first in the block, unless
+ * the place is inside it. Inside the tree a (+) is no tab stop, since a node's menu adds
  * after it; `isTabStop` keeps one where no node is there to.
  */
 export function WorkflowAddGap({
-	place,
-	after,
+	gap,
 	label,
 	isEnd,
 	isTabStop = false,
 	children,
 }: {
-	place: Place;
-	after: string | null;
+	gap: Gap;
 	label?: string;
 	isEnd: boolean;
 	isTabStop?: boolean;
 	children?: ReactNode;
 }) {
 	const stop = useContext(WorkflowTreeStop);
-	const key = placeKey(place);
+	const key = gapKey(gap);
 	const open = useWorkflowPicker((state) => state.openAt === key);
 	const setOpen = (next: boolean) =>
 		useWorkflowPicker.getState().setOpenAt(next ? key : undefined);
 	const added = useRef<string | undefined>(undefined);
 	const { form } = useWorkflowEditing();
 	const dragged = useDragOperation().source?.id;
-	const owner = place.block.owner;
+	const owner = gap.block.owner;
 	const isInsideDragged =
 		dragged !== undefined &&
 		owner !== null &&
@@ -66,7 +64,7 @@ export function WorkflowAddGap({
 		(owner === dragged || listOwners(form, owner).includes(String(dragged)));
 	const { ref, isDropTarget } = useDroppable({
 		id: key,
-		data: { gap: { block: place.block, after } },
+		data: { gap },
 		disabled: isInsideDragged,
 		collisionDetector: underPointer,
 	});
@@ -101,7 +99,7 @@ export function WorkflowAddGap({
 					onOpenChange={(next) => {
 						if (next) added.current = undefined;
 						setOpen(next);
-						const back = after ?? place.block.owner;
+						const back = gap.after ?? gap.block.owner;
 						if (
 							!next &&
 							added.current === undefined &&
@@ -129,11 +127,11 @@ export function WorkflowAddGap({
 						finalFocus={() => added.current === undefined && isTabStop}
 					>
 						<WorkflowStepPicker
-							place={place}
+							gap={gap}
 							onDone={(id) => {
 								added.current = id;
 								setOpen(false);
-								stop.focus(id);
+								if (id !== undefined) stop.focus(id);
 							}}
 						/>
 					</PopoverContent>
