@@ -1,16 +1,19 @@
 import type { PlacedError } from "@tz-ps-conductor/sdk/generated/model/placedError";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getCheckWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	BOUNDED_STEP,
 	DEMO_NETWORKS,
 	pressOpen,
 	RAISE_GAS,
 	RAISE_GAS_CODE,
+	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
 const refuse = (refusal: PlacedError) =>
@@ -294,6 +297,44 @@ test("describes a refused choice on the canvas with its message", async () => {
 	expect(choice).toHaveAccessibleDescription(
 		"Choose what happens when it cannot be solved.",
 	);
+});
+
+test("describes a refused bound's amount in the Step tab with its message", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, BOUNDED_STEP],
+		}),
+	);
+	refuse({
+		message: "A bound needs a number.",
+		step_id: "bounded",
+		parameter: "bound",
+		location: "body.workflow.steps.1.keywords.bound",
+	});
+	const bounded: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{
+				kind: "step",
+				id: "bounded",
+				step: "extra.bounded",
+				keywords: { bound: { $add: 5 } },
+			},
+		],
+	};
+
+	// Act
+	await openDraft(bounded, "&tab=step&step=bounded");
+
+	// Assert
+	const amount = await within(await screen.findByRole("tabpanel")).findByRole(
+		"button",
+		{ name: /^Amount of bound/ },
+	);
+	await expect.poll(() => amount.getAttribute("aria-invalid")).toBe("true");
+	expect(amount).toHaveAccessibleDescription("A bound needs a number.");
 });
 
 test("places a loop's refusal on the field that shows its parameter", async () => {

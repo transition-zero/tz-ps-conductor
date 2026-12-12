@@ -144,6 +144,7 @@ function WorkflowStepFieldFixed({
 	placeholder,
 	scope,
 	isNewNetwork = false,
+	problem,
 	describedBy,
 	onChange: change,
 }: {
@@ -154,6 +155,7 @@ function WorkflowStepFieldFixed({
 	placeholder?: string;
 	scope: Scope;
 	isNewNetwork?: boolean;
+	problem?: WorkflowProblem;
 	describedBy?: string;
 	onChange: WorkflowValueChange;
 }): ReactNode {
@@ -376,6 +378,8 @@ function WorkflowStepFieldFixed({
 					scope={scope}
 					label={label}
 					isFixed
+					problem={problem}
+					describedBy={describedBy}
 					onChange={onChange}
 				/>
 			);
@@ -545,6 +549,7 @@ export function WorkflowStepField({
 					<WorkflowStepFieldFixed
 						id={id}
 						label={label}
+						problem={problems[0]}
 						describedBy={describedBy}
 						type={parameter.type}
 						value={isNewNetwork && reference !== undefined ? undefined : value}
