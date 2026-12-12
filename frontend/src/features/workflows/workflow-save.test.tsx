@@ -65,10 +65,6 @@ const problem = (status: number, type: string, detail: string, extra = {}) =>
 		{ status },
 	);
 
-const WORKFLOW_URL = "*/projects/:project/workflows/:name";
-
-const WORKFLOWS_URL = "*/projects/:project/workflows";
-
 // Answers the save with the next version, once `release` is called when it is held.
 function answerSaves({ held = false } = {}) {
 	const sent: {
@@ -110,6 +106,17 @@ function answerCreates({ held = false } = {}) {
 		}),
 	);
 	return { sent, release };
+}
+
+// Once the stored workflow's route has loaded and its editor shows.
+async function storedRouteShown(
+	router: Awaited<ReturnType<typeof open>>["router"],
+) {
+	await expect
+		.poll(() => router.state.resolvedLocation?.search)
+		.not.toHaveProperty("draft");
+	await expect.poll(() => router.state.status).toBe("idle");
+	expect(await inputs()).toBeVisible();
 }
 
 // Every text the page showed from now on, however briefly.
@@ -179,10 +186,8 @@ test("never says a new workflow is missing while it is created", async () => {
 	await userEvent.click(await saveButton());
 
 	// Assert
-	expect(await screen.findByText("Saved")).toBeVisible();
-	await expect
-		.poll(() => router.state.location.search)
-		.not.toHaveProperty("draft");
+	await storedRouteShown(router);
+	expect(screen.getByText("Saved")).toBeVisible();
 	expect(shown()).not.toContain("No workflow named");
 });
 
@@ -195,7 +200,9 @@ test("opens a created workflow from the create's answer, though reading it fails
 		getCreateWorkflowMockHandler(async ({ request }) => {
 			const body = await request.json();
 			server.use(
-				http.get(WORKFLOW_URL, () => new HttpResponse(null, { status: 500 })),
+				getGetWorkflowMockHandler(() => {
+					throw new HttpResponse(null, { status: 500 });
+				}),
 			);
 			return storedWorkflow("raise-gas", body.workflow);
 		}),
@@ -208,10 +215,8 @@ test("opens a created workflow from the create's answer, though reading it fails
 	await userEvent.click(await saveButton());
 
 	// Assert
-	await expect
-		.poll(() => router.state.location.search)
-		.not.toHaveProperty("draft");
-	expect(await screen.findByText("Saved")).toBeVisible();
+	await storedRouteShown(router);
+	expect(screen.getByText("Saved")).toBeVisible();
 	expect(shown()).not.toContain("Could not load the workflow");
 });
 
@@ -625,18 +630,23 @@ test("keeps an edit typed while saving", async () => {
 
 const refuseSave = () =>
 	server.use(
-		http.put(WORKFLOW_URL, () =>
-			problem(422, "/problems/invalid-workflow", "Amount needs a number.", {
-				errors: [
-					{
-						location: "body.workflow.steps.1.body.2.keywords.p_nom",
-						message: "Amount needs a number.",
-						step_id: "raise",
-						parameter: "p_nom",
-					},
-				],
-			}),
-		),
+		getSaveWorkflowMockHandler(() => {
+			throw problem(
+				422,
+				"/problems/invalid-workflow",
+				"Amount needs a number.",
+				{
+					errors: [
+						{
+							location: "body.workflow.steps.1.body.2.keywords.p_nom",
+							message: "Amount needs a number.",
+							step_id: "raise",
+							parameter: "p_nom",
+						},
+					],
+				},
+			);
+		}),
 	);
 
 test("says why a save was refused, and places its errors", async () => {
@@ -666,8 +676,8 @@ test("shows every error a refused save gives one field of the Step tab", async (
 	// Arrange
 	const location = "body.workflow.steps.1.body.0.keywords.on_infeasible";
 	server.use(
-		http.put(WORKFLOW_URL, () =>
-			problem(422, "/problems/invalid-workflow", "Refused.", {
+		getSaveWorkflowMockHandler(() => {
+			throw problem(422, "/problems/invalid-workflow", "Refused.", {
 				errors: [
 					{
 						location,
@@ -682,8 +692,8 @@ test("shows every error a refused save gives one field of the Step tab", async (
 						parameter: "on_infeasible",
 					},
 				],
-			}),
-		),
+			});
+		}),
 	);
 	await open("?tab=step&step=solve");
 	await inputs();
@@ -711,8 +721,8 @@ test("shows every error a refused save gives one change of the Step tab", async 
 	// Arrange
 	const location = "body.workflow.steps.1.body.2.keywords.p_nom";
 	server.use(
-		http.put(WORKFLOW_URL, () =>
-			problem(422, "/problems/invalid-workflow", "Refused.", {
+		getSaveWorkflowMockHandler(() => {
+			throw problem(422, "/problems/invalid-workflow", "Refused.", {
 				errors: [
 					{
 						location,
@@ -727,8 +737,8 @@ test("shows every error a refused save gives one change of the Step tab", async 
 						parameter: "p_nom",
 					},
 				],
-			}),
-		),
+			});
+		}),
 	);
 	await open("?tab=step&step=raise");
 	await inputs();
@@ -782,7 +792,11 @@ test("drops a refused save's errors after the next edit", async () => {
 
 test("says when the server did not answer", async () => {
 	// Arrange
-	server.use(http.put(WORKFLOW_URL, () => HttpResponse.error()));
+	server.use(
+		getSaveWorkflowMockHandler(() => {
+			throw HttpResponse.error();
+		}),
+	);
 	await open();
 	await inputs();
 	editStored(50);
@@ -829,9 +843,13 @@ test("keeps a new workflow whose name was taken since", async () => {
 		.getState()
 		.create("Demo", "raise-gas", EMPTY_WORKFLOW("raise-gas"));
 	server.use(
-		http.post(WORKFLOWS_URL, () =>
-			problem(409, "/problems/workflow-exists", "raise-gas already exists."),
-		),
+		getCreateWorkflowMockHandler(() => {
+			throw problem(
+				409,
+				"/problems/workflow-exists",
+				"raise-gas already exists.",
+			);
+		}),
 	);
 	const { router } = await open("?draft=true");
 	await screen.findByText("Unsaved");
