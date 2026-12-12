@@ -359,7 +359,7 @@ here, in the same pull request.
 | 5 | Functions and call nodes in the form, fluent API, generator, parser, engine and contract | Missing | `poc/workflow-editor-functions`; issue #3296 | 11 |
 | 6 | List stored workflows | Covered: `GET /projects/{p}/workflows` | — (do not port `stored-workflows`) | — |
 | 7 | Copy sends `If-Match` | Covered; the UI must send it | — | 10 |
-| 8 | Preview's 409/410/422 | Covered; the UI must handle them | — | 8 |
+| 8 | Preview's refusals: 404 `step-preview-not-found` (the step did not run, failed, or its preview was not written), 409 `workflow-run-unreadable`, 410 `step-output-expired` and 422 `validation-failed` (a malformed key). A step that has not finished is told by its status before any read, and every output has a preview | Covered; the UI must handle them | — | 8 |
 | 9 | Delete a workflow | Missing | None | later |
 | 10 | Delete a workflow run | Missing | Draft PRs #2016, #2011 | later |
 | 11 | Save a step's network output | Covered (`:save-step-output`, `saved-versions`) | — | later |
@@ -381,6 +381,8 @@ here, in the same pull request.
 | 34 | Who saved a workflow version, for "by Priya" in the version list and the read-only banner | Missing in practice: `StoredWorkflowVersion.author` is always null until the service has log-in | None | later; 6 shows the author only when it is set |
 | 35 | A copy's first version names the version number it was copied from, so the version list reads "copy of raise-gas v3" | Missing: `copied_from` carries the source's `version_id` only, and reading its number needs the source's version list | None | later; 6 reads "copy of raise-gas" |
 | 36 | A node of `GET /workflow-runs/{id}/nodes` carries its `started_at`, `finished_at` and `reused_from_run_id`, so one poll gives a step's status words ("Succeeded · 2s", "Reused from run 3f9a2c") | Missing: a `WorkflowRunNode` has only its status and `detail`; the times and the source run are on `GET …/steps`, matched by step key | None | later; 7 polls both |
+| 38 | A preview of a loop's output, the value a `loop_until` or `for_each` gives, at its loop key | Missing: the engine writes a preview for a step only, so a loop's key answers 404 | None | later; 8 shows a loop's status and passes, and points to its steps |
+| 39 | A preview names each field of a model's value with a display label, so `is_feasible` can be translated; today the client reads the Python name with `_` as a space | Missing: `StepPreview.value` carries field names only | None | later |
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
