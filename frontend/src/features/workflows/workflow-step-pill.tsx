@@ -37,7 +37,9 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 			aria-label={t`${label} step ${node.id}`}
 			aria-selected={isSelected}
 			aria-invalid={isRefused || undefined}
-			aria-describedby={isRefused ? problemsId : DRAG_HELP_ID}
+			aria-describedby={
+				isRefused ? `${problemsId} ${DRAG_HELP_ID}` : DRAG_HELP_ID
+			}
 			data-workflow-node={node.id}
 			onFocus={onFocus}
 			onClick={onClick}
