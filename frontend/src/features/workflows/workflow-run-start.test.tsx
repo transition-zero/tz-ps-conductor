@@ -173,6 +173,34 @@ test("runs the saved workflow", async () => {
 	]);
 });
 
+test("follows a run started before the runs were first read", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListWorkflowRunsMockHandler(async () => {
+			await held;
+			return runPage();
+		}),
+	);
+	const sent = answerStarts();
+	await open();
+
+	// Act
+	await userEvent.click(await runButton());
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Starting…" })).toBeNull(),
+	);
+	release();
+
+	// Assert
+	expect(await liveStatus()).toHaveTextContent(/Running/);
+	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+});
+
 test("saves the edits first, then runs the new version", async () => {
 	// Arrange
 	const saved = answerSaves();

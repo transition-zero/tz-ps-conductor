@@ -16,6 +16,7 @@ import {
 	getListWorkflowRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useCallback } from "react";
+import { WORKFLOW_RUNS_LISTED } from "@/features/workflows/constants";
 import { hasDefault } from "@/features/workflows/form";
 import { useRaiseNewerVersion } from "@/features/workflows/use-raise-newer-version";
 import {
@@ -145,10 +146,14 @@ export function useStartWorkflowRun(): {
 		onSuccess: (run) => {
 			useWorkflowRunStarts.getState().closeAsking(project, workflow);
 			const { queryKey } = workflowRunsQueryOptions(project, workflow);
+			// Seeded, the list's first read, if still in flight, is cancelled by the
+			// invalidation below rather than joined: it may predate the run.
 			queryClient.setQueryData<WorkflowRunPage>(queryKey, (held) =>
-				held === undefined || held.items.some((each) => each.id === run.id)
-					? held
-					: { ...held, items: [run, ...held.items], total: held.total + 1 },
+				held === undefined
+					? { items: [run], total: 1, limit: WORKFLOW_RUNS_LISTED, offset: 0 }
+					: held.items.some((each) => each.id === run.id)
+						? held
+						: { ...held, items: [run, ...held.items], total: held.total + 1 },
 			);
 			void queryClient.invalidateQueries({
 				queryKey: getListWorkflowRunsQueryKey(project),
