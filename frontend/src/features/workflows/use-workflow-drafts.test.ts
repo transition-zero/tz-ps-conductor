@@ -607,8 +607,9 @@ describe("useWorkflowDrafts", () => {
 				.getState()
 				.edit("Demo", "raise-gas", "stored", renamed("mine"), { base });
 			localStorage.setItem(
-				`${KEY}:recovery:another-window`,
+				`${KEY}:recovery:another-window:1`,
 				JSON.stringify({
+					closedAt: 1,
 					edits: [
 						{
 							project: "Demo",
@@ -626,6 +627,131 @@ describe("useWorkflowDrafts", () => {
 			// Assert
 			expect(Object.keys(storedDrafts().Demo)).toEqual(["sweep", "raise-gas"]);
 			expect(recoveryKeys()).toEqual([]);
+		});
+
+		const capture = (
+			key: string,
+			closedAt: number,
+			name: string,
+			slot: "draft" | "stored" = "stored",
+		) => {
+			const raw = JSON.stringify({
+				closedAt,
+				edits: [
+					{
+						project: "Demo",
+						name: "raise-gas",
+						slot,
+						draft: { form: form(name), baseVersionId: "v7", edits: 1 },
+					},
+				],
+			});
+			localStorage.setItem(`${KEY}:recovery:${key}`, raw);
+			return raw;
+		};
+
+		test("merges another window's capture as it lands", async () => {
+			// Arrange
+			const raw = capture("other-window:1", 1, "recovered");
+
+			// Act
+			window.dispatchEvent(
+				new StorageEvent("storage", {
+					key: `${KEY}:recovery:other-window:1`,
+					newValue: raw,
+					storageArea: localStorage,
+				}),
+			);
+
+			// Assert
+			await expect
+				.poll(
+					() =>
+						useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored
+							?.form,
+				)
+				.toEqual(form("recovered"));
+			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(
+				form("recovered"),
+			);
+			expect(recoveryKeys()).toEqual([]);
+		});
+
+		test("takes no edit before the load's recovery, and builds on what it recovered", async () => {
+			// Arrange
+			const release = holdElsewhere(KEY);
+			await waitFor(async () =>
+				expect((await navigator.locks.query()).held).toHaveLength(1),
+			);
+			capture("closed-window:1", 1, "recovered");
+			vi.resetModules();
+			const fresh = await import("@/features/workflows/use-workflow-drafts");
+			const store = fresh.useWorkflowDrafts;
+			const editTo = (name: string) =>
+				store
+					.getState()
+					.edit("Demo", "raise-gas", "stored", renamed(name), { base });
+
+			// Act
+			editTo("early");
+			const before = store.getState().drafts;
+			release();
+			await fresh.workflowDraftsRecovered;
+			editTo("later");
+			await store.getState().flush();
+
+			// Assert
+			expect(before).toEqual({});
+			expect(store.getState().history).toMatchObject({
+				[historyKey("Demo", "raise-gas", "stored")]: {
+					past: [form("recovered")],
+				},
+			});
+			expect(storedDrafts().Demo["raise-gas"].stored).toEqual({
+				form: form("later"),
+				baseVersionId: "v7",
+				edits: 2,
+			});
+		});
+
+		test("merges two captures of one slot in the order their windows closed", async () => {
+			// Arrange
+			capture("a-window:1", 2, "newer");
+			capture("b-window:1", 1, "older");
+
+			// Act
+			await useWorkflowDrafts.getState().create("Demo", "sweep", form("sweep"));
+
+			// Assert
+			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(
+				form("newer"),
+			);
+			expect(recoveryKeys()).toEqual([]);
+		});
+
+		test("keeps a capture written after the merge read it", async () => {
+			// Arrange
+			capture("a-window:1", 1, "merged");
+			const setItem = Storage.prototype.setItem;
+			const late = vi
+				.spyOn(Storage.prototype, "setItem")
+				.mockImplementation(function (this: Storage, key, value) {
+					setItem.call(this, key, value);
+					if (key === KEY) {
+						late.mockRestore();
+						capture("a-window:2", 2, "late");
+					}
+				});
+			onTestFinished(() => late.mockRestore());
+
+			// Act
+			await useWorkflowDrafts.getState().create("Demo", "sweep", form("sweep"));
+
+			// Assert
+			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(
+				form("merged"),
+			);
+			expect(recoveryKeys()).toEqual([`${KEY}:recovery:a-window:2`]);
 		});
 
 		test("forgets the undo history of a draft another tab rewrote to the same form", async () => {

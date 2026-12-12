@@ -63,8 +63,6 @@ interface WorkflowDrafts {
 	undo: (project: string, name: string, slot: DraftSlot) => void;
 	redo: (project: string, name: string, slot: DraftSlot) => void;
 	flush: () => Promise<void>;
-	// For a closing page, which may never be granted the lock: keeps the unwritten slots in
-	// this window's recovery entry, which the next locked write merges into the drafts.
 	writeNow: () => void;
 }
 
@@ -137,45 +135,57 @@ interface RecoveredEdit {
 	draft?: WorkflowDraft;
 }
 
+interface Capture {
+	closedAt: number;
+	edits: RecoveredEdit[];
+}
+
 const RECOVERY_PREFIX = `${DRAFTS_KEY}:recovery:`;
 
-const recoveryKey = `${RECOVERY_PREFIX}${crypto.randomUUID()}`;
+const windowId = crypto.randomUUID();
 
-// Entries read since the last write, by key: removed once the drafts holding them are
-// stored, and only if no window has rewritten them since.
-const recovered = new Map<string, string>();
+let captures = 0;
 
-function recoveryEntries(): [string, string][] {
-	const entries: [string, string][] = [];
+// The captures merged into the drafts the next `stored` writes.
+const merged = new Set<string>();
+
+function recoveryKeys(): string[] {
+	const keys: string[] = [];
 	for (let index = 0; index < localStorage.length; index += 1) {
 		const key = localStorage.key(index);
-		const raw = key?.startsWith(RECOVERY_PREFIX)
-			? localStorage.getItem(key)
-			: null;
-		if (key !== null && raw !== null) entries.push([key, raw]);
+		if (key?.startsWith(RECOVERY_PREFIX)) keys.push(key);
 	}
-	return entries;
+	return keys;
+}
+
+function readCapture(key: string): Capture | undefined {
+	try {
+		const capture = JSON.parse(localStorage.getItem(key) ?? "") as Capture;
+		if (typeof capture.closedAt === "number" && Array.isArray(capture.edits))
+			return capture;
+	} catch {}
+	localStorage.removeItem(key);
+	return undefined;
 }
 
 function withRecovered(drafts: Drafts): Drafts {
-	let merged = drafts;
-	for (const [key, raw] of recoveryEntries()) {
-		try {
-			const { edits } = JSON.parse(raw) as { edits: RecoveredEdit[] };
-			for (const { project, name, slot, draft } of edits)
-				merged = withSlot(merged, project, name, slot, draft);
-			recovered.set(key, raw);
-		} catch {
-			localStorage.removeItem(key);
-		}
+	const read = recoveryKeys().flatMap((key) => {
+		const capture = readCapture(key);
+		return capture === undefined ? [] : [{ key, ...capture }];
+	});
+	read.sort((a, b) => a.closedAt - b.closedAt || a.key.localeCompare(b.key));
+	let result = drafts;
+	for (const { key, edits } of read) {
+		for (const { project, name, slot, draft } of edits)
+			result = withSlot(result, project, name, slot, draft);
+		merged.add(key);
 	}
-	return merged;
+	return result;
 }
 
-// Another tab may have written since this one last heard, so each write starts from
-// what is stored, with every closed window's recovery entry merged in; a missing key
-// means every draft was cleared.
+// A missing key means every draft was cleared.
 function latestDrafts(inMemory: Drafts): Drafts {
+	merged.clear();
 	let stored = inMemory;
 	try {
 		const raw = localStorage.getItem(DRAFTS_KEY);
@@ -256,19 +266,46 @@ function stored(drafts: Drafts): Drafts {
 		DRAFTS_KEY,
 		JSON.stringify({ state: { drafts }, version: DRAFTS_VERSION }),
 	);
-	for (const [key, raw] of recovered)
-		if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
-	recovered.clear();
+	for (const key of merged) localStorage.removeItem(key);
+	merged.clear();
 	return drafts;
 }
 
-// Every tab reads, changes and writes the stored drafts under one lock, so no tab
-// writes over a draft another stored while it was changing them.
 async function underLock<T>(write: () => T | Promise<T>): Promise<T> {
 	if (!("locks" in navigator)) return write();
 	return navigator.locks.request(DRAFTS_KEY, async () => write());
 }
 
+let recovered = typeof window === "undefined";
+
+// Merges every capture into the stored drafts, then reads them back.
+const recoverUnderLock = () =>
+	underLock(() => {
+		if (recoveryKeys().length === 0) return;
+		try {
+			stored(latestDrafts(useWorkflowDrafts.getState().drafts));
+		} catch {
+			return;
+		}
+		return useWorkflowDrafts.persist.rehydrate();
+	});
+
+/**
+ * The browser's drafts of workflows, shared by every tab of the profile.
+ *
+ * - Every read, change and write of the stored drafts runs under one Web Lock and starts
+ *   from what is stored with every capture merged in, so no tab writes over a draft
+ *   another stored meanwhile.
+ * - Another tab's write replaces every slot but those this tab has yet to write.
+ * - A closing page, which may never get the lock, writes its unwritten slots as a
+ *   capture: a key of its own, `<prefix><window>:<n>`, written once, holding `closedAt`.
+ *   A locked write merges the captures oldest `closedAt` first and, once the drafts are
+ *   stored, deletes exactly the keys it merged.
+ * - An open window merges another's capture when its storage event lands, as a load does.
+ * - No edit, undo or redo lands before this window's load has merged the captures:
+ *   until `workflowDraftsRecovered` settles they change nothing, and the editor's route
+ *   waits for it.
+ */
 export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
 		(set, get) => {
@@ -321,6 +358,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				) => [WorkflowDraft, DraftHistory] | undefined,
 				base?: WorkflowDraft,
 			) => {
+				if (!recovered) return;
 				const { drafts, history, unwritten, undone } = get();
 				const key = historyKey(project, name, slot);
 				const draft =
@@ -387,7 +425,11 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					});
 					if (edits.length === 0) return;
 					try {
-						localStorage.setItem(recoveryKey, JSON.stringify({ edits }));
+						captures += 1;
+						localStorage.setItem(
+							`${RECOVERY_PREFIX}${windowId}:${captures}`,
+							JSON.stringify({ closedAt: Date.now(), edits }),
+						);
 					} catch {
 						// The page is closing, so there is no one to tell.
 					}
@@ -492,26 +534,26 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	),
 );
 
-// Another tab's write lands here before this tab writes over it; a null key is a clear.
-// A closing or hidden page writes its pending edits at once. A load merges the recovery
-// entries earlier windows left.
+/** Settles once this window's load has merged the captures earlier windows left. */
+export const workflowDraftsRecovered: Promise<void> = recovered
+	? Promise.resolve()
+	: recoverUnderLock()
+			.catch(() => undefined)
+			.then(() => {
+				recovered = true;
+			});
+
+// A null key is a clear.
 if (typeof window !== "undefined") {
 	window.addEventListener("storage", (event) => {
 		if (event.key === DRAFTS_KEY || event.key === null)
 			void underLock(() => useWorkflowDrafts.persist.rehydrate());
+		else if (event.key.startsWith(RECOVERY_PREFIX) && event.newValue !== null)
+			void recoverUnderLock();
 	});
 	window.addEventListener("pagehide", () =>
 		useWorkflowDrafts.getState().writeNow(),
 	);
-	void underLock(() => {
-		if (recoveryEntries().length === 0) return;
-		try {
-			stored(latestDrafts(useWorkflowDrafts.getState().drafts));
-		} catch {
-			return;
-		}
-		return useWorkflowDrafts.persist.rehydrate();
-	});
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState === "hidden")
 			void useWorkflowDrafts.getState().flush();

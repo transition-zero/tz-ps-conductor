@@ -4,6 +4,7 @@ import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workf
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
+	workflowDraftsRecovered,
 } from "@/features/workflows/use-workflow-drafts";
 import {
 	isWorkflowName,
@@ -31,6 +32,7 @@ export const Route = createFileRoute(
 	}): Promise<{ opens: "draft" | "stored" }> => {
 		const { project, workflow } = params;
 		if (!isWorkflowName(workflow)) throw notFound();
+		await workflowDraftsRecovered;
 		const capabilitiesQuery = {
 			...getGetCapabilitiesQueryOptions(),
 			staleTime: "static" as const,
