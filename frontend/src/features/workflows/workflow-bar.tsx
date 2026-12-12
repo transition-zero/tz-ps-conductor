@@ -76,6 +76,7 @@ export function WorkflowBar({
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const [asking, setAsking] = useState(false);
+	if (asking && isReadOnly) setAsking(false);
 	const draft = useWorkflowDrafts((state) =>
 		workflowDraftOf(state.drafts, project, workflow, opens),
 	);
@@ -117,6 +118,7 @@ export function WorkflowBar({
 	}, [unsaved, project, workflow]);
 	const saveShortcut = ON_MAC ? t`⌘S` : t`Ctrl+S`;
 	const discard = async () => {
+		if (isReadOnly) return;
 		try {
 			await useWorkflowDrafts.getState().discard(project, workflow, opens);
 		} catch {
@@ -211,7 +213,7 @@ export function WorkflowBar({
 				)}
 			</div>
 			<WorkflowDiscardDialog
-				open={asking}
+				open={asking && !isReadOnly}
 				onOpenChange={setAsking}
 				name={workflow}
 				edits={edits}

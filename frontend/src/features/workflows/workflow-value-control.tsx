@@ -110,12 +110,23 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const kind = props.readsOnly ? "reference" : controlFor(type, value);
 	const hasFixedControl = type.kind !== "network" && !props.readsOnly;
 	const invalid = props.problem !== undefined || props.invalid === true;
-	if (isReadOnly && reference === undefined)
-		return (
+	if (isReadOnly && isEnteringFixed) setIsEnteringFixed(false);
+	if (isReadOnly)
+		return reference === undefined ? (
 			<WorkflowValueChip
 				value={value}
 				fallback={props.placeholder}
 				tone={type.kind === "expression" ? "code" : props.tone}
+			/>
+		) : (
+			<WorkflowReferenceChip
+				reference={reference}
+				wants={wants}
+				scope={scope}
+				label={label}
+				invalid={invalid}
+				isLoopTest={props.isLoopTest}
+				onPick={() => {}}
 			/>
 		);
 	if (props.isNewNetwork)

@@ -504,7 +504,8 @@ export function WorkflowStepField({
 		onChange(buildReferenceValue(next));
 	if (
 		!isNewNetwork &&
-		(reference !== undefined || parameter.type.kind === "network")
+		(reference !== undefined ||
+			(parameter.type.kind === "network" && !isReadOnly))
 	)
 		return (
 			<div className="grid gap-1.5">

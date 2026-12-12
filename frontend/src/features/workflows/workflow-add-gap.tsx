@@ -66,6 +66,10 @@ export function WorkflowAddGap({
 		if (open) added.current = undefined;
 	}, [open]);
 	const { form, isReadOnly } = useWorkflowEditing();
+	useEffect(() => {
+		if (isReadOnly && useWorkflowPicker.getState().openAt === key)
+			useWorkflowPicker.getState().setOpenAt(undefined);
+	}, [isReadOnly, key]);
 	const dragged = useDragOperation().source?.id;
 	const owner = gap.block.owner;
 	const isInsideDragged =
