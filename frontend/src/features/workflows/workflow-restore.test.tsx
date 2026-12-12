@@ -1,6 +1,5 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getGetWorkflowMockHandler,
 	getListWorkflowVersionsMockHandler,
@@ -9,6 +8,7 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
@@ -709,7 +709,7 @@ test("reads past an older read of the workflow under way when a refusal names a 
 	});
 	void queryClient
 		.fetchQuery({
-			...getGetWorkflowQueryOptions("Demo", "raise-gas"),
+			...storedWorkflowQueryOptions("Demo", "raise-gas"),
 			staleTime: 0,
 		})
 		.catch(() => undefined);
@@ -737,7 +737,7 @@ test("keeps the restored version over an older read of the workflow under way", 
 	await waitFor(() => expect(sent).toHaveLength(1));
 	void queryClient
 		.fetchQuery({
-			...getGetWorkflowQueryOptions("Demo", "raise-gas"),
+			...storedWorkflowQueryOptions("Demo", "raise-gas"),
 			staleTime: 0,
 		})
 		.catch(() => undefined);
@@ -751,7 +751,7 @@ test("keeps the restored version over an older read of the workflow under way", 
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	expect(
 		queryClient.getQueryData<StoredWorkflow>(
-			getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			storedWorkflowQueryOptions("Demo", "raise-gas").queryKey,
 		)?.version.version_number,
 	).toBe(8);
 });
@@ -763,7 +763,7 @@ test("keeps a newer version read while the restore was sent", async () => {
 	const dialog = await openDialog();
 	await userEvent.click(restoreButton(dialog));
 	await waitFor(() => expect(sent).toHaveLength(1));
-	const key = getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey;
+	const key = storedWorkflowQueryOptions("Demo", "raise-gas").queryKey;
 	act(() => {
 		queryClient.setQueryData(key, storedWorkflow("raise-gas", RAISE_GAS, 9));
 	});
@@ -778,6 +778,30 @@ test("keeps a newer version read while the restore was sent", async () => {
 	).toBe(9);
 });
 
+test("takes the restored version over a read of the older one that lands while it is sent", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	const { queryClient } = await open();
+	const dialog = await openDialog();
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await act(async () => {
+		await queryClient.fetchQuery({
+			...storedWorkflowQueryOptions("Demo", "raise-gas"),
+			staleTime: 0,
+		});
+	});
+
+	// Act
+	answer();
+
+	// Assert
+	await screen.findByText("Saved v8");
+	expect(
+		await screen.findByRole("button", { name: "V8, open versions" }),
+	).toBeVisible();
+});
+
 test("says nothing of the restored version once a newer one is read", async () => {
 	// Arrange
 	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
@@ -787,7 +811,7 @@ test("says nothing of the restored version once a newer one is read", async () =
 	await waitFor(() => expect(sent).toHaveLength(1));
 	act(() => {
 		queryClient.setQueryData(
-			getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			storedWorkflowQueryOptions("Demo", "raise-gas").queryKey,
 			storedWorkflow("raise-gas", RAISE_GAS, 9),
 		);
 	});
@@ -817,7 +841,7 @@ test("says nothing of the restored version once a newer one is read after it", a
 	// Act
 	act(() => {
 		queryClient.setQueryData(
-			getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			storedWorkflowQueryOptions("Demo", "raise-gas").queryKey,
 			storedWorkflow("raise-gas", RAISE_GAS, 9),
 		);
 	});

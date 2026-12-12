@@ -28,7 +28,10 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
-import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
+import {
+	inOrder,
+	storedWorkflowQueryOptions,
+} from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -77,13 +80,13 @@ export function useSaveWorkflow(): {
 			const stored = queryClient.getQueryData<StoredWorkflow>(
 				getGetWorkflowQueryKey(project, workflow),
 			);
-			const saved =
+			const saved = await inOrder(() =>
 				opens === "draft" || stored === undefined
-					? await createWorkflow(project, {
+					? createWorkflow(project, {
 							title: sending.form.name,
 							workflow: sending.form,
 						})
-					: await saveWorkflow(
+					: saveWorkflow(
 							project,
 							workflow,
 							{
@@ -96,7 +99,8 @@ export function useSaveWorkflow(): {
 									"If-Match": `"${sending.baseVersionId ?? stored.version.version_id}"`,
 								},
 							},
-						);
+						),
+			);
 			return { saved, sending };
 		},
 		// The server holds the save whatever happens here: nothing below may fail it.

@@ -16,7 +16,10 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
-import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
+import {
+	inOrder,
+	storedWorkflowQueryOptions,
+} from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -51,12 +54,14 @@ export function useRestoreWorkflow(project: string, name: string) {
 			versionId: string;
 			ifMatch: string;
 		}) =>
-			restoreWorkflowVersion(
-				project,
-				name,
-				versionId,
-				{},
-				{ headers: { "If-Match": `"${ifMatch}"` } },
+			inOrder(() =>
+				restoreWorkflowVersion(
+					project,
+					name,
+					versionId,
+					{},
+					{ headers: { "If-Match": `"${ifMatch}"` } },
+				),
 			),
 		onSuccess: (restored) => {
 			queryClient.setQueryData(workflowKey, restored);

@@ -47,6 +47,7 @@ import { useNewWorkflow } from "@/features/workflows/use-new-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import {
+	inOrder,
 	storedWorkflowNames,
 	storedWorkflowQueryOptions,
 	unversionedDraftNames,
@@ -969,7 +970,7 @@ function WorkflowVersionList({
 			// cancelled read settles with the older version cached.
 			queryClient.setQueryData<StoredWorkflow>(
 				key,
-				await getWorkflow(project, name, undefined, { signal }),
+				await inOrder(() => getWorkflow(project, name, undefined, { signal })),
 			);
 			return null;
 		},

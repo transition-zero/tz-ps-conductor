@@ -1,6 +1,5 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { StoredWorkflowVersion } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowVersion";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getGetWorkflowMockHandler,
 	getListWorkflowVersionsMockHandler,
@@ -9,6 +8,7 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import {
 	act,
 	renderWithRouter,
@@ -251,7 +251,7 @@ test("reads the workflow again past an older read under way when the versions sh
 	);
 	void queryClient
 		.fetchQuery({
-			...getGetWorkflowQueryOptions("Demo", "raise-gas"),
+			...storedWorkflowQueryOptions("Demo", "raise-gas"),
 			staleTime: 0,
 		})
 		.catch(() => {});
@@ -301,7 +301,7 @@ test("reads the workflow again when a restore's answer cancels the read of a new
 	// Act
 	await act(async () => {
 		await queryClient.cancelQueries({
-			queryKey: getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			queryKey: storedWorkflowQueryOptions("Demo", "raise-gas").queryKey,
 			exact: true,
 		});
 	});
@@ -315,49 +315,48 @@ test("reads the workflow again when a restore's answer cancels the read of a new
 	expect(latest).not.toHaveAttribute("aria-disabled");
 });
 
-test("keeps the newer version the versions read in over an older read of the workflow that lands after it", async () => {
+test("keeps the newer version the versions read in over an older read begun before it lands", async () => {
 	// Arrange
 	serve([V1, V2, V3], V3);
-	await open();
+	const { queryClient } = await open();
 	await badge("V3, open versions");
-	act(() =>
-		useWorkflowDrafts
-			.getState()
-			.edit(
-				"Demo",
-				"raise-gas",
-				"stored",
-				(form) => ({ ...form, description: "Edited" }),
-				{ base: { form: RAISE_GAS, baseVersionId: V3.version.version_id } },
-			),
-	);
-	await useWorkflowDrafts.getState().flush();
+	const first = gate();
+	const second = gate();
+	onTestFinished(first.release);
+	onTestFinished(second.release);
 	let reads = 0;
 	server.use(
-		getGetWorkflowMockHandler(({ request }) => {
+		getGetWorkflowMockHandler(async ({ request }) => {
 			if (new URL(request.url).searchParams.get("version") !== null)
 				throw new Error("Not served");
 			reads += 1;
-			return reads === 1 ? V4 : V3;
+			if (reads === 1) {
+				await first.waiting;
+				return V4;
+			}
+			await second.waiting;
+			return V3;
 		}),
 		getListWorkflowVersionsMockHandler({
 			items: [V1, V2, V3, V4].map((each) => each.version),
 		}),
 	);
 	await openList();
+	await waitFor(() => expect(reads).toBe(1));
+	void queryClient
+		.fetchQuery({
+			...storedWorkflowQueryOptions("Demo", "raise-gas"),
+			staleTime: 0,
+		})
+		.catch(() => {});
+	await waitFor(() => expect(reads).toBe(2));
+	first.release();
 	expect(await badge("V4, open versions")).toBeVisible();
 
 	// Act
-	await act(async () => {
-		localStorage.setItem(
-			"conductor:workflow-drafts",
-			JSON.stringify({ state: { drafts: {} }, version: 1 }),
-		);
-		await useWorkflowDrafts.persist.rehydrate();
-	});
+	second.release();
 
 	// Assert
-	await waitFor(() => expect(reads).toBeGreaterThan(1));
 	await act(async () => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	});
@@ -445,6 +444,47 @@ test("keeps a newer version the versions read in over a save that answers after 
 	);
 	expect(await badge("V5, open versions")).toBeVisible();
 	expect(screen.queryByText("Saved")).toBeNull();
+});
+
+test("keeps a version written while the versions read the workflow again over that older read", async () => {
+	// Arrange
+	const V5 = versionOf(5, 1);
+	serve([V1, V2, V3], V3);
+	const { queryClient } = await open();
+	await badge("V3, open versions");
+	const { waiting, release } = gate();
+	onTestFinished(release);
+	let reads = 0;
+	server.use(
+		getGetWorkflowMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw new Error("Not served");
+			reads += 1;
+			await waiting;
+			return V4;
+		}),
+		getListWorkflowVersionsMockHandler({
+			items: [V1, V2, V3, V4, V5].map((each) => each.version),
+		}),
+	);
+	await openList();
+	await waitFor(() => expect(reads).toBe(1));
+	act(() => {
+		queryClient.setQueryData(
+			storedWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			V5,
+		);
+	});
+	expect(await badge("V5, open versions")).toBeVisible();
+
+	// Act
+	release();
+
+	// Assert
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	expect(await badge("V5, open versions")).toBeVisible();
 });
 
 test("reads the versions again when a save lands while they are first read", async () => {

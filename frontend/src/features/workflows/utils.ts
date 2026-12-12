@@ -6,7 +6,10 @@ import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import {
+	getGetWorkflowQueryOptions,
+	getWorkflow,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
@@ -30,35 +33,51 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 		slots.draft === undefined ? [] : [name],
 	);
 
-/**
- * Whether `held` was saved after `written`. Compared by time, not number, since a
- * workflow deleted or renamed away and made again starts at version 1, later than any
- * version the cache may still hold.
- */
-const isNewer = (held: StoredWorkflow, written: StoredWorkflow) => {
-	const since =
-		Date.parse(held.version.created_at) -
-		Date.parse(written.version.created_at);
-	return since === 0
-		? held.version.version_number > written.version.version_number
-		: since > 0;
-};
+// Orders this window's reads and writes of a stored workflow: when each request began,
+// and when each answer landed in the cache.
+let clock = 0;
+const begun = new WeakMap<object, number>();
+const landed = new WeakMap<object, number>();
 
 /**
- * The current version of a stored workflow. Every write of it, read or set, keeps the
- * newer of what it writes and what the cache holds, since a read that started earlier
- * can land later.
+ * Sends `request` and marks its answer with when it began, so the cache can tell a
+ * stored workflow read or written before the one it holds landed.
+ */
+export async function inOrder<T extends object>(
+	request: () => Promise<T>,
+): Promise<T> {
+	const start = ++clock;
+	const answer = await request();
+	begun.set(answer, start);
+	return answer;
+}
+
+/**
+ * The current version of a stored workflow. A write that began before the version the
+ * cache holds landed may be older: it is kept out when the held version's number is
+ * higher. Any later write is taken whatever its number or time, since a workflow
+ * renamed or made again starts another history. Answers not sent through `inOrder`
+ * count as begun when written.
  */
 export const storedWorkflowQueryOptions = (project: string, name: string) =>
 	getGetWorkflowQueryOptions(project, name, undefined, {
 		query: {
+			queryFn: ({ signal }) =>
+				inOrder(() => getWorkflow(project, name, undefined, { signal })),
 			// Runs on a `select`'s result too, so a read of this query selects nothing.
 			structuralSharing: (held: unknown, next: unknown) => {
 				const kept = held as StoredWorkflow | undefined;
 				const written = next as StoredWorkflow;
-				return kept !== undefined && isNewer(kept, written)
-					? kept
-					: replaceEqualDeep(kept, written);
+				if (
+					kept !== undefined &&
+					(begun.get(written) ?? Number.POSITIVE_INFINITY) <
+						(landed.get(kept) ?? 0) &&
+					kept.version.version_number > written.version.version_number
+				)
+					return kept;
+				const shared = replaceEqualDeep(kept, written);
+				landed.set(shared, ++clock);
+				return shared;
 			},
 		},
 	});
