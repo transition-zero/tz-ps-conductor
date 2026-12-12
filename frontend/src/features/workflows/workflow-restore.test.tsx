@@ -522,6 +522,41 @@ test("leaves the page the user went to while the restore was sent", async () => 
 	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
 
+test("stays on the version the user went to while the drafts were busy", async () => {
+	// Arrange
+	const v5 = storedWorkflow("raise-gas", RAISE_GAS, 5);
+	server.use(
+		getGetWorkflowMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null) return current;
+			return asked === v5.version.version_id ? v5 : V6;
+		}),
+	);
+	serveRestore(() => restoredAs(8));
+	editStored(50);
+	const { router } = await open();
+	const dialog = await openDialog();
+	const release = holdElsewhere(DRAFTS_KEY);
+	await userEvent.click(restoreButton(dialog));
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "raise-gas" },
+			search: { version: v5.version.version_id },
+		});
+	});
+
+	// Act
+	release();
+
+	// Assert
+	expect(await screen.findByText("Saved v8")).toBeVisible();
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(router.state.location.search).toEqual({
+		version: v5.version.version_id,
+	});
+});
+
 test("says when the newer version a refusal names cannot be read, and reads it again", async () => {
 	// Arrange
 	const sent = serveRestore((call) => {

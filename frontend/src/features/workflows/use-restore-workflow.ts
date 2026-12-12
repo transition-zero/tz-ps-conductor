@@ -109,7 +109,8 @@ export function useRestoreWorkflow(project: string, name: string) {
 			const from = queryClient.getQueryData<StoredWorkflow>(
 				getGetWorkflowQueryKey(project, name, { version: versionId }),
 			)?.version.version_number;
-			// Taken before the flush waits on the lock, so an edit made meanwhile is kept.
+			// Taken before the flush waits on the lock, so an edit or a move made meanwhile is kept.
+			const origin = router.history.location;
 			const confirmed = slotAsFound(
 				useWorkflowDrafts.getState().drafts,
 				project,
@@ -117,7 +118,6 @@ export function useRestoreWorkflow(project: string, name: string) {
 				"stored",
 			);
 			await useWorkflowDrafts.getState().flush();
-			const origin = router.history.location;
 			setProblem(undefined);
 			let restored: StoredWorkflow;
 			try {
