@@ -201,6 +201,7 @@ export function WorkflowConditionTest({
 						<WorkflowValueControl
 							type={operand === "scalar" ? TEXT : operand}
 							isScalar={operand === "scalar"}
+							isOrdered={test.operator !== "==" && test.operator !== "!="}
 							wants={comparedWith(leftType, test.operator)}
 							readsOnly={
 								leftType?.kind === "network_ref" &&

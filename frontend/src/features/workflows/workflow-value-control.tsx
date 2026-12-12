@@ -68,6 +68,8 @@ export interface WorkflowValueControlProps {
 	// Text that reads as a number or `true`/`false` when it is one, as a set's amount does;
 	// such a value may also read any scalar: a boolean, number, text or none.
 	isScalar?: boolean;
+	// A scalar a comparison orders, which the server takes only as a number or a text.
+	isOrdered?: boolean;
 	// An add's or scale's amount, or a bound's: the server reads it only as an int or a
 	// float, so no boolean fits it and it may not be left empty.
 	isOperand?: boolean;
@@ -199,6 +201,7 @@ function WorkflowFixedControl({
 	pinsNetwork = false,
 	tone = "plain",
 	isScalar = false,
+	isOrdered = false,
 	isOperand = false,
 	isNewNetwork = false,
 	problem,
@@ -270,10 +273,13 @@ function WorkflowFixedControl({
 					label={label}
 					text={value == null ? "" : String(value)}
 					isCode={tone === "code"}
-					read={(text) => ({
-						ok: true,
-						value: text === "" ? undefined : isScalar ? readScalar(text) : text,
-					})}
+					read={(text) => {
+						const read =
+							text === "" ? undefined : isScalar ? readScalar(text) : text;
+						return isOrdered && typeof read === "boolean"
+							? { ok: false, problem: t`Enter a number or a text.` }
+							: { ok: true, value: read };
+					}}
 					onCommit={(next) => onChange(next)}
 					invalid={invalid}
 					describedBy={describedBy}

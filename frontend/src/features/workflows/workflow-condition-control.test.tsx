@@ -774,6 +774,44 @@ test("compares an item of unknown type with a text as typed", async () => {
 		});
 });
 
+test("refuses a yes or no typed for an item it orders", async () => {
+	// Arrange
+	const ordered = {
+		$compare: { left: { $loop_item: {} }, operator: "<" },
+	};
+	serve({
+		...RAISE_GAS,
+		steps: [
+			load,
+			{
+				kind: "for_each",
+				id: "each",
+				items: { $var: "base" },
+				body: [conditionNode("check", ordered, [])],
+			},
+		],
+	});
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await userEvent.click(
+		await within(check).findByRole("button", {
+			name: "What condition of check compares with",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", {
+			name: "What condition of check compares with",
+		}),
+		"false{Enter}",
+	);
+
+	// Assert
+	expect(await screen.findByText("Enter a number or a text.")).toBeVisible();
+	expect(conditionOf("check")).toBeUndefined();
+});
+
 test("keeps a comparison with a network picked on its right editable", async () => {
 	// Arrange
 	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));

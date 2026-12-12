@@ -5526,6 +5526,10 @@ msgstr "Enter a name"
 msgid "Enter a number of 0 or more."
 msgstr "Enter a number of 0 or more."
 
+#: src/features/workflows/workflow-value-control.tsx
+msgid "Enter a number or a text."
+msgstr "Enter a number or a text."
+
 #: src/features/components/utils.ts
 msgid "Enter a number, ∞, -∞ or NaN."
 msgstr "Enter a number, ∞, -∞ or NaN."
