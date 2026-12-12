@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { findStepLines } from "@/features/workflows/code-lines";
 import type { WorkflowCheckState } from "@/features/workflows/use-workflow-check";
 import { WorkflowPython } from "@/features/workflows/workflow-python";
@@ -24,10 +25,13 @@ export function WorkflowCodePane({
 	const { t } = useLingui();
 	const navigate = routeApi.useNavigate();
 	const { code, refusal } = check;
-	const marked =
-		code === undefined || selectedStep === undefined
-			? undefined
-			: findStepLines(code, selectedStep);
+	const marked = useMemo(
+		() =>
+			code === undefined || selectedStep === undefined
+				? undefined
+				: findStepLines(code, selectedStep),
+		[code, selectedStep],
+	);
 	const copy = async (text: string) => {
 		try {
 			await navigator.clipboard.writeText(text);
@@ -48,7 +52,12 @@ export function WorkflowCodePane({
 	return (
 		<div className="flex h-full min-h-0 flex-col gap-3 py-3">
 			<div className="flex shrink-0 items-center gap-2 px-4 text-xs text-foreground-faint">
-				<span className="font-mono text-foreground">{fileName}</span>
+				<span
+					className="min-w-0 truncate font-mono text-foreground"
+					title={fileName}
+				>
+					{fileName}
+				</span>
 				{isDraft && check.isCodeCurrent && refusal == null && (
 					<span>{t`· the draft as it stands`}</span>
 				)}

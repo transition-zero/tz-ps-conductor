@@ -38,9 +38,7 @@ test("lays a loop out as a frame around its body", () => {
 	if (loop?.kind !== "loop_until") throw new Error("no loop");
 	const [solve, raise] = loop.blocks[0]?.items ?? [];
 	expect(solve?.id).toBe("solve");
-	expect(raise?.loops).toEqual(["raise-loop"]);
-	expect(raise?.block).toEqual({ owner: "raise-loop", branch: "body" });
-	expect(raise?.index).toBe(1);
+	expect(raise?.id).toBe("raise");
 });
 
 test("lays out a condition's two branches", () => {
@@ -69,8 +67,6 @@ test("lays out a condition's two branches", () => {
 		"solve",
 		"calc",
 	]);
-	expect(condition.loops).toEqual([]);
-	expect(byId(column, "solve")?.loops).toEqual([]);
 });
 
 test("leaves the finished-when test out of the column", () => {

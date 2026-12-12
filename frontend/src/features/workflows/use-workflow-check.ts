@@ -69,9 +69,10 @@ export function useWorkflowCheck(
 		};
 	return {
 		refusal: isCurrent ? check.data?.refusal : undefined,
-		code: passed ?? seedCode,
+		code: answered ?? passed ?? seedCode,
 		isCodeCurrent: answered != null,
 		isStoredCode:
+			answered == null &&
 			passed === undefined &&
 			seedCode !== undefined &&
 			stored?.workflow != null &&

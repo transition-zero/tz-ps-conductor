@@ -29,7 +29,11 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 			replace: true,
 		});
 	return (
-		<ScrollArea orientation="both" className="size-full canvas-dots">
+		<ScrollArea
+			orientation="both"
+			className="size-full canvas-dots"
+			onClick={clear}
+		>
 			<div className="flex min-h-full min-w-fit flex-col items-start p-6">
 				<WorkflowInputs variables={form.variables} />
 				{column.length === 0 ? (
@@ -41,7 +45,6 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 					<div
 						role="tree"
 						aria-label={t`Workflow steps`}
-						onClick={clear}
 						onKeyDown={(event) => {
 							if (event.key === "Escape") clear();
 							if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;

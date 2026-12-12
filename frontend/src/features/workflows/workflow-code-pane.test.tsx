@@ -124,6 +124,17 @@ test("names the file and says a draft's code is the draft as it stands", async (
 	expect(screen.getByText("Read only")).toBeVisible();
 });
 
+test("gives the full file name on hover so a long one can be cut short", async () => {
+	// Act
+	await openStored();
+
+	// Assert
+	expect(await screen.findByText("raise_gas.py")).toHaveAttribute(
+		"title",
+		"raise_gas.py",
+	);
+});
+
 test("marks the selected step's lines", async () => {
 	// Act
 	await openStored("?tab=code&step=raise");

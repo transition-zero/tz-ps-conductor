@@ -15,10 +15,6 @@ import { findStep } from "@/features/workflows/steps";
 
 interface ItemBase {
 	id: string;
-	block: BlockRef;
-	index: number;
-	// The loops around the node, the outer first.
-	loops: readonly string[];
 }
 
 export interface ColumnStep extends ItemBase {
@@ -45,22 +41,20 @@ export function buildColumn(
 	form: WorkflowForm,
 	steps?: readonly WorkflowStepDescription[],
 ): ColumnItem[] {
-	return buildBlock(form.steps, ROOT, [], steps).items;
+	return buildBlock(form.steps, ROOT, steps).items;
 }
 
 function buildBlock(
 	nodes: readonly WorkflowNode[],
 	ref: BlockRef,
-	loops: readonly string[],
 	steps: readonly WorkflowStepDescription[] | undefined,
 ): ColumnBlock {
-	const items = listShown(nodes).map((node, index): ColumnItem => {
-		const base = { id: node.id, block: ref, index, loops };
+	const items = listShown(nodes).map((node): ColumnItem => {
+		const base = { id: node.id };
 		if (node.kind === "step")
 			return { ...base, kind: "step", node, step: findStep(steps, node.step) };
-		const inner = node.kind === "condition" ? loops : [...loops, node.id];
 		const blocks = listBlocks(node).map(([branch, inside]) =>
-			buildBlock(inside, { owner: node.id, branch }, inner, steps),
+			buildBlock(inside, { owner: node.id, branch }, steps),
 		);
 		return { ...base, kind: node.kind, node, blocks };
 	});

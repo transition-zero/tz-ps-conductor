@@ -449,6 +449,20 @@ test("opens an unreadable workflow on the Code tab", async () => {
 	).toBeVisible();
 });
 
+test("clears the selection on the canvas outside the tree", async () => {
+	// Arrange
+	const { router } = await open("?step=raise");
+	await pill("Change step raise");
+	const canvas = document.querySelector("[data-slot=scroll-area]");
+	if (canvas === null) throw new Error("no canvas");
+
+	// Act
+	await userEvent.click(canvas);
+
+	// Assert
+	expect(router.state.location.search).toEqual({});
+});
+
 test("draws a loop until with its test, limit and what it gives", async () => {
 	// Act
 	await open();
