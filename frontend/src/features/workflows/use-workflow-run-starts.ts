@@ -76,7 +76,8 @@ export const useWorkflowRunStarts = create<{
 			const [held, heldName] = JSON.parse(sent);
 			return held === project && heldName === name;
 		}),
-	forget: (read) =>
+	forget: (read) => {
+		if (read.length === 0) return;
 		set(({ keys }) => ({
 			keys: Object.fromEntries(
 				Object.entries(keys).filter(
@@ -84,7 +85,8 @@ export const useWorkflowRunStarts = create<{
 						!read.some(([each, was]) => each === sent && was === kept),
 				),
 			),
-		})),
+		}));
+	},
 }));
 
 export const askingOf = (
