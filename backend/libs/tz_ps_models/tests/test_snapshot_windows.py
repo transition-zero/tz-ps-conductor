@@ -103,3 +103,12 @@ def test_a_timestep_lasts_the_one_step_every_date_label_is_from_the_one_before(
 
     # Assert
     assert hours == expected
+
+
+def test_the_last_month_a_date_can_name_is_as_long_as_its_31_days() -> None:
+    # Act
+    read = build_period_spans(["9999-12-01", "9999-12-31"], Period.MONTH)
+
+    # Assert
+    assert isinstance(read, PeriodSpans)
+    assert [(span.first, span.count, span.hours) for span in read.spans] == [(0, 2, 744.0)]
