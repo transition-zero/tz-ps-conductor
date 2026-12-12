@@ -149,10 +149,19 @@ export function useSaveWorkflow(): {
 		onError: async (error, sending) => {
 			if (error instanceof ApiError && error.status === 412) {
 				try {
-					await queryClient.fetchQuery({
+					const read = await queryClient.fetchQuery({
 						...getGetWorkflowQueryOptions(project, workflow),
 						staleTime: 0,
 					});
+					if (sending.baseVersionId !== undefined)
+						useWorkflowSaved
+							.getState()
+							.setNewer(
+								project,
+								workflow,
+								sending.baseVersionId,
+								read.version.version_id,
+							);
 					return;
 				} catch {}
 			}

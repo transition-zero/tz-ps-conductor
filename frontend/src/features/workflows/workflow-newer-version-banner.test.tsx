@@ -17,6 +17,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
 
 const WORKFLOW_URL = "*/projects/:project/workflows/:name";
@@ -114,6 +115,71 @@ test("shows the banner when a save finds a newer version", async () => {
 	expect(within(shown).getByText("Someone saved version 8.")).toBeVisible();
 	expect(screen.queryByText("Could not save the workflow")).toBeNull();
 	expect(screen.getByText("Unsaved · 2 changes")).toBeVisible();
+});
+
+// Answers each read of the workflow with `answer`, counting them.
+function countReads(answer: typeof V7) {
+	const reads: string[] = [];
+	server.use(
+		http.get(WORKFLOW_URL, () => {
+			reads.push(answer.version.version_id);
+			return HttpResponse.json(answer);
+		}),
+	);
+	return reads;
+}
+
+test("offers the newer version a stale save read, without reading it again", async () => {
+	// Arrange
+	let reads: string[] = [];
+	server.use(
+		http.put(
+			WORKFLOW_URL,
+			() => {
+				reads = countReads(V8);
+				return stale();
+			},
+			{ once: true },
+		),
+	);
+
+	// Act
+	const shown = await openStale();
+
+	// Assert
+	expect(within(shown).getByText("Someone saved version 8.")).toBeVisible();
+	expect(reads).toHaveLength(1);
+});
+
+test("reads the workflow no more while a save that landed settles", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) =>
+			storedWorkflow("raise-gas", (await request.json()).workflow, 8),
+		),
+	);
+	await open();
+	await inputs();
+	editStored(50);
+	await useWorkflowDrafts.getState().flush();
+	const reads = countReads(V7);
+	const release = holdElsewhere("conductor:workflow-drafts");
+	onTestFinished(release);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	release();
+
+	// Assert
+	expect(await screen.findByText("Saved")).toBeVisible();
+	expect(reads).toEqual([]);
+	expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("shows the banner on opening changes made on an older version", async () => {

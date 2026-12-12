@@ -13,6 +13,10 @@ import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import {
+	newerOf,
+	useWorkflowSaved,
+} from "@/features/workflows/use-workflow-saved";
 import { Button } from "@/ui/button";
 import { TriangleAlertIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
@@ -33,8 +37,8 @@ const readAgain = (
  * one: a save refused as stale re-reads it, and a draft opened from an earlier session
  * may already be behind. Hidden while a save of the workflow is in flight, whose answer
  * moves both. Edits on a version the cache does not hold may be on a newer one, so the
- * workflow is read again before the banner offers it; and once another tab drops the
- * edits, as its save does, the workflow is read again too.
+ * workflow is read again before the banner offers it, unless a stale save just read it;
+ * and once another tab drops the edits, as its save does, the workflow is read again too.
  */
 export function WorkflowNewerVersionBanner({
 	project,
@@ -61,21 +65,26 @@ export function WorkflowNewerVersionBanner({
 		base === stored.version.version_id
 			? undefined
 			: JSON.stringify([base, stored.version.version_id]);
-	const [confirmed, setConfirmed] = useState<string>();
+	const savedRead = useWorkflowSaved((state) => {
+		const newer = newerOf(state.newer, project, workflow);
+		return newer && JSON.stringify([newer.base, newer.read]);
+	});
+	const [checked, setChecked] = useState<string>();
+	const confirmed = behind === savedRead ? savedRead : checked;
 	useEffect(() => {
-		if (behind === undefined || behind === confirmed) return;
+		if (isSaving || behind === undefined || behind === confirmed) return;
 		let isCurrent = true;
 		const [held] = JSON.parse(behind) as [string, string];
 		readAgain(queryClient, project, workflow)
 			.then((read) => {
 				if (isCurrent)
-					setConfirmed(JSON.stringify([held, read.version.version_id]));
+					setChecked(JSON.stringify([held, read.version.version_id]));
 			})
 			.catch(() => undefined);
 		return () => {
 			isCurrent = false;
 		};
-	}, [behind, confirmed, queryClient, project, workflow]);
+	}, [isSaving, behind, confirmed, queryClient, project, workflow]);
 	useEffect(() => {
 		let held = false;
 		const isHeld = (state: { drafts: Drafts }) =>
