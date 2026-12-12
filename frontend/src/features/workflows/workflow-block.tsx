@@ -3,6 +3,7 @@ import type { ColumnBlock } from "@/features/workflows/layout";
 import { gapKey } from "@/features/workflows/use-workflow-picker";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
 import { WorkflowFrame } from "@/features/workflows/workflow-frame";
+import { WorkflowStepOutput } from "@/features/workflows/workflow-step-output";
 import { WorkflowStepPill } from "@/features/workflows/workflow-step-pill";
 
 /** One block's nodes on the rail, each joined to the one above it, with a place to add a step between and after them. */
@@ -37,11 +38,12 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 							}
 							isEnd={false}
 						/>,
-						item.kind === "step" ? (
-							<WorkflowStepPill key={item.id} item={item} />
-						) : (
-							<WorkflowFrame key={item.id} item={item} />
-						),
+						...(item.kind === "step"
+							? [
+									<WorkflowStepPill key={item.id} item={item} />,
+									<WorkflowStepOutput key={`${item.id}:output`} id={item.id} />,
+								]
+							: [<WorkflowFrame key={item.id} item={item} />]),
 					];
 				}),
 				<WorkflowAddGap

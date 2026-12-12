@@ -6,6 +6,8 @@ export type WorkflowRunContextValue = WorkflowRuns & {
 	form: WorkflowForm | null;
 	// False over an earlier version, whose steps the run's statuses do not describe.
 	drawsStatuses: boolean;
+	// Each out-of-date step's id, with the id of the first edit at or above it.
+	stale: ReadonlyMap<string, string>;
 };
 
 export const WorkflowRunContext = createContext<WorkflowRunContextValue>({
@@ -17,6 +19,7 @@ export const WorkflowRunContext = createContext<WorkflowRunContextValue>({
 	isLive: false,
 	form: null,
 	drawsStatuses: false,
+	stale: new Map(),
 });
 
 export const useWorkflowRunContext = () => useContext(WorkflowRunContext);

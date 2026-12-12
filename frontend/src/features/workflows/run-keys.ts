@@ -1,3 +1,4 @@
+import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workflowRunNode";
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
@@ -93,3 +94,7 @@ export function findRunNode(
 /** Whether a run can stop after or start from `id`: a step, a loop or a for-each. */
 export const isRunTarget = (form: WorkflowForm, id: string) =>
 	stepKeyOf(form, undefined, id) !== undefined;
+
+/** Whether a step ended with an output: it succeeded, was reused, or ended infeasible. */
+export const hasOutput = (status: NodeStatus | undefined) =>
+	status === "succeeded" || status === "reused" || status === "infeasible";

@@ -36,6 +36,7 @@ import {
 	handoverOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { useWorkflowStaleSteps } from "@/features/workflows/use-workflow-stale-steps";
 import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
@@ -168,9 +169,15 @@ function EditorBody({
 	);
 	const runs = useWorkflowRuns(project, workflow, opens === "stored");
 	useWorkflowRunEnded(workflow, runs);
+	const stale = useWorkflowStaleSteps(
+		project,
+		workflow,
+		isReadOnly ? null : (form ?? null),
+		runs.shown,
+	);
 	const runContext = useMemo(
-		() => ({ ...runs, form: form ?? null, drawsStatuses: !isReadOnly }),
-		[runs, form, isReadOnly],
+		() => ({ ...runs, form: form ?? null, drawsStatuses: !isReadOnly, stale }),
+		[runs, form, isReadOnly, stale],
 	);
 	useWorkflowRunFollow(runContext);
 	const shownRunId = runs.shown?.id;
