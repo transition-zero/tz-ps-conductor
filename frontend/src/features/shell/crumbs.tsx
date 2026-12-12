@@ -947,29 +947,42 @@ function WorkflowVersionList({
 		staleTime: "static",
 	}).data;
 	const versions = useQuery(getListWorkflowVersionsQueryOptions(project, name));
-	if (versions.data === undefined) {
-		if (versions.isError)
-			return (
-				<div className="flex flex-col items-center gap-2 px-3 py-4 text-center">
-					<p className="text-sm font-medium">{t`Could not load the versions.`}</p>
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={() => void versions.refetch()}
-					>
-						{t`Try again`}
-					</Button>
-				</div>
-			);
+	const head = versions.data?.items.at(-1)?.version_id;
+	const storedId = stored?.version.version_id;
+	// The list holds a version newer than the cached workflow, which the editor and the
+	// links below take as the latest, so it is read again first.
+	const isBehind =
+		storedId !== undefined &&
+		head !== storedId &&
+		versions.data?.items.some((each) => each.version_id === storedId) === true;
+	const reread = useQuery({
+		...getGetWorkflowQueryOptions(project, name),
+		staleTime: 0,
+		enabled: isBehind,
+	});
+	const failed = versions.data === undefined ? versions : isBehind && reread;
+	if (failed !== false && failed.isError)
+		return (
+			<div className="flex flex-col items-center gap-2 px-3 py-4 text-center">
+				<p className="text-sm font-medium">{t`Could not load the versions.`}</p>
+				<Button
+					variant="outline"
+					size="sm"
+					onClick={() => void failed.refetch()}
+				>
+					{t`Try again`}
+				</Button>
+			</div>
+		);
+	if (versions.data === undefined || (isBehind && reread.isFetching))
 		return (
 			<div className="flex flex-col gap-3 px-3 py-3">
 				<Skeleton className="h-4 w-4/5" />
 				<Skeleton className="h-4 w-1/2" />
 			</div>
 		);
-	}
 	const items = versions.data.items;
-	const latestId = stored?.version.version_id ?? items.at(-1)?.version_id;
+	const latestId = isBehind ? head : (storedId ?? head);
 	const numberOf = new Map(
 		items.map((each) => [each.version_id, each.version_number]),
 	);

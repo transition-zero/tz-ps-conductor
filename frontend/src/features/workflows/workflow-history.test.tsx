@@ -193,6 +193,28 @@ test("returns to editing from the latest row", async () => {
 	expect(await badge("V4, open versions")).toBeVisible();
 });
 
+test("reads the workflow again when the versions show a newer one", async () => {
+	// Arrange
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	serve([V1, V2, V3, V4]);
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	await waitFor(() =>
+		expect(rowTexts(menu)).toEqual([
+			"v4Latest2h ago",
+			"v3from v15h ago",
+			"v21d ago",
+			"v13d ago",
+		]),
+	);
+	expect(await badge("V4, open versions")).toBeVisible();
+});
+
 test("shows the versions loading, and failing with Try again", async () => {
 	// Arrange
 	let release = () => {};
