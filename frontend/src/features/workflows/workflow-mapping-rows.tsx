@@ -1,29 +1,30 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { useEffect, useState } from "react";
-import { formatValue, readScalar } from "@/features/workflows/values";
+import { readScalar } from "@/features/workflows/values";
 import { Button } from "@/ui/button";
 import { PlusIcon, XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 
-type Row = { id: number; key: string; value: string };
+// `value` is what the row holds; only text typed into it is read again.
+type Row = { id: number; key: string; text: string; value: WorkflowValue };
 
 let rowIds = 0;
 
-const rowOf = (key: string, value: string): Row => {
+const rowOf = (key: string, value: WorkflowValue): Row => {
 	rowIds += 1;
-	return { id: rowIds, key, value };
+	return { id: rowIds, key, text: value === null ? "" : String(value), value };
 };
 
 const rowsOf = (entries: Record<string, WorkflowValue>): Row[] =>
-	Object.entries(entries).map(([key, value]) => rowOf(key, formatValue(value)));
+	Object.entries(entries).map(([key, value]) => rowOf(key, value));
 
 // A row with no name is held here until it has one.
 const entriesOf = (rows: readonly Row[]): Record<string, WorkflowValue> =>
 	Object.fromEntries(
 		rows
 			.filter((row) => row.key.trim() !== "")
-			.map((row) => [row.key.trim(), readScalar(row.value)]),
+			.map((row) => [row.key.trim(), row.value]),
 	);
 
 /** A mapping of plain values as rows of a name and a value. */
@@ -68,15 +69,18 @@ export function WorkflowMappingRows({
 					/>
 					<Input
 						aria-label={t`${label}, value ${index + 1}`}
-						value={row.value}
+						value={row.text}
 						spellCheck={false}
-						onChange={(event) =>
+						onChange={(event) => {
+							const text = event.target.value;
 							change(
 								rows.map((held, at) =>
-									at === index ? { ...held, value: event.target.value } : held,
+									at === index
+										? { ...held, text, value: readScalar(text) }
+										: held,
 								),
-							)
-						}
+							);
+						}}
 					/>
 					<Button
 						variant="ghost"

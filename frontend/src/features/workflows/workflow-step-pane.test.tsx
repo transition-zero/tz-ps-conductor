@@ -735,6 +735,26 @@ test("edits a mapping as rows", async () => {
 	expect(tuneKeywords()).toBeUndefined();
 });
 
+test("edits one row of a mapping and keeps the others' values as they were", async () => {
+	// Arrange
+	serveTune({ options: { threads: 1200, code: "001", on: true, mode: "x" } });
+	await open("tune");
+	const step = await pane();
+	const mode = await step.findByLabelText("Options, value 4");
+
+	// Act
+	await userEvent.clear(mode);
+	await typeIn(mode, "y");
+
+	// Assert
+	expect(step.getByLabelText("Options, value 1")).toHaveValue("1200");
+	expect(step.getByLabelText("Options, value 2")).toHaveValue("001");
+	expect(step.getByLabelText("Options, value 3")).toHaveValue("true");
+	expect(tuneKeywords()).toEqual({
+		options: { threads: 1200, code: "001", on: true, mode: "y" },
+	});
+});
+
 test("edits a list", async () => {
 	// Arrange
 	serveTune();
