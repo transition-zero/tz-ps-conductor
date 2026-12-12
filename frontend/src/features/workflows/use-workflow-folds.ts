@@ -45,10 +45,10 @@ interface WorkflowFolds {
 	keepFolded: (project: string, name: string, ids: readonly string[]) => void;
 }
 
-/** Which frames of each workflow this viewer has folded, kept in the browser. */
 const heldIn = (folds: Folds, key: string) =>
 	(Object.hasOwn(folds, key) && folds[key]) || [];
 
+/** Which frames of each workflow this viewer has folded, kept in the browser. */
 export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 	const change = (
 		project: string,

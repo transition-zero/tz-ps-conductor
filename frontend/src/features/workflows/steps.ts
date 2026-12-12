@@ -15,6 +15,7 @@ import {
 	insertNode,
 	listShown,
 	type Place,
+	SAVE_STEP,
 	setArgument,
 	updateNode,
 } from "@/features/workflows/form";
@@ -74,8 +75,6 @@ export function readInputValue(
 }
 
 const LOAD_STEP = "workflow.load";
-
-const SAVE_STEP = "workflow.save";
 
 const SOLVE_STEP = "workflow.solve";
 
