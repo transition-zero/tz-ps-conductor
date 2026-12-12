@@ -122,9 +122,10 @@ export function useSaveWorkflow(): {
 			const pending = router.state.status === "pending";
 			// Saved is said only in the editor the save came from, which forgets it on leaving.
 			if (matchRoute({ to, params, pending }))
-				useWorkflowSaved
-					.getState()
-					.setNumber(project, workflow, saved.version.version_number);
+				useWorkflowSaved.getState().setSaved(project, workflow, {
+					id: saved.version.version_id,
+					number: saved.version.version_number,
+				});
 			// The draft's editor stays until the edits made meanwhile are moved, so none can
 			// land in the stored slot first and leave the draft unmoved. Recorded wherever the
 			// user is, so an editor reopened on the draft while they move follows it too.

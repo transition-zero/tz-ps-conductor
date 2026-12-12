@@ -15,7 +15,7 @@ import {
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowHistoryShortcuts } from "@/features/workflows/use-workflow-history-shortcuts";
 import {
-	savedNumberOf,
+	savedOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
@@ -116,9 +116,9 @@ export function WorkflowBar({
 		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 		enabled: opens === "stored",
-	}).data?.version.version_number;
-	const savedNumber = useWorkflowSaved((state) =>
-		savedNumberOf(state.numbers, project, workflow),
+	}).data?.version.version_id;
+	const saved = useWorkflowSaved((state) =>
+		savedOf(state.saved, project, workflow),
 	);
 	useEffect(() => {
 		if (unsaved) useWorkflowSaved.getState().forget(project, workflow);
@@ -158,9 +158,9 @@ export function WorkflowBar({
 							})}`}
 				</span>
 			)}
-			{!unsaved && savedNumber !== undefined && savedNumber === head && (
+			{!unsaved && saved !== undefined && saved.id === head && (
 				<span className="flex items-center gap-2 text-sm text-foreground-secondary">
-					<Badge variant="secondary">{t`v${i18n.number(savedNumber)}`}</Badge>
+					<Badge variant="secondary">{t`v${i18n.number(saved.number)}`}</Badge>
 					<span>{t`Saved`}</span>
 				</span>
 			)}

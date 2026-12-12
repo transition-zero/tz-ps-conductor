@@ -175,9 +175,10 @@ export function useRestoreWorkflow(project: string, name: string) {
 				queryClient.getQueryData<StoredWorkflow>(workflowKey)?.version
 					.version_id === restored.version.version_id;
 			if (isHeld && matchRoute({ to, params }))
-				useWorkflowSaved
-					.getState()
-					.setNumber(project, name, restored.version.version_number);
+				useWorkflowSaved.getState().setSaved(project, name, {
+					id: restored.version.version_id,
+					number: restored.version.version_number,
+				});
 			const here = router.history.location;
 			if (
 				here.href === origin.href &&

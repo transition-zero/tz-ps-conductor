@@ -11,7 +11,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	handoverOf,
-	savedNumberOf,
+	savedOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
@@ -20,6 +20,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -450,8 +451,9 @@ test("moves the changes made while a new workflow is created, and just after, in
 	const releaseDrafts = holdElsewhere("conductor:workflow-drafts");
 	creates.release();
 	await expect
-		.poll(() =>
-			savedNumberOf(useWorkflowSaved.getState().numbers, "Demo", "raise-gas"),
+		.poll(
+			() =>
+				savedOf(useWorkflowSaved.getState().saved, "Demo", "raise-gas")?.number,
 		)
 		.toBe(1);
 	await expect.poll(() => router.state.status).toBe("idle");
@@ -966,4 +968,27 @@ test("clears Saved on the next edit", async () => {
 	expect(await screen.findByText("Unsaved · 1 change")).toBeVisible();
 	expect(screen.queryByText("Saved")).toBeNull();
 	expect(screen.queryByText("v8")).toBeNull();
+});
+
+test("says nothing of the saved version once another workflow's version of that number is read", async () => {
+	// Arrange
+	answerSaves();
+	const { queryClient } = await open();
+	await inputs();
+	editStored(50);
+	await userEvent.click(await saveButton());
+	await screen.findByText("Saved");
+	const remade = storedWorkflow("raise-gas", RAISE_GAS, 8);
+	remade.version.version_id = "remade-v8";
+
+	// Act
+	act(() => {
+		queryClient.setQueryData(
+			getGetWorkflowQueryKey("Demo", "raise-gas"),
+			remade,
+		);
+	});
+
+	// Assert
+	await waitFor(() => expect(screen.queryByText("Saved")).toBeNull());
 });
