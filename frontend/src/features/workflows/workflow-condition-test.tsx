@@ -1,0 +1,212 @@
+import { useLingui } from "@lingui/react/macro";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import {
+	type ConditionOperator,
+	type ConditionTest,
+	operatorsFor,
+} from "@/features/workflows/conditions";
+import {
+	CONDITION_CHIP_CLASS,
+	CONDITION_REVEAL_CLASS,
+	EMPTY_VALUE_CHIP_CLASS,
+	PROBLEM_CHIP_CLASS,
+	VALUE_CHIP_CLASS,
+} from "@/features/workflows/constants";
+import {
+	isReadable,
+	referenceType,
+	type Scope,
+} from "@/features/workflows/scope";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { buildReferenceValue } from "@/features/workflows/values";
+import { WorkflowReferenceChip } from "@/features/workflows/workflow-reference-chip";
+import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
+import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
+import { cn } from "@/lib/utils";
+import { XIcon } from "@/ui/icons";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
+
+const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
+
+const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
+
+// The kinds a right operand edits as the read it is compared with; anything else is a number.
+const RIGHT_KINDS = new Set(["boolean", "number", "integer", "string", "enum"]);
+
+const IS_TRUE = "is-true";
+
+const lowerFirst = (text: string) =>
+	text.charAt(0).toLowerCase() + text.slice(1);
+
+/** One test of a condition: what it reads, then "is true", or an operator and what it compares with. */
+export function WorkflowConditionTest({
+	test,
+	onChange,
+	scope,
+	label,
+	isLoopTest,
+	invalid = false,
+}: {
+	test: ConditionTest;
+	onChange: (test: ConditionTest) => void;
+	scope: Scope;
+	label: string;
+	isLoopTest: boolean;
+	invalid?: boolean;
+}) {
+	const { t } = useLingui();
+	const variables = useWorkflowEditing().form?.variables ?? [];
+	const named = lowerFirst(label);
+	const { left } = test;
+	if (left === null)
+		return (
+			<WorkflowReferenceMenu
+				scope={scope}
+				label={t`Choose what ${named} reads`}
+				isLoopTest={isLoopTest}
+				invalid={invalid}
+				onPick={(next) => onChange({ ...test, left: next })}
+				className={cn(
+					VALUE_CHIP_CLASS,
+					EMPTY_VALUE_CHIP_CLASS,
+					invalid && PROBLEM_CHIP_CLASS,
+				)}
+			>
+				{t`choose a test`}
+			</WorkflowReferenceMenu>
+		);
+	const leftType =
+		left.kind === "pass_number"
+			? INTEGER
+			: referenceType(left, scope, variables);
+	const operators = operatorsFor(leftType?.kind);
+	const words: Record<ConditionOperator | typeof IS_TRUE, string> = {
+		[IS_TRUE]: t`is true`,
+		"<": "<",
+		"<=": "≤",
+		">": ">",
+		">=": "≥",
+		"==": "=",
+		"!=": "≠",
+	};
+	const isGone =
+		left.kind === "pass_number"
+			? !isLoopTest
+			: !isReadable(scope, variables, left);
+	const previous =
+		typeof test.right === "object" &&
+		test.right !== null &&
+		!Array.isArray(test.right) &&
+		"$previous" in test.right;
+	const rightType =
+		leftType !== undefined && RIGHT_KINDS.has(leftType.kind)
+			? { ...leftType, is_nullable: false }
+			: NUMBER;
+	return (
+		<span className="inline-flex flex-wrap items-center gap-1.5">
+			<button
+				type="button"
+				aria-pressed={test.isNegated}
+				aria-label={t`Turn ${named} around`}
+				onClick={() => onChange({ ...test, isNegated: !test.isNegated })}
+				className={cn(
+					VALUE_CHIP_CLASS,
+					test.isNegated
+						? "border-brand/45 font-semibold text-brand"
+						: cn(CONDITION_REVEAL_CLASS, "text-foreground-faint"),
+				)}
+			>
+				{t`not`}
+			</button>
+			<WorkflowReferenceChip
+				reference={left}
+				scope={scope}
+				label={label}
+				isLoopTest={isLoopTest}
+				invalid={invalid}
+				onPick={(next) => onChange({ ...test, left: next })}
+				className={isGone ? undefined : CONDITION_CHIP_CLASS}
+			/>
+			<Select
+				value={test.operator ?? IS_TRUE}
+				onValueChange={(next) => {
+					if (next === null) return;
+					const operator =
+						next === IS_TRUE ? null : (next as ConditionOperator);
+					onChange({
+						...test,
+						operator,
+						right: operator === null ? null : test.right,
+					});
+				}}
+			>
+				<SelectTrigger
+					aria-label={t`How ${named} compares`}
+					className={cn(
+						VALUE_CHIP_CLASS,
+						"data-[size=default]:h-auto gap-1 pe-1",
+						test.operator === null &&
+							!operators.includes(null) &&
+							EMPTY_VALUE_CHIP_CLASS,
+					)}
+				>
+					{test.operator === null
+						? operators.includes(null)
+							? words[IS_TRUE]
+							: t`compare`
+						: words[test.operator]}
+				</SelectTrigger>
+				<SelectContent alignItemWithTrigger={false} align="start">
+					{operators.map((operator) => (
+						<SelectItem key={operator ?? IS_TRUE} value={operator ?? IS_TRUE}>
+							{words[operator ?? IS_TRUE]}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			{test.operator !== null &&
+				(previous ? (
+					<button
+						type="button"
+						aria-label={t`Compare ${named} with a value instead`}
+						onClick={() => onChange({ ...test, right: null })}
+						className={cn(VALUE_CHIP_CLASS, "text-brand")}
+					>
+						{t`a pass before`}
+						<XIcon aria-hidden className="size-3 text-foreground-faint" />
+					</button>
+				) : (
+					<>
+						<WorkflowValueControl
+							type={rightType}
+							value={test.right ?? undefined}
+							scope={scope}
+							label={t`What ${named} compares with`}
+							placeholder={t`a value`}
+							isLoopTest={isLoopTest}
+							onChange={(next) => onChange({ ...test, right: next ?? null })}
+						/>
+						{isLoopTest && left.kind === "output" && (
+							<button
+								type="button"
+								aria-label={t`Compare ${named} with its value a pass before`}
+								onClick={() =>
+									onChange({
+										...test,
+										right: { $previous: buildReferenceValue(left) },
+									})
+								}
+								className={cn(
+									VALUE_CHIP_CLASS,
+									CONDITION_REVEAL_CLASS,
+									"text-foreground-faint",
+								)}
+							>
+								{t`a pass before`}
+							</button>
+						)}
+					</>
+				))}
+		</span>
+	);
+}

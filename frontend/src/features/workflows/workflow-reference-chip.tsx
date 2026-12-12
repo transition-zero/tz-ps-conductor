@@ -20,6 +20,7 @@ export function WorkflowReferenceChip({
 	className,
 	invalid = false,
 	describedBy,
+	isLoopTest = false,
 }: {
 	reference: Reference;
 	wants?: Wants;
@@ -31,11 +32,15 @@ export function WorkflowReferenceChip({
 	className?: string;
 	invalid?: boolean;
 	describedBy?: string;
+	isLoopTest?: boolean;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
 	const written = formatReference(reference);
-	const isGone = !isReadable(scope, variables, reference);
+	const isGone =
+		reference.kind === "pass_number"
+			? !isLoopTest
+			: !isReadable(scope, variables, reference);
 	return (
 		<WorkflowReferenceMenu
 			scope={scope}
@@ -50,6 +55,7 @@ export function WorkflowReferenceChip({
 			finalFocus={finalFocus}
 			invalid={invalid}
 			describedBy={describedBy}
+			isLoopTest={isLoopTest}
 			className={cn(
 				VALUE_CHIP_CLASS,
 				"font-mono text-brand",

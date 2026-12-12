@@ -2573,6 +2573,10 @@ msgstr "a number"
 msgid "a number or none"
 msgstr "a number or none"
 
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "a pass before"
+msgstr "a pass before"
+
 #: src/features/projects/projects-page.tsx
 msgid "A project holds your networks and their versions."
 msgstr "A project holds your networks and their versions."
@@ -2615,6 +2619,7 @@ msgid "A to Z"
 msgstr "A to Z"
 
 #: src/features/workflows/use-type-words.ts
+#: src/features/workflows/workflow-condition-test.tsx
 msgid "a value"
 msgstr "a value"
 
@@ -2754,6 +2759,10 @@ msgstr "Add a step at the end of {owner}'s Otherwise"
 msgid "Add a step at the end of {owner}'s Then"
 msgstr "Add a step at the end of {owner}'s Then"
 
+#: src/features/workflows/workflow-condition-control.tsx
+msgid "Add a test to {named}"
+msgstr "Add a test to {named}"
+
 #. placeholder {0}: noun.one
 #: src/features/components/add-row.tsx
 msgid "Add an {0}"
@@ -2770,6 +2779,10 @@ msgstr "Add an MCP server named `conductor` that uses the Streamable HTTP transp
 #: src/features/component-panel/names-field.tsx
 msgid "Add another name"
 msgstr "Add another name"
+
+#: src/features/workflows/workflow-condition-control.tsx
+msgid "Add another test to {named}"
+msgstr "Add another test to {named}"
 
 #: src/features/networks/network-card.tsx
 msgid "Add bus"
@@ -3027,6 +3040,7 @@ msgstr "An output is read-only."
 
 #: src/features/visualisation/chart-filters.tsx
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-condition-control.tsx
 msgid "and"
 msgstr "and"
 
@@ -3681,6 +3695,10 @@ msgstr "Choose a file"
 msgid "Choose a network"
 msgstr "Choose a network"
 
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "choose a test"
+msgstr "choose a test"
+
 #: src/features/visualisation/customise.tsx
 msgid "Choose a value first."
 msgstr "Choose a value first."
@@ -3715,6 +3733,10 @@ msgstr "Choose the network this step saves to."
 msgid "Choose what {0} reads"
 msgstr "Choose what {0} reads"
 
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "Choose what {named} reads"
+msgstr "Choose what {named} reads"
+
 #: src/features/workflows/workflow-step-field.tsx
 msgid "Choose what it reads"
 msgstr "Choose what it reads"
@@ -3725,6 +3747,10 @@ msgstr "Choose what it reads"
 #: src/features/visualisation/filter-values.tsx
 msgid "Clear"
 msgstr "Clear"
+
+#: src/features/workflows/workflow-condition-control.tsx
+msgid "Clear {named}"
+msgstr "Clear {named}"
 
 #: src/components/column-filter.tsx
 #: src/features/visualisation/chart-filters.tsx
@@ -3891,12 +3917,24 @@ msgstr "Combines each component's ratio, not the ratio of the totals."
 msgid "Command palette"
 msgstr "Command palette"
 
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "compare"
+msgstr "compare"
+
 #: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/history/draft-row.tsx
 #: src/features/networks/version-history.tsx
 msgid "Compare"
 msgstr "Compare"
+
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "Compare {named} with a value instead"
+msgstr "Compare {named} with a value instead"
+
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "Compare {named} with its value a pass before"
+msgstr "Compare {named} with its value a pass before"
 
 #. placeholder {0}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
@@ -3998,6 +4036,11 @@ msgstr "Components removed"
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "Condition"
 msgstr "Condition"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Condition of {0}"
+msgstr "Condition of {0}"
 
 #: src/features/shell/error-page.tsx
 #: src/features/shell/full-view-bar.tsx
@@ -6218,6 +6261,10 @@ msgstr "How {0} changes"
 msgid "How {name} changes"
 msgstr "How {name} changes"
 
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "How {named} compares"
+msgstr "How {named} compares"
+
 #: src/features/networks/new-network-dialog.tsx
 msgid "How to create the network"
 msgstr "How to create the network"
@@ -6473,6 +6520,7 @@ msgstr "is any of"
 msgid "is none of"
 msgstr "is none of"
 
+#: src/features/workflows/workflow-condition-test.tsx
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "is true"
 msgstr "is true"
@@ -6529,6 +6577,10 @@ msgstr "Items"
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+
+#: src/features/workflows/workflow-condition-control.tsx
+msgid "Join the tests of {named}"
+msgstr "Join the tests of {named}"
 
 #: src/features/solve/solver-log.tsx
 msgid "Jump to latest"
@@ -7828,6 +7880,7 @@ msgid "None for this method"
 msgstr "None for this method"
 
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-condition-test.tsx
 msgid "not"
 msgstr "not"
 
@@ -8233,6 +8286,7 @@ msgstr "Optional"
 
 #: src/features/visualisation/chart-filters.tsx
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-condition-control.tsx
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "or"
 msgstr "or"
@@ -8740,6 +8794,10 @@ msgstr "Remove row {number} of {label}"
 #: src/features/series/series-panel.tsx
 msgid "Remove series"
 msgstr "Remove series"
+
+#: src/features/workflows/workflow-condition-control.tsx
+msgid "Remove test {n} of {named}"
+msgstr "Remove test {n} of {named}"
 
 #: src/features/series/remove-series-dialog.tsx
 msgid "Remove the {attribute} series of {component}?"
@@ -10292,6 +10350,20 @@ msgstr "techs"
 msgid "Techs"
 msgstr "Techs"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Test {n} of {0}"
+msgstr "Test {n} of {0}"
+
+#: src/features/workflows/workflow-condition-control.tsx
+msgid "Test {n} of {named}"
+msgstr "Test {n} of {named}"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "Test of {0}"
+msgstr "Test of {0}"
+
 #: src/features/workflows/use-type-words.ts
 msgid "text"
 msgstr "text"
@@ -10770,6 +10842,10 @@ msgstr "The other cards are fine. Try it again, change its settings, or remove i
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+
+#: src/features/workflows/workflow-reference-menu.tsx
+msgid "The pass number"
+msgstr "The pass number"
 
 #: src/features/workflows/workflow-reference-menu.tsx
 msgid "The pass's input"
@@ -11515,6 +11591,10 @@ msgstr "Try again."
 msgid "Try another file"
 msgstr "Try another file"
 
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "Turn {named} around"
+msgstr "Turn {named} around"
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Turn it on to see the address and a prompt that sets up your agent."
 msgstr "Turn it on to see the address and a prompt that sets up your agent."
@@ -12003,6 +12083,10 @@ msgstr "Welcome"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Welcome to Conductor"
 msgstr "Welcome to Conductor"
+
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "What {named} compares with"
+msgstr "What {named} compares with"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "What changed and why"

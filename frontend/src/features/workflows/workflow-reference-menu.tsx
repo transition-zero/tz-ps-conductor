@@ -25,6 +25,7 @@ export function WorkflowReferenceMenu({
 	className,
 	invalid,
 	describedBy,
+	isLoopTest = false,
 	children,
 }: {
 	scope: Scope;
@@ -36,17 +37,21 @@ export function WorkflowReferenceMenu({
 	className?: string;
 	invalid?: boolean;
 	describedBy?: string;
+	isLoopTest?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
 	const [showsAll, setShowsAll] = useState(false);
-	const { fitting, other } = listReferenceOffers(scope, variables, wants);
+	const { fitting, other } = listReferenceOffers(scope, variables, wants, {
+		isLoopTest,
+	});
 	const offers = showsAll ? [...fitting, ...other] : fitting;
 	const typeWord = useTypeWords();
 	const loopWords: Record<string, string> = {
 		loop_input: t`The pass's input`,
 		loop_item: t`The item of the pass`,
+		pass_number: t`The pass number`,
 	};
 	const itemOf = (offer: ReferenceOffer): WorkflowPickerItem => {
 		const written = formatReference(offer.reference);

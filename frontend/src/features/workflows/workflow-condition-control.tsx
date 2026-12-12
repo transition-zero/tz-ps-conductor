@@ -1,0 +1,198 @@
+import { useLingui } from "@lingui/react/macro";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import type { ReactNode } from "react";
+import {
+	type ConditionJoin,
+	type ConditionTest,
+	readCondition,
+	writeCondition,
+	writeTest,
+} from "@/features/workflows/conditions";
+import {
+	CONDITION_CHIP_CLASS,
+	CONDITION_REVEAL_CLASS,
+	EMPTY_VALUE_CHIP_CLASS,
+	VALUE_CHIP_CLASS,
+} from "@/features/workflows/constants";
+import type { Scope } from "@/features/workflows/scope";
+import { formatValue } from "@/features/workflows/values";
+import { WorkflowConditionTest } from "@/features/workflows/workflow-condition-test";
+import { cn } from "@/lib/utils";
+import { PlusIcon, XIcon } from "@/ui/icons";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
+
+const lowerFirst = (text: string) =>
+	text.charAt(0).toLowerCase() + text.slice(1);
+
+const EMPTY: ConditionTest = {
+	isNegated: false,
+	left: null,
+	operator: null,
+	right: null,
+};
+
+// The Step tab's box, as the dock's other fields draw theirs.
+const FIELD_CLASS =
+	"flex min-h-7.5 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-input bg-card px-1.5 py-1";
+
+/**
+ * A loop's or an If's condition, built from tests joined by "and" or "or". A condition
+ * of a shape the control cannot build reads as text that can only be cleared.
+ */
+export function WorkflowConditionControl({
+	value,
+	onChange,
+	scope,
+	label,
+	isLoopTest,
+	variant,
+	invalid = false,
+}: {
+	value: WorkflowValue | null | undefined;
+	onChange: (value: WorkflowValue | null) => void;
+	scope: Scope;
+	label: string;
+	isLoopTest: boolean;
+	variant: "chip" | "field";
+	invalid?: boolean;
+}) {
+	const { t } = useLingui();
+	const condition = readCondition(value);
+	const named = lowerFirst(label);
+	const shared = { scope, isLoopTest, invalid };
+	let body: ReactNode;
+	if (condition.kind === "other")
+		body = (
+			<span
+				className={cn(
+					VALUE_CHIP_CLASS,
+					CONDITION_CHIP_CLASS,
+					"cursor-default font-mono",
+				)}
+			>
+				{formatValue(condition.value, true)}
+				<button
+					type="button"
+					aria-label={t`Clear ${named}`}
+					onClick={() => onChange(null)}
+					className="grid size-4 cursor-pointer place-items-center rounded-sm text-foreground-faint hover:text-foreground"
+				>
+					<XIcon aria-hidden className="size-3" />
+				</button>
+			</span>
+		);
+	else if (condition.kind === "test") {
+		const { test } = condition;
+		body = (
+			<>
+				<WorkflowConditionTest
+					{...shared}
+					test={test}
+					label={label}
+					onChange={(next) => onChange(writeTest(next))}
+				/>
+				{test.left !== null && (
+					<button
+						type="button"
+						aria-label={t`Add a test to ${named}`}
+						onClick={() => onChange({ $all: [writeTest(test), null] })}
+						className={cn(
+							VALUE_CHIP_CLASS,
+							EMPTY_VALUE_CHIP_CLASS,
+							CONDITION_REVEAL_CLASS,
+						)}
+					>
+						<PlusIcon aria-hidden className="size-3" />
+						{t`and`}
+					</button>
+				)}
+			</>
+		);
+	} else {
+		const { join, parts } = condition;
+		const words: Record<ConditionJoin, string> = { $all: t`and`, $any: t`or` };
+		const write = (next: (ConditionTest | null)[]) =>
+			onChange(writeCondition({ kind: "join", join, parts: next }));
+		const seen = new Map<string, number>();
+		const keys = parts.map((part) => {
+			const written = JSON.stringify(part);
+			const count = seen.get(written) ?? 0;
+			seen.set(written, count + 1);
+			return `${written}#${count}`;
+		});
+		body = (
+			<>
+				{parts.map((part, at) => {
+					const n = at + 1;
+					const partLabel = t`Test ${n} of ${named}`;
+					return (
+						<span key={keys[at]} className="inline-flex items-center gap-1.5">
+							{at > 0 && (
+								<Select
+									value={join}
+									onValueChange={(next) => {
+										if (next === "$all" || next === "$any")
+											onChange(
+												writeCondition({ kind: "join", join: next, parts }),
+											);
+									}}
+								>
+									<SelectTrigger
+										aria-label={t`Join the tests of ${named}`}
+										className="data-[size=default]:h-auto gap-1 border-transparent bg-transparent px-0 text-xs text-foreground-faint"
+									>
+										{words[join]}
+									</SelectTrigger>
+									<SelectContent alignItemWithTrigger={false} align="start">
+										{(["$all", "$any"] as const).map((each) => (
+											<SelectItem key={each} value={each}>
+												{words[each]}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							)}
+							<WorkflowConditionTest
+								{...shared}
+								test={part ?? EMPTY}
+								label={partLabel}
+								onChange={(next) =>
+									write(
+										parts.map((held, index) => (index === at ? next : held)),
+									)
+								}
+							/>
+							<button
+								type="button"
+								aria-label={t`Remove test ${n} of ${named}`}
+								onClick={() => write(parts.filter((_, index) => index !== at))}
+								className="grid size-4 cursor-pointer place-items-center rounded-sm text-foreground-faint hover:text-foreground"
+							>
+								<XIcon aria-hidden className="size-3" />
+							</button>
+						</span>
+					);
+				})}
+				<button
+					type="button"
+					aria-label={t`Add another test to ${named}`}
+					onClick={() => write([...parts, null])}
+					className={cn(VALUE_CHIP_CLASS, EMPTY_VALUE_CHIP_CLASS)}
+				>
+					<PlusIcon aria-hidden className="size-3" />
+					{words[join]}
+				</button>
+			</>
+		);
+	}
+	return (
+		<span
+			className={cn(
+				"group/condition inline-flex min-w-0 flex-wrap items-center gap-1.5",
+				variant === "field" && FIELD_CLASS,
+			)}
+		>
+			{body}
+		</span>
+	);
+}

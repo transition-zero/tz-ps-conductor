@@ -412,11 +412,17 @@ export interface ReferenceOffer {
 	group: "inputs" | "steps" | "loop";
 }
 
-/** What a value may read where its scope says, those that fit `wants` apart from the rest. */
+const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
+
+/**
+ * What a value may read where its scope says, those that fit `wants` apart from the
+ * rest. Only a loop's finished-when test reads the pass number.
+ */
 export function listReferenceOffers(
 	scope: Scope,
 	variables: readonly WorkflowVariable[],
 	wants?: Wants,
+	options: { isLoopTest?: boolean } = {},
 ): { fitting: ReferenceOffer[]; other: ReferenceOffer[] } {
 	const offers: ReferenceOffer[] = [
 		...variables.map(
@@ -462,6 +468,15 @@ export function listReferenceOffers(
 						group: "loop",
 					} as const,
 				]),
+		...(options.isLoopTest
+			? [
+					{
+						reference: { kind: "pass_number" },
+						type: INTEGER,
+						group: "loop",
+					} as const,
+				]
+			: []),
 	];
 	const fits = (offer: ReferenceOffer) =>
 		wants === undefined || isFitting(offer.type, wants);

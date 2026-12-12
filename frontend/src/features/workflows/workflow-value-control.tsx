@@ -71,6 +71,8 @@ export interface WorkflowValueControlProps {
 	// A problem placed on this value, which marks its chip.
 	problem?: WorkflowProblem;
 	describedBy?: string;
+	// A loop's finished-when test, the only value that may read the pass number.
+	isLoopTest?: boolean;
 }
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
@@ -115,6 +117,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				label={label}
 				invalid={props.problem !== undefined}
 				describedBy={props.describedBy}
+				isLoopTest={props.isLoopTest}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				onClear={
 					!hasFixedControl
@@ -134,6 +137,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				invalid={props.problem !== undefined}
 				describedBy={props.describedBy}
+				isLoopTest={props.isLoopTest}
 				className={cn(
 					VALUE_CHIP_CLASS,
 					EMPTY_VALUE_CHIP_CLASS,
@@ -155,6 +159,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				wants={wants}
 				label={t`Read ${lowerFirst(label)} from…`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
+				isLoopTest={props.isLoopTest}
 				className="grid h-4 w-0 place-items-center overflow-hidden rounded-sm text-foreground-faint opacity-0 transition-all duration-150 group-focus-within/value:ms-0.5 group-focus-within/value:w-4 group-focus-within/value:opacity-100 group-hover/value:ms-0.5 group-hover/value:w-4 group-hover/value:opacity-100 hover:text-foreground focus-visible:w-4 focus-visible:opacity-100 aria-expanded:w-4 aria-expanded:opacity-100 motion-reduce:transition-none"
 			>
 				<Link2Icon aria-hidden className="size-3" />

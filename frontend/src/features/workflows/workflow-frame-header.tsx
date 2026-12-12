@@ -4,7 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
 import { FRAME_ICONS } from "@/features/workflows/constants";
-import { countSteps, listFinishedWhen } from "@/features/workflows/form";
+import {
+	addFinishedWhen,
+	countSteps,
+	listFinishedWhen,
+	setFinishedWhen,
+	setFrameField,
+} from "@/features/workflows/form";
 import type { ColumnFrame } from "@/features/workflows/layout";
 import {
 	findFinishedWhenScopes,
@@ -14,6 +20,7 @@ import {
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { readReference } from "@/features/workflows/values";
+import { WorkflowConditionControl } from "@/features/workflows/workflow-condition-control";
 import { WorkflowNodeToolbar } from "@/features/workflows/workflow-node-toolbar";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import {
@@ -64,7 +71,7 @@ export function WorkflowFrameHeader({
 }) {
 	const { t } = useLingui();
 	const { node } = item;
-	const { form } = useWorkflowEditing();
+	const { form, edit } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const variables = form?.variables ?? [];
 	const scope = (form && findScope(form, steps, node.id)) ?? { outputs: [] };
@@ -81,16 +88,46 @@ export function WorkflowFrameHeader({
 		const isGoneInTest = (value: unknown, index: number) =>
 			readsGone(value, testScopes[index] ?? scope, variables, true);
 		const condition = first?.condition ?? undefined;
-		lead = (
-			<>
-				<Slot
-					value={condition}
-					tone="condition"
-					isGone={isGoneInTest(condition, 0)}
+		const testScope = (index: number) =>
+			testScopes[index] ??
+			(form === null
+				? scope
+				: (findFinishedWhenScopes(
+						addFinishedWhen(form, node.id),
+						steps,
+						node.id,
+					).at(-1) ?? scope));
+		const testLabel = (index: number) => {
+			const n = index + 1;
+			return index === 0 ? t`Test of ${node.id}` : t`Test ${n} of ${node.id}`;
+		};
+		const conditionOf = (index: number, value: WorkflowValue | undefined) =>
+			form === null ? (
+				<>
+					<Slot
+						value={value}
+						tone="condition"
+						isGone={isGoneInTest(value, index)}
+					/>
+					{isTrue(value)}
+				</>
+			) : (
+				<WorkflowConditionControl
+					value={value}
+					scope={testScope(index)}
+					label={testLabel(index)}
+					isLoopTest
+					variant="chip"
+					onChange={(next) =>
+						edit(
+							(current) =>
+								setFinishedWhen(current, node.id, index, { condition: next }),
+							`${node.id}:test:${index}:condition`,
+						)
+					}
 				/>
-				{isTrue(condition)}
-			</>
-		);
+			);
+		lead = conditionOf(0, condition);
 		detail = (
 			<>
 				<Glue>{t`at most`}</Glue>
@@ -119,12 +156,7 @@ export function WorkflowFrameHeader({
 				className="flex min-w-0 flex-wrap items-center gap-1.5 ps-14"
 			>
 				<Glue>{t`or`}</Glue>
-				<Slot
-					value={test.condition ?? undefined}
-					tone="condition"
-					isGone={isGoneInTest(test.condition, index + 1)}
-				/>
-				{isTrue(test.condition ?? undefined)}
+				{conditionOf(index + 1, test.condition ?? undefined)}
 				<Glue>{t`· gives`}</Glue>
 				<Slot value={test.value} isGone={isGoneInTest(test.value, index + 1)} />
 			</span>
@@ -145,13 +177,28 @@ export function WorkflowFrameHeader({
 				</>
 			);
 	} else {
-		lead = (
-			<Slot
-				value={node.condition ?? undefined}
-				tone="condition"
-				isGone={isGone(node.condition)}
-			/>
-		);
+		lead =
+			form === null ? (
+				<Slot
+					value={node.condition ?? undefined}
+					tone="condition"
+					isGone={isGone(node.condition)}
+				/>
+			) : (
+				<WorkflowConditionControl
+					value={node.condition}
+					scope={scope}
+					label={t`Condition of ${node.id}`}
+					isLoopTest={false}
+					variant="chip"
+					onChange={(next) =>
+						edit(
+							(current) => setFrameField(current, node.id, "condition", next),
+							`${node.id}:condition`,
+						)
+					}
+				/>
+			);
 	}
 	return (
 		<div ref={handleRef} className="group/header flex items-start gap-3 py-2">

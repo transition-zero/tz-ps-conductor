@@ -1,0 +1,376 @@
+import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { findNode } from "@/features/workflows/form";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { server } from "@/test/server";
+import {
+	conditionNode,
+	pressOpen,
+	RAISE_GAS,
+	storedWorkflow,
+	WORKFLOW_STEPS,
+} from "@/test/workflows";
+
+const feasible = { $output: "solve", attributes: ["is_feasible"] };
+
+const objective = { $output: "solve", attributes: ["objective"] };
+
+const load: WorkflowNode = {
+	kind: "step",
+	id: "load",
+	step: "workflow.load",
+	input: { $var: "base" },
+};
+
+const solve: WorkflowNode = {
+	kind: "step",
+	id: "solve",
+	step: "workflow.solve",
+	keywords: { on_infeasible: "continue" },
+};
+
+const withCondition = (condition: WorkflowValue | null): WorkflowForm => ({
+	...RAISE_GAS,
+	steps: [load, solve, conditionNode("check", condition, [])],
+});
+
+const raiseLoop = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
+
+const [loopSolve, , loopRaise] = raiseLoop.body;
+
+// raise-loop with an If between its test and raise, and its test's condition as given.
+const withLoopedCondition = (
+	condition: WorkflowValue | null,
+	test: WorkflowValue = feasible,
+): WorkflowForm => ({
+	...RAISE_GAS,
+	steps: RAISE_GAS.steps.map((node) =>
+		node.kind === "loop_until"
+			? {
+					...node,
+					body: [
+						loopSolve as WorkflowNode,
+						{
+							kind: "finished_when",
+							condition: test,
+							value: { $output: "solve", attributes: ["network"] },
+						},
+						conditionNode("check", condition, []),
+						loopRaise as WorkflowNode,
+					],
+				}
+			: node,
+	),
+});
+
+const serve = (form: WorkflowForm) =>
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
+
+const open = () =>
+	renderWithRouter({ initialLocation: "/projects/Demo/workflows/raise-gas" });
+
+const draftForm = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form;
+
+const conditionOf = (id: string) => {
+	const form = draftForm();
+	return (form && (findNode(form, id) as WorkflowConditionNode))?.condition;
+};
+
+const loopTestOf = (form: WorkflowForm | undefined) =>
+	(form && (findNode(form, "raise-loop") as WorkflowLoopUntilNode))?.body.find(
+		(node) => node.kind === "finished_when",
+	);
+
+const frame = (name: string) => screen.findByRole("treeitem", { name });
+
+beforeEach(() => {
+	server.use(getListWorkflowStepsMockHandler({ items: WORKFLOW_STEPS }));
+});
+
+test("reads a test from an earlier step's yes-or-no output", async () => {
+	// Arrange
+	serve(withCondition(null));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", {
+			name: "Choose what condition of check reads",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /^solve\.is_feasible/ }),
+	);
+
+	// Assert
+	expect(
+		await within(check).findByRole("button", {
+			name: "Condition of check: solve.is_feasible",
+		}),
+	).toHaveClass("text-success");
+	expect(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	).toHaveTextContent("is true");
+	expect(conditionOf("check")).toEqual(feasible);
+});
+
+test("compares a number with a value", async () => {
+	// Arrange
+	serve(withCondition({ $var: "gas_price" }));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await pressOpen(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: ">" }));
+	await userEvent.click(
+		await within(check).findByRole("button", {
+			name: "What condition of check compares with",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", {
+			name: "What condition of check compares with",
+		}),
+		"100{Enter}",
+	);
+
+	// Assert
+	await expect
+		.poll(() => conditionOf("check"))
+		.toEqual({
+			$compare: { left: { $var: "gas_price" }, operator: ">", right: 100 },
+		});
+});
+
+test("offers only the orderings for a number", async () => {
+	// Arrange
+	serve(withCondition({ $var: "gas_price" }));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await pressOpen(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	);
+
+	// Assert
+	const options = await screen.findAllByRole("option");
+	expect(options.map((option) => option.textContent)).toEqual([
+		"<",
+		"≤",
+		">",
+		"≥",
+		"=",
+		"≠",
+	]);
+});
+
+test("turns a test around with not, and back", async () => {
+	// Arrange
+	serve(withCondition(feasible));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", {
+			name: "Turn condition of check around",
+		}),
+	);
+
+	// Assert
+	const not = within(check).getByRole("button", {
+		name: "Turn condition of check around",
+	});
+	expect(not).toHaveAttribute("aria-pressed", "true");
+	expect(not).toHaveClass("text-brand");
+	expect(conditionOf("check")).toEqual({ $not: feasible });
+
+	// Act
+	await userEvent.click(not);
+
+	// Assert
+	expect(conditionOf("check")).toEqual(feasible);
+});
+
+test("joins two tests with and, then switches to or", async () => {
+	// Arrange
+	serve(withCondition(feasible));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", {
+			name: "Add a test to condition of check",
+		}),
+	);
+
+	// Assert
+	expect(conditionOf("check")).toEqual({ $all: [feasible, null] });
+
+	// Act
+	await pressOpen(
+		await within(check).findByRole("combobox", {
+			name: "Join the tests of condition of check",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "or" }));
+
+	// Assert
+	expect(conditionOf("check")).toEqual({ $any: [feasible, null] });
+	expect(
+		within(check).getByRole("button", {
+			name: "Add another test to condition of check",
+		}),
+	).toHaveTextContent("or");
+});
+
+test("removes a part of a join, leaving one plain test", async () => {
+	// Arrange
+	serve(withCondition({ $all: [feasible, { $var: "gas_price" }] }));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", {
+			name: "Remove test 2 of condition of check",
+		}),
+	);
+
+	// Assert
+	expect(conditionOf("check")).toEqual(feasible);
+	expect(
+		await within(check).findByRole("button", {
+			name: "Condition of check: solve.is_feasible",
+		}),
+	).toBeVisible();
+});
+
+test("offers the pass number only in a loop's test", async () => {
+	// Arrange
+	serve(withLoopedCondition(null));
+	await open();
+	const loop = await frame("Loop until raise-loop");
+
+	// Act
+	await userEvent.click(
+		within(loop).getByRole("button", {
+			name: "Choose what condition of check reads",
+		}),
+	);
+
+	// Assert
+	expect(
+		within(await screen.findByRole("dialog")).queryByRole("option", {
+			name: /The pass number/,
+		}),
+	).toBeNull();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		within(loop).getByRole("button", {
+			name: "Test of raise-loop: solve.is_feasible",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: /The pass number/ }),
+	).toBeVisible();
+});
+
+test("offers a pass before only in a loop's test", async () => {
+	// Arrange
+	const compared = {
+		$compare: { left: objective, operator: "<", right: 5 },
+	};
+	serve(withLoopedCondition(compared, compared));
+	await open();
+	const loop = await frame("Loop until raise-loop");
+
+	// Act
+	await userEvent.click(
+		within(loop).getByRole("button", {
+			name: "Compare test of raise-loop with its value a pass before",
+		}),
+	);
+
+	// Assert
+	expect(
+		within(loop).queryByRole("button", {
+			name: "Compare condition of check with its value a pass before",
+		}),
+	).toBeNull();
+	expect(loopTestOf(draftForm())?.condition).toEqual({
+		$compare: {
+			left: objective,
+			operator: "<",
+			right: { $previous: objective },
+		},
+	});
+	expect(
+		await within(loop).findByRole("button", {
+			name: "Compare test of raise-loop with a value instead",
+		}),
+	).toHaveTextContent("a pass before");
+});
+
+test("clears a condition it cannot build", async () => {
+	// Arrange
+	serve(
+		withCondition({
+			$compare: {
+				left: { $abs: { $var: "gas_price" } },
+				operator: "<",
+				right: 1,
+			},
+		}),
+	);
+	await open();
+	const check = await frame("If check");
+	expect(within(check).getByText("abs(gas_price) < 1")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", { name: "Clear condition of check" }),
+	);
+
+	// Assert
+	expect(conditionOf("check")).toBeNull();
+});
+
+test("marks a read whose source is gone", async () => {
+	// Arrange
+	serve(withCondition({ $output: "gone" }));
+
+	// Act
+	await open();
+
+	// Assert
+	const chip = await within(await frame("If check")).findByRole("button", {
+		name: "Condition of check: needs a source; gone is gone",
+	});
+	expect(chip).toHaveClass("border-dashed", "text-destructive");
+	expect(chip).toHaveTextContent("needs a source");
+});

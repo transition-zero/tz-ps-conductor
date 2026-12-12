@@ -569,7 +569,21 @@ test("draws an If with its Then and Otherwise steps", async () => {
 
 	// Assert
 	const frame = await pill("If if-cheap");
-	expect(within(frame).getByText("gas_price < 50")).toBeVisible();
+	expect(
+		within(frame).getByRole("button", {
+			name: /^Condition of if-cheap: .*gas_price/,
+		}),
+	).toBeVisible();
+	expect(
+		within(frame).getByRole("combobox", {
+			name: "How condition of if-cheap compares",
+		}),
+	).toHaveTextContent("<");
+	expect(
+		within(frame).getByRole("button", {
+			name: "What condition of if-cheap compares with",
+		}),
+	).toHaveTextContent("50");
 	expect(within(frame).getByText("Then")).toBeVisible();
 	expect(within(frame).getByText("Otherwise")).toBeVisible();
 	expect(
