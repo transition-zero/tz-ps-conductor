@@ -69,7 +69,9 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 			throw new Error(refused);
 		}
 		setRefusal(undefined);
-		useWorkflowFolds.getState().renameFolded(project, workflow, id, next);
+		useWorkflowFolds
+			.getState()
+			.renameFolded({ project, name: workflow }, id, next);
 		void navigate({
 			search: (prev) => ({ ...prev, step: next }),
 			replace: true,

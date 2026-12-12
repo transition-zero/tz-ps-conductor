@@ -11,6 +11,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { ON_MAC } from "@/features/drafts/constants";
 import { CHECK_PAUSE_MS } from "@/features/workflows/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import {
 	act,
 	fireEvent,
@@ -230,6 +231,57 @@ test("selects and folds in an old version", async () => {
 });
 
 const banner = () => screen.findByRole("status", { name: /Viewing version/ });
+
+test("keeps a fold of a frame only the current workflow holds while an old version is viewed", async () => {
+	// Arrange
+	useWorkflowFolds.setState({ folds: {} });
+	const unlooped = storedWorkflow(
+		"raise-gas",
+		{
+			...RAISE_GAS,
+			steps: RAISE_GAS.steps.filter((node) => node.kind === "step"),
+		},
+		1,
+	);
+	serveVersions({ [unlooped.version.version_id]: unlooped });
+	useWorkflowFolds
+		.getState()
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
+	await open(`?version=${unlooped.version.version_id}`);
+	await pill("Load step load");
+
+	// Act
+	await backToEditing();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("status", { name: /Viewing/ })).toBeNull(),
+	);
+	expect(
+		await screen.findByRole("button", { name: "Unfold raise-loop" }),
+	).toBeVisible();
+});
+
+test("leaves the editing folds alone when Collapse all folds an old version", async () => {
+	// Arrange
+	useWorkflowFolds.setState({ folds: {} });
+	await open(`?version=${V1.version.version_id}`);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Collapse all" }),
+	);
+	await screen.findByRole("button", { name: "Unfold raise-loop" });
+
+	// Act
+	await backToEditing();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("status", { name: /Viewing/ })).toBeNull(),
+	);
+	expect(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	).toBeVisible();
+});
 
 test("names the version viewed and when it was saved", async () => {
 	// Act

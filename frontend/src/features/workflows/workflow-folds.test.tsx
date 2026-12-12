@@ -150,7 +150,7 @@ test("unfolds the frames around the step the URL selects", async () => {
 	act(() =>
 		useWorkflowFolds
 			.getState()
-			.setFolded("Demo", "raise-gas", ["raise-loop"], true),
+			.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true),
 	);
 
 	// Act
@@ -167,7 +167,7 @@ test("scrolls to the step the URL selects inside a folded frame", async () => {
 	act(() =>
 		useWorkflowFolds
 			.getState()
-			.setFolded("Demo", "raise-gas", ["raise-loop"], true),
+			.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true),
 	);
 	const scrolled: Element[] = [];
 	vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
@@ -207,7 +207,7 @@ test("leaves the draft alone when folding", async () => {
 const foldRaiseLoop = () =>
 	useWorkflowFolds
 		.getState()
-		.setFolded("Demo", "raise-gas", ["raise-loop"], true);
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
 
 test("keeps a frame folded when it is renamed", async () => {
 	// Arrange
@@ -231,8 +231,7 @@ test("keeps a frame folded when it is renamed", async () => {
 	expect(
 		isFoldedIn(
 			useWorkflowFolds.getState().folds,
-			"Demo",
-			"raise-gas",
+			{ project: "Demo", name: "raise-gas" },
 			"raise-loop",
 		),
 	).toBe(false);
@@ -256,8 +255,7 @@ test("forgets the fold of a frame the workflow no longer holds", async () => {
 		.poll(() =>
 			isFoldedIn(
 				useWorkflowFolds.getState().folds,
-				"Demo",
-				"raise-gas",
+				{ project: "Demo", name: "raise-gas" },
 				"raise-loop",
 			),
 		)
@@ -274,10 +272,14 @@ test("keeps the folds another tab stored for other workflows", () => {
 	// Act
 	useWorkflowFolds
 		.getState()
-		.setFolded("Demo", "raise-gas", ["raise-loop"], true);
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
 
 	// Assert
 	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
-	expect(isFoldedIn(stored, "Demo", "other", "loop")).toBe(true);
-	expect(isFoldedIn(stored, "Demo", "raise-gas", "raise-loop")).toBe(true);
+	expect(isFoldedIn(stored, { project: "Demo", name: "other" }, "loop")).toBe(
+		true,
+	);
+	expect(
+		isFoldedIn(stored, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+	).toBe(true);
 });

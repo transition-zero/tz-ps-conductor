@@ -11,6 +11,7 @@ import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import {
 	isFoldedIn,
+	useFoldScope,
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
 import { useWorkflowPicker } from "@/features/workflows/use-workflow-picker";
@@ -28,7 +29,8 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const { t } = useLingui();
 	const navigate = routeApi.useNavigate();
-	const { project, workflow } = routeApi.useParams();
+	const scope = useFoldScope();
+	const { project, name, version } = scope;
 	const selected = routeApi.useSearch({ select: (search) => search.step });
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const column = buildColumn(form, steps);
@@ -41,15 +43,17 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	useEffect(() => {
 		useWorkflowFolds
 			.getState()
-			.keepFolded(project, workflow, JSON.parse(frames) as string[]);
-	}, [frames, project, workflow]);
+			.keepFolded({ project, name, version }, JSON.parse(frames) as string[]);
+	}, [frames, project, name, version]);
 	const owners =
 		selected === undefined ? "[]" : JSON.stringify(listOwners(form, selected));
 	useEffect(() => {
 		const unfolded = JSON.parse(owners) as string[];
 		if (unfolded.length > 0)
-			useWorkflowFolds.getState().setFolded(project, workflow, unfolded, false);
-	}, [owners, project, workflow]);
+			useWorkflowFolds
+				.getState()
+				.setFolded({ project, name, version }, unfolded, false);
+	}, [owners, project, name, version]);
 	// A selected node inside a folded frame is drawn only once the frame unfolds.
 	const toScroll = useRef<string>(undefined);
 	useEffect(() => {
@@ -72,7 +76,7 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const folds = useWorkflowFolds((state) => state.folds);
 	const drawn = (id: string) =>
 		listOwners(form, id)
-			.filter((owner) => isFoldedIn(folds, project, workflow, owner))
+			.filter((owner) => isFoldedIn(folds, scope, owner))
 			.at(-1) ?? id;
 	const held = [focused, selected].find(
 		(id) => id !== undefined && findNode(form, id) !== undefined,

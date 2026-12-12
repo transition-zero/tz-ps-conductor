@@ -1,10 +1,23 @@
+import { getRouteApi } from "@tanstack/react-router";
 import { create } from "zustand";
 import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
+import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 
 type Folds = Record<string, string[]>;
 
-const foldsKey = (project: string, name: string) =>
-	JSON.stringify([project, name]);
+// `version` names an earlier version viewed read-only, whose folds are its own.
+export interface FoldScope {
+	project: string;
+	name: string;
+	version?: string;
+}
+
+const foldsKey = ({ project, name, version }: FoldScope) =>
+	JSON.stringify(
+		version === undefined ? [project, name] : [project, name, version],
+	);
+
+const isVersionKey = (key: string) => (JSON.parse(key) as string[]).length > 2;
 
 function readStored(): Folds {
 	try {
@@ -18,31 +31,29 @@ function readStored(): Folds {
 	}
 }
 
+// An earlier version's folds last only the page.
 function writeStored(folds: Folds) {
 	try {
-		localStorage.setItem(FOLDS_STORAGE_KEY, JSON.stringify(folds));
+		const kept = Object.fromEntries(
+			Object.entries(folds).filter(([key]) => !isVersionKey(key)),
+		);
+		localStorage.setItem(FOLDS_STORAGE_KEY, JSON.stringify(kept));
 	} catch {
 		// A browser that will not store them keeps the folds for this page only.
 	}
 }
 
 interface WorkflowFolds {
-	// The folded frames of each workflow, by `[project, name]`; never part of a draft.
+	// The folded frames of each workflow, by `foldsKey`; never part of a draft.
 	folds: Folds;
 	setFolded: (
-		project: string,
-		name: string,
+		scope: FoldScope,
 		ids: readonly string[],
 		isFolded: boolean,
 	) => void;
-	renameFolded: (
-		project: string,
-		name: string,
-		from: string,
-		to: string,
-	) => void;
+	renameFolded: (scope: FoldScope, from: string, to: string) => void;
 	// Forgets the folds of frames the workflow no longer holds.
-	keepFolded: (project: string, name: string, ids: readonly string[]) => void;
+	keepFolded: (scope: FoldScope, ids: readonly string[]) => void;
 }
 
 const heldIn = (folds: Folds, key: string) =>
@@ -50,13 +61,9 @@ const heldIn = (folds: Folds, key: string) =>
 
 /** Which frames of each workflow this viewer has folded, kept in the browser. */
 export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
-	const change = (
-		project: string,
-		name: string,
-		next: (held: string[]) => string[],
-	) =>
+	const change = (scope: FoldScope, next: (held: string[]) => string[]) =>
 		set((state) => {
-			const key = foldsKey(project, name);
+			const key = foldsKey(scope);
 			const held = heldIn(state.folds, key);
 			const changed = next(held);
 			if (
@@ -71,31 +78,33 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 		});
 	return {
 		folds: readStored(),
-		setFolded: (project, name, ids, isFolded) =>
-			change(project, name, (held) => {
+		setFolded: (scope, ids, isFolded) =>
+			change(scope, (held) => {
 				const next = new Set(held);
 				for (const id of ids)
 					if (isFolded) next.add(id);
 					else next.delete(id);
 				return [...next];
 			}),
-		renameFolded: (project, name, from, to) =>
-			change(project, name, (held) =>
-				held.map((id) => (id === from ? to : id)),
-			),
-		keepFolded: (project, name, ids) =>
-			change(project, name, (held) => held.filter((id) => ids.includes(id))),
+		renameFolded: (scope, from, to) =>
+			change(scope, (held) => held.map((id) => (id === from ? to : id))),
+		keepFolded: (scope, ids) =>
+			change(scope, (held) => held.filter((id) => ids.includes(id))),
 	};
 });
 
-export const useIsFolded = (project: string, name: string, id: string) =>
-	useWorkflowFolds((state) => isFoldedIn(state.folds, project, name, id));
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
-export const isFoldedIn = (
-	folds: Folds,
-	project: string,
-	name: string,
-	id: string,
-) => {
-	return heldIn(folds, foldsKey(project, name)).includes(id);
-};
+export function useFoldScope(): FoldScope {
+	const { project, workflow } = routeApi.useParams();
+	const view = useWorkflowView();
+	return view.kind === "version"
+		? { project, name: workflow, version: view.versionId }
+		: { project, name: workflow };
+}
+
+export const useIsFolded = (scope: FoldScope, id: string) =>
+	useWorkflowFolds((state) => isFoldedIn(state.folds, scope, id));
+
+export const isFoldedIn = (folds: Folds, scope: FoldScope, id: string) =>
+	heldIn(folds, foldsKey(scope)).includes(id);
