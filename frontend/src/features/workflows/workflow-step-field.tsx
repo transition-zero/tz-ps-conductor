@@ -8,7 +8,7 @@ import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { INPUT_STEMS } from "@/features/workflows/constants";
 import { setArgument, setVariables } from "@/features/workflows/form";
 import type { Scope } from "@/features/workflows/scope";
-import { readInputValue } from "@/features/workflows/steps";
+import { readInputValue, readKeyword } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
 	nextInputName,
@@ -132,6 +132,8 @@ function WorkflowStepFieldFixed({
 }): ReactNode {
 	const { t } = useLingui();
 	const { form } = useWorkflowEditing();
+	const held = (current: WorkflowValue | undefined, fallback?: string) =>
+		current === null ? t`none` : current === "" ? '""' : fallback;
 	switch (controlFor(type, value)) {
 		case "text": {
 			const text = typeof value === "string" ? value : "";
@@ -141,7 +143,7 @@ function WorkflowStepFieldFixed({
 					id={id}
 					aria-label={label}
 					value={text}
-					placeholder={value === null ? t`none` : placeholder}
+					placeholder={held(value, placeholder)}
 					onChange={(
 						event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
 					) =>
@@ -157,7 +159,7 @@ function WorkflowStepFieldFixed({
 					label={label}
 					type={type}
 					value={value}
-					placeholder={value === null ? t`none` : placeholder}
+					placeholder={held(value, placeholder)}
 					onChange={onChange}
 				/>
 			);
@@ -248,7 +250,10 @@ function WorkflowStepFieldFixed({
 		case "expression": {
 			const network =
 				form === null ? undefined : workflowExpressionNetwork(form);
-			const text = typeof value === "string" ? value : "";
+			const text =
+				value === undefined
+					? ""
+					: formatValue(value, typeof value !== "string");
 			const write = (next: string) => onChange(next === "" ? undefined : next);
 			return network === undefined ? (
 				<Input
@@ -381,11 +386,17 @@ export function WorkflowStepField({
 	const { edit } = useWorkflowEditing();
 	const value = isInput
 		? readInputValue(node, parameter)
-		: node.keywords?.[parameter.name];
+		: readKeyword(node, parameter.name);
 	const reference = readReference(value);
 	const label = words(parameter.name);
 	const placeholder =
-		parameter.default == null ? undefined : formatValue(parameter.default);
+		parameter.default == null
+			? undefined
+			: formatValue(
+					parameter.default,
+					parameter.type.kind === "expression" &&
+						typeof parameter.default !== "string",
+				);
 	const onChange: WorkflowValueChange = (next, alsoChange) =>
 		edit(
 			(current) =>

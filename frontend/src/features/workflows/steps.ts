@@ -30,6 +30,16 @@ export function findInputParameter(
 	return first !== undefined && !first.is_keyword_only ? first : undefined;
 }
 
+/** A keyword the node holds itself: an inherited property such as `constructor` is not one. */
+export function readKeyword(
+	node: WorkflowStepNode,
+	name: string,
+): WorkflowValue | undefined {
+	return node.keywords !== undefined && Object.hasOwn(node.keywords, name)
+		? node.keywords[name]
+		: undefined;
+}
+
 /**
  * The value of a step's input parameter. The form holds a variadic first parameter's
  * values under its name in `keywords`, with no `input`. An explicit null is a value.
@@ -40,5 +50,5 @@ export function readInputValue(
 ): WorkflowValue | undefined {
 	return node.input !== undefined
 		? node.input
-		: node.keywords?.[parameter.name];
+		: readKeyword(node, parameter.name);
 }

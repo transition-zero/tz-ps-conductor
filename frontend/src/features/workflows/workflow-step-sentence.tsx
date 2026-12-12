@@ -10,6 +10,7 @@ import { findScope, type Scope } from "@/features/workflows/scope";
 import {
 	findInputParameter,
 	readInputValue,
+	readKeyword,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
@@ -105,11 +106,11 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		if (isOneOf && oneOf.includes(parameter)) {
 			if (parameter !== oneOf[0]) continue;
 			const given =
-				oneOf.find((held) => keywords[held.name] != null) ?? parameter;
+				oneOf.find((held) => readKeyword(node, held.name) != null) ?? parameter;
 			parts.push(
 				shown(
 					given,
-					keywords[given.name] ?? undefined,
+					readKeyword(node, given.name) ?? undefined,
 					<Glue>{words(given.name)}</Glue>,
 				),
 			);
@@ -129,7 +130,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		const isInput = index === 0 && input !== undefined;
 		const value = isInput
 			? readInputValue(node, parameter)
-			: keywords[parameter.name];
+			: readKeyword(node, parameter.name);
 		const isShown = isInput
 			? value !== undefined || parameter.type.kind !== "network"
 			: value !== undefined ||

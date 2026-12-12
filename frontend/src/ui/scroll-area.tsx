@@ -38,7 +38,7 @@ function ScrollArea({
 			</ScrollAreaPrimitive.Viewport>
 			{orientation !== "horizontal" && <ScrollBar orientation="vertical" />}
 			{orientation !== "vertical" && <ScrollBar orientation="horizontal" />}
-			<ScrollAreaPrimitive.Corner />
+			<ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
 		</ScrollAreaPrimitive.Root>
 	);
 }

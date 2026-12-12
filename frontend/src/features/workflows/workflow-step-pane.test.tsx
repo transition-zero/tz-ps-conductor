@@ -275,6 +275,45 @@ test("shows an explicit null input of a step the catalog lacks as none", async (
 	expect(await (await pane()).findByLabelText("Input")).toHaveValue("none");
 });
 
+test("shows an omitted parameter named like an inherited property as unset", async () => {
+	// Arrange
+	serveExtra([{ kind: "step", id: "guard", step: "extra.guarded" }]);
+
+	// Act
+	await open("guard");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("Constructor")).toHaveTextContent("yes");
+});
+
+test("shows an explicit empty string as empty text, not as the default", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "step",
+						id: "save",
+						step: "workflow.save",
+						keywords: { title: "" },
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("save");
+
+	// Assert
+	const title = await (await pane()).findByLabelText("Title");
+	expect(title).toHaveValue("");
+	expect(title).toHaveAttribute("placeholder", '""');
+});
+
 test("shows the values of a step whose first parameter is variadic", async () => {
 	// Arrange
 	serveExtra([
