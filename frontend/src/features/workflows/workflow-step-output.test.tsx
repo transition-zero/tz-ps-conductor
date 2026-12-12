@@ -194,6 +194,25 @@ test("opens a card with Output, and closes it again", async () => {
 	await waitFor(() => expect(noCard("load")).toBeNull());
 });
 
+test("closes a card shown for its small output with Output, and opens it again", async () => {
+	// Arrange
+	serveRun();
+	await open();
+	await card("solve");
+	const output = await outputOf(/^Solve step solve, Infeasible/);
+	expect(output).toHaveAttribute("aria-pressed", "true");
+
+	// Act
+	await userEvent.click(output);
+
+	// Assert
+	await waitFor(() => expect(noCard("solve")).toBeNull());
+	expect(output).toHaveAttribute("aria-pressed", "false");
+	await userEvent.click(output);
+	expect(await card("solve")).toBeVisible();
+	expect(output).toHaveAttribute("aria-pressed", "true");
+});
+
 test("disables Output for a step with no output in the shown pass", async () => {
 	// Arrange
 	serveRun();

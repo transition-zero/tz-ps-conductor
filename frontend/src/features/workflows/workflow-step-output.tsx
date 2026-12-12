@@ -1,27 +1,20 @@
 import { useLingui } from "@lingui/react/macro";
-import { SMALL_VALUE_CHARS } from "@/features/workflows/constants";
-import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
+import { useWorkflowOutputShown } from "@/features/workflows/use-workflow-output-shown";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import { useWorkflowStepPreview } from "@/features/workflows/use-workflow-step-preview";
 import { WorkflowOutputTablesMenu } from "@/features/workflows/workflow-output-tables-menu";
 import { WorkflowOutputValue } from "@/features/workflows/workflow-output-value";
 import { cn } from "@/lib/utils";
 
-/**
- * The card under a step with its output in the shown pass: shown when its value is
- * small, or when the step's Output action opened it.
- */
+/** The card under a step with its output in the shown pass. */
 export function WorkflowStepOutput({ id }: { id: string }) {
 	const { t } = useLingui();
 	const preview = useWorkflowStepPreview(id);
-	const isOpen = useWorkflowPasses((state) => state.openOutputs[id] === true);
+	const isShown = useWorkflowOutputShown(id);
 	const staleFrom = useWorkflowRunContext().stale.get(id);
 	const data = preview?.query.data;
-	if (preview === undefined || data === undefined) return null;
+	if (preview === undefined || data === undefined || !isShown) return null;
 	const hasValue = data.value !== null && data.value !== undefined;
-	const isSmall =
-		hasValue && JSON.stringify(data.value).length <= SMALL_VALUE_CHARS;
-	if (!isSmall && !isOpen) return null;
 	return (
 		<div className="flex">
 			<span aria-hidden className="ms-4 block w-0.5 shrink-0 bg-brand/40" />

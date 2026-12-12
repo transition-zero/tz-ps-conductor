@@ -4,13 +4,14 @@ import type { PickedPasses } from "@/features/workflows/run-keys";
 interface WorkflowPasses {
 	runId: string | undefined;
 	picked: PickedPasses;
+	/** Each step's card as Output last left it, shown or not. */
 	openOutputs: Readonly<Record<string, boolean>>;
 	openTable: { id: string; table: string } | undefined;
 	/** Shows `pass` of the loop `loopKey`; picking the newest follows the newest again. */
 	pick(runId: string, loopKey: string, pass: number, newest: number): void;
 	/** Drops the picked passes and the open table when another run is shown. */
 	showRun(runId: string | undefined): void;
-	toggleOutput(id: string): void;
+	showOutput(id: string, isShown: boolean): void;
 	openTableOf(id: string, table: string): void;
 }
 
@@ -35,9 +36,7 @@ export const useWorkflowPasses = create<WorkflowPasses>()((set) => ({
 				? state
 				: { runId, picked: {}, openTable: undefined },
 		),
-	toggleOutput: (id) =>
-		set((state) => ({
-			openOutputs: { ...state.openOutputs, [id]: !state.openOutputs[id] },
-		})),
+	showOutput: (id, isShown) =>
+		set((state) => ({ openOutputs: { ...state.openOutputs, [id]: isShown } })),
 	openTableOf: (id, table) => set({ openTable: { id, table } }),
 }));

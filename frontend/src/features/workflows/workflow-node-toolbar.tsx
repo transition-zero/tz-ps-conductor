@@ -5,6 +5,7 @@ import { hasOutput } from "@/features/workflows/run-keys";
 import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 import { useWorkflowNodeRun } from "@/features/workflows/use-workflow-node-run";
+import { useWorkflowOutputShown } from "@/features/workflows/use-workflow-output-shown";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-target";
@@ -42,10 +43,8 @@ export function WorkflowNodeToolbar({
 	const actions = useWorkflowNodeActions(id);
 	const { isLive, form, shown } = useWorkflowRunContext();
 	const run = useWorkflowNodeRun(id);
-	const isOutputOpen = useWorkflowPasses(
-		(state) => state.openOutputs[id] === true,
-	);
-	const toggleOutput = useWorkflowPasses((state) => state.toggleOutput);
+	const isOutputShown = useWorkflowOutputShown(id);
+	const showOutput = useWorkflowPasses((state) => state.showOutput);
 	const hasStepOutput = hasOutput(run?.node?.status);
 	const { start, isBusy } = useStartWorkflowRun();
 	const target = useWorkflowRunTarget(id);
@@ -103,9 +102,9 @@ export function WorkflowNodeToolbar({
 								<Button
 									variant="ghost"
 									size="xs"
-									aria-pressed={hasStepOutput && isOutputOpen}
+									aria-pressed={hasStepOutput && isOutputShown}
 									disabled={!hasStepOutput}
-									onClick={() => toggleOutput(id)}
+									onClick={() => showOutput(id, !isOutputShown)}
 								/>
 							}
 						>
