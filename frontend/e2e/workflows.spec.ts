@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -113,4 +113,183 @@ test("builds a workflow from the step picker and reorders it by dragging", async
 	await page.reload();
 	await expect.poll(order).toEqual(reordered);
 	await expect(page.getByText(/Unsaved/)).toHaveCount(0);
+});
+
+test.describe("dragging in a stored loop", () => {
+	const nodes = (page: Page) =>
+		page
+			.getByRole("tree", { name: "Workflow steps" })
+			.getByRole("treeitem")
+			.evaluateAll((items) =>
+				items.map((item) => item.getAttribute("aria-label")),
+			);
+
+	async function drag(
+		page: Page,
+		from: { x: number; y: number },
+		to: { x: number; y: number },
+	) {
+		await page.mouse.move(from.x, from.y);
+		await page.mouse.down();
+		await page.mouse.move(from.x + 10, from.y, { steps: 4 });
+		await page.mouse.move(to.x, to.y, { steps: 12 });
+		await page.mouse.up();
+	}
+
+	test.beforeEach(async ({ page, request }) => {
+		const project = `loops-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+		await expect(
+			await request.post("/api/projects", { data: { name: project } }),
+		).toBeOK();
+		await expect(
+			await request.post(`/api/projects/${project}/networks`, {
+				data: {
+					name: "zonal",
+					framework: "PyPSA",
+					timesteps: ["2030-01-01T00:00"],
+				},
+			}),
+		).toBeOK();
+		const base = { $var: "base" };
+		const solved = (field: string) => ({
+			$output: "solve",
+			attributes: [field],
+		});
+		await expect(
+			await request.post(`/api/projects/${project}/workflows`, {
+				data: {
+					title: "First version",
+					workflow: {
+						name: "raise-gas",
+						variables: [
+							{
+								name: "base",
+								type: "NetworkRef",
+								framework: "pypsa",
+								default: { project, name: "zonal" },
+							},
+						],
+						steps: [
+							{ kind: "step", id: "load", step: "workflow.load", input: base },
+							{
+								kind: "loop_until",
+								id: "raise-loop",
+								max_passes: 3,
+								on_limit: "stop",
+								body: [
+									{
+										kind: "step",
+										id: "solve",
+										step: "workflow.solve",
+										keywords: { on_infeasible: "continue" },
+									},
+									{
+										kind: "finished_when",
+										condition: solved("is_feasible"),
+										value: solved("network"),
+									},
+									{
+										kind: "step",
+										id: "raise",
+										step: "workflow.change",
+										input: { $loop_input: {} },
+										keywords: {
+											component_type: "Generator",
+											name: "gas",
+											p_nom: { $add: 20 },
+										},
+									},
+								],
+							},
+							{
+								kind: "step",
+								id: "save",
+								step: "workflow.save",
+								keywords: { as_new_version_of: base },
+							},
+						],
+					},
+				},
+			}),
+		).toBeOK();
+		await page.goto(`/projects/${project}/workflows/raise-gas`);
+	});
+
+	test("drops a step first in a loop's body", async ({ page }) => {
+		// Arrange
+		const tree = page.getByRole("tree", { name: "Workflow steps" });
+		const last = await tree
+			.getByRole("treeitem", { name: "Save step save" })
+			.boundingBox();
+		const solve = await tree
+			.getByRole("treeitem", { name: "Solve step solve" })
+			.boundingBox();
+		if (last === null || solve === null) throw new Error("not laid out");
+
+		// Act
+		await drag(
+			page,
+			{ x: last.x + 20, y: last.y + last.height / 2 },
+			{ x: solve.x + 40, y: solve.y - 8 },
+		);
+
+		// Assert
+		await expect
+			.poll(() => nodes(page))
+			.toEqual([
+				"Load step load",
+				"Loop until raise-loop",
+				"Save step save",
+				"Solve step solve",
+				"Change step raise",
+			]);
+	});
+
+	test("does not drop a loop into its own body", async ({ page }) => {
+		// Arrange
+		const tree = page.getByRole("tree", { name: "Workflow steps" });
+		const loop = await tree
+			.getByRole("treeitem", { name: "Loop until raise-loop" })
+			.boundingBox();
+		const before = await nodes(page);
+		const end = await page
+			.getByRole("button", { name: "Add a step at the end of raise-loop" })
+			.boundingBox();
+		if (loop === null || end === null) throw new Error("not laid out");
+
+		// Act
+		await drag(
+			page,
+			{ x: loop.x + 80, y: loop.y + 18 },
+			{ x: end.x + 20, y: end.y + end.height / 2 },
+		);
+
+		// Assert
+		await expect(page.getByText(/Unsaved/)).toHaveCount(0);
+		expect(await nodes(page)).toEqual(before);
+	});
+
+	test("does not drag a step pressed on its value", async ({ page }) => {
+		// Arrange
+		const tree = page.getByRole("tree", { name: "Workflow steps" });
+		const value = await tree
+			.getByRole("treeitem", { name: "Save step save" })
+			.getByRole("button")
+			.first()
+			.boundingBox();
+		const solve = await tree
+			.getByRole("treeitem", { name: "Solve step solve" })
+			.boundingBox();
+		if (value === null || solve === null) throw new Error("not laid out");
+
+		// Act
+		await drag(
+			page,
+			{ x: value.x + value.width / 2, y: value.y + value.height / 2 },
+			{ x: solve.x + 40, y: solve.y - 8 },
+		);
+
+		// Assert
+		await expect(page.getByText(/Unsaved/)).toHaveCount(0);
+	});
 });

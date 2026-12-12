@@ -12,6 +12,22 @@ import { cn } from "@/lib/utils";
 import { PlusIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
+type CollisionDetector = NonNullable<
+	Parameters<typeof useDroppable>[0]["collisionDetector"]
+>;
+
+// Only the gap under the pointer takes a drop. dnd-kit's default falls back to the gap
+// the dragged node's shape overlaps most, which drops a frame held over its own body,
+// whose gaps take no drop, on a gap outside it.
+const underPointer: CollisionDetector = ({ dragOperation, droppable }) => {
+	const pointer = dragOperation.position.current;
+	// CollisionType.PointerIntersection and CollisionPriority.High, from a package this
+	// workspace does not depend on.
+	return droppable.shape?.containsPoint(pointer)
+		? { id: droppable.id, value: 1, type: 2, priority: 3 }
+		: null;
+};
+
 /**
  * A place on a block's rail where a step may be added: between two nodes a (+) shown on
  * hover and focus, at a block's end a dashed one always shown, and with no `label` none.
@@ -52,6 +68,7 @@ export function WorkflowAddGap({
 		id: key,
 		data: { gap: { block: place.block, after } },
 		disabled: isInsideDragged,
+		collisionDetector: underPointer,
 	});
 	return (
 		<div
