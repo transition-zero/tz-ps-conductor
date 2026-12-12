@@ -519,6 +519,28 @@ test("reads a network written on the right, and clears it when the left side is 
 	expect(toNumber.right).toBeUndefined();
 });
 
+test("clears a network written on the right once the left side reads an unknown", () => {
+	// Arrange
+	const base: Reference = { kind: "var", name: "base" };
+	const item: Reference = { kind: "loop_item" };
+	const network = { project: "Demo", name: "hub" };
+	const typeOf = (reference: Reference): WorkflowStepValueType =>
+		reference.kind === "var"
+			? { kind: "network_ref", is_nullable: false }
+			: { kind: "unknown", is_nullable: false };
+
+	// Act
+	const toItem = changeLeft(
+		{ isNegated: false, left: base, operator: "==", right: network },
+		item,
+		typeOf,
+		false,
+	);
+
+	// Assert
+	expect(toItem.right).toBeUndefined();
+});
+
 test("clears a network written on the right once the left side reads no network input", () => {
 	// Arrange
 	const base: Reference = { kind: "var", name: "base" };

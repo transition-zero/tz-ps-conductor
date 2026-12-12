@@ -238,11 +238,11 @@ function keepRight(
 	if (isValueObject(right) && !isNetworkLiteral(right)) return right;
 	if (isOrdering(operator) && ORDER_FAMILIES[typeof right] === undefined)
 		return undefined;
+	if (isNetworkLiteral(right))
+		return takesNetworkLiteral(left, type) ? right : undefined;
 	if (type === undefined || type.kind === "unknown") return right;
 	if (right === null)
 		return type.is_nullable && !isOrdering(operator) ? right : undefined;
-	if (isNetworkLiteral(right))
-		return takesNetworkLiteral(left, type) ? right : undefined;
 	const operand = operandTypeFor(type, operator);
 	return operand === "scalar" || isLiteralFitting(right, operand)
 		? right
