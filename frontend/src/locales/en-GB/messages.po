@@ -5575,6 +5575,7 @@ msgstr "Enter a whole number of years of at least 1."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
+#: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 

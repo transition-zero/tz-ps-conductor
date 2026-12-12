@@ -248,6 +248,8 @@ function WorkflowFixedControl({
 						if (!read.ok || read.value === undefined || type.kind !== "integer")
 							return read;
 						const whole = Math.trunc(read.value);
+						if (whole !== read.value && atLeast === undefined)
+							return { ok: false, problem: t`Enter a whole number.` };
 						if (
 							atLeast !== undefined &&
 							(whole !== read.value || whole < atLeast)

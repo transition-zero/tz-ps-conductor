@@ -454,6 +454,35 @@ test("keeps a decimal a loop's pass number is ordered by", async () => {
 		.toEqual({ $compare: { left: pass, operator: "<", right: 2.5 } });
 });
 
+test("refuses a decimal a loop's pass number is compared equal to", async () => {
+	// Arrange
+	const pass = { $pass_number: {} };
+	serve(
+		withLoopedCondition(null, {
+			$compare: { left: pass, operator: "==" },
+		}),
+	);
+	await open();
+	const loop = await frame("Loop until raise-loop");
+
+	// Act
+	await userEvent.click(
+		within(loop).getByRole("button", {
+			name: "What test of raise-loop compares with",
+		}),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", {
+			name: "What test of raise-loop compares with",
+		}),
+		"1.5{Enter}",
+	);
+
+	// Assert
+	expect(await screen.findByText("Enter a whole number.")).toBeVisible();
+	expect(loopTestOf(draftForm())).toBeUndefined();
+});
+
 test("offers a pass before only for a step of the loop's own body", async () => {
 	// Arrange
 	const compare = (left: WorkflowValue) => ({
