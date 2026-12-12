@@ -35,25 +35,57 @@ interface WorkflowFolds {
 		ids: readonly string[],
 		isFolded: boolean,
 	) => void;
+	renameFolded: (
+		project: string,
+		name: string,
+		from: string,
+		to: string,
+	) => void;
+	// Forgets the folds of frames the workflow no longer holds.
+	keepFolded: (project: string, name: string, ids: readonly string[]) => void;
 }
 
 /** Which frames of each workflow this viewer has folded, kept in the browser. */
-export const useWorkflowFolds = create<WorkflowFolds>()((set) => ({
-	folds: readStored(),
-	setFolded: (project, name, ids, isFolded) =>
+const heldIn = (folds: Folds, key: string) =>
+	(Object.hasOwn(folds, key) && folds[key]) || [];
+
+export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
+	const change = (
+		project: string,
+		name: string,
+		next: (held: string[]) => string[],
+	) =>
 		set((state) => {
 			const key = foldsKey(project, name);
-			const held = new Set(
-				Object.hasOwn(state.folds, key) ? state.folds[key] : [],
-			);
-			for (const id of ids)
-				if (isFolded) held.add(id);
-				else held.delete(id);
-			const folds = { ...state.folds, [key]: [...held] };
+			const held = heldIn(state.folds, key);
+			const changed = next(held);
+			if (
+				changed.length === held.length &&
+				changed.every((id, index) => id === held[index])
+			)
+				return state;
+			const folds = { ...state.folds, [key]: changed };
 			writeStored(folds);
 			return { folds };
-		}),
-}));
+		});
+	return {
+		folds: readStored(),
+		setFolded: (project, name, ids, isFolded) =>
+			change(project, name, (held) => {
+				const next = new Set(held);
+				for (const id of ids)
+					if (isFolded) next.add(id);
+					else next.delete(id);
+				return [...next];
+			}),
+		renameFolded: (project, name, from, to) =>
+			change(project, name, (held) =>
+				held.map((id) => (id === from ? to : id)),
+			),
+		keepFolded: (project, name, ids) =>
+			change(project, name, (held) => held.filter((id) => ids.includes(id))),
+	};
+});
 
 export const useIsFolded = (project: string, name: string, id: string) =>
 	useWorkflowFolds((state) => isFoldedIn(state.folds, project, name, id));
@@ -64,6 +96,5 @@ export const isFoldedIn = (
 	name: string,
 	id: string,
 ) => {
-	const key = foldsKey(project, name);
-	return Object.hasOwn(folds, key) && (folds[key]?.includes(id) ?? false);
+	return heldIn(folds, foldsKey(project, name)).includes(id);
 };

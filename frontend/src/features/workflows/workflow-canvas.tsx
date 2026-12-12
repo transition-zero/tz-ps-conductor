@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type MouseEvent, useEffect, useState } from "react";
-import { findNode, listOwners, ROOT } from "@/features/workflows/form";
+import { findNode, listIds, listOwners, ROOT } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
@@ -32,6 +32,14 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const column = buildColumn(form, steps);
 	const [focused, setFocused] = useState<string>();
 	const [toFocus, setToFocus] = useState<string>();
+	const frames = JSON.stringify(
+		listIds(form).filter((id) => findNode(form, id)?.kind !== "step"),
+	);
+	useEffect(() => {
+		useWorkflowFolds
+			.getState()
+			.keepFolded(project, workflow, JSON.parse(frames) as string[]);
+	}, [frames, project, workflow]);
 	const owners =
 		selected === undefined ? "[]" : JSON.stringify(listOwners(form, selected));
 	useEffect(() => {

@@ -2302,6 +2302,44 @@ test("refuses an id another step has", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("refuses an id whose generated name an input has", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					...RAISE_GAS.variables,
+					{ name: "seed_output", type: "float", default: 1 },
+				],
+			}),
+		),
+	);
+	await open("solve");
+
+	// Act
+	await renameTo("solve", "seed{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"In the generated code, seed_output would name both this step and the input seed_output.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("takes a Python keyword as an id", async () => {
+	// Arrange
+	await open("solve");
+
+	// Act
+	await renameTo("solve", "if{Enter}");
+
+	// Assert
+	await expect.poll(() => draftNode("if")).toBeDefined();
+});
+
 test("drops a rename on Escape", async () => {
 	// Arrange
 	await open("solve");

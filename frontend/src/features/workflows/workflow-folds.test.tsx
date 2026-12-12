@@ -1,16 +1,20 @@
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
-import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
+import {
+	isFoldedIn,
+	useWorkflowFolds,
+} from "@/features/workflows/use-workflow-folds";
 import {
 	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
+	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { RAISE_GAS, storedWorkflow } from "@/test/workflows";
+import { pressOpen, RAISE_GAS, storedWorkflow } from "@/test/workflows";
 
 const open = (search = "") =>
 	renderWithRouter({
@@ -169,4 +173,64 @@ test("leaves the draft alone when folding", async () => {
 	// Assert
 	expect(await loop()).toHaveAttribute("aria-expanded", "false");
 	expect(screen.queryByText(/Unsaved/)).toBeNull();
+});
+
+const foldRaiseLoop = () =>
+	useWorkflowFolds
+		.getState()
+		.setFolded("Demo", "raise-gas", ["raise-loop"], true);
+
+test("keeps a frame folded when it is renamed", async () => {
+	// Arrange
+	foldRaiseLoop();
+	await open("?tab=step&step=raise-loop");
+	await userEvent.click(
+		await within(await screen.findByRole("tabpanel")).findByRole("button", {
+			name: "raise-loop",
+		}),
+	);
+	const box = await screen.findByRole("textbox", { name: "Step id" });
+	(box as HTMLInputElement).select();
+
+	// Act
+	await userEvent.keyboard("again{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("treeitem", { name: "Loop until again" }),
+	).toHaveAttribute("aria-expanded", "false");
+	expect(
+		isFoldedIn(
+			useWorkflowFolds.getState().folds,
+			"Demo",
+			"raise-gas",
+			"raise-loop",
+		),
+	).toBe(false);
+});
+
+test("forgets the fold of a frame the workflow no longer holds", async () => {
+	// Arrange
+	foldRaiseLoop();
+	await open();
+	await pressOpen(
+		await screen.findByRole("button", { name: "More for raise-loop" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Delete/ }),
+	);
+
+	// Assert
+	await expect
+		.poll(() =>
+			isFoldedIn(
+				useWorkflowFolds.getState().folds,
+				"Demo",
+				"raise-gas",
+				"raise-loop",
+			),
+		)
+		.toBe(false);
 });

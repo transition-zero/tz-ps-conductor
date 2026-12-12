@@ -1,8 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import { isStepId, listIds, renameNode } from "@/features/workflows/form";
+import {
+	findNameClash,
+	findNode,
+	isStepId,
+	listIds,
+	type NameHolder,
+	renameNode,
+} from "@/features/workflows/form";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -12,15 +20,41 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 	const { t } = useLingui();
 	const { edit } = useWorkflowEditing();
 	const navigate = routeApi.useNavigate();
+	const { project, workflow } = routeApi.useParams();
 	const [refusal, setRefusal] = useState<string>();
 	const refusalId = useId();
+	const clashWords = ({
+		name,
+		holder,
+	}: {
+		name: string;
+		holder: NameHolder;
+	}) => {
+		switch (holder.kind) {
+			case "input": {
+				const input = holder.name;
+				return t`In the generated code, ${name} would name both this step and the input ${input}.`;
+			}
+			case "workflow":
+				return t`In the generated code, ${name} would name both this step and the workflow.`;
+			case "node": {
+				const other = holder.id;
+				return t`In the generated code, ${name} would name both this step and ${other}.`;
+			}
+			case "pass":
+				return t`In the generated code, ${name} already names the pass of a loop.`;
+		}
+	};
 	const rename = (next: string) => {
 		let refused: string | undefined;
 		edit((current) => {
+			const kind = findNode(current, id)?.kind ?? "step";
+			const clash = findNameClash(current, next, kind, id);
 			if (!isStepId(next))
 				refused = t`Use lower-case letters, digits and single hyphens, starting with a letter.`;
 			else if (listIds(current).includes(next))
 				refused = t`Another step is called ${next}.`;
+			else if (clash !== undefined) refused = clashWords(clash);
 			return refused === undefined ? renameNode(current, id, next) : current;
 		});
 		if (refused !== undefined) {
@@ -28,6 +62,7 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 			throw new Error(refused);
 		}
 		setRefusal(undefined);
+		useWorkflowFolds.getState().renameFolded(project, workflow, id, next);
 		void navigate({
 			search: (prev) => ({ ...prev, step: next }),
 			replace: true,
