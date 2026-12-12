@@ -362,11 +362,21 @@ describe("useWorkflowDrafts", () => {
 		});
 	});
 
-	test("skips a capture holding a malformed edit, and removes it", async () => {
+	test.each([
+		["no edit", null],
+		[
+			"no cleanup",
+			{ project: "Demo", name: "old", slot: "draft", expected: null },
+		],
+		[
+			"a cleanup of no text",
+			{ project: "Demo", name: "old", slot: "draft", expected: { a: 1 } },
+		],
+	])("skips a capture holding %s, and removes it", async (_, edit) => {
 		// Arrange
 		localStorage.setItem(
 			`${KEY}:recovery:a-window:1`,
-			JSON.stringify({ closedAt: 1, edits: [null] }),
+			JSON.stringify({ closedAt: 1, edits: [edit] }),
 		);
 
 		// Act

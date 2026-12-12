@@ -228,7 +228,7 @@ function recoveryKeys(): string[] {
 }
 
 const isRecoveredEdit = (edit: unknown): edit is RecoveredEdit => {
-	const { project, name, slot, draft, fallback } = (edit ??
+	const { project, name, slot, draft, expected, fallback } = (edit ??
 		{}) as Partial<RecoveredEdit>;
 	const isDraft = (held: unknown) =>
 		held === undefined || (typeof held === "object" && held !== null);
@@ -237,6 +237,8 @@ const isRecoveredEdit = (edit: unknown): edit is RecoveredEdit => {
 		typeof name === "string" &&
 		(slot === "draft" || slot === "stored") &&
 		isDraft(draft) &&
+		isDraft(expected) &&
+		Object.values(expected ?? {}).every((text) => typeof text === "string") &&
 		isDraft(fallback)
 	);
 };
