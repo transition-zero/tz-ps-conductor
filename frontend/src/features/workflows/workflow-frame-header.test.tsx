@@ -7,9 +7,16 @@ import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workfl
 import { beforeEach, expect, test } from "vitest";
 import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
 import { findNode, listFinishedWhen } from "@/features/workflows/form";
+import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
-import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 import {
 	conditionNode,
@@ -56,8 +63,18 @@ const LIST_REGIONS: WorkflowStepDescription = {
 const serve = (form: WorkflowForm) =>
 	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
 
-const open = () =>
-	renderWithRouter({ initialLocation: "/projects/Demo/workflows/raise-gas" });
+const open = async () => {
+	const result = await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/raise-gas",
+	});
+	const { queryClient } = result;
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(stepListQueryOptions().queryKey),
+		).toBeDefined(),
+	);
+	return result;
+};
 
 const draftForm = () =>
 	useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form;
