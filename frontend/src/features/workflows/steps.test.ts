@@ -1,4 +1,5 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
 import { findNode, ROOT, removeNode } from "@/features/workflows/form";
@@ -244,6 +245,156 @@ test("leaves a new Save's target unset when its source does not trace to one net
 
 	// Assert
 	expect(findNode(form, id)).not.toHaveProperty("keywords");
+});
+
+test("leaves a new Save's target unset when its source is not a network", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TWO_INPUTS,
+		steps: [
+			...TWO_INPUTS.steps,
+			{ kind: "step", id: "calculate", step: "workflow.calculate" },
+		],
+	};
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 3 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).not.toHaveProperty("keywords");
+});
+
+test("saves to the input the Solve flowing into a new Save was loaded from", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TWO_INPUTS,
+		steps: [
+			{
+				kind: "step",
+				id: "load",
+				step: "workflow.load",
+				input: { $var: "scenario" },
+			},
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+		],
+	};
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).toMatchObject({
+		keywords: { as_new_version_of: { $var: "scenario" } },
+	});
+});
+
+test("leaves a new Save's target unset where steps read each other in a cycle", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TWO_INPUTS,
+		steps: [
+			{
+				kind: "step",
+				id: "load",
+				step: "workflow.load",
+				input: { $var: "scenario" },
+			},
+			{
+				kind: "step",
+				id: "change-b",
+				step: "workflow.change",
+				input: { $output: "change-a" },
+			},
+			{ kind: "step", id: "change-a", step: "workflow.change" },
+		],
+	};
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 3 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).not.toHaveProperty("keywords");
+});
+
+const SOLVED_LOOP: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		RAISE_GAS.steps[0] as WorkflowNode,
+		{ kind: "step", id: "first-solve", step: "workflow.solve" },
+		{
+			kind: "loop_until",
+			id: "again",
+			max_passes: 3,
+			on_limit: "stop",
+			body: [],
+		},
+	],
+};
+
+test("leaves a step at a loop body's start reading by position, though the loop carries a solve result", () => {
+	// Act
+	const { form, id } = inserted(
+		insertStep(
+			SOLVED_LOOP,
+			WORKFLOW_STEPS,
+			{ block: { owner: "again", branch: "body" }, index: 0 },
+			named("workflow.change"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, id)).not.toHaveProperty("input.attributes");
+});
+
+test("leaves a Solve first in an empty If branch at a loop's start reading by position", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...SOLVED_LOOP,
+		steps: [
+			...SOLVED_LOOP.steps.slice(0, 2),
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [conditionNode("check", true, [])],
+			},
+		],
+	};
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: { owner: "check", branch: "then" }, index: 0 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).not.toHaveProperty("input.attributes");
 });
 
 test("reads the network of the Solve flowing into the first step of an empty If branch", () => {
