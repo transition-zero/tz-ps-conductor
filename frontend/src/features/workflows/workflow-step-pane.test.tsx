@@ -19,6 +19,7 @@ import {
 import { server } from "@/test/server";
 import {
 	BOUNDED_STEP,
+	conditionNode,
 	DEMO_NETWORKS,
 	EMPTY_WORKFLOW,
 	EXTRA_STEPS,
@@ -1878,6 +1879,73 @@ test("refuses to delete a step a loop after it reads", async () => {
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();
 	expect(await canvasPill("Load step load")).toBeVisible();
+});
+
+const solveThenCheck = (otherwise: WorkflowForm["steps"]) =>
+	serveExtra([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		conditionNode(
+			"check",
+			{ $compare: { left: { $var: "gas_price" }, operator: ">", right: 3 } },
+			[
+				{
+					kind: "step",
+					id: "save-a",
+					step: "workflow.save",
+					input: { $output: "load" },
+					keywords: { as_new_network: "a" },
+				},
+			],
+			otherwise,
+		),
+	]);
+
+test("deletes a step before an If whose branches each name what they read", async () => {
+	// Arrange
+	solveThenCheck([
+		{
+			kind: "step",
+			id: "save-b",
+			step: "workflow.save",
+			input: { $output: "load" },
+			keywords: { as_new_network: "b" },
+		},
+	]);
+	await open("solve");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	await expect.poll(() => draftNode("solve")).toBeUndefined();
+	expect(draftNode("check")).toBeDefined();
+});
+
+test("refuses to delete a step an If after it gives on through an empty branch", async () => {
+	// Arrange
+	solveThenCheck([]);
+	await open("solve");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"solve cannot be deleted: check after it reads it.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
 });
 
 test("keeps the focus in a text field as its last line break is deleted", async () => {
