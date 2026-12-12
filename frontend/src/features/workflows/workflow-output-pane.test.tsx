@@ -229,6 +229,57 @@ test("picks a pass from the tab, and the canvas follows", async () => {
 	expect(requested).toContain("raise-loop/2/solve");
 });
 
+test("reads each pass's preview once as passes are picked back and forth", async () => {
+	// Arrange
+	serveRun();
+	await open();
+	await within(pane()).findByText("Infeasible · pass 3");
+	const pass = (number: string) =>
+		within(
+			within(pane()).getByRole("group", { name: "Passes of raise-loop" }),
+		).getByRole("button", { name: number });
+
+	// Act
+	await userEvent.click(pass("2"));
+	await within(pane()).findByText("Infeasible · pass 2");
+	await userEvent.click(pass("3"));
+	await within(pane()).findByText("Infeasible · pass 3");
+	await userEvent.click(pass("2"));
+	await within(pane()).findByText("Infeasible · pass 2");
+
+	// Assert
+	expect(requested.filter((key) => key === "raise-loop/2/solve")).toHaveLength(
+		1,
+	);
+});
+
+test("reads a refused preview once as its step is selected again", async () => {
+	// Arrange
+	const detail = "This run no longer keeps the output of its steps.";
+	serveRun(undefined, (key) =>
+		key.endsWith("solve")
+			? refusal(410, "step-output-expired", detail)
+			: stepPreview(key),
+	);
+	await open();
+	await within(pane()).findByText(detail);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("treeitem", { name: /^Load step load, / }),
+	);
+	await within(pane()).findByText("load");
+	await userEvent.click(
+		await screen.findByRole("treeitem", { name: /^Solve step solve, / }),
+	);
+	await within(pane()).findByText(detail);
+
+	// Assert
+	expect(requested.filter((key) => key === "raise-loop/3/solve")).toHaveLength(
+		1,
+	);
+});
+
 test("shows skeletons while the preview loads", async () => {
 	// Arrange
 	serveRun(undefined, async (key) => {

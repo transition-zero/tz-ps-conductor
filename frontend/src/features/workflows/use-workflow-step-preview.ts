@@ -9,6 +9,7 @@ import { findNode } from "@/features/workflows/form";
 import { hasOutput } from "@/features/workflows/run-keys";
 import { useWorkflowNodeRun } from "@/features/workflows/use-workflow-node-run";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
+import { isClientError } from "@/lib/errors";
 
 /**
  * The shown run's preview of the step `id` in its shown pass, read once the step has
@@ -33,9 +34,15 @@ export function useWorkflowStepPreview(id: string):
 			{ step: key },
 			{
 				query: {
-					enabled: isStep && run !== undefined && hasOutput(run.node?.status),
-					// A step's output in a run never changes once it has ended.
+					// A refusal stands: an observer, or a pass picked again, never reads it again.
+					enabled: (held) =>
+						isStep &&
+						run !== undefined &&
+						hasOutput(run.node?.status) &&
+						!isClientError(held.state.error),
+					// A step's output in a run never changes once it has ended, so it is kept.
 					staleTime: Number.POSITIVE_INFINITY,
+					gcTime: Number.POSITIVE_INFINITY,
 				},
 			},
 		),
