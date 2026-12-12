@@ -354,6 +354,26 @@ test("removes a part of a join, leaving one plain test", async () => {
 	).toBeVisible();
 });
 
+test("moves focus to a remaining test when a test is removed", async () => {
+	// Arrange
+	serve(withCondition({ $all: [feasible, { $var: "gas_price" }] }));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	within(check)
+		.getByRole("button", { name: "Remove test 2 of condition of check" })
+		.focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await within(check).findByRole("button", {
+			name: "Condition of check: solve.is_feasible",
+		}),
+	).toHaveFocus();
+});
+
 test("offers the pass number only in a loop's test", async () => {
 	// Arrange
 	serve(withLoopedCondition(null));

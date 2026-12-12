@@ -143,6 +143,7 @@ export function WorkflowConditionTest({
 				{t`not`}
 			</button>
 			<WorkflowReferenceChip
+				id={chooserId}
 				reference={left}
 				scope={scope}
 				label={label}
