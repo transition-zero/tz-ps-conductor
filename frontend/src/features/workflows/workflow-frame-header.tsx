@@ -193,7 +193,7 @@ export function WorkflowFrameHeader({
 			<WorkflowNodeToolbar
 				id={node.id}
 				className={cn(
-					"invisible -my-0.5 group-hover/header:visible group-focus-visible/frame:visible focus-within:visible has-data-popup-open:visible",
+					"invisible -my-0.5 group-hover/header:visible group-focus-visible/frame:visible group-focus-within/header:visible has-data-popup-open:visible",
 					isSelected && "visible",
 				)}
 			/>

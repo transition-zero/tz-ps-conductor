@@ -246,6 +246,22 @@ test.describe("dragging in a stored loop", () => {
 		await expect(page.getByText("save was moved.")).toBeAttached();
 	});
 
+	test("reaches a frame's menu with Tab from its fold button", async ({
+		page,
+	}) => {
+		// Arrange
+		const fold = page.getByRole("button", { name: "Fold raise-loop" });
+		await fold.focus();
+
+		// Act
+		await page.keyboard.press("Tab");
+
+		// Assert
+		await expect(
+			page.getByRole("button", { name: "More for raise-loop" }),
+		).toBeFocused();
+	});
+
 	test("does not drop a loop into its own body", async ({ page }) => {
 		// Arrange
 		const tree = page.getByRole("tree", { name: "Workflow steps" });
