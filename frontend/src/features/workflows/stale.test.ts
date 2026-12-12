@@ -324,3 +324,20 @@ test("marks nothing when an argument is removed and put back, whatever order its
 	// Assert
 	expect(stale.size).toBe(0);
 });
+
+test("marks a loop when its finished-when test moves past a step", () => {
+	// Arrange
+	const moved = updateNode(RAISE_GAS, "raise-loop", (node) => {
+		if (node.kind !== "loop_until") return node;
+		const [solve, test, raise] = node.body;
+		if (solve === undefined || test === undefined || raise === undefined)
+			return node;
+		return { ...node, body: [solve, raise, test] };
+	});
+
+	// Act
+	const stale = findStaleSteps(moved, RAISE_GAS);
+
+	// Assert
+	expect(stale.get("raise-loop")).toBe("raise-loop");
+});
