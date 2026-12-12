@@ -82,7 +82,7 @@ export function WorkflowConditionTest({
 				label={t`Choose what ${named} reads`}
 				isLoopTest={isLoopTest}
 				invalid={invalid}
-				onPick={pick}
+				onPick={(next) => onChange({ ...test, left: next })}
 				className={cn(
 					VALUE_CHIP_CLASS,
 					EMPTY_VALUE_CHIP_CLASS,
