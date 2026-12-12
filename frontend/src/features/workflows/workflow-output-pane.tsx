@@ -102,7 +102,8 @@ function NodeHead({
 	label: string;
 	canRunTo: boolean;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
+	const number = (held: number) => i18n.number(held, { useGrouping: false });
 	const { ran, nodes, shown, isLive, stale } = useWorkflowRunContext();
 	const viewing = routeApi.useSearch({ select: (search) => search.run });
 	const viewedRun =
@@ -118,7 +119,7 @@ function NodeHead({
 	const { key: target, loops } = useWorkflowRunTarget(id);
 	const runsTo = loops.at(-1);
 	const targetLoop = runsTo?.id;
-	const loopPass = runsTo?.pass;
+	const loopPass = runsTo?.pass === undefined ? undefined : number(runsTo.pass);
 	const runsToNote =
 		runsTo === undefined || run === undefined || run.key === target
 			? undefined
@@ -127,9 +128,10 @@ function NodeHead({
 	const held = placingForm(form, ran, id);
 	const isLoop = (kind: string | undefined) =>
 		kind === "loop_until" || kind === "for_each";
-	const pass = isLoop(findNode(held, id)?.kind)
+	const passNumber = isLoop(findNode(held, id)?.kind)
 		? undefined
 		: nodePlaceOf(held, nodes, id, picked)?.passes.at(-1);
+	const pass = passNumber === undefined ? undefined : number(passNumber);
 	const status =
 		run?.node === undefined
 			? undefined
@@ -201,7 +203,7 @@ function NodeHead({
 
 /** A row of pass circles for each loop around the node, and the node's own when it is one, where the run ran it. */
 function PassRows({ form, id }: { form: WorkflowForm; id: string }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { ran, nodes, shown } = useWorkflowRunContext();
 	const picked = useWorkflowPasses((state) =>
 		state.runId === shown?.id ? state.picked : undefined,
@@ -224,16 +226,22 @@ function PassRows({ form, id }: { form: WorkflowForm; id: string }) {
 		const key = nodePlaceOf(held, nodes, loop, picked)?.key;
 		return key !== undefined && hasStartedPass(nodes, key);
 	});
-	return rows.map(({ loop, pass: showing }) => (
-		<div
-			key={loop}
-			className="flex flex-wrap items-center gap-2 text-sm text-foreground-secondary"
-		>
-			{rows.length > 1 && <span className="font-mono text-xs">{loop}</span>}
-			<WorkflowPassCircles loopId={loop} />
-			{showing !== undefined && <span>{t`showing pass ${showing}`}</span>}
-		</div>
-	));
+	return rows.map(({ loop, pass: shownNumber }) => {
+		const showing =
+			shownNumber === undefined
+				? undefined
+				: i18n.number(shownNumber, { useGrouping: false });
+		return (
+			<div
+				key={loop}
+				className="flex flex-wrap items-center gap-2 text-sm text-foreground-secondary"
+			>
+				{rows.length > 1 && <span className="font-mono text-xs">{loop}</span>}
+				<WorkflowPassCircles loopId={loop} />
+				{showing !== undefined && <span>{t`showing pass ${showing}`}</span>}
+			</div>
+		);
+	});
 }
 
 function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {

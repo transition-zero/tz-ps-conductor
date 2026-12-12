@@ -41,7 +41,7 @@ export function useWorkflowSelection(id: string) {
 			if (event.target === event.currentTarget) stop.move(id);
 		},
 		// A click on a value's control, or inside the popover it opens, edits the value
-		// and leaves the selection as it is.
+		// and leaves the selection as it is; so does a click inside a step's output.
 		onClick: (event: MouseEvent) => {
 			event.stopPropagation();
 			const target = event.target;
@@ -49,7 +49,9 @@ export function useWorkflowSelection(id: string) {
 				!(target instanceof Element) ||
 				!event.currentTarget.contains(target) ||
 				(target !== event.currentTarget &&
-					target.closest("button, input, textarea, [role=combobox]") !== null)
+					target.closest(
+						"button, input, textarea, [role=combobox], [data-slot=workflow-step-output]",
+					) !== null)
 			)
 				return;
 			select();

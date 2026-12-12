@@ -7,6 +7,13 @@ import {
 	listOwners,
 } from "@/features/workflows/form";
 
+const sortKeys = (_: string, value: unknown): unknown =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+		? Object.fromEntries(
+				Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+			)
+		: value;
+
 interface Entry {
 	id: string;
 	parent: string | null;
@@ -14,7 +21,7 @@ interface Entry {
 }
 
 // A frame's signature leaves out its nodes, which have entries of their own, but keeps
-// a loop's finished-when test, which the canvas draws on the frame.
+// a loop's finished-when test and the step it follows, which the canvas draws on the frame.
 function flatten(
 	nodes: readonly WorkflowNode[],
 	parent: string | null = null,
@@ -23,9 +30,18 @@ function flatten(
 		if (!hasId(node)) return [];
 		const own: Record<string, unknown> = { ...node };
 		for (const [branch, inside] of listBlocks(node))
-			own[branch] = inside.filter((held) => !hasId(held));
+			own[branch] = inside.flatMap((held, at) =>
+				hasId(held)
+					? []
+					: [
+							{
+								test: held,
+								after: inside.slice(0, at).filter(hasId).at(-1)?.id ?? null,
+							},
+						],
+			);
 		return [
-			{ id: node.id, parent, signature: JSON.stringify(own) },
+			{ id: node.id, parent, signature: JSON.stringify(own, sortKeys) },
 			...listBlocks(node).flatMap(([branch, inside]) =>
 				flatten(inside, `${node.id}/${branch}`),
 			),
