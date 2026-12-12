@@ -95,6 +95,10 @@ export function WorkflowConditionTest({
 		!Array.isArray(test.right) &&
 		"$previous" in test.right;
 	const rightType = operandTypeFor(leftType, test.operator);
+	const readsPrevious =
+		isLoopTest &&
+		left.kind === "output" &&
+		(scope.previousSteps?.includes(left.step) ?? false);
 	return (
 		<span className="inline-flex flex-wrap items-center gap-1.5">
 			<button
@@ -179,7 +183,7 @@ export function WorkflowConditionTest({
 							isLoopTest={isLoopTest}
 							onChange={(next) => onChange({ ...test, right: next ?? null })}
 						/>
-						{isLoopTest && left.kind === "output" && (
+						{readsPrevious && (
 							<button
 								type="button"
 								aria-label={t`Compare ${named} with its value a pass before`}

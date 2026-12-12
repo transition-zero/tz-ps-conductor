@@ -32,6 +32,10 @@ export interface Scope {
 	loopInput?: WorkflowStepValueType;
 	// Set only in the body of a for each, and not in a loop inside it.
 	loopItem?: WorkflowStepValueType;
+	// Set only in the body of a loop until: the steps of that body, whose pass before its
+	// test may read. The server reads only a step that keeps a record of each pass, which
+	// the catalog does not say, so every step of the body is offered.
+	previousSteps?: readonly string[];
 }
 
 export const UNKNOWN_TYPE: WorkflowStepValueType = Object.freeze({
@@ -224,7 +228,15 @@ function walkScopes(
 					break;
 				case "loop_until": {
 					const loopInput = flowing ?? UNKNOWN_TYPE;
-					block(node.body, { outputs: [], loopInput }, loopInput, node.id);
+					const previousSteps = node.body.flatMap((held) =>
+						held.kind === "step" ? [held.id] : [],
+					);
+					block(
+						node.body,
+						{ outputs: [], loopInput, previousSteps },
+						loopInput,
+						node.id,
+					);
 					gives =
 						node.on_limit === "stop" ? loopInput : buildLoopResult(loopInput);
 					break;

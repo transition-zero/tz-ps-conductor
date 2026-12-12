@@ -395,6 +395,33 @@ test("keeps a decimal a loop's pass number is ordered by", async () => {
 		.toEqual({ $compare: { left: pass, operator: "<", right: 2.5 } });
 });
 
+test("offers a pass before only for a step of the loop's own body", async () => {
+	// Arrange
+	const compare = (left: WorkflowValue) => ({
+		$compare: { left, operator: "<", right: 5 },
+	});
+	serve(
+		withLoopedCondition(null, {
+			$any: [
+				compare(cost),
+				compare({ $output: "check" }),
+				compare({ $output: "load" }),
+			],
+		}),
+	);
+	await open();
+	const loop = await frame("Loop until raise-loop");
+
+	// Assert
+	const offers = (n: number) =>
+		within(loop).queryByRole("button", {
+			name: `Compare test ${n} of test of raise-loop with its value a pass before`,
+		});
+	expect(offers(1)).not.toBeNull();
+	expect(offers(2)).toBeNull();
+	expect(offers(3)).toBeNull();
+});
+
 test("clears a condition it cannot build", async () => {
 	// Arrange
 	serve(
