@@ -321,6 +321,23 @@ test("shows outputs and pass circles in a viewed run", async () => {
 	expect(within(output).getByText("Yes")).toBeVisible();
 });
 
+test("asks for no step in the Output tab while the run's graph is read", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowRunGraphMockHandler(() => new Promise<never>(() => {})),
+	);
+
+	// Act
+	await open(`?run=${R1.id}&step=solve`);
+
+	// Assert
+	await banner();
+	const output = await screen.findByRole("tabpanel", { name: "Output" });
+	expect(
+		within(output).queryByText(/Select a step to see what it gave/),
+	).toBeNull();
+});
+
 test("shows an older run while a newer one is live", async () => {
 	// Arrange
 	serveRuns(
