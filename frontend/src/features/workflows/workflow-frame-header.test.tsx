@@ -389,3 +389,53 @@ test("refuses a change that would break a frame the check keeps", async () => {
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();
 });
+
+test("refuses a change that leaves a loop's stop test reading what it no longer can", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+			{
+				kind: "loop_until",
+				id: "outer",
+				max_passes: 5,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "loop_until",
+						id: "inner",
+						max_passes: 5,
+						on_limit: "continue",
+						body: [],
+					},
+					{
+						kind: "finished_when",
+						condition: { $output: "inner", attributes: ["is_converged"] },
+						value: { $loop_input: {} },
+					},
+				],
+			},
+		],
+	});
+	await open();
+	const frame = await screen.findByRole("treeitem", {
+		name: "Loop until inner",
+	});
+
+	// Act
+	await pressOpen(
+		within(frame).getByRole("combobox", {
+			name: "What inner does at its limit",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "stop" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"That change is refused: the stop test of outer would read what it no longer can.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});

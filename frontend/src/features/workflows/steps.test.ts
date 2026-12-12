@@ -7,8 +7,10 @@ import {
 	listFinishedWhen,
 	ROOT,
 	removeNode,
+	setFrameField,
 } from "@/features/workflows/form";
 import {
+	findFrameEditBreak,
 	insertCopy,
 	insertFrame,
 	insertStep,
@@ -1248,4 +1250,45 @@ test("lets the step below read a new frame as it read the step above", () => {
 		"step",
 	]);
 	expect(added.form.steps[2]).toEqual(LOAD_SAVE.steps[1]);
+});
+
+test("refuses a frame edit that leaves a loop's stop test reading what it no longer can", () => {
+	// Arrange
+	const inner = { $output: "inner", attributes: ["is_converged"] };
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				kind: "loop_until",
+				id: "outer",
+				max_passes: 5,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "loop_until",
+						id: "inner",
+						max_passes: 5,
+						on_limit: "continue",
+						body: [],
+					},
+					{
+						kind: "finished_when",
+						condition: inner,
+						value: { $loop_input: {} },
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "inner", "on_limit", "stop"),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "outer", reason: "tests" });
 });

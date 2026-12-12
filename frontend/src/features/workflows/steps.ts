@@ -27,6 +27,7 @@ import {
 import {
 	findFlowingAt,
 	findScope,
+	findStopTestBreak,
 	isFitting,
 	isIfKept,
 	isLoopKept,
@@ -403,15 +404,22 @@ function findBroken(
 }
 
 /**
+ * Why a frame edit is refused: as `Blocked`, or the loop `blockedBy` has a finished-when
+ * test that would read what it no longer can.
+ */
+export type FrameEditBlocked = Blocked | { blockedBy: string; reason: "tests" };
+
+/**
  * The first frame of `next` that the server's check keeps in `form` and refuses in
- * `next`, as a change to a frame's own values may leave it.
+ * `next`, as a change to a frame's own values may leave it, then the first loop whose
+ * stop test reads in `next` what it could in `form` (`findStopTestBreak`).
  */
 export function findFrameEditBreak(
 	form: WorkflowForm,
 	next: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
-): Blocked | undefined {
-	return findBroken(
+): FrameEditBlocked | undefined {
+	const broken = findBroken(
 		form,
 		next,
 		steps,
@@ -420,6 +428,9 @@ export function findFrameEditBreak(
 			return node === undefined || node.kind === "step" ? [] : [node];
 		}),
 	);
+	if (broken !== undefined) return broken;
+	const loop = findStopTestBreak(form, next, steps);
+	return loop === undefined ? undefined : { blockedBy: loop, reason: "tests" };
 }
 
 /**
