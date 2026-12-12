@@ -10,9 +10,8 @@ import {
 	listOwners,
 	listShown,
 	moveNode,
-	moveTo,
+	moveToGap,
 	removeNode,
-	resolveGap,
 } from "@/features/workflows/form";
 import {
 	type Blocked,
@@ -77,11 +76,7 @@ export function useWorkflowNodeActions(id: string) {
 		moveDown: () => move((current) => moveNode(current, id, 1)),
 		// Resolved in the form the edit is given, so a gap another tab's write removed
 		// moves nothing.
-		moveTo: (gap: Gap) =>
-			move((current) => {
-				const place = resolveGap(current, gap);
-				return place === undefined ? current : moveTo(current, id, place);
-			}),
+		moveTo: (gap: Gap) => move((current) => moveToGap(current, id, gap)),
 		addAfter: () => {
 			if (place !== undefined)
 				useWorkflowPicker

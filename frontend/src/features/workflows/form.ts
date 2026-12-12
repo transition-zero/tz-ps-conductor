@@ -434,6 +434,16 @@ export function resolveGap(form: WorkflowForm, gap: Gap): Place | undefined {
 	return index === -1 ? undefined : { block: gap.block, index: index + 1 };
 }
 
+/** The form with the node `id` moved to `gap`; the same form when that moves nothing. */
+export function moveToGap(
+	form: WorkflowForm,
+	id: string,
+	gap: Gap,
+): WorkflowForm {
+	const place = resolveGap(form, gap);
+	return place === undefined ? form : moveTo(form, id, place);
+}
+
 /** Renames a node and points every `$output` that read it at the new id. */
 export function renameNode(
 	form: WorkflowForm,

@@ -243,6 +243,7 @@ test.describe("dragging in a stored loop", () => {
 				"Solve step solve",
 				"Change step raise",
 			]);
+		await expect(page.getByText("save was moved.")).toBeAttached();
 	});
 
 	test("does not drop a loop into its own body", async ({ page }) => {
@@ -267,6 +268,7 @@ test.describe("dragging in a stored loop", () => {
 		// Assert
 		await expect(page.getByText(/Unsaved/)).toHaveCount(0);
 		expect(await nodes(page)).toEqual(before);
+		await expect(page.getByText("raise-loop was put back.")).toBeAttached();
 	});
 
 	test("does not drag a step pressed on its value", async ({ page }) => {
