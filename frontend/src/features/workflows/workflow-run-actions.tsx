@@ -112,7 +112,7 @@ export function WorkflowRunActions({
 					variant="ghost"
 					disabled={disabled || action.disabled}
 					onClick={action.onClick}
-					className="h-9 justify-start px-3 font-normal"
+					className="h-auto min-h-9 justify-start px-3 py-1.5 text-start font-normal whitespace-normal"
 				>
 					{action.icon}
 					{action.label}

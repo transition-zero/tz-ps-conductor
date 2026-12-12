@@ -70,10 +70,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 				isFolded ? "w-fit" : "w-full pb-3",
 				drag.isDragging && "opacity-40",
 				status?.isQueued && "opacity-60",
-				isSelected &&
-					!status?.isRunning &&
-					"border-brand ring-3 ring-brand-soft",
-				status?.isRunning && "border-warning ring-3 ring-warning/20",
+				isSelected && "border-brand ring-3 ring-brand-soft",
 				isRefused && "border-destructive",
 			)}
 		>

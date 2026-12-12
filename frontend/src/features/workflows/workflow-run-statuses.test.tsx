@@ -194,6 +194,7 @@ test("shows the loop's status in its header, from its newest pass", async () => 
 
 	// Assert
 	expect(loop).toBeVisible();
+	expect(loop).not.toHaveClass("border-warning");
 	expect(await pill(/^Solve step solve, Running/)).toBeVisible();
 });
 
