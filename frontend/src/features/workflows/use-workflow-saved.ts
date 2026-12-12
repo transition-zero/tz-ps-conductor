@@ -32,6 +32,7 @@ export const useWorkflowSaved = create<{
 	// `moved` replaces only a `moving`, so a handover ended meanwhile stays ended.
 	handOver: (project: string, name: string, phase: Handover) => void;
 	endHandover: (project: string, name: string) => void;
+	forgetWorkflow: (project: string, name: string) => void;
 }>((set) => ({
 	saved: {},
 	refused: {},
@@ -65,6 +66,26 @@ export const useWorkflowSaved = create<{
 		set(({ handovers }) => {
 			const { [savedKey(project, name)]: _, ...rest } = handovers;
 			return { handovers: rest };
+		}),
+	forgetWorkflow: (project, name) =>
+		set(({ saved, refused, newer, handovers }) => {
+			const key = savedKey(project, name);
+			const others = <T>(record: Record<string, T>) =>
+				Object.fromEntries(
+					Object.entries(record).filter(([each]) => {
+						const [held, heldName] = JSON.parse(each) as string[];
+						return held !== project || heldName !== name;
+					}),
+				);
+			const { [key]: _saved, ...keptSaved } = saved;
+			const { [key]: _newer, ...keptNewer } = newer;
+			const { [key]: _handover, ...keptHandovers } = handovers;
+			return {
+				saved: keptSaved,
+				refused: others(refused),
+				newer: keptNewer,
+				handovers: keptHandovers,
+			};
 		}),
 }));
 

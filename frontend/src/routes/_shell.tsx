@@ -17,6 +17,7 @@ import { CustomStatisticPanel } from "@/features/statistics/custom-statistic-pan
 import { DeleteCustomStatisticDialog } from "@/features/statistics/delete-custom-statistic-dialog";
 import { WelcomeDialog } from "@/features/welcome/welcome-dialog";
 import { NewWorkflowDialog } from "@/features/workflows/new-workflow-dialog";
+import { WorkflowRenameDialog } from "@/features/workflows/workflow-rename-dialog";
 
 // The router draws a not-found in place of this route's component, so it draws the
 // frame again around it.
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/_shell")({
 			<RestoreVersionDialog />
 			<NewProjectDialog />
 			<NewWorkflowDialog />
+			<WorkflowRenameDialog />
 			<ProjectMenuDialogs />
 			<ComponentInspector />
 			<CancelSolve />

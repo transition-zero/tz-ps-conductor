@@ -4,6 +4,9 @@ import { listWorkflowRuns } from "@tz-ps-conductor/sdk/generated/workflow-runs/w
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WORKFLOW_RUNS_LISTED } from "@/features/workflows/constants";
 
+export const olderRunsQueryKey = (project: string, name: string) =>
+	["workflow-runs-older", project, name] as const;
+
 /**
  * The workflow's runs older than the newest page, read a page at a time from the first
  * `showMore`. They are not polled: an older run has ended. They are read again when the
@@ -24,7 +27,7 @@ export function useWorkflowOlderRuns(
 	const [isShown, setIsShown] = useState(false);
 	const queryClient = useQueryClient();
 	const queryKey = useMemo(
-		() => ["workflow-runs-older", project, name],
+		() => olderRunsQueryKey(project, name),
 		[project, name],
 	);
 	const query = useInfiniteQuery({

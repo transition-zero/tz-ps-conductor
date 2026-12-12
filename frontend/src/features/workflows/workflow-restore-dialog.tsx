@@ -8,6 +8,7 @@ import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { renameMutationKey } from "@/features/workflows/use-workflow-rename";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { Button } from "@/ui/button";
 import {
@@ -44,7 +45,9 @@ export function WorkflowRestoreDialog({
 		staleTime: "static",
 	}).data;
 	const isSaving =
-		useIsMutating({ mutationKey: saveMutationKey(project, name) }) > 0;
+		useIsMutating({ mutationKey: saveMutationKey(project, name) }) +
+			useIsMutating({ mutationKey: renameMutationKey(project, name) }) >
+		0;
 	const edits = useWorkflowDrafts(
 		(state) =>
 			workflowDraftOf(state.drafts, project, name, "stored")?.edits ?? 0,

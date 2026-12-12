@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
@@ -15,6 +15,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowHistoryShortcuts } from "@/features/workflows/use-workflow-history-shortcuts";
+import { renameMutationKey } from "@/features/workflows/use-workflow-rename";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import {
 	askingOf,
@@ -30,6 +31,7 @@ import { WorkflowCancelRunDialog } from "@/features/workflows/workflow-cancel-ru
 import { WorkflowCollapseAll } from "@/features/workflows/workflow-collapse-all";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
 import { WorkflowLiveRunStatus } from "@/features/workflows/workflow-live-run-status";
+import { WorkflowMenu } from "@/features/workflows/workflow-menu";
 import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
 import { WorkflowRunButton } from "@/features/workflows/workflow-run-button";
 import { WorkflowRunValuesDialog } from "@/features/workflows/workflow-run-values-dialog";
@@ -119,6 +121,8 @@ export function WorkflowBar({
 		[project, workflow, opens],
 	);
 	const { save, isSaving } = useSaveWorkflow();
+	const isRenaming =
+		useIsMutating({ mutationKey: renameMutationKey(project, workflow) }) > 0;
 	const { live } = useWorkflowRunContext();
 	// The dialog closes once its run is read as ended, whether or not it was cancelled.
 	if (cancelling !== undefined && cancelling !== live?.id)
@@ -145,7 +149,7 @@ export function WorkflowBar({
 	});
 	const edits = Math.max(draft?.edits ?? 0, 0);
 	const unsaved = draft !== undefined && (opens === "draft" || edits > 0);
-	const canSave = unsaved && !isSaving && !isReadOnly;
+	const canSave = unsaved && !isSaving && !isRenaming && !isReadOnly;
 	useSaveShortcut(
 		save,
 		() => true,
@@ -224,7 +228,7 @@ export function WorkflowBar({
 			{unsaved && !isReadOnly && (
 				<Button
 					variant="ghost"
-					disabled={isSaving}
+					disabled={isSaving || isRenaming}
 					onClick={() => {
 						if (edits > 0) setAsking(true);
 						else void discard();
@@ -286,6 +290,11 @@ export function WorkflowBar({
 				) : (
 					canRun && <WorkflowRunButton runFrom={runFrom} />
 				)}
+				<WorkflowMenu
+					project={project}
+					name={workflow}
+					isDraft={opens === "draft"}
+				/>
 			</div>
 			{canRun && draftForm !== undefined && (
 				<WorkflowRunValuesDialog

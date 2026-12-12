@@ -1,0 +1,658 @@
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import {
+	getGetWorkflowRunGraphMockHandler,
+	getGetWorkflowRunMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunStepsMockHandler,
+	getListWorkflowRunsMockHandler,
+	getListWorkflowsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getGetWorkflowMockHandler,
+	getListWorkflowVersionsMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	useWorkflowDrafts,
+	workflowDraftOf,
+} from "@/features/workflows/use-workflow-drafts";
+import {
+	isFoldedIn,
+	useWorkflowFolds,
+} from "@/features/workflows/use-workflow-folds";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	pressOpen,
+	RAISE_GAS,
+	runGraph,
+	runNodes,
+	runSteps,
+	storedWorkflow,
+	workflowRun,
+} from "@/test/workflows";
+
+const V7: StoredWorkflow = {
+	...storedWorkflow("raise-gas", RAISE_GAS, 7),
+	version: {
+		...storedWorkflow("raise-gas", RAISE_GAS, 7).version,
+		title: "Raise gas",
+	},
+};
+
+const RETIRE_COAL = storedWorkflow(
+	"retire-coal",
+	{ ...RAISE_GAS, name: "retire-coal" },
+	2,
+);
+
+const R2 = workflowRun({
+	id: "b2b2b2b2-0000-4000-8000-000000000002",
+	workflow_version_id: V7.version.version_id,
+	submitted_at: "2026-12-12T10:00:00Z",
+});
+const R1 = workflowRun({
+	id: "a1a1a1a1-0000-4000-8000-000000000001",
+	workflow_version_id: V7.version.version_id,
+	submitted_at: "2026-12-11T10:00:00Z",
+});
+
+let stored: Record<string, StoredWorkflow>;
+let runs: WorkflowRun[];
+
+const notFound = (name: string) =>
+	HttpResponse.json(
+		{
+			type: "/problems/not-found",
+			title: "Not found",
+			status: 404,
+			detail: `No workflow named ${name}.`,
+		},
+		{ status: 404 },
+	);
+
+const problem = (status: number, type: string, detail: string) =>
+	HttpResponse.json({ type, title: "Refused", status, detail }, { status });
+
+// The server's rename: the workflow, its history and its runs take the new name.
+const renamedAs = (from: string, body: StoredWorkflowUpdate) => {
+	const was = stored[from] as StoredWorkflow;
+	const next = storedWorkflow(
+		body.workflow.name,
+		body.workflow,
+		was.version.version_number + 1,
+	);
+	next.version.title = body.title;
+	delete stored[from];
+	stored[next.name] = next;
+	runs = runs.map((run) =>
+		run.name === from ? { ...run, name: next.name } : run,
+	);
+	return next;
+};
+
+type Sent = {
+	name: string;
+	body: StoredWorkflowUpdate;
+	ifMatch: string | null;
+};
+
+function serve({
+	answer = (sent: Sent) => renamedAs(sent.name, sent.body),
+	held = false,
+}: {
+	answer?: (sent: Sent, call: number) => StoredWorkflow | Response;
+	held?: boolean;
+} = {}) {
+	const sent: Sent[] = [];
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetWorkflowMockHandler(({ params }) => {
+			const found = stored[params.name];
+			if (found === undefined) throw notFound(params.name);
+			return found;
+		}),
+		getListWorkflowVersionsMockHandler(({ params }) => {
+			const found = stored[params.name];
+			return { items: found === undefined ? [] : [found.version] };
+		}),
+		getListWorkflowsMockHandler(() => ({
+			items: Object.values(stored).map(({ name, version }) => ({
+				name,
+				version,
+				latest_run: runs.find((run) => run.name === name) ?? null,
+			})),
+		})),
+		getSaveWorkflowMockHandler(async ({ params, request }) => {
+			const each = {
+				name: params.name,
+				body: (await request.json()) as StoredWorkflowUpdate,
+				ifMatch: request.headers.get("If-Match"),
+			};
+			sent.push(each);
+			if (held) await waiting;
+			const answered = answer(each, sent.length);
+			if (answered instanceof Response) throw answered;
+			return answered;
+		}),
+		getListWorkflowRunsMockHandler(({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			const items = runs.filter(
+				(run) => workflow === null || run.name === workflow,
+			);
+			return { items, total: items.length, limit: 10, offset: 0 };
+		}),
+		getGetWorkflowRunMockHandler(({ params }) => {
+			const found = runs.find((run) => run.id === params.id);
+			if (found === undefined) throw new Error(`No run ${params.id}`);
+			return found;
+		}),
+		getGetWorkflowRunGraphMockHandler(({ params }) =>
+			runGraph(RAISE_GAS, { id: params.id }),
+		),
+		getListWorkflowRunNodesMockHandler(({ params }) =>
+			runNodes(
+				runs.find((run) => run.id === params.id)?.status ?? "succeeded",
+				[{ step_key: "load", status: "succeeded" }],
+			),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	return { sent, release };
+}
+
+const open = (search = "", name = "raise-gas") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/${name}${search}`,
+	});
+
+const openRename = async () => {
+	await pressOpen(await screen.findByRole("button", { name: "Workflow menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+	return screen.findByRole("dialog", { name: "Rename workflow" });
+};
+
+const renameTo = async (dialog: HTMLElement, name: string) => {
+	const field = within(dialog).getByRole("textbox", { name: "Name" });
+	await userEvent.clear(field);
+	await userEvent.type(field, name);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+};
+
+const setGasPrice = (price: number) => (form: WorkflowForm) => ({
+	...form,
+	variables: form.variables.map((variable) =>
+		variable.name === "gas_price" ? { ...variable, default: price } : variable,
+	),
+});
+
+const editStored = (price: number) =>
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "stored", setGasPrice(price), {
+				base: { form: RAISE_GAS, baseVersionId: V7.version.version_id },
+			}),
+	);
+
+const toast = (title: string) => screen.findByText(title);
+
+beforeEach(() => {
+	stored = { "raise-gas": V7, "retire-coal": RETIRE_COAL };
+	runs = [R2, R1];
+});
+
+test("offers Rename from the bar's menu", async () => {
+	// Arrange
+	serve();
+	await open();
+
+	// Act
+	await pressOpen(await screen.findByRole("button", { name: "Workflow menu" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toBeVisible();
+});
+
+test("renames a workflow from the bar and follows it", async () => {
+	// Arrange
+	const { sent } = serve();
+	const { router } = await open("?tab=step&step=solve");
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	expect(await toast("Workflow renamed")).toBeVisible();
+	expect(sent).toHaveLength(1);
+	expect(sent[0]?.name).toBe("raise-gas");
+	expect(sent[0]?.body.workflow.name).toBe("raise-gas-price");
+	expect(sent[0]?.body.title).toBe("Raise gas");
+	expect(sent[0]?.ifMatch).toBe(`"${V7.version.version_id}"`);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).toEqual({ tab: "step", step: "solve" });
+	expect(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas-price, switch workflow",
+		}),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Rename workflow" }),
+		).toBeNull(),
+	);
+});
+
+test("moves the unsaved changes to the new name", async () => {
+	// Arrange
+	const { sent } = serve({
+		answer: (each, call) =>
+			call === 1
+				? renamedAs(each.name, each.body)
+				: storedWorkflow(each.body.workflow.name, each.body.workflow, 9),
+	});
+	editStored(50);
+	editStored(55);
+	await open();
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Act
+	expect(await screen.findByText("Unsaved · 2 changes")).toBeVisible();
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.name).toBe("raise-gas-price");
+	expect(sent[1]?.ifMatch).toBe('"raise-gas-price-v8"');
+	expect(sent[1]?.body.workflow.name).toBe("raise-gas-price");
+	expect(await screen.findByText("Saved")).toBeVisible();
+});
+
+test("keeps the folds of a renamed workflow", async () => {
+	// Arrange
+	serve();
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Unfold raise-loop" }),
+	).toBeVisible();
+	expect(
+		isFoldedIn(
+			useWorkflowFolds.getState().folds,
+			{ project: "Demo", name: "raise-gas-price" },
+			"raise-loop",
+		),
+	).toBe(true);
+});
+
+test("leaves without asking after a rename", async () => {
+	// Arrange
+	serve();
+	editStored(50);
+	editStored(55);
+	const { router } = await open();
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(screen.queryByRole("alertdialog")).toBeNull();
+	expect(screen.queryByText("Leave with unsaved changes?")).toBeNull();
+});
+
+test("leaves an unsaved draft of the old name where it is", async () => {
+	// Arrange
+	serve();
+	await act(async () => {
+		await useWorkflowDrafts.getState().create("Demo", "raise-gas", {
+			name: "raise-gas",
+			variables: [],
+			steps: [],
+		});
+	});
+	await open();
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Assert
+	expect(
+		workflowDraftOf(
+			useWorkflowDrafts.getState().drafts,
+			"Demo",
+			"raise-gas",
+			"draft",
+		),
+	).toBeDefined();
+});
+
+test("refuses a name the project has", async () => {
+	// Arrange
+	const { sent } = serve();
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "retire-coal");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"This project already has a workflow named retire-coal.",
+		),
+	).toBeVisible();
+	expect(sent).toHaveLength(0);
+});
+
+test("refuses a name outside the rule", async () => {
+	// Arrange
+	const { sent } = serve();
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "Raise_Gas");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Start with a lower-case letter."),
+	).toBeVisible();
+	expect(sent).toHaveLength(0);
+});
+
+test("shows the server's refusal of a name", async () => {
+	// Arrange
+	serve({
+		answer: () =>
+			problem(
+				409,
+				"/problems/workflow-exists",
+				"Project Demo already has a workflow named raise-gas-price.",
+			),
+	});
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	const field = within(dialog).getByRole("textbox", { name: "Name" });
+	expect(
+		await within(dialog).findByText(
+			"Project Demo already has a workflow named raise-gas-price.",
+		),
+	).toBeVisible();
+	expect(field).toHaveAttribute("aria-invalid", "true");
+});
+
+test("shows any other refusal above the field", async () => {
+	// Arrange
+	serve({
+		answer: () =>
+			problem(
+				422,
+				"/problems/invalid-workflow",
+				"The step package old-steps is not installed.",
+			),
+	});
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"The step package old-steps is not installed.",
+		),
+	).toBeVisible();
+});
+
+test("shows Renaming… while it is sent", async () => {
+	// Arrange
+	const { release } = serve({ held: true });
+	editStored(50);
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	expect(
+		await within(dialog).findByRole("button", { name: "Renaming…" }),
+	).toBeDisabled();
+	expect(
+		screen.getByRole("button", { name: /Save version/, hidden: true }),
+	).toBeDisabled();
+	expect(
+		screen.getByRole("button", { name: "Discard", hidden: true }),
+	).toBeDisabled();
+	expect(
+		screen.getByRole("button", { name: "Run", hidden: true }),
+	).toBeDisabled();
+	release();
+	await toast("Workflow renamed");
+});
+
+test("says someone saved a newer version", async () => {
+	// Arrange
+	const V8 = storedWorkflow("raise-gas", RAISE_GAS, 8);
+	serve({
+		answer: () => {
+			stored["raise-gas"] = V8;
+			return problem(
+				412,
+				"/problems/precondition-failed",
+				"raise-gas is at version 8.",
+			);
+		},
+	});
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"Someone saved a newer version since you opened this. Rename again to rename it.",
+		),
+	).toBeVisible();
+});
+
+test("says why a workflow that cannot be read is not renamed", async () => {
+	// Arrange
+	stored["raise-gas"] = {
+		...V7,
+		workflow: null,
+		unreadable_reason: "The step package old-steps is not installed.",
+	};
+	const { sent } = serve();
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"The step package old-steps is not installed.",
+		),
+	).toBeVisible();
+	expect(sent).toHaveLength(0);
+});
+
+test("lists the workflow's runs under its new name", async () => {
+	// Arrange
+	serve();
+	await open("?tab=runs");
+	await screen.findByRole("list", { name: "Earlier runs" });
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("list", { name: "Earlier runs" })).getAllByRole(
+				"listitem",
+			),
+		).toHaveLength(2),
+	);
+	expect(
+		screen.queryByText("This run is not one of this workflow's runs."),
+	).toBeNull();
+});
+
+test("keeps a viewed run across a rename", async () => {
+	// Arrange
+	serve();
+	const { router } = await open(`?run=${R1.id}`);
+	await screen.findByRole("status", { name: /^Viewing run/ });
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).toEqual({ run: R1.id });
+	expect(
+		await screen.findByRole("status", { name: /^Viewing run/ }),
+	).toBeVisible();
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+});
+
+test("keeps a live run on the bar across a rename", async () => {
+	// Arrange
+	runs = [{ ...R2, status: "running", finished_at: null }, R1];
+	serve();
+	await open();
+	expect(
+		await screen.findByRole("button", { name: "Cancel run" }),
+	).toBeVisible();
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas-price, switch workflow",
+		}),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+});
+
+test("renames an unsaved draft in this browser only", async () => {
+	// Arrange
+	const { sent } = serve();
+	await act(async () => {
+		await useWorkflowDrafts.getState().create("Demo", "sweep", {
+			name: "sweep",
+			variables: [],
+			steps: [],
+		});
+	});
+	const { router } = await open("?draft=true", "sweep");
+
+	// Act
+	await renameTo(await openRename(), "sweep-carbon");
+	await toast("Workflow renamed");
+
+	// Assert
+	expect(sent).toHaveLength(0);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/sweep-carbon",
+		),
+	);
+	expect(router.state.location.search).toEqual({ draft: true });
+	expect(
+		workflowDraftOf(
+			useWorkflowDrafts.getState().drafts,
+			"Demo",
+			"sweep-carbon",
+			"draft",
+		)?.form.name,
+	).toBe("sweep-carbon");
+});
+
+test("says when the changes stay under the old name", async () => {
+	// Arrange
+	serve();
+	editStored(50);
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas-price", "stored", setGasPrice(60), {
+				base: {
+					form: { ...RAISE_GAS, name: "raise-gas-price" },
+					baseVersionId: "old",
+				},
+			}),
+	);
+	await open();
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+
+	// Assert
+	expect(
+		await toast(
+			"raise-gas-price already had changes in this browser, so the changes made to raise-gas were not moved.",
+		),
+	).toBeVisible();
+});

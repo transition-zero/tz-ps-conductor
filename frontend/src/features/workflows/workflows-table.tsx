@@ -9,6 +9,7 @@ import {
 	type DataGridSort,
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
+import { useRenameWorkflow } from "@/features/workflows/use-rename-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import type { WorkflowRow } from "@/features/workflows/utils";
 import { WorkflowRunStatusWords } from "@/features/workflows/workflow-run-status-words";
@@ -21,7 +22,12 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { EllipsisIcon, FolderOpenIcon, Trash2Icon } from "@/ui/icons";
+import {
+	EllipsisIcon,
+	FolderOpenIcon,
+	PencilIcon,
+	Trash2Icon,
+} from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
@@ -93,8 +99,10 @@ function UpdatedCell({ data }: Cell) {
 function ActionsCell({ data }: Cell) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
-	if (!data?.unsaved) return null;
-	const { project, name } = data;
+	if (!data) return null;
+	const { project, name, unsaved } = data;
+	const rename = () =>
+		useRenameWorkflow.getState().open({ project, name, isDraft: unsaved });
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -109,35 +117,48 @@ function ActionsCell({ data }: Cell) {
 				<EllipsisIcon />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-auto min-w-45">
-				<DropdownMenuItem
-					onClick={() =>
-						void navigate({
-							to: "/projects/$project/workflows/$workflow",
-							params: { project, workflow: name },
-							search: { draft: true },
-						})
-					}
-				>
-					<FolderOpenIcon />
-					{t`Open`}
-				</DropdownMenuItem>
-				<DropdownMenuItem
-					variant="destructive"
-					onClick={() =>
-						useWorkflowDrafts
-							.getState()
-							.discard(project, name, "draft")
-							.catch(() =>
-								toast.add({
-									title: t`Could not discard the workflow in this browser.`,
-									type: "error",
-								}),
-							)
-					}
-				>
-					<Trash2Icon />
-					{t`Discard`}
-				</DropdownMenuItem>
+				{unsaved ? (
+					<>
+						<DropdownMenuItem
+							onClick={() =>
+								void navigate({
+									to: "/projects/$project/workflows/$workflow",
+									params: { project, workflow: name },
+									search: { draft: true },
+								})
+							}
+						>
+							<FolderOpenIcon />
+							{t`Open`}
+						</DropdownMenuItem>
+						<DropdownMenuItem onClick={rename}>
+							<PencilIcon />
+							{t`Rename…`}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							variant="destructive"
+							onClick={() =>
+								useWorkflowDrafts
+									.getState()
+									.discard(project, name, "draft")
+									.catch(() =>
+										toast.add({
+											title: t`Could not discard the workflow in this browser.`,
+											type: "error",
+										}),
+									)
+							}
+						>
+							<Trash2Icon />
+							{t`Discard`}
+						</DropdownMenuItem>
+					</>
+				) : (
+					<DropdownMenuItem onClick={rename}>
+						<PencilIcon />
+						{t`Rename…`}
+					</DropdownMenuItem>
+				)}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

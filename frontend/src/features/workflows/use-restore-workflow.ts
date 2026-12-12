@@ -23,6 +23,9 @@ import {
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
+export const restoreMutationKey = (project: string, name: string) =>
+	["workflow-restore", project, name] as const;
+
 export interface RestoreProblem {
 	text: string;
 	// Set when the newer version a stale restore names could not be read.
@@ -47,6 +50,7 @@ export function useRestoreWorkflow(project: string, name: string) {
 	const running = useRef(false);
 	const workflowKey = getGetWorkflowQueryKey(project, name);
 	const mutation = useMutation({
+		mutationKey: restoreMutationKey(project, name),
 		mutationFn: ({
 			versionId,
 			ifMatch,

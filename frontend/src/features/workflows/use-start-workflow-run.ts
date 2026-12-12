@@ -27,6 +27,7 @@ import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { renameMutationKey } from "@/features/workflows/use-workflow-rename";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import {
 	type RunRequest,
@@ -110,6 +111,8 @@ export function useStartWorkflowRun(): {
 	const isStarting = useIsMutating({ mutationKey }) > 0;
 	const isSaving =
 		useIsMutating({ mutationKey: saveMutationKey(project, workflow) }) > 0;
+	const isRenaming =
+		useIsMutating({ mutationKey: renameMutationKey(project, workflow) }) > 0;
 	// In a run view, which run is live is unknown until the list is read, and a start is refused over one.
 	const {
 		runs,
@@ -308,6 +311,9 @@ export function useStartWorkflowRun(): {
 				queryClient.isMutating({
 					mutationKey: startRunMutationKey(project, workflow),
 				}) > 0 ||
+				queryClient.isMutating({
+					mutationKey: renameMutationKey(project, workflow),
+				}) > 0 ||
 				isListPending
 			)
 				return;
@@ -328,7 +334,7 @@ export function useStartWorkflowRun(): {
 	return {
 		start,
 		isStarting,
-		isBusy: isStarting || isSaving || isListPending,
+		isBusy: isStarting || isSaving || isRenaming || isListPending,
 		savesFirst: isSavedFirst,
 	};
 }
