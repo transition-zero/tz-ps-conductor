@@ -224,6 +224,7 @@ function WorkflowFixedControl({
 					startsOpen={startsOpen}
 					onDismiss={onDismiss}
 					invalid={invalid}
+					describedBy={describedBy}
 					className={chip}
 				>
 					{shown}
@@ -241,6 +242,7 @@ function WorkflowFixedControl({
 					})}
 					onCommit={(next) => onChange(next)}
 					invalid={invalid}
+					describedBy={describedBy}
 					className={chip}
 				>
 					{shown}

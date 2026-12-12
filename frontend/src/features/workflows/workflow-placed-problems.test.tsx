@@ -63,12 +63,22 @@ test("marks the refused step and the chip of its parameter", async () => {
 	const change = await pill("Change step raise");
 	await expect.poll(() => change.getAttribute("aria-invalid")).toBe("true");
 	expect(screen.getByText("Amount needs a number.")).toBeVisible();
-	expect(
-		within(change).getByRole("button", { name: "Amount of p_nom" }),
-	).toHaveAttribute("aria-invalid", "true");
+	const amount = within(change).getByRole("button", {
+		name: "Amount of p_nom",
+	});
+	expect(amount).toHaveAttribute("aria-invalid", "true");
+	expect(amount).toHaveAccessibleDescription("Amount needs a number.");
 	expect(
 		within(await pill("Load step load")).queryByText("Amount needs a number."),
 	).toBeNull();
+
+	// Act
+	await userEvent.click(amount);
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "Amount of p_nom" }),
+	).toHaveAccessibleDescription("Amount needs a number.");
 });
 
 test("keeps a refused step's message inside its tree item", async () => {

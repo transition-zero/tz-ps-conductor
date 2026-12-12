@@ -32,10 +32,13 @@ export function WorkflowChanges({
 	node,
 	declared,
 	scope,
+	problemsId,
 }: {
 	node: WorkflowStepNode;
 	declared: ReadonlySet<string>;
 	scope: Scope;
+	// The id of the step's problem list, whose `n`th line is `<problemsId>-<n>`.
+	problemsId: string;
 }) {
 	const { t } = useLingui();
 	const { form, edit } = useWorkflowEditing();
@@ -132,6 +135,7 @@ export function WorkflowChanges({
 						/>
 					</WorkflowPicker>
 				);
+				const problem = problems.find((problem) => problem.parameter === name);
 				const operand = (
 					<WorkflowValueControl
 						type={change.operation === "$set" ? SCALAR : NUMBER}
@@ -140,7 +144,12 @@ export function WorkflowChanges({
 						value={change.operand ?? undefined}
 						scope={scope}
 						label={t`Amount of ${name}`}
-						problem={problems.find((problem) => problem.parameter === name)}
+						problem={problem}
+						describedBy={
+							problem === undefined
+								? undefined
+								: `${problemsId}-${problems.indexOf(problem)}`
+						}
 						onChange={(next) =>
 							write(name, { [change.operation]: next ?? null })
 						}

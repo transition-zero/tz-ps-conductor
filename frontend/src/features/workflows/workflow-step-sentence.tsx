@@ -194,6 +194,7 @@ export function WorkflowStepSentence({
 					node={node}
 					declared={declared}
 					scope={scope}
+					problemsId={problemsId}
 				/>,
 			);
 			continue;
