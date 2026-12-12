@@ -8,7 +8,8 @@ import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-targ
 
 /**
  * The node's menu as keys: ⌥↑ and ⌥↓ move it, ⌘D duplicates it, ⌫ deletes it and ⇧↵
- * runs to it, with Alt and Ctrl off a Mac. True when the key was one of them.
+ * runs to it, with Alt and Ctrl off a Mac. True when the key was one of them. A held ⇧↵
+ * starts once: its repeats would start another run each time one ends.
  */
 export function useWorkflowNodeShortcuts(
 	id: string,
@@ -28,7 +29,7 @@ export function useWorkflowNodeShortcuts(
 		) {
 			if (key === undefined) return false;
 			event.preventDefault();
-			if (!isLive && !isStarting) start({ upTo: key });
+			if (!isLive && !isStarting && !event.repeat) start({ upTo: key });
 			return true;
 		}
 		const isMod = ON_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey;

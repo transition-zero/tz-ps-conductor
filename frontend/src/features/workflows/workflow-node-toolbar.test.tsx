@@ -573,6 +573,33 @@ test("offers no run actions on a condition, nor while a run is live", async () =
 	expect(screen.queryByRole("button", { name: "Run to here" })).toBeNull();
 });
 
+test("starts no second run from a held ⇧↵ once the first has ended", async () => {
+	// Arrange
+	const sent: WorkflowRunCreate[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push(await request.json());
+			const run = workflowRun({ workflow_version_id: "raise-gas-v1" });
+			server.use(getListWorkflowRunsMockHandler(runPage(run)));
+			return run;
+		}),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+	);
+	const { queryClient } = await open();
+	const load = await screen.findByRole("treeitem", { name: /^Load step load/ });
+	fireEvent.keyDown(load, { key: "Enter", shiftKey: true });
+	await screen.findByRole("treeitem", { name: /^Load step load, Succeeded/ });
+
+	// Act
+	fireEvent.keyDown(load, { key: "Enter", shiftKey: true, repeat: true });
+
+	// Assert
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+	expect(sent).toEqual([{ up_to: "load" }]);
+});
+
 test("runs to the focused step with ⇧↵, and not from a value's field", async () => {
 	// Arrange
 	const sent = answerStarts();
