@@ -152,6 +152,28 @@ test("lists the run's steps in the dock", async () => {
 	);
 });
 
+test("opens the run's steps when the stored workflow cannot be shown as steps either", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", null, 7, {
+				unreadable_reason: "The code no longer parses.",
+			}),
+		),
+	);
+	serve(
+		() => R1,
+		() => STEPS,
+	);
+
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	const output = await screen.findByRole("tabpanel", { name: "Output" });
+	expect(await within(output).findByText(DETAIL)).toBeVisible();
+});
+
 test("says the run's code cannot be read", async () => {
 	// Arrange
 	serve(

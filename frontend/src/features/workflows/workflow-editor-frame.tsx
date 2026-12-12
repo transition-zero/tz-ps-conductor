@@ -320,8 +320,9 @@ function EditorBody({
 						>
 							<WorkflowDock
 								defaultTab={
+									view.kind !== "run" &&
 									(view.kind === "version" ? viewed?.workflow : shown?.form) ===
-									null
+										null
 										? "code"
 										: "output"
 								}
