@@ -104,6 +104,10 @@ export function WorkflowNodeToolbar({
 									size="xs"
 									aria-pressed={hasStepOutput && isOutputShown}
 									disabled={!hasStepOutput}
+									// A native disabled button takes no pointer or focus, so its tooltip
+									// could not show.
+									focusableWhenDisabled
+									className="aria-disabled:opacity-50"
 									onClick={() => showOutput(id, !isOutputShown)}
 								/>
 							}

@@ -213,18 +213,21 @@ test("closes a card shown for its small output with Output, and opens it again",
 	expect(output).toHaveAttribute("aria-pressed", "true");
 });
 
-test("disables Output for a step with no output in the shown pass", async () => {
+test("disables Output for a step with no output in the shown pass, and says why on focus", async () => {
 	// Arrange
 	serveRun();
 	await open();
 	const output = await outputOf(/^Save step save, Not run/);
 
 	// Act
-	await userEvent.hover(output);
+	act(() => output.focus());
 
 	// Assert
-	expect(output).toBeDisabled();
+	expect(output).toHaveAttribute("aria-disabled", "true");
+	expect(output).toHaveFocus();
 	expect(await tooltip()).toHaveTextContent("No output in this run");
+	await userEvent.click(output);
+	expect(noCard("save")).toBeNull();
 });
 
 test("lists the tables in the card's menu, and opens one in the Output tab", async () => {
