@@ -381,6 +381,7 @@ def check(value: float, has_component: ComponentId = HAS_GAS) -> float:
 _ANNOTATED_STEPS = """\
 from typing import Annotated
 
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -391,6 +392,11 @@ def count(value: float, limit: Annotated[int, "units"] | None = None) -> float:
 
 @step(name="marked.weigh", version=1)
 def weigh(value: float, weights: dict[str, complex] | None = None) -> float:
+    return value
+
+
+@step(name="marked.pool", version=1)
+def pool(value: float, networks: dict[str, Network] | None = None) -> float:
     return value
 """
 
@@ -437,6 +443,46 @@ def test_a_mapping_of_values_no_json_control_can_give_is_unknown(
     # Assert
     assert weights.type.kind is StepValueKind.UNKNOWN
     assert _find_step("marked.weigh").is_editable is False
+
+
+@pytest.mark.inspects_code
+def test_a_mapping_of_networks_is_unknown_and_its_step_cannot_be_edited(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    _install(install_step_package, "marked", _ANNOTATED_STEPS)
+
+    # Act
+    networks = _find_parameter("marked.pool", "networks")
+
+    # Assert
+    assert networks.type.kind is StepValueKind.UNKNOWN
+    assert _find_step("marked.pool").is_editable is False
+
+
+@pytest.mark.inspects_code
+def test_an_expression_marked_outside_a_nullable_type_is_a_nullable_expression(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    source = """\
+from typing import Annotated
+
+from tz_ps_workflow import step
+from tz_ps_workflow._expressions import OneNumberOver
+
+
+@step(name="marked.bound", version=1)
+def bound(value: float, limit: Annotated[str | None, OneNumberOver("net")] = None) -> float:
+    return value
+"""
+    _install(install_step_package, "marked", source)
+
+    # Act
+    limit = _find_parameter("marked.bound", "limit")
+
+    # Assert
+    assert limit.type == StepValueType(kind=StepValueKind.EXPRESSION, is_nullable=True)
 
 
 @pytest.mark.inspects_code
