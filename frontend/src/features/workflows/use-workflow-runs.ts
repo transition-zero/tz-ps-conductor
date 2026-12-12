@@ -36,7 +36,8 @@ export const workflowRunsQueryOptions = (project: string, name: string) =>
 
 /**
  * Reads the workflow's runs again once a start has answered, never joining a read sent
- * before it, which may predate the run. The run a start returned is listed at once.
+ * before it, which may predate the run. The run a start returned is listed at once, and
+ * the project's workflows, which show each one's last run, are read again.
  */
 export async function readRunsAfterStart(
 	client: QueryClient,
@@ -54,6 +55,9 @@ export async function readRunsAfterStart(
 					? held
 					: { ...held, items: [run, ...held.items], total: held.total + 1 },
 		);
+	void client.invalidateQueries({
+		queryKey: getListWorkflowsQueryKey(project),
+	});
 	await client.invalidateQueries({
 		queryKey: getListWorkflowRunsQueryKey(project),
 	});

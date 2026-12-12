@@ -2,6 +2,7 @@ import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/stored
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
+import { getListWorkflowsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getCreateWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
@@ -171,6 +172,22 @@ test("runs the saved workflow", async () => {
 	expect(sent).toEqual([
 		{ body: {}, ifMatch: '"raise-gas-v7"', key: expect.any(String) },
 	]);
+});
+
+test("marks the project's workflows stale once a run starts", async () => {
+	// Arrange
+	answerStarts();
+	const { queryClient } = await open();
+	queryClient.setQueryData(getListWorkflowsQueryKey("Demo"), { items: [] });
+
+	// Act
+	await userEvent.click(await runButton());
+	await liveStatus();
+
+	// Assert
+	expect(
+		queryClient.getQueryState(getListWorkflowsQueryKey("Demo"))?.isInvalidated,
+	).toBe(true);
 });
 
 test("follows a run started before the runs were first read", async () => {
