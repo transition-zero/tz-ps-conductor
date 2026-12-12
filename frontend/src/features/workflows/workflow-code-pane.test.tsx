@@ -178,7 +178,12 @@ test("keeps the refusal out of the listing's scroll", async () => {
 
 	// Assert
 	const refusal = await screen.findByText("Amount needs a number.");
-	expect(refusal.closest("[data-slot=scroll-area-viewport]")).toBeNull();
+	const listing = line('    load_output = load(base, id="load")')?.closest(
+		"[data-slot=scroll-area-viewport]",
+	);
+	expect(listing).not.toBeNull();
+	expect(listing).not.toContainElement(refusal);
+	expect(refusal.closest("[data-slot=scroll-area-viewport]")).not.toBe(listing);
 });
 
 test("scrolls only the listing to the marked lines, again when the code changes", async () => {

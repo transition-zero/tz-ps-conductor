@@ -6,6 +6,7 @@ import type { WorkflowCheckState } from "@/features/workflows/use-workflow-check
 import { WorkflowPython } from "@/features/workflows/workflow-python";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
@@ -72,9 +73,9 @@ export function WorkflowCodePane({
 			{refusal != null && (
 				<div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
 					<div className="flex shrink-0 items-start gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-						<span className="block max-h-24 min-w-0 grow overflow-y-auto wrap-anywhere">
-							{refusal.message}
-						</span>
+						<ScrollArea className="max-h-24 min-w-0 grow">
+							<span className="block wrap-anywhere">{refusal.message}</span>
+						</ScrollArea>
 						{refusal.step_id !== null && (
 							<Button
 								variant="outline"

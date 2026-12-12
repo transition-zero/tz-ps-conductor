@@ -17,7 +17,7 @@ export function WorkflowInputs({
 			{variables.map((variable) => (
 				<span key={variable.name} className="inline-flex items-center gap-1">
 					<WorkflowValueChip value={variable.name} tone="code" />
-					<WorkflowValueChip value={variable.default ?? undefined} />
+					<WorkflowValueChip value={variable.default} />
 				</span>
 			))}
 		</fieldset>
