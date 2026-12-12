@@ -3,7 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import {
 	DESIGNER_WIDTH_MIN,
@@ -22,6 +28,9 @@ import {
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowLeaveGuard } from "@/features/workflows/use-workflow-leave-guard";
 import { useWorkflowProblems } from "@/features/workflows/use-workflow-problems";
+import { useWorkflowRunEnded } from "@/features/workflows/use-workflow-run-ended";
+import { useWorkflowRunFollow } from "@/features/workflows/use-workflow-run-follow";
+import { useWorkflowRuns } from "@/features/workflows/use-workflow-runs";
 import {
 	handoverOf,
 	useWorkflowSaved,
@@ -37,6 +46,8 @@ import { WorkflowLeaveDialog } from "@/features/workflows/workflow-leave-dialog"
 import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-version-banner";
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
+import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
+import { WorkflowRunsTab } from "@/features/workflows/workflow-runs-tab";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import { WorkflowVersionBanner } from "@/features/workflows/workflow-version-banner";
 import { WorkflowVersionUnread } from "@/features/workflows/workflow-version-unread";
@@ -154,6 +165,13 @@ function EditorBody({
 		(state) =>
 			(workflowDraftOf(state.drafts, project, workflow, slot)?.edits ?? 0) > 0,
 	);
+	const runs = useWorkflowRuns(project, workflow, opens === "stored");
+	useWorkflowRunEnded(workflow, runs);
+	const runContext = useMemo(
+		() => ({ ...runs, form: form ?? null, drawsStatuses: !isReadOnly }),
+		[runs, form, isReadOnly],
+	);
+	useWorkflowRunFollow(runContext);
 	const unreadable = (stored: StoredWorkflow) => (
 		<div className="flex h-full">
 			<WorkflowEditorNotice>
@@ -169,110 +187,115 @@ function EditorBody({
 	// The route found the draft, so it has been discarded since, here or in another tab.
 	if (opens === "draft" && shown === undefined) return <WorkflowNotFound />;
 	return (
-		<WorkflowProblemsProvider
-			problems={isReadOnly ? [] : problems}
-			check={isReadOnly || shown?.form == null ? undefined : check}
-		>
-			<div
-				style={
-					{
-						"--workflow-height": "calc(100svh - var(--shell-height))",
-					} as CSSProperties
-				}
-				className="flex h-(--workflow-height) min-h-0 flex-col"
+		<WorkflowRunProvider value={runContext}>
+			<WorkflowProblemsProvider
+				problems={isReadOnly ? [] : problems}
+				check={isReadOnly || shown?.form == null ? undefined : check}
 			>
-				<WorkflowBar
-					project={project}
-					workflow={workflow}
-					opens={opens}
-					form={shownForm}
-					isReadOnly={isReadOnly}
-				/>
-				{opens === "stored" && !isReadOnly && (
-					<WorkflowNewerVersionBanner project={project} workflow={workflow} />
-				)}
-				{view.kind === "version" && <WorkflowVersionBanner view={view} />}
-				<ResizablePanelGroup
-					orientation="horizontal"
-					className="min-h-0 flex-1"
-					onLayoutChanged={(_, meta) => {
-						const size = dock.current?.getSize();
-						if (!meta.isUserInteraction || !size) return;
-						useWorkflowDockWidth.setState({ width: Math.round(size.inPixels) });
-					}}
+				<div
+					style={
+						{
+							"--workflow-height": "calc(100svh - var(--shell-height))",
+						} as CSSProperties
+					}
+					className="flex h-(--workflow-height) min-h-0 flex-col"
 				>
-					<ResizablePanel
-						id="designer"
-						minSize={DESIGNER_WIDTH_MIN}
-						className="min-w-0 bg-background"
-					>
-						{view.kind === "version" ? (
-							viewed === undefined ? (
-								<WorkflowVersionUnread view={view} />
-							) : viewed.workflow === null ? (
-								unreadable(viewed)
-							) : (
-								<WorkflowCanvas form={viewed.workflow} />
-							)
-						) : shown?.form === null ? (
-							unreadable(shown.stored)
-						) : (
-							shown !== undefined && <WorkflowCanvas form={shown.form} />
-						)}
-					</ResizablePanel>
-					<ResizableHandle
-						withHandle
-						aria-label={t`Resize dock`}
-						className="w-3 bg-transparent"
+					<WorkflowBar
+						project={project}
+						workflow={workflow}
+						opens={opens}
+						form={shownForm}
+						isReadOnly={isReadOnly}
 					/>
-					<ResizablePanel
-						id="dock"
-						panelRef={dock}
-						defaultSize={saved ?? DOCK_WIDTH_DEFAULT}
-						minSize={DOCK_WIDTH_MIN}
-						groupResizeBehavior="preserve-pixel-size"
-						className="flex min-w-0"
-						style={{ overflow: "hidden" }}
+					{opens === "stored" && !isReadOnly && (
+						<WorkflowNewerVersionBanner project={project} workflow={workflow} />
+					)}
+					{view.kind === "version" && <WorkflowVersionBanner view={view} />}
+					<ResizablePanelGroup
+						orientation="horizontal"
+						className="min-h-0 flex-1"
+						onLayoutChanged={(_, meta) => {
+							const size = dock.current?.getSize();
+							if (!meta.isUserInteraction || !size) return;
+							useWorkflowDockWidth.setState({
+								width: Math.round(size.inPixels),
+							});
+						}}
 					>
-						<WorkflowDock
-							defaultTab={
-								(isReadOnly ? viewed?.workflow : shown?.form) === null
-									? "code"
-									: "output"
-							}
-							step={
-								<WorkflowStepPane
-									form={(isReadOnly ? viewed?.workflow : shown?.form) ?? null}
-									selected={step}
-								/>
-							}
-							code={
-								view.kind === "version" &&
-								viewed === undefined &&
-								(view.isError || view.isNotFound) ? (
+						<ResizablePanel
+							id="designer"
+							minSize={DESIGNER_WIDTH_MIN}
+							className="min-w-0 bg-background"
+						>
+							{view.kind === "version" ? (
+								viewed === undefined ? (
 									<WorkflowVersionUnread view={view} />
+								) : viewed.workflow === null ? (
+									unreadable(viewed)
 								) : (
-									<WorkflowCodePane
-										check={isReadOnly ? viewedCheck : check}
-										fileName={`${workflow.replaceAll("-", "_")}.py`}
-										isDraft={
-											!isReadOnly &&
-											(opens === "draft" || (isEdited && form != null))
-										}
-										selectedStep={marked}
-									/>
+									<WorkflowCanvas form={viewed.workflow} />
 								)
-							}
+							) : shown?.form === null ? (
+								unreadable(shown.stored)
+							) : (
+								shown !== undefined && <WorkflowCanvas form={shown.form} />
+							)}
+						</ResizablePanel>
+						<ResizableHandle
+							withHandle
+							aria-label={t`Resize dock`}
+							className="w-3 bg-transparent"
 						/>
-					</ResizablePanel>
-				</ResizablePanelGroup>
-			</div>
-			<WorkflowLeaveDialog
-				open={leaving.isAsking}
-				edits={leaving.edits}
-				onStay={leaving.stay}
-				onLeave={() => void leaving.leave()}
-			/>
-		</WorkflowProblemsProvider>
+						<ResizablePanel
+							id="dock"
+							panelRef={dock}
+							defaultSize={saved ?? DOCK_WIDTH_DEFAULT}
+							minSize={DOCK_WIDTH_MIN}
+							groupResizeBehavior="preserve-pixel-size"
+							className="flex min-w-0"
+							style={{ overflow: "hidden" }}
+						>
+							<WorkflowDock
+								defaultTab={
+									(isReadOnly ? viewed?.workflow : shown?.form) === null
+										? "code"
+										: "output"
+								}
+								runs={<WorkflowRunsTab isReadOnly={isReadOnly} />}
+								step={
+									<WorkflowStepPane
+										form={(isReadOnly ? viewed?.workflow : shown?.form) ?? null}
+										selected={step}
+									/>
+								}
+								code={
+									view.kind === "version" &&
+									viewed === undefined &&
+									(view.isError || view.isNotFound) ? (
+										<WorkflowVersionUnread view={view} />
+									) : (
+										<WorkflowCodePane
+											check={isReadOnly ? viewedCheck : check}
+											fileName={`${workflow.replaceAll("-", "_")}.py`}
+											isDraft={
+												!isReadOnly &&
+												(opens === "draft" || (isEdited && form != null))
+											}
+											selectedStep={marked}
+										/>
+									)
+								}
+							/>
+						</ResizablePanel>
+					</ResizablePanelGroup>
+				</div>
+				<WorkflowLeaveDialog
+					open={leaving.isAsking}
+					edits={leaving.edits}
+					onStay={leaving.stay}
+					onLeave={() => void leaving.leave()}
+				/>
+			</WorkflowProblemsProvider>
+		</WorkflowRunProvider>
 	);
 }

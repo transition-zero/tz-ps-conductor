@@ -417,6 +417,12 @@ msgstr "{0} · copy"
 msgid "{0} / {1}"
 msgstr "{0} / {1}"
 
+#. placeholder {0}: network.project
+#. placeholder {1}: network.name
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "{0} / {1} (pinned version)"
+msgstr "{0} / {1} (pinned version)"
+
 #. placeholder {0}: i18n.number(group.added.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
@@ -1924,6 +1930,12 @@ msgstr "{name} spans several lines"
 msgid "{name} takes only its listed values"
 msgstr "{name} takes only its listed values"
 
+#. placeholder {0}: status.words
+#: src/features/workflows/workflow-frame.tsx
+#: src/features/workflows/workflow-step-pill.tsx
+msgid "{name}, {0}"
+msgstr "{name}, {0}"
+
 #. placeholder {0}: choiceLabel(chosenChoice)
 #: src/features/statistics/custom-statistic-value.tsx
 msgid "{name}: {0}"
@@ -1932,6 +1944,10 @@ msgstr "{name}: {0}"
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
+
+#: src/features/workflows/use-workflow-run-ended.ts
+msgid "{name}: {word}"
+msgstr "{name}: {word}"
 
 #: src/features/expressions/reading.ts
 msgid "{name}'s {step}"
@@ -2368,6 +2384,10 @@ msgstr "{what} over time"
 msgid "{wide}() also reads components other than {many}. Name the component: {wide}({0})."
 msgstr "{wide}() also reads components other than {many}. Name the component: {wide}({0})."
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "{word} · {elapsed}"
+msgstr "{word} · {elapsed}"
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
 msgid "{word} on v{0}"
@@ -2421,6 +2441,10 @@ msgstr "{written} is not an attribute."
 msgid "↑↓"
 msgstr "↑↓"
 
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "⇧↵"
+msgstr "⇧↵"
+
 #: src/features/workflows/workflow-bar.tsx
 msgid "⇧⌘Z"
 msgstr "⇧⌘Z"
@@ -2450,6 +2474,10 @@ msgstr "<0>{keeps}</0> of {of} {typeNoun}"
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
 msgstr "⌃Space or ⌥Space lists the names you can use."
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "⌘↵"
+msgstr "⌘↵"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "⌘D"
@@ -2643,6 +2671,10 @@ msgstr "A quantity, or a reading of one over time or over components."
 #: src/features/expressions/reading.ts
 msgid "A result."
 msgstr "A result."
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "A run of this workflow is in progress"
+msgstr "A run of this workflow is in progress"
 
 #: src/features/workflows/workflow-node-id.tsx
 msgid "A step still reads the deleted step {next}. Choose another source for it first."
@@ -3534,12 +3566,18 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/welcome/welcome-dialog.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/workflow-restore-dialog.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Cancel import"
 msgstr "Cancel import"
+
+#: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
+msgid "Cancel run"
+msgstr "Cancel run"
 
 #: src/features/runs/cancel-solve.tsx
 #: src/features/runs/run-controls.tsx
@@ -3554,6 +3592,10 @@ msgstr "Cancel solve"
 #: src/features/solve/run-timeline.tsx
 msgid "Cancelled"
 msgstr "Cancelled"
+
+#: src/features/workflows/workflow-live-run-status.tsx
+msgid "Cancelling"
+msgstr "Cancelling"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -3746,6 +3788,10 @@ msgstr "Choose a file"
 #: src/features/workflows/workflow-step-field.tsx
 msgid "Choose a network"
 msgstr "Choose a network"
+
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "Choose a network."
+msgstr "Choose a network."
 
 #: src/features/workflows/workflow-condition-test.tsx
 msgid "choose a test"
@@ -4291,6 +4337,10 @@ msgstr "Could not cancel the export. Try again."
 msgid "Could not cancel the import. Try again."
 msgstr "Could not cancel the import. Try again."
 
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
+msgid "Could not cancel the run"
+msgstr "Could not cancel the run"
+
 #: src/features/runs/cancel-solve.tsx
 msgid "Could not cancel the solve. Try again."
 msgstr "Could not cancel the solve. Try again."
@@ -4593,6 +4643,10 @@ msgstr "Could not save the workflow"
 msgid "Could not slice the time axis. Try again."
 msgstr "Could not slice the time axis. Try again."
 
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "Could not start the run"
+msgstr "Could not start the run"
+
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
@@ -4735,6 +4789,10 @@ msgstr "CSV (shown columns)"
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Ctrl+D"
 msgstr "Ctrl+D"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Ctrl+Enter"
+msgstr "Ctrl+Enter"
 
 #: src/features/runs/run-controls.tsx
 #: src/features/workflows/workflow-bar.tsx
@@ -5596,10 +5654,15 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 #: src/features/series/cell-edits.ts
 #: src/features/workflows/workflow-change-fields.tsx
 #: src/features/workflows/workflow-list-items.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a number."
 msgstr "Enter a number."
+
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "Enter a value."
+msgstr "Enter a value."
 
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a whole number of at least {least}."
@@ -5632,6 +5695,7 @@ msgstr "Enter a whole number of years of at least 1."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
+#: src/features/workflows/workflow-run-values-dialog.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
@@ -5828,6 +5892,10 @@ msgstr "Facts"
 #: src/features/solve/run-timeline.tsx
 msgid "Failed"
 msgstr "Failed"
+
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Failed · {detail}"
+msgstr "Failed · {detail}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "Failed · {reason}"
@@ -6547,8 +6615,13 @@ msgstr "infeasible"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-failure-words.ts
+#: src/features/workflows/use-workflow-node-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
+
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Infeasible · {detail}"
+msgstr "Infeasible · {detail}"
 
 #: src/features/solve/solver-log.tsx
 msgid "Info"
@@ -6745,6 +6818,10 @@ msgstr "Keep my changes"
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Keep one dashboard that shows before a solve"
 msgstr "Keep one dashboard that shows before a solve"
+
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
+msgid "Keep running"
+msgstr "Keep running"
 
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
@@ -7321,6 +7398,10 @@ msgstr "More ways to create a network"
 msgid "More ways to load or save"
 msgstr "More ways to load or save"
 
+#: src/features/workflows/workflow-run-button.tsx
+msgid "More ways to run"
+msgstr "More ways to run"
+
 #: src/features/visualisation/filter-values.tsx
 msgid "Most {typeNoun} first"
 msgstr "Most {typeNoun} first"
@@ -7870,7 +7951,7 @@ msgid "No rows to show"
 msgstr "No rows to show"
 
 #: src/features/solve/run-card.tsx
-#: src/features/workflows/workflow-dock.tsx
+#: src/features/workflows/workflow-runs-tab.tsx
 msgid "No runs yet"
 msgstr "No runs yet"
 
@@ -8075,6 +8156,7 @@ msgstr "Not available on this computer"
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
 #: src/features/workflows/use-workflow-run-status-labels.ts
 msgid "Not converged"
 msgstr "Not converged"
@@ -8100,6 +8182,7 @@ msgstr "Not picked"
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/projects/project-details.tsx
 #: src/features/runs/run-controls.tsx
+#: src/features/workflows/use-workflow-node-status-labels.ts
 msgid "Not run"
 msgstr "Not run"
 
@@ -9194,6 +9277,19 @@ msgstr "retries exhausted"
 msgid "Retries exhausted"
 msgstr "Retries exhausted"
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Reused"
+msgstr "Reused"
+
+#. placeholder {0}: shortId(source)
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Reused from run {0}"
+msgstr "Reused from run {0}"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "reuses run {runFrom} above it"
+msgstr "reuses run {runFrom} above it"
+
 #: src/features/statistics/utils.ts
 msgid "Revenue"
 msgstr "Revenue"
@@ -9289,8 +9385,15 @@ msgid "Rows to import"
 msgstr "Rows to import"
 
 #: src/features/solve/run-card.tsx
+#: src/features/workflows/workflow-run-button.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
 msgid "Run"
 msgstr "Run"
+
+#. placeholder {0}: workflow.name
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "Run {0}"
+msgstr "Run {0}"
 
 #. placeholder {0}: shortId(shownRepeat.id)
 #: src/features/runs/solve-form.tsx
@@ -9307,6 +9410,18 @@ msgstr "Run {0} already solved v{1} with these options."
 msgid "Run fact"
 msgstr "Run fact"
 
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run from {key}"
+msgstr "Run from {key}"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Run from here"
+msgstr "Run from here"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run from the selected step"
+msgstr "Run from the selected step"
+
 #. placeholder {0}: i18n.number(restartedAs)
 #: src/features/solve/solver-log.tsx
 msgid "Run restarted on a new worker (attempt {0})"
@@ -9315,6 +9430,22 @@ msgstr "Run restarted on a new worker (attempt {0})"
 #: src/features/visualisation/run-summary.tsx
 msgid "Run summary"
 msgstr "Run summary"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run to {key}"
+msgstr "Run to {key}"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Run to here"
+msgstr "Run to here"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run to the selected step"
+msgstr "Run to the selected step"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run with other inputs…"
+msgstr "Run with other inputs…"
 
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
@@ -9365,6 +9496,12 @@ msgstr "Save a change or solve it to compare."
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Save a new version"
 msgstr "Save a new version"
+
+#: src/features/workflows/workflow-run-actions.tsx
+#: src/features/workflows/workflow-run-values-dialog.tsx
+#: src/features/workflows/workflow-runs-tab.tsx
+msgid "Save and run"
+msgstr "Save and run"
 
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/runs/run-controls.tsx
@@ -9794,6 +9931,10 @@ msgstr "Share usage data with TransitionZero and our analytics provider"
 msgid "Share y-axis"
 msgstr "Share y-axis"
 
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Shift+Enter"
+msgstr "Shift+Enter"
+
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Shorter"
 msgstr "Shorter"
@@ -9985,6 +10126,10 @@ msgstr "Skip"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Skip setup"
 msgstr "Skip setup"
+
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Skipped"
+msgstr "Skipped"
 
 #: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/use-global-constraint-results.ts
@@ -10277,6 +10422,10 @@ msgstr "starting from"
 msgid "Starting from"
 msgstr "Starting from"
 
+#: src/features/workflows/workflow-run-button.tsx
+msgid "Starting…"
+msgstr "Starting…"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
 msgstr "Starts"
@@ -10344,6 +10493,7 @@ msgid "Stop following"
 msgstr "Stop following"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/workflows/use-workflow-node-status-labels.ts
 #: src/features/workflows/use-workflow-run-status-labels.ts
 msgid "Stopped"
 msgstr "Stopped"
@@ -11165,6 +11315,10 @@ msgstr "The server could not start the export. Try again."
 msgid "The server did not answer."
 msgstr "The server did not answer."
 
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "The server did not answer. Try again."
+msgstr "The server did not answer. Try again."
+
 #: src/features/workflows/use-save-workflow.ts
 msgid "The server did not answer. Your changes are kept in this browser."
 msgstr "The server did not answer. Your changes are kept in this browser."
@@ -11275,6 +11429,14 @@ msgstr "The version was deleted while the export waited."
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
 msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "The version was saved, but the run may not have started. {description}"
+msgstr "The version was saved, but the run may not have started. {description}"
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "The version was saved, but the run was not started. {description}"
+msgstr "The version was saved, but the run was not started. {description}"
 
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but the solve was not started. {why}"
@@ -11823,6 +11985,8 @@ msgstr "Try again, or switch to another tab."
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
+#: src/features/workflows/use-start-workflow-run.ts
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
 msgid "Try again."
 msgstr "Try again."
 
@@ -12056,6 +12220,7 @@ msgstr "V…"
 #: src/features/solve/logs-sheet.tsx
 #: src/features/solve/run-outcome.tsx
 #: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflow-cancel-run-dialog.tsx
 msgid "v{0}"
 msgstr "v{0}"
 
@@ -12264,6 +12429,10 @@ msgstr "Visualisation"
 #: src/features/map/map-tooltip.tsx
 msgid "Voltage"
 msgstr "Voltage"
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "Wait for it to end, or cancel it, and run again."
+msgstr "Wait for it to end, or cancel it, and run again."
 
 #: src/features/components/components-page.tsx
 msgid "Wait for the table to load, then drop the file again."

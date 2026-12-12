@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
+import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
 import {
 	type DraftSlot,
 	historyKey,
@@ -14,20 +15,31 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowHistoryShortcuts } from "@/features/workflows/use-workflow-history-shortcuts";
+import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
+import {
+	askingOf,
+	useWorkflowRunStarts,
+} from "@/features/workflows/use-workflow-run-starts";
 import {
 	savedOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
+import { WorkflowCancelRunDialog } from "@/features/workflows/workflow-cancel-run-dialog";
 import { WorkflowCollapseAll } from "@/features/workflows/workflow-collapse-all";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
+import { WorkflowLiveRunStatus } from "@/features/workflows/workflow-live-run-status";
 import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
+import { WorkflowRunButton } from "@/features/workflows/workflow-run-button";
+import { WorkflowRunValuesDialog } from "@/features/workflows/workflow-run-values-dialog";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Redo2Icon, Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
 import { toast } from "@/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+
+const NO_ERRORS: Record<string, string> = {};
 
 function WorkflowBarHistoryButton({
 	label,
@@ -78,6 +90,8 @@ export function WorkflowBar({
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const [asking, setAsking] = useState(false);
+	// The run the cancel dialog asks about.
+	const [cancelling, setCancelling] = useState<string>();
 	if (asking && isReadOnly) setAsking(false);
 	const draft = useWorkflowDrafts((state) =>
 		workflowDraftOf(state.drafts, project, workflow, opens),
@@ -98,6 +112,18 @@ export function WorkflowBar({
 		[project, workflow, opens],
 	);
 	const { save, isSaving } = useSaveWorkflow();
+	const { live } = useWorkflowRunContext();
+	// The dialog closes once its run is read as ended, whether or not it was cancelled.
+	if (cancelling !== undefined && cancelling !== live?.id)
+		setCancelling(undefined);
+	const { start, savesFirst } = useStartWorkflowRun();
+	const values = useWorkflowRunStarts((state) =>
+		askingOf(state.asking, project, workflow),
+	);
+	const closeAsking = useCallback(
+		() => useWorkflowRunStarts.getState().closeAsking(project, workflow),
+		[project, workflow],
+	);
 	useWorkflowHistoryShortcuts({
 		undo,
 		redo,
@@ -199,26 +225,69 @@ export function WorkflowBar({
 				{!isReadOnly && (
 					<>
 						<WorkflowProblemsPill />
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										variant="outline"
-										disabled={!canSave}
-										onClick={save}
-									/>
-								}
-							>
-								{isSaving ? t`Saving…` : t`Save version`}
-							</TooltipTrigger>
-							<TooltipContent side="bottom">
-								{t`Save version`}
-								<Kbd>{saveShortcut}</Kbd>
-							</TooltipContent>
-						</Tooltip>
+						{(live === undefined || unsaved) && (
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											variant="outline"
+											disabled={!canSave}
+											onClick={save}
+										/>
+									}
+								>
+									{isSaving ? t`Saving…` : t`Save version`}
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{t`Save version`}
+									<Kbd>{saveShortcut}</Kbd>
+								</TooltipContent>
+							</Tooltip>
+						)}
 					</>
 				)}
+				{/* Mounted before a run starts, so its first status is announced. */}
+				<span role="status" className="contents">
+					{live !== undefined && <WorkflowLiveRunStatus run={live} />}
+				</span>
+				{live !== undefined ? (
+					<>
+						<Button
+							variant="outline"
+							disabled={live.is_cancel_requested}
+							onClick={() => setCancelling(live.id)}
+						>
+							{t`Cancel run`}
+						</Button>
+						<WorkflowCancelRunDialog
+							run={live}
+							open={cancelling === live.id}
+							onOpenChange={(next) => {
+								const { id } = live;
+								// A cancel answered late closes only its own run's dialog.
+								if (!next)
+									setCancelling((held) => (held === id ? undefined : held));
+							}}
+						/>
+					</>
+				) : (
+					!isReadOnly && <WorkflowRunButton />
+				)}
 			</div>
+			{!isReadOnly && form !== undefined && (
+				<WorkflowRunValuesDialog
+					request={values?.request}
+					form={form ?? { name: workflow, variables: [], steps: [] }}
+					errors={values?.errors ?? NO_ERRORS}
+					detail={values?.detail}
+					savesFirst={savesFirst}
+					onRun={(sent) => {
+						if (values !== undefined)
+							start({ ...values.request, askValues: false, values: sent });
+					}}
+					onClose={closeAsking}
+				/>
+			)}
 			<WorkflowDiscardDialog
 				open={asking && !isReadOnly}
 				onOpenChange={setAsking}

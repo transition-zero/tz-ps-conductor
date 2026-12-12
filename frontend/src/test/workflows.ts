@@ -4,6 +4,13 @@ import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/stored
 import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workflowRunNode";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunPass } from "@tz-ps-conductor/sdk/generated/model/workflowRunPass";
+import type { WorkflowRunStatus } from "@tz-ps-conductor/sdk/generated/model/workflowRunStatus";
+import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
+import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
@@ -547,3 +554,79 @@ export const UNADDABLE_STEP: WorkflowStepDescription = {
 	group: "Model",
 	is_editable: false,
 };
+
+export const RUN_ID = "3f9a2c71-5b1e-4c3d-9a0f-2b7e8c1d4a6f";
+
+export const workflowRun = (
+	overrides: Partial<WorkflowRun> = {},
+): WorkflowRun => ({
+	id: RUN_ID,
+	name: "raise-gas",
+	project: "Demo",
+	workflow_version_id: "raise-gas-v7",
+	status: "succeeded",
+	note: null,
+	is_cancel_requested: false,
+	submitted_at: "2026-12-12T10:00:00Z",
+	started_at: "2026-12-12T10:00:01Z",
+	finished_at: "2026-12-12T10:00:30Z",
+	...overrides,
+});
+
+export const runPage = (...items: WorkflowRun[]) => ({
+	items,
+	total: items.length,
+	limit: 10,
+	offset: 0,
+});
+
+type NodeEntry = Pick<WorkflowRunNode, "step_key" | "status"> &
+	Partial<WorkflowRunNode>;
+
+// Each node's id and passes come from its key, and each loop pass from the keys in it.
+export function runNodes(
+	status: WorkflowRunStatus,
+	entries: NodeEntry[],
+): WorkflowRunNodes {
+	const passes = new Map<string, WorkflowRunPass>();
+	const nodes = entries.map((entry) => {
+		const parts = entry.step_key.split("/");
+		const numbers: number[] = [];
+		parts.forEach((part, index) => {
+			if (!/^\d+$/.test(part)) return;
+			numbers.push(Number(part));
+			const loop_key = parts.slice(0, index).join("/");
+			passes.set(`${loop_key}/${part}`, {
+				loop_key,
+				passes: [...numbers],
+				status: "succeeded",
+				detail: null,
+				item: null,
+			});
+		});
+		return {
+			step_id: parts.at(-1) ?? entry.step_key,
+			passes: numbers,
+			detail: null,
+			...entry,
+		};
+	});
+	return { status, nodes, passes: [...passes.values()] };
+}
+
+export const runSteps = (
+	entries: (Pick<WorkflowRunStep, "step_key"> & Partial<WorkflowRunStep>)[],
+): WorkflowRunStepPage => ({
+	items: entries.map((entry) => ({
+		status: "succeeded",
+		started_at: "2026-12-12T10:00:01Z",
+		finished_at: "2026-12-12T10:00:03Z",
+		detail: null,
+		item: null,
+		reused_from_run_id: null,
+		...entry,
+	})),
+	total: entries.length,
+	limit: 200,
+	offset: 0,
+});

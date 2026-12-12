@@ -57,6 +57,8 @@ export function useWorkflowSelection(id: string) {
 		onKeyDown: (event: KeyboardEvent) => {
 			if (event.target !== event.currentTarget) return;
 			if (event.key !== "Enter" && event.key !== " ") return;
+			// ⌘↵ and Ctrl+Enter run the workflow, from the window.
+			if (event.metaKey || event.ctrlKey) return;
 			event.preventDefault();
 			select();
 		},
