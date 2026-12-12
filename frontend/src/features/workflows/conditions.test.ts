@@ -103,6 +103,18 @@ test("writes a join of one part as that part", () => {
 	expect(written).toEqual(feasible);
 });
 
+test("keeps an unfinished comparison when a join is written back", () => {
+	// Arrange
+	const unfinished = { $compare: { left: null, operator: ">", right: 3 } };
+	const all = { $all: [feasible, unfinished] };
+
+	// Act
+	const written = writeCondition(readCondition(all));
+
+	// Assert
+	expect(written).toEqual(all);
+});
+
 test("writes an empty test as null", () => {
 	// Act
 	const written = writeTest({
