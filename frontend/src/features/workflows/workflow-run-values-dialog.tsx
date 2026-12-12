@@ -86,7 +86,10 @@ function asType(variable: WorkflowVariable, value: unknown): unknown {
 		case "int":
 			if (typeof value === "boolean") return Number(value);
 			if (Number.isSafeInteger(value)) return value;
-			if (typeof value === "string" && WHOLE.test(value)) return Number(value);
+			if (typeof value === "string" && WHOLE.test(value)) {
+				const whole = Number(value);
+				return Number.isSafeInteger(whole) ? whole : NO_FIT;
+			}
 			return NO_FIT;
 		case "float":
 			if (typeof value === "boolean") return Number(value);
@@ -95,7 +98,9 @@ function asType(variable: WorkflowVariable, value: unknown): unknown {
 				return Number(value);
 			return NO_FIT;
 		case "str":
-			return typeof value === "string" ? value : NO_FIT;
+			return typeof value === "string" && !/[\r\n]/.test(value)
+				? value
+				: NO_FIT;
 		case "NetworkRef":
 			return isNetwork(value) ? value : NO_FIT;
 		default:

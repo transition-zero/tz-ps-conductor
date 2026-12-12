@@ -400,6 +400,42 @@ test("starts an input the earlier run's value no longer fits at its default, and
 	);
 });
 
+test.each([
+	[
+		"a whole number beyond what a number holds exactly",
+		"count",
+		"int",
+		"9007199254740993",
+		3,
+	],
+	["a string with a line break", "label", "str", "North\nWest", "low"],
+])(
+	"starts an input whose earlier value is %s at its default, and sends it",
+	async (_, name, type, earlier, fallback) => {
+		// Arrange
+		const sent = await refuseRunFrom(
+			{ ...EARLIER, [name]: earlier },
+			withInput({
+				name,
+				type,
+				default: fallback,
+			} as WorkflowForm["variables"][number]),
+		);
+		expect(await field(name)).toHaveValue(String(fallback));
+
+		// Act
+		await submit();
+
+		// Assert
+		await waitFor(() =>
+			expect(sent).toEqual([
+				FROM,
+				{ ...FROM, values: { carbon_price: 10, [name]: fallback } },
+			]),
+		);
+	},
+);
+
 test("offers the input's default network beside the earlier run's on a refused Run from", async () => {
 	// Arrange
 	await refuseRunFrom(EARLIER, {
