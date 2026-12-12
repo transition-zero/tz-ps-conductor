@@ -170,15 +170,21 @@ function EditorBody({
 	);
 	const runs = useWorkflowRuns(project, workflow, opens === "stored");
 	useWorkflowRunEnded(workflow, runs);
-	const stale = useWorkflowStaleSteps(
+	const { ran, stale } = useWorkflowStaleSteps(
 		project,
 		workflow,
 		isReadOnly ? null : (form ?? null),
 		runs.shown,
 	);
 	const runContext = useMemo(
-		() => ({ ...runs, form: form ?? null, drawsStatuses: !isReadOnly, stale }),
-		[runs, form, isReadOnly, stale],
+		() => ({
+			...runs,
+			form: form ?? null,
+			ran,
+			drawsStatuses: !isReadOnly,
+			stale,
+		}),
+		[runs, form, ran, isReadOnly, stale],
 	);
 	useWorkflowRunFollow(runContext);
 	const shownRunId = runs.shown?.id;

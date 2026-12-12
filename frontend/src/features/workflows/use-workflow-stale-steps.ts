@@ -9,15 +9,15 @@ import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 const NONE: ReadonlyMap<string, string> = new Map();
 
 /**
- * The steps whose output in `run` the draft `form` has put out of date, compared with
- * the form of the version the run ran. None while that form is unread or unreadable.
+ * The form of the version `run` ran, null while unread or unreadable, and the steps
+ * whose output in it the draft `form` has put out of date.
  */
 export function useWorkflowStaleSteps(
 	project: string,
 	name: string,
 	form: WorkflowForm | null,
 	run: WorkflowRun | undefined,
-): ReadonlyMap<string, string> {
+): { ran: WorkflowForm | null; stale: ReadonlyMap<string, string> } {
 	const ranId = run?.workflow_version_id ?? undefined;
 	const head = useQuery({
 		...storedWorkflowQueryOptions(project, name),
@@ -31,9 +31,13 @@ export function useWorkflowStaleSteps(
 		enabled: ranId !== undefined && head !== undefined && !isHead,
 	}).data;
 	const ran =
-		ranId === undefined ? null : isHead ? head.workflow : version?.workflow;
+		(ranId === undefined ? null : isHead ? head.workflow : version?.workflow) ??
+		null;
 	return useMemo(
-		() => (form == null || ran == null ? NONE : findStaleSteps(form, ran)),
+		() => ({
+			ran,
+			stale: form === null || ran === null ? NONE : findStaleSteps(form, ran),
+		}),
 		[form, ran],
 	);
 }

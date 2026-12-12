@@ -484,6 +484,84 @@ test("marks the output out of date, and runs to it", async () => {
 	expect(sent[0]).toMatchObject({ up_to: "raise-loop/3/solve" });
 });
 
+const moveRaiseOutOfLoop = () =>
+	act(() =>
+		useWorkflowDrafts.getState().edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => {
+				const [load, loop, save] = form.steps;
+				const raise =
+					loop?.kind === "loop_until" ? loop.body.at(-1) : undefined;
+				if (
+					load === undefined ||
+					loop?.kind !== "loop_until" ||
+					raise === undefined ||
+					save === undefined
+				)
+					return form;
+				return {
+					...form,
+					steps: [load, { ...loop, body: loop.body.slice(0, -1) }, raise, save],
+				};
+			},
+			{ base: { form: RAISE_GAS, baseVersionId: V7.version.version_id } },
+		),
+	);
+
+test("shows a moved step's output from where the run ran it", async () => {
+	// Arrange
+	serveRun();
+	await open("?tab=output&step=raise");
+	await waitFor(() => expect(requested).toContain("raise-loop/3/raise"));
+
+	// Act
+	moveRaiseOutOfLoop();
+
+	// Assert
+	expect(
+		await within(pane()).findByText("Before your edit to raise"),
+	).toBeVisible();
+	expect(
+		await within(pane()).findByRole("grid", { name: "Tables" }),
+	).toBeVisible();
+	expect(requested).not.toContain("raise");
+});
+
+test("runs a moved step to where the draft holds it", async () => {
+	// Arrange
+	const sent: WorkflowRunCreate[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			const next = storedWorkflow("raise-gas", body.workflow, 8);
+			server.use(getGetWorkflowMockHandler(next));
+			return next;
+		}),
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push((await request.json()) as WorkflowRunCreate);
+			return workflowRun({ status: "queued", finished_at: null });
+		}),
+	);
+	serveRun();
+	await open("?tab=output&step=raise");
+	await waitFor(() => expect(requested).toContain("raise-loop/3/raise"));
+	moveRaiseOutOfLoop();
+	const box = await within(pane()).findByText("Out of date");
+
+	// Act
+	await userEvent.click(
+		within(box.parentElement ?? pane()).getByRole("button", {
+			name: "Run to here",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({ up_to: "raise" });
+});
+
 test("says an earlier version shows no run", async () => {
 	// Arrange
 	const v6 = storedWorkflow("raise-gas", RAISE_GAS, 6);

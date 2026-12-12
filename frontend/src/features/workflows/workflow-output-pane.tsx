@@ -26,6 +26,7 @@ import {
 } from "@/features/workflows/use-workflow-node-status-labels";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
+import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-target";
 import { useWorkflowStepPreview } from "@/features/workflows/use-workflow-step-preview";
 import { WorkflowOutputNotice } from "@/features/workflows/workflow-output-notice";
 import { WorkflowOutputTables } from "@/features/workflows/workflow-output-tables";
@@ -92,12 +93,12 @@ function NodeHead({
 	form,
 	id,
 	label,
-	runKey,
+	canRunTo,
 }: {
 	form: WorkflowForm;
 	id: string;
 	label: string;
-	runKey: string | undefined;
+	canRunTo: boolean;
 }) {
 	const { t } = useLingui();
 	const { nodes, shown, isLive, stale } = useWorkflowRunContext();
@@ -107,6 +108,7 @@ function NodeHead({
 	const run = useWorkflowNodeRun(id);
 	const labels = useWorkflowNodeStatusLabels();
 	const { start, isBusy } = useStartWorkflowRun();
+	const target = useWorkflowRunTarget(id).key;
 	const staleFrom = stale.get(id);
 	const isLoop = (owner: string) => {
 		const kind = findNode(form, owner)?.kind;
@@ -161,19 +163,19 @@ function NodeHead({
 					</Badge>
 				)
 			)}
-			{staleFrom !== undefined && runKey !== undefined && (
+			{staleFrom !== undefined && canRunTo && (
 				<div className="grid gap-1.5 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
 					<b className="font-medium">{t`Out of date`}</b>
 					<p className="text-foreground-secondary">
 						{t`Shown as it was. Run to here to see the new one.`}
 					</p>
-					{!isLive && (
+					{!isLive && target !== undefined && (
 						<Button
 							variant="outline"
 							size="sm"
 							className="w-fit"
 							disabled={isBusy}
-							onClick={() => start({ upTo: runKey })}
+							onClick={() => start({ upTo: target })}
 						>
 							<PlayIcon />
 							{t`Run to here`}
@@ -201,7 +203,7 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	const preview = useWorkflowStepPreview(node.id);
 	const { isLive } = useWorkflowRunContext();
 	if (preview === undefined) return null;
-	const { key, runId, query } = preview;
+	const { runId, query } = preview;
 	const status = preview.node?.status;
 	const run = shortId(runId);
 	const notice = (body: ReactNode) => (
@@ -262,7 +264,7 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	const detail = preview.node?.detail;
 	return (
 		<div className="grid gap-5">
-			<NodeHead form={form} id={node.id} label={label} runKey={key} />
+			<NodeHead form={form} id={node.id} label={label} canRunTo />
 			{data.value !== null && data.value !== undefined && (
 				<WorkflowOutputValue value={data.value} isCut={data.is_cut} />
 			)}
@@ -294,7 +296,7 @@ function FrameOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 		);
 	return (
 		<div className="grid gap-5">
-			<NodeHead form={form} id={node.id} label={label} runKey={undefined} />
+			<NodeHead form={form} id={node.id} label={label} canRunTo={false} />
 			<p className="text-sm text-foreground-secondary">
 				{t`Select a step inside ${node.id} to see its output.`}
 			</p>
