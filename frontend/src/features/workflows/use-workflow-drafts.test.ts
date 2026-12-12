@@ -1,6 +1,9 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { DRAFT_RECOVERY_WAIT_MS } from "@/features/workflows/constants";
+import {
+	DRAFT_RECOVERY_WAIT_MS,
+	DRAFT_WRITE_PAUSE_MS,
+} from "@/features/workflows/constants";
 import {
 	type Drafts,
 	historyKey,
@@ -993,6 +996,129 @@ describe("useWorkflowDrafts", () => {
 			expect(
 				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
 			).toMatchObject({ form: form("b"), edits: 2 });
+		});
+
+		describe("saving", () => {
+			const sent = (name: string, edits: number) => ({
+				text: JSON.stringify(form(name)),
+				edits,
+			});
+
+			const editDraft = (name: string) =>
+				useWorkflowDrafts
+					.getState()
+					.edit("Demo", "raise-gas", "draft", renamed(name));
+
+			test("drops the slot once its form is saved", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				editStored("edited");
+				const { markSaved } = useWorkflowDrafts.getState();
+
+				// Act
+				await markSaved("Demo", "raise-gas", "draft", sent("created", 1), "v1");
+				await markSaved("Demo", "raise-gas", "stored", sent("edited", 1), "v8");
+
+				// Assert
+				const state = useWorkflowDrafts.getState();
+				expect(state.drafts).toEqual({});
+				expect(state.history).toEqual({});
+				expect(storedDrafts()).toEqual({});
+			});
+
+			test("keeps an edit made while the save was in flight", async () => {
+				// Arrange
+				editStored("a");
+				editStored("b");
+				const sending = sent("b", 2);
+				editStored("c");
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sending, "v8");
+
+				// Assert
+				const expected = {
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("c"), baseVersionId: "v8", edits: 1 },
+						},
+					},
+				};
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+				expect(storedDrafts()).toEqual(expected);
+			});
+
+			test("moves a new workflow's edits made while creating it to the stored slot", async () => {
+				// Arrange
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sending = sent("created", 1);
+				editDraft("later");
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sending, "v1");
+
+				// Assert
+				expect(useWorkflowDrafts.getState().drafts).toEqual({
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("later"), baseVersionId: "v1", edits: 1 },
+						},
+					},
+				});
+			});
+
+			test("clears the undo history at a save", async () => {
+				// Arrange
+				editStored("a");
+				const sending = sent("a", 1);
+				editStored("b");
+
+				// Act
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sending, "v8");
+				useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored");
+
+				// Assert
+				expect(
+					useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+				).toEqual({ form: form("b"), baseVersionId: "v8", edits: 1 });
+				expect(useWorkflowDrafts.getState().history).toEqual({});
+			});
+
+			test("rebases the stored slot onto a newer version", async () => {
+				// Arrange
+				fakeTimers();
+				editStored("a");
+				editStored("b");
+				await useWorkflowDrafts.getState().flush();
+				const setItem = vi.spyOn(Storage.prototype, "setItem");
+				onTestFinished(() => setItem.mockRestore());
+
+				// Act
+				useWorkflowDrafts.getState().rebase("Demo", "raise-gas", "v8");
+				await vi.advanceTimersByTimeAsync(DRAFT_WRITE_PAUSE_MS);
+
+				// Assert
+				const expected = { form: form("b"), baseVersionId: "v8", edits: 2 };
+				expect(
+					useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+				).toEqual(expected);
+				expect(setItem.mock.calls.filter(([key]) => key === KEY)).toHaveLength(
+					1,
+				);
+				expect(storedDrafts().Demo["raise-gas"].stored).toEqual(expected);
+			});
 		});
 	});
 });
