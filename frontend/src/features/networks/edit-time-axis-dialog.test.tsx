@@ -1483,6 +1483,7 @@ test("a slice the server warns about lists each warning in the toast", async () 
 
 test("a Save refused for constraints it cannot name lists what each error says after the server's summary", async () => {
 	// Arrange
+	current = { ...current, constraints: [] };
 	server.use(
 		getWriteNetworkTimestepsMockHandler(() => {
 			throw problem(
