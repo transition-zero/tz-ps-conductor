@@ -425,7 +425,7 @@ test("offers the input's default network beside the earlier run's on a refused R
 	]);
 });
 
-test("sends only a change on a refused Run from whose earlier values cannot be read", async () => {
+test("sends every field on a refused Run from whose earlier values cannot be read", async () => {
 	// Arrange
 	const sent = await refuseRunFrom(new HttpResponse(null, { status: 500 }));
 	expect(await field("gas_price")).toHaveValue("45");
@@ -437,7 +437,17 @@ test("sends only a change on a refused Run from whose earlier values cannot be r
 
 	// Assert
 	await waitFor(() =>
-		expect(sent).toEqual([FROM, { ...FROM, values: { carbon_price: 60 } }]),
+		expect(sent).toEqual([
+			FROM,
+			{
+				...FROM,
+				values: {
+					base: { project: "Demo", name: "short-of-supply" },
+					gas_price: 45,
+					carbon_price: 60,
+				},
+			},
+		]),
 	);
 });
 

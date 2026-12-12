@@ -52,8 +52,8 @@ const isNetwork = (
 // the earlier run gave, which the server takes for a field left out; otherwise the default.
 type Held = { value: unknown; omits: boolean } | undefined;
 
-// What a field starts from on a Run from: the earlier run's values, and the inputs the
-// server has refused since the dialog opened.
+// What a field starts from on a Run from: the earlier run's values, unread when that read
+// failed, and the inputs the server has refused since the dialog opened.
 type Earlier = {
 	values: Record<string, unknown> | undefined;
 	refused: ReadonlySet<string>;
@@ -112,8 +112,9 @@ function heldOf(
 		hasDefault(variable) ? { value: variable.default, omits } : undefined;
 	if (earlier === undefined) return byDefault(true);
 	const { values, refused } = earlier;
-	if (values === undefined || !Object.hasOwn(values, variable.name))
-		return byDefault(true);
+	// Unread, the fields show the defaults, so each is sent to run what is shown.
+	if (values === undefined) return byDefault(false);
+	if (!Object.hasOwn(values, variable.name)) return byDefault(true);
 	const value = refused.has(variable.name)
 		? NO_FIT
 		: asType(variable, values[variable.name]);
