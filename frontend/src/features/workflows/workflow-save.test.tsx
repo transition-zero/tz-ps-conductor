@@ -369,6 +369,48 @@ test("moves the changes made while a new workflow is created, and just after, in
 	expect(saves.sent[0]?.ifMatch).toBe('"raise-gas-v1"');
 });
 
+test("keeps a value being typed when a new workflow's first save opens it as stored", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+	const creates = answerCreates({ held: true });
+	const { router } = await open("?draft=true");
+	await userEvent.click(await saveButton());
+	await expect.poll(() => creates.sent).toHaveLength(1);
+	await userEvent.click(
+		within(await inputs()).getByRole("button", {
+			name: "Default of gas_price",
+		}),
+	);
+	const box = await screen.findByRole("textbox", {
+		name: "Default of gas_price",
+	});
+	await userEvent.clear(box);
+	await typeIn(box, "50");
+
+	// Act
+	creates.release();
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	await expect.poll(() => router.state.status).toBe("idle");
+
+	// Assert
+	const kept = screen.getByRole("textbox", { name: "Default of gas_price" });
+	expect(kept).toHaveValue("50");
+
+	// Act
+	await typeIn(kept, "{Enter}");
+
+	// Assert
+	await expect
+		.poll(
+			() =>
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form
+					.variables,
+		)
+		.toContainEqual({ name: "gas_price", type: "float", default: 50 });
+});
+
 test("saves a stored workflow's changes with the version it was read at", async () => {
 	// Arrange
 	const { sent } = answerSaves();

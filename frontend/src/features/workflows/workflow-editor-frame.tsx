@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { type CSSProperties, useEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import {
 	DESIGNER_WIDTH_MIN,
@@ -21,7 +21,10 @@ import {
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowLeaveGuard } from "@/features/workflows/use-workflow-leave-guard";
 import { useWorkflowProblems } from "@/features/workflows/use-workflow-problems";
-import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
+import {
+	handoverOf,
+	useWorkflowSaved,
+} from "@/features/workflows/use-workflow-saved";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
 import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
@@ -48,6 +51,20 @@ export function WorkflowEditorFrame() {
 		select: (context) => context.opens,
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const isHandedOver = useWorkflowSaved(
+		(state) => handoverOf(state.handovers, project, workflow) !== undefined,
+	);
+	const body = JSON.stringify([project, workflow, opens]);
+	// A create opens its stored workflow in the same editor, so nothing being typed is lost.
+	const [mounted, setMounted] = useState({ body, key: body, isHandedOver });
+	if (mounted.body !== body) {
+		const isCreated =
+			mounted.isHandedOver &&
+			opens === "stored" &&
+			mounted.body === JSON.stringify([project, workflow, "draft"]);
+		setMounted({ body, key: isCreated ? mounted.key : body, isHandedOver });
+	} else if (isHandedOver && !mounted.isHandedOver)
+		setMounted({ ...mounted, isHandedOver });
 	useEffect(
 		() => () => {
 			const { forget, endHandover } = useWorkflowSaved.getState();
@@ -67,7 +84,7 @@ export function WorkflowEditorFrame() {
 		);
 	return (
 		<EditorBody
-			key={JSON.stringify([project, workflow, opens])}
+			key={mounted.key}
 			project={project}
 			workflow={workflow}
 			opens={opens}

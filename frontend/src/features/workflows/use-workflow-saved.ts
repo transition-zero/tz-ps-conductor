@@ -8,7 +8,7 @@ const savedKey = (project: string, name: string) =>
 
 /**
  * What the editor's saves answered, in memory only: the number of the version each
- * workflow was last saved as, so the bar says Saved across the remount a create causes;
+ * workflow was last saved as, so the bar says Saved until the editor is left;
  * the errors a refused save gave, by `historyKey`, with the revision of the draft they
  * answer; the newer version a save refused as stale read, with the version its
  * edits were on; and each create whose draft's editor waits to open the stored workflow,

@@ -117,7 +117,8 @@ export function useWorkflowLeaveGuard(
 			ignoreBlocker: true,
 		})
 			.catch(() => undefined)
-			// Only once this editor has gone: until then it would find its draft gone.
+			// Only once this editor shows the stored workflow: until then it would find its
+			// draft gone.
 			.finally(() =>
 				useWorkflowSaved.getState().endHandover(project, workflow),
 			);
