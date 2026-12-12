@@ -122,7 +122,9 @@ export function WorkflowInputs({
 							/>
 						)}
 						{hasDefault(variable) &&
-							(variable.type === "NetworkRef" || variable.type === "bool") && (
+							(variable.type === "NetworkRef" ||
+								variable.type === "bool" ||
+								variable.default === null) && (
 								<Button
 									variant="ghost"
 									size="icon-xs"

@@ -401,3 +401,27 @@ test("adds an input with no default before an input whose default is None", asyn
 		"first",
 	]);
 });
+
+test("clears a text input's default of None with its ✕", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					...RAISE_GAS.variables,
+					{ name: "label", type: "str", default: null },
+				],
+			}),
+		),
+	);
+	await open();
+
+	// Act
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: "No default for label" }),
+	);
+
+	// Assert
+	expect(variables()).toContainEqual({ name: "label", type: "str" });
+});
