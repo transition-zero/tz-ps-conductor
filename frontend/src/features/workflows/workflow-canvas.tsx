@@ -42,7 +42,8 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 							"[role=treeitem]",
 						),
 					];
-					const at = items.findIndex((item) => item === document.activeElement);
+					const active = document.activeElement;
+					const at = active instanceof HTMLElement ? items.indexOf(active) : -1;
 					const next = items[at + (event.key === "ArrowDown" ? 1 : -1)];
 					if (at === -1 || next === undefined) return;
 					event.preventDefault();
