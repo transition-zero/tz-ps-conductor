@@ -100,12 +100,12 @@ export function useWorkflowLeaveGuard(
 			isGoing.current
 		)
 			return;
-		isGoing.current = true;
 		const params = { project, workflow };
 		const to = "/projects/$project/workflows/$workflow";
 		// Without `pending`, a navigation still loading matches the page it leaves.
 		const pending = router.state.status === "pending";
 		if (!matchRoute({ to, params, search: { draft: true }, pending })) return;
+		isGoing.current = true;
 		// The create's answer is in the cache as the stored workflow: no read again.
 		markShown({ ...params, draft: false, cause: "stay" });
 		void navigate({
