@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
 export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	const { t } = useLingui();
 	const { node } = item;
-	const { isSelected, onClick, onKeyDown } = useWorkflowSelection(node.id);
+	const { isSelected, tabIndex, onFocus, onClick, onKeyDown } =
+		useWorkflowSelection(node.id);
 	const labels = {
 		loop_until: t`Loop until`,
 		for_each: t`For each`,
@@ -19,9 +20,10 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	return (
 		<div
 			role="treeitem"
-			tabIndex={0}
+			tabIndex={tabIndex}
 			aria-label={t`${label} ${node.id}`}
 			aria-selected={isSelected}
+			onFocus={onFocus}
 			onClick={onClick}
 			onKeyDown={onKeyDown}
 			className={cn(
@@ -30,22 +32,24 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			)}
 		>
 			<WorkflowFrameHeader item={item} label={label} />
-			{node.kind === "condition" ? (
-				<div className="flex flex-wrap items-start gap-6">
-					{item.blocks.map((block) => (
-						<div key={block.ref.branch} className="grid min-w-60 gap-1">
-							<span className="text-xs font-semibold tracking-wider text-foreground-faint uppercase">
-								{block.ref.branch === "then" ? t`Then` : t`Otherwise`}
-							</span>
-							<WorkflowBlock items={block.items} />
-						</div>
-					))}
-				</div>
-			) : (
-				item.blocks.map((block) => (
-					<WorkflowBlock key={block.ref.branch} items={block.items} />
-				))
-			)}
+			<fieldset className="min-w-0">
+				{node.kind === "condition" ? (
+					<div className="flex flex-wrap items-start gap-6">
+						{item.blocks.map((block) => (
+							<div key={block.ref.branch} className="grid min-w-60 gap-1">
+								<span className="text-xs font-semibold tracking-wider text-foreground-faint uppercase">
+									{block.ref.branch === "then" ? t`Then` : t`Otherwise`}
+								</span>
+								<WorkflowBlock items={block.items} />
+							</div>
+						))}
+					</div>
+				) : (
+					item.blocks.map((block) => (
+						<WorkflowBlock key={block.ref.branch} items={block.items} />
+					))
+				)}
+			</fieldset>
 		</div>
 	);
 }

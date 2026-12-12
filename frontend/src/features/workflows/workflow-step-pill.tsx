@@ -12,14 +12,16 @@ import { BoxIcon } from "@/ui/icons";
 export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 	const { t } = useLingui();
 	const { node, step } = item;
-	const { isSelected, onClick, onKeyDown } = useWorkflowSelection(node.id);
+	const { isSelected, tabIndex, onFocus, onClick, onKeyDown } =
+		useWorkflowSelection(node.id);
 	const label = step === undefined ? node.step : stepLabel(step);
 	return (
 		<div
 			role="treeitem"
-			tabIndex={0}
+			tabIndex={tabIndex}
 			aria-label={t`${label} step ${node.id}`}
 			aria-selected={isSelected}
+			onFocus={onFocus}
 			onClick={onClick}
 			onKeyDown={onKeyDown}
 			className={cn(

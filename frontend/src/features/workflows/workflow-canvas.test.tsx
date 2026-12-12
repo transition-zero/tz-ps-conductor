@@ -581,3 +581,43 @@ test("selects a frame", async () => {
 		"false",
 	);
 });
+
+test("holds one tab stop and moves through the steps with the arrow keys", async () => {
+	// Arrange
+	const { router } = await open();
+	await pill("Save step save");
+	const stops = () =>
+		screen
+			.getAllByRole("treeitem")
+			.filter((item) => item.getAttribute("tabindex") === "0");
+	expect(stops()).toHaveLength(1);
+
+	// Act
+	act(() => stops()[0]?.focus());
+	const first = document.activeElement;
+	await userEvent.keyboard("{ArrowDown}");
+	const second = document.activeElement;
+	await userEvent.keyboard("{ArrowDown}");
+	const third = document.activeElement;
+	await userEvent.keyboard("{ArrowUp}");
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(first).toBe(await pill("Load step load"));
+	expect(second).toBe(await pill("Loop until raise-loop"));
+	expect(third).toBe(await pill("Solve step solve"));
+	expect(router.state.location.search).toEqual({ step: "raise-loop" });
+	expect(stops()).toEqual([await pill("Loop until raise-loop")]);
+});
+
+test("groups a frame's steps inside it", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("Loop until raise-loop");
+	const group = within(frame).getByRole("group");
+	expect(
+		within(group).getByRole("treeitem", { name: "Solve step solve" }),
+	).toBeVisible();
+});

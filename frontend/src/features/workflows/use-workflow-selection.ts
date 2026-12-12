@@ -1,10 +1,26 @@
 import { getRouteApi } from "@tanstack/react-router";
-import type { KeyboardEvent, MouseEvent } from "react";
+import {
+	createContext,
+	type FocusEvent,
+	type KeyboardEvent,
+	type MouseEvent,
+	useContext,
+} from "react";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
-/** Whether a node is the one `?step` names, and the handlers that select it. */
+/** The node of the canvas's tree that holds its one tab stop. */
+export const WorkflowTreeStop = createContext<{
+	id: string | undefined;
+	move: (id: string) => void;
+}>({ id: undefined, move: () => {} });
+
+/**
+ * Whether a node is the one `?step` names, the handlers that select it, and its place
+ * in the tree's one tab stop.
+ */
 export function useWorkflowSelection(id: string) {
+	const stop = useContext(WorkflowTreeStop);
 	const isSelected = routeApi.useSearch({
 		select: (search) => search.step === id,
 	});
@@ -16,6 +32,10 @@ export function useWorkflowSelection(id: string) {
 		});
 	return {
 		isSelected,
+		tabIndex: stop.id === id ? 0 : -1,
+		onFocus: (event: FocusEvent) => {
+			if (event.target === event.currentTarget) stop.move(id);
+		},
 		onClick: (event: MouseEvent) => {
 			event.stopPropagation();
 			select();
