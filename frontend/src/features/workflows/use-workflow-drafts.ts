@@ -646,16 +646,18 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							history: dropped(history),
 							undone: dropped(undone),
 							revisions: dropped(revisions),
-							unwritten: {
-								...dropped(unwritten),
-								...(!wrote &&
-									Object.fromEntries(changed.map((each) => [each, true]))),
-							},
-							cleanups: {
-								...dropped(cleanups),
-								...(!wrote &&
-									Object.fromEntries(changed.map((each) => [each, found]))),
-							},
+							unwritten: wrote
+								? {}
+								: {
+										...dropped(unwritten),
+										...Object.fromEntries(changed.map((each) => [each, true])),
+									},
+							cleanups: wrote
+								? {}
+								: {
+										...dropped(cleanups),
+										...Object.fromEntries(changed.map((each) => [each, found])),
+									},
 						});
 						if (wrote) publish(next);
 						else
@@ -787,6 +789,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						});
 						set({
 							unwritten: withoutProject(unwritten, from),
+							cleanups: withoutProject(cleanups, from),
 							undone: withoutProject(undone, from),
 						});
 						publish(moved);

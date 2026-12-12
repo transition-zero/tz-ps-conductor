@@ -1287,6 +1287,38 @@ describe("useWorkflowDrafts", () => {
 				).toEqual(theirs);
 			});
 
+			test("writes no other workflow's edit made while the save waited over a newer copy another window wrote", async () => {
+				// Arrange
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const release = holdElsewhere(KEY);
+				await waitFor(async () =>
+					expect((await navigator.locks.query()).held).toHaveLength(1),
+				);
+				const saved = useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				await waitFor(async () =>
+					expect((await navigator.locks.query()).pending).toHaveLength(1),
+				);
+				useWorkflowDrafts
+					.getState()
+					.edit("Demo", "sweep", "stored", renamed("ours"), {
+						base: { form: form("sweep"), baseVersionId: "v2" },
+					});
+				release();
+				await saved;
+				const newer = { form: form("newer"), baseVersionId: "v2", edits: 4 };
+				writeFromOtherTab({ Demo: { sweep: { stored: newer } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				expect(storedDrafts()).toEqual({ Demo: { sweep: { stored: newer } } });
+			});
+
 			test("a create leaves the stored slot the name already holds", async () => {
 				// Arrange
 				await useWorkflowDrafts
