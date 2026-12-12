@@ -366,6 +366,7 @@ here, in the same pull request.
 | 30 | The step catalog says why a step is not editable (which parameter has no control), so the step picker can give each folded-away step its own reason | Missing; `is_editable` is a bare flag | None | later; 5a gives one reason for them all |
 | 33 | The step catalog marks whether a step keeps a record of each pass, so the editor offers "a pass before" only for recorded steps | Missing; a step's `Recovery` is internal, and check refuses a pass before of a RECOMPUTE step | None | later; 5b offers it for every step of the loop's own body |
 | 36 | A node of `GET /workflow-runs/{id}/nodes` carries its `started_at`, `finished_at` and `reused_from_run_id`, so one poll gives a step's status words ("Succeeded · 2s", "Reused from run 3f9a2c") | Missing: a `WorkflowRunNode` has only its status and `detail`; the times and the source run are on `GET …/steps`, matched by step key | None | later; 7 polls both |
+| 37 | A run accepts an Enum input given as its member name or value in JSON, so a start or a Run from can set one | Missing: the override path checks strictly and demands the Enum member itself, which JSON cannot carry; every string spelling is refused, on a fresh start as on a Run from, so an Enum input cannot be overridden | None | later; 7 starts an Enum input at the earlier run's value only by omitting it, and a refused one cannot be recovered |
 
 ## Rungs
 
