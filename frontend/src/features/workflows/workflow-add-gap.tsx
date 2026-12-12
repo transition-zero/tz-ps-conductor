@@ -1,5 +1,5 @@
 import { useDragOperation, useDroppable } from "@dnd-kit/react";
-import { type ReactNode, useContext, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { type Gap, listOwners } from "@/features/workflows/form";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
@@ -53,6 +53,13 @@ export function WorkflowAddGap({
 	const open = useWorkflowPicker((state) => state.openAt === key);
 	const setOpen = (next: boolean) =>
 		useWorkflowPicker.getState().setOpenAt(next ? key : undefined);
+	useEffect(
+		() => () => {
+			if (useWorkflowPicker.getState().openAt === key)
+				useWorkflowPicker.getState().setOpenAt(undefined);
+		},
+		[key],
+	);
 	const added = useRef<string | undefined>(undefined);
 	const { form } = useWorkflowEditing();
 	const dragged = useDragOperation().source?.id;

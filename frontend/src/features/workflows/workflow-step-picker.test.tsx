@@ -424,3 +424,63 @@ test("adds nothing and closes when the frame its picker opened in is gone", asyn
 	expect(router.state.location.search).not.toHaveProperty("step");
 	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 });
+
+test("keeps its search when a step goes in below its gap", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step after load" }),
+	);
+	await userEvent.type((await picker()).getByLabelText("Find a step"), "calc");
+
+	// Act
+	act(() =>
+		editElsewhere((form) =>
+			insertNode(
+				form,
+				{ block: ROOT, index: 1 },
+				{ kind: "step", id: "middle", step: "workflow.load" },
+			),
+		),
+	);
+
+	// Assert
+	expect((await picker()).getByLabelText("Find a step")).toHaveValue("calc");
+});
+
+test("stays closed when the frame its picker opened in comes back", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Add a step at the end of raise-loop",
+		}),
+	);
+	await picker();
+	act(() =>
+		editElsewhere((form) => {
+			const removal = removeNode(form, "raise-loop", () => true);
+			return "form" in removal ? removal.form : form;
+		}),
+	);
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+
+	// Act
+	act(() =>
+		editElsewhere((form) =>
+			insertNode(
+				form,
+				{ block: ROOT, index: 1 },
+				RAISE_GAS.steps[1] as Parameters<typeof insertNode>[2],
+			),
+		),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Add a step at the end of raise-loop",
+		}),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
