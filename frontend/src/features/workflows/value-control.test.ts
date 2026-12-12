@@ -37,7 +37,12 @@ test.each<
 	["a network reference", of("network_ref"), undefined, "network_ref"],
 	["a bound change", of("bound_change"), { $set: 1 }, "bound_change"],
 	["a list", of("list"), [1, 2], "list"],
-	["a tuple", of("tuple"), undefined, "list"],
+	[
+		"a tuple, whose length is fixed",
+		of("tuple", { items: [of("integer"), of("integer")] }),
+		[1, 2],
+		"json",
+	],
 	[
 		"a list of booleans",
 		of("list", { items: [of("boolean")] }),
