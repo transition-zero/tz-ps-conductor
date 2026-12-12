@@ -9,6 +9,7 @@ import {
 } from "@/features/workflows/scope";
 import {
 	buildReferenceValue,
+	isSameReference,
 	type Reference,
 	readReference,
 } from "@/features/workflows/values";
@@ -221,8 +222,10 @@ function keepRight(
 	);
 	if (read !== undefined)
 		return isComparable(type, operator, readType(read)) ? right : undefined;
-	if (isValueObject(right) || type === undefined || type.kind === "unknown")
-		return right;
+	if (isValueObject(right)) return right;
+	if (isOrdering(operator) && ORDER_FAMILIES[typeof right] === undefined)
+		return undefined;
+	if (type === undefined || type.kind === "unknown") return right;
 	if (right === null)
 		return type.is_nullable && !isOrdering(operator) ? right : undefined;
 	const operand = operandTypeFor(type, operator);
@@ -247,8 +250,9 @@ export function changeOperator(
 
 /**
  * The test reading `left` instead: its operator kept where `left`'s type offers it, else
- * the first it does; a read of the pass before pointed at `left`, or cleared where `left`
- * has none; a read or written value cleared where it no longer compares.
+ * the first it does; a read of the pass before of the old left side pointed at `left`, or
+ * cleared where `left` has none; a read or written value cleared where it no longer
+ * compares.
  */
 export function changeLeft(
 	test: ConditionTest,
@@ -261,8 +265,14 @@ export function changeLeft(
 	const operator = operators.includes(test.operator)
 		? test.operator
 		: (operators[0] ?? null);
-	const right =
+	const previous =
 		isValueObject(test.right) && "$previous" in test.right
+			? readReference(test.right.$previous)
+			: undefined;
+	const right =
+		previous !== undefined &&
+		test.left !== null &&
+		isSameReference(previous, test.left)
 			? hasPassBefore
 				? { $previous: buildReferenceValue(left) }
 				: undefined

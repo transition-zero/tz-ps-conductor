@@ -599,3 +599,40 @@ test("does not count an ordering of a read of unknown type against a stop test",
 	// Assert
 	expect(found).toBe("raise-loop");
 });
+
+test("finds no break in a stop test that already ordered a read of unknown type against a written yes-or-no", () => {
+	// Arrange
+	const form = formOf([
+		{
+			kind: "loop_until",
+			id: "raise-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				step("solve", "workflow.solve"),
+				{
+					kind: "finished_when",
+					condition: {
+						$all: [
+							{ $output: "solve", attributes: ["is_feasible"] },
+							{
+								$compare: {
+									left: { $loop_input: {} },
+									operator: ">",
+									right: true,
+								},
+							},
+						],
+					},
+					value: { $loop_input: {} },
+				},
+			],
+		},
+	]);
+
+	// Act
+	const moved = moveToGap(form, "solve", { block: ROOT, after: null });
+
+	// Assert
+	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();
+});

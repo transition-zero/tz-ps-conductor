@@ -436,3 +436,57 @@ test("keeps a read of the pass before on the right only where it compares with t
 	expect(toOrdering.right).toEqual({ $previous: { $output: "cost" } });
 	expect(toStrictOrdering.right).toBeUndefined();
 });
+
+test("keeps a read of the pass before of another read when the left side changes, while it still compares", () => {
+	// Arrange
+	const test: ConditionTest = {
+		isNegated: false,
+		left: cost,
+		operator: "<",
+		right: { $previous: { $output: "baseline" } },
+	};
+	const adjusted: Reference = {
+		kind: "output",
+		step: "adjusted_cost",
+		attributes: [],
+	};
+
+	// Act
+	const toOutput = changeLeft(test, adjusted, typeOf, true);
+	const toInput = changeLeft(
+		test,
+		{ kind: "var", name: "limit" },
+		typeOf,
+		false,
+	);
+	const toText = changeLeft(
+		test,
+		{ kind: "var", name: "label" },
+		typeOf,
+		false,
+	);
+
+	// Assert
+	expect(toOutput.right).toEqual({ $previous: { $output: "baseline" } });
+	expect(toInput.right).toEqual({ $previous: { $output: "baseline" } });
+	expect(toText.right).toBeUndefined();
+});
+
+test("clears a written yes-or-no or none on the right of an ordering of a read of unknown type", () => {
+	// Arrange
+	const unknownOf = (): WorkflowStepValueType => UNKNOWN_TYPE;
+	const test: ConditionTest = {
+		isNegated: false,
+		left: cost,
+		operator: "==",
+		right: true,
+	};
+
+	// Act
+	const ordered = [true, null, 5, "a"].map(
+		(right) => changeOperator({ ...test, right }, ">", unknownOf).right,
+	);
+
+	// Assert
+	expect(ordered).toEqual([undefined, undefined, 5, "a"]);
+});

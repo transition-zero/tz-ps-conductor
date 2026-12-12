@@ -649,9 +649,9 @@ function isEachComparable(
 	if (read === undefined || !isWritten(written)) return true;
 	if (operator === "==" || operator === "!=")
 		return isLiteralFitting(written, read);
-	if (read.kind === "unknown") return true;
-	const family = findOrderFamily(read);
-	return family !== undefined && family === ORDER_FAMILIES[typeof written];
+	const writtenFamily = ORDER_FAMILIES[typeof written];
+	if (writtenFamily === undefined) return false;
+	return read.kind === "unknown" || findOrderFamily(read) === writtenFamily;
 }
 
 // Whether each finished-when test of the loop `id` reads, however deep, what it cannot,
