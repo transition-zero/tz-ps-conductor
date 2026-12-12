@@ -139,3 +139,23 @@ export const isRunTarget = (form: WorkflowForm, id: string) =>
 /** Whether a step ended with an output: it succeeded, was reused, or ended infeasible. */
 export const hasOutput = (status: NodeStatus | undefined) =>
 	status === "succeeded" || status === "reused" || status === "infeasible";
+
+/**
+ * A step key's last id and the pass of each loop around it. A key ending in a pass
+ * number is that pass's own entry.
+ * @example splitStepKey("years/3/inner/2/solve") // { id: "solve", passes: [3, 2], isPass: false }
+ */
+export function splitStepKey(key: string): {
+	id: string;
+	passes: number[];
+	isPass: boolean;
+} {
+	const parts = key.split("/");
+	const isPass = /^\d+$/.test(parts.at(-1) ?? "");
+	const ids = parts.filter((part) => !/^\d+$/.test(part));
+	return {
+		id: ids.at(-1) ?? key,
+		passes: parts.filter((part) => /^\d+$/.test(part)).map(Number),
+		isPass,
+	};
+}

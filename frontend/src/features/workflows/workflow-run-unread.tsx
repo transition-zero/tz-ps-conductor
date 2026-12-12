@@ -4,7 +4,7 @@ import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notic
 import { Button } from "@/ui/button";
 import { Skeleton } from "@/ui/skeleton";
 
-/** The designer while a run is read, or once its read has failed. */
+/** The designer while a run is read, once its read has failed, or when its graph cannot be read. */
 export function WorkflowRunUnread({
 	view,
 }: {
@@ -27,6 +27,15 @@ export function WorkflowRunUnread({
 					<Button variant="outline" onClick={view.retry}>
 						{t`Try again`}
 					</Button>
+				</WorkflowEditorNotice>
+			</div>
+		);
+	if (view.unreadable !== undefined)
+		return (
+			<div className="flex h-full">
+				<WorkflowEditorNotice>
+					<h2 className="font-medium">{t`This run cannot be shown as steps.`}</h2>
+					<p className="text-sm text-foreground-secondary">{view.unreadable}</p>
 				</WorkflowEditorNotice>
 			</div>
 		);

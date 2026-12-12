@@ -9,12 +9,12 @@ import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workf
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
 import {
 	getGetWorkflowRunQueryKey,
-	getGetWorkflowRunQueryOptions,
 	getListWorkflowRunNodesQueryKey,
 	getListWorkflowRunStepsQueryKey,
 	getListWorkflowRunsQueryKey,
 	getListWorkflowRunsQueryOptions,
 	getListWorkflowsQueryKey,
+	getWorkflowRun,
 	listWorkflowRunNodes,
 	listWorkflowRunSteps,
 	listWorkflowRuns,
@@ -153,6 +153,28 @@ const runNodesQueryOptions = (
 	});
 };
 
+/**
+ * One run of the workflow. The read that sees it end reads its steps again, which a run
+ * whose nodes cannot be read polls in their place.
+ */
+export const workflowRunQueryOptions = (id: string) => {
+	const queryKey = getGetWorkflowRunQueryKey(id);
+	return queryOptions({
+		queryKey,
+		queryFn: async ({ client, signal }) => {
+			const was = client.getQueryData<WorkflowRun>(queryKey);
+			const run = await getWorkflowRun(id, { signal });
+			if (isRunLive(was) && !isRunLive(run)) {
+				const stepsKey = getListWorkflowRunStepsQueryKey(id);
+				void client
+					.cancelQueries({ queryKey: stepsKey, exact: true })
+					.then(() => client.invalidateQueries({ queryKey: stepsKey }));
+			}
+			return run;
+		},
+	});
+};
+
 export interface WorkflowRuns {
 	runs: WorkflowRun[] | undefined;
 	// How many runs the workflow has, of which `runs` holds the newest.
@@ -191,7 +213,7 @@ export function useWorkflowRuns(
 	const runs = isStored ? list.data?.items : undefined;
 	const isViewing = isStored && viewedRunId !== undefined;
 	const viewedQuery = useQuery({
-		...getGetWorkflowRunQueryOptions(viewedRunId ?? ""),
+		...workflowRunQueryOptions(viewedRunId ?? ""),
 		enabled: isViewing,
 		refetchInterval: ({ state }) =>
 			isRunLive(state.data) && !isClientError(state.error)

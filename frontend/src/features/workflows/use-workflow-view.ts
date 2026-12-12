@@ -4,11 +4,9 @@ import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraph } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraph";
-import {
-	getGetWorkflowRunGraphQueryOptions,
-	getGetWorkflowRunQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import { getGetWorkflowRunGraphQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import { workflowRunQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 
@@ -71,7 +69,7 @@ export function useWorkflowView(): WorkflowView {
 		enabled: isVersion && current !== undefined,
 	});
 	const run = useQuery({
-		...getGetWorkflowRunQueryOptions(runId ?? ""),
+		...workflowRunQueryOptions(runId ?? ""),
 		enabled: isRun,
 	});
 	const graph = useQuery({

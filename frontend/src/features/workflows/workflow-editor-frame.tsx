@@ -52,6 +52,7 @@ import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
 import { WorkflowRunBanner } from "@/features/workflows/workflow-run-banner";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
+import { WorkflowRunSteps } from "@/features/workflows/workflow-run-steps";
 import { WorkflowRunUnread } from "@/features/workflows/workflow-run-unread";
 import { WorkflowRunsTab } from "@/features/workflows/workflow-runs-tab";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
@@ -325,10 +326,14 @@ function EditorBody({
 										: "output"
 								}
 								output={
-									<WorkflowOutputPane
-										selected={marked}
-										isReadOnly={view.kind === "version"}
-									/>
+									view.kind === "run" && view.unreadable !== undefined ? (
+										<WorkflowRunSteps detail={view.unreadable} />
+									) : (
+										<WorkflowOutputPane
+											selected={marked}
+											isReadOnly={view.kind === "version"}
+										/>
+									)
 								}
 								runs={
 									<WorkflowRunsTab showsActions={view.kind !== "version"} />
@@ -340,9 +345,20 @@ function EditorBody({
 									/>
 								}
 								code={
-									view.kind === "version" &&
-									viewed === undefined &&
-									(view.isError || view.isNotFound) ? (
+									view.kind === "run" && view.unreadable !== undefined ? (
+										<div className="grid gap-1 p-4 text-sm">
+											<p className="font-medium">{t`The run's code cannot be read.`}</p>
+											<p className="text-foreground-secondary">
+												{view.unreadable}
+											</p>
+										</div>
+									) : view.kind === "run" &&
+										graph === undefined &&
+										(view.isError || view.isNotFound) ? (
+										<WorkflowRunUnread view={view} />
+									) : view.kind === "version" &&
+										viewed === undefined &&
+										(view.isError || view.isNotFound) ? (
 										<WorkflowVersionUnread view={view} />
 									) : (
 										<WorkflowCodePane
