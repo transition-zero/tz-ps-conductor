@@ -197,6 +197,87 @@ test("wires a step that takes a network to the network of a Solve above it", () 
 	});
 });
 
+const TWO_INPUTS: WorkflowForm = {
+	...RAISE_GAS,
+	variables: [
+		...RAISE_GAS.variables,
+		{ name: "scenario", type: "NetworkRef", framework: "pypsa" },
+	],
+	steps: [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "scenario" },
+		},
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+	],
+};
+
+test("saves a new version of the network input the Save's source was loaded from", () => {
+	// Act
+	const { form, id } = inserted(
+		insertStep(
+			TWO_INPUTS,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, id)).toMatchObject({
+		keywords: { as_new_version_of: { $var: "scenario" } },
+	});
+});
+
+test("leaves a new Save's target unset when its source does not trace to one network input", () => {
+	// Act
+	const { form, id } = inserted(
+		insertStep(
+			TWO_INPUTS,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 0 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, id)).not.toHaveProperty("keywords");
+});
+
+test("reads the network of the Solve flowing into the first step of an empty If branch", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "step",
+				id: "load",
+				step: "workflow.load",
+				input: { $var: "base" },
+			},
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			conditionNode("check", true, []),
+		],
+	};
+
+	// Act
+	const added = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: { owner: "check", branch: "then" }, index: 0 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(added.form, added.id)).toMatchObject({
+		input: { $output: "solve", attributes: ["network"] },
+	});
+});
+
 test("keeps the step below reading what it read when the new step gives something else", () => {
 	// Act
 	const { form } = inserted(

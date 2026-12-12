@@ -26,6 +26,7 @@ import {
 	isIfKept,
 	isLoopKept,
 } from "@/features/workflows/scope";
+import { readReference } from "@/features/workflows/values";
 
 // The server reads its steps once per process, so the list moves only on a restart.
 export function stepListQueryOptions() {
@@ -148,16 +149,24 @@ export function matchInput(
 
 function buildDefaults(
 	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
 	step: WorkflowStepDescription,
 	place: Place,
 ): Partial<WorkflowStepNode> {
-	const network = form.variables.find(
+	const networks = form.variables.filter(
 		(variable) => variable.type === "NetworkRef",
 	);
+	const [network] = networks;
 	if (step.name === LOAD_STEP && network !== undefined)
 		return { input: { $var: network.name } };
-	if (step.name === SAVE_STEP && network !== undefined)
-		return { keywords: { as_new_version_of: { $var: network.name } } };
+	if (step.name === SAVE_STEP) {
+		const target =
+			networks.length === 1
+				? network?.name
+				: findLoadedNetwork(form, steps, nameFlowing(form, place));
+		if (target !== undefined)
+			return { keywords: { as_new_version_of: { $var: target } } };
+	}
 	if (
 		step.name === SOLVE_STEP &&
 		place.block.owner !== null &&
@@ -185,7 +194,7 @@ export function readsByPosition(
 function nameFlowing(
 	form: WorkflowForm,
 	place: Place,
-): WorkflowValue | undefined {
+): { $output: string } | { $loop_input: Record<string, never> } | undefined {
 	const above = listShown(getBlock(form, place.block))[place.index - 1];
 	if (above !== undefined) return { $output: above.id };
 	if (place.block.owner === null) return undefined;
@@ -193,6 +202,28 @@ function nameFlowing(
 		return { $loop_input: {} };
 	const owner = findPlace(form, place.block.owner);
 	return owner === undefined ? undefined : nameFlowing(form, owner);
+}
+
+// The network input a value traces back to through steps' outputs, by name or by
+// position, to a Load of one input.
+function findLoadedNetwork(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	value: unknown,
+): string | undefined {
+	const read = readReference(value);
+	if (read?.kind !== "output") return undefined;
+	const node = findNode(form, read.step);
+	if (node?.kind !== "step") return undefined;
+	if (node.step === LOAD_STEP) {
+		const loaded = readReference(node.input);
+		return loaded?.kind === "var" ? loaded.name : undefined;
+	}
+	if (node.input != null) return findLoadedNetwork(form, steps, node.input);
+	const place = findPlace(form, node.id);
+	return place === undefined || !readsByPosition(node, steps)
+		? undefined
+		: findLoadedNetwork(form, steps, nameFlowing(form, place));
 }
 
 // The frames that start from what flows into `node`: itself, or one first in a loop's
@@ -325,8 +356,9 @@ function keepLowerReading(
 
 /**
  * The form with a new node of `step` at `place`, under an id the form has free. Load
- * reads the workflow's network input, Save writes a new version of it, and a Solve in a
- * loop carries on past an infeasible pass. A step that takes a field of what flows in
+ * reads the workflow's network input, Save writes a new version of the network input its
+ * source was loaded from (the only one, else none), and a Solve in a loop carries on past
+ * an infeasible pass. A step that takes a field of what flows in
  * reads that field of the node above. The node below keeps reading what it read
  * (`keepLowerReading`); `Blocked` names a loop or an If it cannot keep so.
  */
@@ -337,17 +369,18 @@ export function insertStep(
 	step: WorkflowStepDescription,
 ): { form: WorkflowForm; id: string } | Blocked {
 	const id = buildNodeId(form, step.name);
-	const { type, above } = findFlowingAt(form, steps, place);
-	const defaults = buildDefaults(form, step, place);
+	const { type } = findFlowingAt(form, steps, place);
+	const defaults = buildDefaults(form, steps, step, place);
+	const read = nameFlowing(form, place);
 	const via =
-		type === undefined || above === undefined || defaults.input !== undefined
+		type === undefined || read === undefined || defaults.input !== undefined
 			? undefined
 			: matchInput(step, type)?.via;
 	const next = insertNode(form, place, {
 		kind: "step",
 		id,
 		step: step.name,
-		...(via !== undefined && { input: { $output: above, attributes: [via] } }),
+		...(via !== undefined && { input: { ...read, attributes: [via] } }),
 		...defaults,
 	});
 	const kept = keepLowerReading(form, next, steps, place, step.output);
