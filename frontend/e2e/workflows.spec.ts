@@ -271,6 +271,69 @@ test.describe("dragging in a stored loop", () => {
 		await expect(page.getByText("raise-loop was put back.")).toBeAttached();
 	});
 
+	test("does not drag a step out of a loop whose stop test reads it", async ({
+		page,
+	}) => {
+		// Arrange
+		const tree = page.getByRole("tree", { name: "Workflow steps" });
+		const solve = await tree
+			.getByRole("treeitem", { name: "Solve step solve" })
+			.boundingBox();
+		const loop = await tree
+			.getByRole("treeitem", { name: "Loop until raise-loop" })
+			.boundingBox();
+		const before = await nodes(page);
+		if (solve === null || loop === null) throw new Error("not laid out");
+
+		// Act
+		await drag(
+			page,
+			{ x: solve.x + 20, y: solve.y + solve.height / 2 },
+			{ x: loop.x + 40, y: loop.y - 8 },
+		);
+
+		// Assert
+		await expect(
+			page.getByText(
+				"solve cannot move there: the stop test of raise-loop reads it.",
+			),
+		).toBeVisible();
+		await expect(page.getByText(/Unsaved/)).toHaveCount(0);
+		expect(await nodes(page)).toEqual(before);
+		await expect(page.getByText("solve was put back.")).toBeAttached();
+	});
+
+	test("drags a step no stop test reads out of its loop", async ({ page }) => {
+		// Arrange
+		const tree = page.getByRole("tree", { name: "Workflow steps" });
+		const raise = await tree
+			.getByRole("treeitem", { name: "Change step raise" })
+			.boundingBox();
+		const loop = await tree
+			.getByRole("treeitem", { name: "Loop until raise-loop" })
+			.boundingBox();
+		if (raise === null || loop === null) throw new Error("not laid out");
+
+		// Act
+		await drag(
+			page,
+			{ x: raise.x + 20, y: raise.y + raise.height / 2 },
+			{ x: loop.x + 40, y: loop.y - 8 },
+		);
+
+		// Assert
+		await expect
+			.poll(() => nodes(page))
+			.toEqual([
+				"Load step load",
+				"Change step raise",
+				"Loop until raise-loop",
+				"Solve step solve",
+				"Save step save",
+			]);
+		await expect(page.getByText("raise was moved.")).toBeAttached();
+	});
+
 	test("does not drag a step pressed on its value", async ({ page }) => {
 		// Arrange
 		const tree = page.getByRole("tree", { name: "Workflow steps" });

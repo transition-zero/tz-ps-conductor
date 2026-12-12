@@ -2,8 +2,10 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { describe, expect, test } from "vitest";
+import { moveToGap, ROOT, removeNode } from "@/features/workflows/form";
 import {
 	findScope,
+	findStopTestBreak,
 	isFitting,
 	isLoopKept,
 	isReadable,
@@ -497,4 +499,47 @@ describe("isLoopKept", () => {
 		expect(changed).toBe(true);
 		expect(empty).toBe(true);
 	});
+});
+
+const LOOP_BODY = { owner: "raise-loop", branch: "body" } as const;
+
+const removed = (form: WorkflowForm, id: string) => {
+	const removal = removeNode(form, id, () => true);
+	if (!("form" in removal)) throw new Error(`${id} not deleted`);
+	return removal.form;
+};
+
+test("finds the loop whose stop test reads a step moved out of its body", () => {
+	// Act
+	const moved = moveToGap(RAISE_GAS, "solve", { block: ROOT, after: "load" });
+
+	// Assert
+	expect(findStopTestBreak(RAISE_GAS, moved)).toBe("raise-loop");
+});
+
+test("finds the loop whose stop test reads a deleted step", () => {
+	// Act
+	const next = removed(RAISE_GAS, "solve");
+
+	// Assert
+	expect(findStopTestBreak(RAISE_GAS, next)).toBe("raise-loop");
+});
+
+test("finds no break when a moved step is one no stop test reads", () => {
+	// Act
+	const moved = moveToGap(RAISE_GAS, "raise", { block: ROOT, after: "save" });
+
+	// Assert
+	expect(findStopTestBreak(RAISE_GAS, moved)).toBeUndefined();
+});
+
+test("finds no break in a stop test that already read what it cannot", () => {
+	// Arrange
+	const form = moveToGap(RAISE_GAS, "solve", { block: ROOT, after: "load" });
+
+	// Act
+	const moved = moveToGap(form, "raise", { block: LOOP_BODY, after: null });
+
+	// Assert
+	expect(findStopTestBreak(form, moved)).toBeUndefined();
 });

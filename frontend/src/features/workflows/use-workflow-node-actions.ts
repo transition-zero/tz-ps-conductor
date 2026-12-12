@@ -13,6 +13,7 @@ import {
 	moveToGap,
 	removeNode,
 } from "@/features/workflows/form";
+import { findStopTestBreak } from "@/features/workflows/scope";
 import {
 	type Blocked,
 	insertCopy,
@@ -54,7 +55,17 @@ export function useWorkflowNodeActions(id: string) {
 		stop.focus(next);
 	};
 	const move = (change: Parameters<typeof edit>[0]) => {
-		edit(change);
+		let loop: string | undefined;
+		edit((current) => {
+			const next = change(current);
+			loop = findStopTestBreak(current, next);
+			return loop === undefined ? next : current;
+		});
+		if (loop !== undefined)
+			toast.add({
+				title: t`${id} cannot move there: the stop test of ${loop} reads it.`,
+				type: "error",
+			});
 		select(id);
 	};
 	const describeCopyRefusal = ({ blockedBy: frame, reason }: Blocked) => {
@@ -120,12 +131,23 @@ export function useWorkflowNodeActions(id: string) {
 				});
 				return;
 			}
+			const loop = findStopTestBreak(form, removal.form);
+			if (loop !== undefined) {
+				toast.add({
+					title: t`${id} cannot be deleted: the stop test of ${loop} reads it.`,
+					type: "error",
+				});
+				return;
+			}
 			const index = place?.index ?? 0;
 			const next =
 				shown[index + 1]?.id ?? shown[index - 1]?.id ?? place?.block.owner;
 			edit((current) => {
 				const removed = removeNode(current, id, readsPrevious);
-				return "form" in removed ? removed.form : current;
+				return "form" in removed &&
+					findStopTestBreak(current, removed.form) === undefined
+					? removed.form
+					: current;
 			});
 			if (
 				selected !== undefined &&

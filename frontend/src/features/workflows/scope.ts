@@ -8,6 +8,7 @@ import {
 	getBlock,
 	insertNode,
 	listFinishedWhen,
+	listIds,
 	listShown,
 	type Place,
 } from "@/features/workflows/form";
@@ -500,4 +501,36 @@ export function readsGone(
 			? !isLoopTest
 			: !isReadable(scope, variables, reference),
 	);
+}
+
+// Whether each finished-when test of the loop `id` reads, however deep, what it cannot.
+function listStopTestBreaks(form: WorkflowForm, id: string): boolean[] {
+	const loop = findNode(form, id);
+	if (loop?.kind !== "loop_until") return [];
+	const scopes = findFinishedWhenScopes(form, undefined, id);
+	return listFinishedWhen(loop).map((test, at) => {
+		const scope = scopes[at];
+		return (
+			scope === undefined ||
+			[test.condition, test.value].some((value) =>
+				readsGone(value, scope, form.variables, true),
+			)
+		);
+	});
+}
+
+/**
+ * The loop with a finished-when test that reads, in `next`, a step or input it cannot,
+ * where in `form` it could: as a move or a delete leaves it, since neither edits a test.
+ */
+export function findStopTestBreak(
+	form: WorkflowForm,
+	next: WorkflowForm,
+): string | undefined {
+	return listIds(next).find((id) => {
+		const was = listStopTestBreaks(form, id);
+		return listStopTestBreaks(next, id).some(
+			(isBroken, at) => isBroken && was[at] === false,
+		);
+	});
 }

@@ -1393,6 +1393,10 @@ msgid "{id} cannot be deleted: {blockedBy} after it reads it."
 msgstr "{id} cannot be deleted: {blockedBy} after it reads it."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be deleted: the stop test of {loop} reads it."
+msgstr "{id} cannot be deleted: the stop test of {loop} reads it."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be duplicated: {frame} would start from what it gives, and its passes give something else."
 msgstr "{id} cannot be duplicated: {frame} would start from what it gives, and its passes give something else."
 
@@ -1415,6 +1419,10 @@ msgstr "{id} cannot be duplicated: the first step of {frame} would read what it 
 #: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be duplicated: the first step of its copy would read what it gives."
 msgstr "{id} cannot be duplicated: the first step of its copy would read what it gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot move there: the stop test of {loop} reads it."
+msgstr "{id} cannot move there: the stop test of {loop} reads it."
 
 #: src/features/workflows/workflow-drag-announcer.tsx
 msgid "{id} was moved."

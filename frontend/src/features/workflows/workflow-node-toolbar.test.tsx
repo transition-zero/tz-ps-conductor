@@ -245,6 +245,23 @@ test("says why a step a loop reads cannot be deleted", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("says why a step a loop's stop test reads cannot be deleted", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await choose("solve", /^Delete/);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"solve cannot be deleted: the stop test of raise-loop reads it.",
+		),
+	).toBeVisible();
+	expect(screen.getByRole("treeitem", { name: "Solve step solve" }));
+	expect(draftForm()).toBeUndefined();
+});
+
 test("moves, duplicates and deletes with the keys on the focused step", async () => {
 	// Arrange
 	await open();

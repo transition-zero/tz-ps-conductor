@@ -2,6 +2,7 @@ import { useDragDropMonitor } from "@dnd-kit/react";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { type Gap, moveToGap } from "@/features/workflows/form";
+import { findStopTestBreak } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 
 /** Says aloud which node a drag picked up, and whether its drop moved it or put it back. */
@@ -19,11 +20,15 @@ export function WorkflowDragAnnouncer() {
 			const gap = (target?.data as { gap?: Gap } | undefined)?.gap;
 			// The form as last rendered, which the drop's move starts from: the store may
 			// already hold the moved form, in which the move would change nothing.
+			const moved =
+				canceled || gap === undefined || form === null
+					? undefined
+					: moveToGap(form, id, gap);
 			const isMoved =
-				!canceled &&
-				gap !== undefined &&
 				form !== null &&
-				moveToGap(form, id, gap) !== form;
+				moved !== undefined &&
+				moved !== form &&
+				findStopTestBreak(form, moved) === undefined;
 			setSaid(isMoved ? t`${id} was moved.` : t`${id} was put back.`);
 		},
 	});
