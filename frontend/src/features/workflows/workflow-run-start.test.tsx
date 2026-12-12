@@ -303,6 +303,47 @@ test("runs from the selected step, reusing the shown run", async () => {
 	);
 });
 
+test("offers no run to or from a loop's step until the run's passes are read", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(async () => {
+			await held;
+			return runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "infeasible" },
+				{ step_key: "raise-loop/2/solve", status: "succeeded" },
+			]);
+		}),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	await open("?step=solve&tab=runs");
+	const tab = await screen.findByRole("tabpanel");
+	await within(tab).findByRole("button", { name: "Run with other inputs…" });
+
+	// Act
+	const pending = within(tab)
+		.getAllByRole("button")
+		.map((each) => [each.textContent, each.hasAttribute("disabled")]);
+	release();
+
+	// Assert
+	expect(pending).toEqual([
+		[expect.stringMatching(/^Save and run/), false],
+		[expect.stringMatching(/^Run to the selected step/), true],
+		[expect.stringMatching(/^Run from the selected step/), true],
+		["Run with other inputs…", false],
+	]);
+	expect(
+		await within(tab).findByRole("button", {
+			name: /^Run from raise-loop\/2\/solve/,
+		}),
+	).toBeEnabled();
+});
+
 test("offers no Run from without an ended run", async () => {
 	// Arrange
 	await open("?step=solve");
