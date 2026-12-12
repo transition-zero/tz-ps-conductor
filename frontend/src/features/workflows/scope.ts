@@ -101,11 +101,13 @@ const SCALAR_KINDS = new Set([
 ]);
 
 /**
- * What a value is wanted as: a type; `"scalar"`, any of bool, int, float, str or None; or
+ * What a value is wanted as: a type; `"scalar"`, any of bool, int, float, str or None;
  * `"operand"`, the amount of an add or scale, of a change or of a bound, which the server
- * reads only as an int or a float, never a bool.
+ * reads only as an int or a float, never a bool; or `"items"`, what a for each walks,
+ * which the server takes only as a tuple of any length. The catalog describes such a
+ * tuple as unknown, and a list or a tuple of fixed length as itself.
  */
-export type Wants = WorkflowStepValueType | "scalar" | "operand";
+export type Wants = WorkflowStepValueType | "scalar" | "operand" | "items";
 
 const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
 	type?.fields?.find((field) => field.name === name)?.type;
@@ -156,6 +158,7 @@ export function isFitting(
 	wants: Wants,
 ): boolean {
 	if (type === undefined) return false;
+	if (wants === "items") return type.kind === "unknown";
 	if (wants === "scalar")
 		return type.kind === "unknown" || SCALAR_KINDS.has(type.kind);
 	if (wants === "operand")

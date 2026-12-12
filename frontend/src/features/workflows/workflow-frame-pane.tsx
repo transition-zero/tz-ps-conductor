@@ -39,8 +39,6 @@ import { Label } from "@/ui/label";
 
 const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
 
-const LIST: WorkflowStepValueType = { kind: "list", is_nullable: false };
-
 const FIELDS: readonly FrameField[] = [
 	"max_passes",
 	"on_limit",
@@ -229,7 +227,7 @@ export function WorkflowFramePane({
 						<WorkflowFrameReference
 							{...described}
 							value={node.items ?? undefined}
-							wants={LIST}
+							wants="items"
 							scope={scope}
 							label={t`Items`}
 							className={FRAME_FIELD_CLASS}

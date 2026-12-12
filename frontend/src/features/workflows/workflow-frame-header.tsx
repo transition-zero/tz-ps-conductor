@@ -40,8 +40,6 @@ import { ChevronRightIcon, XIcon } from "@/ui/icons";
 
 const INTEGER: WorkflowStepValueType = { kind: "integer", is_nullable: false };
 
-const LIST: WorkflowStepValueType = { kind: "list", is_nullable: false };
-
 const REMOVE_CLASS =
 	"grid size-4 cursor-pointer place-items-center rounded-sm text-foreground-faint hover:text-foreground";
 
@@ -252,7 +250,7 @@ export function WorkflowFrameHeader({
 				) : (
 					<WorkflowFrameReference
 						value={node.items ?? undefined}
-						wants={LIST}
+						wants="items"
 						scope={scope}
 						label={t`Items of ${node.id}`}
 						onChange={(next) => setField("items", next)}

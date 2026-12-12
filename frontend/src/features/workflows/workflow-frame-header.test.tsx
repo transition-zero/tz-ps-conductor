@@ -19,19 +19,37 @@ import {
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
+// The catalog describes a tuple of any length, as List years gives, as unknown.
 const LIST_YEARS: WorkflowStepDescription = {
 	name: "workflow.list_years",
 	version: 1,
 	label: "List years",
 	group: "Model",
-	description: null,
+	description:
+		"Gives each calendar year of the network's time axis, in the order of the axis.",
 	package: "tz-ps-workflow",
 	is_editable: true,
-	parameters: [],
+	parameters: [
+		{
+			name: "net",
+			type: { kind: "network", is_nullable: false },
+			is_required: true,
+			is_keyword_only: false,
+		},
+	],
+	output: { kind: "unknown", is_nullable: false },
+};
+
+const LIST_REGIONS: WorkflowStepDescription = {
+	...LIST_YEARS,
+	name: "extra.list_regions",
+	label: "List regions",
+	description: null,
+	package: "tz-extra",
 	output: {
 		kind: "list",
 		is_nullable: false,
-		items: [{ kind: "integer", is_nullable: false }],
+		items: [{ kind: "string", is_nullable: false }],
 	},
 };
 
@@ -57,6 +75,7 @@ const withEach = (each: Partial<WorkflowForEachNode> = {}): WorkflowForm => ({
 	steps: [
 		RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
 		{ kind: "step", id: "years", step: "workflow.list_years" },
+		{ kind: "step", id: "regions", step: "extra.list_regions" },
 		{ kind: "for_each", id: "each", items: null, body: [], ...each },
 	],
 });
@@ -65,7 +84,9 @@ beforeEach(() => {
 	localStorage.removeItem(FOLDS_STORAGE_KEY);
 	useWorkflowFolds.setState({ folds: {} });
 	server.use(
-		getListWorkflowStepsMockHandler({ items: [...WORKFLOW_STEPS, LIST_YEARS] }),
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, LIST_YEARS, LIST_REGIONS],
+		}),
 	);
 	serve(RAISE_GAS);
 });
@@ -268,6 +289,25 @@ test("edits what a for each walks", async () => {
 	expect(
 		within(frame).getByRole("button", { name: "Items of each: years" }),
 	).toBeVisible();
+});
+
+test("offers a for each only items the server walks, a tuple of any length", async () => {
+	// Arrange
+	serve(withEach());
+	await open();
+	const frame = await screen.findByRole("treeitem", { name: "For each each" });
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "Choose what items of each reads",
+		}),
+	);
+
+	// Assert
+	const menu = within(await screen.findByRole("dialog"));
+	expect(menu.getByRole("option", { name: /^years/ })).toBeVisible();
+	expect(menu.queryByRole("option", { name: /^regions/ })).toBeNull();
 });
 
 test("removes a for each's start", async () => {
