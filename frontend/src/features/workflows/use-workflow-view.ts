@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMatch } from "@tanstack/react-router";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { isApiNotFound } from "@/lib/errors";
@@ -49,7 +50,10 @@ export function useWorkflowView(): WorkflowView {
 		kind: "version",
 		versionId: version,
 		stored: viewed.data,
-		isNotFound: isApiNotFound(viewed.error),
+		// The server refuses a version id it could never hold as unprocessable.
+		isNotFound:
+			isApiNotFound(viewed.error) ||
+			(viewed.error instanceof ApiError && viewed.error.status === 422),
 		isError: viewed.isError,
 		retry: () => void viewed.refetch(),
 	};

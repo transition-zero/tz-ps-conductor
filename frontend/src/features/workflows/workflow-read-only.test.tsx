@@ -342,6 +342,30 @@ test("shows a version that is not in the history as not found", async () => {
 	expect(within(shown).queryByRole("button", { name: /Restore/ })).toBeNull();
 });
 
+test("shows a version the server cannot read as an id as not found", async () => {
+	// Arrange
+	serveVersions({
+		"@head": HttpResponse.json(
+			{
+				type: "/problems/validation",
+				title: "Unprocessable",
+				status: 422,
+				detail: "version: String should match pattern '^$|^[^@]'",
+			},
+			{ status: 422 },
+		),
+	});
+
+	// Act
+	await open(`?version=${encodeURIComponent("@head")}`);
+
+	// Assert
+	expect(
+		await screen.findByText("This version is not in the workflow's history."),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
 test("shows an old version that cannot be read as steps", async () => {
 	// Arrange
 	serveVersions({
