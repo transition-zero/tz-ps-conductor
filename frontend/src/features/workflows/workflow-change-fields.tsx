@@ -23,6 +23,7 @@ import {
 import { WorkflowJsonField } from "@/features/workflows/workflow-json-field";
 import { WorkflowReferenceChip } from "@/features/workflows/workflow-reference-chip";
 import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
+import { WorkflowStepFieldProblems } from "@/features/workflows/workflow-step-field";
 import { Button } from "@/ui/button";
 import { Link2Icon, PlusIcon, XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
@@ -239,14 +240,14 @@ export function WorkflowChangeFields({
 		<>
 			{changes.map(([name, value], index) => {
 				const change = readChangeOf(value);
-				const refused = placed.find((problem) => problem.parameter === name);
+				const refused = placed.filter((problem) => problem.parameter === name);
 				const refusedId = `${attributeId}-${index}-refused`;
 				const problem = problems.get(name);
 				return (
 					<fieldset
 						key={`change:${name}`}
 						aria-label={t`The change of ${name}`}
-						aria-describedby={refused === undefined ? undefined : refusedId}
+						aria-describedby={refused.length === 0 ? undefined : refusedId}
 						className="grid gap-4"
 					>
 						<div className="grid gap-1.5">
@@ -363,11 +364,7 @@ export function WorkflowChangeFields({
 								</p>
 							)}
 						</div>
-						{refused !== undefined && (
-							<p id={refusedId} className="text-xs text-destructive">
-								{refused.message}
-							</p>
-						)}
+						<WorkflowStepFieldProblems id={refusedId} problems={refused} />
 					</fieldset>
 				);
 			})}

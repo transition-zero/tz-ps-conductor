@@ -478,6 +478,53 @@ test("shows every error a refused save gives one field of the Step tab", async (
 	);
 });
 
+test("shows every error a refused save gives one change of the Step tab", async () => {
+	// Arrange
+	const location = "body.workflow.steps.1.body.2.keywords.p_nom";
+	server.use(
+		http.put(WORKFLOW_URL, () =>
+			problem(422, "/problems/invalid-workflow", "Refused.", {
+				errors: [
+					{
+						location,
+						message: "Amount needs a number.",
+						step_id: "raise",
+						parameter: "p_nom",
+					},
+					{
+						location,
+						message: "Generators have no p_nom here.",
+						step_id: "raise",
+						parameter: "p_nom",
+					},
+				],
+			}),
+		),
+	);
+	await open("?tab=step&step=raise");
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	const panel = await screen.findByRole("tabpanel");
+	const change = await within(panel).findByRole("group", {
+		name: "The change of p_nom",
+	});
+	await expect
+		.poll(() => change.getAttribute("aria-describedby"))
+		.not.toBeNull();
+	expect(within(change).getByText("Amount needs a number.")).toBeVisible();
+	expect(
+		within(change).getByText("Generators have no p_nom here."),
+	).toBeVisible();
+	expect(change).toHaveAccessibleDescription(
+		"Amount needs a number. Generators have no p_nom here.",
+	);
+});
+
 test("drops a refused save's errors after the next edit", async () => {
 	// Arrange
 	refuseSave();
