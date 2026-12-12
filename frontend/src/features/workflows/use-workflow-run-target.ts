@@ -1,4 +1,8 @@
-import { isRunTarget, stepKeyOf } from "@/features/workflows/run-keys";
+import {
+	findRunTarget,
+	isRunTarget,
+	type TargetLoop,
+} from "@/features/workflows/run-keys";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 
@@ -9,6 +13,7 @@ import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-con
  */
 export function useWorkflowRunTarget(id: string | undefined): {
 	key: string | undefined;
+	loops: TargetLoop[];
 	from: { runId: string; stepKey: string } | undefined;
 	fromRunId: string | undefined;
 } {
@@ -20,15 +25,16 @@ export function useWorkflowRunTarget(id: string | undefined): {
 	const place =
 		form === null || id === undefined || !isRunTarget(form, id)
 			? undefined
-			: stepKeyOf(form, nodes, id, picked);
+			: findRunTarget(form, nodes, id, picked);
 	const key =
-		place === undefined || (isPending && place.passes.length > 0)
+		place === undefined || (isPending && place.loops.length > 0)
 			? undefined
 			: place.key;
 	const fromRunId =
 		shown === undefined || isLive || isPending ? undefined : shown.id;
 	return {
 		key,
+		loops: key === undefined ? [] : (place?.loops ?? []),
 		from:
 			key === undefined || fromRunId === undefined
 				? undefined

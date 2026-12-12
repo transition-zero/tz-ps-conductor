@@ -97,6 +97,47 @@ export const placingForm = (
 	id: string,
 ) => (ran !== null && findNode(ran, id) !== undefined ? ran : form);
 
+export interface TargetLoop {
+	id: string;
+	pass: number;
+	// Whether the run has no later pass at this loop's key; false where it has none.
+	isNewest: boolean;
+}
+
+/**
+ * Where a run to or from the node `id` of the draft goes, with each loop around it in
+ * the draft. A pick names a pass where the run's version held the loop, so a loop the
+ * draft holds elsewhere takes its newest pass there, or 1 where the run has none.
+ * @example findRunTarget(RAISE_GAS, nodes, "solve", { "raise-loop": 2 }).key // "raise-loop/2/solve"
+ */
+export function findRunTarget(
+	form: WorkflowForm,
+	nodes: WorkflowRunNodes | undefined,
+	id: string,
+	picked: PickedPasses = {},
+): { key: string; loops: TargetLoop[] } | undefined {
+	const place = stepKeyOf(form, nodes, id, picked);
+	if (place === undefined) return undefined;
+	let prefix = "";
+	const loops = listOwners(form, id)
+		.reverse()
+		.filter((owner) => {
+			const kind = findNode(form, owner)?.kind;
+			return kind === "loop_until" || kind === "for_each";
+		})
+		.map((owner, at) => {
+			const pass = place.passes[at] ?? 1;
+			const newest = listLoopPasses(nodes, `${prefix}${owner}`).at(-1);
+			prefix = `${prefix}${owner}/${pass}/`;
+			return {
+				id: owner,
+				pass,
+				isNewest: newest !== undefined && passNumber(newest) === pass,
+			};
+		});
+	return { key: place.key, loops };
+}
+
 export const findRunNode = (
 	nodes: WorkflowRunNodes | undefined,
 	key: string,

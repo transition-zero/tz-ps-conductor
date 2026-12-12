@@ -110,7 +110,16 @@ function NodeHead({
 	const run = useWorkflowNodeRun(id);
 	const labels = useWorkflowNodeStatusLabels();
 	const { start, isBusy } = useStartWorkflowRun();
-	const target = useWorkflowRunTarget(id).key;
+	const { key: target, loops } = useWorkflowRunTarget(id);
+	const runsTo = loops.at(-1);
+	const targetLoop = runsTo?.id;
+	const loopPass = runsTo?.pass;
+	const runsToNote =
+		runsTo === undefined || run === undefined || run.key === target
+			? undefined
+			: runsTo.isNewest
+				? t`Runs to the newest pass of ${targetLoop}`
+				: t`Runs to pass ${loopPass} of ${targetLoop}`;
 	const staleFrom = stale.get(id);
 	const held = placingForm(form, ran, id);
 	const isLoop = (owner: string) => {
@@ -173,16 +182,21 @@ function NodeHead({
 						{t`Shown as it was. Run to here to see the new one.`}
 					</p>
 					{!isLive && target !== undefined && (
-						<Button
-							variant="outline"
-							size="sm"
-							className="w-fit"
-							disabled={isBusy}
-							onClick={() => start({ upTo: target })}
-						>
-							<PlayIcon />
-							{t`Run to here`}
-						</Button>
+						<div className="flex flex-wrap items-center gap-2">
+							<Button
+								variant="outline"
+								size="sm"
+								className="w-fit"
+								disabled={isBusy}
+								onClick={() => start({ upTo: target })}
+							>
+								<PlayIcon />
+								{t`Run to here`}
+							</Button>
+							{runsToNote !== undefined && (
+								<span className="text-foreground-secondary">{runsToNote}</span>
+							)}
+						</div>
 					)}
 				</div>
 			)}

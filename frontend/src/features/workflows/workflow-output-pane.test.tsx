@@ -750,6 +750,174 @@ test("picks a pass of a loop moved into another loop, where the run ran it", asy
 	await waitFor(() => expect(requested).toContain("raise-loop/2/solve"));
 });
 
+const TWO_LOOPS: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		...RAISE_GAS.steps.slice(0, -1),
+		{
+			kind: "loop_until",
+			id: "check-loop",
+			max_passes: 5,
+			on_limit: "stop",
+			body: [
+				{
+					kind: "step",
+					id: "check",
+					step: "workflow.solve",
+					keywords: { on_infeasible: "continue" },
+				},
+			],
+		},
+		...RAISE_GAS.steps.slice(-1),
+	],
+};
+
+const twoLoopsRan = (): WorkflowRunNodes => ({
+	...runNodes("succeeded", [
+		{ step_key: "load", status: "succeeded" },
+		...[1, 2, 3].flatMap((pass) => [
+			{ step_key: `raise-loop/${pass}/solve`, status: "infeasible" as const },
+			{ step_key: `raise-loop/${pass}/raise`, status: "succeeded" as const },
+		]),
+		...[1, 2].map((pass) => ({
+			step_key: `check-loop/${pass}/check`,
+			status: "succeeded" as const,
+		})),
+		{ step_key: "save", status: "succeeded" },
+	]),
+	passes: [
+		...runPasses("raise-loop", ["infeasible", "infeasible", "infeasible"]),
+		...runPasses("check-loop", ["succeeded", "succeeded"]),
+	],
+});
+
+function captureRuns() {
+	const sent: WorkflowRunCreate[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			const next = storedWorkflow("raise-gas", body.workflow, 8);
+			server.use(getGetWorkflowMockHandler(next));
+			return next;
+		}),
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push((await request.json()) as WorkflowRunCreate);
+			return workflowRun({ status: "queued", finished_at: null });
+		}),
+	);
+	return sent;
+}
+
+test("says which pass Run to here runs when a step moved to another loop", async () => {
+	// Arrange
+	const v7 = storedWorkflow("raise-gas", TWO_LOOPS, 7);
+	server.use(getGetWorkflowMockHandler(v7));
+	const sent = captureRuns();
+	serveRun(twoLoopsRan());
+	await open("?tab=output&step=raise");
+	await waitFor(() => expect(requested).toContain("raise-loop/3/raise"));
+	await userEvent.click(
+		within(
+			within(pane()).getByRole("group", { name: "Passes of raise-loop" }),
+		).getByRole("button", { name: "2" }),
+	);
+	act(() =>
+		useWorkflowDrafts.getState().edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => {
+				const [load, loop, check, save] = form.steps;
+				if (
+					load === undefined ||
+					loop?.kind !== "loop_until" ||
+					check?.kind !== "loop_until" ||
+					save === undefined
+				)
+					return form;
+				const raise = loop.body.at(-1);
+				if (raise === undefined) return form;
+				return {
+					...form,
+					steps: [
+						load,
+						{ ...loop, body: loop.body.slice(0, -1) },
+						{ ...check, body: [...check.body, raise] },
+						save,
+					],
+				};
+			},
+			{ base: { form: TWO_LOOPS, baseVersionId: v7.version.version_id } },
+		),
+	);
+	const box = await within(pane()).findByText("Out of date");
+	const note = within(box.parentElement ?? pane()).queryByText(
+		"Runs to the newest pass of check-loop",
+	);
+
+	// Act
+	await userEvent.click(
+		within(box.parentElement ?? pane()).getByRole("button", {
+			name: "Run to here",
+		}),
+	);
+
+	// Assert
+	expect(note).not.toBeNull();
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({ up_to: "check-loop/2/raise" });
+});
+
+test("says which pass Run to here runs when its loop moved into another loop", async () => {
+	// Arrange
+	const sent = captureRuns();
+	serveRun();
+	await open();
+	await within(pane()).findByText("Infeasible · pass 3");
+	await userEvent.click(
+		within(
+			within(pane()).getByRole("group", { name: "Passes of raise-loop" }),
+		).getByRole("button", { name: "2" }),
+	);
+	act(() =>
+		useWorkflowDrafts.getState().edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => {
+				const [load, loop, save] = form.steps;
+				if (load === undefined || loop === undefined || save === undefined)
+					return form;
+				return {
+					...form,
+					steps: [
+						load,
+						{ kind: "for_each", id: "years", items: [2030], body: [loop] },
+						save,
+					],
+				};
+			},
+			{ base: { form: RAISE_GAS, baseVersionId: V7.version.version_id } },
+		),
+	);
+	const box = await within(pane()).findByText("Out of date");
+	const note = within(box.parentElement ?? pane()).queryByText(
+		"Runs to pass 1 of raise-loop",
+	);
+
+	// Act
+	await userEvent.click(
+		within(box.parentElement ?? pane()).getByRole("button", {
+			name: "Run to here",
+		}),
+	);
+
+	// Assert
+	expect(note).not.toBeNull();
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({ up_to: "years/1/raise-loop/1/solve" });
+});
+
 test("says an earlier version shows no run", async () => {
 	// Arrange
 	const v6 = storedWorkflow("raise-gas", RAISE_GAS, 6);

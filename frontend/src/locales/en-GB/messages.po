@@ -9585,6 +9585,14 @@ msgstr "Runs the steps inside once for each item of a list."
 msgid "Runs the steps under Then when a test passes, and those under Otherwise when it does not."
 msgstr "Runs the steps under Then when a test passes, and those under Otherwise when it does not."
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Runs to pass {loopPass} of {targetLoop}"
+msgstr "Runs to pass {loopPass} of {targetLoop}"
+
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "Runs to the newest pass of {targetLoop}"
+msgstr "Runs to the newest pass of {targetLoop}"
+
 #. placeholder {0}: i18n.number(at + 1)
 #: src/features/series/copy-source.ts
 msgid "Same length, label {0} is {label}"
