@@ -449,6 +449,17 @@ test("editing a chip keeps the selection", async () => {
 
 	// Assert
 	expect(router.state.location.search).toMatchObject({ step: "load" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Default of gas_price" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Input base" }),
+	);
+
+	// Assert
+	expect(router.state.location.search).toMatchObject({ step: "load" });
 });
 
 test("keeps Use a fixed value and Show more whatever the search", async () => {

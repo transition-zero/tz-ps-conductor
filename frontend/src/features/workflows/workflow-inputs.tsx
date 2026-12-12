@@ -69,6 +69,7 @@ export function WorkflowInputs({
 	return (
 		<fieldset
 			aria-label={t`Inputs`}
+			data-slot="workflow-inputs"
 			className="inline-flex max-w-4xl flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-border-strong bg-card px-2.5 py-1.5 shadow-xs"
 		>
 			<span className="text-xs text-foreground-faint">{t`Inputs`}</span>
