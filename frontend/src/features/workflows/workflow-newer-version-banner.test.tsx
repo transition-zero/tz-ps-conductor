@@ -4,7 +4,7 @@ import {
 	getGetWorkflowMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import {
 	type Drafts,
@@ -21,8 +21,6 @@ import {
 import { server } from "@/test/server";
 import { holdElsewhere } from "@/test/web-locks";
 import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
-
-const WORKFLOW_URL = "*/projects/:project/workflows/:name";
 
 const setGasPrice = (price: number) => (form: WorkflowForm) => ({
 	...form,
@@ -67,11 +65,10 @@ const stale = () =>
 // The first save is stale, and someone else's version 8 is then read.
 function saveFindsNewer() {
 	server.use(
-		http.put(
-			WORKFLOW_URL,
+		getSaveWorkflowMockHandler(
 			() => {
 				server.use(getGetWorkflowMockHandler(V8));
-				return stale();
+				throw stale();
 			},
 			{ once: true },
 		),
@@ -135,11 +132,10 @@ test("offers the newer version a stale save read, without reading it again", asy
 	// Arrange
 	let reads: string[] = [];
 	server.use(
-		http.put(
-			WORKFLOW_URL,
+		getSaveWorkflowMockHandler(
 			() => {
 				reads = countReads(V8);
-				return stale();
+				throw stale();
 			},
 			{ once: true },
 		),
@@ -300,15 +296,14 @@ test("keeps my changes and saves over the newer version", async () => {
 test("says why when the newer version cannot be read", async () => {
 	// Arrange
 	server.use(
-		http.put(
-			WORKFLOW_URL,
+		getSaveWorkflowMockHandler(
 			() => {
 				server.use(
-					http.get(WORKFLOW_URL, () =>
-						HttpResponse.json({ detail: "Broken." }, { status: 500 }),
-					),
+					getGetWorkflowMockHandler(() => {
+						throw HttpResponse.json({ detail: "Broken." }, { status: 500 });
+					}),
 				);
-				return stale();
+				throw stale();
 			},
 			{ once: true },
 		),
