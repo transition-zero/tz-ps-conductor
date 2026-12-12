@@ -1546,6 +1546,10 @@ msgstr "{label} of {name}"
 msgid "{label} operator"
 msgstr "{label} operator"
 
+#: src/features/workflows/workflow-mismatch-chip.tsx
+msgid "{label} reads {reads}, and takes {takes}; choose what it reads"
+msgstr "{label} reads {reads}, and takes {takes}; choose what it reads"
+
 #. placeholder {0}: node.id
 #: src/features/workflows/workflow-step-pill.tsx
 msgid "{label} step {0}"
@@ -3008,6 +3012,10 @@ msgstr "Another input is named {next}."
 #: src/features/workflows/workflow-mapping-rows.tsx
 msgid "Another row is named {0}."
 msgstr "Another row is named {0}."
+
+#: src/features/workflows/workflow-node-id.tsx
+msgid "Another step is called {next}."
+msgstr "Another step is called {next}."
 
 #: src/features/drafts/store.ts
 msgid "Another tab changed the draft, so Undo was not applied."
@@ -8553,6 +8561,10 @@ msgstr "Reading the values…"
 msgid "Reading what refers to {label}…"
 msgstr "Reading what refers to {label}…"
 
+#: src/features/workflows/workflow-mismatch-chip.tsx
+msgid "reads {reads}"
+msgstr "reads {reads}"
+
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
 #: src/features/visualisation/table-settings.tsx
@@ -9958,6 +9970,10 @@ msgstr "Stay"
 #: src/features/workflows/workflow-dock.tsx
 msgid "Step"
 msgstr "Step"
+
+#: src/features/workflows/workflow-node-id.tsx
+msgid "Step id"
+msgstr "Step id"
 
 #: src/features/workflows/workflow-reference-menu.tsx
 msgid "Steps above"
@@ -11610,6 +11626,10 @@ msgstr "Use letters, digits and underscores, starting with a letter or underscor
 #: src/features/workflows/utils.ts
 msgid "Use lower-case letters, digits and hyphens."
 msgstr "Use lower-case letters, digits and hyphens."
+
+#: src/features/workflows/workflow-node-id.tsx
+msgid "Use lower-case letters, digits and single hyphens, starting with a letter."
+msgstr "Use lower-case letters, digits and single hyphens, starting with a letter."
 
 #: src/features/workflows/workflow-input-name.tsx
 msgid "Use lower-case letters, digits and single underscores, starting with a letter."

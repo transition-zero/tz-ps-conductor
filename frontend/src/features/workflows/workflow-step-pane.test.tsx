@@ -241,9 +241,12 @@ test.each([
 	await step.findByLabelText(label);
 	for (const field of step.getAllByRole("textbox"))
 		expect(field).toHaveAttribute("readonly");
-	expect(step.queryAllByRole("button").map((each) => each.textContent)).toEqual(
-		buttons,
-	);
+	expect(
+		step
+			.queryAllByRole("button")
+			.filter((each) => each.dataset.slot !== "editable-preview")
+			.map((each) => each.textContent),
+	).toEqual(buttons);
 });
 
 test("deletes a step the catalog lacks", async () => {
@@ -2234,4 +2237,81 @@ test("keeps a variadic first parameter under its name after it is cleared and th
 		step: "extra.combine",
 		keywords: { values: [3] },
 	});
+});
+
+const renameTo = async (from: string, text: string) => {
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: from }),
+	);
+	const box = await screen.findByRole("textbox", { name: "Step id" });
+	box.focus();
+	(box as HTMLInputElement).select();
+	await typeIn(box, text);
+};
+
+test("renames a step and the reads of it follow", async () => {
+	// Arrange
+	const { router } = await open("solve");
+
+	// Act
+	await renameTo("solve", "run{Enter}");
+
+	// Assert
+	await expect.poll(() => draftNode("run")).toBeDefined();
+	expect(draftNode("raise-loop")).toMatchObject({
+		body: [
+			{ id: "run" },
+			{
+				kind: "finished_when",
+				condition: { $output: "run", attributes: ["is_feasible"] },
+			},
+			{ id: "raise" },
+		],
+	});
+	expect(router.state.location.search).toMatchObject({ step: "run" });
+	expect(
+		await (await pane()).findByRole("heading", { name: /^Solve\s*run$/ }),
+	).toBeVisible();
+});
+
+test("refuses an id the server cannot take", async () => {
+	// Arrange
+	await open("solve");
+
+	// Act
+	await renameTo("solve", "Run 1{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Use lower-case letters, digits and single hyphens, starting with a letter.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("refuses an id another step has", async () => {
+	// Arrange
+	await open("solve");
+
+	// Act
+	await renameTo("solve", "load{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Another step is called load.")).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("drops a rename on Escape", async () => {
+	// Arrange
+	await open("solve");
+
+	// Act
+	await renameTo("solve", "run{Escape}");
+
+	// Assert
+	expect(
+		await (await pane()).findByRole("heading", { name: /^Solve\s*solve$/ }),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
 });

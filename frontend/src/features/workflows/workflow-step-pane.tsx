@@ -20,6 +20,7 @@ import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
+import { WorkflowNodeId } from "@/features/workflows/workflow-node-id";
 import {
 	WorkflowStepField,
 	WorkflowStepFieldProblems,
@@ -121,12 +122,7 @@ export function WorkflowStepPane({
 	);
 	const heading = (label: string) => (
 		<>
-			<h2 className="flex items-baseline gap-2 text-base font-semibold">
-				{label}
-				<span className="font-mono text-sm font-normal text-foreground-faint">
-					{node.id}
-				</span>
-			</h2>
+			<WorkflowNodeId id={node.id} label={label} />
 			{headed.map((problem) => (
 				<p key={JSON.stringify(problem)} className="text-xs text-destructive">
 					{problem.message}
