@@ -225,6 +225,11 @@ msgstr "{0, plural, one {# new component is left out: it is deleted with what it
 msgid "{0, plural, one {# of {count} matches} other {# of {count} match}}"
 msgstr "{0, plural, one {# of {count} matches} other {# of {count} match}}"
 
+#. placeholder {0}: problems.length
+#: src/features/workflows/workflow-problems-pill.tsx
+msgid "{0, plural, one {# problem} other {# problems}}"
+msgstr "{0, plural, one {# problem} other {# problems}}"
+
 #. placeholder {0}: plan?.rows.length ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# row} other {# rows}}"
@@ -1186,6 +1191,10 @@ msgstr "{editing} is no longer in this network under that name."
 #: src/features/workflows/workflow-bar.tsx
 msgid "{edits, plural, one {Unsaved · # change} other {Unsaved · # changes}}"
 msgstr "{edits, plural, one {Unsaved · # change} other {Unsaved · # changes}}"
+
+#: src/features/workflows/workflow-leave-dialog.tsx
+msgid "{edits, plural, one {Your # change stays in this browser, and the workflow opens with it next time.} other {Your # changes stay in this browser, and the workflow opens with them next time.}}"
+msgstr "{edits, plural, one {Your # change stays in this browser, and the workflow opens with it next time.} other {Your # changes stay in this browser, and the workflow opens with them next time.}}"
 
 #: src/features/workflows/workflow-discard-dialog.tsx
 msgid "{edits, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
@@ -2330,6 +2339,7 @@ msgid "⌃Space or ⌥Space lists the names you can use."
 msgstr "⌃Space or ⌥Space lists the names you can use."
 
 #: src/features/runs/run-controls.tsx
+#: src/features/workflows/workflow-bar.tsx
 msgid "⌘S"
 msgstr "⌘S"
 
@@ -3499,6 +3509,10 @@ msgstr "Charts show the saved version, not your unsaved changes."
 msgid "Check again"
 msgstr "Check again"
 
+#: src/features/workflows/workflow-problems-pill.tsx
+msgid "Checking…"
+msgstr "Checking…"
+
 #: src/features/expressions/expression-problems.tsx
 msgid "Checks out"
 msgstr "Checks out"
@@ -3561,6 +3575,10 @@ msgstr "Choose format"
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
 msgstr "Choose one"
+
+#: src/features/workflows/use-save-target-problems.ts
+msgid "Choose the network this step saves to."
+msgstr "Choose the network this step saves to."
 
 #. placeholder {0}: lowerFirst(label)
 #: src/features/workflows/workflow-step-field.tsx
@@ -4048,6 +4066,10 @@ msgstr "Could not check the latest version. Your draft is kept."
 msgid "Could not check the project. Try again."
 msgstr "Could not check the project. Try again."
 
+#: src/features/workflows/workflow-problems-pill.tsx
+msgid "Could not check the workflow."
+msgstr "Could not check the workflow."
+
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
@@ -4099,6 +4121,7 @@ msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
 #: src/features/workflows/workflow-bar.tsx
+#: src/features/workflows/workflow-newer-version-banner.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Could not discard the workflow in this browser."
 msgstr "Could not discard the workflow in this browser."
@@ -4303,6 +4326,10 @@ msgstr "Could not save the version. Try again."
 msgid "Could not save the weightings. Try again."
 msgstr "Could not save the weightings. Try again."
 
+#: src/features/workflows/use-save-workflow.ts
+msgid "Could not save the workflow"
+msgstr "Could not save the workflow"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Could not slice the time axis. Try again."
 msgstr "Could not slice the time axis. Try again."
@@ -4447,6 +4474,7 @@ msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
 #: src/features/runs/run-controls.tsx
+#: src/features/workflows/workflow-bar.tsx
 msgid "Ctrl+S"
 msgstr "Ctrl+S"
 
@@ -6338,6 +6366,10 @@ msgstr "Keep editing"
 msgid "Keep it"
 msgstr "Keep it"
 
+#: src/features/workflows/workflow-newer-version-banner.tsx
+msgid "Keep my changes"
+msgstr "Keep my changes"
+
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Keep one dashboard that shows before a solve"
 msgstr "Keep one dashboard that shows before a solve"
@@ -6439,9 +6471,17 @@ msgstr "Last updated"
 msgid "Layout"
 msgstr "Layout"
 
+#: src/features/workflows/workflow-leave-dialog.tsx
+msgid "Leave"
+msgstr "Leave"
+
 #: src/features/components/import-dialog.tsx
 msgid "Leave {other} already in the table as they are"
 msgstr "Leave {other} already in the table as they are"
+
+#: src/features/workflows/workflow-leave-dialog.tsx
+msgid "Leave without saving?"
+msgstr "Leave without saving?"
 
 #: src/features/components/import-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
@@ -7379,6 +7419,10 @@ msgstr "No networks yet"
 msgid "No other field matches “{0}”."
 msgstr "No other field matches “{0}”."
 
+#: src/features/workflows/workflow-problems-pill.tsx
+msgid "No problems"
+msgstr "No problems"
+
 #: src/features/projects/projects-page.tsx
 msgid "No projects found"
 msgstr "No projects found"
@@ -8194,6 +8238,7 @@ msgid "Previous page"
 msgstr "Previous page"
 
 #: src/features/components/import-dialog.tsx
+#: src/features/workflows/workflow-problems-pill.tsx
 msgid "Problems"
 msgstr "Problems"
 
@@ -8427,6 +8472,7 @@ msgstr "Refused: {0}"
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/use-save-custom-statistics.ts
 #: src/features/visualisation/visualisation-tab.tsx
+#: src/features/workflows/workflow-newer-version-banner.tsx
 msgid "Reload"
 msgstr "Reload"
 
@@ -8889,6 +8935,10 @@ msgstr "Save the draft before downloading."
 msgid "Save time axis"
 msgstr "Save time axis"
 
+#: src/features/workflows/use-save-target-problems.ts
+msgid "Save to a new version or a new network, not both."
+msgstr "Save to a new version or a new network, not both."
+
 #. placeholder {0}: i18n.number(next + 1)
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Save v{0}"
@@ -8896,6 +8946,7 @@ msgstr "Save v{0}"
 
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/runs/run-controls.tsx
+#: src/features/workflows/workflow-bar.tsx
 msgid "Save version"
 msgstr "Save version"
 
@@ -8905,6 +8956,7 @@ msgstr "Save view"
 
 #: src/features/series/series-chart.tsx
 #: src/features/visualisation/visualisation-tab.tsx
+#: src/features/workflows/workflow-bar.tsx
 msgid "Saved"
 msgstr "Saved"
 
@@ -8988,6 +9040,7 @@ msgstr "Saving will warn"
 
 #: src/features/visualisation/dashboard-tabs.tsx
 #: src/features/visualisation/visualisation-tab.tsx
+#: src/features/workflows/workflow-bar.tsx
 msgid "Saving…"
 msgstr "Saving…"
 
@@ -9390,6 +9443,7 @@ msgid "Show the solver log"
 msgstr "Show the solver log"
 
 #: src/features/workflows/workflow-code-pane.tsx
+#: src/features/workflows/workflow-problems-pill.tsx
 msgid "Show the step"
 msgstr "Show the step"
 
@@ -9657,6 +9711,10 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/workflows/workflow-newer-version-banner.tsx
+msgid "Someone saved version {number}."
+msgstr "Someone saved version {number}."
+
 #: src/features/visualisation/table-settings.tsx
 msgid "Sort by"
 msgstr "Sort by"
@@ -9750,6 +9808,10 @@ msgstr "Statistics"
 #: src/features/networks/import-queue.tsx
 msgid "Status"
 msgstr "Status"
+
+#: src/features/workflows/workflow-leave-dialog.tsx
+msgid "Stay"
+msgstr "Stay"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/workflows/workflow-dock.tsx
@@ -10557,6 +10619,10 @@ msgstr "The server could not say why the run failed."
 msgid "The server could not start the export. Try again."
 msgstr "The server could not start the export. Try again."
 
+#: src/features/workflows/use-save-workflow.ts
+msgid "The server did not answer. Your changes are kept in this browser."
+msgstr "The server did not answer. Your changes are kept in this browser."
+
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-import-failure-action.ts
 #: src/features/networks/use-import-queue.ts
@@ -10905,6 +10971,10 @@ msgstr "This version holds no results."
 msgid "This workflow cannot be shown as steps."
 msgstr "This workflow cannot be shown as steps."
 
+#: src/features/workflows/workflow-newer-version-banner.tsx
+msgid "This workflow changed since you opened it."
+msgstr "This workflow changed since you opened it."
+
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
 #: src/features/series/import-sheet-dialog.tsx
@@ -11165,6 +11235,7 @@ msgstr "Try a different name."
 #: src/features/statistics/statistics-tab.tsx
 #: src/features/visualisation/use-dashboards.ts
 #: src/features/workflows/workflow-code-pane.tsx
+#: src/features/workflows/workflow-problems-pill.tsx
 msgid "Try again"
 msgstr "Try again"
 
@@ -11442,6 +11513,10 @@ msgstr "v{now} was saved after your draft started."
 #: src/features/shell/crumbs.tsx
 msgid "v{number}"
 msgstr "v{number}"
+
+#: src/features/workflows/workflow-bar.tsx
+msgid "v{savedNumber}"
+msgstr "v{savedNumber}"
 
 #: src/features/shell/crumbs.tsx
 msgid "V{shown}"

@@ -145,7 +145,7 @@ export function WorkflowBar({
 			{!unsaved && savedNumber !== undefined && (
 				<span className="flex items-center gap-2 text-sm text-foreground-secondary">
 					<Badge variant="secondary">{t`v${savedNumber}`}</Badge>
-					{t`Saved`}
+					<span>{t`Saved`}</span>
 				</span>
 			)}
 			{canUndo && (
