@@ -284,6 +284,32 @@ test("keeps the folds another tab stored for other workflows", () => {
 	).toBe(true);
 });
 
+test("stores a fold, and drops the entry, when the stored folds hold a key that is not a workflow's", () => {
+	// Arrange
+	localStorage.setItem(
+		FOLDS_STORAGE_KEY,
+		JSON.stringify({
+			"legacy-key": ["old-loop"],
+			[JSON.stringify(["Demo", "other"])]: ["loop"],
+		}),
+	);
+
+	// Act
+	useWorkflowFolds
+		.getState()
+		.setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
+
+	// Assert
+	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
+	expect(Object.keys(stored)).toHaveLength(2);
+	expect(
+		isFoldedIn(stored, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+	).toBe(true);
+	expect(isFoldedIn(stored, { project: "Demo", name: "other" }, "loop")).toBe(
+		true,
+	);
+});
+
 test("keeps an unfold the browser would not store when another workflow's folds change", () => {
 	// Arrange
 	localStorage.setItem(
