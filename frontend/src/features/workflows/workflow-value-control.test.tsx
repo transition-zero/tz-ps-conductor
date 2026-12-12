@@ -422,7 +422,7 @@ test("saves as a new network under a name typed in, and as a new version of no n
 			keywords: { as_new_version_of: { $var: "base" } },
 		}),
 	);
-	await open();
+	const { queryClient } = await open();
 	const step = await pill("Save step save");
 
 	// Act
@@ -442,16 +442,23 @@ test("saves as a new network under a name typed in, and as a new version of no n
 	await userEvent.click(
 		await within(step).findByRole("button", { name: "As new network" }),
 	);
-	await userEvent.type(
-		await screen.findByPlaceholderText("Name the new network"),
-		"fresh",
+	const name = await screen.findByPlaceholderText("Name the new network");
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getListNetworksQueryKey("Demo")),
+		).toBeDefined(),
 	);
+
+	// Assert
+	expect(screen.queryByRole("option", { name: /Demo \/ other/ })).toBeNull();
+
+	// Act
+	await userEvent.type(name, "fresh");
 	await userEvent.click(
 		await screen.findByRole("option", { name: "Use “fresh” as a new network" }),
 	);
 
 	// Assert
-	expect(screen.queryByRole("option", { name: /Demo \/ other/ })).toBeNull();
 	expect(nodeOf("save")).toMatchObject({
 		keywords: { as_new_network: { project: "Demo", name: "fresh" } },
 	});
@@ -562,13 +569,19 @@ test("refuses only the names the project holds while a failed re-read keeps its 
 	await userEvent.click(
 		await within(step).findByRole("button", { name: "As new network" }),
 	);
+	const key = getListNetworksQueryKey("Demo");
+	await waitFor(() =>
+		expect(queryClient.getQueryState(key)?.status).toBe("success"),
+	);
 	server.use(
 		getListNetworksMockHandler(() => {
 			throw HttpResponse.json({ detail: "down" }, { status: 500 });
 		}),
 	);
-	await queryClient.refetchQueries({
-		queryKey: getListNetworksQueryKey("Demo"),
+	await queryClient.refetchQueries({ queryKey: key });
+	expect(queryClient.getQueryState(key)).toMatchObject({
+		status: "error",
+		data: expect.anything(),
 	});
 
 	// Act
