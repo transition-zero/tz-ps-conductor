@@ -328,7 +328,9 @@ function EditorBody({
 										isReadOnly={view.kind === "version"}
 									/>
 								}
-								runs={<WorkflowRunsTab isReadOnly={isReadOnly} />}
+								runs={
+									<WorkflowRunsTab showsActions={view.kind !== "version"} />
+								}
 								step={
 									<WorkflowStepPane
 										form={(isReadOnly ? viewedForm : shown?.form) ?? null}

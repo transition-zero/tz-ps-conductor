@@ -4538,6 +4538,10 @@ msgstr "Could not load the networks. Try again."
 msgid "Could not load the output."
 msgstr "Could not load the output."
 
+#: src/features/workflows/workflow-runs-tab.tsx
+msgid "Could not load the runs. Try again."
+msgstr "Could not load the runs. Try again."
+
 #: src/features/shell/crumbs.tsx
 msgid "Could not load the versions."
 msgstr "Could not load the versions."
@@ -5556,6 +5560,10 @@ msgstr "Each timestep takes the source network's value at its start."
 #: src/features/solve/solver-log.tsx
 msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
+
+#: src/features/workflows/workflow-runs-list.tsx
+msgid "Earlier runs"
+msgstr "Earlier runs"
 
 #: src/features/shell/crumbs.tsx
 msgid "Earlier version"
@@ -10148,6 +10156,10 @@ msgstr "Show in table"
 msgid "Show Name (required)"
 msgstr "Show Name (required)"
 
+#: src/features/workflows/workflow-runs-list.tsx
+msgid "Show older runs"
+msgstr "Show older runs"
+
 #: src/features/map/show-on-map.tsx
 msgid "Show on map"
 msgstr "Show on map"
@@ -12126,6 +12138,7 @@ msgstr "Try a different name."
 #: src/features/workflows/workflow-problems-pill.tsx
 #: src/features/workflows/workflow-restore-dialog.tsx
 #: src/features/workflows/workflow-run-unread.tsx
+#: src/features/workflows/workflow-runs-tab.tsx
 #: src/features/workflows/workflow-version-unread.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -12388,6 +12401,7 @@ msgstr "V…"
 #: src/features/solve/run-outcome.tsx
 #: src/features/workflows/workflow-bar.tsx
 #: src/features/workflows/workflow-cancel-run-dialog.tsx
+#: src/features/workflows/workflow-runs-list.tsx
 msgid "v{0}"
 msgstr "v{0}"
 

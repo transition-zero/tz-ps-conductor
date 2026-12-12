@@ -10,7 +10,14 @@ import { useWorkflowRunStatusLabels } from "@/features/workflows/use-workflow-ru
  * A run's dot and status word, then how long it ran, ticking while it runs. A failed or
  * stopped run's note, which says why or where, takes the elapsed time's place.
  */
-export function WorkflowRunStatusWords({ run }: { run: WorkflowRun }) {
+export function WorkflowRunStatusWords({
+	run,
+	hasDot = true,
+}: {
+	run: WorkflowRun;
+	// A list that draws the dot first, before the run's id, leaves it out here.
+	hasDot?: boolean;
+}) {
 	const { i18n } = useLingui();
 	const labels = useWorkflowRunStatusLabels();
 	const { word, dot, partly } = labels[run.status];
@@ -26,7 +33,7 @@ export function WorkflowRunStatusWords({ run }: { run: WorkflowRun }) {
 		);
 	return (
 		<span className="inline-flex min-w-0 items-center gap-2 text-foreground-secondary">
-			<RunStatusDot status={dot} partly={partly} />
+			{hasDot && <RunStatusDot status={dot} partly={partly} />}
 			<span className="min-w-0 truncate">
 				{word}
 				{after !== null && (
@@ -35,4 +42,11 @@ export function WorkflowRunStatusWords({ run }: { run: WorkflowRun }) {
 			</span>
 		</span>
 	);
+}
+
+/** A run's status dot alone, for a list that draws it before the run's id. */
+export function WorkflowRunStatusWordsDot({ run }: { run: WorkflowRun }) {
+	const labels = useWorkflowRunStatusLabels();
+	const { dot, partly } = labels[run.status];
+	return <RunStatusDot status={dot} partly={partly} />;
 }

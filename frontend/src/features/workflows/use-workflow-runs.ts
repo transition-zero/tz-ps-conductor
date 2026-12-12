@@ -155,6 +155,11 @@ const runNodesQueryOptions = (
 
 export interface WorkflowRuns {
 	runs: WorkflowRun[] | undefined;
+	// How many runs the workflow has, of which `runs` holds the newest.
+	total: number | undefined;
+	isListPending: boolean;
+	isListError: boolean;
+	refetchList: () => void;
 	shown: WorkflowRun | undefined;
 	live: WorkflowRun | undefined;
 	nodes: WorkflowRunNodes | undefined;
@@ -223,9 +228,17 @@ export function useWorkflowRuns(
 		() => new Map((steps ?? []).map((step) => [step.step_key, step])),
 		[steps],
 	);
+	const total = isStored ? list.data?.total : undefined;
+	const isListPending = isStored && list.isPending;
+	const isListError = isStored && list.isError;
+	const { refetch } = list;
 	return useMemo(
 		() => ({
 			runs,
+			total,
+			isListPending,
+			isListError,
+			refetchList: () => void refetch(),
 			shown,
 			live: isLive
 				? shown
@@ -235,6 +248,18 @@ export function useWorkflowRuns(
 			steps: stepMap,
 			isLive,
 		}),
-		[runs, shown, isLive, base, nodes, nodesError, stepMap],
+		[
+			runs,
+			total,
+			isListPending,
+			isListError,
+			refetch,
+			shown,
+			isLive,
+			base,
+			nodes,
+			nodesError,
+			stepMap,
+		],
 	);
 }
