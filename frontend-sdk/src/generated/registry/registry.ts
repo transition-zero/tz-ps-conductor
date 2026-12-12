@@ -88,7 +88,9 @@ import type {
   SolveOptionPage,
   StandardTypePage,
   StartingViewPage,
-  ViewPresetPage
+  ViewPresetPage,
+  WorkflowStepPage,
+  WorkflowVariableTypePage
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -113,6 +115,465 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getListWorkflowStepsUrl = () => {
+
+
+
+
+  return `/workflow-steps`
+}
+
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export const listWorkflowSteps = async ( options?: Parameters<typeof customFetch>[1]): Promise<WorkflowStepPage> => {
+
+  return customFetch<WorkflowStepPage>(getListWorkflowStepsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWorkflowStepsQueryKey = () => {
+    return [
+    `/workflow-steps`
+    ] as const;
+    }
+
+
+export const getListWorkflowStepsQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowStepsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowSteps>>> = ({ signal }) => listWorkflowSteps({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWorkflowStepsQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowSteps>>>
+export type ListWorkflowStepsQueryError = ErrorType<void>
+
+
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowSteps>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowSteps>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowSteps>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowSteps>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowSteps<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowStepsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowStepsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowStepsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowSteps>>> = ({ signal }) => listWorkflowSteps({ signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListWorkflowStepsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowSteps>>>
+export type ListWorkflowStepsSuspenseQueryError = ErrorType<void>
+
+
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every step that a `tz_ps_workflow.steps` entry point of this server announces,
+ * by name, with the type of each parameter and of its output. A step name that
+ * two packages announce is in no listing, because neither step can be used. A step
+ * that the server cannot describe is in no listing either.
+ *
+ * The server discovers step packages once for each process, so a package installed
+ * while the server runs appears after a restart. The browser revalidates the cached
+ * response; a client that sends `If-None-Match` itself gets a 304 while the listing
+ * is unchanged.
+ * @summary List the steps that this server installs.
+ */
+export function useListWorkflowStepsSuspense<TData = Awaited<ReturnType<typeof listWorkflowSteps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowSteps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowStepsSuspenseQueryOptions(options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowVariableTypesUrl = () => {
+
+
+
+
+  return `/workflow-variable-types`
+}
+
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export const listWorkflowVariableTypes = async ( options?: Parameters<typeof customFetch>[1]): Promise<WorkflowVariableTypePage> => {
+
+  return customFetch<WorkflowVariableTypePage>(getListWorkflowVariableTypesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWorkflowVariableTypesQueryKey = () => {
+    return [
+    `/workflow-variable-types`
+    ] as const;
+    }
+
+
+export const getListWorkflowVariableTypesQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowVariableTypesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowVariableTypes>>> = ({ signal }) => listWorkflowVariableTypes({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWorkflowVariableTypesQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVariableTypes>>>
+export type ListWorkflowVariableTypesQueryError = ErrorType<void>
+
+
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowVariableTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypes<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowVariableTypesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowVariableTypesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowVariableTypesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowVariableTypes>>> = ({ signal }) => listWorkflowVariableTypes({ signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListWorkflowVariableTypesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVariableTypes>>>
+export type ListWorkflowVariableTypesSuspenseQueryError = ErrorType<void>
+
+
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a workflow variable. The label is what a modeller
+ * reads, and `name` is the type the stored form carries. An Enum that a step
+ * package defines is a variable type as well, and carries its own name, so it is
+ * not in this list.
+ * @summary The types a workflow variable holds, each with its label.
+ */
+export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowVariableTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowVariableTypesSuspenseQueryOptions(options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getListFrameworksUrl = () => {
 

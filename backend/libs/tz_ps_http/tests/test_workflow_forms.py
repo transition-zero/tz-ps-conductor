@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import importlib
+import json
+import logging
 import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
 import pytest
+from tz_ps_http import workflow_forms
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.workflow_forms import (
     WorkflowStepDescription,
+    build_step_catalog,
     build_step_descriptions,
     build_workflow_form,
 )
@@ -19,6 +24,8 @@ from tz_ps_models import (
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+from tz_ps_testing import unreadable_default_steps
+from tz_ps_testing.fixtures import InstallStepPackage
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.workflow_runs import (
     GAS_SHARE,
@@ -56,6 +63,7 @@ from tz_ps_workflow import (
     Not,
     OnLimit,
     Output,
+    StepValueKind,
     Var,
     Workflow,
     list_steps,
@@ -571,24 +579,34 @@ def test_the_step_descriptions_give_the_version_label_group_and_description_of_e
     descriptions = build_step_descriptions(graph)
 
     # Assert
-    assert descriptions == {
-        "workflow.load": WorkflowStepDescription(
-            version=1, label="Load", group="Storage", description=described["workflow.load"]
-        ),
-        "workflow.check": WorkflowStepDescription(
-            version=1, label="Check", group="Model", description=described["workflow.check"]
-        ),
-        "workflow.solve": WorkflowStepDescription(
-            version=1, label="Solve", group="Model", description=described["workflow.solve"]
-        ),
-        "workflow.change": WorkflowStepDescription(
-            version=1, label="Change", group="Model", description=described["workflow.change"]
-        ),
-        "workflow.save": WorkflowStepDescription(
-            version=1, label="Save", group="Storage", description=described["workflow.save"]
-        ),
+    assert {name: _read_names(held) for name, held in descriptions.items()} == {
+        "workflow.load": (1, "Load", "Storage", described["workflow.load"]),
+        "workflow.check": (1, "Check", "Model", described["workflow.check"]),
+        "workflow.solve": (1, "Solve", "Model", described["workflow.solve"]),
+        "workflow.change": (1, "Change", "Model", described["workflow.change"]),
+        "workflow.save": (1, "Save", "Storage", described["workflow.save"]),
     }
     assert all(description.description for description in descriptions.values())
+
+
+@pytest.mark.inspects_code
+def test_the_step_descriptions_give_the_parameters_and_the_output_of_each_step(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    graph = _read_graph(build_raise_gas_workflow(), tmp_path)
+
+    # Act
+    solve = build_step_descriptions(graph)["workflow.solve"]
+
+    # Assert
+    assert [(held.name, held.type.kind) for held in solve.parameters] == [
+        ("net", StepValueKind.NETWORK),
+        ("on_infeasible", StepValueKind.ENUM),
+        ("params", StepValueKind.MAPPING),
+    ]
+    assert (solve.package, solve.is_editable) == ("tz-ps-workflow", True)
+    assert solve.output.kind is StepValueKind.MODEL
 
 
 def test_the_step_descriptions_hold_each_step_that_a_path_of_a_condition_calls(
@@ -631,9 +649,114 @@ def test_a_step_with_no_label_group_or_description_gives_none_for_each(tmp_path:
     descriptions = build_step_descriptions(_read_graph(workflow, tmp_path))
 
     # Assert
-    assert descriptions == {
-        "testing.load": WorkflowStepDescription(version=1, label=None, group=None, description=None)
+    assert {name: _read_names(held) for name, held in descriptions.items()} == {
+        "testing.load": (1, None, None, None)
     }
+
+
+@pytest.mark.inspects_code
+@pytest.mark.parametrize("name", unreadable_default_steps.UNREADABLE_STEPS)
+def test_a_step_with_an_unreadable_parameter_describes_it_as_unknown_in_a_run_graph(
+    install_step_package: InstallStepPackage, name: str
+) -> None:
+    # Arrange
+    install_step_package(
+        "unreadable-steps",
+        {"unreadable_steps": unreadable_default_steps.SOURCE},
+        {"unreadable": "unreadable_steps"},
+    )
+    function = getattr(importlib.import_module("unreadable_steps"), name)
+    call = StepCall("held", function, (Var("base"),), ())
+    graph = WorkflowGraph("unreadable", (Variable("base", NetworkRef, framework="pypsa"),), (call,))
+
+    # Act
+    description = build_step_descriptions(graph)[f"unreadable.{name}"]
+
+    # Assert
+    held = json.loads(description.model_dump_json())["parameters"][1]
+    assert held["type"]["kind"] == "unknown"
+    assert "default" not in held
+
+
+@pytest.mark.inspects_code
+def test_a_step_whose_label_group_and_description_do_not_encode_describes_them_as_none(
+    install_step_package: InstallStepPackage,
+) -> None:
+    # Arrange
+    graph = _build_unreadable_graph(install_step_package, "surrogate_label")
+
+    # Act
+    descriptions = build_step_descriptions(graph)
+
+    # Assert
+    (description,) = descriptions.values()
+    json.loads(description.model_dump_json())
+    assert _read_names(description)[1:] == (None, None, None)
+
+
+@pytest.mark.inspects_code
+@pytest.mark.parametrize("name", unreadable_default_steps.UNDESCRIBABLE_STEPS)
+def test_a_run_graph_that_calls_a_step_that_cannot_be_described_is_refused(
+    install_step_package: InstallStepPackage, name: str
+) -> None:
+    # Arrange
+    graph = _build_unreadable_graph(install_step_package, name)
+
+    # Act and assert
+    with pytest.raises(UnconvertibleGraphError, match="which no usable step of this server is"):
+        build_workflow_form(graph)
+    with pytest.raises(UnconvertibleGraphError, match="which no usable step of this server is"):
+        build_step_descriptions(graph)
+
+
+@pytest.mark.inspects_code
+def test_a_step_that_cannot_be_described_is_logged_by_name_and_package(
+    install_step_package: InstallStepPackage, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    graph = _build_unreadable_graph(install_step_package, "number_label")
+
+    # Act
+    with (
+        caplog.at_level(logging.ERROR, logger="tz_ps_http"),
+        pytest.raises(UnconvertibleGraphError),
+    ):
+        build_step_descriptions(graph)
+
+    # Assert
+    assert "'unreadable.number_label' of 'unreadable-steps'" in caplog.text
+
+
+@pytest.mark.inspects_code
+def test_a_step_that_cannot_be_described_is_logged_once_across_catalog_reads(
+    install_step_package: InstallStepPackage, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    _build_unreadable_graph(install_step_package, "number_label")
+
+    # Act
+    with caplog.at_level(logging.ERROR, logger="tz_ps_http"):
+        build_step_catalog()
+        build_step_catalog()
+
+    # Assert
+    assert caplog.text.count("'unreadable.number_label' of 'unreadable-steps'") == 1
+
+
+@pytest.fixture(autouse=True)
+def _isolated_logged_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(workflow_forms, "_logged_left_out", set())
+
+
+def _build_unreadable_graph(install_step_package: InstallStepPackage, name: str) -> WorkflowGraph:
+    install_step_package(
+        "unreadable-steps",
+        {"unreadable_steps": unreadable_default_steps.SOURCE},
+        {"unreadable": "unreadable_steps"},
+    )
+    function = getattr(importlib.import_module("unreadable_steps"), name)
+    call = StepCall("held", function, (Var("base"),), ())
+    return WorkflowGraph("unreadable", (Variable("base", NetworkRef, framework="pypsa"),), (call,))
 
 
 def test_a_step_that_no_usable_step_of_the_server_holds_is_refused(
@@ -673,3 +796,9 @@ def test_a_value_that_the_json_form_cannot_hold_is_refused_with_its_place() -> N
     # Act and assert
     with pytest.raises(UnconvertibleGraphError, match=f"^{re.escape(message)}"):
         build_workflow_form(graph)
+
+
+def _read_names(
+    description: WorkflowStepDescription,
+) -> tuple[int, str | None, str | None, str | None]:
+    return description.version, description.label, description.group, description.description

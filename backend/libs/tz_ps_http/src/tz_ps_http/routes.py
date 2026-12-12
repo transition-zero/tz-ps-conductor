@@ -140,6 +140,7 @@ from tz_ps_workflow import (
     StoredModuleNotFoundError,
     WorkflowRunHandles,
     list_saved_versions_in,
+    list_variable_types,
 )
 from tz_ps_workflow.graph import (
     NodeState,
@@ -288,7 +289,11 @@ from tz_ps_http.segments import (
     parse_project_segment,
     parse_version_query,
 )
-from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
+from tz_ps_http.workflow_forms import (
+    build_step_catalog,
+    build_step_descriptions,
+    build_workflow_form,
+)
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
     serialize_run_project,
@@ -3987,6 +3992,51 @@ def get_framework(
 
 
 @router.get(
+    "/workflow-steps",
+    operation_id="list_workflow_steps",
+    response_model=schemas.WorkflowStepPage,
+    responses=_NOT_MODIFIED,
+    tags=["registry"],
+    description=(
+        "Every step that a `tz_ps_workflow.steps` entry point of this server announces, by "
+        "name, with the type of each parameter and of its output. A step name that two "
+        "packages announce is in no listing, because neither step can be used. A step that "
+        "the server cannot describe is in no listing either."
+    ),
+)
+def list_workflow_steps(
+    response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.WorkflowStepPage | Response:
+    body = schemas.WorkflowStepPage(items=build_step_catalog().list_descriptions())
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/workflow-variable-types",
+    operation_id="list_workflow_variable_types",
+    response_model=schemas.WorkflowVariableTypePage,
+    responses=_NOT_MODIFIED,
+    tags=["registry"],
+    description=(
+        "Every type an editor offers for a workflow variable. The label is what a "
+        "modeller reads, and `name` is the type the stored form carries."
+    ),
+)
+def list_workflow_variable_types(
+    response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.WorkflowVariableTypePage | Response:
+    body = schemas.WorkflowVariableTypePage(
+        items=[
+            schemas.WorkflowVariableType(name=held.name, label=held.label)
+            for held in list_variable_types()
+        ]
+    )
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
     "/capabilities",
     operation_id="get_capabilities",
     response_model=schemas.Capabilities,
@@ -5547,13 +5597,14 @@ def _validate_readable_run() -> Iterator[None]:
 def _build_workflow_run_graph(
     record: WorkflowRunRecord, graph: WorkflowGraph, code: str
 ) -> schemas.WorkflowRunGraph:
+    catalog = build_step_catalog()
     return schemas.WorkflowRunGraph(
         id=record.run_id,
         name=record.request.workflow_name,
         project=serialize_run_project(record),
         code=code,
-        workflow=build_workflow_form(graph),
-        step_descriptions=build_step_descriptions(graph),
+        workflow=build_workflow_form(graph, catalog),
+        step_descriptions=build_step_descriptions(graph, catalog),
         values=dict(record.request.values),
     )
 
