@@ -6,7 +6,7 @@ import { getListWorkflowStepsQueryKey } from "@tz-ps-conductor/sdk/generated/reg
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	fireEvent,
@@ -2066,6 +2066,58 @@ const solveThenCheck = (otherwise: WorkflowForm["steps"]) =>
 			otherwise,
 		),
 	]);
+
+test("keeps the selection and says why when the latest draft refuses the deletion", async () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	if (load === undefined || loop === undefined || save === undefined)
+		throw new Error("No steps");
+	const tweak: WorkflowStepNode = {
+		kind: "step",
+		id: "tweak",
+		step: "workflow.change",
+		input: { $output: "load" },
+		keywords: { component_type: "Generator", name: "gas" },
+	};
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: [load, tweak, save],
+			}),
+		),
+	);
+	const { edit } = useWorkflowDrafts.getState();
+	useWorkflowDrafts.setState({
+		edit: (project, name, slot, change, options) =>
+			edit(
+				project,
+				name,
+				slot,
+				(current) => change({ ...current, steps: [load, tweak, loop, save] }),
+				options,
+			),
+	});
+	onTestFinished(() => {
+		useWorkflowDrafts.setState({ edit });
+	});
+	await open("tweak");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"tweak cannot be deleted: raise-loop after it reads it.",
+		),
+	).toBeVisible();
+	expect(
+		(await pane()).getByRole("button", { name: "Delete step" }),
+	).toBeVisible();
+});
 
 test("deletes a step before an If whose branches each name what they read", async () => {
 	// Arrange

@@ -165,9 +165,13 @@ export function WorkflowStepPane({
 						first !== undefined && readKeyword(held, first.name) === undefined
 					);
 				};
-				const removal =
-					form === null ? undefined : removeStep(form, node.id, readsPrevious);
-				if (removal !== undefined && "blockedBy" in removal) {
+				let removal: ReturnType<typeof removeStep> | undefined;
+				edit((current) => {
+					removal = removeStep(current, node.id, readsPrevious);
+					return "form" in removal ? removal.form : current;
+				});
+				if (removal === undefined) return;
+				if ("blockedBy" in removal) {
 					const { blockedBy } = removal;
 					toast.add({
 						title: t`${node.id} cannot be deleted: ${blockedBy} after it reads it.`,
@@ -175,10 +179,6 @@ export function WorkflowStepPane({
 					});
 					return;
 				}
-				edit((current) => {
-					const removed = removeStep(current, node.id, readsPrevious);
-					return "form" in removed ? removed.form : current;
-				});
 				void navigate({
 					search: (prev) => ({ ...prev, step: undefined }),
 					replace: true,
