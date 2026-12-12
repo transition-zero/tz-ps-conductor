@@ -318,8 +318,8 @@ test("compares with the version the run ran", async () => {
 	).toBeVisible();
 	expect(versions).toContain(v6.version.version_id);
 	expect(
-		within(await card("solve")).queryByText(/before your edit/),
-	).toBeNull();
+		within(await card("solve")).getByText("before your edit to raise"),
+	).toBeVisible();
 });
 
 test("marks nothing when the run's version cannot be read", async () => {

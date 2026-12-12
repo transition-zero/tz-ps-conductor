@@ -39,6 +39,23 @@ test("marks nothing when the draft is the run's form", () => {
 
 test("marks an edited step and every node after it, naming the edit", () => {
 	// Arrange
+	const draft = setArgument(RAISE_GAS, "load", "network", "other", false);
+
+	// Act
+	const stale = findStaleSteps(draft, RAISE_GAS);
+
+	// Assert
+	expect([...stale]).toEqual([
+		["load", "load"],
+		["raise-loop", "load"],
+		["solve", "load"],
+		["raise", "load"],
+		["save", "load"],
+	]);
+});
+
+test("marks a whole loop when a step inside it changes, since each pass runs it again", () => {
+	// Arrange
 	const draft = setArgument(RAISE_GAS, "raise", "p_nom", { $add: 200 }, false);
 
 	// Act
@@ -46,9 +63,79 @@ test("marks an edited step and every node after it, naming the edit", () => {
 
 	// Assert
 	expect([...stale]).toEqual([
+		["raise-loop", "raise"],
+		["solve", "raise"],
 		["raise", "raise"],
 		["save", "raise"],
 	]);
+});
+
+test("marks the outermost loop around an edit in a nested loop", () => {
+	// Arrange
+	const nested: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "for_each",
+				id: "years",
+				items: [2030, 2040],
+				body: RAISE_GAS.steps,
+			},
+		],
+	};
+	const draft = setArgument(nested, "raise", "p_nom", { $add: 200 }, false);
+
+	// Act
+	const stale = findStaleSteps(draft, nested);
+
+	// Assert
+	expect(stale.get("years")).toBe("raise");
+	expect(stale.get("load")).toBe("raise");
+});
+
+test("marks the loop a step was moved out of", () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	if (
+		load?.kind !== "step" ||
+		loop?.kind !== "loop_until" ||
+		save === undefined
+	)
+		throw new Error("RAISE_GAS has three top-level nodes");
+	const raise = loop.body.at(-1);
+	if (raise === undefined) throw new Error("raise-loop ends with raise");
+	const draft = {
+		...RAISE_GAS,
+		steps: [load, { ...loop, body: loop.body.slice(0, -1) }, raise, save],
+	};
+
+	// Act
+	const stale = findStaleSteps(draft, RAISE_GAS);
+
+	// Assert
+	expect(stale.has("load")).toBe(false);
+	expect(stale.get("raise-loop")).toBe("raise");
+	expect(stale.get("solve")).toBe("raise");
+});
+
+test("marks the loop a step was removed from", () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	if (load === undefined || loop?.kind !== "loop_until" || save === undefined)
+		throw new Error("RAISE_GAS has three top-level nodes");
+	const draft = {
+		...RAISE_GAS,
+		steps: [load, { ...loop, body: loop.body.slice(0, -1) }, save],
+	};
+
+	// Act
+	const stale = findStaleSteps(draft, RAISE_GAS);
+
+	// Assert
+	expect(stale.has("load")).toBe(false);
+	expect(stale.get("raise-loop")).toBe("raise");
+	expect(stale.get("solve")).toBe("raise");
+	expect(stale.get("save")).toBe("raise");
 });
 
 test("marks every step below a removed node", () => {
@@ -90,7 +177,7 @@ test("marks an added step and every node after it", () => {
 	expect(stale.get("save")).toBe("check");
 });
 
-test("marks a loop's steps when its finished-when test changes, but not when a step inside it alone changes", () => {
+test("marks a loop and its steps when its finished-when test or a step inside it changes", () => {
 	// Arrange
 	const tested = withFinishedWhen(RAISE_GAS, true);
 	const inner = setArgument(RAISE_GAS, "solve", "on_infeasible", "stop", false);
@@ -102,7 +189,7 @@ test("marks a loop's steps when its finished-when test changes, but not when a s
 	// Assert
 	expect(byTest.get("raise-loop")).toBe("raise-loop");
 	expect(byTest.get("solve")).toBe("raise-loop");
-	expect(byStep.has("raise-loop")).toBe(false);
+	expect(byStep.get("raise-loop")).toBe("solve");
 	expect(byStep.get("solve")).toBe("solve");
 	expect(byStep.get("save")).toBe("solve");
 });
