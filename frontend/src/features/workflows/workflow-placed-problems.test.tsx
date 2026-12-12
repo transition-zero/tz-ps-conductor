@@ -274,6 +274,28 @@ test("describes a refused reference on the canvas with its message", async () =>
 	expect(net).toHaveAccessibleDescription("The pass's input is not a network.");
 });
 
+test("describes a refused choice on the canvas with its message", async () => {
+	// Arrange
+	refuse({
+		message: "Choose what happens when it cannot be solved.",
+		step_id: "solve",
+		parameter: "on_infeasible",
+		location: "body.workflow.steps.1.body.0.keywords.on_infeasible",
+	});
+
+	// Act
+	await openDraft();
+
+	// Assert
+	const choice = await within(await pill("Solve step solve")).findByRole(
+		"combobox",
+	);
+	await expect.poll(() => choice.getAttribute("aria-invalid")).toBe("true");
+	expect(choice).toHaveAccessibleDescription(
+		"Choose what happens when it cannot be solved.",
+	);
+});
+
 test("places a loop's refusal on the field that shows its parameter", async () => {
 	// Arrange
 	refuse({

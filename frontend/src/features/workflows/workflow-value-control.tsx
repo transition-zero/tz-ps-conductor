@@ -272,6 +272,7 @@ function WorkflowFixedControl({
 					<SelectTrigger
 						aria-label={label}
 						aria-invalid={invalid || undefined}
+						aria-describedby={describedBy}
 						className={cn(chip, "data-[size=default]:h-auto gap-1 pe-1")}
 					>
 						{chosen?.label ?? shown}
