@@ -450,6 +450,31 @@ test("offers Try again when the preview could not be read", async () => {
 	expect(await within(pane()).findByText("is feasible")).toBeVisible();
 });
 
+test.each([
+	[500, "internal-error", "Something went wrong."],
+	[503, "storage-unavailable", "The run store is not answering."],
+])(
+	"offers Try again on a %i with a problem body",
+	async (status, type, detail) => {
+		// Arrange
+		serveRun(undefined, (key) =>
+			key.endsWith("solve") ? refusal(status, type, detail) : stepPreview(key),
+		);
+
+		// Act
+		await open();
+
+		// Assert
+		expect(
+			await within(pane()).findByRole("button", { name: "Try again" }),
+		).toBeVisible();
+		expect(
+			within(pane()).getByText("Could not load the output."),
+		).toBeVisible();
+		expect(within(pane()).queryByText(detail)).toBeNull();
+	},
+);
+
 test("marks the output out of date, and runs to it", async () => {
 	// Arrange
 	const sent: WorkflowRunCreate[] = [];

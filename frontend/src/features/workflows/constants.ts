@@ -218,3 +218,12 @@ export const WORKFLOW_PASSES_SHOWN = 5;
 
 // The rows of each table a step's preview holds, which the server cuts it to.
 export const PREVIEW_ROWS = 10;
+
+// The refusals of a step's preview whose detail says all there is; any other failure
+// offers Try again.
+export const PREVIEW_REFUSALS: ReadonlySet<string> = new Set([
+	"/problems/step-preview-not-found",
+	"/problems/workflow-run-unreadable",
+	"/problems/step-output-expired",
+	"/problems/validation-failed",
+]);

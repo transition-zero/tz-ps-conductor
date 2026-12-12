@@ -5,6 +5,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { ReactNode } from "react";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { shortId } from "@/features/runs/utils";
+import { PREVIEW_REFUSALS } from "@/features/workflows/constants";
 import { findNode, type IdNode, listOwners } from "@/features/workflows/form";
 import {
 	hasOutput,
@@ -244,7 +245,11 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	if (query.isPending) return notice(<Skeletons />);
 	if (query.isError) {
 		const problem = problemOf(query.error);
-		if (problem?.type !== undefined && problem.detail != null)
+		if (
+			problem?.type !== undefined &&
+			PREVIEW_REFUSALS.has(problem.type) &&
+			problem.detail != null
+		)
 			return notice(problem.detail);
 		return notice(
 			<>
