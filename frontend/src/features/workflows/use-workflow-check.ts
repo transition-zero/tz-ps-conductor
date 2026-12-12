@@ -9,7 +9,6 @@ export interface WorkflowCheckState {
 	refusal: PlacedError | null | undefined;
 	// The code of the last check that passed, so a refusal does not blank the Code tab.
 	code: string | undefined;
-	isChecking: boolean;
 	// Whether `code` is the code of the form as it stands.
 	isCodeCurrent: boolean;
 	// Whether the last check got no answer, as when the server went away.
@@ -20,7 +19,8 @@ export interface WorkflowCheckState {
 /**
  * The form checked by the server a pause after it last changed; the first check of a
  * form runs at once. `seedCode` is the code shown until a check passes, and the code of
- * a null form, which is never checked.
+ * a null form, which is never checked. Its state belongs to one workflow: remount the
+ * caller when the workflow it shows changes.
  */
 export function useWorkflowCheck(
 	project: string,
@@ -46,18 +46,27 @@ export function useWorkflowCheck(
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
 	});
-	const answered = check.data?.code;
+	// An answer, or a failure, counts only for the form as it stands, never a placeholder.
+	const isCurrent =
+		settled === text && !check.isPlaceholderData && !check.isFetching;
+	const answered = isCurrent ? check.data?.code : undefined;
 	const [passed, setPassed] = useState<string>();
 	useEffect(() => {
 		if (answered != null) setPassed(answered);
 	}, [answered]);
-	const isChecking = settled !== text || check.isFetching;
+	if (text === undefined)
+		return {
+			refusal: null,
+			code: seedCode,
+			isCodeCurrent: true,
+			hasFailed: false,
+			retry: () => {},
+		};
 	return {
-		refusal: text === undefined ? null : check.data?.refusal,
+		refusal: isCurrent ? check.data?.refusal : undefined,
 		code: passed ?? seedCode,
-		isChecking,
-		isCodeCurrent: text === undefined || (!isChecking && answered != null),
-		hasFailed: check.isError && !check.isFetching,
+		isCodeCurrent: answered != null,
+		hasFailed: isCurrent && check.isError,
 		retry: () => void check.refetch(),
 	};
 }

@@ -30,19 +30,10 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 export function WorkflowEditorFrame() {
 	const { t } = useLingui();
 	const { project, workflow } = routeApi.useParams();
-	const step = routeApi.useSearch({ select: (search) => search.step });
 	const opens = routeApi.useRouteContext({
 		select: (context) => context.opens,
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const saved = useWorkflowDockWidth((state) => state.width);
-	const dock = useRef<PanelImperativeHandle | null>(null);
-	const shown = useShownWorkflow(project, workflow, opens);
-	const check = useWorkflowCheck(
-		project,
-		shown?.form ?? null,
-		shown?.stored?.code,
-	);
 	if (!workflowsAvailable(capabilities.data))
 		return (
 			<WorkflowEditorNotice>
@@ -52,6 +43,35 @@ export function WorkflowEditorFrame() {
 				</p>
 			</WorkflowEditorNotice>
 		);
+	return (
+		<EditorBody
+			key={JSON.stringify([project, workflow, opens])}
+			project={project}
+			workflow={workflow}
+			opens={opens}
+		/>
+	);
+}
+
+function EditorBody({
+	project,
+	workflow,
+	opens,
+}: {
+	project: string;
+	workflow: string;
+	opens: "draft" | "stored";
+}) {
+	const { t } = useLingui();
+	const step = routeApi.useSearch({ select: (search) => search.step });
+	const saved = useWorkflowDockWidth((state) => state.width);
+	const dock = useRef<PanelImperativeHandle | null>(null);
+	const shown = useShownWorkflow(project, workflow, opens);
+	const check = useWorkflowCheck(
+		project,
+		shown?.form ?? null,
+		shown?.stored?.code,
+	);
 	return (
 		<div
 			style={
