@@ -189,35 +189,125 @@ test("runs to the step it was asked for", async () => {
 	);
 });
 
-test("puts the server's refusal on its field", async () => {
+const refusedValue = (name: string, message: string) =>
+	HttpResponse.json(
+		{
+			type: "/problems/invalid-workflow-values",
+			title: "Invalid workflow values",
+			status: 422,
+			detail: "the run values hold 1 problem",
+			errors: [{ location: `body.values.${name}`, message }],
+		},
+		{ status: 422 },
+	);
+
+test("puts the server's refusal on its field, and runs once it is corrected", async () => {
 	// Arrange
 	serve(ASKS);
-	answerStarts(() =>
-		HttpResponse.json(
-			{
-				type: "/problems/invalid-workflow-values",
-				title: "Invalid workflow values",
-				status: 422,
-				detail: "the run values hold 1 problem",
-				errors: [
-					{ location: "body.values.gas_price", message: "Must be at most 40." },
-				],
-			},
-			{ status: 422 },
-		),
-	);
+	const refusals = [refusedValue("gas_price", "Must be at most 40.")];
+	const sent = answerStarts(() => refusals.shift());
 	await open();
 	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
 	await typeIn(await field("carbon_price"), "30");
 
 	// Act
 	await submit();
-
-	// Assert
 	expect(
 		await within(await dialog()).findByText("Must be at most 40."),
 	).toBeVisible();
 	expect(await field("gas_price")).toHaveAttribute("aria-invalid", "true");
+	await userEvent.clear(await field("gas_price"));
+	await typeIn(await field("gas_price"), "40");
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{ values: { carbon_price: 30 } },
+			{ values: { carbon_price: 30, gas_price: 40 } },
+		]),
+	);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("sends every input again on a refused Run from", async () => {
+	// Arrange
+	serve(RAISE_GAS);
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "succeeded" },
+			]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const refusals = [refusedValue("gas_price", "Must be at most 40.")];
+	const sent = answerStarts(() => refusals.shift());
+	await open("?step=solve");
+	await screen.findByRole("treeitem", { name: /Solve step solve, Succeeded/ });
+	await pressOpen(
+		await screen.findByRole("button", { name: "More ways to run" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", {
+			name: /Run from raise-loop\/1\/solve/,
+		}),
+	);
+	await within(await dialog()).findByText("Must be at most 40.");
+
+	// Act
+	await submit();
+
+	// Assert
+	const from = { from_run_id: RUN_ID, from_step_key: "raise-loop/1/solve" };
+	await waitFor(() =>
+		expect(sent).toEqual([
+			from,
+			{
+				...from,
+				values: {
+					base: { project: "Demo", name: "short-of-supply" },
+					gas_price: 45,
+				},
+			},
+		]),
+	);
+});
+
+test("sends a network chosen over a default pinned to a version", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [
+			{
+				name: "base",
+				type: "NetworkRef",
+				framework: "pypsa",
+				default: { project: "Demo", name: "short-of-supply", version_id: "v1" },
+			},
+		],
+	});
+	const refusals = [refusedValue("base", "That version is gone.")];
+	const sent = answerStarts(() => refusals.shift());
+	await open();
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	await within(await dialog()).findByText("That version is gone.");
+
+	// Act
+	await pressOpen(await field("base"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Demo / short-of-supply" }),
+	);
+	await submit();
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{},
+			{ values: { base: { project: "Demo", name: "short-of-supply" } } },
+		]),
+	);
 });
 
 test("names the button for a save first", async () => {

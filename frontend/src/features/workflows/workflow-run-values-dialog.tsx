@@ -29,10 +29,12 @@ import { Switch } from "@/ui/switch";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
-type Network = { project: string; name: string };
+type Network = { project: string; name: string; version_id?: string | null };
 
-const networkKey = ({ project, name }: Network) =>
-	JSON.stringify([project, name]);
+const networkKey = ({ project, name, version_id }: Network) =>
+	JSON.stringify(
+		version_id == null ? [project, name] : [project, name, version_id],
+	);
 
 const isNetwork = (
 	value: unknown,
@@ -52,39 +54,49 @@ function startingText(variable: WorkflowVariable): string {
 
 /**
  * The value a field's text gives its input, undefined to leave the input at its
- * default, or the refusal when it has none or the text does not parse.
+ * default, or the refusal when it has none or the text does not parse. A run from a
+ * step takes an input left out from the earlier run, not the default, so `sendsAll`
+ * sends the default too.
  */
 function readValue(
 	variable: WorkflowVariable,
 	text: string,
+	sendsAll: boolean,
 ): { value?: unknown; refusal?: "number" | "whole" | "network" | "value" } {
 	const empty = text.trim() === "";
 	const isDefault = hasDefault(variable) && text === startingText(variable);
+	const leftOut = sendsAll ? { value: variable.default } : {};
 	switch (variable.type) {
 		case "NetworkRef": {
-			if (empty) return hasDefault(variable) ? {} : { refusal: "network" };
-			if (isDefault) return {};
-			const [project, name] = JSON.parse(text) as [string, string];
-			return { value: { project, name } };
+			if (empty) return hasDefault(variable) ? leftOut : { refusal: "network" };
+			if (isDefault) return leftOut;
+			const [project, name, version_id] = JSON.parse(text) as string[];
+			return {
+				value: {
+					project,
+					name,
+					...(version_id !== undefined && { version_id }),
+				},
+			};
 		}
 		case "int":
 		case "float": {
 			if (empty)
 				return hasDefault(variable)
-					? {}
+					? leftOut
 					: { refusal: variable.type === "int" ? "whole" : "number" };
 			const number = Number(text.trim());
 			if (!Number.isFinite(number))
 				return { refusal: variable.type === "int" ? "whole" : "number" };
 			if (variable.type === "int" && !Number.isInteger(number))
 				return { refusal: "whole" };
-			return isDefault ? {} : { value: number };
+			return isDefault ? leftOut : { value: number };
 		}
 		case "bool":
-			return isDefault ? {} : { value: text === "true" };
+			return isDefault ? leftOut : { value: text === "true" };
 		default:
-			if (empty) return hasDefault(variable) ? {} : { refusal: "value" };
-			return isDefault ? {} : { value: text };
+			if (empty) return hasDefault(variable) ? leftOut : { refusal: "value" };
+			return isDefault ? leftOut : { value: text };
 	}
 }
 
@@ -115,6 +127,7 @@ export function WorkflowRunValuesDialog({
 				{request !== undefined && (
 					<WorkflowRunValuesForm
 						form={form}
+						sendsAll={request.from !== undefined}
 						errors={errors}
 						savesFirst={savesFirst}
 						onRun={onRun}
@@ -128,12 +141,14 @@ export function WorkflowRunValuesDialog({
 
 function WorkflowRunValuesForm({
 	form: workflow,
+	sendsAll,
 	errors,
 	savesFirst,
 	onRun,
 	onClose,
 }: {
 	form: WorkflowForm;
+	sendsAll: boolean;
 	errors: Record<string, string>;
 	savesFirst: boolean;
 	onRun: (values: Record<string, unknown>) => void;
@@ -163,7 +178,7 @@ function WorkflowRunValuesForm({
 		onSubmit: ({ value }) => {
 			const sent: Record<string, unknown> = {};
 			for (const variable of variables) {
-				const read = readValue(variable, value[variable.name] ?? "");
+				const read = readValue(variable, value[variable.name] ?? "", sendsAll);
 				if (read.value !== undefined) sent[variable.name] = read.value;
 			}
 			onRun(sent);
@@ -180,9 +195,21 @@ function WorkflowRunValuesForm({
 		const held = variable.default;
 		return isNetwork(held) &&
 			!listed.some((each) => networkKey(each) === networkKey(held))
-			? [{ project: held.project, name: held.name }, ...listed]
+			? [
+					{
+						project: held.project,
+						name: held.name,
+						version_id:
+							typeof held.version_id === "string" ? held.version_id : null,
+					},
+					...listed,
+				]
 			: listed;
 	};
+	const networkLabel = (network: Network) =>
+		network.version_id == null
+			? `${network.project} / ${network.name}`
+			: t`${network.project} / ${network.name} (pinned version)`;
 	return (
 		<form
 			noValidate
@@ -201,7 +228,7 @@ function WorkflowRunValuesForm({
 					name={variable.name}
 					validators={{
 						onSubmit: ({ value }) => {
-							const refusal = readValue(variable, value).refusal;
+							const refusal = readValue(variable, value, sendsAll).refusal;
 							return refusal === undefined ? undefined : refusals[refusal];
 						},
 					}}
@@ -224,7 +251,7 @@ function WorkflowRunValuesForm({
 										value={field.state.value}
 										items={choices(variable).map((network) => ({
 											value: networkKey(network),
-											label: `${network.project} / ${network.name}`,
+											label: networkLabel(network),
 										}))}
 										onValueChange={(next) => change(String(next ?? ""))}
 									>
@@ -242,7 +269,7 @@ function WorkflowRunValuesForm({
 													key={networkKey(network)}
 													value={networkKey(network)}
 												>
-													{`${network.project} / ${network.name}`}
+													{networkLabel(network)}
 												</SelectItem>
 											))}
 										</SelectContent>

@@ -417,6 +417,12 @@ msgstr "{0} · copy"
 msgid "{0} / {1}"
 msgstr "{0} / {1}"
 
+#. placeholder {0}: network.project
+#. placeholder {1}: network.name
+#: src/features/workflows/workflow-run-values-dialog.tsx
+msgid "{0} / {1} (pinned version)"
+msgstr "{0} / {1} (pinned version)"
+
 #. placeholder {0}: i18n.number(group.added.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
