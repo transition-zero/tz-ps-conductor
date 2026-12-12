@@ -736,6 +736,34 @@ test("keeps a newer version read while the restore was sent", async () => {
 	).toBe(9);
 });
 
+test("says nothing of the restored version once a newer one is read", async () => {
+	// Arrange
+	const { sent, release: answer } = serveHeldRestore(() => restoredAs(8));
+	const { queryClient } = await open();
+	const dialog = await openDialog();
+	await userEvent.click(restoreButton(dialog));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	act(() => {
+		queryClient.setQueryData(
+			getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			storedWorkflow("raise-gas", RAISE_GAS, 9),
+		);
+	});
+
+	// Act
+	answer();
+
+	// Assert
+	await screen.findByText("Saved v8");
+	await waitFor(() =>
+		expect(screen.queryByRole("status", { name: /^Viewing/ })).toBeNull(),
+	);
+	expect(
+		await screen.findByRole("button", { name: "V9, open versions" }),
+	).toBeVisible();
+	expect(screen.queryByText("v8")).toBeNull();
+});
+
 test("cancels without writing", async () => {
 	// Arrange
 	const sent = serveRestore(() => restoredAs(8));

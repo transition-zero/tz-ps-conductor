@@ -174,7 +174,10 @@ export function useRestoreWorkflow(project: string, name: string) {
 			}
 			const to = "/projects/$project/workflows/$workflow";
 			const params = { project, workflow: name };
-			if (matchRoute({ to, params }))
+			const isHeld =
+				queryClient.getQueryData<StoredWorkflow>(workflowKey)?.version
+					.version_id === restored.version.version_id;
+			if (isHeld && matchRoute({ to, params }))
 				useWorkflowSaved
 					.getState()
 					.setNumber(project, name, restored.version.version_number);
