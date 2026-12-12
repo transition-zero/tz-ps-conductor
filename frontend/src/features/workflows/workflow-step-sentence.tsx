@@ -12,6 +12,8 @@ import {
 } from "@/features/workflows/values";
 import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
 
+const SAVE_TARGETS = new Set(["as_new_version_of", "as_new_network"]);
+
 const words = (name: string) => name.replaceAll("_", " ");
 
 function Glue({ children }: { children: ReactNode }) {
@@ -41,14 +43,11 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	const takesChanges = step.parameters.some(
 		(parameter) => parameter.type.kind === "attribute_changes",
 	);
-	// Optional network targets of which a call gives one, as Save's two.
-	const oneOf = step.parameters.filter(
-		(parameter) =>
-			parameter.is_keyword_only &&
-			!parameter.is_required &&
-			parameter.type.kind === "network_ref" &&
-			parameter.type.is_nullable,
-	);
+	// Save names one of its two targets; any other step's arguments stand alone.
+	const oneOf =
+		step.name === "workflow.save"
+			? step.parameters.filter((parameter) => SAVE_TARGETS.has(parameter.name))
+			: [];
 	const isOneOf = oneOf.length > 1;
 	const operationWords: Record<ChangeOperation, string> = {
 		$set: t`set`,

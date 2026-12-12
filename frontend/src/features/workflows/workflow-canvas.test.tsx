@@ -726,3 +726,54 @@ test("draws a loop that gives none as giving none", async () => {
 	const frame = await pill("Loop until settle");
 	expect(within(frame).getByText("none")).toBeVisible();
 });
+
+test("draws both optional network arguments of an extension step", async () => {
+	// Arrange
+	const optionalNetwork = (name: string) => ({
+		name,
+		type: { kind: "network_ref" as const, is_nullable: true },
+		is_required: false,
+		is_keyword_only: true,
+		default: null,
+	});
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [
+				...WORKFLOW_STEPS,
+				{
+					name: "extra.copy",
+					version: 1,
+					label: "Copy",
+					group: null,
+					description: null,
+					package: "tz-extra",
+					is_editable: true,
+					parameters: [
+						optionalNetwork("source"),
+						optionalNetwork("destination"),
+					],
+					output: { kind: "number", is_nullable: false },
+				},
+			],
+		}),
+	);
+	serveSteps([
+		{
+			kind: "step",
+			id: "copy",
+			step: "extra.copy",
+			keywords: {
+				source: { project: "Demo", name: "from-here" },
+				destination: { project: "Demo", name: "to-there" },
+			},
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const copy = await pill("Copy step copy");
+	expect(within(copy).getByText("Demo / from-here")).toBeVisible();
+	expect(within(copy).getByText("Demo / to-there")).toBeVisible();
+});
