@@ -476,7 +476,7 @@ test("leaves a step at a loop body's start reading by position, though the loop 
 	);
 
 	// Assert
-	expect(findNode(form, id)).not.toHaveProperty("input.attributes");
+	expect(findNode(form, id)).not.toHaveProperty("input");
 });
 
 test("leaves a Solve first in an empty If branch at a loop's start reading by position", () => {
@@ -506,7 +506,7 @@ test("leaves a Solve first in an empty If branch at a loop's start reading by po
 	);
 
 	// Assert
-	expect(findNode(added, id)).not.toHaveProperty("input.attributes");
+	expect(findNode(added, id)).not.toHaveProperty("input");
 });
 
 test("reads the network of the Solve flowing into the first step of an empty If branch", () => {
