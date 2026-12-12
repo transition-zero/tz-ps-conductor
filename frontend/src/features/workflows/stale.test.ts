@@ -106,3 +106,19 @@ test("marks a loop's steps when its finished-when test changes, but not when a s
 	expect(byStep.get("solve")).toBe("solve");
 	expect(byStep.get("save")).toBe("solve");
 });
+
+test("marks a moved step and every node after it", () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	if (load === undefined || loop === undefined || save === undefined)
+		throw new Error("RAISE_GAS has three top-level nodes");
+	const draft = { ...RAISE_GAS, steps: [load, save, loop] };
+
+	// Act
+	const stale = findStaleSteps(draft, RAISE_GAS);
+
+	// Assert
+	expect(stale.has("load")).toBe(false);
+	expect(stale.get("save")).toBe("save");
+	expect(stale.get("solve")).toBe("save");
+});

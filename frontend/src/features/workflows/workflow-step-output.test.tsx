@@ -1,6 +1,7 @@
 import type { StepPreview } from "@tz-ps-conductor/sdk/generated/model/stepPreview";
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
 import {
+	getCreateWorkflowRunMockHandler,
 	getGetWorkflowRunStepPreviewMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
@@ -395,4 +396,32 @@ test("draws no card in an earlier version", async () => {
 	// Assert
 	expect(noCard("solve")).toBeNull();
 	expect(requested).toEqual([]);
+});
+
+test("runs to the picked pass from the toolbar", async () => {
+	// Arrange
+	const sent: unknown[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push(await request.json());
+			return workflowRun({ status: "queued", finished_at: null });
+		}),
+	);
+	serveRun();
+	await open();
+	await card("solve");
+	const passes = await screen.findByRole("group", {
+		name: "Passes of raise-loop",
+	});
+	await userEvent.click(within(passes).getByRole("button", { name: "2" }));
+	const solve = await pill(/^Solve step solve, Infeasible/);
+
+	// Act
+	await userEvent.click(
+		within(solve).getByRole("button", { name: "Run to here" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({ up_to: "raise-loop/2/solve" });
 });
