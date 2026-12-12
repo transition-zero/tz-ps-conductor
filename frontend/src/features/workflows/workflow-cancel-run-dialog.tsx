@@ -7,6 +7,7 @@ import {
 	cancelWorkflowRun,
 	getCancelWorkflowRunMutationKey,
 	getListWorkflowRunNodesQueryKey,
+	getListWorkflowRunStepsQueryKey,
 	getListWorkflowRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
@@ -92,6 +93,17 @@ export function WorkflowCancelRunDialog({
 				queryClient.invalidateQueries({
 					queryKey: getListWorkflowRunNodesQueryKey(run.id),
 				}),
+				// An answer that the run has ended stops its polls before they see the end.
+				queryClient
+					.cancelQueries({
+						queryKey: getListWorkflowRunStepsQueryKey(run.id),
+						exact: true,
+					})
+					.then(() =>
+						queryClient.invalidateQueries({
+							queryKey: getListWorkflowRunStepsQueryKey(run.id),
+						}),
+					),
 			]),
 	});
 	return (

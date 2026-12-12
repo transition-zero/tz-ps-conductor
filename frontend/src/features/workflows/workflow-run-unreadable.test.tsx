@@ -1,6 +1,7 @@
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
 import {
+	getCancelWorkflowRunMockHandler,
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
@@ -247,6 +248,53 @@ test("polls an unreadable live run's steps until it ends", async () => {
 		await vi.advanceTimersByTimeAsync(10_000);
 	});
 	expect(reads).toEqual(settled);
+});
+
+test("reads an unreadable run's steps again when its cancel answers it ended", async () => {
+	// Arrange
+	let cancelled = false;
+	const ended = {
+		...R1,
+		status: "cancelled" as const,
+		finished_at: new Date().toISOString(),
+	};
+	serve(
+		() => (cancelled ? ended : R1),
+		() =>
+			cancelled
+				? runSteps([
+						{ step_key: "load", status: "reused", reused_from_run_id: SOURCE },
+						{ step_key: "raise-loop/2/solve", status: "cancelled" },
+					])
+				: STEPS,
+	);
+	server.use(
+		getCancelWorkflowRunMockHandler(() => {
+			cancelled = true;
+			return ended;
+		}),
+	);
+	await open(`?run=${R1.id}`);
+	await waitFor(async () => expect(await rowsOf()).toHaveLength(4));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel run" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: "Cancel run" })).getByRole(
+			"button",
+			{ name: "Cancel run" },
+		),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await rowsOf()).toEqual([
+			"load—Reused from run a1b2c3d4",
+			expect.stringMatching(/^solve2Cancelled/),
+		]),
+	);
 });
 
 test("offers no Run to or Run from on an unreadable run", async () => {
