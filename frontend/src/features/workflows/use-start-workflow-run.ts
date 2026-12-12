@@ -4,7 +4,7 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useMatchRoute } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
@@ -81,7 +81,7 @@ export const savesFirst = (
  * holds edits or was never saved, then starts the run under `If-Match` of that version,
  * and tells a refusal apart by its problem `type`. A start that needs inputs asks for
  * them first through the values dialog. A start from a viewed run goes back to editing
- * once it is answered, so the new run shows on the canvas.
+ * once it is answered, while that run is still shown, so the new run shows on the canvas.
  */
 export function useStartWorkflowRun(): {
 	start: (request: RunRequest) => void;
@@ -96,6 +96,7 @@ export function useStartWorkflowRun(): {
 	});
 	const queryClient = useQueryClient();
 	const navigate = routeApi.useNavigate();
+	const matchRoute = useMatchRoute();
 	const viewedRunId = routeApi.useSearch({ select: (search) => search.run });
 	// The draft's form, also while a run's or an earlier version's is shown.
 	const form =
@@ -124,9 +125,11 @@ export function useStartWorkflowRun(): {
 	const mutation = useMutation({
 		mutationKey,
 		mutationFn: async ({
-			leavesView: _,
+			viewedRun: _,
 			...request
-		}: RunRequest & { leavesView: boolean }): Promise<WorkflowRun> => {
+		}: RunRequest & {
+			viewedRun: string | undefined;
+		}): Promise<WorkflowRun> => {
 			const draft = workflowDraftOf(
 				useWorkflowDrafts.getState().drafts,
 				project,
@@ -171,13 +174,22 @@ export function useStartWorkflowRun(): {
 				throw new StartRefused(error, isSaved);
 			}
 		},
-		onSuccess: (run, { leavesView }) => {
+		onSuccess: (run, { viewedRun }) => {
 			useWorkflowRunStarts.getState().closeAsking(project, workflow);
-			if (leavesView)
+			if (
+				viewedRun !== undefined &&
+				matchRoute({
+					to: "/projects/$project/workflows/$workflow",
+					params: { project, workflow },
+					search: { run: viewedRun },
+					includeSearch: true,
+				})
+			)
 				void navigate({ search: (prev) => ({ ...prev, run: undefined }) });
 			void readRunsAfterStart(queryClient, project, workflow, run);
 		},
-		onError: async (error, { leavesView, ...request }) => {
+		onError: async (error, { viewedRun, ...request }) => {
+			const leavesView = viewedRun !== undefined;
 			const sayStale = () =>
 				toast.add({
 					title: t`Could not start the run`,
@@ -283,7 +295,7 @@ export function useStartWorkflowRun(): {
 					.ask(project, workflow, { ...request, askValues: true });
 				return;
 			}
-			mutate({ ...request, leavesView: viewedRunId !== undefined });
+			mutate({ ...request, viewedRun: viewedRunId });
 		},
 		[form, project, workflow, mutate, queryClient, viewedRunId],
 	);

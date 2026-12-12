@@ -318,6 +318,48 @@ test("says why nothing ran when a newer version refuses the save in a run view",
 	expect(sent).toEqual([]);
 });
 
+test("stays on the run shown now when a Run from is answered late", async () => {
+	// Arrange
+	const R0 = { ...R1, id: "c0c0c0c0-0000-4000-8000-000000000000" };
+	const sent = serveRuns();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetWorkflowRunMockHandler(({ params }) =>
+			params.id === R0.id ? R0 : R1,
+		),
+		getCreateWorkflowRunMockHandler(async () => {
+			sent.push({ body: {}, ifMatch: null });
+			await held;
+			return NEW_RUN;
+		}),
+	);
+	const { router } = await open(`?run=${R1.id}`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+	await userEvent.click(
+		await solve.findByRole("button", { name: "Run from here" }),
+	);
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await act(async () => {
+		await router.navigate({
+			to: ".",
+			search: (prev: Record<string, unknown>) => ({ ...prev, run: R0.id }),
+		});
+	});
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Run from here" })).toBeNull(),
+	);
+	expect(router.state.location.search).toMatchObject({ run: R0.id });
+	expect(banner()).toHaveAccessibleName("Viewing run c0c0c0c0");
+});
+
 test("asks for inputs over the draft's form", async () => {
 	// Arrange
 	serveRuns();
