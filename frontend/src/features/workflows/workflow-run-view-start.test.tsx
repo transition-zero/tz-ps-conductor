@@ -16,6 +16,7 @@ import {
 	getListWorkflowVersionsMockHandler,
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
@@ -40,6 +41,7 @@ import {
 } from "@/test/workflows";
 
 const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
+const V8 = storedWorkflow("raise-gas", RAISE_GAS, 8);
 
 const R1 = workflowRun({
 	id: "d1d1d1d1-0000-4000-8000-000000000001",
@@ -280,6 +282,40 @@ test("saves the draft's edits before running from a viewed run", async () => {
 		await screen.findByRole("treeitem", { name: /^Load step load, Running/ }),
 	).toBeVisible();
 	expect(screen.queryByText(/^Unsaved/)).toBeNull();
+});
+
+test("says why nothing ran when a newer version refuses the save in a run view", async () => {
+	// Arrange
+	const sent = serveRuns();
+	server.use(
+		getSaveWorkflowMockHandler(() => {
+			server.use(getGetWorkflowMockHandler(V8));
+			throw HttpResponse.json(
+				{
+					type: "/problems/version-mismatch",
+					title: "Precondition failed",
+					status: 412,
+				},
+				{ status: 412 },
+			);
+		}),
+	);
+	editStored(priced(50));
+	await open(`?run=${R1.id}`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+
+	// Act
+	await userEvent.click(
+		await solve.findByRole("button", { name: "Run from here" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This workflow changed since you opened it. Go back to editing to choose what to do with your changes.",
+		),
+	).toBeVisible();
+	expect(sent).toEqual([]);
 });
 
 test("asks for inputs over the draft's form", async () => {

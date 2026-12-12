@@ -32,6 +32,10 @@ import {
 	useWorkflowRunStarts,
 } from "@/features/workflows/use-workflow-run-starts";
 import { readRunsAfterStart } from "@/features/workflows/use-workflow-runs";
+import {
+	newerOf,
+	useWorkflowSaved,
+} from "@/features/workflows/use-workflow-saved";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { isClientError, problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -49,8 +53,13 @@ const STALE = "/problems/precondition-failed";
 const INVALID_VALUES = "/problems/invalid-workflow-values";
 const VALUE_LOCATION = "body.values.";
 
-// The save before a start said why it was refused, so the start says nothing more.
-class SaveRefused extends Error {}
+// The save before a start said why it was refused, so the start says nothing more, but
+// for a stale one, whose newer-version banner a run view does not show.
+class SaveRefused extends Error {
+	constructor(readonly isStale: boolean) {
+		super("The draft was not saved.");
+	}
+}
 
 class StartRefused extends Error {
 	constructor(
@@ -125,12 +134,18 @@ export function useStartWorkflowRun(): {
 				opens,
 			);
 			const isSaved = savesFirst(opens, draft?.edits);
+			const newer = () =>
+				newerOf(useWorkflowSaved.getState().newer, project, workflow);
+			const before = newer();
 			const version = isSaved
 				? await saveAsync()
 				: queryClient.getQueryData<StoredWorkflow>(
 						storedWorkflowQueryOptions(project, workflow).queryKey,
 					);
-			if (version === undefined) throw new SaveRefused();
+			if (version === undefined) {
+				const after = newer();
+				throw new SaveRefused(after !== undefined && after !== before);
+			}
 			const body: WorkflowRunCreate = {
 				...(request.values !== undefined && { values: request.values }),
 				...(request.upTo !== undefined && { up_to: request.upTo }),
@@ -162,7 +177,15 @@ export function useStartWorkflowRun(): {
 				void navigate({ search: (prev) => ({ ...prev, run: undefined }) });
 			void readRunsAfterStart(queryClient, project, workflow, run);
 		},
-		onError: async (error, { leavesView: _, ...request }) => {
+		onError: async (error, { leavesView, ...request }) => {
+			const sayStale = () =>
+				toast.add({
+					title: t`Could not start the run`,
+					description: t`This workflow changed since you opened it. Go back to editing to choose what to do with your changes.`,
+					type: "error",
+				});
+			if (error instanceof SaveRefused && error.isStale && leavesView)
+				sayStale();
 			if (!(error instanceof StartRefused)) return;
 			const { cause, isSaved } = error;
 			const problem = problemOf(cause);
@@ -218,7 +241,10 @@ export function useStartWorkflowRun(): {
 				);
 				const isRaised = await raiseNewer(base?.baseVersionId);
 				// The banner offers what to do with edits; with none, the editor shows the newer version.
-				if (isRaised && (base?.edits ?? 0) > 0) return;
+				if (isRaised && (base?.edits ?? 0) > 0) {
+					if (leavesView) sayStale();
+					return;
+				}
 			}
 			// A server error or no answer may have come after the server recorded the run.
 			const isAnswered = isClientError(cause);

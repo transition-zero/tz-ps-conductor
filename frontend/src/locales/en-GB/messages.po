@@ -11898,6 +11898,10 @@ msgstr "This workflow cannot be shown as steps."
 msgid "This workflow changed since you opened it."
 msgstr "This workflow changed since you opened it."
 
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
+msgstr "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
+
 #: src/features/workflows/workflow-output-pane.tsx
 msgid "This workflow has not run yet."
 msgstr "This workflow has not run yet."
