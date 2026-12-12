@@ -176,7 +176,7 @@ export function removeStep(
 		if (reader !== undefined) {
 			if (reader.kind === "step" && reader.input === undefined) {
 				if (readsPrevious(reader)) inner[next] = { ...reader, input: named };
-			} else if (reader.kind === "for_each" && reader.start === undefined)
+			} else if (reader.kind === "for_each" && reader.start == null)
 				inner[next] = { ...reader, start: named };
 			else if (reader.kind === "loop_until" || reader.kind === "condition")
 				blockedBy = reader.id;
