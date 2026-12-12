@@ -960,20 +960,21 @@ function WorkflowVersionList({
 		storedId !== undefined &&
 		head !== storedId &&
 		versions.data?.items.some((each) => each.version_id === storedId) === true;
+	const readHead = async (signal: AbortSignal) => {
+		const key = getGetWorkflowQueryKey(project, name);
+		// A read under way may have started before the newer version was saved.
+		await queryClient.cancelQueries({ queryKey: key, exact: true });
+		// Not through the cache's own read, which another write's re-read cancels, and a
+		// cancelled read settles with the older version cached.
+		queryClient.setQueryData<StoredWorkflow>(
+			key,
+			await inOrder(() => getWorkflow(project, name, undefined, { signal })),
+		);
+		return null;
+	};
 	const reread = useQuery({
 		queryKey: ["workflow-behind", project, name, head],
-		queryFn: async ({ signal }) => {
-			const key = getGetWorkflowQueryKey(project, name);
-			// A read under way may have started before the newer version was saved.
-			await queryClient.cancelQueries({ queryKey: key, exact: true });
-			// Not through the cache's own read, which another write's re-read cancels, and a
-			// cancelled read settles with the older version cached.
-			queryClient.setQueryData<StoredWorkflow>(
-				key,
-				await inOrder(() => getWorkflow(project, name, undefined, { signal })),
-			);
-			return null;
-		},
+		queryFn: ({ signal }) => readHead(signal),
 		enabled: isBehind,
 	});
 	// A list read that began before a save joins the save's re-read, and settles without it.
@@ -982,15 +983,19 @@ function WorkflowVersionList({
 		versions.data !== undefined &&
 		!versions.isFetching &&
 		!versions.data.items.some((each) => each.version_id === storedId);
+	// Still unlisted once read again, the workflow was renamed away or made again.
 	useQuery({
 		queryKey: ["workflow-unlisted", project, name, storedId],
-		queryFn: async () => {
-			await queryClient.invalidateQueries({
-				queryKey: getListWorkflowVersionsQueryOptions(project, name).queryKey,
-			});
-			return null;
+		queryFn: async ({ signal }) => {
+			const { queryKey } = getListWorkflowVersionsQueryOptions(project, name);
+			await queryClient.invalidateQueries({ queryKey });
+			const isListed = queryClient
+				.getQueryData(queryKey)
+				?.items.some((each) => each.version_id === storedId);
+			return isListed === false ? readHead(signal) : null;
 		},
 		enabled: isUnlisted,
+		staleTime: "static",
 	});
 	const failed = versions.data === undefined ? versions : isBehind && reread;
 	if (failed !== false && failed.isError)

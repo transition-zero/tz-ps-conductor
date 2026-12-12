@@ -487,6 +487,22 @@ test("keeps a version written while the versions read the workflow again over th
 	expect(await badge("V5, open versions")).toBeVisible();
 });
 
+test("reads the workflow again when its versions no longer hold the one read", async () => {
+	// Arrange
+	const REMADE = versionOf(1, 100, { version_id: "remade-v1" });
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	serve([REMADE]);
+
+	// Act
+	const menu = await openList();
+
+	// Assert
+	expect(await badge("V1, open versions")).toBeVisible();
+	await waitFor(() => expect(rowTexts(menu)).toEqual(["v1Latest4d ago"]));
+});
+
 test("reads the versions again when a save lands while they are first read", async () => {
 	// Arrange
 	serve([V1, V2, V3], V3);
