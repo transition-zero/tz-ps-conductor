@@ -779,6 +779,19 @@ test("typing into a field is one undo step", async () => {
 	expect(
 		within(raise).getByRole("button", { name: "Amount of p_nom" }),
 	).toHaveTextContent("200");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(
+		within(await canvasPill("Change step raise")).getByRole("button", {
+			name: "Amount of p_nom",
+		}),
+	).toHaveTextContent(/^20$/);
+	expect(await (await pane()).findByLabelText("Amount of p_nom")).toHaveValue(
+		"20",
+	);
 });
 
 const serveRaise = (p_nom: WorkflowValue) => {
