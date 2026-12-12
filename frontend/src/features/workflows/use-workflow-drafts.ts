@@ -295,8 +295,6 @@ function withUnwritten(
 const slotText = (drafts: Drafts, key: string) =>
 	JSON.stringify(workflowDraftOf(drafts, ...readHistoryKey(key)) ?? null);
 
-// A slot's undo history and revisions hold only while no other tab has rewritten the
-// slot: its form, its count of edits or its version.
 function pending(
 	drafts: Drafts,
 	unwritten: Record<string, true>,
@@ -311,6 +309,8 @@ function pending(
 	};
 }
 
+// A slot's undo history and revisions hold only while no other tab has rewritten the
+// slot: its form, its count of edits or its version.
 function kept<T>(
 	record: Record<string, T>,
 	before: Drafts,
