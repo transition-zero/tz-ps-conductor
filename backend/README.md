@@ -636,8 +636,8 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 ## Windows of timesteps in a custom constraint
 
 A reduction in a custom constraint on a PyPSA network can work over a window of timesteps.
-The constraint then has one row for each window. This section holds the rules for a
-window. The
+The constraint then has one row for each window, and for each component where a side
+keeps components. This section holds the rules for a window. The
 [expression language](https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language)
 page describes the rest of the language.
 
@@ -647,11 +647,15 @@ sum(Generator["gas"].p, over=month) <= 40000
 sum(Generator["gas"].p, over=rolling(24)) <= 1600
 ```
 
-| Value of `over=` | The constraint has one row for |
+| Value of `over=` | The constraint has a row for |
 | --- | --- |
 | `day` | each calendar day |
 | `month` | each calendar month |
 | `rolling(N)` | each run of N timesteps in a row |
+
+A window reduces time and keeps components. `sum(Generator["gas"].p, over=day) <= 1600`
+has one row for each day, and `sum(Generator.p, over=day) <= 1600` has one row for each
+generator in each day.
 
 `sum`, `mean`, `count`, `min` and `max` take a window. `min`, `max` and `count` work over
 inputs only, as they do with `over=time`. `week` and `year` are not windows.
@@ -664,9 +668,9 @@ mean(Generator["gas"].p, over=month) >= 300
 sum(Generator["gas"].p, over=day) <= 0.5 * sum(Load["demand"].p_set, over=day)
 ```
 
-### How a window weighs a timestep
+### How a window weights a timestep
 
-A window weighs each timestep as `over=time` does, with the `generators` snapshot
+A window weights each timestep as `over=time` does, with the `generators` snapshot
 weighting.
 
 - `sum` multiplies each timestep by its weighting. The sum of a power is an energy, so
@@ -698,8 +702,8 @@ and the solve continue. For 24 hourly timesteps from 12:00:
 > The first day starts part-way through, at `2030-01-01 12:00`, and the last ends
 > part-way through, at `2030-01-02 11:00`, so their limits cover only part of a day.
 
-A first or last period is not cut when it lacks no more than its largest weighting. For
-example, hourly timesteps from 01:00 give no warning.
+A first or last period counts as cut only when it is short of its length by more than
+its largest weighting. For example, hourly timesteps from 01:00 give no warning.
 
 #### Weightings that are not the lengths of the timesteps
 
@@ -765,7 +769,7 @@ give no warning. Labels one day apart with the default weighting of 1 do: each d
 
 The first row is stricter than `over=time`, which accepts
 `sum(Generator["gas"].p, over=time) <= Generator["gas"].p`. A second reduction is refused
-because an outer sum over time would weigh each window again. A reduction over
+because an outer sum over time would weight each window again. A reduction over
 components is accepted: `sum(sum(Generator.p, over=day), over=components) <= 5000`.
 
 A constraint is stored as text, so a window needs no migration. An app older than
