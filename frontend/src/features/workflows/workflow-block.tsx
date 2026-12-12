@@ -2,7 +2,7 @@ import type { ColumnItem } from "@/features/workflows/layout";
 import { WorkflowFrame } from "@/features/workflows/workflow-frame";
 import { WorkflowStepPill } from "@/features/workflows/workflow-step-pill";
 
-export function WorkflowBlockRail() {
+function WorkflowBlockRail() {
 	return <span aria-hidden className="ms-4 block h-4 w-0.5 bg-brand/40" />;
 }
 

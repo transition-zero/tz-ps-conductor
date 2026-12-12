@@ -19,10 +19,18 @@ import {
 } from "@/features/workflows/steps";
 import { readReference } from "@/features/workflows/values";
 
-/** What a value may read where a node sits. */
+/**
+ * What a value may read where a node sits. The outputs are a chain, latest first, that
+ * every later node's scope extends rather than copies.
+ */
 export interface Scope {
-	outputs: ScopeOutput[];
-	loops: ScopeLoop[];
+	outputs: ScopeOutputs | undefined;
+	loops: readonly ScopeLoop[];
+}
+
+export interface ScopeOutputs {
+	output: ScopeOutput;
+	earlier: ScopeOutputs | undefined;
 }
 
 export interface ScopeOutput {
@@ -44,7 +52,7 @@ interface ItemBase {
 	gives: WorkflowStepValueType;
 	scope: Scope;
 	// The loops around the node, the outer first.
-	loops: string[];
+	loops: readonly string[];
 }
 
 export interface ColumnStep extends ItemBase {
@@ -84,7 +92,7 @@ export function buildColumn(
 		form.steps,
 		ROOT,
 		undefined,
-		{ outputs: [], loops: [] },
+		{ outputs: undefined, loops: [] },
 		[],
 		steps,
 	).items;
@@ -95,7 +103,7 @@ function buildBlock(
 	ref: BlockRef,
 	takes: WorkflowStepValueType | undefined,
 	outer: Scope,
-	loops: string[],
+	loops: readonly string[],
 	steps: readonly WorkflowStepDescription[] | undefined,
 ): ColumnBlock {
 	const items: ColumnItem[] = [];
@@ -128,8 +136,7 @@ function buildBlock(
 				node.kind === "for_each" ? readReference(node.start) : undefined;
 			const gives =
 				start?.kind === "output"
-					? (scope.outputs.find((output) => output.id === start.step)?.type ??
-						NETWORK)
+					? (findScopeOutput(scope, start.step)?.type ?? NETWORK)
 					: (flowing ?? NETWORK);
 			const inner: Scope =
 				node.kind === "condition"
@@ -152,26 +159,42 @@ function buildBlock(
 			);
 			item = { ...base, kind: node.kind, node, blocks, takes: flowing, gives };
 			// What a frame's body gives is in scope after it, as a condition's branches are.
-			const held = blocks.flatMap((block) => listOutputs(block.items));
-			scope = { ...scope, outputs: [...scope.outputs, ...held] };
+			for (const block of blocks) scope = addOutputs(scope, block.items);
 		}
 		items.push(item);
-		scope = {
-			...scope,
-			outputs: [...scope.outputs, { id: node.id, type: item.gives }],
-		};
+		scope = addOutput(scope, { id: node.id, type: item.gives });
 		flowing = item.gives;
 	});
 	return { ref, takes, items };
 }
 
-function listOutputs(items: readonly ColumnItem[]): ScopeOutput[] {
-	return items.flatMap((item) => [
-		{ id: item.id, type: item.gives },
-		...(item.kind === "step"
-			? []
-			: item.blocks.flatMap((block) => listOutputs(block.items))),
-	]);
+const addOutput = (scope: Scope, output: ScopeOutput): Scope => ({
+	...scope,
+	outputs: { output, earlier: scope.outputs },
+});
+
+function addOutputs(scope: Scope, items: readonly ColumnItem[]): Scope {
+	let added = scope;
+	for (const item of items) {
+		added = addOutput(added, { id: item.id, type: item.gives });
+		if (item.kind !== "step")
+			for (const block of item.blocks) added = addOutputs(added, block.items);
+	}
+	return added;
+}
+
+function findScopeOutput(scope: Scope, id: string): ScopeOutput | undefined {
+	for (let link = scope.outputs; link !== undefined; link = link.earlier)
+		if (link.output.id === id) return link.output;
+	return undefined;
+}
+
+/** A scope's outputs, the earliest first. */
+export function listScopeOutputs(scope: Scope): ScopeOutput[] {
+	const outputs: ScopeOutput[] = [];
+	for (let link = scope.outputs; link !== undefined; link = link.earlier)
+		outputs.unshift(link.output);
+	return outputs;
 }
 
 // A node that names its input reads that, not what the node above gives.
@@ -184,20 +207,10 @@ function readInputType(
 	if (node.input === undefined || node.input === null) return flowing;
 	const reference = readReference(node.input);
 	if (reference?.kind === "output") {
-		const held = scope.outputs.find((output) => output.id === reference.step);
+		const held = findScopeOutput(scope, reference.step);
 		const [field] = reference.attributes;
 		return field === undefined ? held?.type : findField(held?.type, field);
 	}
 	if (reference?.kind === "loop_input") return NETWORK;
 	return findInputParameter(step)?.type;
-}
-
-/** Every item of a column in the order the canvas draws them, frames before their insides. */
-export function flattenColumn(items: readonly ColumnItem[]): ColumnItem[] {
-	return items.flatMap((item) => [
-		item,
-		...(item.kind === "step"
-			? []
-			: flattenColumn(item.blocks.flatMap((block) => block.items))),
-	]);
 }

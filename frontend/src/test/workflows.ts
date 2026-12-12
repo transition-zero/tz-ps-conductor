@@ -1,5 +1,7 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 
 const NETWORK = { kind: "network", is_nullable: false } as const;
@@ -260,6 +262,22 @@ def raise_loop_pass(loop_input: Network) -> Finished[Network] | NextPass[Network
     )
     return NextPass(raise_output)
 `;
+
+// Biome reads a `then` key as a thenable; the form names a condition's first branch so.
+const THEN = "then";
+
+export const conditionNode = (
+	id: string,
+	condition: WorkflowConditionNode["condition"],
+	then: WorkflowNode[],
+	otherwise: WorkflowNode[] = [],
+): WorkflowConditionNode => ({
+	kind: "condition",
+	id,
+	condition,
+	[THEN]: then,
+	otherwise,
+});
 
 export const EMPTY_WORKFLOW = (name: string): WorkflowForm => ({
 	name,

@@ -13,11 +13,6 @@ export interface BlockRef {
 
 export type IdNode = Exclude<WorkflowNode, WorkflowFinishedWhenNode>;
 
-export type FrameKind = "loop_until" | "for_each" | "condition";
-
-// The form names a condition's first branch `then`, which a lint reads as a thenable.
-export const THEN = "then";
-
 export const ROOT: BlockRef = { owner: null, branch: "steps" };
 
 export function hasId(node: WorkflowNode): node is IdNode {

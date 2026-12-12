@@ -3,7 +3,6 @@ import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { THEN } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	act,
@@ -14,6 +13,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	conditionNode,
 	EMPTY_WORKFLOW,
 	RAISE_GAS,
 	RAISE_GAS_CODE,
@@ -428,15 +428,11 @@ test("draws a for each over its list", async () => {
 test("draws an If with its Then and Otherwise steps", async () => {
 	// Arrange
 	serveSteps([
-		{
-			kind: "condition",
-			id: "if-cheap",
-			condition: {
-				$compare: { left: { $var: "gas_price" }, operator: "<", right: 50 },
-			},
-			[THEN]: [{ kind: "step", id: "solve", step: "workflow.solve" }],
-			otherwise: [],
-		},
+		conditionNode(
+			"if-cheap",
+			{ $compare: { left: { $var: "gas_price" }, operator: "<", right: 50 } },
+			[{ kind: "step", id: "solve", step: "workflow.solve" }],
+		),
 	]);
 
 	// Act

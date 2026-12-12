@@ -1,8 +1,11 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { expect, test } from "vitest";
-import { THEN } from "@/features/workflows/form";
-import { buildColumn, flattenColumn } from "@/features/workflows/layout";
-import { RAISE_GAS, WORKFLOW_STEPS } from "@/test/workflows";
+import {
+	buildColumn,
+	type ColumnItem,
+	listScopeOutputs,
+} from "@/features/workflows/layout";
+import { conditionNode, RAISE_GAS, WORKFLOW_STEPS } from "@/test/workflows";
 
 const form = (steps: WorkflowForm["steps"]): WorkflowForm => ({
 	name: "sketch",
@@ -10,8 +13,20 @@ const form = (steps: WorkflowForm["steps"]): WorkflowForm => ({
 	steps,
 });
 
-const byId = (column: ReturnType<typeof buildColumn>, id: string) =>
-	flattenColumn(column).find((item) => item.id === id);
+const byId = (
+	items: readonly ColumnItem[],
+	id: string,
+): ColumnItem | undefined => {
+	for (const item of items) {
+		if (item.id === id) return item;
+		if (item.kind === "step") continue;
+		for (const block of item.blocks) {
+			const found = byId(block.items, id);
+			if (found !== undefined) return found;
+		}
+	}
+	return undefined;
+};
 
 test("lays a loop out as a frame whose body reads what flows into it", () => {
 	// Act
@@ -38,33 +53,32 @@ test("puts what is above a node, and its loops, in its scope", () => {
 
 	// Assert
 	const raise = byId(column, "raise");
-	expect(raise?.scope.outputs.map((output) => output.id)).toEqual([
-		"load",
-		"solve",
-	]);
+	expect(
+		listScopeOutputs(raise?.scope ?? { outputs: undefined, loops: [] }).map(
+			(output) => output.id,
+		),
+	).toEqual(["load", "solve"]);
 	expect(raise?.scope.loops).toEqual([
 		{ id: "raise-loop", kind: "loop_until" },
 	]);
 	const save = byId(column, "save");
-	expect(save?.scope.outputs.map((output) => output.id)).toEqual([
-		"load",
-		"solve",
-		"raise",
-		"raise-loop",
-	]);
+	expect(
+		listScopeOutputs(save?.scope ?? { outputs: undefined, loops: [] }).map(
+			(output) => output.id,
+		),
+	).toEqual(["load", "solve", "raise", "raise-loop"]);
 });
 
 test("lays out a condition's two branches with the same input", () => {
 	// Arrange
 	const sketch = form([
 		{ kind: "step", id: "load", step: "workflow.load", input: { $var: "b" } },
-		{
-			kind: "condition",
-			id: "if",
-			condition: true,
-			[THEN]: [{ kind: "step", id: "solve", step: "workflow.solve" }],
-			otherwise: [{ kind: "step", id: "calc", step: "workflow.calculate" }],
-		},
+		conditionNode(
+			"if",
+			true,
+			[{ kind: "step", id: "solve", step: "workflow.solve" }],
+			[{ kind: "step", id: "calc", step: "workflow.calculate" }],
+		),
 	]);
 
 	// Act
@@ -110,10 +124,10 @@ test("takes a for-each's start over what flows in", () => {
 
 test("leaves the finished-when test out of the column", () => {
 	// Act
-	const items = flattenColumn(buildColumn(RAISE_GAS, WORKFLOW_STEPS));
+	const column = buildColumn(RAISE_GAS, WORKFLOW_STEPS);
 
 	// Assert
-	const loop = items.find((item) => item.id === "raise-loop");
+	const loop = byId(column, "raise-loop");
 	expect(
 		loop?.kind === "loop_until" &&
 			loop.blocks[0]?.items.map((item) => item.kind),
@@ -154,18 +168,4 @@ test("lays out a step the catalog lacks with an unknown output", () => {
 	const odd = column[0];
 	expect(odd?.kind === "step" && odd.step).toBeUndefined();
 	expect(odd?.gives.kind).toBe("unknown");
-});
-
-test("flattens frames before their insides", () => {
-	// Act
-	const items = flattenColumn(buildColumn(RAISE_GAS, WORKFLOW_STEPS));
-
-	// Assert
-	expect(items.map((item) => item.id)).toEqual([
-		"load",
-		"raise-loop",
-		"solve",
-		"raise",
-		"save",
-	]);
 });
