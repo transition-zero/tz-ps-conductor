@@ -10621,6 +10621,10 @@ msgid "The server could not start the export. Try again."
 msgstr "The server could not start the export. Try again."
 
 #: src/features/workflows/use-save-workflow.ts
+msgid "The server did not answer."
+msgstr "The server did not answer."
+
+#: src/features/workflows/use-save-workflow.ts
 msgid "The server did not answer. Your changes are kept in this browser."
 msgstr "The server did not answer. Your changes are kept in this browser."
 

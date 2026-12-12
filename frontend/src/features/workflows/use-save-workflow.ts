@@ -69,7 +69,6 @@ export function useSaveWorkflow(): {
 			description,
 			type: "error",
 		});
-	const noAnswer = t`The server did not answer. Your changes are kept in this browser.`;
 	const mutation = useMutation({
 		mutationKey,
 		mutationFn: async (
@@ -170,7 +169,12 @@ export function useSaveWorkflow(): {
 						},
 					},
 				}));
-			refuse(problem?.detail ?? noAnswer);
+			refuse(
+				problem?.detail ??
+					(useWorkflowDrafts.getState().refused
+						? t`The server did not answer.`
+						: t`The server did not answer. Your changes are kept in this browser.`),
+			);
 		},
 	});
 	const save = useCallback(() => {

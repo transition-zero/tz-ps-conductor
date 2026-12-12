@@ -799,6 +799,30 @@ test("says when the server did not answer", async () => {
 	).toBeVisible();
 });
 
+test("says only that the server did not answer when the browser refused the changes", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(() => {
+			throw HttpResponse.error();
+		}),
+	);
+	await open();
+	await inputs();
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	editStored(50);
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("Could not save the workflow")).toBeVisible();
+	expect(screen.getByText("The server did not answer.")).toBeVisible();
+	expect(screen.queryByText(/kept in this browser/)).toBeNull();
+});
+
 test("keeps a new workflow whose name was taken since", async () => {
 	// Arrange
 	await useWorkflowDrafts
