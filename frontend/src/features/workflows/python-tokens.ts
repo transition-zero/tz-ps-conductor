@@ -1,3 +1,5 @@
+import { PYTHON_KEYWORDS } from "@/features/workflows/constants";
+
 export type PythonTokenKind =
 	| "comment"
 	| "string"
@@ -13,31 +15,17 @@ export interface PythonToken {
 	kind: PythonTokenKind;
 }
 
-const KEYWORDS = new Set([
-	"and",
-	"as",
-	"def",
-	"elif",
-	"else",
+const KEYWORDS: ReadonlySet<string> = new Set([
+	...PYTHON_KEYWORDS,
 	"False",
-	"for",
-	"from",
-	"if",
-	"import",
-	"in",
-	"is",
-	"lambda",
 	"None",
-	"not",
-	"or",
-	"return",
 	"True",
 ]);
 
 const BUILT_IN_TYPES = new Set(["bool", "float", "int", "list", "str"]);
 
 const PIECE =
-	/(#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b)|([A-Za-z_][A-Za-z0-9_]*)/gi;
+	/(#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b)|([\p{L}\p{Nl}_][\p{L}\p{N}\p{Mn}\p{Mc}\p{Pc}]*)/giu;
 
 /** Reads one line at a time, so a string that spans lines is not coloured; the generator writes none. */
 export function listPythonTokens(line: string): PythonToken[] {
@@ -60,7 +48,7 @@ function readKind(match: RegExpMatchArray, rest: string): PythonTokenKind {
 	if (match[3] !== undefined) return "number";
 	const word = match[0];
 	if (KEYWORDS.has(word)) return "keyword";
-	if (/^[A-Z]/.test(word) || BUILT_IN_TYPES.has(word)) return "type";
+	if (/^\p{Lu}/u.test(word) || BUILT_IN_TYPES.has(word)) return "type";
 	if (rest.startsWith("(")) return "function";
 	if (/^=(?!=)/.test(rest)) return "attribute";
 	return "plain";

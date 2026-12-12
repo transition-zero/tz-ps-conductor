@@ -82,3 +82,19 @@ test("an escaped quote stays inside its string", () => {
 		'string:"save"',
 	]);
 });
+
+test("colours every Python keyword", () => {
+	// Act
+	const coloured = listColoured("    pass");
+
+	// Assert
+	expect(coloured).toEqual(["keyword:pass"]);
+});
+
+test("reads a Unicode identifier as one token", () => {
+	// Act
+	const coloured = listColoured("    λsolve_output = λsolve(net)");
+
+	// Assert
+	expect(coloured).toEqual(["function:λsolve"]);
+});
