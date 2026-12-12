@@ -1,0 +1,106 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
+import { useContext } from "react";
+import {
+	duplicateNode,
+	findPlace,
+	getBlock,
+	listOwners,
+	listShown,
+	moveNode,
+	moveTo,
+	type Place,
+	removeNode,
+} from "@/features/workflows/form";
+import {
+	findInputParameter,
+	findStep,
+	readKeyword,
+	stepListQueryOptions,
+} from "@/features/workflows/steps";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
+import { toast } from "@/ui/toast";
+
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
+/**
+ * What the menu, the shortcuts, the drag and the Step tab do to the node `id`. Each
+ * change works from the form it is given; a duplicate or a move selects and focuses the
+ * node, and a delete focuses the node after it, else the one before.
+ */
+export function useWorkflowNodeActions(id: string) {
+	const { t } = useLingui();
+	const { form, edit } = useWorkflowEditing();
+	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const navigate = routeApi.useNavigate();
+	const selected = routeApi.useSearch({ select: (search) => search.step });
+	const stop = useContext(WorkflowTreeStop);
+	const place = form === null ? undefined : findPlace(form, id);
+	const shown =
+		form === null || place === undefined
+			? []
+			: listShown(getBlock(form, place.block));
+	const select = (next: string) => {
+		void navigate({
+			search: (prev) => ({ ...prev, step: next }),
+			replace: true,
+		});
+		stop.focus(next);
+	};
+	const move = (change: Parameters<typeof edit>[0]) => {
+		edit(change);
+		select(id);
+	};
+	const readsPrevious = (held: WorkflowStepNode) => {
+		const first = findInputParameter(findStep(steps, held.step));
+		return first !== undefined && readKeyword(held, first.name) === undefined;
+	};
+	return {
+		canMoveUp: place !== undefined && place.index > 0,
+		canMoveDown: place !== undefined && place.index < shown.length - 1,
+		canRemove: steps !== undefined,
+		moveUp: () => move((current) => moveNode(current, id, -1)),
+		moveDown: () => move((current) => moveNode(current, id, 1)),
+		moveTo: (to: Place) => move((current) => moveTo(current, id, to)),
+		duplicate: () => {
+			let copy: string | undefined;
+			edit((current) => {
+				const duplicated = duplicateNode(current, id);
+				copy = duplicated.id;
+				return duplicated.form;
+			});
+			if (copy !== undefined) select(copy);
+		},
+		remove: () => {
+			if (form === null || steps === undefined) return;
+			const removal = removeNode(form, id, readsPrevious);
+			if ("blockedBy" in removal) {
+				const { blockedBy } = removal;
+				toast.add({
+					title: t`${id} cannot be deleted: ${blockedBy} after it reads it.`,
+					type: "error",
+				});
+				return;
+			}
+			const index = place?.index ?? 0;
+			const next =
+				shown[index + 1]?.id ?? shown[index - 1]?.id ?? place?.block.owner;
+			edit((current) => {
+				const removed = removeNode(current, id, readsPrevious);
+				return "form" in removed ? removed.form : current;
+			});
+			if (
+				selected !== undefined &&
+				(selected === id || listOwners(form, selected).includes(id))
+			)
+				void navigate({
+					search: (prev) => ({ ...prev, step: undefined }),
+					replace: true,
+				});
+			if (next != null) stop.focus(next);
+		},
+	};
+}

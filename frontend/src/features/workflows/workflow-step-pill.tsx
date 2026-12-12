@@ -4,8 +4,10 @@ import { STEP_ICONS } from "@/features/workflows/constants";
 import type { ColumnStep } from "@/features/workflows/layout";
 import { stepLabel } from "@/features/workflows/steps";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
+import { useWorkflowNodeShortcuts } from "@/features/workflows/use-workflow-node-shortcuts";
 import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
 import { stepTone } from "@/features/workflows/utils";
+import { WorkflowNodeToolbar } from "@/features/workflows/workflow-node-toolbar";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import { WorkflowStepSentence } from "@/features/workflows/workflow-step-sentence";
 import { cn } from "@/lib/utils";
@@ -20,6 +22,7 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 	const problems = useStepProblems(node.id);
 	const isRefused = problems.length > 0;
 	const problemsId = useId();
+	const shortcuts = useWorkflowNodeShortcuts(node.id);
 	return (
 		<div
 			role="treeitem"
@@ -31,8 +34,11 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 			data-workflow-node={node.id}
 			onFocus={onFocus}
 			onClick={onClick}
-			onKeyDown={onKeyDown}
-			className="group w-fit max-w-4xl cursor-pointer outline-none"
+			onKeyDown={(event) => {
+				if (event.target === event.currentTarget && shortcuts(event)) return;
+				onKeyDown(event);
+			}}
+			className="group relative w-fit max-w-4xl cursor-pointer outline-none"
 		>
 			<div
 				className={cn(
@@ -52,6 +58,14 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 				<span className="ms-0.5 font-mono text-xs text-foreground-faint">
 					{node.id}
 				</span>
+			</div>
+			<div
+				className={cn(
+					"invisible absolute start-full top-0 z-10 ps-2 group-focus-within:visible group-hover:visible has-data-popup-open:visible",
+					isSelected && "visible",
+				)}
+			>
+				<WorkflowNodeToolbar id={node.id} />
 			</div>
 			{isRefused && (
 				<div className="flex">

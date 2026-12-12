@@ -14,11 +14,13 @@ import {
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { readReference } from "@/features/workflows/values";
+import { WorkflowNodeToolbar } from "@/features/workflows/workflow-node-toolbar";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import {
 	WorkflowValueChip,
 	type WorkflowValueTone,
 } from "@/features/workflows/workflow-value-chip";
+import { cn } from "@/lib/utils";
 
 function Glue({ children }: { children: ReactNode }) {
 	return <span className="text-xs text-foreground-faint">{children}</span>;
@@ -47,9 +49,11 @@ function Slot({
 export function WorkflowFrameHeader({
 	item,
 	label,
+	isSelected,
 }: {
 	item: ColumnFrame;
 	label: string;
+	isSelected: boolean;
 }) {
 	const { t } = useLingui();
 	const { node } = item;
@@ -143,7 +147,7 @@ export function WorkflowFrameHeader({
 		);
 	}
 	return (
-		<div className="flex items-start gap-3 py-2">
+		<div className="group/header flex items-start gap-3 py-2">
 			<div className="grid min-w-0 flex-1 gap-1">
 				<span className="flex min-h-7 min-w-0 flex-wrap items-center gap-1.5">
 					<WorkflowStepIcon tone="node" icon={FRAME_ICONS[node.kind]} />
@@ -160,6 +164,13 @@ export function WorkflowFrameHeader({
 			<span className="flex h-7 shrink-0 items-center font-mono text-xs text-foreground-faint">
 				{node.id}
 			</span>
+			<WorkflowNodeToolbar
+				id={node.id}
+				className={cn(
+					"invisible -my-0.5 group-hover/header:visible group-focus-visible/frame:visible focus-within:visible has-data-popup-open:visible",
+					isSelected && "visible",
+				)}
+			/>
 		</div>
 	);
 }

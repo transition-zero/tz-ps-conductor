@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useId } from "react";
 import type { ColumnFrame } from "@/features/workflows/layout";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
+import { useWorkflowNodeShortcuts } from "@/features/workflows/use-workflow-node-shortcuts";
 import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowFrameHeader } from "@/features/workflows/workflow-frame-header";
@@ -22,6 +23,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	const problems = useStepProblems(node.id);
 	const isRefused = problems.length > 0;
 	const problemsId = useId();
+	const shortcuts = useWorkflowNodeShortcuts(node.id);
 	return (
 		<div
 			role="treeitem"
@@ -34,14 +36,17 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			data-workflow-node={node.id}
 			onFocus={onFocus}
 			onClick={onClick}
-			onKeyDown={onKeyDown}
+			onKeyDown={(event) => {
+				if (event.target === event.currentTarget && shortcuts(event)) return;
+				onKeyDown(event);
+			}}
 			className={cn(
-				"w-full max-w-5xl min-w-0 cursor-pointer rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 outline-none transition-colors duration-200 focus-visible:border-brand motion-reduce:transition-none",
+				"group/frame w-full max-w-5xl min-w-0 cursor-pointer rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 outline-none transition-colors duration-200 focus-visible:border-brand motion-reduce:transition-none",
 				isSelected && "border-brand ring-3 ring-brand-soft",
 				isRefused && "border-destructive",
 			)}
 		>
-			<WorkflowFrameHeader item={item} label={label} />
+			<WorkflowFrameHeader item={item} label={label} isSelected={isSelected} />
 			{isRefused && (
 				<ul
 					id={problemsId}
