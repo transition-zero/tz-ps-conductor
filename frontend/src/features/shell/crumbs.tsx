@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useMatch } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
@@ -17,6 +18,7 @@ import {
 	getGetWorkflowQueryKey,
 	getGetWorkflowQueryOptions,
 	getListWorkflowVersionsQueryOptions,
+	getWorkflow,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	type ReactElement,
@@ -959,16 +961,19 @@ function WorkflowVersionList({
 		versions.data?.items.some((each) => each.version_id === storedId) === true;
 	const reread = useQuery({
 		queryKey: ["workflow-behind", project, name, head],
-		queryFn: async () => {
+		queryFn: async ({ signal }) => {
+			const key = getGetWorkflowQueryKey(project, name);
 			// A read under way may have started before the newer version was saved.
-			await queryClient.cancelQueries({
-				queryKey: getGetWorkflowQueryKey(project, name),
-				exact: true,
-			});
-			await queryClient.fetchQuery({
-				...getGetWorkflowQueryOptions(project, name),
-				staleTime: 0,
-			});
+			await queryClient.cancelQueries({ queryKey: key, exact: true });
+			// Not through the cache's own read, which a restore's answer cancels, and a
+			// cancelled read settles with the older version cached.
+			const read = await getWorkflow(project, name, undefined, { signal });
+			queryClient.setQueryData<StoredWorkflow>(key, (held) =>
+				held !== undefined &&
+				held.version.version_number > read.version.version_number
+					? held
+					: read,
+			);
 			return null;
 		},
 		enabled: isBehind,

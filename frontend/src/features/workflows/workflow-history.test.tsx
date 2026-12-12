@@ -9,6 +9,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -271,6 +272,46 @@ test("reads the workflow again past an older read under way when the versions sh
 	release();
 	await waitFor(() => expect(reads).toBe(2));
 	expect(await badge("V4, open versions")).toBeVisible();
+});
+
+test("reads the workflow again when a restore's answer cancels the read of a newer one", async () => {
+	// Arrange
+	serve([V1, V2, V3], V3);
+	const { queryClient } = await open();
+	await badge("V3, open versions");
+	const { waiting, release } = gate();
+	onTestFinished(release);
+	let reads = 0;
+	server.use(
+		getGetWorkflowMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw new Error("Not served");
+			reads += 1;
+			if (reads === 1) await waiting;
+			return V4;
+		}),
+		getListWorkflowVersionsMockHandler({
+			items: [V1, V2, V3, V4].map((each) => each.version),
+		}),
+	);
+	const menu = await openList();
+	await waitFor(() => expect(reads).toBe(1));
+
+	// Act
+	await act(async () => {
+		await queryClient.cancelQueries({
+			queryKey: getGetWorkflowQueryOptions("Demo", "raise-gas").queryKey,
+			exact: true,
+		});
+	});
+	release();
+
+	// Assert
+	expect(await badge("V4, open versions")).toBeVisible();
+	const latest = await within(menu).findByRole("menuitem", {
+		name: /^v4Latest/,
+	});
+	expect(latest).not.toHaveAttribute("aria-disabled");
 });
 
 test("offers no way back to the latest version the workflow read is still behind", async () => {
