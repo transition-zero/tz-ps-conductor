@@ -364,8 +364,8 @@ here, in the same pull request.
 | 10 | Delete a workflow run | Missing | Draft PRs #2016, #2011 | later |
 | 11 | Save a step's network output | Covered (`:save-step-output`, `saved-versions`) | — | later |
 | 12 | A rename moves the version history; whether the workflow's runs follow it is not stated. The menu rung checks, and if they stay under the old name, adds the fix here | Unknown | — | 10 |
-| 19 | The check's refusals carry `position` and `end`, as a save's do, so an expression's refusal is underlined without parsing the message | Missing; check's `PlacedError` has neither | None | 4c |
-| 20 | The 412 a stale save answers names the newer version, for "Someone saved version N" | Unknown; else the UI re-reads the workflow | — | 4c |
+| 19 | A workflow refusal carries `position` and `end`, from check and from save, so an expression's refusal is underlined without parsing "at position N" from the message | Missing; check's `PlacedError` has neither, and a save's `invalid-workflow` errors carry them only in the schema (only `invalid-constraints` and `invalid-derived-values` set them) | None | later; 4c reads the message meanwhile |
+| 20 | The 412 a stale save answers names the newer version, for "Someone saved version N" | Missing as a field: the `detail` names the newer version id in prose only; 4c re-reads `GET …/workflows/{name}` for its number | None | later |
 | 21 | Expression completions from a framework alone, for a workflow with no fixed network | Missing; offers need a network | None | later |
 | 22 | An optional version title on save | Missing; `title` is required | None | later |
 | 23 | A control for `attribute_changes` parameters | The catalog lists the kind; the prototype had no control | — | 4b |
@@ -374,6 +374,7 @@ here, in the same pull request.
 | 26 | The step catalog names a model parameter's class, so the reference menu can tell two model types apart as the check does | Missing; a model type carries only its fields | None | later |
 | 27 | The step catalog gives a mapping parameter's value type, so a `dict[str, str]` row typed `2030` is written as text | Missing; a mapping carries no value type | None | later |
 | 28 | The step catalog carries a display label for each step parameter, so a parameter's name can be translated; today the client humanises the Python identifier | Missing; parameters carry only their name | None | later |
+| 29 | Check and save refuse a Save step that names neither or both of `as_new_version_of` and `as_new_network`, as a run does | Missing; only `validate_save_target`, at run time | None | later; 4c checks it in the client |
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
