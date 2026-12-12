@@ -101,6 +101,21 @@ export function readChange(
 export const readChangeOf = (value: WorkflowValue | undefined) =>
 	readChange(value) ?? { operation: "$set" as const, operand: value ?? null };
 
+/** The operand an add or scale keeps from a set: a number or a reference stays, other text or booleans give way to 0 or 1. */
+export const operandFor = (
+	operation: ChangeOperation,
+	operand: WorkflowValue,
+): WorkflowValue => {
+	if (
+		operation === "$set" ||
+		operand === null ||
+		typeof operand === "number" ||
+		readReference(operand) !== undefined
+	)
+		return operand;
+	return operation === "$add" ? 0 : 1;
+};
+
 const CHANGE_SIGNS = { $set: "=", $add: "+", $scale: "×" } as const;
 
 // How tightly each form binds, as in Python: an operand that binds looser is bracketed.

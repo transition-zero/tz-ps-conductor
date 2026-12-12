@@ -835,6 +835,53 @@ test("keeps a change typed in the Step tab from taking a parameter's name", asyn
 	expect(draftNode("raise")).toBeUndefined();
 });
 
+test.each([
+	["add", "$add", 0],
+	["scale", "$scale", 1],
+])(
+	"switching a set text to %s writes a number the field can change",
+	async (word, operation, number) => {
+		// Arrange
+		server.use(...GENERATOR_HANDLERS);
+		server.use(
+			getGetWorkflowMockHandler(
+				storedWorkflow("raise-gas", {
+					...RAISE_GAS,
+					steps: [
+						{
+							kind: "step",
+							id: "raise",
+							step: "workflow.change",
+							keywords: {
+								component_type: "Generator",
+								name: "gas",
+								carrier: { $set: "on" },
+							},
+						},
+					],
+				}),
+			),
+		);
+		await open("raise");
+		const step = await pane();
+
+		// Act
+		await userEvent.click(await step.findByRole("button", { name: word }));
+
+		// Assert
+		expect(draftNode("raise")).toMatchObject({
+			keywords: { carrier: { [operation]: number } },
+		});
+		const amount = step.getByLabelText("Amount of carrier");
+		expect(amount).toHaveValue(String(number));
+		await userEvent.clear(amount);
+		await typeIn(amount, "5");
+		expect(draftNode("raise")).toMatchObject({
+			keywords: { carrier: { [operation]: 5 } },
+		});
+	},
+);
+
 test("edits each change: how, amount and attribute", async () => {
 	// Arrange
 	server.use(...GENERATOR_HANDLERS);

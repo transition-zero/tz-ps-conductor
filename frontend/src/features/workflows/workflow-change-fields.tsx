@@ -11,6 +11,8 @@ import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { nextAttribute, workflowFramework } from "@/features/workflows/utils";
 import {
 	buildReferenceValue,
+	type ChangeOperation,
+	operandFor,
 	type Reference,
 	readChangeOf,
 	readReference,
@@ -185,7 +187,12 @@ export function WorkflowChangeFields({
 								onValueChange={(next) => {
 									const [chosen] = next;
 									if (chosen !== undefined && chosen !== change.operation)
-										write(name, { [chosen]: change.operand });
+										write(name, {
+											[chosen]: operandFor(
+												chosen as ChangeOperation,
+												change.operand,
+											),
+										});
 								}}
 							>
 								{CHANGE_OPERATIONS.map((each) => (

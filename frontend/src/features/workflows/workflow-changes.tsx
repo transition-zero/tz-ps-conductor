@@ -12,7 +12,7 @@ import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { nextAttribute, workflowFramework } from "@/features/workflows/utils";
-import { readChangeOf } from "@/features/workflows/values";
+import { operandFor, readChangeOf } from "@/features/workflows/values";
 import { WorkflowPicker } from "@/features/workflows/workflow-picker";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
 import { cn } from "@/lib/utils";
@@ -60,7 +60,8 @@ export function WorkflowChanges({
 					<Select
 						value={change.operation}
 						onValueChange={(next) => {
-							if (next !== null) write(name, { [next]: change.operand });
+							if (next !== null)
+								write(name, { [next]: operandFor(next, change.operand) });
 						}}
 					>
 						<SelectTrigger

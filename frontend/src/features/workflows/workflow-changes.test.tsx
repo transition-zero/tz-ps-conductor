@@ -131,6 +131,35 @@ test("changes how an attribute changes", async () => {
 	expect(keywordsOf("raise")).toMatchObject({ p_nom: { $scale: 20 } });
 });
 
+test.each([
+	["add", "$add", 0],
+	["scale", "$scale", 1],
+])(
+	"switching a set text to %s writes a number the editor can change",
+	async (word, operation, number) => {
+		// Arrange
+		serve({ ...RAISE_GAS, steps: [load, change({ carrier: { $set: "on" } })] });
+		await open();
+		const step = await pill("Change step raise");
+
+		// Act
+		await pressOpen(
+			within(step).getByRole("combobox", { name: "How carrier changes" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: word }));
+
+		// Assert
+		expect(keywordsOf("raise")).toMatchObject({
+			carrier: { [operation]: number },
+		});
+		await userEvent.click(
+			await within(step).findByRole("button", { name: "Amount of carrier" }),
+		);
+		await typeInto("Amount of carrier", "5{Enter}");
+		expect(keywordsOf("raise")).toMatchObject({ carrier: { [operation]: 5 } });
+	},
+);
+
 test("offers the component type's input attributes", async () => {
 	// Arrange
 	await open();
