@@ -27,6 +27,6 @@ export function useWorkflowRunStatusLabels(): Record<
 		failed: plain("failed"),
 		cancelled: plain("cancelled"),
 		not_converged: { word: t`Not converged`, dot: "succeeded", partly: true },
-		stopped: { word: t`Stopped`, dot: "cancelled", partly: false },
+		stopped: { word: t`Stopped`, dot: "cancelled", partly: true },
 	};
 }

@@ -2368,6 +2368,10 @@ msgstr "{what} over time"
 msgid "{wide}() also reads components other than {many}. Name the component: {wide}({0})."
 msgstr "{wide}() also reads components other than {many}. Name the component: {wide}({0})."
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "{word} · {elapsed}"
+msgstr "{word} · {elapsed}"
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
 msgid "{word} on v{0}"
@@ -5829,6 +5833,10 @@ msgstr "Facts"
 msgid "Failed"
 msgstr "Failed"
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Failed · {detail}"
+msgstr "Failed · {detail}"
+
 #: src/features/runs/run-status-label.tsx
 msgid "Failed · {reason}"
 msgstr "Failed · {reason}"
@@ -6547,8 +6555,13 @@ msgstr "infeasible"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-failure-words.ts
+#: src/features/workflows/use-workflow-node-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
+
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Infeasible · {detail}"
+msgstr "Infeasible · {detail}"
 
 #: src/features/solve/solver-log.tsx
 msgid "Info"
@@ -8075,6 +8088,7 @@ msgstr "Not available on this computer"
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
 #: src/features/workflows/use-workflow-run-status-labels.ts
 msgid "Not converged"
 msgstr "Not converged"
@@ -8100,6 +8114,7 @@ msgstr "Not picked"
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/projects/project-details.tsx
 #: src/features/runs/run-controls.tsx
+#: src/features/workflows/use-workflow-node-status-labels.ts
 msgid "Not run"
 msgstr "Not run"
 
@@ -9194,6 +9209,15 @@ msgstr "retries exhausted"
 msgid "Retries exhausted"
 msgstr "Retries exhausted"
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Reused"
+msgstr "Reused"
+
+#. placeholder {0}: shortId(source)
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Reused from run {0}"
+msgstr "Reused from run {0}"
+
 #: src/features/statistics/utils.ts
 msgid "Revenue"
 msgstr "Revenue"
@@ -9986,6 +10010,10 @@ msgstr "Skip"
 msgid "Skip setup"
 msgstr "Skip setup"
 
+#: src/features/workflows/use-workflow-node-status-labels.ts
+msgid "Skipped"
+msgstr "Skipped"
+
 #: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Slack"
@@ -10344,6 +10372,7 @@ msgid "Stop following"
 msgstr "Stop following"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/workflows/use-workflow-node-status-labels.ts
 #: src/features/workflows/use-workflow-run-status-labels.ts
 msgid "Stopped"
 msgstr "Stopped"
