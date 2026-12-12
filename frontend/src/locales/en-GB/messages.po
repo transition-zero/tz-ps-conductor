@@ -10632,6 +10632,7 @@ msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
 
 #: src/features/workflows/workflow-change-fields.tsx
+#: src/features/workflows/workflow-changes.tsx
 msgid "The step already sets {to}."
 msgstr "The step already sets {to}."
 

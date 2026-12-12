@@ -110,10 +110,10 @@ export function WorkflowChanges({
 						]}
 						onTyped={{
 							label: (text) => t`Use ${text}`,
-							refusal: (text) =>
-								text !== name && taken.includes(text)
-									? t`The step already sets ${text}.`
-									: problemWith(text),
+							refusal: (to) =>
+								to !== name && taken.includes(to)
+									? t`The step already sets ${to}.`
+									: problemWith(to),
 							onSelect: (text) =>
 								text !== name &&
 								!taken.includes(text) &&
