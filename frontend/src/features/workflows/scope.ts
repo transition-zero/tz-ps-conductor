@@ -235,6 +235,10 @@ export function isComparable(
 	return isFitting(left, right) || isFitting(right, left);
 }
 
+/** Whether a read of `type` may be a count: a whole number, or a type not known. */
+export const isWholeNumber = (type: WorkflowStepValueType): boolean =>
+	type.kind === "unknown" || (type.kind === "integer" && !type.is_nullable);
+
 /** The type a reference reads where `scope` says; undefined where it cannot read it. */
 export function referenceType(
 	reference: Reference | undefined,

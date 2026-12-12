@@ -185,6 +185,33 @@ test("reads a loop's pass limit from an input", async () => {
 	});
 });
 
+test("disables a boolean input as a loop's pass limit", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		variables: [...RAISE_GAS.variables, { name: "flag", type: "bool" }],
+	});
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "Read most passes of raise-loop from…",
+		}),
+	);
+
+	await userEvent.click(
+		await screen.findByRole("option", {
+			name: /^Show \d+ more that do not fit/,
+		}),
+	);
+
+	// Assert
+	const option = await screen.findByRole("option", { name: /^flag/ });
+	expect(option).toHaveAttribute("aria-disabled", "true");
+});
+
 test("changes what a loop does at its limit", async () => {
 	// Arrange
 	await open();

@@ -19,6 +19,7 @@ import {
 import {
 	findScope,
 	findTestScope,
+	isWholeNumber,
 	readsGone,
 	type Scope,
 } from "@/features/workflows/scope";
@@ -191,6 +192,7 @@ export function WorkflowFramePane({
 						<span className={FRAME_FIELD_CLASS}>
 							<WorkflowValueControl
 								type={INTEGER}
+								wants={isWholeNumber}
 								atLeast={1}
 								value={node.max_passes ?? undefined}
 								scope={scope}
