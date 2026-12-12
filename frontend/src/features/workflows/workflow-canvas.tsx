@@ -112,62 +112,63 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 						</WorkflowAddGap>
 					</WorkflowTreeStop>
 				) : (
-					<div
-						role="tree"
-						aria-label={t`Workflow steps`}
-						onKeyDown={(event) => {
-							// A popover's keys bubble here through the portal.
-							if (
-								!(event.target instanceof Node) ||
-								!event.currentTarget.contains(event.target)
-							)
-								return;
-							if (
-								event.defaultPrevented ||
-								event.altKey ||
-								event.metaKey ||
-								event.ctrlKey ||
-								event.shiftKey
-							)
-								return;
-							if (event.key === "Escape") clear();
-							if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-							const items = [
-								...event.currentTarget.querySelectorAll<HTMLElement>(
-									"[role=treeitem]",
-								),
-							];
-							const active = document.activeElement;
-							const at =
-								active instanceof HTMLElement ? items.indexOf(active) : -1;
-							const next = items[at + (event.key === "ArrowDown" ? 1 : -1)];
-							if (at === -1 || next === undefined) return;
-							event.preventDefault();
-							next.focus();
-						}}
-						className="flex w-full flex-1 flex-col items-start"
+					<WorkflowTreeStop
+						value={{ id: stop, move: setFocused, focus: setToFocus }}
 					>
-						<WorkflowTreeStop
-							value={{ id: stop, move: setFocused, focus: setToFocus }}
+						<DragDropProvider
+							// Its handle attributes would give each node a second tab stop and
+							// a role the tree does not have; the announcer speaks for it.
+							plugins={(defaults) =>
+								defaults.filter((plugin) => plugin !== Accessibility)
+							}
 						>
-							<DragDropProvider
-								// Its handle attributes would give each node a second tab stop and
-								// a role the tree does not have; the announcer speaks for it.
-								plugins={(defaults) =>
-									defaults.filter((plugin) => plugin !== Accessibility)
-								}
+							<div
+								role="tree"
+								aria-label={t`Workflow steps`}
+								onKeyDown={(event) => {
+									// A popover's keys bubble here through the portal.
+									if (
+										!(event.target instanceof Node) ||
+										!event.currentTarget.contains(event.target)
+									)
+										return;
+									if (
+										event.defaultPrevented ||
+										event.altKey ||
+										event.metaKey ||
+										event.ctrlKey ||
+										event.shiftKey
+									)
+										return;
+									if (event.key === "Escape") clear();
+									if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+										return;
+									const items = [
+										...event.currentTarget.querySelectorAll<HTMLElement>(
+											"[role=treeitem]",
+										),
+									];
+									const active = document.activeElement;
+									const at =
+										active instanceof HTMLElement ? items.indexOf(active) : -1;
+									const next = items[at + (event.key === "ArrowDown" ? 1 : -1)];
+									if (at === -1 || next === undefined) return;
+									event.preventDefault();
+									next.focus();
+								}}
+								className="flex w-full flex-1 flex-col items-start"
 							>
-								<WorkflowDragAnnouncer />
-								<p id={DRAG_HELP_ID} hidden>
-									{t`Drag with the pointer to move this step. Its menu moves it from the keyboard.`}
-								</p>
 								<WorkflowBlock block={{ ref: ROOT, items: column }} />
 								<DragOverlay dropAnimation={null}>
 									{(source) => <WorkflowDragPreview id={String(source.id)} />}
 								</DragOverlay>
-							</DragDropProvider>
-						</WorkflowTreeStop>
-					</div>
+							</div>
+							<WorkflowDragAnnouncer />
+							<p id={DRAG_HELP_ID} hidden>
+								{t`Drag with the pointer to move this step. Its menu moves it from the keyboard.`}
+							</p>
+						</DragDropProvider>
+					</WorkflowTreeStop>
 				)}
 			</div>
 		</ScrollArea>
