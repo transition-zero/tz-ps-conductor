@@ -10,7 +10,7 @@ export type WorkflowValueReading<T> =
 
 /**
  * A chip that opens one text box. Enter, or a click outside, writes what it reads;
- * Escape drops it. A text it cannot read stays open with its problem on Enter.
+ * Escape drops it. A text it cannot read stays open with its problem.
  * `onDismiss` runs when it closes with nothing written.
  */
 export function WorkflowValuePopover<T>({
@@ -57,11 +57,9 @@ export function WorkflowValuePopover<T>({
 				if (next) {
 					setDraft(text);
 					setProblem(undefined);
-				} else {
-					const isWritten =
-						details.reason !== "escape-key" && draft !== text && commit();
-					if (!isWritten) onDismiss?.();
-				}
+				} else if (details.reason !== "escape-key" && draft !== text) {
+					if (!commit()) return;
+				} else onDismiss?.();
 				setOpen(next);
 			}}
 		>
