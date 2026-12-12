@@ -159,6 +159,15 @@ function listPreviousReads(
 const previousName = (step: string, attributes: readonly string[]) =>
 	[`previous_${pythonName(step)}`, ...attributes].join("_");
 
+const listIntroducedNames = (
+	id: string,
+	kind: IdNode["kind"],
+	previous: readonly (readonly string[])[],
+) => [
+	...listGeneratedNames(id, kind),
+	...previous.map((attributes) => previousName(id, attributes)),
+];
+
 /**
  * The name the generated module would give a node `id` of `kind` that something else
  * already holds, as the server's `validate_module_names` rules. `self` is the node being
@@ -178,10 +187,7 @@ export function findNameClash(
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
 	let hasLoopUntil = kind === "loop_until";
-	const introduced = [
-		...listGeneratedNames(id, kind),
-		...previous.map((attributes) => previousName(id, attributes)),
-	];
+	const introduced = listIntroducedNames(id, kind, previous);
 	walk(form.steps, ROOT, (node) => {
 		if (node.kind === "loop_until") {
 			hasLoopUntil = true;
@@ -209,7 +215,7 @@ export function findNameClash(
 /**
  * A free node id built from a step name or an id, past any number it ends in. Free means
  * no node holds it, no `$output` names it, and the generated module has its names free,
- * `previous` as `findNameClash` takes it.
+ * `previous` as `findNameClash` takes it, of the form's nodes and of `reserved`.
  * @example buildNodeId(form, "workflow.update_component") // "update-component", or "update-component-2"
  */
 export function buildNodeId(
@@ -218,6 +224,7 @@ export function buildNodeId(
 	taken: ReadonlySet<string> = listTakenIds(form),
 	kind: IdNode["kind"] = "step",
 	previous: readonly (readonly string[])[] = [],
+	reserved: ReadonlySet<string> = new Set(),
 ): string {
 	const word = (base.split(".").at(-1) ?? base)
 		.toLowerCase()
@@ -228,6 +235,9 @@ export function buildNodeId(
 	const stem = isStepId(word) ? word : "step";
 	const isFree = (id: string) =>
 		!taken.has(id) &&
+		!listIntroducedNames(id, kind, previous).some((name) =>
+			reserved.has(name),
+		) &&
 		findNameClash(form, id, kind, undefined, previous) === undefined;
 	if (isFree(stem)) return stem;
 	for (let count = 2; ; count += 1) {
@@ -485,15 +495,13 @@ export function duplicateNode(
 			]);
 	});
 	const names = new Map<string, string>();
+	const reserved = new Set<string>();
 	walk([node], ROOT, (held) => {
-		const next = buildNodeId(
-			form,
-			held.id,
-			taken,
-			held.kind,
-			previous.get(held.id),
-		);
+		const reads = previous.get(held.id) ?? [];
+		const next = buildNodeId(form, held.id, taken, held.kind, reads, reserved);
 		taken.add(next);
+		for (const name of listIntroducedNames(next, held.kind, reads))
+			reserved.add(name);
 		names.set(held.id, next);
 	});
 	let copy: WorkflowNode = structuredClone(node);

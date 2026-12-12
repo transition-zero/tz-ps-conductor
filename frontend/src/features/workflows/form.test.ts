@@ -465,6 +465,50 @@ test("names a loop's copy apart from the names its tests' reads of the pass befo
 	});
 });
 
+test("names each node of a copy apart from the names the copy's other nodes take", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			{ kind: "step", id: "previous-solve", step: "workflow.solve" },
+			{
+				kind: "step",
+				id: "reader",
+				step: "workflow.solve",
+				input: { $output: "previous-solve-2" },
+			},
+			{
+				kind: "loop_until",
+				id: "loop",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{ kind: "step", id: "solve-2", step: "workflow.solve" },
+					{
+						kind: "finished_when",
+						condition: {
+							$previous: { $output: "solve-2", attributes: ["output"] },
+						},
+						value: { $output: "solve-2" },
+					},
+					{ kind: "step", id: "previous-solve-4", step: "workflow.solve" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const { form: copied } = duplicateNode(form, "loop");
+
+	// Assert
+	expect(listIds(copied).slice(-3)).toEqual([
+		"loop-2",
+		"solve-3",
+		"previous-solve-5",
+	]);
+});
+
 test("renames only the reads of an input, not a mapping that also holds `$var`", () => {
 	// Arrange
 	const form = {
