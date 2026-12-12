@@ -6,7 +6,7 @@ import {
 	getRestoreWorkflowVersionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
@@ -330,6 +330,27 @@ test("restores nothing when the browser will not store the changes it would disc
 	);
 	expect(sent).toEqual([]);
 	expect(storedPrice()).toBe(50);
+});
+
+test("restores nothing when storing the changes it would discard fails", async () => {
+	// Arrange
+	const sent = serveRestore(() => restoredAs(8));
+	await open();
+	const dialog = await openDialog();
+	const { flush } = useWorkflowDrafts.getState();
+	useWorkflowDrafts.setState({
+		flush: () => Promise.reject(new Error("Lock broken.")),
+	});
+	onTestFinished(() => useWorkflowDrafts.setState({ flush }));
+
+	// Act
+	await userEvent.click(restoreButton(dialog));
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"Your changes could not be stored in this browser, so nothing was restored. Try again.",
+	);
+	expect(sent).toEqual([]);
 });
 
 test("forgets a refusal once the dialog is closed", async () => {

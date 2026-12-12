@@ -121,7 +121,11 @@ export function useRestoreWorkflow(project: string, name: string) {
 				name,
 				"stored",
 			);
-			if (!(await useWorkflowDrafts.getState().flush())) {
+			const isFlushed = await useWorkflowDrafts
+				.getState()
+				.flush()
+				.catch(() => false);
+			if (!isFlushed) {
 				setProblem({
 					text: t`Your changes could not be stored in this browser, so nothing was restored. Try again.`,
 				});
