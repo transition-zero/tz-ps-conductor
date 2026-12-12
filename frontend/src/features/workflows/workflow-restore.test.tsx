@@ -345,7 +345,9 @@ test("restores nothing when storing the changes it would discard fails", async (
 	useWorkflowDrafts.setState({
 		flush: () => Promise.reject(new Error("Lock broken.")),
 	});
-	onTestFinished(() => useWorkflowDrafts.setState({ flush }));
+	onTestFinished(() => {
+		useWorkflowDrafts.setState({ flush });
+	});
 
 	// Act
 	await userEvent.click(restoreButton(dialog));
