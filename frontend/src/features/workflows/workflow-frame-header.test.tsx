@@ -116,6 +116,28 @@ test("edits a loop's pass limit", async () => {
 	expect(draftNode<WorkflowLoopUntilNode>("raise-loop")?.max_passes).toBe(12);
 });
 
+test("refuses a pass limit below one", async () => {
+	// Arrange
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Most passes of raise-loop" }),
+	);
+	const field = await screen.findByRole("textbox", {
+		name: "Most passes of raise-loop",
+	});
+	await userEvent.clear(field);
+	await userEvent.type(field, "0{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText("Enter a whole number of at least 1."),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("reads a loop's pass limit from an input", async () => {
 	// Arrange
 	serve({

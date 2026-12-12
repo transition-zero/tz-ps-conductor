@@ -1516,6 +1516,14 @@ msgid "{label} between {from} and {to}"
 msgstr "{label} between {from} and {to}"
 
 #: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
+msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the workflow holds."
+msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the workflow holds."
+
+#: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot go here: {frame} would start from what it gives, and its passes give something else."
 msgstr "{label} cannot go here: {frame} would start from what it gives, and its passes give something else."
 
@@ -1987,6 +1995,10 @@ msgstr "{planRows} · {planColumns}"
 #: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
+
+#: src/features/workflows/workflow-condition-test.tsx
+msgid "{previousOf} a pass before"
+msgstr "{previousOf} a pass before"
 
 #: src/features/workflows/new-workflow-dialog.tsx
 msgid "{project} no longer exists."
@@ -5519,6 +5531,10 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a number."
 msgstr "Enter a number."
+
+#: src/features/workflows/workflow-value-control.tsx
+msgid "Enter a whole number of at least {least}."
+msgstr "Enter a whole number of at least {least}."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/timesteps.ts
@@ -10447,6 +10463,10 @@ msgstr "That change is refused: the branches of {frame} would give different typ
 #: src/features/workflows/use-workflow-frame-edit.ts
 msgid "That change is refused: the first step of {frame} would read what it does not take."
 msgstr "That change is refused: the first step of {frame} would read what it does not take."
+
+#: src/features/workflows/use-workflow-frame-edit.ts
+msgid "That change is refused: the stop test of {frame} would read what it no longer can."
+msgstr "That change is refused: the stop test of {frame} would read what it no longer can."
 
 #: src/features/visualisation/dashboards.ts
 msgid "That dashboard no longer exists"

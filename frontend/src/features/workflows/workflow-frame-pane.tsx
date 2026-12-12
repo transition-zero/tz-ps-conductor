@@ -191,6 +191,7 @@ export function WorkflowFramePane({
 						<span className={FRAME_FIELD_CLASS}>
 							<WorkflowValueControl
 								type={INTEGER}
+								atLeast={1}
 								value={node.max_passes ?? undefined}
 								scope={scope}
 								label={t`At most`}

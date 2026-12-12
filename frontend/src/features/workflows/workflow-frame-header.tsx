@@ -82,7 +82,7 @@ export function WorkflowFrameHeader({
 	onFold: () => void;
 	handleRef?: (element: Element | null) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { node } = item;
 	const { form, edit } = useWorkflowEditing();
 	const editFrame = useWorkflowFrameEdit();
@@ -115,7 +115,7 @@ export function WorkflowFrameHeader({
 		const isGoneInTest = (value: unknown, index: number) =>
 			readsGone(value, testScopes[index] ?? scope, variables, true);
 		const conditionOf = (index: number, value: WorkflowValue | undefined) => {
-			const n = index + 1;
+			const n = i18n.number(index + 1);
 			return form === null ? (
 				<>
 					<Slot
@@ -145,7 +145,7 @@ export function WorkflowFrameHeader({
 			);
 		};
 		const givesOf = (index: number, value: WorkflowValue | undefined) => {
-			const n = index + 1;
+			const n = i18n.number(index + 1);
 			return form === null ? (
 				<Slot value={value} isGone={isGoneInTest(value, index)} />
 			) : (
@@ -182,6 +182,7 @@ export function WorkflowFrameHeader({
 				) : (
 					<WorkflowValueControl
 						type={INTEGER}
+						atLeast={1}
 						value={node.max_passes ?? undefined}
 						scope={scope}
 						label={t`Most passes of ${node.id}`}

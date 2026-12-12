@@ -56,7 +56,7 @@ export function WorkflowConditionControl({
 	invalid?: boolean;
 	describedBy?: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const chooserId = useId();
 	const [focusedPart, setFocusedPart] = useState<number>();
 	useEffect(() => {
@@ -128,7 +128,7 @@ export function WorkflowConditionControl({
 		body = (
 			<>
 				{parts.map((part, at) => {
-					const n = at + 1;
+					const n = i18n.number(at + 1);
 					const partLabel = t`Test ${n} of ${named}`;
 					return (
 						<span key={places[at]} className="inline-flex items-center gap-1.5">

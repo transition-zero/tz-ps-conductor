@@ -76,6 +76,8 @@ export interface WorkflowValueControlProps {
 	describedBy?: string;
 	// A loop's finished-when test, the only value that may read the pass number.
 	isLoopTest?: boolean;
+	// The least whole number a written integer may be.
+	atLeast?: number;
 }
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
@@ -187,13 +189,14 @@ function WorkflowFixedControl({
 	problem,
 	invalid: isInvalid = false,
 	describedBy,
+	atLeast,
 	startsOpen = false,
 	onDismiss,
 }: WorkflowValueControlProps & {
 	startsOpen?: boolean;
 	onDismiss?: () => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { form } = useWorkflowEditing();
 	const words = useChangeWords();
 	const isEmpty = value === undefined;
@@ -224,11 +227,17 @@ function WorkflowFixedControl({
 					inputMode={type.kind === "integer" ? "numeric" : "decimal"}
 					read={(text) => {
 						const read = readNumber(text);
-						return read.ok &&
-							read.value !== undefined &&
-							type.kind === "integer"
-							? { ok: true, value: Math.trunc(read.value) }
-							: read;
+						if (!read.ok || read.value === undefined || type.kind !== "integer")
+							return read;
+						const whole = Math.trunc(read.value);
+						if (atLeast !== undefined && whole < atLeast) {
+							const least = i18n.number(atLeast);
+							return {
+								ok: false,
+								problem: t`Enter a whole number of at least ${least}.`,
+							};
+						}
+						return { ok: true, value: whole };
 					}}
 					onCommit={(next) => onChange(next)}
 					startsOpen={startsOpen}
