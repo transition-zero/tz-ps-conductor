@@ -447,6 +447,66 @@ test("keeps a newer version the versions read in over a save that answers after 
 	expect(screen.queryByText("Saved")).toBeNull();
 });
 
+test("reads the versions again when a save lands while they are first read", async () => {
+	// Arrange
+	serve([V1, V2, V3], V3);
+	await open();
+	await badge("V3, open versions");
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => ({ ...form, description: "Edited" }),
+				{ base: { form: RAISE_GAS, baseVersionId: V3.version.version_id } },
+			),
+	);
+	const save = gate();
+	const list = gate();
+	onTestFinished(save.release);
+	onTestFinished(list.release);
+	let lists = 0;
+	server.use(
+		getSaveWorkflowMockHandler(async () => {
+			await save.waiting;
+			return V4;
+		}),
+		getListWorkflowVersionsMockHandler(async () => {
+			lists += 1;
+			if (lists === 1) {
+				await list.waiting;
+				return { items: [V1, V2, V3].map((each) => each.version) };
+			}
+			return { items: [V1, V2, V3, V4].map((each) => each.version) };
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	const menu = await openList();
+	await waitFor(() => expect(lists).toBe(1));
+	save.release();
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(),
+	);
+
+	// Act
+	list.release();
+
+	// Assert
+	await waitFor(() =>
+		expect(rowTexts(menu)).toEqual([
+			"v4Latest2h ago",
+			"v3from v15h ago",
+			"v21d ago",
+			"v13d ago",
+		]),
+	);
+});
+
 test("offers no way back to the latest version the workflow read is still behind", async () => {
 	// Arrange
 	serve([V1, V2, V3], V3);

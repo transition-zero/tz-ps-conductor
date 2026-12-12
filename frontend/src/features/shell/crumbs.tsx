@@ -967,24 +967,29 @@ function WorkflowVersionList({
 			await queryClient.cancelQueries({ queryKey: key, exact: true });
 			// Not through the cache's own read, which another write's re-read cancels, and a
 			// cancelled read settles with the older version cached.
-			const installed = queryClient.setQueryData<StoredWorkflow>(
+			queryClient.setQueryData<StoredWorkflow>(
 				key,
 				await getWorkflow(project, name, undefined, { signal }),
 			);
-			const listKey = getListWorkflowVersionsQueryOptions(
-				project,
-				name,
-			).queryKey;
-			const isListed = queryClient
-				.getQueryData(listKey)
-				?.items.some(
-					(each) => each.version_id === installed?.version.version_id,
-				);
-			if (isListed !== true)
-				void queryClient.invalidateQueries({ queryKey: listKey });
 			return null;
 		},
 		enabled: isBehind,
+	});
+	// A list read that began before a save joins the save's re-read, and settles without it.
+	const isUnlisted =
+		storedId !== undefined &&
+		versions.data !== undefined &&
+		!versions.isFetching &&
+		!versions.data.items.some((each) => each.version_id === storedId);
+	useQuery({
+		queryKey: ["workflow-unlisted", project, name, storedId],
+		queryFn: async () => {
+			await queryClient.invalidateQueries({
+				queryKey: getListWorkflowVersionsQueryOptions(project, name).queryKey,
+			});
+			return null;
+		},
+		enabled: isUnlisted,
 	});
 	const failed = versions.data === undefined ? versions : isBehind && reread;
 	if (failed !== false && failed.isError)
