@@ -1347,3 +1347,36 @@ test("writes a variadic first parameter's values under its name, cleared or not"
 		keywords: { values: [3] },
 	});
 });
+
+test("keeps a variadic first parameter under its name after it is cleared and the step is shown again", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "sum",
+			step: "extra.combine",
+			keywords: { values: [1, 2] },
+		},
+		{ kind: "step", id: "cap", step: "extra.capped" },
+	]);
+	await open("sum");
+	const field = await (await pane()).findByLabelText("Values");
+	await userEvent.clear(field);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("treeitem", { name: /Capped/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("treeitem", { name: /Combine/ }),
+	);
+	await typeIn(await (await pane()).findByLabelText("Values"), "[[3]");
+
+	// Assert
+	expect(draftNode("sum")).toEqual({
+		kind: "step",
+		id: "sum",
+		step: "extra.combine",
+		keywords: { values: [3] },
+	});
+});
