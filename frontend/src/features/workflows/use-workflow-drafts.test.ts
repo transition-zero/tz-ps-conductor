@@ -1486,6 +1486,35 @@ describe("useWorkflowDrafts", () => {
 				expect(storedDrafts()).toEqual({});
 			});
 
+			test("keeps the edits rebased after a refused save when another window rewrote the slot", async () => {
+				// Arrange
+				editStored("a");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("stored");
+				const allow = refuseLocalStorageWrites(KEY);
+				editStored("b");
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "stored", sent, "v8");
+				allow();
+				useWorkflowDrafts.getState().rebase("Demo", "raise-gas", "v9");
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: {
+						"raise-gas": {
+							stored: { form: form("b"), baseVersionId: "v9", edits: 1 },
+						},
+					},
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
 			const refuseTheCreate = async () => {
 				await useWorkflowDrafts
 					.getState()
@@ -1534,6 +1563,62 @@ describe("useWorkflowDrafts", () => {
 				await expect.poll(() => recoveryKeys()).toEqual([]);
 				expect(storedDrafts()).toEqual({
 					Demo: { "raise-gas": { draft: unsaved, stored: theirs } },
+				});
+			});
+
+			const refuseTheCreateAndItsLaterEdit = async () => {
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				await useWorkflowDrafts.getState().flush();
+				const sent = sending("draft");
+				const allow = refuseLocalStorageWrites(KEY);
+				editDraft("later");
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+				allow();
+				writeFromOtherTab({
+					Demo: {
+						"raise-gas": {
+							...storedDrafts().Demo["raise-gas"],
+							stored: theirs,
+						},
+					},
+				});
+			};
+
+			const later = { form: form("later"), edits: 2 };
+
+			test("keeps the edit made while creating in the new workflow's draft when another window took the stored slot and the browser refused both writes", async () => {
+				// Arrange
+				await refuseTheCreateAndItsLaterEdit();
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: { "raise-gas": { draft: later, stored: theirs } },
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			test("a capture keeps the edit made while creating in the new workflow's draft when another window took the stored slot and the browser refused both writes", async () => {
+				// Arrange
+				await refuseTheCreateAndItsLaterEdit();
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({
+					Demo: { "raise-gas": { draft: later, stored: theirs } },
 				});
 			});
 

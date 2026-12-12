@@ -39,15 +39,16 @@ function readLocatedStep(
 	form: WorkflowForm,
 ): string | undefined {
 	if (!location.startsWith(IN_WORKFLOW)) return undefined;
-	let held: unknown = form;
+	const [first, ...path] = location.slice(IN_WORKFLOW.length).split(".");
+	let nodes: readonly WorkflowNode[] | undefined =
+		first === "steps" ? form.steps : undefined;
 	let found: string | undefined;
-	for (const part of location.slice(IN_WORKFLOW.length).split(".")) {
-		if (held === null || typeof held !== "object") break;
-		held = Object.hasOwn(held, part)
-			? (held as Record<string, unknown>)[part]
-			: undefined;
-		const id = (held as { id?: unknown } | null | undefined)?.id;
-		if (typeof id === "string" && !Array.isArray(held)) found = id;
+	for (let at = 0; nodes !== undefined && at < path.length; at += 2) {
+		const index = path[at] ?? "";
+		const node = /^\d+$/.test(index) ? nodes[Number(index)] : undefined;
+		if (node === undefined) break;
+		if ("id" in node && typeof node.id === "string") found = node.id;
+		nodes = listBlocks(node).find(([branch]) => branch === path[at + 1])?.[1];
 	}
 	return found;
 }
@@ -144,7 +145,9 @@ export function findSaveTargetProblems(
 const sameProblem = (a: WorkflowProblem, b: WorkflowProblem) =>
 	a.message === b.message &&
 	a.stepId === b.stepId &&
-	a.parameter === b.parameter;
+	a.parameter === b.parameter &&
+	a.position === b.position &&
+	a.end === b.end;
 
 /** Every problem, the check's first, with a save problem the check also found once. */
 export function joinProblems(
@@ -165,3 +168,16 @@ export const problemsOf = (
 	problems: readonly WorkflowProblem[],
 	id: string,
 ): WorkflowProblem[] => problems.filter((problem) => problem.stepId === id);
+
+/** Each problem with a key unique among them, as a refusal may repeat a problem word for word. */
+export function keyedProblems(
+	problems: readonly WorkflowProblem[],
+): [string, WorkflowProblem][] {
+	const seen = new Map<string, number>();
+	return problems.map((problem) => {
+		const text = JSON.stringify(problem);
+		const count = (seen.get(text) ?? 0) + 1;
+		seen.set(text, count);
+		return [`${text}#${count}`, problem];
+	});
+}

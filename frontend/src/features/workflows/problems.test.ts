@@ -65,6 +65,31 @@ describe("placeProblem", () => {
 		expect(problem.stepId).toBe("raise");
 	});
 
+	test.each([
+		"body.workflow.steps.1.keywords.p_nom",
+		"body.workflow.steps.1.keywords.id",
+	])("finds the step from %s, not from a value with an id", (location) => {
+		// Arrange
+		const form: WorkflowForm = {
+			...RAISE_GAS,
+			steps: [
+				...RAISE_GAS.steps.slice(0, 1),
+				{
+					kind: "step",
+					id: "raise",
+					step: "workflow.change",
+					keywords: { p_nom: { id: "load" }, id: "load" } as never,
+				},
+			],
+		};
+
+		// Act
+		const problem = placeProblem(refusal({ location }), form, "check");
+
+		// Assert
+		expect(problem.stepId).toBe("raise");
+	});
+
 	test("takes the parameter a missing-argument message quotes", () => {
 		// Act
 		const problem = placeProblem(
@@ -194,4 +219,23 @@ test("shows a save problem the check also found once", () => {
 
 	// Assert
 	expect(joined).toEqual([check, other, client]);
+});
+
+test("keeps a save problem at another span of the parameter the check refused", () => {
+	// Arrange
+	const at = (position: number, end: number): WorkflowProblem => ({
+		message: "No such component.",
+		stepId: "cost",
+		parameter: "expression",
+		position,
+		end,
+		source: "save",
+	});
+	const check: WorkflowProblem = { ...at(4, 12), source: "check" };
+
+	// Act
+	const joined = joinProblems(check, [at(4, 12), at(20, 28)], []);
+
+	// Assert
+	expect(joined).toEqual([check, at(20, 28)]);
 });

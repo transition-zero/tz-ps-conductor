@@ -1,16 +1,20 @@
 import type { PlacedError } from "@tz-ps-conductor/sdk/generated/model/placedError";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getCheckWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	BOUNDED_STEP,
 	DEMO_NETWORKS,
+	EXTRA_STEPS,
 	pressOpen,
 	RAISE_GAS,
 	RAISE_GAS_CODE,
+	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
 const refuse = (refusal: PlacedError) =>
@@ -273,6 +277,113 @@ test("describes a refused reference on the canvas with its message", async () =>
 	await expect.poll(() => net.getAttribute("aria-invalid")).toBe("true");
 	expect(net).toHaveAccessibleDescription("The pass's input is not a network.");
 });
+
+test("describes a refused choice on the canvas with its message", async () => {
+	// Arrange
+	refuse({
+		message: "Choose what happens when it cannot be solved.",
+		step_id: "solve",
+		parameter: "on_infeasible",
+		location: "body.workflow.steps.1.body.0.keywords.on_infeasible",
+	});
+
+	// Act
+	await openDraft();
+
+	// Assert
+	const choice = await within(await pill("Solve step solve")).findByRole(
+		"combobox",
+	);
+	await expect.poll(() => choice.getAttribute("aria-invalid")).toBe("true");
+	expect(choice).toHaveAccessibleDescription(
+		"Choose what happens when it cannot be solved.",
+	);
+});
+
+test("describes a refused bound's amount in the Step tab with its message", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, BOUNDED_STEP],
+		}),
+	);
+	refuse({
+		message: "A bound needs a number.",
+		step_id: "bounded",
+		parameter: "bound",
+		location: "body.workflow.steps.1.keywords.bound",
+	});
+	const bounded: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{
+				kind: "step",
+				id: "bounded",
+				step: "extra.bounded",
+				keywords: { bound: { $add: 5 } },
+			},
+		],
+	};
+
+	// Act
+	await openDraft(bounded, "&tab=step&step=bounded");
+
+	// Assert
+	const amount = await within(await screen.findByRole("tabpanel")).findByRole(
+		"button",
+		{ name: /^Amount of bound/ },
+	);
+	await expect.poll(() => amount.getAttribute("aria-invalid")).toBe("true");
+	expect(amount).toHaveAccessibleDescription("A bound needs a number.");
+});
+
+test.each([
+	{ parameter: "options", controls: ["Options, name 1", "Options, value 1"] },
+	{ parameter: "years", controls: ["Add to Years"] },
+	{ parameter: "bounds", controls: ["Bounds, low", "Bounds, high"] },
+])(
+	"describes each control of a refused $parameter in the Step tab with its message",
+	async ({ parameter, controls }) => {
+		// Arrange
+		server.use(
+			getListWorkflowStepsMockHandler({
+				items: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+			}),
+		);
+		refuse({
+			message: "Tune refuses this.",
+			step_id: "tune",
+			parameter,
+			location: `body.workflow.steps.1.keywords.${parameter}`,
+		});
+		const tuned: WorkflowForm = {
+			...RAISE_GAS,
+			steps: [
+				...RAISE_GAS.steps.slice(0, 1),
+				{
+					kind: "step",
+					id: "tune",
+					step: "extra.tune",
+					keywords: { options: { threads: 4 }, bounds: { low: 1 } },
+				},
+			],
+		};
+
+		// Act
+		await openDraft(tuned, "&tab=step&step=tune");
+
+		// Assert
+		const panel = await screen.findByRole("tabpanel");
+		for (const name of controls) {
+			const control = await within(panel).findByLabelText(name);
+			await expect
+				.poll(() => control.getAttribute("aria-invalid"))
+				.toBe("true");
+			expect(control).toHaveAccessibleDescription("Tune refuses this.");
+		}
+	},
+);
 
 test("places a loop's refusal on the field that shows its parameter", async () => {
 	// Arrange

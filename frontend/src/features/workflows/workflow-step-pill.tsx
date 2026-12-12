@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useId } from "react";
 import { DRAG_HELP_ID, STEP_ICONS } from "@/features/workflows/constants";
 import type { ColumnStep } from "@/features/workflows/layout";
+import { keyedProblems } from "@/features/workflows/problems";
 import { stepLabel } from "@/features/workflows/steps";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowNodeDrag } from "@/features/workflows/use-workflow-node-drag";
@@ -83,8 +84,8 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 						id={problemsId}
 						className="grid gap-0.5 py-1.5 ps-7.5 text-xs text-destructive"
 					>
-						{problems.map((problem, index) => (
-							<li key={JSON.stringify(problem)} id={`${problemsId}-${index}`}>
+						{keyedProblems(problems).map(([key, problem], index) => (
+							<li key={key} id={`${problemsId}-${index}`}>
 								{problem.message}
 							</li>
 						))}

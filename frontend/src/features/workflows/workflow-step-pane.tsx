@@ -8,7 +8,10 @@ import {
 	type IdNode,
 	listFinishedWhen,
 } from "@/features/workflows/form";
-import type { WorkflowProblem } from "@/features/workflows/problems";
+import {
+	keyedProblems,
+	type WorkflowProblem,
+} from "@/features/workflows/problems";
 import { findScope } from "@/features/workflows/scope";
 import {
 	findInputParameter,
@@ -123,8 +126,8 @@ export function WorkflowStepPane({
 	const heading = (label: string) => (
 		<>
 			<WorkflowNodeId id={node.id} label={label} />
-			{headed.map((problem) => (
-				<p key={JSON.stringify(problem)} className="text-xs text-destructive">
+			{keyedProblems(headed).map(([key, problem]) => (
+				<p key={key} className="text-xs text-destructive">
 					{problem.message}
 				</p>
 			))}

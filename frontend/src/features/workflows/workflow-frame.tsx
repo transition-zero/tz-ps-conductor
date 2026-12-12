@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useId } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import type { ColumnFrame } from "@/features/workflows/layout";
+import { keyedProblems } from "@/features/workflows/problems";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import {
 	useIsFolded,
@@ -86,8 +87,8 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 					id={problemsId}
 					className="grid gap-0.5 pb-2 text-xs text-destructive"
 				>
-					{problems.map((problem) => (
-						<li key={JSON.stringify(problem)}>{problem.message}</li>
+					{keyedProblems(problems).map(([key, problem]) => (
+						<li key={key}>{problem.message}</li>
 					))}
 				</ul>
 			)}

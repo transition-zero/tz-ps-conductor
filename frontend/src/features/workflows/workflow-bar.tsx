@@ -69,7 +69,7 @@ export function WorkflowBar({
 	opens: DraftSlot;
 	form: WorkflowForm | null | undefined;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const [asking, setAsking] = useState(false);
@@ -148,7 +148,7 @@ export function WorkflowBar({
 			)}
 			{!unsaved && savedNumber !== undefined && (
 				<span className="flex items-center gap-2 text-sm text-foreground-secondary">
-					<Badge variant="secondary">{t`v${savedNumber}`}</Badge>
+					<Badge variant="secondary">{t`v${i18n.number(savedNumber)}`}</Badge>
 					<span>{t`Saved`}</span>
 				</span>
 			)}

@@ -120,14 +120,16 @@ export function WorkflowStepSentence({
 		value: WorkflowValue | undefined,
 		label: ReactNode,
 		isInput = false,
+		key = parameter.name,
 	) => {
 		const problem = problemOf(
 			oneOf.includes(parameter) ? SAVE_TARGETS : [parameter.name],
 		);
 		return (
-			<span key={parameter.name} className="inline-flex items-center gap-1.5">
+			<span key={key} className="inline-flex items-center gap-1.5">
 				{label}
 				<WorkflowValueControl
+					key={parameter.name}
 					type={parameter.type}
 					value={value}
 					placeholder={
@@ -209,6 +211,8 @@ export function WorkflowStepSentence({
 							))}
 						</SelectContent>
 					</Select>,
+					false,
+					"save-target",
 				),
 			);
 			continue;

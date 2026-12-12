@@ -272,6 +272,7 @@ function WorkflowFixedControl({
 					<SelectTrigger
 						aria-label={label}
 						aria-invalid={invalid || undefined}
+						aria-describedby={describedBy}
 						className={cn(chip, "data-[size=default]:h-auto gap-1 pe-1")}
 					>
 						{chosen?.label ?? shown}
@@ -347,14 +348,15 @@ function WorkflowFixedControl({
 					<Select
 						value={change.operation}
 						onValueChange={(next) => {
-							if (next !== null)
-								onChange({
-									[next]: operandFor(
-										next,
-										change.operand,
-										readsNumberIn(scope, form?.variables ?? []),
-									),
-								});
+							if (next === null) return;
+							const readsNumber = readsNumberIn(scope, form?.variables ?? []);
+							const read = readReference(change.operand);
+							onChange({
+								[next]:
+									next === "$set" && read !== undefined && !readsNumber(read)
+										? 0
+										: operandFor(next, change.operand, readsNumber),
+							});
 						}}
 					>
 						<SelectTrigger

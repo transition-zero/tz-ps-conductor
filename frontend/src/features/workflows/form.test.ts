@@ -13,6 +13,7 @@ import {
 	ROOT,
 	removeNode,
 	renameNode,
+	renameVariable,
 	resolveGap,
 	setArgument,
 } from "@/features/workflows/form";
@@ -461,5 +462,36 @@ test("names a loop's copy apart from the names its tests' reads of the pass befo
 	]);
 	expect(loopOf(copied, "raise-loop-2").body[1]).toHaveProperty("condition", {
 		$previous: { $output: "solve-3", attributes: ["is_feasible"] },
+	});
+});
+
+test("renames only the reads of an input, not a mapping that also holds `$var`", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "step" as const,
+				id: "sum",
+				step: "extra.combine",
+				keywords: {
+					price: { $var: "gas_price" },
+					tagged: { $var: "gas_price", unit: "EUR" },
+					nested: [{ $add: { $var: "gas_price" } }],
+				},
+			},
+		],
+	};
+
+	// Act
+	const next = renameVariable(form, "gas_price", "fuel_price");
+
+	// Assert
+	expect(next.steps[0]).toMatchObject({
+		keywords: {
+			price: { $var: "fuel_price" },
+			tagged: { $var: "gas_price", unit: "EUR" },
+			nested: [{ $add: { $var: "fuel_price" } }],
+		},
 	});
 });

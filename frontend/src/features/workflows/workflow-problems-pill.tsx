@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
+import { keyedProblems } from "@/features/workflows/problems";
 import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
 import { useWorkflowReveal } from "@/features/workflows/use-workflow-reveal";
 import { cn } from "@/lib/utils";
@@ -60,9 +61,9 @@ export function WorkflowProblemsPill() {
 			>
 				<ScrollArea className="flex min-h-0 flex-col">
 					<ul className="flex flex-col gap-1">
-						{problems.map((problem) => (
+						{keyedProblems(problems).map(([key, problem]) => (
 							<li
-								key={JSON.stringify(problem)}
+								key={key}
 								className="flex items-start gap-2 rounded-sm px-2 py-1.5 text-sm"
 							>
 								<span aria-hidden className="font-medium text-destructive">

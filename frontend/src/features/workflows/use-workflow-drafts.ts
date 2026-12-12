@@ -73,6 +73,9 @@ interface WorkflowDrafts {
 	// The unwritten slots a refused save changed, by `historyKey`, each mapped to the
 	// stored text it found for every slot that save changes.
 	cleanups: Record<string, Record<string, string>>;
+	// A refused create's edits made while it was sent, by the draft's `historyKey`: they
+	// stay in the draft if another window takes the `stored` slot they move to.
+	fallbacks: Record<string, WorkflowDraft>;
 	// Without the slot, `base` makes a stored workflow's on the version it was read at.
 	edit: (
 		project: string,
@@ -193,6 +196,8 @@ interface RecoveredEdit {
 	draft?: WorkflowDraft;
 	// A refused save's cleanup: the stored text of every slot it changes, by `historyKey`.
 	expected?: Record<string, string>;
+	// Written instead while the slot alone is as `expected` says.
+	fallback?: WorkflowDraft;
 }
 
 interface Capture {
@@ -223,12 +228,16 @@ function recoveryKeys(): string[] {
 }
 
 const isRecoveredEdit = (edit: unknown): edit is RecoveredEdit => {
-	const { project, name, slot, draft } = (edit ?? {}) as Partial<RecoveredEdit>;
+	const { project, name, slot, draft, fallback } = (edit ??
+		{}) as Partial<RecoveredEdit>;
+	const isDraft = (held: unknown) =>
+		held === undefined || (typeof held === "object" && held !== null);
 	return (
 		typeof project === "string" &&
 		typeof name === "string" &&
 		(slot === "draft" || slot === "stored") &&
-		(draft === undefined || (typeof draft === "object" && draft !== null))
+		isDraft(draft) &&
+		isDraft(fallback)
 	);
 };
 
@@ -255,9 +264,16 @@ function withRecovered(drafts: Drafts): Drafts {
 	let result = drafts;
 	for (const { key, edits } of read) {
 		const found = result;
-		for (const { project, name, slot, draft, expected } of edits)
+		for (const { project, name, slot, draft, expected, fallback } of edits) {
+			const slotKey = historyKey(project, name, slot);
 			if (expected === undefined || isAsFound(found, expected))
 				result = withSlot(result, project, name, slot, draft);
+			else if (
+				fallback !== undefined &&
+				slotText(found, slotKey) === expected[slotKey]
+			)
+				result = withSlot(result, project, name, slot, fallback);
+		}
 		merged.add(key);
 	}
 	return result;
@@ -307,6 +323,7 @@ function withUnwritten(
 	drafts: Drafts,
 	inMemory: Drafts,
 	unwritten: Record<string, true>,
+	restored: Record<string, WorkflowDraft> = {},
 ): Drafts {
 	let merged = drafts;
 	for (const key of Object.keys(unwritten)) {
@@ -316,7 +333,9 @@ function withUnwritten(
 			project,
 			name,
 			slot,
-			workflowDraftOf(inMemory, project, name, slot),
+			Object.hasOwn(restored, key)
+				? restored[key]
+				: workflowDraftOf(inMemory, project, name, slot),
 		);
 	}
 	return merged;
@@ -330,17 +349,35 @@ const isAsFound = (drafts: Drafts, expected: Record<string, string>) =>
 		([key, text]) => slotText(drafts, key) === text,
 	);
 
+// A stale cleanup with a fallback, on a slot still as the save found it, becomes an
+// ordinary unwritten edit holding the fallback: `restored`.
 function pending(
 	drafts: Drafts,
 	unwritten: Record<string, true>,
 	cleanups: Record<string, Record<string, string>>,
+	fallbacks: Record<string, WorkflowDraft>,
 ) {
 	const stale = Object.entries(cleanups)
 		.filter(([, expected]) => !isAsFound(drafts, expected))
 		.map(([key]) => key);
+	const restored: Record<string, WorkflowDraft> = Object.fromEntries(
+		stale.flatMap((key) => {
+			const fallback = Object.hasOwn(fallbacks, key)
+				? fallbacks[key]
+				: undefined;
+			return fallback !== undefined &&
+				slotText(drafts, key) === cleanups[key]?.[key]
+				? [[key, fallback]]
+				: [];
+		}),
+	);
 	return {
-		unwritten: stale.reduce(without, unwritten),
+		unwritten: stale
+			.filter((key) => !Object.hasOwn(restored, key))
+			.reduce(without, unwritten),
 		cleanups: stale.reduce(without, cleanups),
+		fallbacks: stale.reduce(without, fallbacks),
+		restored,
 	};
 }
 
@@ -396,11 +433,17 @@ function publish(drafts: Drafts) {
 		drafts: inMemory,
 		unwritten,
 		cleanups,
+		fallbacks,
 		history,
 		revisions,
 	} = useWorkflowDrafts.getState();
-	const still = pending(drafts, unwritten, cleanups);
-	const next = withUnwritten(drafts, inMemory, still.unwritten);
+	const { restored, ...still } = pending(
+		drafts,
+		unwritten,
+		cleanups,
+		fallbacks,
+	);
+	const next = withUnwritten(drafts, inMemory, still.unwritten, restored);
 	useWorkflowDrafts.setState({
 		drafts: next,
 		...still,
@@ -460,7 +503,11 @@ const recoverUnderLock = (signal?: AbortSignal) =>
  *   and `markSaved` leaves any slot not on that line, on the version sent, as it is.
  * - A save the browser refused to store keeps its cleanup unwritten, but only while each
  *   slot it changes is stored as the save found it: a later write, another tab's write
- *   and a capture's recovery drop it otherwise. An edit here makes it an ordinary edit.
+ *   and a capture's recovery drop it otherwise. An edit here, or a rebase of the
+ *   `stored` slot, makes it an ordinary edit.
+ *   A create's edits made while it was sent then stay in its draft, as an ordinary edit,
+ *   while the draft alone is as the create found it: no other window's `stored` slot is
+ *   written over, and no edit is lost.
  */
 export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
@@ -473,13 +520,15 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				);
 			};
 			const write = () => {
-				const { drafts: inMemory, unwritten, cleanups } = get();
+				const { drafts: inMemory, unwritten, cleanups, fallbacks } = get();
 				if (Object.keys(unwritten).length === 0) return true;
 				const fromStorage = latestDrafts(inMemory);
+				const still = pending(fromStorage, unwritten, cleanups, fallbacks);
 				const merged = withUnwritten(
 					fromStorage,
 					inMemory,
-					pending(fromStorage, unwritten, cleanups).unwritten,
+					still.unwritten,
+					still.restored,
 				);
 				try {
 					stored(merged);
@@ -491,6 +540,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					drafts: merged,
 					unwritten: {},
 					cleanups: {},
+					fallbacks: {},
 					refused: false,
 					history: kept(get().history, inMemory, merged),
 					revisions: kept(get().revisions, inMemory, merged),
@@ -508,8 +558,15 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				base?: WorkflowDraft,
 			) => {
 				if (!recovered) return;
-				const { drafts, history, unwritten, undone, revisions, cleanups } =
-					get();
+				const {
+					drafts,
+					history,
+					unwritten,
+					undone,
+					revisions,
+					cleanups,
+					fallbacks,
+				} = get();
 				const key = historyKey(project, name, slot);
 				const draft =
 					workflowDraftOf(drafts, project, name, slot) ??
@@ -532,6 +589,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					history: { ...history, [key]: nextHistory },
 					unwritten: { ...unwritten, [key]: true },
 					cleanups: without(cleanups, key),
+					fallbacks: without(fallbacks, historyKey(project, name, "draft")),
 					undone: isUndone ? { ...undone, [key]: next } : without(undone, key),
 					revisions: { ...revisions, [key]: nextRevisions(revisions, key) },
 				});
@@ -544,6 +602,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				undone: {},
 				revisions: {},
 				cleanups: {},
+				fallbacks: {},
 				refused: false,
 				edit: (project, name, slot, change, options = {}) => {
 					const { coalesce, base } = options;
@@ -585,12 +644,18 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 					return underLock(() => {
 						const { drafts: inMemory, history, undone, revisions } = get();
 						const fromStorage = latestDrafts(inMemory);
-						const { unwritten, cleanups } = pending(
+						const { unwritten, cleanups, fallbacks, restored } = pending(
 							fromStorage,
 							get().unwritten,
 							get().cleanups,
+							get().fallbacks,
 						);
-						const latest = withUnwritten(fromStorage, inMemory, unwritten);
+						const latest = withUnwritten(
+							fromStorage,
+							inMemory,
+							unwritten,
+							restored,
+						);
 						const key = historyKey(project, name, slot);
 						const held = workflowDraftOf(latest, project, name, slot);
 						const line = Object.hasOwn(revisions, key)
@@ -659,6 +724,14 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 										...dropped(cleanups),
 										...Object.fromEntries(changed.map((each) => [each, found])),
 									},
+							fallbacks: wrote
+								? {}
+								: {
+										...dropped(fallbacks),
+										...(movesLater &&
+											slot !== "stored" &&
+											held !== undefined && { [key]: held }),
+									},
 						});
 						if (wrote) publish(next);
 						else
@@ -671,18 +744,17 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				},
 				rebase: (project, name, versionId) => {
 					if (!recovered) return;
-					const { drafts, unwritten } = get();
+					const { drafts, unwritten, cleanups } = get();
 					const held = workflowDraftOf(drafts, project, name, "stored");
 					if (held === undefined) return;
+					const key = historyKey(project, name, "stored");
 					set({
 						drafts: withSlot(drafts, project, name, "stored", {
 							...held,
 							baseVersionId: versionId,
 						}),
-						unwritten: {
-							...unwritten,
-							[historyKey(project, name, "stored")]: true,
-						},
+						unwritten: { ...unwritten, [key]: true },
+						cleanups: without(cleanups, key),
 					});
 					scheduleWrite();
 				},
@@ -694,7 +766,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				},
 				writeNow: () => {
 					clearTimeout(pendingWrite);
-					const { drafts, unwritten, cleanups } = get();
+					const { drafts, unwritten, cleanups, fallbacks } = get();
 					const edits = Object.keys(unwritten).map((key): RecoveredEdit => {
 						const [project, name, slot] = readHistoryKey(key);
 						return {
@@ -703,6 +775,9 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							slot,
 							draft: workflowDraftOf(drafts, project, name, slot),
 							...(Object.hasOwn(cleanups, key) && { expected: cleanups[key] }),
+							...(Object.hasOwn(fallbacks, key) && {
+								fallback: fallbacks[key],
+							}),
 						};
 					});
 					if (edits.length === 0) return;
@@ -712,7 +787,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							`${RECOVERY_PREFIX}${windowId}:${captures}`,
 							JSON.stringify({ closedAt: Date.now(), edits }),
 						);
-						set({ unwritten: {}, cleanups: {} });
+						set({ unwritten: {}, cleanups: {}, fallbacks: {} });
 					} catch {
 						// The page is closing, so there is no one to tell.
 					}
@@ -747,11 +822,19 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							),
 						);
 						const key = historyKey(project, name, slot);
-						const { history, unwritten, undone, revisions, cleanups } = get();
+						const {
+							history,
+							unwritten,
+							undone,
+							revisions,
+							cleanups,
+							fallbacks,
+						} = get();
 						set({
 							history: without(history, key),
 							unwritten: without(unwritten, key),
 							cleanups: without(cleanups, key),
+							fallbacks: without(fallbacks, historyKey(project, name, "draft")),
 							undone: without(undone, key),
 							revisions: without(revisions, key),
 						});
@@ -762,15 +845,20 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				moveProject: async (from, to) => {
 					await get().flush();
 					return underLock(() => {
-						const { drafts: inMemory, unwritten, undone, cleanups } = get();
+						const {
+							drafts: inMemory,
+							unwritten,
+							undone,
+							cleanups,
+							fallbacks,
+						} = get();
 						const fromStorage = latestDrafts(inMemory);
+						const still = pending(fromStorage, unwritten, cleanups, fallbacks);
 						const drafts = withUnwritten(
 							fromStorage,
 							inMemory,
-							ofProject(
-								pending(fromStorage, unwritten, cleanups).unwritten,
-								from,
-							),
+							ofProject(still.unwritten, from),
+							still.restored,
 						);
 						const moving = projectDraftsOf(drafts, from);
 						if (moving === NO_DRAFTS || from === to) {
@@ -791,6 +879,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						set({
 							unwritten: withoutProject(unwritten, from),
 							cleanups: withoutProject(cleanups, from),
+							fallbacks: withoutProject(fallbacks, from),
 							undone: withoutProject(undone, from),
 						});
 						publish(moved);
@@ -802,10 +891,11 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						const dropped = stored(
 							without(latestDrafts(get().drafts), project),
 						);
-						const { history, unwritten, undone } = get();
+						const { history, unwritten, undone, fallbacks } = get();
 						set({
 							history: withoutProject(history, project),
 							unwritten: withoutProject(unwritten, project),
+							fallbacks: withoutProject(fallbacks, project),
 							undone: withoutProject(undone, project),
 						});
 						publish(dropped);
@@ -827,11 +917,17 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 			partialize: ({ drafts }) => ({ drafts }),
 			merge: (persisted, current) => {
 				const fromStorage = storedDrafts(persisted);
-				const still = pending(fromStorage, current.unwritten, current.cleanups);
+				const { restored, ...still } = pending(
+					fromStorage,
+					current.unwritten,
+					current.cleanups,
+					current.fallbacks,
+				);
 				const drafts = withUnwritten(
 					fromStorage,
 					current.drafts,
 					still.unwritten,
+					restored,
 				);
 				return {
 					...current,
