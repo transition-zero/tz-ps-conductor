@@ -122,24 +122,11 @@ function NodeHead({
 				: t`Runs to pass ${loopPass} of ${targetLoop}`;
 	const staleFrom = stale.get(id);
 	const held = placingForm(form, ran, id);
-	const isLoop = (owner: string) => {
-		const kind = findNode(held, owner)?.kind;
-		return kind === "loop_until" || kind === "for_each";
-	};
-	const place = nodePlaceOf(held, nodes, id, picked);
-	const rows = [
-		...listOwners(held, id)
-			.reverse()
-			.filter(isLoop)
-			.map((loop, at) => ({ loop, pass: place?.passes[at] })),
-		...(isLoop(id) && place !== undefined
-			? [{ loop: id, pass: shownPass(nodes, place.key, picked ?? {}) }]
-			: []),
-	].filter(({ loop }) => {
-		const key = nodePlaceOf(held, nodes, loop, picked)?.key;
-		return key !== undefined && hasStartedPass(nodes, key);
-	});
-	const pass = isLoop(id) ? undefined : place?.passes.at(-1);
+	const isLoop = (kind: string | undefined) =>
+		kind === "loop_until" || kind === "for_each";
+	const pass = isLoop(findNode(held, id)?.kind)
+		? undefined
+		: nodePlaceOf(held, nodes, id, picked)?.passes.at(-1);
 	const status =
 		run?.node === undefined
 			? undefined
@@ -200,18 +187,46 @@ function NodeHead({
 					)}
 				</div>
 			)}
-			{rows.map(({ loop, pass: showing }) => (
-				<div
-					key={loop}
-					className="flex flex-wrap items-center gap-2 text-sm text-foreground-secondary"
-				>
-					{rows.length > 1 && <span className="font-mono text-xs">{loop}</span>}
-					<WorkflowPassCircles loopId={loop} />
-					{showing !== undefined && <span>{t`showing pass ${showing}`}</span>}
-				</div>
-			))}
+			<PassRows form={form} id={id} />
 		</div>
 	);
+}
+
+/** A row of pass circles for each loop around the node, and the node's own when it is one, where the run ran it. */
+function PassRows({ form, id }: { form: WorkflowForm; id: string }) {
+	const { t } = useLingui();
+	const { ran, nodes, shown } = useWorkflowRunContext();
+	const picked = useWorkflowPasses((state) =>
+		state.runId === shown?.id ? state.picked : undefined,
+	);
+	const held = placingForm(form, ran, id);
+	const isLoop = (owner: string) => {
+		const kind = findNode(held, owner)?.kind;
+		return kind === "loop_until" || kind === "for_each";
+	};
+	const place = nodePlaceOf(held, nodes, id, picked);
+	const rows = [
+		...listOwners(held, id)
+			.reverse()
+			.filter(isLoop)
+			.map((loop, at) => ({ loop, pass: place?.passes[at] })),
+		...(isLoop(id) && place !== undefined
+			? [{ loop: id, pass: shownPass(nodes, place.key, picked ?? {}) }]
+			: []),
+	].filter(({ loop }) => {
+		const key = nodePlaceOf(held, nodes, loop, picked)?.key;
+		return key !== undefined && hasStartedPass(nodes, key);
+	});
+	return rows.map(({ loop, pass: showing }) => (
+		<div
+			key={loop}
+			className="flex flex-wrap items-center gap-2 text-sm text-foreground-secondary"
+		>
+			{rows.length > 1 && <span className="font-mono text-xs">{loop}</span>}
+			<WorkflowPassCircles loopId={loop} />
+			{showing !== undefined && <span>{t`showing pass ${showing}`}</span>}
+		</div>
+	));
 }
 
 function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
@@ -236,9 +251,12 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	const status = preview.node?.status;
 	const run = shortId(runId);
 	const notice = (body: ReactNode) => (
-		<WorkflowOutputNotice title={<NoticeTitle label={label} runId={runId} />}>
-			{body}
-		</WorkflowOutputNotice>
+		<div className="grid gap-2.5">
+			<PassRows form={form} id={node.id} />
+			<WorkflowOutputNotice title={<NoticeTitle label={label} runId={runId} />}>
+				{body}
+			</WorkflowOutputNotice>
+		</div>
 	);
 	if (!hasOutput(status)) {
 		const detail = preview.node?.detail;

@@ -77,8 +77,10 @@ function serveRun(nodes: WorkflowRunNodes | (() => WorkflowRunNodes)) {
 	);
 }
 
-const passes = (loop = "raise-loop") =>
-	screen.findByRole("group", { name: `Passes of ${loop}` });
+const passes = async (loop = "raise-loop") =>
+	within(
+		await screen.findByRole("tree", { name: "Workflow steps" }),
+	).findByRole("group", { name: `Passes of ${loop}` });
 
 const circle = (group: HTMLElement, name: string) =>
 	within(group).getByRole("button", { name });

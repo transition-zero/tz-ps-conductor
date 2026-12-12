@@ -918,6 +918,62 @@ test("says which pass Run to here runs when its loop moved into another loop", a
 	expect(sent[0]).toMatchObject({ up_to: "years/1/raise-loop/1/solve" });
 });
 
+test("offers the passes over a failed pass, though the step's loop was removed", async () => {
+	// Arrange
+	const nodes = ended();
+	serveRun({
+		...nodes,
+		nodes: nodes.nodes.map((node) =>
+			node.step_key === "raise-loop/3/raise"
+				? { ...node, status: "failed" }
+				: node,
+		),
+	});
+	await open("?tab=output&step=raise");
+	await within(pane()).findByText(/failed, so it has no output/);
+	act(() =>
+		useWorkflowDrafts.getState().edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => {
+				const [load, loop, save] = form.steps;
+				const raise =
+					loop?.kind === "loop_until" ? loop.body.at(-1) : undefined;
+				if (load === undefined || raise === undefined || save === undefined)
+					return form;
+				return {
+					...form,
+					steps: [
+						load,
+						{
+							kind: "loop_until",
+							id: "other-loop",
+							max_passes: 3,
+							on_limit: "stop",
+							body: [raise],
+						},
+						save,
+					],
+				};
+			},
+			{ base: { form: RAISE_GAS, baseVersionId: V7.version.version_id } },
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		within(
+			await within(pane()).findByRole("group", {
+				name: "Passes of raise-loop",
+			}),
+		).getByRole("button", { name: "2" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(requested).toContain("raise-loop/2/raise"));
+});
+
 test("says an earlier version shows no run", async () => {
 	// Arrange
 	const v6 = storedWorkflow("raise-gas", RAISE_GAS, 6);
