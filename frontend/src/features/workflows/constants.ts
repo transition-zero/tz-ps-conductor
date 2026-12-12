@@ -187,3 +187,6 @@ export const FOLDS_STORAGE_KEY = "conductor.workflow-folds";
 
 // The dashboard tabs' distance, so a click still selects.
 export const DRAG_DISTANCE = 5;
+
+// The canvas's one description of how a node moves, which each node is described by.
+export const DRAG_HELP_ID = "workflow-drag-help";

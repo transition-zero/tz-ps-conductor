@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
 import { useId } from "react";
+import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import type { ColumnFrame } from "@/features/workflows/layout";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import {
@@ -46,7 +47,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			aria-selected={isSelected}
 			aria-expanded={!isFolded}
 			aria-invalid={isRefused || undefined}
-			aria-describedby={isRefused ? problemsId : undefined}
+			aria-describedby={isRefused ? problemsId : DRAG_HELP_ID}
 			data-workflow-node={node.id}
 			onFocus={onFocus}
 			onClick={onClick}

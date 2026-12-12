@@ -347,6 +347,25 @@ test("scrolls to the step a refusal names though it is already selected", async 
 		.toContain("raise");
 });
 
+test("unfolds the frame around the step a refusal names", async () => {
+	// Arrange
+	refuse(AMOUNT);
+	await openDraft(RAISE_GAS, "&step=raise");
+	await pill("Change step raise");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+	const list = await openPillList();
+
+	// Act
+	await userEvent.click(
+		within(list).getByRole("button", { name: "Show the step" }),
+	);
+
+	// Assert
+	expect(await pill("Change step raise")).toBeVisible();
+});
+
 test("shows the step from the Code tab when the refusal names only a location", async () => {
 	// Arrange
 	refuse({ ...AMOUNT, step_id: null });

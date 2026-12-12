@@ -1396,11 +1396,11 @@ msgstr "{id} cannot be deleted: {blockedBy} after it reads it."
 msgid "{id} cannot be duplicated: the first step of {frame} would read what it gives."
 msgstr "{id} cannot be duplicated: the first step of {frame} would read what it gives."
 
-#: src/features/workflows/workflow-canvas.tsx
+#: src/features/workflows/workflow-drag-announcer.tsx
 msgid "{id} was moved."
 msgstr "{id} was moved."
 
-#: src/features/workflows/workflow-canvas.tsx
+#: src/features/workflows/workflow-drag-announcer.tsx
 msgid "{id} was put back."
 msgstr "{id} was put back."
 
@@ -8350,7 +8350,7 @@ msgid "Pick two versions to compare"
 msgstr "Pick two versions to compare"
 
 #. placeholder {0}: String(source.id)
-#: src/features/workflows/workflow-canvas.tsx
+#: src/features/workflows/workflow-drag-announcer.tsx
 msgid "Picked up {0}."
 msgstr "Picked up {0}."
 

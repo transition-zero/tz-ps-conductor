@@ -1,9 +1,8 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
-import { scrollToNode } from "@/features/workflows/utils";
+import { useWorkflowReveal } from "@/features/workflows/use-workflow-reveal";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { CheckIcon } from "@/ui/icons";
@@ -13,15 +12,13 @@ import { ScrollArea } from "@/ui/scroll-area";
 // A mark, as the mockup draws it, not a word.
 const PROBLEM_MARK = "!";
 
-const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
-
 const PILL_CLASS =
 	"flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium";
 
 export function WorkflowProblemsPill() {
 	const { t } = useLingui();
 	const held = useWorkflowProblemsContext();
-	const navigate = routeApi.useNavigate();
+	const reveal = useWorkflowReveal();
 	const [open, setOpen] = useState(false);
 	if (held === null) return null;
 	const { problems, check } = held;
@@ -81,10 +78,7 @@ export function WorkflowProblemsPill() {
 											const { stepId } = problem;
 											if (stepId === undefined) return;
 											setOpen(false);
-											void navigate({
-												search: (prev) => ({ ...prev, step: stepId }),
-												replace: true,
-											}).then(() => scrollToNode(stepId));
+											reveal(stepId);
 										}}
 									>
 										{t`Show the step`}

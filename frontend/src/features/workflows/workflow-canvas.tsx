@@ -1,23 +1,24 @@
-import {
-	Accessibility,
-	type DragEndEvent,
-	type DragStartEvent,
-} from "@dnd-kit/dom";
+import { Accessibility } from "@dnd-kit/dom";
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type MouseEvent, useEffect, useState } from "react";
+import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import { findNode, listIds, listOwners, ROOT } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
-import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
+import {
+	isFoldedIn,
+	useWorkflowFolds,
+} from "@/features/workflows/use-workflow-folds";
 import { useWorkflowPicker } from "@/features/workflows/use-workflow-picker";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { scrollToNode } from "@/features/workflows/utils";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
+import { WorkflowDragAnnouncer } from "@/features/workflows/workflow-drag-announcer";
 import { WorkflowDragPreview } from "@/features/workflows/workflow-drag-preview";
 import { WorkflowInputs } from "@/features/workflows/workflow-inputs";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -62,9 +63,15 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 		setToFocus(undefined);
 		node.focus();
 	});
-	const holds = (id: string | undefined) =>
-		id !== undefined && findNode(form, id) !== undefined;
-	const stop = [focused, selected].find(holds) ?? column[0]?.id;
+	const folds = useWorkflowFolds((state) => state.folds);
+	const drawn = (id: string) =>
+		listOwners(form, id)
+			.filter((owner) => isFoldedIn(folds, project, workflow, owner))
+			.at(-1) ?? id;
+	const held = [focused, selected].find(
+		(id) => id !== undefined && findNode(form, id) !== undefined,
+	);
+	const stop = held === undefined ? column[0]?.id : drawn(held);
 	const clear = (event?: MouseEvent) => {
 		if (
 			event?.target instanceof Element &&
@@ -115,6 +122,14 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 								!event.currentTarget.contains(event.target)
 							)
 								return;
+							if (
+								event.defaultPrevented ||
+								event.altKey ||
+								event.metaKey ||
+								event.ctrlKey ||
+								event.shiftKey
+							)
+								return;
 							if (event.key === "Escape") clear();
 							if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
 							const items = [
@@ -136,30 +151,16 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 							value={{ id: stop, move: setFocused, focus: setToFocus }}
 						>
 							<DragDropProvider
-								plugins={(defaults) => [
-									...defaults.filter((plugin) => plugin !== Accessibility),
-									Accessibility.configure({
-										announcements: {
-											dragstart: ({ operation: { source } }: DragStartEvent) =>
-												source && t`Picked up ${String(source.id)}.`,
-											dragover: () => undefined,
-											dragend: ({
-												operation: { source },
-												canceled,
-											}: DragEndEvent) => {
-												if (!source) return undefined;
-												const id = String(source.id);
-												return canceled
-													? t`${id} was put back.`
-													: t`${id} was moved.`;
-											},
-										},
-										screenReaderInstructions: {
-											draggable: t`Drag with the pointer to move this step. Its menu moves it from the keyboard.`,
-										},
-									}),
-								]}
+								// Its handle attributes would give each node a second tab stop and
+								// a role the tree does not have; the announcer speaks for it.
+								plugins={(defaults) =>
+									defaults.filter((plugin) => plugin !== Accessibility)
+								}
 							>
+								<WorkflowDragAnnouncer />
+								<p id={DRAG_HELP_ID} hidden>
+									{t`Drag with the pointer to move this step. Its menu moves it from the keyboard.`}
+								</p>
 								<WorkflowBlock block={{ ref: ROOT, items: column }} />
 								<DragOverlay dropAnimation={null}>
 									{(source) => <WorkflowDragPreview id={String(source.id)} />}

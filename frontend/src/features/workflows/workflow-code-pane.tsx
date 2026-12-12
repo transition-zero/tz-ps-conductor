@@ -1,18 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import { getRouteApi } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { findStepLines } from "@/features/workflows/code-lines";
 import type { WorkflowCheckState } from "@/features/workflows/use-workflow-check";
 import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
-import { scrollToNode } from "@/features/workflows/utils";
+import { useWorkflowReveal } from "@/features/workflows/use-workflow-reveal";
 import { WorkflowPython } from "@/features/workflows/workflow-python";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-
-const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 export function WorkflowCodePane({
 	check,
@@ -26,7 +23,7 @@ export function WorkflowCodePane({
 	selectedStep?: string;
 }) {
 	const { t } = useLingui();
-	const navigate = routeApi.useNavigate();
+	const reveal = useWorkflowReveal();
 	const { code, refusal } = check;
 	const placed = useWorkflowProblemsContext()?.problems.find(
 		(problem) => problem.source === "check",
@@ -86,15 +83,7 @@ export function WorkflowCodePane({
 								variant="outline"
 								size="sm"
 								className="shrink-0 self-start"
-								onClick={() =>
-									void navigate({
-										search: (prev) => ({
-											...prev,
-											step: placed,
-										}),
-										replace: true,
-									}).then(() => scrollToNode(placed))
-								}
+								onClick={() => reveal(placed)}
 							>
 								{t`Show the step`}
 							</Button>

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useId } from "react";
-import { STEP_ICONS } from "@/features/workflows/constants";
+import { DRAG_HELP_ID, STEP_ICONS } from "@/features/workflows/constants";
 import type { ColumnStep } from "@/features/workflows/layout";
 import { stepLabel } from "@/features/workflows/steps";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
@@ -36,7 +36,7 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 			aria-label={t`${label} step ${node.id}`}
 			aria-selected={isSelected}
 			aria-invalid={isRefused || undefined}
-			aria-describedby={isRefused ? problemsId : undefined}
+			aria-describedby={isRefused ? problemsId : DRAG_HELP_ID}
 			data-workflow-node={node.id}
 			onFocus={onFocus}
 			onClick={onClick}
