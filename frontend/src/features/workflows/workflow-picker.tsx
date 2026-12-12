@@ -49,6 +49,7 @@ export function WorkflowPicker({
 	children,
 	onTyped,
 	finalFocus,
+	invalid = false,
 }: {
 	label: string;
 	placeholder: string;
@@ -56,6 +57,7 @@ export function WorkflowPicker({
 	footer?: WorkflowPickerItem[];
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
+	invalid?: boolean;
 	children: ReactNode;
 	// Offers the text typed in the search box as a choice of its own.
 	onTyped?: {
@@ -102,7 +104,11 @@ export function WorkflowPicker({
 				if (!next) setSearch("");
 			}}
 		>
-			<PopoverTrigger aria-label={label} className={className}>
+			<PopoverTrigger
+				aria-label={label}
+				aria-invalid={invalid || undefined}
+				className={className}
+			>
 				{children}
 			</PopoverTrigger>
 			<PopoverContent

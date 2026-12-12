@@ -8,6 +8,7 @@ import { readsNumberIn, type Scope } from "@/features/workflows/scope";
 import { useAttributeProblem } from "@/features/workflows/use-attribute-problem";
 import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useComponentAttributes } from "@/features/workflows/use-component-attributes";
+import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { nextAttribute, workflowFramework } from "@/features/workflows/utils";
 import {
@@ -206,6 +207,7 @@ export function WorkflowChangeFields({
 	const words = useChangeWords();
 	const problemWith = useAttributeProblem();
 	const [problems, setProblems] = useState<Record<string, string>>({});
+	const placed = useStepProblems(node.id);
 	const attributeId = useId();
 	const componentType = node.keywords?.component_type;
 	const attributes = useComponentAttributes(
@@ -233,10 +235,13 @@ export function WorkflowChangeFields({
 		<>
 			{changes.map(([name, value], index) => {
 				const change = readChangeOf(value);
+				const refused = placed.find((problem) => problem.parameter === name);
+				const refusedId = `${attributeId}-${index}-refused`;
 				return (
 					<fieldset
 						key={`change:${name}`}
 						aria-label={t`The change of ${name}`}
+						aria-describedby={refused === undefined ? undefined : refusedId}
 						className="grid gap-4"
 					>
 						<div className="grid gap-1.5">
@@ -346,6 +351,11 @@ export function WorkflowChangeFields({
 								</p>
 							)}
 						</div>
+						{refused !== undefined && (
+							<p id={refusedId} className="text-xs text-destructive">
+								{refused.message}
+							</p>
+						)}
 					</fieldset>
 				);
 			})}

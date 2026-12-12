@@ -1,0 +1,240 @@
+import type { PlacedError } from "@tz-ps-conductor/sdk/generated/model/placedError";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getCheckWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { server } from "@/test/server";
+import {
+	DEMO_NETWORKS,
+	pressOpen,
+	RAISE_GAS,
+	RAISE_GAS_CODE,
+} from "@/test/workflows";
+
+const refuse = (refusal: PlacedError) =>
+	server.use(getCheckWorkflowMockHandler({ code: null, refusal }));
+
+const AMOUNT: PlacedError = {
+	message: "Amount needs a number.",
+	step_id: "raise",
+	parameter: "p_nom",
+	location: "steps.1.body.2.keywords.p_nom",
+};
+
+const WITH_COST: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		...RAISE_GAS.steps,
+		{
+			kind: "step",
+			id: "cost",
+			step: "workflow.calculate",
+			keywords: { expression: "sum(Generatr.p)" },
+		},
+	],
+};
+
+const openDraft = async (form: WorkflowForm = RAISE_GAS, search = "") => {
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", form);
+	return renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas?draft=true${search}`,
+	});
+};
+
+const pill = (name: string) => screen.findByRole("treeitem", { name });
+
+const openPillList = async () => {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "1 problem" }),
+	);
+	return screen.findByRole("dialog", { name: "Problems" });
+};
+
+test("marks the refused step and the chip of its parameter", async () => {
+	// Arrange
+	refuse(AMOUNT);
+
+	// Act
+	await openDraft();
+
+	// Assert
+	const change = await pill("Change step raise");
+	await expect.poll(() => change.getAttribute("aria-invalid")).toBe("true");
+	expect(screen.getByText("Amount needs a number.")).toBeVisible();
+	expect(
+		within(change).getByRole("button", { name: "Amount of p_nom" }),
+	).toHaveAttribute("aria-invalid", "true");
+	expect(
+		within(await pill("Load step load")).queryByText("Amount needs a number."),
+	).toBeNull();
+});
+
+test("underlines the refused span of an expression", async () => {
+	// Arrange
+	refuse({
+		message: "Refused on PyPSA at position 4: no component Generatr.",
+		step_id: "cost",
+		parameter: "expression",
+		location: "steps.3.keywords.expression",
+	});
+
+	// Act
+	await openDraft(WITH_COST);
+
+	// Assert
+	const chip = within(await pill("Calculate step cost")).getByRole("button", {
+		name: "Expression",
+	});
+	await expect
+		.poll(() => chip.querySelector("[data-severity=error]")?.textContent)
+		.toBe("Generatr");
+	expect(chip).toHaveAttribute("aria-invalid", "true");
+});
+
+test("marks the whole expression when the refusal gives no position", async () => {
+	// Arrange
+	refuse({
+		message: "This expression gives no number.",
+		step_id: "cost",
+		parameter: "expression",
+		location: "steps.3.keywords.expression",
+	});
+
+	// Act
+	await openDraft(WITH_COST);
+
+	// Assert
+	const chip = within(await pill("Calculate step cost")).getByRole("button", {
+		name: "Expression",
+	});
+	await expect.poll(() => chip.getAttribute("aria-invalid")).toBe("true");
+	expect(chip.querySelector("[data-severity]")).toBeNull();
+	expect(chip).toHaveClass("border-destructive");
+});
+
+test("marks a loop that a refusal names", async () => {
+	// Arrange
+	refuse({
+		message: "A loop needs a test that finishes it.",
+		step_id: "raise-loop",
+		parameter: null,
+		location: "steps.1",
+	});
+
+	// Act
+	await openDraft();
+
+	// Assert
+	const loop = await pill("Loop until raise-loop");
+	await expect.poll(() => loop.getAttribute("aria-invalid")).toBe("true");
+	expect(
+		within(loop).getByText("A loop needs a test that finishes it."),
+	).toBeVisible();
+	expect(
+		within(await pill("Change step raise")).queryByText(
+			"A loop needs a test that finishes it.",
+		),
+	).toBeNull();
+});
+
+test("marks the refused field in the Step tab", async () => {
+	// Arrange
+	refuse(AMOUNT);
+
+	// Act
+	await openDraft(RAISE_GAS, "&tab=step&step=raise");
+
+	// Assert
+	const change = await screen.findByRole("group", {
+		name: "The change of p_nom",
+	});
+	expect(
+		await within(change).findByText("Amount needs a number."),
+	).toBeVisible();
+});
+
+test("shows the step a refusal names from the pill, and scrolls to it", async () => {
+	// Arrange
+	refuse(AMOUNT);
+	const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+	onTestFinished(() => scroll.mockRestore());
+	const { router } = await openDraft();
+	const list = await openPillList();
+
+	// Act
+	await userEvent.click(
+		within(list).getByRole("button", { name: "Show the step" }),
+	);
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.toHaveProperty("step", "raise");
+	await expect
+		.poll(() =>
+			scroll.mock.contexts.map((element) =>
+				(element as Element).getAttribute("data-workflow-node"),
+			),
+		)
+		.toContain("raise");
+});
+
+test("shows the step from the Code tab when the refusal names only a location", async () => {
+	// Arrange
+	refuse({ ...AMOUNT, step_id: null });
+	const { router } = await openDraft(RAISE_GAS, "&tab=code");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show the step" }),
+	);
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.toHaveProperty("step", "raise");
+});
+
+test("lists a refusal whose step is gone under the pill", async () => {
+	// Arrange
+	refuse({ ...AMOUNT, step_id: "gone" });
+	await openDraft();
+
+	// Act
+	const list = await openPillList();
+
+	// Assert
+	expect(within(list).getByText("Amount needs a number.")).toBeVisible();
+	expect(
+		within(list).queryByRole("button", { name: "Show the step" }),
+	).toBeNull();
+	expect(
+		document.querySelector("[aria-invalid=true][role=treeitem]"),
+	).toBeNull();
+});
+
+test("marks a Save step that saves to no network", async () => {
+	// Arrange
+	server.use(
+		getCheckWorkflowMockHandler({ code: RAISE_GAS_CODE, refusal: null }),
+		getListNetworksMockHandler({ items: DEMO_NETWORKS }),
+	);
+	await openDraft();
+	const save = await pill("Save step save");
+
+	// Act
+	await pressOpen(within(save).getByRole("combobox", { name: "Save as" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "as new network" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Choose the network this step saves to."),
+	).toBeVisible();
+	expect(
+		within(save).getByRole("button", { name: "As new network" }),
+	).toHaveAttribute("aria-invalid", "true");
+});

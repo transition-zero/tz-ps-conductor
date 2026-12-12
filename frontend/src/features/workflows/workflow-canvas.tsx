@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { findNode } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { stepListQueryOptions } from "@/features/workflows/steps";
@@ -20,6 +20,13 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const column = buildColumn(form, steps);
 	const [focused, setFocused] = useState<string>();
+	const canvas = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (selected === undefined) return;
+		canvas.current
+			?.querySelector(`[data-workflow-node="${CSS.escape(selected)}"]`)
+			?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}, [selected]);
 	const holds = (id: string | undefined) =>
 		id !== undefined && findNode(form, id) !== undefined;
 	const stop = [focused, selected].find(holds) ?? column[0]?.id;
@@ -43,7 +50,10 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 			className="size-full canvas-dots"
 			onClick={clear}
 		>
-			<div className="flex min-h-full min-w-fit flex-col items-start p-6">
+			<div
+				ref={canvas}
+				className="flex min-h-full min-w-fit flex-col items-start p-6"
+			>
 				<WorkflowInputs variables={form.variables} />
 				{column.length === 0 ? (
 					<div className="flex items-center gap-4">

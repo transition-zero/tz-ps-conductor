@@ -19,6 +19,7 @@ import {
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
@@ -79,6 +80,7 @@ export function WorkflowStepPane({
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const { edit } = useWorkflowEditing();
 	const navigate = routeApi.useNavigate();
+	const problems = useStepProblems(selected ?? "");
 	const node: IdNode | undefined =
 		form === null || selected === undefined
 			? undefined
@@ -87,13 +89,37 @@ export function WorkflowStepPane({
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
 		);
+	const fieldNames = new Set<string>();
+	if (node.kind === "step") {
+		const shownStep = findStep(steps, node.step);
+		for (const parameter of shownStep?.parameters ?? [])
+			if (parameter.type.kind !== "attribute_changes")
+				fieldNames.add(parameter.name);
+		if (
+			shownStep?.parameters.some(
+				(each) => each.type.kind === "attribute_changes",
+			)
+		)
+			for (const name of Object.keys(node.keywords ?? {})) fieldNames.add(name);
+	}
+	const headed = problems.filter(
+		(problem) =>
+			problem.parameter === undefined || !fieldNames.has(problem.parameter),
+	);
 	const heading = (label: string) => (
-		<h2 className="flex items-baseline gap-2 text-base font-semibold">
-			{label}
-			<span className="font-mono text-sm font-normal text-foreground-faint">
-				{node.id}
-			</span>
-		</h2>
+		<>
+			<h2 className="flex items-baseline gap-2 text-base font-semibold">
+				{label}
+				<span className="font-mono text-sm font-normal text-foreground-faint">
+					{node.id}
+				</span>
+			</h2>
+			{headed.map((problem) => (
+				<p key={JSON.stringify(problem)} className="text-xs text-destructive">
+					{problem.message}
+				</p>
+			))}
+		</>
 	);
 	const field = (label: string, value: WorkflowValue | undefined) => (
 		<Field
@@ -225,6 +251,9 @@ export function WorkflowStepPane({
 						parameter={parameter}
 						isInput={parameter === input}
 						scope={scope}
+						problem={problems.find(
+							(problem) => problem.parameter === parameter.name,
+						)}
 					/>
 				),
 			)}

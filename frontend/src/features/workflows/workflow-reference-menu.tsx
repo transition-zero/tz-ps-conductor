@@ -23,6 +23,7 @@ export function WorkflowReferenceMenu({
 	onClear,
 	finalFocus,
 	className,
+	invalid,
 	children,
 }: {
 	scope: Scope;
@@ -32,6 +33,7 @@ export function WorkflowReferenceMenu({
 	onClear?: () => void;
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
+	invalid?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -89,6 +91,7 @@ export function WorkflowReferenceMenu({
 			label={label}
 			placeholder={t`Find a value`}
 			className={className}
+			invalid={invalid}
 			groups={[
 				{ heading: t`Inputs`, items: group("inputs") },
 				{ heading: t`Steps above`, items: group("steps") },

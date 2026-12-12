@@ -18,6 +18,7 @@ import {
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useNamedArguments } from "@/features/workflows/use-named-arguments";
+import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChanges } from "@/features/workflows/workflow-changes";
@@ -42,6 +43,7 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	const { node, step } = item;
 	const { form, edit } = useWorkflowEditing();
 	const named = useNamedArguments(node);
+	const problems = useStepProblems(node.id);
 	const [pickedTarget, setPickedTarget] = useState<string>();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
@@ -75,6 +77,11 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 			: [];
 	const isOneOf = oneOf.length > 1;
 	const parts: ReactNode[] = [];
+	const problemOf = (names: readonly string[]) =>
+		problems.find(
+			(problem) =>
+				problem.parameter !== undefined && names.includes(problem.parameter),
+		);
 	const shown = (
 		parameter: WorkflowStepParameter,
 		value: WorkflowValue | undefined,
@@ -98,6 +105,9 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 				tone={parameter.type.kind === "expression" ? "code" : "plain"}
 				scope={scope}
 				label={capitalised(parameter.name)}
+				problem={problemOf(
+					oneOf.includes(parameter) ? SAVE_TARGETS : [parameter.name],
+				)}
 				pinsNetwork
 				isNewNetwork={
 					step.name === SAVE_STEP && parameter.name === "as_new_network"

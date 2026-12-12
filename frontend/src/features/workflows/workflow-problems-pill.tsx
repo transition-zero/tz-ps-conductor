@@ -1,5 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { getRouteApi } from "@tanstack/react-router";
+import { useState } from "react";
 import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -9,12 +11,16 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 // A mark, as the mockup draws it, not a word.
 const PROBLEM_MARK = "!";
 
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
 const PILL_CLASS =
 	"flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium";
 
 export function WorkflowProblemsPill() {
 	const { t } = useLingui();
 	const held = useWorkflowProblemsContext();
+	const navigate = routeApi.useNavigate();
+	const [open, setOpen] = useState(false);
 	if (held === null) return null;
 	const { problems, check } = held;
 	if (check.hasFailed)
@@ -53,7 +59,7 @@ export function WorkflowProblemsPill() {
 		other: "# problems",
 	})}`;
 	return (
-		<Popover>
+		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
 				aria-label={count}
 				className={cn(
@@ -79,6 +85,22 @@ export function WorkflowProblemsPill() {
 								{PROBLEM_MARK}
 							</span>
 							<span className="grow">{problem.message}</span>
+							{problem.stepId !== undefined && (
+								<Button
+									variant="outline"
+									size="xs"
+									className="shrink-0"
+									onClick={() => {
+										setOpen(false);
+										void navigate({
+											search: (prev) => ({ ...prev, step: problem.stepId }),
+											replace: true,
+										});
+									}}
+								>
+									{t`Show the step`}
+								</Button>
+							)}
 						</li>
 					))}
 				</ul>

@@ -219,8 +219,7 @@ test("keeps an edit typed while saving", async () => {
 	).toBe("raise-gas-v8");
 });
 
-test("says why a save was refused", async () => {
-	// Arrange
+const refuseSave = () =>
 	server.use(
 		http.put(WORKFLOW_URL, () =>
 			problem(422, "/problems/invalid-workflow", "Amount needs a number.", {
@@ -235,6 +234,10 @@ test("says why a save was refused", async () => {
 			}),
 		),
 	);
+
+test("says why a save was refused, and places its errors", async () => {
+	// Arrange
+	refuseSave();
 	await open();
 	await inputs();
 	editStored(50);
@@ -244,8 +247,34 @@ test("says why a save was refused", async () => {
 
 	// Assert
 	expect(await screen.findByText("Could not save the workflow")).toBeVisible();
-	expect(screen.getByText("Amount needs a number.")).toBeVisible();
+	expect(screen.getAllByText("Amount needs a number.")).toHaveLength(2);
 	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+	const change = await screen.findByRole("treeitem", {
+		name: "Change step raise",
+	});
+	expect(change).toHaveAttribute("aria-invalid", "true");
+	expect(
+		within(change).getByRole("button", { name: "Amount of p_nom" }),
+	).toHaveAttribute("aria-invalid", "true");
+});
+
+test("drops a refused save's errors after the next edit", async () => {
+	// Arrange
+	refuseSave();
+	await open();
+	await inputs();
+	editStored(50);
+	await userEvent.click(await saveButton());
+	const change = await screen.findByRole("treeitem", {
+		name: "Change step raise",
+	});
+	await expect.poll(() => change.getAttribute("aria-invalid")).toBe("true");
+
+	// Act
+	editStored(60);
+
+	// Assert
+	await expect.poll(() => change.getAttribute("aria-invalid")).toBeNull();
 });
 
 test("says when the server did not answer", async () => {

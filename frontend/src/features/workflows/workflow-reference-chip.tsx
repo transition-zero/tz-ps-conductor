@@ -1,5 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import { VALUE_CHIP_CLASS } from "@/features/workflows/constants";
+import {
+	PROBLEM_CHIP_CLASS,
+	VALUE_CHIP_CLASS,
+} from "@/features/workflows/constants";
 import { isReadable, type Scope, type Wants } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatReference, type Reference } from "@/features/workflows/values";
@@ -15,6 +18,7 @@ export function WorkflowReferenceChip({
 	onClear,
 	finalFocus,
 	className,
+	invalid = false,
 }: {
 	reference: Reference;
 	wants?: Wants;
@@ -24,6 +28,7 @@ export function WorkflowReferenceChip({
 	onClear?: () => void;
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
+	invalid?: boolean;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
@@ -41,10 +46,12 @@ export function WorkflowReferenceChip({
 			onPick={onPick}
 			onClear={onClear}
 			finalFocus={finalFocus}
+			invalid={invalid}
 			className={cn(
 				VALUE_CHIP_CLASS,
 				"font-mono text-brand",
 				isGone && "border-dashed border-destructive text-destructive",
+				invalid && PROBLEM_CHIP_CLASS,
 				className,
 			)}
 		>

@@ -11,6 +11,7 @@ import {
 	setArgument,
 	setVariables,
 } from "@/features/workflows/form";
+import type { WorkflowProblem } from "@/features/workflows/problems";
 import type { Scope } from "@/features/workflows/scope";
 import { readInputValue, readKeyword } from "@/features/workflows/steps";
 import { useControlKind } from "@/features/workflows/use-control-kind";
@@ -357,14 +358,24 @@ function WorkflowStepFieldFixed({
 	}
 }
 
+function WorkflowStepFieldProblem({ problem }: { problem?: WorkflowProblem }) {
+	return (
+		problem !== undefined && (
+			<p className="text-xs text-destructive">{problem.message}</p>
+		)
+	);
+}
+
 function WorkflowStepFieldBox({
 	label,
 	control,
 	link,
+	problem,
 }: {
 	label: string;
 	control: (id: string, label: string) => ReactNode;
 	link?: ReactNode;
+	problem?: WorkflowProblem;
 }) {
 	const id = useId();
 	return (
@@ -374,6 +385,7 @@ function WorkflowStepFieldBox({
 				<div className="grid min-w-0 flex-1 gap-1">{control(id, label)}</div>
 				{link}
 			</div>
+			<WorkflowStepFieldProblem problem={problem} />
 		</div>
 	);
 }
@@ -383,11 +395,13 @@ export function WorkflowStepField({
 	parameter,
 	isInput,
 	scope,
+	problem,
 }: {
 	node: WorkflowStepNode;
 	parameter: WorkflowStepParameter;
 	isInput: boolean;
 	scope: Scope;
+	problem?: WorkflowProblem;
 }) {
 	const { t } = useLingui();
 	const { edit } = useWorkflowEditing();
@@ -457,11 +471,13 @@ export function WorkflowStepField({
 						className={cn(AS_INPUT, "min-h-7.5 font-mono text-sm")}
 					/>
 				)}
+				<WorkflowStepFieldProblem problem={problem} />
 			</div>
 		);
 	return (
 		<WorkflowStepFieldBox
 			label={label}
+			problem={problem}
 			control={(id) => (
 				<>
 					<WorkflowStepFieldFixed
