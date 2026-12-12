@@ -6,7 +6,11 @@ import {
 	EMPTY_VALUE_CHIP_CLASS,
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
-import { setVariables, withRequiredFirst } from "@/features/workflows/form";
+import {
+	hasDefault,
+	setVariables,
+	withRequiredFirst,
+} from "@/features/workflows/form";
 import { variableType } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue } from "@/features/workflows/values";
@@ -97,12 +101,12 @@ export function WorkflowInputs({
 								}
 								className={cn(
 									VALUE_CHIP_CLASS,
-									variable.default == null && EMPTY_VALUE_CHIP_CLASS,
+									!hasDefault(variable) && EMPTY_VALUE_CHIP_CLASS,
 								)}
 							>
-								{variable.default == null
-									? t`no default`
-									: formatValue(variable.default)}
+								{hasDefault(variable)
+									? formatValue(variable.default)
+									: t`no default`}
 							</WorkflowNetworkChoice>
 						) : (
 							<WorkflowValueControl
@@ -117,7 +121,7 @@ export function WorkflowInputs({
 								}
 							/>
 						)}
-						{variable.default != null &&
+						{hasDefault(variable) &&
 							(variable.type === "NetworkRef" || variable.type === "bool") && (
 								<Button
 									variant="ghost"

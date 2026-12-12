@@ -347,3 +347,57 @@ test("names a second new input value_2", async () => {
 		{ name: "value_2", type: "float" },
 	]);
 });
+
+test("shows an input whose default is None as none, with a ✕", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					...RAISE_GAS.variables,
+					{ name: "flag", type: "bool", default: null },
+				],
+			}),
+		),
+	);
+	await open();
+	const chip = (await inputs()).getByRole("combobox", {
+		name: "Default of flag",
+	});
+	expect(chip).toHaveTextContent("none");
+	expect(chip).not.toHaveClass("border-dashed");
+
+	// Act
+	await userEvent.click(
+		(await inputs()).getByRole("button", { name: "No default for flag" }),
+	);
+
+	// Assert
+	expect(variables()).toEqual([
+		{ name: "flag", type: "bool" },
+		...RAISE_GAS.variables,
+	]);
+});
+
+test("adds an input with no default before an input whose default is None", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [{ name: "first", type: "int", default: null }],
+			}),
+		),
+	);
+	await open();
+
+	// Act
+	await addInput("Text");
+
+	// Assert
+	expect(variables()?.map((variable) => variable.name)).toEqual([
+		"value",
+		"first",
+	]);
+});

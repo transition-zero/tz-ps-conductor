@@ -206,6 +206,10 @@ export function setVariables(
 	return { ...form, variables: change(form.variables) };
 }
 
+/** An explicit `default: null` is a default of None, not a missing default. */
+export const hasDefault = (variable: WorkflowVariable) =>
+	Object.hasOwn(variable, "default");
+
 /**
  * The inputs with every one that has no default before every one that has, each part in
  * its own order, as the server requires.
@@ -213,8 +217,8 @@ export function setVariables(
 export const withRequiredFirst = (
 	variables: readonly WorkflowVariable[],
 ): WorkflowVariable[] => [
-	...variables.filter((variable) => variable.default === undefined),
-	...variables.filter((variable) => variable.default !== undefined),
+	...variables.filter((variable) => !hasDefault(variable)),
+	...variables.filter(hasDefault),
 ];
 
 function renameVarReads<T>(value: T, from: string, to: string): T {
