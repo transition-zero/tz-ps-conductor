@@ -224,6 +224,7 @@ function WorkflowStepFieldFixed({
 		case "network_ref":
 			return (
 				<WorkflowNetworkChoice
+					id={id}
 					label={label}
 					withInputs={!isNewNetwork}
 					onPickInput={(name) => onChange({ $var: name })}

@@ -41,6 +41,7 @@ const findByKeywords = (_: string, search: string, keywords?: string[]) =>
 		: 0;
 
 export function WorkflowPicker({
+	id,
 	label,
 	placeholder,
 	groups,
@@ -50,6 +51,7 @@ export function WorkflowPicker({
 	onTyped,
 	finalFocus,
 }: {
+	id?: string;
 	label: string;
 	placeholder: string;
 	groups: WorkflowPickerGroup[];
@@ -104,7 +106,7 @@ export function WorkflowPicker({
 				if (!next) setSearch("");
 			}}
 		>
-			<PopoverTrigger aria-label={label} className={className}>
+			<PopoverTrigger id={id} aria-label={label} className={className}>
 				{children}
 			</PopoverTrigger>
 			<PopoverContent

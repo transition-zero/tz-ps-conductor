@@ -109,6 +109,23 @@ test("takes one target of a Save at a time, as the server rules", async () => {
 	});
 });
 
+test("opens a network parameter's picker from its label", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler({ items: DEMO_NETWORKS }));
+	await open("save");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByText("As new network", { selector: "label" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByPlaceholderText("Name the new network"),
+	).toBeVisible();
+});
+
 test("adds an input for a network rather than reuse one that pins a version", async () => {
 	// Arrange
 	const form = structuredClone(RAISE_GAS);
