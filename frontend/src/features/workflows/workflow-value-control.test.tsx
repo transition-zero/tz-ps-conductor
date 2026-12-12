@@ -306,6 +306,33 @@ test("marks a read whose source is gone", async () => {
 	expect(chip).toHaveClass("border-dashed", "text-destructive");
 });
 
+test("opens a picker again with its search cleared after a choice", async () => {
+	// Arrange
+	await open();
+	const inputs = within(await screen.findByRole("group", { name: "Inputs" }));
+	await userEvent.click(
+		inputs.getByRole("button", { name: "Default of base" }),
+	);
+	await userEvent.type(
+		within(await screen.findByRole("dialog")).getByRole("combobox"),
+		"other",
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /Demo \/ other/ }),
+	);
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+
+	// Act
+	await userEvent.click(
+		inputs.getByRole("button", { name: "Default of base" }),
+	);
+
+	// Assert
+	expect(
+		within(await screen.findByRole("dialog")).getByRole("combobox"),
+	).toHaveValue("");
+});
+
 test("picks a project network for a step and reads it through an input", async () => {
 	// Arrange
 	serve(withSteps(load, { kind: "step", id: "save", step: "workflow.save" }));
