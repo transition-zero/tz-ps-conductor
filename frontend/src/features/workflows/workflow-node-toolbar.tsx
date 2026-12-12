@@ -30,7 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 /**
  * A node's hover toolbar: Run to here and Run from here, a step's Output, then its ⋯
- * menu, which moves, duplicates and deletes it.
+ * menu, which moves, duplicates and deletes it, and which a viewed run leaves out.
  */
 export function WorkflowNodeToolbar({
 	id,
@@ -41,7 +41,7 @@ export function WorkflowNodeToolbar({
 }) {
 	const { t } = useLingui();
 	const actions = useWorkflowNodeActions(id);
-	const { live, form, shown } = useWorkflowRunContext();
+	const { live, form, shown, drawsStatuses } = useWorkflowRunContext();
 	const run = useWorkflowNodeRun(id);
 	const isOutputShown = useWorkflowOutputShown(id);
 	const showOutput = useWorkflowPasses((state) => state.showOutput);
@@ -55,7 +55,8 @@ export function WorkflowNodeToolbar({
 		duplicate: ON_MAC ? t`⌘D` : t`Ctrl+D`,
 		remove: t`⌫`,
 	};
-	if (actions.isReadOnly) return null;
+	// A run viewed read-only still runs from its steps, but moves none.
+	if (actions.isReadOnly && !drawsStatuses) return null;
 	const shortcut = (key: string) => (
 		<DropdownMenuShortcut className="tracking-normal">
 			<Kbd>{key}</Kbd>
@@ -118,54 +119,56 @@ export function WorkflowNodeToolbar({
 						<TooltipContent>{t`No output in this run`}</TooltipContent>
 					</Tooltip>
 				)}
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							aria-label={t`More for ${id}`}
-						/>
-					}
-				>
-					<EllipsisIcon />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="w-52">
-					<DropdownMenuItem
-						disabled={!actions.canMoveUp}
-						onClick={actions.moveUp}
+			{!actions.isReadOnly && (
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label={t`More for ${id}`}
+							/>
+						}
 					>
-						{t`Move up`}
-						{shortcut(keys.up)}
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						disabled={!actions.canMoveDown}
-						onClick={actions.moveDown}
-					>
-						{t`Move down`}
-						{shortcut(keys.down)}
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						disabled={!actions.hasCatalog}
-						onClick={actions.duplicate}
-					>
-						{t`Duplicate`}
-						{shortcut(keys.duplicate)}
-					</DropdownMenuItem>
-					<DropdownMenuItem onClick={actions.addAfter}>
-						{t`Add a step after`}
-					</DropdownMenuItem>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						variant="destructive"
-						disabled={!actions.hasCatalog}
-						onClick={actions.remove}
-					>
-						{t`Delete`}
-						{shortcut(keys.remove)}
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
+						<EllipsisIcon />
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="start" className="w-52">
+						<DropdownMenuItem
+							disabled={!actions.canMoveUp}
+							onClick={actions.moveUp}
+						>
+							{t`Move up`}
+							{shortcut(keys.up)}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							disabled={!actions.canMoveDown}
+							onClick={actions.moveDown}
+						>
+							{t`Move down`}
+							{shortcut(keys.down)}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							disabled={!actions.hasCatalog}
+							onClick={actions.duplicate}
+						>
+							{t`Duplicate`}
+							{shortcut(keys.duplicate)}
+						</DropdownMenuItem>
+						<DropdownMenuItem onClick={actions.addAfter}>
+							{t`Add a step after`}
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem
+							variant="destructive"
+							disabled={!actions.hasCatalog}
+							onClick={actions.remove}
+						>
+							{t`Delete`}
+							{shortcut(keys.remove)}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			)}
 		</div>
 	);
 }

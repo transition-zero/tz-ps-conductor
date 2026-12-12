@@ -104,6 +104,11 @@ function NodeHead({
 }) {
 	const { t } = useLingui();
 	const { ran, nodes, shown, isLive, stale } = useWorkflowRunContext();
+	const viewing = routeApi.useSearch({ select: (search) => search.run });
+	const viewedRun =
+		viewing !== undefined && shown?.id === viewing
+			? shortId(shown.id)
+			: undefined;
 	const picked = useWorkflowPasses((state) =>
 		state.runId === shown?.id ? state.picked : undefined,
 	);
@@ -154,9 +159,13 @@ function NodeHead({
 							partly={status.dot === "warning"}
 							variant={status.variant}
 						/>
-						{pass === undefined
-							? status.words
-							: t`${status.words} · pass ${pass}`}
+						{viewedRun === undefined
+							? pass === undefined
+								? status.words
+								: t`${status.words} · pass ${pass}`
+							: pass === undefined
+								? t`${status.words} · run ${viewedRun}`
+								: t`${status.words} · pass ${pass} of run ${viewedRun}`}
 					</Badge>
 				)
 			)}

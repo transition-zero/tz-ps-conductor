@@ -16,16 +16,17 @@ import {
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useCallback } from "react";
 import { hasDefault } from "@/features/workflows/form";
+import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useRaiseNewerVersion } from "@/features/workflows/use-raise-newer-version";
 import {
 	saveMutationKey,
 	useSaveWorkflow,
 } from "@/features/workflows/use-save-workflow";
+import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
-import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import {
 	type RunRequest,
 	useWorkflowRunStarts,
@@ -70,7 +71,8 @@ export const savesFirst = (
  * The one place a run of the editor's workflow starts. It saves the draft first when it
  * holds edits or was never saved, then starts the run under `If-Match` of that version,
  * and tells a refusal apart by its problem `type`. A start that needs inputs asks for
- * them first through the values dialog.
+ * them first through the values dialog. A start from a viewed run goes back to editing
+ * once it is answered, so the new run shows on the canvas.
  */
 export function useStartWorkflowRun(): {
 	start: (request: RunRequest) => void;
@@ -84,7 +86,12 @@ export function useStartWorkflowRun(): {
 		select: (context) => context.opens,
 	});
 	const queryClient = useQueryClient();
-	const { form } = useWorkflowRunContext();
+	const navigate = routeApi.useNavigate();
+	const viewedRunId = routeApi.useSearch({ select: (search) => search.run });
+	// The draft's form, also while a run's or an earlier version's is shown.
+	const form =
+		useShownWorkflow(project, workflow, useEditedSlot(project, workflow, opens))
+			?.form ?? null;
 	const { saveAsync } = useSaveWorkflow();
 	const raiseNewer = useRaiseNewerVersion(project, workflow);
 	const mutationKey = startRunMutationKey(project, workflow);
@@ -107,7 +114,10 @@ export function useStartWorkflowRun(): {
 		});
 	const mutation = useMutation({
 		mutationKey,
-		mutationFn: async (request: RunRequest): Promise<WorkflowRun> => {
+		mutationFn: async ({
+			leavesView: _,
+			...request
+		}: RunRequest & { leavesView: boolean }): Promise<WorkflowRun> => {
 			const draft = workflowDraftOf(
 				useWorkflowDrafts.getState().drafts,
 				project,
@@ -146,11 +156,13 @@ export function useStartWorkflowRun(): {
 				throw new StartRefused(error, isSaved);
 			}
 		},
-		onSuccess: (run) => {
+		onSuccess: (run, { leavesView }) => {
 			useWorkflowRunStarts.getState().closeAsking(project, workflow);
+			if (leavesView)
+				void navigate({ search: (prev) => ({ ...prev, run: undefined }) });
 			void readRunsAfterStart(queryClient, project, workflow, run);
 		},
-		onError: async (error, request) => {
+		onError: async (error, { leavesView: _, ...request }) => {
 			if (!(error instanceof StartRefused)) return;
 			const { cause, isSaved } = error;
 			const problem = problemOf(cause);
@@ -245,9 +257,9 @@ export function useStartWorkflowRun(): {
 					.ask(project, workflow, { ...request, askValues: true });
 				return;
 			}
-			mutate(request);
+			mutate({ ...request, leavesView: viewedRunId !== undefined });
 		},
-		[form, project, workflow, mutate, queryClient],
+		[form, project, workflow, mutate, queryClient, viewedRunId],
 	);
 	return {
 		start,

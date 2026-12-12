@@ -1,0 +1,346 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import {
+	getCreateWorkflowRunMockHandler,
+	getGetWorkflowRunGraphMockHandler,
+	getGetWorkflowRunMockHandler,
+	getGetWorkflowRunStepPreviewMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunStepsMockHandler,
+	getListWorkflowRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getGetWorkflowMockHandler,
+	getListWorkflowVersionsMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	RAISE_GAS,
+	runGraph,
+	runNodes,
+	runPage,
+	runPasses,
+	runSteps,
+	stepPreview,
+	storedWorkflow,
+	workflowRun,
+} from "@/test/workflows";
+
+const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
+
+const R1 = workflowRun({
+	id: "d1d1d1d1-0000-4000-8000-000000000001",
+	workflow_version_id: V7.version.version_id,
+	status: "stopped",
+	note: "after 'raise-loop/10'",
+});
+
+const NEW_RUN = workflowRun({
+	id: "e5e5e5e5-0000-4000-8000-000000000005",
+	status: "running",
+	started_at: new Date().toISOString(),
+	finished_at: null,
+});
+
+const PASSES = 10;
+
+const R1_NODES: WorkflowRunNodes = {
+	...runNodes("stopped", [
+		{ step_key: "load", status: "succeeded" },
+		{ step_key: "raise-loop", status: "succeeded" },
+		...Array.from({ length: PASSES }, (_, index) => [
+			{
+				step_key: `raise-loop/${index + 1}/solve`,
+				status: "infeasible" as const,
+			},
+			...(index + 1 < PASSES
+				? [
+						{
+							step_key: `raise-loop/${index + 1}/raise`,
+							status: "succeeded" as const,
+						},
+					]
+				: []),
+		]).flat(),
+		{ step_key: "save", status: "not_started" },
+	]),
+	passes: runPasses(
+		"raise-loop",
+		Array.from({ length: PASSES }, () => "infeasible" as const),
+	),
+};
+
+type Sent = { body: WorkflowRunCreate; ifMatch: string | null };
+
+function serveRuns(viewed: WorkflowRun = R1) {
+	const listed: WorkflowRun[] = [viewed];
+	server.use(
+		getListWorkflowRunsMockHandler(() => runPage(...listed)),
+		getGetWorkflowRunMockHandler(({ params }) => {
+			const found = listed.find((run) => run.id === params.id);
+			if (found === undefined) throw new Error(`No run ${params.id}`);
+			return found;
+		}),
+		getGetWorkflowRunGraphMockHandler(({ params }) =>
+			runGraph(RAISE_GAS, { id: params.id }),
+		),
+		getListWorkflowRunNodesMockHandler(({ params }) =>
+			params.id === NEW_RUN.id
+				? runNodes("running", [{ step_key: "load", status: "running" }])
+				: viewed.status === "running"
+					? runNodes("running", [{ step_key: "load", status: "running" }])
+					: R1_NODES,
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+		getGetWorkflowRunStepPreviewMockHandler(({ request }) =>
+			stepPreview(new URL(request.url).searchParams.get("step") ?? ""),
+		),
+	);
+	const sent: Sent[] = [];
+	server.use(
+		getCreateWorkflowRunMockHandler(async ({ request }) => {
+			sent.push({
+				body: await request.json(),
+				ifMatch: request.headers.get("If-Match"),
+			});
+			listed.unshift(NEW_RUN);
+			return NEW_RUN;
+		}),
+	);
+	return sent;
+}
+
+function answerSaves() {
+	const saved: WorkflowForm[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			saved.push(body.workflow);
+			const next = storedWorkflow("raise-gas", body.workflow, 8);
+			server.use(getGetWorkflowMockHandler(next));
+			return next;
+		}),
+	);
+	return saved;
+}
+
+const editStored = (change: (form: WorkflowForm) => WorkflowForm) =>
+	act(() =>
+		useWorkflowDrafts.getState().edit("Demo", "raise-gas", "stored", change, {
+			base: { form: RAISE_GAS, baseVersionId: V7.version.version_id },
+		}),
+	);
+
+const priced = (price: number) => (form: WorkflowForm) => ({
+	...form,
+	variables: form.variables.map((variable) =>
+		variable.name === "gas_price" ? { ...variable, default: price } : variable,
+	),
+});
+
+const open = (search: string) =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+const toolbarOf = async (name: RegExp) =>
+	within(await screen.findByRole("treeitem", { name }));
+
+const banner = () => screen.queryByRole("status", { name: /^Viewing/ });
+
+beforeEach(() => {
+	server.use(
+		getGetWorkflowMockHandler(V7),
+		getListWorkflowVersionsMockHandler({ items: [V7.version] }),
+	);
+});
+
+test("runs from a step of the viewed run", async () => {
+	// Arrange
+	const sent = serveRuns();
+	await open(`?run=${R1.id}`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+
+	// Act
+	await userEvent.click(
+		await solve.findByRole("button", { name: "Run from here" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual([
+			{
+				body: { from_run_id: R1.id, from_step_key: "raise-loop/10/solve" },
+				ifMatch: '"raise-gas-v7"',
+			},
+		]),
+	);
+});
+
+test("runs from the selected step from the bar", async () => {
+	// Arrange
+	const sent = serveRuns();
+	await open(`?run=${R1.id}&step=solve`);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Run from solve" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent.map(({ body }) => body)).toEqual([
+			{ from_run_id: R1.id, from_step_key: "raise-loop/10/solve" },
+		]),
+	);
+});
+
+test("reads Run on the bar with no step selected in a viewed run", async () => {
+	// Arrange
+	serveRuns();
+
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Run" })).toBeEnabled();
+});
+
+test("runs to a step from the viewed run's toolbar", async () => {
+	// Arrange
+	const sent = serveRuns();
+	await open(`?run=${R1.id}`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+
+	// Act
+	await userEvent.click(
+		await solve.findByRole("button", { name: "Run to here" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent.map(({ body }) => body)).toEqual([
+			{ up_to: "raise-loop/10/solve" },
+		]),
+	);
+});
+
+test("offers no ⋯ menu on a viewed run's step", async () => {
+	// Arrange
+	serveRuns();
+	await open(`?run=${R1.id}`);
+
+	// Act
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+
+	// Assert
+	expect(
+		await solve.findByRole("button", { name: "Run from here" }),
+	).toBeVisible();
+	expect(solve.queryByRole("button", { name: /^More for/ })).toBeNull();
+});
+
+test("saves the draft's edits before running from a viewed run", async () => {
+	// Arrange
+	const saved = answerSaves();
+	const sent = serveRuns();
+	editStored(priced(50));
+	editStored(priced(55));
+	const { router } = await open(`?run=${R1.id}`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+
+	// Act
+	await userEvent.click(
+		await solve.findByRole("button", { name: "Run from here" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(saved).toHaveLength(1);
+	expect(sent[0]).toEqual({
+		body: { from_run_id: R1.id, from_step_key: "raise-loop/10/solve" },
+		ifMatch: '"raise-gas-v8"',
+	});
+	await waitFor(() => expect(banner()).toBeNull());
+	expect(router.state.location.search).not.toHaveProperty("run");
+	expect(
+		await screen.findByRole("treeitem", { name: /^Load step load, Running/ }),
+	).toBeVisible();
+	expect(screen.queryByText(/^Unsaved/)).toBeNull();
+});
+
+test("asks for inputs over the draft's form", async () => {
+	// Arrange
+	serveRuns();
+	editStored((form) => ({
+		...form,
+		variables: [{ name: "rate", type: "float" }, ...form.variables],
+	}));
+	await open(`?run=${R1.id}`);
+	await toolbarOf(/^Solve step solve, Infeasible/);
+
+	// Act
+	const more = await screen.findByRole("button", { name: "More ways to run" });
+	more.focus();
+	await userEvent.keyboard("{Enter}");
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Run with other inputs…" }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", { name: "Run raise-gas" });
+	expect(within(dialog).getByLabelText("rate")).toBeVisible();
+});
+
+test("offers no run actions from a viewed live run", async () => {
+	// Arrange
+	serveRuns({ ...R1, status: "running", finished_at: null });
+
+	// Act
+	await open(`?run=${R1.id}`);
+
+	// Assert
+	const load = await toolbarOf(/^Load step load, Running/);
+	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+	expect(load.queryByRole("button", { name: "Run from here" })).toBeNull();
+	expect(load.queryByRole("button", { name: "Run to here" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Run/ })).toBeNull();
+});
+
+test("names the viewed run in the Output tab's badge", async () => {
+	// Arrange
+	serveRuns();
+	const { router } = await open(`?run=${R1.id}&step=solve`);
+	const output = await screen.findByRole("tabpanel", { name: "Output" });
+
+	// Assert
+	expect(
+		await within(output).findByText("Infeasible · pass 10 of run d1d1d1d1"),
+	).toBeVisible();
+
+	// Act
+	await act(async () => {
+		await router.navigate({
+			to: ".",
+			search: (prev: Record<string, unknown>) => ({ ...prev, step: "load" }),
+		});
+	});
+
+	// Assert
+	expect(
+		await within(output).findByText("Succeeded · run d1d1d1d1"),
+	).toBeVisible();
+});

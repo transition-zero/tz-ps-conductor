@@ -20,6 +20,7 @@ import {
 	askingOf,
 	useWorkflowRunStarts,
 } from "@/features/workflows/use-workflow-run-starts";
+import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-target";
 import {
 	savedOf,
 	useWorkflowSaved,
@@ -77,14 +78,20 @@ export function WorkflowBar({
 	workflow,
 	opens,
 	form,
+	draftForm,
 	isReadOnly = false,
+	viewedRun,
 }: {
 	project: string;
 	workflow: string;
 	opens: DraftSlot;
 	form: WorkflowForm | null | undefined;
-	// An earlier version is shown: the draft's count stays, its controls go.
+	// The form the values dialog asks over, which a viewed run's form never is.
+	draftForm: WorkflowForm | null | undefined;
+	// An earlier version or a run is shown: the draft's count stays, its controls go.
 	isReadOnly?: boolean;
+	// A run is shown, which runs from its steps.
+	viewedRun?: { step: string | undefined };
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
@@ -117,6 +124,12 @@ export function WorkflowBar({
 	if (cancelling !== undefined && cancelling !== live?.id)
 		setCancelling(undefined);
 	const { start, savesFirst } = useStartWorkflowRun();
+	const runTarget = useWorkflowRunTarget(viewedRun?.step);
+	const runFrom =
+		viewedRun?.step !== undefined && runTarget.from !== undefined
+			? { id: viewedRun.step, from: runTarget.from }
+			: undefined;
+	const canRun = !isReadOnly || viewedRun !== undefined;
 	const values = useWorkflowRunStarts((state) =>
 		askingOf(state.asking, project, workflow),
 	);
@@ -271,13 +284,13 @@ export function WorkflowBar({
 						/>
 					</>
 				) : (
-					!isReadOnly && <WorkflowRunButton />
+					canRun && <WorkflowRunButton runFrom={runFrom} />
 				)}
 			</div>
-			{!isReadOnly && form !== undefined && (
+			{canRun && draftForm !== undefined && (
 				<WorkflowRunValuesDialog
 					request={values?.request}
-					form={form ?? { name: workflow, variables: [], steps: [] }}
+					form={draftForm ?? { name: workflow, variables: [], steps: [] }}
 					errors={values?.errors ?? NO_ERRORS}
 					detail={values?.detail}
 					savesFirst={savesFirst}

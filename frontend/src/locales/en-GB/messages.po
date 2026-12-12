@@ -430,6 +430,16 @@ msgstr "{0} · copy"
 msgid "{0} · pass {pass}"
 msgstr "{0} · pass {pass}"
 
+#. placeholder {0}: status.words
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{0} · pass {pass} of run {viewedRun}"
+msgstr "{0} · pass {pass} of run {viewedRun}"
+
+#. placeholder {0}: status.words
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{0} · run {viewedRun}"
+msgstr "{0} · run {viewedRun}"
+
 #. placeholder {0}: i18n.number(statistics.nan)
 #. placeholder {1}: i18n.number(statistics.infinite)
 #: src/features/series/series-panel-statistics.tsx
@@ -9542,6 +9552,10 @@ msgstr "Run fact"
 #: src/features/workflows/workflow-run-actions.tsx
 msgid "Run from {key}"
 msgstr "Run from {key}"
+
+#: src/features/workflows/workflow-run-button.tsx
+msgid "Run from {stepId}"
+msgstr "Run from {stepId}"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Run from here"
