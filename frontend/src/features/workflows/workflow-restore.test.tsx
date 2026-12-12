@@ -316,9 +316,9 @@ test("shows the server's refusal", async () => {
 test("restores nothing when the browser will not store the changes it would discard", async () => {
 	// Arrange
 	const sent = serveRestore(() => restoredAs(8));
-	editStored(50);
 	await open();
 	const dialog = await openDialog();
+	editStored(50);
 	refuseLocalStorageWrites(DRAFTS_KEY);
 
 	// Act
