@@ -3,6 +3,12 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import {
+	getBlock,
+	insertNode,
+	listShown,
+	type Place,
+} from "@/features/workflows/form";
 import { findStep } from "@/features/workflows/steps";
 import {
 	listReads,
@@ -159,7 +165,12 @@ function referenceType(
 function walkScopes(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
-	visit: (node: WorkflowNode, scope: Scope, owner: string | null) => void,
+	visit: (
+		node: WorkflowNode,
+		scope: Scope,
+		owner: string | null,
+		flowing: WorkflowStepValueType | undefined,
+	) => void,
 ) {
 	const block = (
 		nodes: readonly WorkflowNode[],
@@ -170,7 +181,7 @@ function walkScopes(
 		let scope = start;
 		let flowing = given;
 		for (const node of nodes) {
-			visit(node, scope, owner);
+			visit(node, scope, owner, flowing);
 			if (node.kind === "finished_when") continue;
 			let gives: WorkflowStepValueType | undefined;
 			switch (node.kind) {
@@ -246,6 +257,34 @@ export function findScope(
 		if (node.kind !== "finished_when" && node.id === id) found = scope;
 	});
 	return found;
+}
+
+// No node id takes a control character, so the probe never meets one.
+const PROBE = "\u0000probe";
+
+/**
+ * The type that flows into a node put at `place`, and the id of the node above it in
+ * its block. At a loop body's start the loop input flows in; at the workflow's, nothing.
+ */
+export function findFlowingAt(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	place: Place,
+): { type: WorkflowStepValueType | undefined; above: string | undefined } {
+	const probed = insertNode(form, place, {
+		kind: "step",
+		id: PROBE,
+		step: PROBE,
+	});
+	let type: WorkflowStepValueType | undefined;
+	walkScopes(probed, steps, (node, _, __, flowing) => {
+		if (node.kind !== "finished_when" && node.id === PROBE) type = flowing;
+	});
+	const above =
+		place.index > 0
+			? listShown(getBlock(form, place.block))[place.index - 1]?.id
+			: undefined;
+	return { type, above };
 }
 
 /** The scope each finished-when test of the loop `id` reads in, in the order of its body. */
