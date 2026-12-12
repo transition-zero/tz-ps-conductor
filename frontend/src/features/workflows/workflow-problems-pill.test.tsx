@@ -189,6 +189,32 @@ test("says when the check could not be made, and tries again", async () => {
 	expect(await screen.findByText("No problems")).toBeVisible();
 });
 
+test("keeps the known problems listed when the check could not be made", async () => {
+	// Arrange
+	serveChecks("fail");
+	await openDraft({
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, -1),
+			{ kind: "step", id: "save", step: "workflow.save" },
+		],
+	});
+	expect(
+		await screen.findByText("Could not check the workflow."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "1 problem" }));
+
+	// Assert
+	expect(
+		within(await screen.findByRole("dialog", { name: "Problems" })).getByText(
+			"Choose the network this step saves to.",
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
 test("shows no pill for a workflow the server cannot read", async () => {
 	// Arrange
 	server.use(

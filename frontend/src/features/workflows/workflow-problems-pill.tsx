@@ -24,16 +24,7 @@ export function WorkflowProblemsPill() {
 	const [open, setOpen] = useState(false);
 	if (held === null) return null;
 	const { problems, check } = held;
-	if (check.hasFailed)
-		return (
-			<span className="flex items-center gap-2 text-sm">
-				<span className="text-foreground-secondary">{t`Could not check the workflow.`}</span>
-				<Button variant="outline" onClick={check.retry}>
-					{t`Try again`}
-				</Button>
-			</span>
-		);
-	if (check.isChecking)
+	if (check.isChecking && !check.hasFailed)
 		return (
 			<span
 				className={cn(
@@ -48,18 +39,11 @@ export function WorkflowProblemsPill() {
 				{t`Checking…`}
 			</span>
 		);
-	if (problems.length === 0)
-		return (
-			<span className={cn(PILL_CLASS, "bg-success/10 text-success")}>
-				<CheckIcon aria-hidden className="size-4" />
-				{t`No problems`}
-			</span>
-		);
 	const count = t`${plural(problems.length, {
 		one: "# problem",
 		other: "# problems",
 	})}`;
-	return (
+	const listed = problems.length > 0 && (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
 				aria-label={count}
@@ -110,4 +94,22 @@ export function WorkflowProblemsPill() {
 			</PopoverContent>
 		</Popover>
 	);
+	if (check.hasFailed)
+		return (
+			<span className="flex items-center gap-2 text-sm">
+				{listed}
+				<span className="text-foreground-secondary">{t`Could not check the workflow.`}</span>
+				<Button variant="outline" onClick={check.retry}>
+					{t`Try again`}
+				</Button>
+			</span>
+		);
+	if (problems.length === 0)
+		return (
+			<span className={cn(PILL_CLASS, "bg-success/10 text-success")}>
+				<CheckIcon aria-hidden className="size-4" />
+				{t`No problems`}
+			</span>
+		);
+	return listed;
 }
