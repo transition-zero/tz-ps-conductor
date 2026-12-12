@@ -70,6 +70,7 @@ export interface WorkflowValueControlProps {
 	isNewNetwork?: boolean;
 	// A problem placed on this value, which marks its chip.
 	problem?: WorkflowProblem;
+	describedBy?: string;
 }
 
 const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
@@ -113,6 +114,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				scope={scope}
 				label={label}
 				invalid={props.problem !== undefined}
+				describedBy={props.describedBy}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				onClear={
 					!hasFixedControl
@@ -131,6 +133,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				label={t`Choose what ${lowerFirst(label)} reads`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				invalid={props.problem !== undefined}
+				describedBy={props.describedBy}
 				className={cn(
 					VALUE_CHIP_CLASS,
 					EMPTY_VALUE_CHIP_CLASS,
@@ -173,6 +176,7 @@ function WorkflowFixedControl({
 	isOperand = false,
 	isNewNetwork = false,
 	problem,
+	describedBy,
 	startsOpen = false,
 	onDismiss,
 }: WorkflowValueControlProps & {
@@ -288,6 +292,7 @@ function WorkflowFixedControl({
 					onPickInput={(name) => onChange({ $var: name })}
 					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
 					invalid={invalid}
+					describedBy={describedBy}
 					onPickNetwork={(network) => {
 						const picked = { project: network.project, name: network.name };
 						if (!pinsNetwork) return onChange(picked);
@@ -329,6 +334,7 @@ function WorkflowFixedControl({
 					placeholder={placeholder}
 					network={form === null ? undefined : workflowExpressionNetwork(form)}
 					problem={problem}
+					describedBy={describedBy}
 					onText={(text) => onChange(text === "" ? undefined : text)}
 				/>
 			);
@@ -370,6 +376,7 @@ function WorkflowFixedControl({
 						label={t`Amount of ${lowerFirst(label)}`}
 						isOperand
 						problem={problem}
+						describedBy={describedBy}
 						onChange={(next, alsoChange) =>
 							onChange({ [change.operation]: next ?? null }, alsoChange)
 						}

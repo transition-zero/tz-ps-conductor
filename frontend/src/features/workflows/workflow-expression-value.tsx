@@ -31,6 +31,7 @@ export function WorkflowExpressionValue({
 	placeholder,
 	network,
 	problem,
+	describedBy,
 	onText,
 }: {
 	label: string;
@@ -38,6 +39,7 @@ export function WorkflowExpressionValue({
 	placeholder?: string;
 	network: ExpressionNetwork | undefined;
 	problem?: WorkflowProblem;
+	describedBy?: string;
 	onText: (text: string) => void;
 }) {
 	const { t } = useLingui();
@@ -79,6 +81,7 @@ export function WorkflowExpressionValue({
 			<PopoverTrigger
 				aria-label={label}
 				aria-invalid={problem !== undefined || undefined}
+				aria-describedby={describedBy}
 				className={cn(
 					VALUE_CHIP_CLASS,
 					"font-mono",
@@ -99,6 +102,8 @@ export function WorkflowExpressionValue({
 				{network === undefined ? (
 					<Input
 						aria-label={label}
+						aria-invalid={problem !== undefined || undefined}
+						aria-describedby={describedBy}
 						value={text}
 						spellCheck={false}
 						className="font-mono text-sm"

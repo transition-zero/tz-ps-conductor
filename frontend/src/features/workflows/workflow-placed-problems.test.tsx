@@ -243,6 +243,27 @@ test("describes a refused network field that reads a value with its message", as
 	expect(net).toHaveAccessibleDescription("The pass's input is not a network.");
 });
 
+test("describes a refused reference on the canvas with its message", async () => {
+	// Arrange
+	refuse({
+		message: "The pass's input is not a network.",
+		step_id: "raise",
+		parameter: "net",
+		location: "body.workflow.steps.1.body.2.input",
+	});
+
+	// Act
+	await openDraft();
+
+	// Assert
+	const net = await within(await pill("Change step raise")).findByRole(
+		"button",
+		{ name: /^Net:/ },
+	);
+	await expect.poll(() => net.getAttribute("aria-invalid")).toBe("true");
+	expect(net).toHaveAccessibleDescription("The pass's input is not a network.");
+});
+
 test("places a loop's refusal on the field that shows its parameter", async () => {
 	// Arrange
 	refuse({

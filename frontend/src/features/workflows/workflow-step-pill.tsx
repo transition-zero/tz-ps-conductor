@@ -48,7 +48,7 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 					icon={STEP_ICONS.get(node.step) ?? BoxIcon}
 				/>
 				<span className="text-sm font-semibold">{label}</span>
-				<WorkflowStepSentence item={item} />
+				<WorkflowStepSentence item={item} problemsId={problemsId} />
 				<span className="ms-0.5 font-mono text-xs text-foreground-faint">
 					{node.id}
 				</span>
@@ -60,8 +60,10 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 						id={problemsId}
 						className="grid gap-0.5 py-1.5 ps-7.5 text-xs text-destructive"
 					>
-						{problems.map((problem) => (
-							<li key={JSON.stringify(problem)}>{problem.message}</li>
+						{problems.map((problem, index) => (
+							<li key={JSON.stringify(problem)} id={`${problemsId}-${index}`}>
+								{problem.message}
+							</li>
 						))}
 					</ul>
 				</div>

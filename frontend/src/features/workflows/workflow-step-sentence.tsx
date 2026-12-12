@@ -38,7 +38,14 @@ function Glue({ children }: { children: ReactNode }) {
 }
 
 /** A step's values as a sentence: what it reads, then each value worth showing on the rail. */
-export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
+export function WorkflowStepSentence({
+	item,
+	problemsId,
+}: {
+	item: ColumnStep;
+	// The id of the step's problem list, whose `n`th line is `<problemsId>-<n>`.
+	problemsId: string;
+}) {
 	const { t } = useLingui();
 	const { node, step } = item;
 	const { form, edit } = useWorkflowEditing();
@@ -87,47 +94,55 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 		value: WorkflowValue | undefined,
 		label: ReactNode,
 		isInput = false,
-	) => (
-		<span key={parameter.name} className="inline-flex items-center gap-1.5">
-			{label}
-			<WorkflowValueControl
-				type={parameter.type}
-				value={value}
-				placeholder={
-					parameter.default == null
-						? undefined
-						: formatValue(
-								parameter.default,
-								parameter.type.kind === "expression" &&
-									typeof parameter.default !== "string",
-							)
-				}
-				tone={parameter.type.kind === "expression" ? "code" : "plain"}
-				scope={scope}
-				label={capitalised(parameter.name)}
-				problem={problemOf(
-					oneOf.includes(parameter) ? SAVE_TARGETS : [parameter.name],
-				)}
-				pinsNetwork
-				isNewNetwork={
-					step.name === SAVE_STEP && parameter.name === "as_new_network"
-				}
-				onChange={(next, alsoChange) =>
-					edit(
-						(current) =>
-							setArgument(
-								alsoChange === undefined ? current : alsoChange(current),
-								node.id,
-								parameter.name,
-								next,
-								isInput && !named.has(parameter.name),
-							),
-						`${node.id}:${parameter.name}`,
-					)
-				}
-			/>
-		</span>
-	);
+	) => {
+		const problem = problemOf(
+			oneOf.includes(parameter) ? SAVE_TARGETS : [parameter.name],
+		);
+		return (
+			<span key={parameter.name} className="inline-flex items-center gap-1.5">
+				{label}
+				<WorkflowValueControl
+					type={parameter.type}
+					value={value}
+					placeholder={
+						parameter.default == null
+							? undefined
+							: formatValue(
+									parameter.default,
+									parameter.type.kind === "expression" &&
+										typeof parameter.default !== "string",
+								)
+					}
+					tone={parameter.type.kind === "expression" ? "code" : "plain"}
+					scope={scope}
+					label={capitalised(parameter.name)}
+					problem={problem}
+					describedBy={
+						problem === undefined
+							? undefined
+							: `${problemsId}-${problems.indexOf(problem)}`
+					}
+					pinsNetwork
+					isNewNetwork={
+						step.name === SAVE_STEP && parameter.name === "as_new_network"
+					}
+					onChange={(next, alsoChange) =>
+						edit(
+							(current) =>
+								setArgument(
+									alsoChange === undefined ? current : alsoChange(current),
+									node.id,
+									parameter.name,
+									next,
+									isInput && !named.has(parameter.name),
+								),
+							`${node.id}:${parameter.name}`,
+						)
+					}
+				/>
+			</span>
+		);
+	};
 
 	for (const [index, parameter] of step.parameters.entries()) {
 		if (isOneOf && oneOf.includes(parameter)) {
