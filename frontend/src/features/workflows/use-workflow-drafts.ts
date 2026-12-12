@@ -70,9 +70,9 @@ interface WorkflowDrafts {
 	refused: boolean;
 	// In memory only, by `historyKey`: dropped once another tab rewrites the slot.
 	revisions: Record<string, SlotRevisions>;
-	// The unwritten slots a refused save cleared, by `historyKey`, each with the stored
-	// slot's text the save found.
-	cleanups: Record<string, string>;
+	// The unwritten slots a refused save changed, by `historyKey`, each with the stored
+	// text the save found of every slot it changes, by `historyKey`.
+	cleanups: Record<string, Record<string, string>>;
 	// Without the slot, `base` makes a stored workflow's on the version it was read at.
 	edit: (
 		project: string,
@@ -177,8 +177,8 @@ interface RecoveredEdit {
 	name: string;
 	slot: DraftSlot;
 	draft?: WorkflowDraft;
-	// A refused save's cleanup: the stored slot's text it applies to.
-	expected?: string;
+	// A refused save's cleanup: the stored text of every slot it changes, by `historyKey`.
+	expected?: Record<string, string>;
 }
 
 interface Capture {
@@ -226,11 +226,9 @@ function withRecovered(drafts: Drafts): Drafts {
 	read.sort((a, b) => a.closedAt - b.closedAt || a.key.localeCompare(b.key));
 	let result = drafts;
 	for (const { key, edits } of read) {
+		const found = result;
 		for (const { project, name, slot, draft, expected } of edits)
-			if (
-				expected === undefined ||
-				slotText(result, historyKey(project, name, slot)) === expected
-			)
+			if (expected === undefined || isAsFound(found, expected))
 				result = withSlot(result, project, name, slot, draft);
 		merged.add(key);
 	}
@@ -299,14 +297,19 @@ function withUnwritten(
 const slotText = (drafts: Drafts, key: string) =>
 	JSON.stringify(workflowDraftOf(drafts, ...readHistoryKey(key)) ?? null);
 
+const isAsFound = (drafts: Drafts, expected: Record<string, string>) =>
+	Object.entries(expected).every(
+		([key, text]) => slotText(drafts, key) === text,
+	);
+
 function pending(
 	drafts: Drafts,
 	unwritten: Record<string, true>,
-	cleanups: Record<string, string>,
+	cleanups: Record<string, Record<string, string>>,
 ) {
-	const stale = Object.keys(cleanups).filter(
-		(key) => slotText(drafts, key) !== cleanups[key],
-	);
+	const stale = Object.entries(cleanups)
+		.filter(([, expected]) => !isAsFound(drafts, expected))
+		.map(([key]) => key);
 	return {
 		unwritten: stale.reduce(without, unwritten),
 		cleanups: stale.reduce(without, cleanups),
@@ -599,6 +602,9 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 								: cleared;
 						const dropped = <T>(record: Record<string, T>) =>
 							changed.reduce(without, record);
+						const found = Object.fromEntries(
+							changed.map((each) => [each, slotText(fromStorage, each)]),
+						);
 						let wrote = true;
 						try {
 							stored(next);
@@ -618,9 +624,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							cleanups: {
 								...dropped(cleanups),
 								...(!wrote &&
-									Object.fromEntries(
-										changed.map((each) => [each, slotText(fromStorage, each)]),
-									)),
+									Object.fromEntries(changed.map((each) => [each, found]))),
 							},
 						});
 						if (wrote) publish(next);

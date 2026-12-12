@@ -1353,6 +1353,57 @@ describe("useWorkflowDrafts", () => {
 				expect(storedDrafts()).toEqual({});
 			});
 
+			const refuseTheCreate = async () => {
+				await useWorkflowDrafts
+					.getState()
+					.create("Demo", "raise-gas", form("raise-gas"));
+				editDraft("created");
+				const sent = sending("draft");
+				editDraft("later");
+				await useWorkflowDrafts.getState().flush();
+				const allow = refuseLocalStorageWrites(KEY);
+				await useWorkflowDrafts
+					.getState()
+					.markSaved("Demo", "raise-gas", "draft", sent, "v1");
+				allow();
+				const unsaved = storedDrafts().Demo["raise-gas"].draft;
+				writeFromOtherTab({
+					Demo: { "raise-gas": { draft: unsaved, stored: theirs } },
+				});
+				return unsaved;
+			};
+
+			test("keeps the new workflow's draft when another window took the stored slot a refused create moves it to", async () => {
+				// Arrange
+				const unsaved = await refuseTheCreate();
+
+				// Act
+				await useWorkflowDrafts.getState().flush();
+
+				// Assert
+				const expected = {
+					Demo: { "raise-gas": { draft: unsaved, stored: theirs } },
+				};
+				expect(storedDrafts()).toEqual(expected);
+				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
+			});
+
+			test("a capture keeps the new workflow's draft when another window took the stored slot a refused create moves it to", async () => {
+				// Arrange
+				const unsaved = await refuseTheCreate();
+				window.dispatchEvent(new Event("pagehide"));
+
+				// Act
+				vi.resetModules();
+				await import("@/features/workflows/use-workflow-drafts");
+
+				// Assert
+				await expect.poll(() => recoveryKeys()).toEqual([]);
+				expect(storedDrafts()).toEqual({
+					Demo: { "raise-gas": { draft: unsaved, stored: theirs } },
+				});
+			});
+
 			test("rebases the stored slot onto a newer version", async () => {
 				// Arrange
 				fakeTimers();
