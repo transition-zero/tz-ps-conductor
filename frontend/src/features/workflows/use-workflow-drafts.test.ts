@@ -1392,6 +1392,26 @@ describe("useWorkflowDrafts", () => {
 				expect(useWorkflowDrafts.getState().drafts).toEqual(expected);
 			});
 
+			test("a project move carries no refused save's cleanup once another window rewrote the slot", async () => {
+				// Arrange
+				await refuseTheSave();
+				writeFromOtherTab({ Demo: { "raise-gas": { stored: theirs } } });
+				const setItem = vi
+					.spyOn(Storage.prototype, "setItem")
+					.mockImplementationOnce(() => {
+						throw new DOMException("Full.", "QuotaExceededError");
+					});
+				onTestFinished(() => setItem.mockRestore());
+
+				// Act
+				await useWorkflowDrafts.getState().moveProject("Demo", "Demo v2");
+
+				// Assert
+				expect(storedDrafts()).toEqual({
+					"Demo v2": { "raise-gas": { stored: theirs } },
+				});
+			});
+
 			test("writes a refused save's cleanup at the next write while the slot is as the save found it", async () => {
 				// Arrange
 				await refuseTheSave();

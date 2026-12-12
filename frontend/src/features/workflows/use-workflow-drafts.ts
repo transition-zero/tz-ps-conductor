@@ -759,11 +759,15 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				moveProject: async (from, to) => {
 					await get().flush();
 					return underLock(() => {
-						const { drafts: inMemory, unwritten, undone } = get();
+						const { drafts: inMemory, unwritten, undone, cleanups } = get();
+						const fromStorage = latestDrafts(inMemory);
 						const drafts = withUnwritten(
-							latestDrafts(inMemory),
+							fromStorage,
 							inMemory,
-							ofProject(unwritten, from),
+							ofProject(
+								pending(fromStorage, unwritten, cleanups).unwritten,
+								from,
+							),
 						);
 						const moving = projectDraftsOf(drafts, from);
 						if (moving === NO_DRAFTS || from === to) {
