@@ -635,6 +635,8 @@ export function isReadable(
 	isLoopTest = false,
 ): boolean {
 	if (reference.kind === "pass_number") return isLoopTest;
+	if (reference.kind === "var" && isLoopKeyword(scope, reference.name))
+		return false;
 	return referenceType(reference, scope, variables) !== undefined;
 }
 

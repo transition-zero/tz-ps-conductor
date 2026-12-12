@@ -481,6 +481,29 @@ describe("listReferenceOffers", () => {
 			isReadable(scope, form.variables, { kind: "var", name: "base" }),
 		).toBe(true);
 	});
+
+	test("cannot read in a loop's test an input the loop takes as a keyword", () => {
+		// Arrange
+		const variables = [
+			...RAISE_GAS.variables,
+			{ name: "max_passes", type: "int" },
+		];
+		const form: WorkflowForm = { ...RAISE_GAS, variables };
+		const reference = { kind: "var", name: "max_passes" } as const;
+
+		// Act
+		const inTest = isReadable(
+			findTestScope(form, STEPS, "raise-loop"),
+			variables,
+			reference,
+			true,
+		);
+		const outside = isReadable(scopeAt(form, "save"), variables, reference);
+
+		// Assert
+		expect(inTest).toBe(false);
+		expect(outside).toBe(true);
+	});
 });
 
 describe("isLoopKept", () => {
