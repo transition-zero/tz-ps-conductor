@@ -65,6 +65,31 @@ describe("placeProblem", () => {
 		expect(problem.stepId).toBe("raise");
 	});
 
+	test.each([
+		"body.workflow.steps.1.keywords.p_nom",
+		"body.workflow.steps.1.keywords.id",
+	])("finds the step from %s, not from a value with an id", (location) => {
+		// Arrange
+		const form: WorkflowForm = {
+			...RAISE_GAS,
+			steps: [
+				...RAISE_GAS.steps.slice(0, 1),
+				{
+					kind: "step",
+					id: "raise",
+					step: "workflow.change",
+					keywords: { p_nom: { id: "load" }, id: "load" } as never,
+				},
+			],
+		};
+
+		// Act
+		const problem = placeProblem(refusal({ location }), form, "check");
+
+		// Assert
+		expect(problem.stepId).toBe("raise");
+	});
+
 	test("takes the parameter a missing-argument message quotes", () => {
 		// Act
 		const problem = placeProblem(

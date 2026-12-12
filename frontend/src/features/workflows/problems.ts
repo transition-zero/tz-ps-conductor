@@ -39,15 +39,16 @@ function readLocatedStep(
 	form: WorkflowForm,
 ): string | undefined {
 	if (!location.startsWith(IN_WORKFLOW)) return undefined;
-	let held: unknown = form;
+	const [first, ...path] = location.slice(IN_WORKFLOW.length).split(".");
+	let nodes: readonly WorkflowNode[] | undefined =
+		first === "steps" ? form.steps : undefined;
 	let found: string | undefined;
-	for (const part of location.slice(IN_WORKFLOW.length).split(".")) {
-		if (held === null || typeof held !== "object") break;
-		held = Object.hasOwn(held, part)
-			? (held as Record<string, unknown>)[part]
-			: undefined;
-		const id = (held as { id?: unknown } | null | undefined)?.id;
-		if (typeof id === "string" && !Array.isArray(held)) found = id;
+	for (let at = 0; nodes !== undefined && at < path.length; at += 2) {
+		const index = path[at] ?? "";
+		const node = /^\d+$/.test(index) ? nodes[Number(index)] : undefined;
+		if (node === undefined) break;
+		if ("id" in node && typeof node.id === "string") found = node.id;
+		nodes = listBlocks(node).find(([branch]) => branch === path[at + 1])?.[1];
 	}
 	return found;
 }
