@@ -100,8 +100,6 @@ export const placingForm = (
 export interface TargetLoop {
 	id: string;
 	pass: number;
-	// Whether the run has no later pass at this loop's key; false where it has none.
-	isNewest: boolean;
 }
 
 /**
@@ -118,23 +116,13 @@ export function findRunTarget(
 ): { key: string; loops: TargetLoop[] } | undefined {
 	const place = stepKeyOf(form, nodes, id, picked);
 	if (place === undefined) return undefined;
-	let prefix = "";
 	const loops = listOwners(form, id)
 		.reverse()
 		.filter((owner) => {
 			const kind = findNode(form, owner)?.kind;
 			return kind === "loop_until" || kind === "for_each";
 		})
-		.map((owner, at) => {
-			const pass = place.passes[at] ?? 1;
-			const newest = listLoopPasses(nodes, `${prefix}${owner}`).at(-1);
-			prefix = `${prefix}${owner}/${pass}/`;
-			return {
-				id: owner,
-				pass,
-				isNewest: newest !== undefined && passNumber(newest) === pass,
-			};
-		});
+		.map((owner, at) => ({ id: owner, pass: place.passes[at] ?? 1 }));
 	return { key: place.key, loops };
 }
 
