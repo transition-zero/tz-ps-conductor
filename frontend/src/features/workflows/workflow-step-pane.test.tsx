@@ -1651,6 +1651,22 @@ test("edits a list", async () => {
 	expect(tuneKeywords()).toEqual({ years: [] });
 });
 
+test("adds a text item as typed, commas and outer spaces too", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const step = await pane();
+
+	// Act
+	await typeIn(
+		await step.findByLabelText("Add to Regions"),
+		" north,south {Enter}",
+	);
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ regions: [" north,south "] });
+});
+
 test("reads a list's items as the type they are declared to be", async () => {
 	// Arrange
 	serveTune();

@@ -68,7 +68,9 @@ export function WorkflowListItems({
 					: number
 				: kind === undefined || kind === "unknown"
 					? readScalar(text)
-					: text,
+					: kind === "string"
+						? adding
+						: text,
 		]);
 		setAdding("");
 	};
@@ -109,7 +111,7 @@ export function WorkflowListItems({
 					onBlur={add}
 					onKeyDown={(event) => {
 						if (
-							(event.key !== "Enter" && event.key !== ",") ||
+							(event.key !== "Enter" && !(isNumber && event.key === ",")) ||
 							event.nativeEvent.isComposing
 						)
 							return;
