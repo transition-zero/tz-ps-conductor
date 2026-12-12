@@ -27,6 +27,7 @@ import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import {
 	type RunRequest,
 	useWorkflowRunStarts,
@@ -109,6 +110,9 @@ export function useStartWorkflowRun(): {
 	const isStarting = useIsMutating({ mutationKey }) > 0;
 	const isSaving =
 		useIsMutating({ mutationKey: saveMutationKey(project, workflow) }) > 0;
+	// In a run view, which run is live is unknown until the list is read, and a start is refused over one.
+	const listPending = useWorkflowRunContext().isListPending;
+	const isListPending = listPending && viewedRunId !== undefined;
 	const edits = useWorkflowDrafts(
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.edits,
 	);
@@ -293,7 +297,8 @@ export function useStartWorkflowRun(): {
 				}) > 0 ||
 				queryClient.isMutating({
 					mutationKey: startRunMutationKey(project, workflow),
-				}) > 0
+				}) > 0 ||
+				isListPending
 			)
 				return;
 			const missing =
@@ -308,12 +313,12 @@ export function useStartWorkflowRun(): {
 			}
 			mutate({ ...request, viewedRun: viewedRunId });
 		},
-		[form, project, workflow, mutate, queryClient, viewedRunId],
+		[form, project, workflow, mutate, queryClient, viewedRunId, isListPending],
 	);
 	return {
 		start,
 		isStarting,
-		isBusy: isStarting || isSaving,
+		isBusy: isStarting || isSaving || isListPending,
 		savesFirst: isSavedFirst,
 	};
 }

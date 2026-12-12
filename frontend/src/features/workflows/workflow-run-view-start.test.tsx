@@ -219,6 +219,35 @@ test("runs from the selected step from the bar", async () => {
 	);
 });
 
+test("offers no run actions in a viewed run until the workflow's runs are read", async () => {
+	// Arrange
+	serveRuns();
+	const runs = gate();
+	server.use(
+		getListWorkflowRunsMockHandler(async () => {
+			await runs.promise;
+			return runPage(R1);
+		}),
+	);
+
+	// Act
+	await open(`?run=${R1.id}&step=solve`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Run from solve" }),
+	).toBeDisabled();
+	expect(solve.getByRole("button", { name: "Run from here" })).toBeDisabled();
+	expect(solve.getByRole("button", { name: "Run to here" })).toBeDisabled();
+	runs.resolve();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Run from solve" }),
+		).toBeEnabled(),
+	);
+});
+
 test("reads Run on the bar with no step selected in a viewed run", async () => {
 	// Arrange
 	serveRuns();
