@@ -20,6 +20,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	conditionNode,
 	pressOpen,
 	RAISE_GAS,
 	runNodes,
@@ -308,6 +309,37 @@ test("draws no circles for a loop the run has not reached, nor in an earlier ver
 
 	// Assert
 	expect(inVersion).toBeNull();
+	expect(
+		screen.queryByRole("group", { name: "Passes of raise-loop" }),
+	).toBeNull();
+});
+
+test("draws no circles for a loop in a branch the run did not take", async () => {
+	// Arrange
+	const [load, loop, save] = RAISE_GAS.steps;
+	if (load === undefined || loop === undefined || save === undefined)
+		throw new Error("RAISE_GAS has three top-level nodes");
+	const branched: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [load, conditionNode("check", { $var: "gas_price" }, [loop]), save],
+	};
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("raise-gas", branched, 7)),
+	);
+	serveRun({
+		...runNodes("succeeded", [
+			{ step_key: "load", status: "succeeded" },
+			{ step_key: "raise-loop", status: "skipped" },
+			{ step_key: "save", status: "succeeded" },
+		]),
+		passes: runPasses("raise-loop", ["skipped"]),
+	});
+
+	// Act
+	await open();
+	await screen.findByRole("treeitem", { name: /^Load step load, Succeeded$/ });
+
+	// Assert
 	expect(
 		screen.queryByRole("group", { name: "Passes of raise-loop" }),
 	).toBeNull();

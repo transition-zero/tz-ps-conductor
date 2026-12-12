@@ -25,12 +25,17 @@ export const listLoopPasses = (
 		.filter((pass) => pass.loop_key === loopKey)
 		.sort((a, b) => passNumber(a) - passNumber(b));
 
-/** Whether a loop has started a pass; the run lists pass 1 of an unreached loop as not started. */
+/**
+ * Whether a loop has started a pass. The run lists pass 1 of a loop it has not reached
+ * as not started, and of a loop in a branch it did not take as skipped.
+ */
 export const hasStartedPass = (
 	nodes: WorkflowRunNodes | undefined,
 	loopKey: string,
 ) =>
-	listLoopPasses(nodes, loopKey).some((pass) => pass.status !== "not_started");
+	listLoopPasses(nodes, loopKey).some(
+		(pass) => pass.status !== "not_started" && pass.status !== "skipped",
+	);
 
 /** The pass a loop shows: the picked one when the run has it, else the newest, else 1. */
 export function shownPass(
