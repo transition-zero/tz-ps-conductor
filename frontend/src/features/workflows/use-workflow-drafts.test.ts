@@ -301,6 +301,82 @@ describe("useWorkflowDrafts", () => {
 		expect(useWorkflowDrafts.getState().drafts).toEqual(storedDrafts());
 	});
 
+	describe("after the browser refused an edit's write", () => {
+		const refuseEdited = () => {
+			const setItem = Storage.prototype.setItem;
+			const refused = vi
+				.spyOn(Storage.prototype, "setItem")
+				.mockImplementation(function (this: Storage, key, value) {
+					if (key === KEY && value.includes("edited"))
+						throw new DOMException("Full.", "QuotaExceededError");
+					setItem.call(this, key, value);
+				});
+			onTestFinished(() => refused.mockRestore());
+		};
+
+		const editRefused = async () => {
+			await useWorkflowDrafts
+				.getState()
+				.create("Demo", "raise-gas", form("raise-gas"));
+			refuseEdited();
+			useWorkflowDrafts
+				.getState()
+				.edit("Demo", "raise-gas", "draft", (held) => ({
+					...held,
+					name: "edited",
+				}));
+			await useWorkflowDrafts.getState().flush();
+		};
+
+		test("a project move that cannot store the edit moves nothing", async () => {
+			// Arrange
+			await editRefused();
+
+			// Act
+			const moved = useWorkflowDrafts.getState().moveProject("Demo", "Demo v2");
+
+			// Assert
+			await expect(moved).rejects.toThrow();
+			expect(storedDrafts()).toEqual({
+				Demo: { "raise-gas": draft("raise-gas") },
+			});
+			expect(useWorkflowDrafts.getState().drafts).toEqual({
+				Demo: { "raise-gas": { draft: { form: form("edited"), edits: 1 } } },
+			});
+		});
+
+		test("dropping the project drops the edit too", async () => {
+			// Arrange
+			await editRefused();
+
+			// Act
+			await useWorkflowDrafts.getState().dropProject("Demo");
+			await useWorkflowDrafts.getState().flush();
+
+			// Assert
+			expect(useWorkflowDrafts.getState().drafts).toEqual({});
+			expect(storedDrafts()).toEqual({});
+		});
+	});
+
+	test("skips a capture holding a malformed edit, and removes it", async () => {
+		// Arrange
+		localStorage.setItem(
+			`${KEY}:recovery:a-window:1`,
+			JSON.stringify({ closedAt: 1, edits: [null] }),
+		);
+
+		// Act
+		const created = useWorkflowDrafts
+			.getState()
+			.create("Demo", "sweep", form("sweep"));
+
+		// Assert
+		await expect(created).resolves.toBe(true);
+		expect(storedDrafts()).toEqual({ Demo: { sweep: draft("sweep") } });
+		expect(recoveryKeys()).toEqual([]);
+	});
+
 	test.each([
 		["the key removed", KEY],
 		["storage cleared", null],
@@ -615,11 +691,13 @@ describe("useWorkflowDrafts", () => {
 
 		test("a page restored after it closed does not write its captured edits over a newer one", async () => {
 			// Arrange
+			await useWorkflowDrafts.getState().create("Demo", "other", form("other"));
 			editStored("mine");
 			window.dispatchEvent(new Event("pagehide"));
 			for (const key of recoveryKeys()) localStorage.removeItem(key);
 			writeFromOtherTab({
 				Demo: {
+					other: draft("other"),
 					"raise-gas": {
 						stored: { form: form("newer"), baseVersionId: "v7", edits: 2 },
 					},
@@ -629,13 +707,16 @@ describe("useWorkflowDrafts", () => {
 			// Act
 			useWorkflowDrafts
 				.getState()
-				.edit("Demo", "other", "draft", renamed("other"), {});
+				.edit("Demo", "other", "draft", renamed("other edited"));
 			await useWorkflowDrafts.getState().flush();
 
 			// Assert
-			expect(storedDrafts().Demo["raise-gas"].stored.form).toEqual(
-				form("newer"),
-			);
+			expect(storedDrafts().Demo).toEqual({
+				other: { draft: { form: form("other edited"), edits: 1 } },
+				"raise-gas": {
+					stored: { form: form("newer"), baseVersionId: "v7", edits: 2 },
+				},
+			});
 		});
 
 		test("recovers a closed window's edits on the next load, though another tab wrote over the key after it closed", async () => {

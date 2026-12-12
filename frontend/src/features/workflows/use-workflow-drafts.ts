@@ -75,6 +75,20 @@ export const historyKey = (project: string, name: string, slot: DraftSlot) =>
 const readHistoryKey = (key: string) =>
 	JSON.parse(key) as [string, string, DraftSlot];
 
+const ofProject = <T>(record: Record<string, T>, project: string) =>
+	Object.fromEntries(
+		Object.entries(record).filter(
+			([key]) => readHistoryKey(key)[0] === project,
+		),
+	);
+
+const withoutProject = <T>(record: Record<string, T>, project: string) =>
+	Object.fromEntries(
+		Object.entries(record).filter(
+			([key]) => readHistoryKey(key)[0] !== project,
+		),
+	);
+
 const DRAFTS_KEY = "conductor:workflow-drafts";
 
 const NO_DRAFTS: ProjectDrafts = Object.freeze({});
@@ -165,10 +179,24 @@ function recoveryKeys(): string[] {
 	return keys;
 }
 
+const isRecoveredEdit = (edit: unknown): edit is RecoveredEdit => {
+	const { project, name, slot, draft } = (edit ?? {}) as Partial<RecoveredEdit>;
+	return (
+		typeof project === "string" &&
+		typeof name === "string" &&
+		(slot === "draft" || slot === "stored") &&
+		(draft === undefined || (typeof draft === "object" && draft !== null))
+	);
+};
+
 function readCapture(key: string): Capture | undefined {
 	try {
 		const capture = JSON.parse(localStorage.getItem(key) ?? "") as Capture;
-		if (typeof capture.closedAt === "number" && Array.isArray(capture.edits))
+		if (
+			typeof capture.closedAt === "number" &&
+			Array.isArray(capture.edits) &&
+			capture.edits.every(isRecoveredEdit)
+		)
 			return capture;
 	} catch {}
 	localStorage.removeItem(key);
@@ -328,6 +356,8 @@ const recoverUnderLock = (signal?: AbortSignal) =>
  *   from what is stored with every capture merged in, so no tab writes over a draft
  *   another stored meanwhile.
  * - Another tab's write replaces every slot but those this tab has yet to write.
+ * - A project move stores this tab's unwritten slots of the project with it, or rejects
+ *   and changes nothing; a drop forgets them. Neither leaves one to come back later.
  * - A closing page, which may never get the lock, writes its unwritten slots as a
  *   capture: a key of its own, `<prefix><window>:<n>`, written once, holding `closedAt`.
  *   The capture then carries them, so a page restored from the back/forward cache never
@@ -500,7 +530,12 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				moveProject: async (from, to) => {
 					await get().flush();
 					return underLock(() => {
-						const drafts = latestDrafts(get().drafts);
+						const { drafts: inMemory, unwritten, undone } = get();
+						const drafts = withUnwritten(
+							latestDrafts(inMemory),
+							inMemory,
+							ofProject(unwritten, from),
+						);
 						const moving = projectDraftsOf(drafts, from);
 						if (moving === NO_DRAFTS || from === to) {
 							publish(drafts);
@@ -512,19 +547,31 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 								Object.hasOwn(target, name),
 							),
 						);
-						publish(
-							stored({
-								...without(drafts, from),
-								[to]: { ...moving, ...target },
-								...(Object.keys(kept).length > 0 && { [from]: kept }),
-							}),
-						);
+						const moved = stored({
+							...without(drafts, from),
+							[to]: { ...moving, ...target },
+							...(Object.keys(kept).length > 0 && { [from]: kept }),
+						});
+						set({
+							unwritten: withoutProject(unwritten, from),
+							undone: withoutProject(undone, from),
+						});
+						publish(moved);
 					});
 				},
 				dropProject: async (project) => {
 					await get().flush();
 					return underLock(() => {
-						publish(stored(without(latestDrafts(get().drafts), project)));
+						const dropped = stored(
+							without(latestDrafts(get().drafts), project),
+						);
+						const { history, unwritten, undone } = get();
+						set({
+							history: withoutProject(history, project),
+							unwritten: withoutProject(unwritten, project),
+							undone: withoutProject(undone, project),
+						});
+						publish(dropped);
 					});
 				},
 			};
