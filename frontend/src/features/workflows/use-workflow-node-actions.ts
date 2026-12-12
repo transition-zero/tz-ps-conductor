@@ -15,6 +15,7 @@ import {
 	resolveGap,
 } from "@/features/workflows/form";
 import {
+	type Blocked,
 	insertCopy,
 	readsByPosition,
 	stepListQueryOptions,
@@ -57,6 +58,15 @@ export function useWorkflowNodeActions(id: string) {
 		edit(change);
 		select(id);
 	};
+	const describeCopyRefusal = ({ blockedBy: frame, reason }: Blocked) => {
+		if (frame !== id)
+			return reason === "reads"
+				? t`${id} cannot be duplicated: the first step of ${frame} would read what it gives.`
+				: t`${id} cannot be duplicated: ${frame} would start from what it gives, and its passes give something else.`;
+		return reason === "reads"
+			? t`${id} cannot be duplicated: the first step of its copy would read what it gives.`
+			: t`${id} cannot be duplicated: its copy would start from what it gives, and its passes give something else.`;
+	};
 	const readsPrevious = (held: WorkflowStepNode) =>
 		readsByPosition(held, steps);
 	return {
@@ -81,24 +91,22 @@ export function useWorkflowNodeActions(id: string) {
 		duplicate: () => {
 			if (steps === undefined) return;
 			let copy: string | undefined;
-			let blockedBy: string | undefined;
+			let blocked: Blocked | undefined;
 			edit((current) => {
 				const copied = insertCopy(current, steps, id);
 				if (copied === undefined) return current;
 				if ("blockedBy" in copied) {
-					blockedBy = copied.blockedBy;
+					blocked = copied;
 					return current;
 				}
 				copy = copied.id;
 				return copied.form;
 			});
-			if (blockedBy !== undefined) {
-				const frame = blockedBy;
+			if (blocked !== undefined)
 				toast.add({
-					title: t`${id} cannot be duplicated: the first step of ${frame} would read what it gives.`,
+					title: describeCopyRefusal(blocked),
 					type: "error",
 				});
-			}
 			if (copy !== undefined) select(copy);
 		},
 		remove: () => {

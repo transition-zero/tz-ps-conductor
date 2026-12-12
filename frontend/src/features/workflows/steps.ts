@@ -18,7 +18,11 @@ import {
 	setArgument,
 	updateNode,
 } from "@/features/workflows/form";
-import { findFlowingAt, isFitting } from "@/features/workflows/scope";
+import {
+	findFlowingAt,
+	isFitting,
+	isLoopKept,
+} from "@/features/workflows/scope";
 
 // The server reads its steps once per process, so the list moves only on a restart.
 export function stepListQueryOptions() {
@@ -218,11 +222,39 @@ function listFirstWants(
 	}
 }
 
+// The loops that start from what flows into `node`: itself, or one first in its body or
+// in a branch, at any depth.
+function listReachedLoops(node: IdNode | undefined): string[] {
+	switch (node?.kind) {
+		case "loop_until":
+			return [node.id, ...listReachedLoops(listShown(node.body)[0])];
+		case "for_each":
+			return node.start == null
+				? listReachedLoops(listShown(node.body)[0])
+				: [];
+		case "condition":
+			return [node.then, node.otherwise].flatMap((branch) =>
+				listReachedLoops(listShown(branch)[0]),
+			);
+		default:
+			return [];
+	}
+}
+
+/**
+ * Why a change is refused: the first step of the frame `blockedBy` would read what it
+ * does not take, or the loop `blockedBy` would start from what its passes do not give.
+ */
+export interface Blocked {
+	blockedBy: string;
+	reason: "reads" | "carries";
+}
+
 /**
  * Keeps the node at `place` in `form` reading what it read once a node giving `gives`
  * goes in above it in `next`. A step or a for each that reads by position a value it
  * does not take is pinned to what it read. A loop or an If cannot be pinned, so a value
- * its first step does not take blocks the change.
+ * its first step does not take, or a loop's passes do not give, blocks the change.
  */
 function keepLowerReading(
 	form: WorkflowForm,
@@ -230,7 +262,7 @@ function keepLowerReading(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	gives: WorkflowStepValueType | undefined,
-): WorkflowForm | { blockedBy: string } {
+): WorkflowForm | Blocked {
 	const lower = listShown(getBlock(form, place.block))[place.index];
 	const { type } = findFlowingAt(form, steps, place);
 	const read = nameFlowing(form, place);
@@ -249,14 +281,21 @@ function keepLowerReading(
 			if (lower.start != null || type === undefined || isFitting(gives, type))
 				return next;
 			return read === undefined
-				? { blockedBy: lower.id }
+				? { blockedBy: lower.id, reason: "reads" }
 				: updateNode(next, lower.id, (node) => ({ ...node, start: read }));
-		default:
-			return listFirstWants(lower, steps).every((wants) =>
-				isFitting(gives, wants),
+		default: {
+			if (
+				!listFirstWants(lower, steps).every((wants) => isFitting(gives, wants))
 			)
+				return { blockedBy: lower.id, reason: "reads" };
+			const broken = listReachedLoops(lower).find(
+				(loop) =>
+					isLoopKept(form, steps, loop) && !isLoopKept(next, steps, loop),
+			);
+			return broken === undefined
 				? next
-				: { blockedBy: lower.id };
+				: { blockedBy: broken, reason: "carries" };
+		}
 	}
 }
 
@@ -265,14 +304,14 @@ function keepLowerReading(
  * reads the workflow's network input, Save writes a new version of it, and a Solve in a
  * loop carries on past an infeasible pass. A step that takes a field of what flows in
  * reads that field of the node above. The node below keeps reading what it read
- * (`keepLowerReading`); `blockedBy` names a loop or an If it cannot keep so.
+ * (`keepLowerReading`); `Blocked` names a loop or an If it cannot keep so.
  */
 export function insertStep(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	step: WorkflowStepDescription,
-): { form: WorkflowForm; id: string } | { blockedBy: string } {
+): { form: WorkflowForm; id: string } | Blocked {
 	const id = buildNodeId(form, step.name);
 	const { type, above } = findFlowingAt(form, steps, place);
 	const defaults = buildDefaults(form, step, place);
@@ -322,18 +361,18 @@ function pinCopy(
 /**
  * Duplicates the node `id` after itself (`duplicateNode`). Where the original reads by
  * position, the copy reads what flows into the original, named; and the node after it
- * keeps reading as an inserted step's does.
+ * keeps reading as an inserted step's does. A copy that would read by position what the
+ * original gives, and not take it, is refused with `blockedBy` naming the original.
  */
 export function insertCopy(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
-): { form: WorkflowForm; id: string } | { blockedBy: string } | undefined {
+): { form: WorkflowForm; id: string } | Blocked | undefined {
 	const place = findPlace(form, id);
 	const duplicated = duplicateNode(form, id);
 	if (place === undefined || duplicated.id === undefined) return undefined;
 	const read = nameFlowing(form, place);
-	const after = { ...place, index: place.index + 1 };
 	const pinned =
 		read === undefined
 			? duplicated.form
@@ -343,12 +382,19 @@ export function insertCopy(
 					findNode(duplicated.form, duplicated.id),
 					read,
 				);
+	const copy = findNode(pinned, duplicated.id);
+	const at = { ...place, index: place.index + 1 };
+	const inflow = findFlowingAt(pinned, steps, at).type;
+	if (!listFirstWants(copy, steps).every((wants) => isFitting(inflow, wants)))
+		return { blockedBy: id, reason: "reads" };
+	if (!listReachedLoops(copy).every((loop) => isLoopKept(pinned, steps, loop)))
+		return { blockedBy: id, reason: "carries" };
 	const kept = keepLowerReading(
 		form,
 		pinned,
 		steps,
-		after,
-		findFlowingAt(form, steps, after).type,
+		at,
+		findFlowingAt(pinned, steps, { ...place, index: place.index + 2 }).type,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id: duplicated.id };
 }

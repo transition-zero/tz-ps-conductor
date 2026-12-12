@@ -127,6 +127,28 @@ test("duplicates a loop with everything in it", async () => {
 	expect(screen.getByRole("treeitem", { name: "Change step raise-2" }));
 });
 
+test("says why a loop whose copy would not take what it gives cannot be duplicated", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: RAISE_GAS.steps.map((node) =>
+			node.kind === "loop_until" ? { ...node, on_limit: "continue" } : node,
+		),
+	});
+	await open();
+
+	// Act
+	await choose("raise-loop", /^Duplicate/);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"raise-loop cannot be duplicated: the first step of its copy would read what it gives.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("deletes a step from its menu, and Undo brings it back", async () => {
 	// Arrange
 	await open();

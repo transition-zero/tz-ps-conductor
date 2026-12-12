@@ -7,6 +7,7 @@ import { useState } from "react";
 import { STEP_ICONS } from "@/features/workflows/constants";
 import type { Place } from "@/features/workflows/form";
 import {
+	type Blocked,
 	findStep,
 	insertStep,
 	listPickerSteps,
@@ -88,21 +89,24 @@ export function WorkflowStepPicker({
 	const shown = findStep(steps, highlighted) ?? findStep(steps, first);
 	const add = (step: WorkflowStepDescription) => {
 		let id: string | undefined;
-		let blockedBy: string | undefined;
+		let blocked: Blocked | undefined;
 		edit((current) => {
 			const inserted = insertStep(current, steps, place, step);
 			if ("blockedBy" in inserted) {
-				blockedBy = inserted.blockedBy;
+				blocked = inserted;
 				return current;
 			}
 			id = inserted.id;
 			return inserted.form;
 		});
-		if (blockedBy !== undefined) {
+		if (blocked !== undefined) {
 			const label = stepLabel(step);
-			const frame = blockedBy;
+			const frame = blocked.blockedBy;
 			toast.add({
-				title: t`${label} cannot go here: the first step of ${frame} would read what it gives.`,
+				title:
+					blocked.reason === "reads"
+						? t`${label} cannot go here: the first step of ${frame} would read what it gives.`
+						: t`${label} cannot go here: ${frame} would start from what it gives, and its passes give something else.`,
 				type: "error",
 			});
 			return;

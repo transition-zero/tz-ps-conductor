@@ -301,8 +301,8 @@ test("refuses a step before a loop or an If whose first step would read what it 
 	];
 
 	// Assert
-	expect(results[0]).toEqual({ blockedBy: "raise-loop" });
-	expect(results[1]).toEqual({ blockedBy: "check" });
+	expect(results[0]).toEqual({ blockedBy: "raise-loop", reason: "reads" });
+	expect(results[1]).toEqual({ blockedBy: "check", reason: "reads" });
 	expect(results[2]).toHaveProperty("id", "change");
 });
 
@@ -408,4 +408,171 @@ test("keeps the first step of an If's branch reading the If's input when a step 
 		step: "workflow.solve",
 		input: { $output: "load" },
 	});
+});
+
+test("refuses a step before a loop whose passes would not give back what it gives", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "step",
+						id: "reload",
+						step: "workflow.load",
+						input: { $var: "base" },
+					},
+					{
+						kind: "finished_when",
+						condition: true,
+						value: { $output: "reload" },
+					},
+				],
+			},
+		],
+	};
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const calculate = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.calculate"),
+	);
+	const change = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		place,
+		named("workflow.change"),
+	);
+
+	// Assert
+	expect(calculate).toEqual({ blockedBy: "again", reason: "carries" });
+	expect(change).toHaveProperty("id", "change");
+});
+
+test("refuses to copy a loop whose first step would not take what the loop gives", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: RAISE_GAS.steps.map((node) =>
+			node.kind === "loop_until" ? { ...node, on_limit: "continue" } : node,
+		),
+	};
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "raise-loop");
+
+	// Assert
+	expect(copied).toEqual({ blockedBy: "raise-loop", reason: "reads" });
+});
+
+test("refuses to copy an If whose branch starts with a loop that would not take what the If gives", () => {
+	// Arrange
+	const calculate = (id: string) => ({
+		kind: "step" as const,
+		id,
+		step: "workflow.calculate",
+		keywords: { expression: "1" },
+	});
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+			conditionNode(
+				"check",
+				true,
+				[
+					{
+						kind: "loop_until",
+						id: "again",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [
+							{
+								kind: "step",
+								id: "raise",
+								step: "workflow.change",
+								keywords: { component_type: "Generator", name: "gas" },
+							},
+							{
+								kind: "finished_when",
+								condition: true,
+								value: { $loop_input: {} },
+							},
+						],
+					},
+					calculate("cost"),
+				],
+				[calculate("other-cost")],
+			),
+		],
+	};
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "check");
+
+	// Assert
+	expect(copied).toEqual({ blockedBy: "check", reason: "reads" });
+});
+
+test("copies an If whose branches start with steps, each pinned to what flows into the If", () => {
+	// Act
+	const { form, id } = inserted(
+		insertCopy(LOAD_CHECK_SOLVE, WORKFLOW_STEPS, "check"),
+	);
+
+	// Assert
+	expect(findNode(form, id)).toEqual(
+		conditionNode("check-2", true, [
+			{
+				kind: "step",
+				id: "solve-2",
+				step: "workflow.solve",
+				input: { $output: "load" },
+			},
+		]),
+	);
+});
+
+test("refuses to copy a loop whose passes would not give back what the loop gives", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "continue",
+				body: [
+					{
+						kind: "step",
+						id: "reload",
+						step: "workflow.load",
+						input: { $var: "base" },
+					},
+					{
+						kind: "finished_when",
+						condition: true,
+						value: { $output: "reload" },
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "again");
+
+	// Assert
+	expect(copied).toEqual({ blockedBy: "again", reason: "carries" });
 });

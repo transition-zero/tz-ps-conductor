@@ -4,8 +4,10 @@ import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/mod
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import {
+	findNode,
 	getBlock,
 	insertNode,
+	listFinishedWhen,
 	listShown,
 	type Place,
 } from "@/features/workflows/form";
@@ -298,6 +300,38 @@ export function findFinishedWhenScopes(
 		if (node.kind === "finished_when" && owner === id) found.push(scope);
 	});
 	return found;
+}
+
+/**
+ * Whether what a pass of the loop `id` gives on, its body's last output and each stop
+ * value, fits what flows into the loop, as the server's check requires.
+ */
+export function isLoopKept(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): boolean {
+	const loop = findNode(form, id);
+	if (loop?.kind !== "loop_until") return true;
+	const body = { owner: id, branch: "body" } as const;
+	const start = findFlowingAt(form, steps, { block: body, index: 0 }).type;
+	const last = findFlowingAt(form, steps, {
+		block: body,
+		index: listShown(loop.body).length,
+	}).type;
+	const scopes = findFinishedWhenScopes(form, steps, id);
+	const stops = listFinishedWhen(loop).map((test, at) => {
+		const scope = scopes[at];
+		return scope === undefined
+			? undefined
+			: referenceType(readReference(test.value), scope, form.variables);
+	});
+	return (
+		start === undefined ||
+		[last, ...stops].every(
+			(type) => type === undefined || isFitting(type, start),
+		)
+	);
 }
 
 export interface ReferenceOffer {
