@@ -14,7 +14,7 @@ export function isRunLive(
 /** The pass a loop shows in a run, keyed by the loop's key. */
 export type PickedPasses = Readonly<Record<string, number>>;
 
-const passNumber = (pass: WorkflowRunPass) => pass.passes.at(-1) ?? 0;
+export const passNumber = (pass: WorkflowRunPass) => pass.passes.at(-1) ?? 0;
 
 export const listLoopPasses = (
 	nodes: WorkflowRunNodes | undefined,
@@ -25,7 +25,7 @@ export const listLoopPasses = (
 		.sort((a, b) => passNumber(a) - passNumber(b));
 
 /** The pass a loop shows: the picked one when the run has it, else the newest, else 1. */
-function shownPass(
+export function shownPass(
 	nodes: WorkflowRunNodes | undefined,
 	loopKey: string,
 	picked: PickedPasses,

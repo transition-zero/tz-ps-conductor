@@ -1,5 +1,6 @@
 import userEvent from "@testing-library/user-event";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
@@ -630,3 +631,17 @@ export const runSteps = (
 	limit: 200,
 	offset: 0,
 });
+
+/** The passes of a top-level loop, numbered from 1, each with its status and item. */
+export const runPasses = (
+	loopKey: string,
+	statuses: NodeStatus[],
+	items?: WorkflowRunPass["item"][],
+): WorkflowRunPass[] =>
+	statuses.map((status, index) => ({
+		loop_key: loopKey,
+		passes: [index + 1],
+		status,
+		detail: null,
+		item: items?.[index] ?? null,
+	}));
