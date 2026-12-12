@@ -7,13 +7,15 @@ import { PlusIcon, XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 
 // `key` is the text in the name box and `name` the key it writes; only a name that was
-// typed is trimmed. `value` is what the row holds; only text typed into it is read again.
+// typed is trimmed. `value` is what the row holds; only text typed into it is read again,
+// and stays text when the entry held text.
 // A row added or whose name was typed empty is unnamed; an entry's empty key is a name.
 type Row = {
 	id: number;
 	key: string;
 	name: string;
 	isUnnamed: boolean;
+	isText: boolean;
 	text: string;
 	value: WorkflowValue;
 };
@@ -27,6 +29,7 @@ const rowOf = (key: string, value: WorkflowValue, isUnnamed = false): Row => {
 		key,
 		name: key,
 		isUnnamed,
+		isText: typeof value === "string" && value !== "",
 		text: value === null ? "" : String(value),
 		value,
 	};
@@ -63,7 +66,11 @@ export function WorkflowMappingRows({
 	const [seen, setSeen] = useState(written);
 	if (seen !== written) {
 		setSeen(written);
-		if (JSON.stringify(entriesOf(rows)) !== written) setRows(rowsOf(entries));
+		if (
+			rows.some((_, index) => isRepeated(rows, index)) ||
+			JSON.stringify(entriesOf(rows)) !== written
+		)
+			setRows(rowsOf(entries));
 	}
 	const change = (next: Row[]) => {
 		setRows(next);
@@ -112,7 +119,11 @@ export function WorkflowMappingRows({
 								change(
 									rows.map((held, at) =>
 										at === index
-											? { ...held, text, value: readScalar(text) }
+											? {
+													...held,
+													text,
+													value: held.isText ? text : readScalar(text),
+												}
 											: held,
 									),
 								);
