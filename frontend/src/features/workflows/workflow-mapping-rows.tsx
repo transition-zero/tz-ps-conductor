@@ -63,8 +63,12 @@ export function WorkflowMappingRows({
 	}
 	const change = (next: Row[]) => {
 		setRows(next);
-		if (!next.some((_, index) => isRepeated(next, index)))
-			onChange(entriesOf(next));
+		const entries = entriesOf(next);
+		if (
+			!next.some((_, index) => isRepeated(next, index)) &&
+			JSON.stringify(entries) !== written
+		)
+			onChange(entries);
 	};
 	return (
 		<div className="grid gap-1.5">

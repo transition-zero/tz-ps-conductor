@@ -1029,6 +1029,20 @@ test("edits a mapping as rows", async () => {
 	expect(tuneKeywords()).toEqual({ options: {} });
 });
 
+test("writes nothing for a value typed into a mapping row that has no name", async () => {
+	// Arrange
+	serveTune();
+	await open("tune");
+	const step = await pane();
+	await userEvent.click(await step.findByRole("button", { name: "Add a row" }));
+
+	// Act
+	await typeIn(step.getByLabelText("Options, value 1"), "4");
+
+	// Assert
+	expect(useWorkflowDrafts.getState().drafts).toEqual({});
+});
+
 test("edits one row of a mapping and keeps the others' values as they were", async () => {
 	// Arrange
 	serveTune({ options: { threads: 1200, code: "001", on: true, mode: "x" } });
