@@ -506,6 +506,27 @@ test("adds a loop from the Flow group", async () => {
 	).toHaveTextContent("10");
 });
 
+test("refuses the first loop until in a workflow whose name the loop's pass needs", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		name: "current-pass",
+		steps: [RAISE_GAS.steps[0] as WorkflowForm["steps"][number]],
+	});
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end", "Loop until…");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Loop until cannot be added: in the generated code, a loop needs the name current_pass, which the workflow holds.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("adds a for each and an If", async () => {
 	// Arrange
 	await open();

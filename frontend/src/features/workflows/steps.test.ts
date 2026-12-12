@@ -1242,7 +1242,7 @@ test("lets the step below read a new frame as it read the step above", () => {
 	);
 
 	// Assert
-	if ("blockedBy" in added) throw new Error("blocked");
+	if (!("id" in added)) throw new Error("not added");
 	expect(added.id).toBe("loop");
 	expect(added.form.steps.map((node) => node.kind)).toEqual([
 		"step",
@@ -1291,4 +1291,44 @@ test("refuses a frame edit that leaves a loop's stop test reading what it no lon
 
 	// Assert
 	expect(blocked).toEqual({ blockedBy: "outer", reason: "tests" });
+});
+
+test("refuses a frame that needs a name an input or the workflow holds, unless a frame already needs it", () => {
+	// Arrange
+	const held: WorkflowForm = {
+		...LOAD_SAVE,
+		variables: [...LOAD_SAVE.variables, { name: "loop_item", type: "int" }],
+	};
+	const looped: WorkflowForm = {
+		...held,
+		name: "current-pass",
+		steps: [...RAISE_GAS.steps],
+	};
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const each = insertFrame(held, WORKFLOW_STEPS, place, "for_each");
+	const loop = insertFrame(
+		{ ...held, name: "current-pass" },
+		WORKFLOW_STEPS,
+		place,
+		"loop_until",
+	);
+	const second = insertFrame(looped, WORKFLOW_STEPS, place, "loop_until");
+	const branch = insertFrame(
+		{ ...held, name: "current-pass" },
+		WORKFLOW_STEPS,
+		place,
+		"condition",
+	);
+
+	// Assert
+	expect(each).toEqual({
+		clash: { name: "loop_item", holder: { kind: "input", name: "loop_item" } },
+	});
+	expect(loop).toEqual({
+		clash: { name: "current_pass", holder: { kind: "workflow" } },
+	});
+	expect(second).toHaveProperty("id");
+	expect(branch).toHaveProperty("id");
 });

@@ -10,6 +10,7 @@ import {
 	buildNodeId,
 	duplicateNode,
 	type FrameKind,
+	findFrameNameClash,
 	findNode,
 	findPlace,
 	getBlock,
@@ -18,6 +19,7 @@ import {
 	listFinishedWhen,
 	listIds,
 	listShown,
+	type NameClash,
 	type Place,
 	SAVE_STEP,
 	setArgument,
@@ -544,14 +546,17 @@ function giveUsualTest(
 /**
  * The form with a new frame of `kind` at `place`, under an id the form has free. An
  * empty frame gives what flows into it, so the node below reads it as it read the node
- * above (`keepLowerReading`).
+ * above (`keepLowerReading`). `clash` names what holds a name the frame needs
+ * (`findFrameNameClash`).
  */
 export function insertFrame(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	kind: FrameKind,
-): { form: WorkflowForm; id: string } | Blocked {
+): { form: WorkflowForm; id: string } | Blocked | { clash: NameClash } {
+	const clash = findFrameNameClash(form, kind);
+	if (clash !== undefined) return { clash };
 	const frame = buildFrameNode(form, kind);
 	const { type } = findFlowingAt(form, steps, place);
 	const kept = keepLowerReading(

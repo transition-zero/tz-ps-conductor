@@ -135,6 +135,11 @@ export type NameHolder =
 	| { kind: "pass" }
 	| { kind: "previous"; loop: string };
 
+export interface NameClash {
+	name: string;
+	holder: NameHolder;
+}
+
 const isLoop = (kind: IdNode["kind"]) =>
 	kind === "loop_until" || kind === "for_each";
 
@@ -172,7 +177,7 @@ export function findNameClash(
 	kind: IdNode["kind"],
 	self?: string,
 	previous: readonly (readonly string[])[] = [],
-): { name: string; holder: NameHolder } | undefined {
+): NameClash | undefined {
 	const held = new Map<string, NameHolder>();
 	held.set(pythonName(form.name), { kind: "workflow" });
 	for (const variable of form.variables)
@@ -234,6 +239,39 @@ export function buildNodeId(
 		const next = `${stem}-${count}`;
 		if (isFree(next)) return next;
 	}
+}
+
+// The names the generated module gives every frame of a kind, whatever its id.
+const FRAME_NAMES: Record<IdNode["kind"], readonly string[]> = {
+	step: [],
+	loop_until: ["loop_input", "current_pass"],
+	for_each: ["loop_input", "loop_item"],
+	condition: [],
+};
+
+/**
+ * The name a new frame of `kind` needs, whatever its id, that the workflow or an input
+ * already holds, as the server's `validate_module_names` rules. A name a frame of the
+ * form already needs is not new, so it does not count.
+ */
+export function findFrameNameClash(
+	form: WorkflowForm,
+	kind: IdNode["kind"],
+): NameClash | undefined {
+	const needed = new Set<string>();
+	walk(form.steps, ROOT, (node) => {
+		for (const name of FRAME_NAMES[node.kind]) needed.add(name);
+	});
+	const held = new Map<string, NameHolder>([
+		[pythonName(form.name), { kind: "workflow" }],
+	]);
+	for (const variable of form.variables)
+		held.set(variable.name, { kind: "input", name: variable.name });
+	for (const name of FRAME_NAMES[kind]) {
+		const holder = held.get(name);
+		if (holder !== undefined && !needed.has(name)) return { name, holder };
+	}
+	return undefined;
 }
 
 /** A loop's finished-when tests, in the order a pass runs them. */

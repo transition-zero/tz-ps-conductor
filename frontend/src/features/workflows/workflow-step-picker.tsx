@@ -4,7 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import { FRAME_ICONS, STEP_ICONS } from "@/features/workflows/constants";
-import { type Gap, resolveGap } from "@/features/workflows/form";
+import {
+	type Gap,
+	type NameClash,
+	resolveGap,
+} from "@/features/workflows/form";
 import {
 	type Blocked,
 	insertFrame,
@@ -114,6 +118,7 @@ export function WorkflowStepPicker({
 	const add = (entry: PickerEntry) => {
 		let id: string | undefined;
 		let blocked: Blocked | undefined;
+		let clash: NameClash | undefined;
 		let isGone = false;
 		edit((current) => {
 			const place = resolveGap(current, gap);
@@ -129,9 +134,27 @@ export function WorkflowStepPicker({
 				blocked = inserted;
 				return current;
 			}
+			if ("clash" in inserted) {
+				clash = inserted.clash;
+				return current;
+			}
 			id = inserted.id;
 			return inserted.form;
 		});
+		if (clash !== undefined) {
+			const label =
+				entry.kind === "step"
+					? stepLabel(entry.step)
+					: words.labels[entry.frame];
+			const { name, holder } = clash;
+			let title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the workflow holds.`;
+			if (holder.kind === "input") {
+				const input = holder.name;
+				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the input ${input} holds.`;
+			}
+			toast.add({ title, type: "error" });
+			return;
+		}
 		if (blocked !== undefined) {
 			const label =
 				entry.kind === "step"
