@@ -179,11 +179,18 @@ export function useSaveWorkflow(): {
 						},
 					},
 				}));
+			if (typeof problem?.detail === "string") {
+				refuse(problem.detail);
+				return;
+			}
+			const isKept = await useWorkflowDrafts
+				.getState()
+				.flush()
+				.catch(() => false);
 			refuse(
-				problem?.detail ??
-					(useWorkflowDrafts.getState().refused
-						? t`The server did not answer.`
-						: t`The server did not answer. Your changes are kept in this browser.`),
+				isKept
+					? t`The server did not answer. Your changes are kept in this browser.`
+					: t`The server did not answer.`,
 			);
 		},
 	});
