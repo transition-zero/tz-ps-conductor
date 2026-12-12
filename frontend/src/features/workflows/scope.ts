@@ -354,9 +354,12 @@ export function findTestScope(
 	);
 }
 
-// As the server's strict check takes a value written as it is: a whole number fills a
-// number, and a bool fills neither. A value of any other shape is left to the server.
-function isLiteralFitting(
+/**
+ * Whether a value written as it is fills `type`, as the server's strict check takes it: a
+ * whole number fills a number, and a bool fills neither. A value of any other shape is
+ * left to the server.
+ */
+export function isLiteralFitting(
 	value: unknown,
 	type: WorkflowStepValueType,
 ): boolean {

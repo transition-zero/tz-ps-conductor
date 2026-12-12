@@ -422,6 +422,72 @@ test("offers a pass before only for a step of the loop's own body", async () => 
 	expect(offers(3)).toBeNull();
 });
 
+test("points a test's pass before at the read it is changed to", async () => {
+	// Arrange
+	const gap = { $output: "gap" };
+	const compared = {
+		$compare: { left: cost, operator: "<", right: { $previous: cost } },
+	};
+	serve({
+		...withLoopedCondition(null, compared),
+		steps: withLoopedCondition(null, compared).steps.map((node) =>
+			node.kind === "loop_until"
+				? { ...node, body: [{ ...loopCost, id: "gap" }, ...node.body] }
+				: node,
+		),
+	});
+	await open();
+	const loop = await frame("Loop until raise-loop");
+
+	// Act
+	await userEvent.click(
+		within(loop).getByRole("button", { name: "Test of raise-loop: cost" }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^gap/ }));
+
+	// Assert
+	expect(loopTestOf(draftForm())?.condition).toEqual({
+		$compare: { left: gap, operator: "<", right: { $previous: gap } },
+	});
+
+	// Act
+	await userEvent.click(
+		within(loop).getByRole("button", { name: "Test of raise-loop: gap" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /^solve\.is_feasible/ }),
+	);
+
+	// Assert
+	expect(loopTestOf(draftForm())?.condition).toEqual({
+		$output: "solve",
+		attributes: ["is_feasible"],
+	});
+});
+
+test("names the step a pass before reads when it is not the test's own", async () => {
+	// Arrange
+	serve(
+		withLoopedCondition(null, {
+			$compare: {
+				left: cost,
+				operator: "<",
+				right: { $previous: { $output: "solve", attributes: ["objective"] } },
+			},
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await within(await frame("Loop until raise-loop")).findByRole("button", {
+			name: "Compare test of raise-loop with a value instead",
+		}),
+	).toHaveTextContent("solve.objective a pass before");
+});
+
 test("clears a condition it cannot build", async () => {
 	// Arrange
 	serve(

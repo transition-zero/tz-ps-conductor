@@ -1,6 +1,7 @@
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { CONDITION_OPERATORS } from "@/features/workflows/constants";
+import { isLiteralFitting, type Scope } from "@/features/workflows/scope";
 import {
 	buildReferenceValue,
 	type Reference,
@@ -169,4 +170,69 @@ export function operandTypeFor(
 		operator !== null && operator !== "==" && operator !== "!=";
 	if (left.kind === "integer" && isOrdering) return NUMBER;
 	return { ...left, is_nullable: false };
+}
+
+/**
+ * Whether a loop test may compare `left` with its value a pass before: a read of a step of
+ * the loop's own body.
+ */
+export const readsPassBefore = (
+	left: Reference,
+	scope: Scope,
+	isLoopTest: boolean,
+): boolean =>
+	isLoopTest &&
+	left.kind === "output" &&
+	(scope.previousSteps?.includes(left.step) ?? false);
+
+// The right operand an `operator` on a read of `type` keeps: none for "is true", and no
+// written value that does not fit. A read is left to the server's check.
+function keepRight(
+	right: WorkflowValue | null,
+	type: WorkflowStepValueType | undefined,
+	operator: ConditionOperator | null,
+): WorkflowValue | null {
+	if (operator === null) return null;
+	if (
+		right === null ||
+		readReference(right) !== undefined ||
+		isValueObject(right) ||
+		type === undefined ||
+		type.kind === "unknown"
+	)
+		return right;
+	return isLiteralFitting(right, operandTypeFor(type, operator)) ? right : null;
+}
+
+/** The test with `operator` on its read, of `type`, and its right operand if it still fits. */
+export function changeOperator(
+	test: ConditionTest,
+	operator: ConditionOperator | null,
+	type: WorkflowStepValueType | undefined,
+): ConditionTest {
+	return { ...test, operator, right: keepRight(test.right, type, operator) };
+}
+
+/**
+ * The test reading `left`, of `type`, instead: its operator kept where `type` offers it,
+ * else the first it does; a read of the pass before pointed at `left`, or cleared where
+ * `left` has none; a written value cleared where it does not fit.
+ */
+export function changeLeft(
+	test: ConditionTest,
+	left: Reference,
+	type: WorkflowStepValueType | undefined,
+	hasPassBefore: boolean,
+): ConditionTest {
+	const operators = operatorsFor(type);
+	const operator = operators.includes(test.operator)
+		? test.operator
+		: (operators[0] ?? null);
+	const right =
+		isValueObject(test.right) && "$previous" in test.right
+			? hasPassBefore
+				? { $previous: buildReferenceValue(left) }
+				: null
+			: test.right;
+	return { ...test, left, operator, right: keepRight(right, type, operator) };
 }

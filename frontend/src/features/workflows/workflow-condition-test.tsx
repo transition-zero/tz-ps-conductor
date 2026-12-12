@@ -3,8 +3,11 @@ import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model
 import {
 	type ConditionOperator,
 	type ConditionTest,
+	changeLeft,
+	changeOperator,
 	operandTypeFor,
 	operatorsFor,
+	readsPassBefore,
 } from "@/features/workflows/conditions";
 import {
 	CONDITION_CHIP_CLASS,
@@ -19,7 +22,12 @@ import {
 	type Scope,
 } from "@/features/workflows/scope";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
-import { buildReferenceValue } from "@/features/workflows/values";
+import {
+	buildReferenceValue,
+	formatReference,
+	type Reference,
+	readReference,
+} from "@/features/workflows/values";
 import { WorkflowReferenceChip } from "@/features/workflows/workflow-reference-chip";
 import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
 import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
@@ -54,6 +62,19 @@ export function WorkflowConditionTest({
 	const variables = useWorkflowEditing().form?.variables ?? [];
 	const named = lowerFirst(label);
 	const { left } = test;
+	const typeOf = (reference: Reference) =>
+		reference.kind === "pass_number"
+			? INTEGER
+			: referenceType(reference, scope, variables);
+	const pick = (next: Reference) =>
+		onChange(
+			changeLeft(
+				test,
+				next,
+				typeOf(next),
+				readsPassBefore(next, scope, isLoopTest),
+			),
+		);
 	if (left === null)
 		return (
 			<WorkflowReferenceMenu
@@ -61,7 +82,7 @@ export function WorkflowConditionTest({
 				label={t`Choose what ${named} reads`}
 				isLoopTest={isLoopTest}
 				invalid={invalid}
-				onPick={(next) => onChange({ ...test, left: next })}
+				onPick={pick}
 				className={cn(
 					VALUE_CHIP_CLASS,
 					EMPTY_VALUE_CHIP_CLASS,
@@ -71,10 +92,7 @@ export function WorkflowConditionTest({
 				{t`choose a test`}
 			</WorkflowReferenceMenu>
 		);
-	const leftType =
-		left.kind === "pass_number"
-			? INTEGER
-			: referenceType(left, scope, variables);
+	const leftType = typeOf(left);
 	const operators = operatorsFor(leftType);
 	const words: Record<ConditionOperator | typeof IS_TRUE, string> = {
 		[IS_TRUE]: t`is true`,
@@ -93,12 +111,16 @@ export function WorkflowConditionTest({
 		typeof test.right === "object" &&
 		test.right !== null &&
 		!Array.isArray(test.right) &&
-		"$previous" in test.right;
+		"$previous" in test.right
+			? readReference(test.right.$previous)
+			: undefined;
+	const previousOf =
+		previous === undefined ||
+		formatReference(previous) === formatReference(left)
+			? undefined
+			: formatReference(previous);
 	const rightType = operandTypeFor(leftType, test.operator);
-	const readsPrevious =
-		isLoopTest &&
-		left.kind === "output" &&
-		(scope.previousSteps?.includes(left.step) ?? false);
+	const readsPrevious = readsPassBefore(left, scope, isLoopTest);
 	return (
 		<span className="inline-flex flex-wrap items-center gap-1.5">
 			<button
@@ -121,20 +143,20 @@ export function WorkflowConditionTest({
 				label={label}
 				isLoopTest={isLoopTest}
 				invalid={invalid}
-				onPick={(next) => onChange({ ...test, left: next })}
+				onPick={pick}
 				className={isGone ? undefined : CONDITION_CHIP_CLASS}
 			/>
 			<Select
 				value={test.operator ?? IS_TRUE}
 				onValueChange={(next) => {
 					if (next === null) return;
-					const operator =
-						next === IS_TRUE ? null : (next as ConditionOperator);
-					onChange({
-						...test,
-						operator,
-						right: operator === null ? null : test.right,
-					});
+					onChange(
+						changeOperator(
+							test,
+							next === IS_TRUE ? null : (next as ConditionOperator),
+							leftType,
+						),
+					);
 				}}
 			>
 				<SelectTrigger
@@ -162,14 +184,16 @@ export function WorkflowConditionTest({
 				</SelectContent>
 			</Select>
 			{test.operator !== null &&
-				(previous ? (
+				(previous !== undefined ? (
 					<button
 						type="button"
 						aria-label={t`Compare ${named} with a value instead`}
 						onClick={() => onChange({ ...test, right: null })}
 						className={cn(VALUE_CHIP_CLASS, "text-brand")}
 					>
-						{t`a pass before`}
+						{previousOf === undefined
+							? t`a pass before`
+							: t`${previousOf} a pass before`}
 						<XIcon aria-hidden className="size-3 text-foreground-faint" />
 					</button>
 				) : (

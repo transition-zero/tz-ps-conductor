@@ -1,12 +1,16 @@
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { expect, test } from "vitest";
 import {
+	type ConditionTest,
+	changeLeft,
+	changeOperator,
 	operandTypeFor,
 	operatorsFor,
 	readCondition,
 	writeCondition,
 	writeTest,
 } from "@/features/workflows/conditions";
+import type { Reference } from "@/features/workflows/values";
 
 const feasible = { $output: "solve", attributes: ["is_feasible"] };
 
@@ -202,4 +206,90 @@ test("takes a decimal for an ordering of a whole number, and the read's own type
 		choice,
 		{ kind: "number", is_nullable: false },
 	]);
+});
+
+const NUMBER: WorkflowStepValueType = { kind: "number", is_nullable: false };
+
+const cost: Reference = { kind: "output", step: "cost", attributes: [] };
+
+const gap: Reference = { kind: "output", step: "gap", attributes: [] };
+
+test("points a read of the pass before at a new left side, or clears it", () => {
+	// Arrange
+	const test: ConditionTest = {
+		isNegated: false,
+		left: cost,
+		operator: "<",
+		right: { $previous: { $output: "cost" } },
+	};
+
+	// Act
+	const toOutput = changeLeft(test, gap, NUMBER, true);
+	const toInput = changeLeft(
+		test,
+		{ kind: "var", name: "limit" },
+		NUMBER,
+		false,
+	);
+
+	// Assert
+	expect(toOutput.right).toEqual({ $previous: { $output: "gap" } });
+	expect(toInput).toEqual({
+		isNegated: false,
+		left: { kind: "var", name: "limit" },
+		operator: "<",
+		right: null,
+	});
+});
+
+test("takes the first operator a new left side offers, and clears a value that does not fit", () => {
+	// Arrange
+	const ordered: ConditionTest = {
+		isNegated: true,
+		left: cost,
+		operator: "<",
+		right: 5,
+	};
+	const equal: ConditionTest = { ...ordered, operator: "==" };
+	const text: WorkflowStepValueType = { kind: "string", is_nullable: false };
+	const yes: WorkflowStepValueType = { kind: "boolean", is_nullable: false };
+
+	// Act
+	const toYes = changeLeft(ordered, gap, yes, true);
+	const toText = changeLeft(equal, gap, text, true);
+	const toNumber = changeLeft(equal, gap, NUMBER, true);
+
+	// Assert
+	expect(toYes).toEqual({
+		isNegated: true,
+		left: gap,
+		operator: null,
+		right: null,
+	});
+	expect(toText).toEqual({ ...equal, left: gap, right: null });
+	expect(toNumber).toEqual({ ...equal, left: gap });
+});
+
+test("clears a decimal when an ordering of a whole number turns to equality", () => {
+	// Arrange
+	const pass: ConditionTest = {
+		isNegated: false,
+		left: { kind: "pass_number" },
+		operator: "<",
+		right: 2.5,
+	};
+	const integer: WorkflowStepValueType = {
+		kind: "integer",
+		is_nullable: false,
+	};
+
+	// Act
+	const equal = changeOperator(pass, "==", integer);
+	const ordered = changeOperator(pass, ">=", integer);
+	const isTrue = changeOperator(pass, null, integer);
+
+	// Assert
+	expect(equal).toEqual({ ...pass, operator: "==", right: null });
+	expect(ordered).toEqual({ ...pass, operator: ">=" });
+	expect(isTrue).toEqual({ ...pass, operator: null, right: null });
 });
