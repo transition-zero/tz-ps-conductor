@@ -8,6 +8,10 @@ import {
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	savedNumberOf,
+	useWorkflowSaved,
+} from "@/features/workflows/use-workflow-saved";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
@@ -17,7 +21,13 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { EMPTY_WORKFLOW, RAISE_GAS, storedWorkflow } from "@/test/workflows";
+import { holdElsewhere } from "@/test/web-locks";
+import {
+	EMPTY_WORKFLOW,
+	RAISE_GAS,
+	storedWorkflow,
+	typeIn,
+} from "@/test/workflows";
 
 const V7 = storedWorkflow("raise-gas", RAISE_GAS, 7);
 V7.version.title = "Gas sweep";
@@ -290,6 +300,73 @@ test("leaves the page the user is going to when a create answers while it loads"
 		.poll(() => router.state.resolvedLocation?.pathname)
 		.toBe("/projects/Demo/workflows/other");
 	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/other");
+});
+
+const setDefault = async (name: string, text: string) => {
+	await userEvent.click(
+		within(await inputs()).getByRole("button", { name: `Default of ${name}` }),
+	);
+	const box = await screen.findByRole("textbox", {
+		name: `Default of ${name}`,
+	});
+	await userEvent.clear(box);
+	await typeIn(box, `${text}{Enter}`);
+};
+
+const rename = async (from: string, to: string) => {
+	await userEvent.click(
+		within(await inputs()).getByRole("button", { name: `Input ${from}` }),
+	);
+	const box = await screen.findByRole("textbox", { name: `Name of ${from}` });
+	await userEvent.clear(box);
+	await typeIn(box, `${to}{Enter}`);
+};
+
+test("moves the changes made while a new workflow is created, and just after, into the workflow it opens", async () => {
+	// Arrange
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+	const creates = answerCreates({ held: true });
+	const saves = answerSaves();
+	const { router } = await open("?draft=true");
+	await inputs();
+	await userEvent.click(await saveButton());
+	await expect.poll(() => creates.sent).toHaveLength(1);
+	await setDefault("gas_price", "50");
+	const releaseDrafts = holdElsewhere("conductor:workflow-drafts");
+	creates.release();
+	await expect
+		.poll(() =>
+			savedNumberOf(useWorkflowSaved.getState().numbers, "Demo", "raise-gas"),
+		)
+		.toBe(1);
+	await expect.poll(() => router.state.status).toBe("idle");
+
+	// Act
+	await rename("gas_price", "gas");
+	releaseDrafts();
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]).toEqual({
+		stored: expect.objectContaining({
+			baseVersionId: "raise-gas-v1",
+			edits: 2,
+		}),
+	});
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	await expect.poll(() => saves.sent).toHaveLength(1);
+	expect(saves.sent[0]?.body.workflow.variables).toContainEqual({
+		name: "gas",
+		type: "float",
+		default: 50,
+	});
+	expect(saves.sent[0]?.ifMatch).toBe('"raise-gas-v1"');
 });
 
 test("saves a stored workflow's changes with the version it was read at", async () => {

@@ -274,7 +274,115 @@ const holdSaves = () => {
 			return storedWorkflow("raise-gas", body.workflow, 8);
 		}),
 	);
+	return () => release();
 };
+
+const holdCreates = () => {
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => release());
+	server.use(
+		getCreateWorkflowMockHandler(async ({ request }) => {
+			const saved = storedWorkflow(
+				"raise-gas",
+				(await request.json()).workflow,
+			);
+			await waiting;
+			return saved;
+		}),
+	);
+	return () => release();
+};
+
+const askWhileCreating = async () => {
+	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
+	const release = holdCreates();
+	const { router } = await open("?draft=true");
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "draft", setGasPrice(50)),
+	);
+	leaveFor(router, "/projects/Demo");
+	const dialog = await screen.findByRole("dialog", {
+		name: "Leave without saving?",
+	});
+	release();
+	await expect
+		.poll(() => useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"])
+		.toEqual({ stored: expect.objectContaining({ edits: 1 }) });
+	return { router, dialog };
+};
+
+test("keeps asking when a create answers, and Leave goes where the user was going", async () => {
+	// Arrange
+	const { router, dialog } = await askWhileCreating();
+
+	// Assert
+	expect(dialog).toBeVisible();
+	expect(
+		within(dialog).getByText(
+			"Your 1 change stays in this browser, and the workflow opens with it next time.",
+		),
+	).toBeVisible();
+	expect(router.state.location.search).toHaveProperty("draft", true);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo");
+	expect(storedForm()).toEqual(setGasPrice(50)(RAISE_GAS));
+});
+
+test("opens the created workflow on Stay when a create answers while asking", async () => {
+	// Arrange
+	const { router, dialog } = await askWhileCreating();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.not.toHaveProperty("draft");
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+	expect(await screen.findByText("Unsaved · 1 change")).toBeVisible();
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("leaves without asking further once a save in flight settles with nothing left to keep", async () => {
+	// Arrange
+	const release = holdSaves();
+	const { router } = await open();
+	editStored(50);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+	await screen.findByRole("button", { name: "Saving…" });
+	act(() => useWorkflowDrafts.setState({ refused: true }));
+	leaveFor(router, "/projects/Demo");
+	await screen.findByRole("dialog", { name: "Leave without saving?" });
+
+	// Act
+	release();
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.pathname)
+		.toBe("/projects/Demo");
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
 
 test("does not ask while a save is in flight", async () => {
 	// Arrange

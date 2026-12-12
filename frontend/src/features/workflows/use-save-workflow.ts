@@ -4,12 +4,7 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import {
-	getRouteApi,
-	useMatchRoute,
-	useNavigate,
-	useRouter,
-} from "@tanstack/react-router";
+import { getRouteApi, useMatchRoute, useRouter } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import { getListWorkflowsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
@@ -34,7 +29,6 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
-import { markShown } from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -64,7 +58,6 @@ export function useSaveWorkflow(): {
 		select: (context) => context.opens,
 	});
 	const queryClient = useQueryClient();
-	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const router = useRouter();
 	const key = historyKey(project, workflow, opens);
@@ -129,26 +122,18 @@ export function useSaveWorkflow(): {
 				useWorkflowSaved
 					.getState()
 					.setNumber(project, workflow, saved.version.version_number);
-			// Before the draft is dropped, which would leave its editor nothing to show.
-			if (
+			// The draft's editor stays until the edits made meanwhile are moved, so none can
+			// land in the stored slot first and leave the draft unmoved.
+			const isHere =
 				opens === "draft" &&
-				matchRoute({ to, params, search: { draft: true }, pending })
-			) {
-				// The stored workflow is the one just created, seeded above: no read again.
-				markShown({ ...params, draft: false, cause: "stay" });
-				await navigate({
-					from: to,
-					to,
-					params,
-					search: (previous) => ({ ...previous, draft: undefined }),
-					replace: true,
-					ignoreBlocker: true,
-				}).catch(() => undefined);
-			}
+				matchRoute({ to, params, search: { draft: true }, pending });
+			const { handOver } = useWorkflowSaved.getState();
+			if (isHere) handOver(project, workflow, "moving");
 			await useWorkflowDrafts
 				.getState()
 				.markSaved(project, workflow, opens, sending, saved.version.version_id)
 				.catch(() => undefined);
+			if (isHere) handOver(project, workflow, "moved");
 		},
 		onError: async (error, sending) => {
 			if (error instanceof ApiError && error.status === 412) {

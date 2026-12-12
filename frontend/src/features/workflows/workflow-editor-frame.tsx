@@ -10,6 +10,7 @@ import {
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
 import { findNode } from "@/features/workflows/form";
+import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
@@ -48,7 +49,11 @@ export function WorkflowEditorFrame() {
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	useEffect(
-		() => () => useWorkflowSaved.getState().forget(project, workflow),
+		() => () => {
+			const { forget, endHandover } = useWorkflowSaved.getState();
+			forget(project, workflow);
+			endHandover(project, workflow);
+		},
 		[project, workflow],
 	);
 	if (!workflowsAvailable(capabilities.data))
@@ -83,7 +88,8 @@ function EditorBody({
 	const step = routeApi.useSearch({ select: (search) => search.step });
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
-	const shown = useShownWorkflow(project, workflow, opens);
+	const slot = useEditedSlot(project, workflow, opens);
+	const shown = useShownWorkflow(project, workflow, slot);
 	const form = shown?.form;
 	// The code may still be an older form's, which holds a step the form no longer does.
 	const marked =
@@ -100,7 +106,7 @@ function EditorBody({
 	);
 	const isEdited = useWorkflowDrafts(
 		(state) =>
-			(workflowDraftOf(state.drafts, project, workflow, opens)?.edits ?? 0) > 0,
+			(workflowDraftOf(state.drafts, project, workflow, slot)?.edits ?? 0) > 0,
 	);
 	// The route found the draft, so it has been discarded since, here or in another tab.
 	if (opens === "draft" && shown === undefined) return <WorkflowNotFound />;

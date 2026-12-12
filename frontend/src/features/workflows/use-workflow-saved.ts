@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { PlaceableError } from "@/features/workflows/problems";
 
+type Handover = "moving" | "moved";
+
 const savedKey = (project: string, name: string) =>
 	JSON.stringify([project, name]);
 
@@ -8,21 +10,27 @@ const savedKey = (project: string, name: string) =>
  * What the editor's saves answered, in memory only: the number of the version each
  * workflow was last saved as, so the bar says Saved across the remount a create causes;
  * the errors a refused save gave, by `historyKey`, with the revision of the draft they
- * answer; and the newer version a save refused as stale read, with the version its
- * edits were on.
+ * answer; the newer version a save refused as stale read, with the version its
+ * edits were on; and each create whose draft's editor waits to open the stored workflow,
+ * `moving` until `markSaved` has moved the edits made meanwhile, then `moved`.
  */
 export const useWorkflowSaved = create<{
 	numbers: Record<string, number>;
 	refused: Record<string, { revision: number; errors: PlaceableError[] }>;
 	newer: Record<string, { base: string; read: string }>;
+	handovers: Record<string, Handover>;
 	setNumber: (project: string, name: string, number: number) => void;
 	settle: (key: string) => void;
 	setNewer: (project: string, name: string, base: string, read: string) => void;
 	forget: (project: string, name: string) => void;
+	// `moved` replaces only a `moving`, so a handover ended meanwhile stays ended.
+	handOver: (project: string, name: string, phase: Handover) => void;
+	endHandover: (project: string, name: string) => void;
 }>((set) => ({
 	numbers: {},
 	refused: {},
 	newer: {},
+	handovers: {},
 	setNumber: (project, name, number) =>
 		set(({ numbers }) => ({
 			numbers: { ...numbers, [savedKey(project, name)]: number },
@@ -41,7 +49,27 @@ export const useWorkflowSaved = create<{
 			const { [savedKey(project, name)]: _, ...rest } = numbers;
 			return { numbers: rest };
 		}),
+	handOver: (project, name, phase) =>
+		set(({ handovers }) => {
+			const key = savedKey(project, name);
+			if (phase === "moved" && !Object.hasOwn(handovers, key)) return {};
+			return { handovers: { ...handovers, [key]: phase } };
+		}),
+	endHandover: (project, name) =>
+		set(({ handovers }) => {
+			const { [savedKey(project, name)]: _, ...rest } = handovers;
+			return { handovers: rest };
+		}),
 }));
+
+export const handoverOf = (
+	handovers: Record<string, Handover>,
+	project: string,
+	name: string,
+): Handover | undefined => {
+	const key = savedKey(project, name);
+	return Object.hasOwn(handovers, key) ? handovers[key] : undefined;
+};
 
 export const savedNumberOf = (
 	numbers: Record<string, number>,
