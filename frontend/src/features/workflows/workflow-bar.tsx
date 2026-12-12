@@ -246,9 +246,12 @@ export function WorkflowBar({
 						)}
 					</>
 				)}
+				{/* Mounted before a run starts, so its first status is announced. */}
+				<span role="status" className="contents">
+					{live !== undefined && <WorkflowLiveRunStatus run={live} />}
+				</span>
 				{live !== undefined ? (
 					<>
-						<WorkflowLiveRunStatus run={live} />
 						<Button
 							variant="outline"
 							disabled={live.is_cancel_requested}

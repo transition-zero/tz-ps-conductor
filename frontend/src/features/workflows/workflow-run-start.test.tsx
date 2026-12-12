@@ -794,6 +794,20 @@ test("announces the live status without its ticking time", async () => {
 	expect(within(dialog).queryByRole("status")).toBeNull();
 });
 
+test("holds the live status's region before the run starts", async () => {
+	// Arrange
+	answerStarts();
+	await open();
+	await runButton();
+	const regions = screen.getAllByRole("status");
+
+	// Act
+	await userEvent.click(await runButton());
+
+	// Assert
+	expect(regions).toContain(await liveStatus());
+});
+
 test("keeps Save version beside a live run while the draft holds edits", async () => {
 	// Arrange
 	serveLive(liveRun());
