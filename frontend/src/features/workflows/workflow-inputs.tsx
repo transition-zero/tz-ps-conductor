@@ -35,6 +35,13 @@ export function WorkflowInputs({
 	const { t } = useLingui();
 	const { edit, form } = useWorkflowEditing();
 	const isEditable = form !== null;
+	// A form written as code may hold a name twice.
+	const seen = new Map<string, number>();
+	const keys = variables.map((variable) => {
+		const count = seen.get(variable.name) ?? 0;
+		seen.set(variable.name, count + 1);
+		return `${variable.name}#${count}`;
+	});
 	const change = (
 		index: number,
 		update: (variable: WorkflowVariable) => WorkflowVariable,
@@ -49,7 +56,9 @@ export function WorkflowInputs({
 						),
 					),
 				),
-			`input:${name}:default`,
+			name === undefined || (seen.get(name) ?? 0) > 1
+				? undefined
+				: `input:${name}:default`,
 		);
 	};
 	const withDefault = (
@@ -59,13 +68,6 @@ export function WorkflowInputs({
 		const { default: _, ...rest } = variable;
 		return value === undefined ? rest : { ...rest, default: value };
 	};
-	// A form written as code may hold a name twice.
-	const seen = new Map<string, number>();
-	const keys = variables.map((variable) => {
-		const count = seen.get(variable.name) ?? 0;
-		seen.set(variable.name, count + 1);
-		return `${variable.name}#${count}`;
-	});
 	return (
 		<fieldset
 			aria-label={t`Inputs`}
