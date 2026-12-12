@@ -305,6 +305,49 @@ test("edits what a loop gives", async () => {
 	});
 });
 
+test("keeps focus on a second test's field when the edit moves the test down the body", async () => {
+	// Arrange
+	const loopNode = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
+	const [solve, first, raise] = loopNode.body;
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+			{
+				...loopNode,
+				body: [
+					solve,
+					first,
+					{
+						kind: "finished_when",
+						condition: { $output: "solve", attributes: ["is_feasible"] },
+						value: { $output: "solve", attributes: ["network"] },
+					},
+					raise,
+				] as WorkflowLoopUntilNode["body"],
+			},
+			RAISE_GAS.steps[2] as WorkflowForm["steps"][number],
+		],
+	});
+	await open();
+	const frame = await loop();
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", {
+			name: "What test 2 of raise-loop gives: solve.network",
+		}),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^raise/ }));
+
+	// Assert
+	expect(
+		await within(frame).findByRole("button", {
+			name: /^What test 2 of raise-loop gives: raise/,
+		}),
+	).toHaveFocus();
+});
+
 test("removes a second test, which the check refuses", async () => {
 	// Arrange
 	const loopNode = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;

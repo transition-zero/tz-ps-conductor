@@ -188,6 +188,37 @@ test("edits each test of a loop", async () => {
 	});
 });
 
+test("keeps focus on a loop test's field when the edit moves the test down the body", async () => {
+	// Arrange
+	const loopNode = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				...loopNode,
+				body: [
+					...loopNode.body,
+					{ kind: "finished_when", condition: null, value: null },
+				],
+			},
+		],
+	});
+	await open("raise-loop");
+	const step = await pane();
+
+	// Act
+	await userEvent.click(
+		await step.findByRole("button", { name: "Gives (1): solve.network" }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^raise/ }));
+
+	// Assert
+	expect(
+		await step.findByRole("button", { name: /^Gives \(1\): raise/ }),
+	).toHaveFocus();
+});
+
 test("sets a for each's start from the Step tab, and clears it", async () => {
 	// Arrange
 	serve(
