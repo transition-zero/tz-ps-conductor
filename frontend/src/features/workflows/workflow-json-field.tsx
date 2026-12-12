@@ -1,10 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Textarea } from "@/ui/textarea";
 
 const written = (value: WorkflowValue | undefined) =>
 	value === undefined ? "" : JSON.stringify(value, null, 2);
+
+const readBack = (text: string) => {
+	try {
+		return JSON.stringify(text.trim() === "" ? undefined : JSON.parse(text));
+	} catch {
+		return undefined;
+	}
+};
 
 /** Any other value, as JSON: written while it parses, an empty box unsets it. */
 export function WorkflowJsonField({
@@ -22,19 +30,15 @@ export function WorkflowJsonField({
 	const problemId = useId();
 	const [text, setText] = useState(() => written(value));
 	const [isValid, setIsValid] = useState(true);
-	useEffect(() => {
-		setText((held) => {
-			try {
-				return JSON.stringify(
-					held.trim() === "" ? undefined : JSON.parse(held),
-				) === JSON.stringify(value)
-					? held
-					: written(value);
-			} catch {
-				return held;
-			}
-		});
-	}, [value]);
+	const current = JSON.stringify(value);
+	const [seen, setSeen] = useState(current);
+	if (seen !== current) {
+		setSeen(current);
+		if (readBack(text) !== current) {
+			setText(written(value));
+			setIsValid(true);
+		}
+	}
 	return (
 		<div className="grid gap-1">
 			<Textarea

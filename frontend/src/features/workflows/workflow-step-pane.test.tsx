@@ -1379,6 +1379,7 @@ test("reads a bound's amount from an input in the Step tab", async () => {
 	);
 
 	// Assert
+	expect(step.queryByRole("button", { name: "Read bound from…" })).toBeNull();
 	expect(draftNode("bounded")).toMatchObject({
 		keywords: { bound: { $add: { $var: "gas_price" } } },
 	});
@@ -1660,6 +1661,64 @@ test("edits other values as JSON, and refuses JSON it cannot read", async () => 
 	// Assert
 	expect(await screen.findByText("This is not valid JSON.")).toBeVisible();
 	expect(tuneKeywords()).toEqual({ extra: { a: [1] } });
+});
+
+test("shows the value Undo restores in a JSON box left invalid", async () => {
+	// Arrange
+	serveTune({ extra: { a: 1 } });
+	await open("tune");
+	const field = await (await pane()).findByLabelText("Extra");
+	await userEvent.clear(field);
+	await typeIn(field, "[[2]");
+	await typeIn(field, "x");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await expect.poll(() => tuneKeywords()).toBeUndefined();
+	expect(field).toHaveValue(JSON.stringify({ a: 1 }, null, 2));
+	expect(screen.queryByText("This is not valid JSON.")).toBeNull();
+});
+
+test("shows the number Undo restores in a box left invalid", async () => {
+	// Arrange
+	serveExtra([
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{ kind: "step", id: "cap", step: "extra.capped", input: 5 },
+	]);
+	await open("cap");
+	const field = await (await pane()).findByLabelText("Limit");
+	await userEvent.clear(field);
+	await typeIn(field, "12");
+	await typeIn(field, "e");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await expect.poll(() => draftNode("cap")).toBeUndefined();
+	expect(field).toHaveValue("5");
+	expect(screen.queryByText("Enter a number.")).toBeNull();
+});
+
+test("keeps a mapping's entry whose name is empty when another row changes", async () => {
+	// Arrange
+	serveTune({ options: { "": 1, x: 2 } });
+	await open("tune");
+	const value = await (await pane()).findByLabelText("Options, value 2");
+
+	// Act
+	await userEvent.clear(value);
+	await typeIn(value, "3");
+
+	// Assert
+	expect(tuneKeywords()).toEqual({ options: { "": 1, x: 3 } });
 });
 
 test("deletes the step and clears the selection", async () => {
