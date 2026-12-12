@@ -3,6 +3,7 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
@@ -201,6 +202,27 @@ test("deletes a step the catalog lacks", async () => {
 	await expect.poll(() => draftNode("odd")).toBeUndefined();
 	expect(draftNode("load")).toBeDefined();
 	expect(router.state.location.search).not.toHaveProperty("step");
+});
+
+test("offers no delete while the catalog cannot be read", async () => {
+	// Arrange
+	let refused = 0;
+	server.use(
+		getListWorkflowStepsMockHandler(() => {
+			refused += 1;
+			throw HttpResponse.json({ detail: "down" }, { status: 500 });
+		}),
+	);
+	await open("load");
+	await expect.poll(() => refused).toBeGreaterThan(0);
+
+	// Act
+	await new Promise((done) => setTimeout(done, 50));
+
+	// Assert
+	expect(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	).toBeDisabled();
 });
 
 test("shows a selected frame", async () => {

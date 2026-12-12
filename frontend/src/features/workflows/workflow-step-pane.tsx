@@ -76,8 +76,7 @@ export function WorkflowStepPane({
 	selected: string | undefined;
 }) {
 	const { t, i18n } = useLingui();
-	const catalog = useQuery(stepListQueryOptions());
-	const steps = catalog.data?.items;
+	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const { edit } = useWorkflowEditing();
 	const navigate = routeApi.useNavigate();
 	const node: IdNode | undefined =
@@ -154,7 +153,7 @@ export function WorkflowStepPane({
 		<Button
 			variant="outline"
 			className="w-fit text-destructive"
-			disabled={catalog.isPending}
+			disabled={steps === undefined}
 			onClick={() => {
 				const readsPrevious = (held: WorkflowStepNode) => {
 					const first = findInputParameter(findStep(steps, held.step));
