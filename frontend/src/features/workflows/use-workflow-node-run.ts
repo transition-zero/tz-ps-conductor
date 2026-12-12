@@ -1,7 +1,10 @@
 import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workflowRunNode";
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
-import { findNode } from "@/features/workflows/form";
-import { findRunNode, nodePlaceOf } from "@/features/workflows/run-keys";
+import {
+	findRunNode,
+	nodePlaceOf,
+	placingForm,
+} from "@/features/workflows/run-keys";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 
@@ -23,8 +26,7 @@ export function useWorkflowNodeRun(id: string):
 		state.runId === shown?.id ? state.picked : undefined,
 	);
 	if (!drawsStatuses || form === null || nodes === undefined) return undefined;
-	const held = ran !== null && findNode(ran, id) !== undefined ? ran : form;
-	const place = nodePlaceOf(held, nodes, id, picked);
+	const place = nodePlaceOf(placingForm(form, ran, id), nodes, id, picked);
 	if (place === undefined) return undefined;
 	return {
 		key: place.key,

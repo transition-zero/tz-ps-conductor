@@ -85,6 +85,13 @@ export function stepKeyOf(
 		: nodePlaceOf(form, nodes, id, picked);
 }
 
+/** The form whose loops place the node `id` in the run: the run's version when it holds the node. */
+export const placingForm = (
+	form: WorkflowForm,
+	ran: WorkflowForm | null,
+	id: string,
+) => (ran !== null && findNode(ran, id) !== undefined ? ran : form);
+
 export const findRunNode = (
 	nodes: WorkflowRunNodes | undefined,
 	key: string,

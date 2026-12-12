@@ -11,6 +11,7 @@ import {
 	hasOutput,
 	hasStartedPass,
 	nodePlaceOf,
+	placingForm,
 	shownPass,
 } from "@/features/workflows/run-keys";
 import {
@@ -102,7 +103,7 @@ function NodeHead({
 	canRunTo: boolean;
 }) {
 	const { t } = useLingui();
-	const { nodes, shown, isLive, stale } = useWorkflowRunContext();
+	const { ran, nodes, shown, isLive, stale } = useWorkflowRunContext();
 	const picked = useWorkflowPasses((state) =>
 		state.runId === shown?.id ? state.picked : undefined,
 	);
@@ -111,13 +112,14 @@ function NodeHead({
 	const { start, isBusy } = useStartWorkflowRun();
 	const target = useWorkflowRunTarget(id).key;
 	const staleFrom = stale.get(id);
+	const held = placingForm(form, ran, id);
 	const isLoop = (owner: string) => {
-		const kind = findNode(form, owner)?.kind;
+		const kind = findNode(held, owner)?.kind;
 		return kind === "loop_until" || kind === "for_each";
 	};
-	const place = nodePlaceOf(form, nodes, id, picked);
+	const place = nodePlaceOf(held, nodes, id, picked);
 	const rows = [
-		...listOwners(form, id)
+		...listOwners(held, id)
 			.reverse()
 			.filter(isLoop)
 			.map((loop, at) => ({ loop, pass: place?.passes[at] })),
@@ -125,7 +127,7 @@ function NodeHead({
 			? [{ loop: id, pass: shownPass(nodes, place.key, picked ?? {}) }]
 			: []),
 	].filter(({ loop }) => {
-		const key = nodePlaceOf(form, nodes, loop, picked)?.key;
+		const key = nodePlaceOf(held, nodes, loop, picked)?.key;
 		return key !== undefined && hasStartedPass(nodes, key);
 	});
 	const pass = isLoop(id) ? undefined : place?.passes.at(-1);

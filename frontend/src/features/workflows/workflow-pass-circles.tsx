@@ -6,6 +6,7 @@ import {
 	listLoopPasses,
 	nodePlaceOf,
 	passNumber,
+	placingForm,
 	shownPass,
 } from "@/features/workflows/run-keys";
 import { useWorkflowNodeStatusLabels } from "@/features/workflows/use-workflow-node-status-labels";
@@ -35,14 +36,20 @@ const BORDERS = {
 /** A loop's passes in the shown run, as numbered circles that pick the one shown. */
 export function WorkflowPassCircles({ loopId }: { loopId: string }) {
 	const { t } = useLingui();
-	const { form, nodes, shown, isLive, drawsStatuses } = useWorkflowRunContext();
+	const { form, ran, nodes, shown, isLive, drawsStatuses } =
+		useWorkflowRunContext();
 	const picked = useWorkflowPasses((state) =>
 		state.runId === shown?.id ? state.picked : undefined,
 	);
 	const pick = useWorkflowPasses((state) => state.pick);
 	const labels = useWorkflowNodeStatusLabels();
 	if (!drawsStatuses || form === null || shown === undefined) return null;
-	const loopKey = nodePlaceOf(form, nodes, loopId, picked)?.key;
+	const loopKey = nodePlaceOf(
+		placingForm(form, ran, loopId),
+		nodes,
+		loopId,
+		picked,
+	)?.key;
 	if (loopKey === undefined) return null;
 	const passes = listLoopPasses(nodes, loopKey);
 	const newest = passes.at(-1);

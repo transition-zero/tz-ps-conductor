@@ -704,6 +704,52 @@ test("runs a moved step to where the draft holds it", async () => {
 	expect(sent[0]).toMatchObject({ up_to: "raise" });
 });
 
+test("picks a pass of a loop moved into another loop, where the run ran it", async () => {
+	// Arrange
+	serveRun();
+	await open();
+	await within(pane()).findByText("Infeasible · pass 3");
+	act(() =>
+		useWorkflowDrafts.getState().edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => {
+				const [load, loop, save] = form.steps;
+				if (load === undefined || loop === undefined || save === undefined)
+					return form;
+				return {
+					...form,
+					steps: [
+						load,
+						{ kind: "for_each", id: "years", items: [2030], body: [loop] },
+						save,
+					],
+				};
+			},
+			{ base: { form: RAISE_GAS, baseVersionId: V7.version.version_id } },
+		),
+	);
+	await within(pane()).findByText("Before your edit to years");
+
+	// Act
+	await userEvent.click(
+		within(
+			within(pane()).getByRole("group", { name: "Passes of raise-loop" }),
+		).getByRole("button", { name: "2" }),
+	);
+
+	// Assert
+	const groups = screen.getAllByRole("group", { name: "Passes of raise-loop" });
+	expect(groups).toHaveLength(2);
+	for (const group of groups)
+		expect(within(group).getByRole("button", { name: "2" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+	await waitFor(() => expect(requested).toContain("raise-loop/2/solve"));
+});
+
 test("says an earlier version shows no run", async () => {
 	// Arrange
 	const v6 = storedWorkflow("raise-gas", RAISE_GAS, 6);
