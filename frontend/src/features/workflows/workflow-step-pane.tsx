@@ -134,11 +134,24 @@ export function WorkflowStepPane({
 		);
 	}
 	const step = findStep(steps, node.step);
+	const keywords = node.keywords ?? {};
+	const raw = (names: (name: string) => boolean) =>
+		Object.entries(keywords)
+			.filter(([name]) => names(name))
+			.map(([name, value]) => field(name, value));
 	if (step === undefined)
-		return <div className="grid gap-4 p-4">{heading(node.step)}</div>;
+		return (
+			<div className="grid gap-4 p-4">
+				{heading(node.step)}
+				{node.input != null && field(t`Input`, node.input)}
+				{raw(() => true)}
+			</div>
+		);
 	const input = findInputParameter(step);
 	const declared = new Set(step.parameters.map((parameter) => parameter.name));
-	const keywords = node.keywords ?? {};
+	const takesChanges = step.parameters.some(
+		(parameter) => parameter.type.kind === "attribute_changes",
+	);
 	const operations = {
 		$set: (operand: string) => t`set to ${operand}`,
 		$add: (operand: string) => t`add ${operand}`,
@@ -195,6 +208,7 @@ export function WorkflowStepPane({
 					/>,
 				];
 			})}
+			{!takesChanges && raw((name) => !declared.has(name))}
 		</div>
 	);
 }

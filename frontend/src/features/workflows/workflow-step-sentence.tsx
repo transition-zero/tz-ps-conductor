@@ -22,9 +22,25 @@ function Glue({ children }: { children: ReactNode }) {
 export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 	const { t } = useLingui();
 	const { node, step } = item;
-	if (step === undefined) return null;
+	const keywords = node.keywords ?? {};
+	const raw = (name: string, value: WorkflowValue) => (
+		<span key={`raw:${name}`} className="inline-flex items-center gap-1.5">
+			<Glue>{name}</Glue>
+			<WorkflowValueChip value={value} />
+		</span>
+	);
+	if (step === undefined)
+		return (
+			<>
+				{node.input != null && <WorkflowValueChip value={node.input} />}
+				{Object.entries(keywords).map(([name, value]) => raw(name, value))}
+			</>
+		);
 	const input = findInputParameter(step);
 	const declared = new Set(step.parameters.map((parameter) => parameter.name));
+	const takesChanges = step.parameters.some(
+		(parameter) => parameter.type.kind === "attribute_changes",
+	);
 	// Optional network targets of which a call gives one, as Save's two.
 	const oneOf = step.parameters.filter(
 		(parameter) =>
@@ -34,7 +50,6 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 			parameter.type.is_nullable,
 	);
 	const isOneOf = oneOf.length > 1;
-	const keywords = node.keywords ?? {};
 	const operationWords: Record<ChangeOperation, string> = {
 		$set: t`set`,
 		$add: t`add`,
@@ -132,5 +147,8 @@ export function WorkflowStepSentence({ item }: { item: ColumnStep }) {
 				);
 		parts.push(shown(parameter, value, label));
 	}
+	if (!takesChanges)
+		for (const [name, value] of Object.entries(keywords))
+			if (!declared.has(name)) parts.push(raw(name, value));
 	return <>{parts}</>;
 }

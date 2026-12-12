@@ -5967,6 +5967,10 @@ msgctxt "an attribute's kind"
 msgid "input"
 msgstr "input"
 
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Input"
+msgstr "Input"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Input series are present, so time axis can only be sliced."
 msgstr "Input series are present, so time axis can only be sliced."

@@ -154,6 +154,7 @@ test("draws a step the catalog lacks by its name", async () => {
 						kind: "step",
 						id: "odd",
 						step: "extra.odd",
+						input: { $var: "base" },
 						keywords: { size: 3 },
 					},
 				],
@@ -166,7 +167,28 @@ test("draws a step the catalog lacks by its name", async () => {
 
 	// Assert
 	const odd = await pill("extra.odd step odd");
-	expect(within(odd).queryByText("3")).toBeNull();
+	for (const text of ["base", "size", "3"])
+		expect(within(odd).getByText(text)).toBeVisible();
+});
+
+test("draws a keyword the step does not declare", async () => {
+	// Arrange
+	serveSteps([
+		{
+			kind: "step",
+			id: "solve",
+			step: "workflow.solve",
+			keywords: { threads: 4 },
+		},
+	]);
+
+	// Act
+	await open();
+
+	// Assert
+	const solve = await pill("Solve step solve");
+	expect(within(solve).getByText("threads")).toBeVisible();
+	expect(within(solve).getByText("4")).toBeVisible();
 });
 
 test("draws a step named for an object's own property", async () => {

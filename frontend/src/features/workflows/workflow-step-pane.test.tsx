@@ -89,14 +89,20 @@ test("selects nothing for a step the workflow lacks", async () => {
 	expect(await screen.findByText("Select a step.")).toBeVisible();
 });
 
-test("shows a step the catalog lacks by its name and id only", async () => {
+test("shows a step the catalog lacks with its input and keywords as written", async () => {
 	// Arrange
 	server.use(
 		getGetWorkflowMockHandler(
 			storedWorkflow("raise-gas", {
 				...EMPTY_WORKFLOW("raise-gas"),
 				steps: [
-					{ kind: "step", id: "odd", step: "extra.odd", keywords: { size: 3 } },
+					{
+						kind: "step",
+						id: "odd",
+						step: "extra.odd",
+						input: { $var: "base" },
+						keywords: { size: 3 },
+					},
 				],
 			}),
 		),
@@ -110,7 +116,34 @@ test("shows a step the catalog lacks by its name and id only", async () => {
 	expect(
 		await step.findByRole("heading", { name: /^extra\.odd\s*odd$/ }),
 	).toBeVisible();
-	expect(step.queryByRole("textbox")).toBeNull();
+	expect(step.getByLabelText("Input")).toHaveValue("base");
+	expect(step.getByLabelText("size")).toHaveValue("3");
+});
+
+test("shows a keyword the step does not declare", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...EMPTY_WORKFLOW("raise-gas"),
+				steps: [
+					{
+						kind: "step",
+						id: "solve",
+						step: "workflow.solve",
+						keywords: { threads: 4 },
+					},
+				],
+			}),
+		),
+	);
+
+	// Act
+	await open("solve");
+
+	// Assert
+	const step = await pane();
+	expect(await step.findByLabelText("threads")).toHaveValue("4");
 });
 
 test("shows the version a network reference is pinned to", async () => {
