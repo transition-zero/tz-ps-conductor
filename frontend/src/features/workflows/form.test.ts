@@ -379,3 +379,61 @@ test("names no loop whose pass the generated code would call as another loop's",
 		undefined,
 	]);
 });
+
+const readingPrevious = (
+	attribute: string,
+	variables: WorkflowForm["variables"] = RAISE_GAS.variables,
+): WorkflowForm => ({
+	...RAISE_GAS,
+	variables,
+	steps: RAISE_GAS.steps.map((node) =>
+		node.kind === "loop_until"
+			? {
+					...node,
+					body: node.body.map((held) =>
+						held.kind === "finished_when"
+							? {
+									...held,
+									condition: {
+										$previous: { $output: "solve", attributes: [attribute] },
+									},
+								}
+							: held,
+					),
+				}
+			: node,
+	),
+});
+
+test("names no step whose read in a loop's test the generated code would give an input's name", () => {
+	// Arrange
+	const form = readingPrevious("is_feasible", [
+		...RAISE_GAS.variables,
+		{ name: "previous_run_is_feasible", type: "bool", default: true },
+	]);
+
+	// Act
+	const clash = findNameClash(form, "run", "step", "solve");
+
+	// Assert
+	expect(clash).toEqual({
+		name: "previous_run_is_feasible",
+		holder: { kind: "input", name: "previous_run_is_feasible" },
+	});
+});
+
+test("names no node whose output the generated code would give a loop test's read", () => {
+	// Arrange
+	const form = readingPrevious("output");
+
+	// Act
+	const id = buildNodeId(form, "previous-solve");
+	const clash = findNameClash(form, "previous-solve", "step");
+
+	// Assert
+	expect(id).toBe("previous-solve-2");
+	expect(clash).toEqual({
+		name: "previous_solve_output",
+		holder: { kind: "previous", loop: "raise-loop" },
+	});
+});

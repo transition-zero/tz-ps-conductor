@@ -2405,3 +2405,93 @@ test("refuses an id a deleted step's reader still names", async () => {
 		}),
 	).toBeVisible();
 });
+
+test("refuses an id whose generated name a loop test's read of the pass before has", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				steps: RAISE_GAS.steps.map((node) =>
+					node.kind === "loop_until"
+						? {
+								...node,
+								body: node.body.map((held) =>
+									held.kind === "finished_when"
+										? {
+												...held,
+												condition: {
+													$previous: {
+														$output: "solve",
+														attributes: ["output"],
+													},
+												},
+											}
+										: held,
+								),
+							}
+						: node,
+				),
+			}),
+		),
+	);
+	await open("raise");
+
+	// Act
+	await renameTo("raise", "previous-solve{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"In the generated code, previous_solve_output would name both this step and a value the test of raise-loop reads from the pass before.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("refuses a rename whose loop test's read of the pass before would take an input's name", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", {
+				...RAISE_GAS,
+				variables: [
+					...RAISE_GAS.variables,
+					{ name: "previous_run_is_feasible", type: "bool", default: true },
+				],
+				steps: RAISE_GAS.steps.map((node) =>
+					node.kind === "loop_until"
+						? {
+								...node,
+								body: node.body.map((held) =>
+									held.kind === "finished_when"
+										? {
+												...held,
+												condition: {
+													$previous: {
+														$output: "solve",
+														attributes: ["is_feasible"],
+													},
+												},
+											}
+										: held,
+								),
+							}
+						: node,
+				),
+			}),
+		),
+	);
+	await open("solve");
+
+	// Act
+	await renameTo("solve", "run{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"In the generated code, previous_run_is_feasible would name both this step and the input previous_run_is_feasible.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});

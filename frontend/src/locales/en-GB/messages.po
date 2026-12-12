@@ -6334,6 +6334,10 @@ msgid "In the generated code, {name} would name both this step and {other}."
 msgstr "In the generated code, {name} would name both this step and {other}."
 
 #: src/features/workflows/workflow-node-id.tsx
+msgid "In the generated code, {name} would name both this step and a value the test of {loop} reads from the pass before."
+msgstr "In the generated code, {name} would name both this step and a value the test of {loop} reads from the pass before."
+
+#: src/features/workflows/workflow-node-id.tsx
 msgid "In the generated code, {name} would name both this step and the input {input}."
 msgstr "In the generated code, {name} would name both this step and the input {input}."
 

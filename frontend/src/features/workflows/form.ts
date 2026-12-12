@@ -6,7 +6,11 @@ import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import { STEP_ID } from "@/features/workflows/constants";
-import { listReads, renameOutputReads } from "@/features/workflows/values";
+import {
+	listReads,
+	readReference,
+	renameOutputReads,
+} from "@/features/workflows/values";
 
 export type Branch = "steps" | "body" | "then" | "otherwise";
 
@@ -128,7 +132,8 @@ export type NameHolder =
 	| { kind: "input"; name: string }
 	| { kind: "workflow" }
 	| { kind: "node"; id: string }
-	| { kind: "pass" };
+	| { kind: "pass" }
+	| { kind: "previous"; loop: string };
 
 const isLoop = (kind: IdNode["kind"]) =>
 	kind === "loop_until" || kind === "for_each";
@@ -138,10 +143,26 @@ function listGeneratedNames(id: string, kind: IdNode["kind"]): string[] {
 	return isLoop(kind) ? [`${name}_output`, `${name}_pass`] : [`${name}_output`];
 }
 
+// Each step a loop's finished-when tests read from the pass before, with the field read.
+function listPreviousReads(
+	value: unknown,
+): { step: string; attributes: string[] }[] {
+	if (Array.isArray(value)) return value.flatMap(listPreviousReads);
+	if (typeof value !== "object" || value === null) return [];
+	if ("$previous" in value) {
+		const read = readReference(value.$previous);
+		return read?.kind === "output" ? [read] : [];
+	}
+	return Object.values(value).flatMap(listPreviousReads);
+}
+
+const previousName = (step: string, attributes: readonly string[]) =>
+	[`previous_${pythonName(step)}`, ...attributes].join("_");
+
 /**
  * The name the generated module would give a node `id` of `kind` that something else
  * already holds, as the server's `validate_module_names` rules. `self` is the node being
- * renamed, whose own names do not count.
+ * renamed: its own names do not count, and a loop test's read of it takes `id`.
  */
 export function findNameClash(
 	form: WorkflowForm,
@@ -154,14 +175,25 @@ export function findNameClash(
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
 	let hasLoopUntil = kind === "loop_until";
+	const introduced = listGeneratedNames(id, kind);
 	walk(form.steps, ROOT, (node) => {
+		if (node.kind === "loop_until") {
+			hasLoopUntil = true;
+			for (const read of listPreviousReads(listFinishedWhen(node))) {
+				const name = previousName(
+					read.step === self ? id : read.step,
+					read.attributes,
+				);
+				if (read.step === self) introduced.push(name);
+				else held.set(name, { kind: "previous", loop: node.id });
+			}
+		}
 		if (node.id === self) return;
-		if (node.kind === "loop_until") hasLoopUntil = true;
 		for (const name of listGeneratedNames(node.id, node.kind))
 			held.set(name, { kind: "node", id: node.id });
 	});
 	if (hasLoopUntil) held.set("current_pass", { kind: "pass" });
-	for (const name of listGeneratedNames(id, kind)) {
+	for (const name of introduced) {
 		const holder = held.get(name);
 		if (holder !== undefined) return { name, holder };
 	}
