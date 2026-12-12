@@ -1,5 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
+import { DRAFT_RECOVERY_WAIT_MS } from "@/features/workflows/constants";
 import {
 	type Drafts,
 	historyKey,
@@ -712,6 +713,89 @@ describe("useWorkflowDrafts", () => {
 				baseVersionId: "v7",
 				edits: 2,
 			});
+		});
+
+		test("starts from the drafts stored while the load waited, though another window merged the captures first", async () => {
+			// Arrange
+			const release = holdElsewhere(KEY);
+			await waitFor(async () =>
+				expect((await navigator.locks.query()).held).toHaveLength(1),
+			);
+			vi.resetModules();
+			const fresh = await import("@/features/workflows/use-workflow-drafts");
+			writeFromOtherTab({
+				Demo: {
+					"raise-gas": {
+						stored: { form: form("recovered"), baseVersionId: "v7", edits: 1 },
+					},
+				},
+			});
+
+			// Act
+			release();
+			await fresh.workflowDraftsRecovered;
+
+			// Assert
+			expect(fresh.useWorkflowDrafts.getState().drafts).toEqual(storedDrafts());
+		});
+
+		test("keeps the captures and starts from them when the load cannot store what it merged", async () => {
+			// Arrange
+			const release = holdElsewhere(KEY);
+			await waitFor(async () =>
+				expect((await navigator.locks.query()).held).toHaveLength(1),
+			);
+			capture("closed-window:1", 1, "recovered");
+			refuseLocalStorageWrites(KEY);
+			vi.resetModules();
+			const fresh = await import("@/features/workflows/use-workflow-drafts");
+			const { toast: freshToast } = await import("@/ui/toast");
+			const add = vi.spyOn(freshToast, "add");
+			onTestFinished(() => add.mockRestore());
+
+			// Act
+			release();
+			await fresh.workflowDraftsRecovered;
+
+			// Assert
+			expect(
+				fresh.useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored
+					?.form,
+			).toEqual(form("recovered"));
+			expect(recoveryKeys()).toEqual([`${KEY}:recovery:closed-window:1`]);
+			expect(add).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title:
+						"Could not keep your changes in this browser. They stay while this tab is open.",
+				}),
+			);
+		});
+
+		test("settles the load's recovery without merging when the lock never frees", async () => {
+			// Arrange
+			fakeTimers();
+			holdElsewhere(KEY);
+			await vi.advanceTimersByTimeAsync(0);
+			capture("closed-window:1", 1, "recovered");
+			vi.resetModules();
+			const fresh = await import("@/features/workflows/use-workflow-drafts");
+			let settled = false;
+			void fresh.workflowDraftsRecovered.then(() => {
+				settled = true;
+			});
+
+			// Act
+			await vi.advanceTimersByTimeAsync(DRAFT_RECOVERY_WAIT_MS);
+
+			// Assert
+			expect(settled).toBe(true);
+			expect(recoveryKeys()).toEqual([`${KEY}:recovery:closed-window:1`]);
+			fresh.useWorkflowDrafts
+				.getState()
+				.edit("Demo", "sweep", "stored", renamed("mine"), { base });
+			expect(
+				fresh.useWorkflowDrafts.getState().drafts.Demo?.sweep,
+			).toBeDefined();
 		});
 
 		test("merges two captures of one slot in the order their windows closed", async () => {

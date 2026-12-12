@@ -2,7 +2,10 @@ import { t } from "@lingui/core/macro";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { DRAFT_WRITE_PAUSE_MS } from "@/features/workflows/constants";
+import {
+	DRAFT_RECOVERY_WAIT_MS,
+	DRAFT_WRITE_PAUSE_MS,
+} from "@/features/workflows/constants";
 import {
 	applyEdit,
 	applyRedo,
@@ -271,24 +274,48 @@ function stored(drafts: Drafts): Drafts {
 	return drafts;
 }
 
-async function underLock<T>(write: () => T | Promise<T>): Promise<T> {
+async function underLock<T>(
+	write: () => T | Promise<T>,
+	signal?: AbortSignal,
+): Promise<T> {
 	if (!("locks" in navigator)) return write();
-	return navigator.locks.request(DRAFTS_KEY, async () => write());
+	return navigator.locks.request(DRAFTS_KEY, { signal }, async () => write());
+}
+
+// Publishes drafts read from storage, keeping this tab's unwritten edits.
+function publish(drafts: Drafts) {
+	const { drafts: inMemory, unwritten, history } = useWorkflowDrafts.getState();
+	const next = withUnwritten(drafts, inMemory, unwritten);
+	useWorkflowDrafts.setState({
+		drafts: next,
+		history: keptHistory(history, inMemory, next),
+	});
+}
+
+function refuse() {
+	if (!useWorkflowDrafts.getState().refused)
+		toast.add({
+			title: t`Could not keep your changes in this browser. They stay while this tab is open.`,
+			type: "error",
+		});
+	useWorkflowDrafts.setState({ refused: true });
 }
 
 let recovered = typeof window === "undefined";
 
-// Merges every capture into the stored drafts, then reads them back.
-const recoverUnderLock = () =>
+// Merges every capture into the stored drafts and publishes the result, which stays in
+// memory, with the captures kept, when the browser refuses to store it.
+const recoverUnderLock = (signal?: AbortSignal) =>
 	underLock(() => {
-		if (recoveryKeys().length === 0) return;
-		try {
-			stored(latestDrafts(useWorkflowDrafts.getState().drafts));
-		} catch {
-			return;
-		}
-		return useWorkflowDrafts.persist.rehydrate();
-	});
+		const drafts = latestDrafts(useWorkflowDrafts.getState().drafts);
+		if (merged.size > 0)
+			try {
+				stored(drafts);
+			} catch {
+				refuse();
+			}
+		publish(drafts);
+	}, signal);
 
 /**
  * The browser's drafts of workflows, shared by every tab of the profile.
@@ -302,19 +329,13 @@ const recoverUnderLock = () =>
  *   A locked write merges the captures oldest `closedAt` first and, once the drafts are
  *   stored, deletes exactly the keys it merged.
  * - An open window merges another's capture when its storage event lands, as a load does.
- * - No edit, undo or redo lands before this window's load has merged the captures:
- *   until `workflowDraftsRecovered` settles they change nothing, and the editor's route
- *   waits for it.
+ * - No edit, undo or redo lands before this window's load has merged the captures, or
+ *   has given up waiting for the lock: until `workflowDraftsRecovered` settles they
+ *   change nothing, and the editor's route waits for it.
  */
 export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	persist(
 		(set, get) => {
-			// Publishes drafts read from storage, keeping this tab's unwritten edits.
-			const publish = (drafts: Drafts) => {
-				const { drafts: inMemory, unwritten, history } = get();
-				const next = withUnwritten(drafts, inMemory, unwritten);
-				set({ drafts: next, history: keptHistory(history, inMemory, next) });
-			};
 			const scheduleWrite = () => {
 				clearTimeout(pendingWrite);
 				pendingWrite = setTimeout(
@@ -333,12 +354,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 				try {
 					stored(merged);
 				} catch {
-					if (!get().refused)
-						toast.add({
-							title: t`Could not keep your changes in this browser. They stay while this tab is open.`,
-							type: "error",
-						});
-					set({ refused: true });
+					refuse();
 					return;
 				}
 				set({
@@ -534,14 +550,22 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 	),
 );
 
-/** Settles once this window's load has merged the captures earlier windows left. */
+/**
+ * Settles once this window's load has merged the captures earlier windows left, or once
+ * it has waited `DRAFT_RECOVERY_WAIT_MS` for the lock: the next locked write merges them.
+ */
 export const workflowDraftsRecovered: Promise<void> = recovered
 	? Promise.resolve()
-	: recoverUnderLock()
-			.catch(() => undefined)
-			.then(() => {
-				recovered = true;
-			});
+	: (() => {
+			const waited = new AbortController();
+			const timer = setTimeout(() => waited.abort(), DRAFT_RECOVERY_WAIT_MS);
+			return recoverUnderLock(waited.signal)
+				.catch(() => undefined)
+				.then(() => {
+					clearTimeout(timer);
+					recovered = true;
+				});
+		})();
 
 // A null key is a clear.
 if (typeof window !== "undefined") {

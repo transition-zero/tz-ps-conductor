@@ -147,6 +147,8 @@ export const UNDO_COALESCE_MS = 1500;
 
 export const DRAFT_WRITE_PAUSE_MS = 500;
 
+export const DRAFT_RECOVERY_WAIT_MS = 5000;
+
 // A value of a sentence that edits in place: the read-only chip's box, as a control.
 export const VALUE_CHIP_CLASS =
 	"inline-flex min-h-5.5 max-w-full cursor-pointer items-center gap-1 rounded-md border border-border-strong bg-card px-1.5 text-xs wrap-anywhere outline-none transition-colors hover:bg-accent focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand-soft";
