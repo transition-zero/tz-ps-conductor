@@ -58,7 +58,7 @@ export function useWorkflowNodeActions(id: string) {
 		let loop: string | undefined;
 		edit((current) => {
 			const next = change(current);
-			loop = findStopTestBreak(current, next);
+			loop = findStopTestBreak(current, next, steps);
 			return loop === undefined ? next : current;
 		});
 		if (loop !== undefined)
@@ -131,7 +131,7 @@ export function useWorkflowNodeActions(id: string) {
 				});
 				return;
 			}
-			const loop = findStopTestBreak(form, removal.form);
+			const loop = findStopTestBreak(form, removal.form, steps);
 			if (loop !== undefined) {
 				toast.add({
 					title: t`${id} cannot be deleted: the stop test of ${loop} reads it.`,
@@ -145,7 +145,7 @@ export function useWorkflowNodeActions(id: string) {
 			edit((current) => {
 				const removed = removeNode(current, id, readsPrevious);
 				return "form" in removed &&
-					findStopTestBreak(current, removed.form) === undefined
+					findStopTestBreak(current, removed.form, steps) === undefined
 					? removed.form
 					: current;
 			});

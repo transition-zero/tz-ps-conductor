@@ -514,7 +514,7 @@ test("finds the loop whose stop test reads a step moved out of its body", () => 
 	const moved = moveToGap(RAISE_GAS, "solve", { block: ROOT, after: "load" });
 
 	// Assert
-	expect(findStopTestBreak(RAISE_GAS, moved)).toBe("raise-loop");
+	expect(findStopTestBreak(RAISE_GAS, moved, STEPS)).toBe("raise-loop");
 });
 
 test("finds the loop whose stop test reads a deleted step", () => {
@@ -522,7 +522,7 @@ test("finds the loop whose stop test reads a deleted step", () => {
 	const next = removed(RAISE_GAS, "solve");
 
 	// Assert
-	expect(findStopTestBreak(RAISE_GAS, next)).toBe("raise-loop");
+	expect(findStopTestBreak(RAISE_GAS, next, STEPS)).toBe("raise-loop");
 });
 
 test("finds no break when a moved step is one no stop test reads", () => {
@@ -530,7 +530,7 @@ test("finds no break when a moved step is one no stop test reads", () => {
 	const moved = moveToGap(RAISE_GAS, "raise", { block: ROOT, after: "save" });
 
 	// Assert
-	expect(findStopTestBreak(RAISE_GAS, moved)).toBeUndefined();
+	expect(findStopTestBreak(RAISE_GAS, moved, STEPS)).toBeUndefined();
 });
 
 test("finds no break in a stop test that already read what it cannot", () => {
@@ -541,5 +541,33 @@ test("finds no break in a stop test that already read what it cannot", () => {
 	const moved = moveToGap(form, "raise", { block: LOOP_BODY, after: null });
 
 	// Assert
-	expect(findStopTestBreak(form, moved)).toBeUndefined();
+	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();
+});
+
+test("finds the loop whose stop test reads a field of a step that a move changes the type of", () => {
+	// Arrange
+	const form = formOf([
+		{
+			kind: "loop_until",
+			id: "raise-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				step("calculate", "workflow.calculate"),
+				step("solve", "workflow.solve"),
+				conditionNode("branch", { $var: "gas_price" }, []),
+				{
+					kind: "finished_when",
+					condition: { $output: "branch", attributes: ["is_feasible"] },
+					value: { $loop_input: {} },
+				},
+			],
+		},
+	]);
+
+	// Act
+	const moved = moveToGap(form, "solve", { block: LOOP_BODY, after: null });
+
+	// Assert
+	expect(findStopTestBreak(form, moved, STEPS)).toBe("raise-loop");
 });

@@ -504,10 +504,14 @@ export function readsGone(
 }
 
 // Whether each finished-when test of the loop `id` reads, however deep, what it cannot.
-function listStopTestBreaks(form: WorkflowForm, id: string): boolean[] {
+function listStopTestBreaks(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): boolean[] {
 	const loop = findNode(form, id);
 	if (loop?.kind !== "loop_until") return [];
-	const scopes = findFinishedWhenScopes(form, undefined, id);
+	const scopes = findFinishedWhenScopes(form, steps, id);
 	return listFinishedWhen(loop).map((test, at) => {
 		const scope = scopes[at];
 		return (
@@ -526,10 +530,11 @@ function listStopTestBreaks(form: WorkflowForm, id: string): boolean[] {
 export function findStopTestBreak(
 	form: WorkflowForm,
 	next: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
 ): string | undefined {
 	return listIds(next).find((id) => {
-		const was = listStopTestBreaks(form, id);
-		return listStopTestBreaks(next, id).some(
+		const was = listStopTestBreaks(form, steps, id);
+		return listStopTestBreaks(next, steps, id).some(
 			(isBroken, at) => isBroken && was[at] === false,
 		);
 	});
