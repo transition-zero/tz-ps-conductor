@@ -248,6 +248,41 @@ test("offers no run actions in a viewed run until the workflow's runs are read",
 	);
 });
 
+test("keeps run actions off in a viewed run while the workflow's runs failed to read, until Try again reads them", async () => {
+	// Arrange
+	serveRuns();
+	let isFailing = true;
+	server.use(
+		getListWorkflowRunsMockHandler(() => {
+			if (isFailing)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Server error", status: 500 },
+					{ status: 500 },
+				);
+			return runPage(R1);
+		}),
+	);
+	await open(`?run=${R1.id}&step=solve&tab=runs`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+	const tab = await screen.findByRole("tabpanel", { name: "Runs" });
+	await within(tab).findByText("Could not load the runs. Try again.");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Run from solve" })).toBeDisabled();
+	expect(solve.getByRole("button", { name: "Run from here" })).toBeDisabled();
+
+	// Act
+	isFailing = false;
+	await userEvent.click(within(tab).getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Run from solve" }),
+		).toBeEnabled(),
+	);
+});
+
 test("reads Run on the bar with no step selected in a viewed run", async () => {
 	// Arrange
 	serveRuns();

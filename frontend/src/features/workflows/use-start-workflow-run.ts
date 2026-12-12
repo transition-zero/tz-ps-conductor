@@ -111,8 +111,15 @@ export function useStartWorkflowRun(): {
 	const isSaving =
 		useIsMutating({ mutationKey: saveMutationKey(project, workflow) }) > 0;
 	// In a run view, which run is live is unknown until the list is read, and a start is refused over one.
-	const listPending = useWorkflowRunContext().isListPending;
-	const isListPending = listPending && viewedRunId !== undefined;
+	const {
+		runs,
+		isListPending: listPending,
+		isListError,
+	} = useWorkflowRunContext();
+	const isListPending =
+		viewedRunId !== undefined &&
+		runs === undefined &&
+		(listPending || isListError);
 	const edits = useWorkflowDrafts(
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.edits,
 	);
