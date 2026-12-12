@@ -1,5 +1,4 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -27,6 +26,10 @@ import {
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
 import { holdElsewhere } from "@/test/web-locks";
+import {
+	EMPTY_WORKFLOW,
+	storedWorkflow as storedWorkflowOf,
+} from "@/test/workflows";
 
 const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
@@ -77,15 +80,8 @@ const version = (name: string) => ({
 	copied_from: null,
 });
 
-const storedWorkflow = (name: string): StoredWorkflow => ({
-	project: "Demo",
-	name,
-	version: version(name),
-	version_count: 1,
-	code: "",
-	workflow: null,
-	unreadable_reason: null,
-});
+const storedWorkflow = (name: string) =>
+	storedWorkflowOf(name, EMPTY_WORKFLOW(name));
 
 const draftWorkflow = (project: string, name: string) =>
 	useWorkflowDrafts
@@ -159,6 +155,24 @@ test("says so when the browser cannot discard the draft from the bar", async () 
 	).toBeVisible();
 	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/sweep");
 	expect(screen.getByText("Unsaved")).toBeVisible();
+});
+
+test("answers not found with Back to Demo when another tab discards the open draft", async () => {
+	// Arrange
+	await draftWorkflow("Demo", "sweep");
+	await open("sweep", "?draft=true&tab=code");
+	await screen.findByText("Unsaved");
+
+	// Act
+	act(() => useWorkflowDrafts.setState({ drafts: {} }));
+
+	// Assert
+	expect(await screen.findByText("No workflow named sweep")).toBeVisible();
+	expect(screen.getByRole("link", { name: "Back to Demo" })).toHaveAttribute(
+		"href",
+		"/projects/Demo",
+	);
+	expect(document.querySelector("[data-slot=skeleton]")).toBeNull();
 });
 
 test("opens a draft while the capabilities read has not answered", async () => {

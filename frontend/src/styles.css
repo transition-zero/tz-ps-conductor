@@ -300,6 +300,11 @@
 	--syntax-number: #4cc38a;
 }
 
+@utility canvas-dots {
+	background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+	background-size: 16px 16px;
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;

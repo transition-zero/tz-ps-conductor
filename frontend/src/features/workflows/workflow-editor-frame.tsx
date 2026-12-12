@@ -9,11 +9,18 @@ import {
 	DOCK_WIDTH_DEFAULT,
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
+import { findNode } from "@/features/workflows/form";
+import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
+import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
+import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
+import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
+import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
+import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import {
 	ResizableHandle,
 	ResizablePanel,
@@ -29,8 +36,6 @@ export function WorkflowEditorFrame() {
 		select: (context) => context.opens,
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const saved = useWorkflowDockWidth((state) => state.width);
-	const dock = useRef<PanelImperativeHandle | null>(null);
 	if (!workflowsAvailable(capabilities.data))
 		return (
 			<WorkflowEditorNotice>
@@ -40,6 +45,39 @@ export function WorkflowEditorFrame() {
 				</p>
 			</WorkflowEditorNotice>
 		);
+	return (
+		<EditorBody
+			key={JSON.stringify([project, workflow, opens])}
+			project={project}
+			workflow={workflow}
+			opens={opens}
+		/>
+	);
+}
+
+function EditorBody({
+	project,
+	workflow,
+	opens,
+}: {
+	project: string;
+	workflow: string;
+	opens: "draft" | "stored";
+}) {
+	const { t } = useLingui();
+	const step = routeApi.useSearch({ select: (search) => search.step });
+	const saved = useWorkflowDockWidth((state) => state.width);
+	const dock = useRef<PanelImperativeHandle | null>(null);
+	const shown = useShownWorkflow(project, workflow, opens);
+	const form = shown?.form;
+	// The code may still be an older form's, which holds a step the form no longer does.
+	const marked =
+		step === undefined || form == null || findNode(form, step) !== undefined
+			? step
+			: undefined;
+	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
+	// The route found the draft, so it has been discarded since, here or in another tab.
+	if (opens === "draft" && shown === undefined) return <WorkflowNotFound />;
 	return (
 		<div
 			style={
@@ -63,7 +101,22 @@ export function WorkflowEditorFrame() {
 					id="designer"
 					minSize={DESIGNER_WIDTH_MIN}
 					className="min-w-0 bg-background"
-				/>
+				>
+					{shown?.form === null ? (
+						<div className="flex h-full">
+							<WorkflowEditorNotice>
+								<h2 className="font-medium">{t`This workflow cannot be shown as steps.`}</h2>
+								{shown.stored.unreadable_reason !== null && (
+									<p className="text-sm text-foreground-secondary">
+										{shown.stored.unreadable_reason}
+									</p>
+								)}
+							</WorkflowEditorNotice>
+						</div>
+					) : (
+						shown !== undefined && <WorkflowCanvas form={shown.form} />
+					)}
+				</ResizablePanel>
 				<ResizableHandle
 					withHandle
 					aria-label={t`Resize dock`}
@@ -78,7 +131,20 @@ export function WorkflowEditorFrame() {
 					className="flex min-w-0"
 					style={{ overflow: "hidden" }}
 				>
-					<WorkflowDock />
+					<WorkflowDock
+						defaultTab={shown?.form === null ? "code" : "output"}
+						step={
+							<WorkflowStepPane form={shown?.form ?? null} selected={step} />
+						}
+						code={
+							<WorkflowCodePane
+								check={check}
+								fileName={`${workflow.replaceAll("-", "_")}.py`}
+								isDraft={opens === "draft"}
+								selectedStep={marked}
+							/>
+						}
+					/>
 				</ResizablePanel>
 			</ResizablePanelGroup>
 		</div>

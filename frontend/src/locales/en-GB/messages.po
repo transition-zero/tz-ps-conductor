@@ -35,6 +35,10 @@ msgstr ".nc"
 msgid ".nc file"
 msgstr ".nc file"
 
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "· gives"
+msgstr "· gives"
+
 #: src/features/shell/crumbs.tsx
 msgid "· now v{number}"
 msgstr "· now v{number}"
@@ -42,6 +46,10 @@ msgstr "· now v{number}"
 #: src/features/shell/crumbs.tsx
 msgid "· on v{number}"
 msgstr "· on v{number}"
+
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "· the draft as it stands"
+msgstr "· the draft as it stands"
 
 #: src/features/workflows/utils.ts
 msgid "“{name}” is a Python keyword. Choose another name."
@@ -315,6 +323,11 @@ msgstr "{0, plural, one {Import # network} other {Import # networks}}"
 msgid "{0, plural, one {Import # series} other {Import # series}}"
 msgstr "{0, plural, one {Import # series} other {Import # series}}"
 
+#. placeholder {0}: node.max_passes
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "{0, plural, one {pass, then} other {passes, then}}"
+msgstr "{0, plural, one {pass, then} other {passes, then}}"
+
 #. placeholder {0}: taken.length
 #: src/features/series/series-page-values.tsx
 #: src/features/series/series-panel.tsx
@@ -385,6 +398,12 @@ msgstr "{0} · {1} kV"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: words(parameter.name)
+#. placeholder {1}: formatReference(reference)
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "{0} · reads {1}"
+msgstr "{0} · reads {1}"
 
 #. placeholder {0}: i18n.number(statistics.nan)
 #. placeholder {1}: i18n.number(statistics.infinite)
@@ -1405,6 +1424,11 @@ msgstr "{label} ({numbered})"
 msgid "{label} ({unit})"
 msgstr "{label} ({unit})"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-frame.tsx
+msgid "{label} {0}"
+msgstr "{label} {0}"
+
 #: src/features/visualisation/filters.ts
 msgid "{label} {compared}"
 msgstr "{label} {compared}"
@@ -1483,6 +1507,11 @@ msgstr "{label} of {name}"
 #: src/features/visualisation/chart-filters.tsx
 msgid "{label} operator"
 msgstr "{label} operator"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-step-pill.tsx
+msgid "{label} step {0}"
+msgstr "{label} step {0}"
 
 #: src/features/components/type-switcher.tsx
 msgid "{label}, {rows} of {total} shown"
@@ -1766,6 +1795,11 @@ msgstr "{named} was not changed: {why}"
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{named} was not deleted: {why}"
 msgstr "{named} was not deleted: {why}"
+
+#. placeholder {0}: value.version_id
+#: src/features/workflows/values.ts
+msgid "{network} · version {0}"
+msgstr "{network} · version {0}"
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "{network} (this network)"
@@ -2458,10 +2492,18 @@ msgstr "Activity"
 msgid "Activity: {0}"
 msgstr "Activity: {0}"
 
+#: src/features/workflows/workflow-step-sentence.tsx
+msgid "add"
+msgstr "add"
+
 #: src/features/components/add-menu.tsx
 #: src/features/map/map-table.tsx
 msgid "Add {one}"
 msgstr "Add {one}"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "add {operand}"
+msgstr "add {operand}"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "Add {other}"
@@ -2581,6 +2623,10 @@ msgstr "Add series"
 #: src/features/components/component-grid.tsx
 msgid "Add series for {0} of {1}"
 msgstr "Add series for {0} of {1}"
+
+#: src/features/workflows/workflow-canvas.tsx
+msgid "Add the first step."
+msgstr "Add the first step."
 
 #: src/features/visualisation/card-editor.tsx
 msgid "Add to {dashboardName}"
@@ -2738,6 +2784,7 @@ msgid "An output is read-only."
 msgstr "An output is read-only."
 
 #: src/features/visualisation/chart-filters.tsx
+#: src/features/workflows/values.ts
 msgid "and"
 msgstr "and"
 
@@ -2878,6 +2925,14 @@ msgstr "At least {minimum}."
 msgid "at least {value}"
 msgstr "at least {value}"
 
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "at most"
+msgstr "at most"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "At most"
+msgstr "At most"
+
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/timesteps.ts
 msgid "At most {0} steps."
@@ -2896,6 +2951,10 @@ msgstr "at most {value}"
 #: src/features/expressions/expression-reference.tsx
 msgid "At the cursor"
 msgstr "At the cursor"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "At the limit"
+msgstr "At the limit"
 
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/series/series-page.tsx
@@ -3084,6 +3143,10 @@ msgstr "buses"
 msgid "Buses"
 msgstr "Buses"
 
+#: src/features/workflows/workflow-step-sentence.tsx
+msgid "by"
+msgstr "by"
+
 #: src/features/visualisation/utils.ts
 msgid "Calculated"
 msgstr "Calculated"
@@ -3204,6 +3267,11 @@ msgstr "carriers"
 #: src/features/networks/utils.ts
 msgid "Carriers"
 msgstr "Carriers"
+
+#: src/features/workflows/workflow-frame-header.tsx
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "carry on"
+msgstr "carry on"
 
 #: src/features/constraints/constraint-cells-panel.tsx
 msgid "Cell"
@@ -3628,6 +3696,10 @@ msgstr "Components added"
 msgid "Components removed"
 msgstr "Components removed"
 
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Condition"
+msgstr "Condition"
+
 #: src/features/shell/error-page.tsx
 #: src/features/shell/full-view-bar.tsx
 #: src/features/shell/top-bar.tsx
@@ -3727,6 +3799,7 @@ msgstr "Copied, {0}"
 
 #: src/features/solve/copy-button.tsx
 #: src/features/solve/solver-log.tsx
+#: src/features/workflows/workflow-code-pane.tsx
 msgid "Copied."
 msgstr "Copied."
 
@@ -3737,6 +3810,7 @@ msgstr "Copies that version's inputs. Drafts, results and History stay with the 
 
 #: src/components/data-grid/range-menu.tsx
 #: src/features/welcome/welcome-dialog.tsx
+#: src/features/workflows/workflow-code-pane.tsx
 msgid "Copy"
 msgstr "Copy"
 
@@ -3833,6 +3907,10 @@ msgstr "Could not check the project. Try again."
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
+
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "Could not copy the code."
+msgstr "Could not copy the code."
 
 #: src/features/solve/copy-button.tsx
 #: src/features/solve/solver-log.tsx
@@ -4084,6 +4162,10 @@ msgstr "Could not start the solve. Try again."
 #: src/features/drafts/draft-lock.ts
 msgid "Could not take over editing. Try again."
 msgstr "Could not take over editing. Try again."
+
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "Could not write the code. Try again."
+msgstr "Could not write the code. Try again."
 
 #: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-problems.tsx
@@ -5378,6 +5460,14 @@ msgstr "Finer than the timesteps"
 msgid "Finished"
 msgstr "Finished"
 
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Finished when"
+msgstr "Finished when"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Finished when ({n})"
+msgstr "Finished when ({n})"
+
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "First dashboard"
 msgstr "First dashboard"
@@ -5420,6 +5510,11 @@ msgstr "for"
 msgid "for {named}"
 msgstr "for {named}"
 
+#: src/features/workflows/workflow-frame.tsx
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "For each"
+msgstr "For each"
+
 #: src/features/expressions/expression-editor.tsx
 msgid "For example {shown}."
 msgstr "For example {shown}."
@@ -5440,6 +5535,10 @@ msgstr "Framework"
 #: src/features/networks/import-network-panel.tsx
 msgid "Framework, snapshots and time axis come from the file."
 msgstr "Framework, snapshots and time axis come from the file."
+
+#: src/features/workflows/workflow-step-sentence.tsx
+msgid "from"
+msgstr "from"
 
 #: src/components/chart/time-window.tsx
 #: src/components/data-grid/locale-text.ts
@@ -5531,6 +5630,14 @@ msgstr "Git is not installed, so Conductor can't keep version history."
 #: src/features/runs/utils.ts
 msgid "Give each option a value."
 msgstr "Give each option a value."
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Gives"
+msgstr "Gives"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Gives ({n})"
+msgstr "Gives ({n})"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5723,6 +5830,11 @@ msgstr "Idea opened on GitHub"
 msgid "Identity"
 msgstr "Identity"
 
+#: src/features/workflows/workflow-frame.tsx
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "If"
+msgstr "If"
+
 #: src/features/components/import-dialog.tsx
 msgid "Import"
 msgstr "Import"
@@ -5810,6 +5922,10 @@ msgstr "Imports and solves carry on if you close this window. Finished ones clea
 msgid "Imports, exports and solves show here while they run, whichever network you are in."
 msgstr "Imports, exports and solves show here while they run, whichever network you are in."
 
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "in"
+msgstr "in"
+
 #: src/features/runs/run-tray-row.tsx
 msgid "in {project}"
 msgstr "in {project}"
@@ -5856,9 +5972,17 @@ msgctxt "an attribute's kind"
 msgid "input"
 msgstr "input"
 
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Input"
+msgstr "Input"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Input series are present, so time axis can only be sliced."
 msgstr "Input series are present, so time axis can only be sliced."
+
+#: src/features/workflows/workflow-inputs.tsx
+msgid "Inputs"
+msgstr "Inputs"
 
 #: src/features/visualisation/markdown-card.tsx
 msgid "Insert a divider"
@@ -5921,6 +6045,10 @@ msgstr "is any of"
 msgid "is none of"
 msgstr "is none of"
 
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "is true"
+msgstr "is true"
+
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
@@ -5960,6 +6088,15 @@ msgstr "It was renamed again while the components that name it were read."
 #: src/features/visualisation/markdown-card.tsx
 msgid "Italic"
 msgstr "Italic"
+
+#: src/features/workflows/values.ts
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "item"
+msgstr "item"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Items"
+msgstr "Items"
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
@@ -6348,6 +6485,15 @@ msgstr "Loads"
 #: src/features/map/map-legend.tsx
 msgid "Loads at their bus"
 msgstr "Loads at their bus"
+
+#: src/features/workflows/values.ts
+msgid "loop input"
+msgstr "loop input"
+
+#: src/features/workflows/workflow-frame.tsx
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Loop until"
+msgstr "Loop until"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -6831,6 +6977,7 @@ msgid "Next page"
 msgstr "Next page"
 
 #: src/features/visualisation/filters.ts
+#: src/features/workflows/values.ts
 msgid "no"
 msgstr "no"
 
@@ -7161,6 +7308,7 @@ msgid "Nodes"
 msgstr "Nodes"
 
 #: src/features/component-panel/panel-control.tsx
+#: src/features/workflows/values.ts
 msgid "none"
 msgstr "none"
 
@@ -7173,6 +7321,10 @@ msgstr "None"
 #: src/features/solve/run-outcome.tsx
 msgid "None for this method"
 msgstr "None for this method"
+
+#: src/features/workflows/values.ts
+msgid "not"
+msgstr "not"
 
 #: src/features/components/column-filters.ts
 msgid "not {values}"
@@ -7571,6 +7723,8 @@ msgid "Optional"
 msgstr "Optional"
 
 #: src/features/visualisation/chart-filters.tsx
+#: src/features/workflows/values.ts
+#: src/features/workflows/workflow-frame-header.tsx
 msgid "or"
 msgstr "or"
 
@@ -7596,6 +7750,14 @@ msgstr "Other projects"
 #: src/features/visualisation/filters.ts
 msgid "other than {value}"
 msgstr "other than {value}"
+
+#: src/features/workflows/workflow-frame.tsx
+msgid "Otherwise"
+msgstr "Otherwise"
+
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "Out of date: the code from before the last change."
+msgstr "Out of date: the code from before the last change."
 
 #: src/features/runs/use-failure-words.ts
 msgid "out of memory"
@@ -7683,6 +7845,14 @@ msgstr "Part of the app itself broke, so this window can't carry on. Your drafts
 msgid "partly converged"
 msgstr "partly converged"
 
+#: src/features/workflows/values.ts
+msgid "pass"
+msgstr "pass"
+
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "passes, then"
+msgstr "passes, then"
+
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
 msgstr "Paste"
@@ -7754,6 +7924,10 @@ msgstr "Press Space to tick or untick this row"
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Preview"
 msgstr "Preview"
+
+#: src/features/workflows/values.ts
+msgid "previous"
+msgstr "previous"
 
 #: src/ui/pagination.tsx
 msgid "Previous"
@@ -7883,6 +8057,10 @@ msgstr "Rating"
 #: src/features/visualisation/metric-settings.tsx
 msgid "Read from the solve, so it shows at once on any size of model."
 msgstr "Read from the solve, so it shows at once on any size of model."
+
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "Read only"
+msgstr "Read only"
 
 #: src/features/series/series-page.tsx
 #: src/features/series/series-panel.tsx
@@ -8518,6 +8696,14 @@ msgstr "Saving will warn"
 msgid "Saving…"
 msgstr "Saving…"
 
+#: src/features/workflows/workflow-step-sentence.tsx
+msgid "scale"
+msgstr "scale"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "scale by {operand}"
+msgstr "scale by {operand}"
+
 #: src/features/palette/search-pill.tsx
 #: src/ui/command.tsx
 msgid "Search"
@@ -8596,7 +8782,7 @@ msgstr "See what changed between versions and go back to any earlier one."
 msgid "Select a step to see what it gave in the run."
 msgstr "Select a step to see what it gave in the run."
 
-#: src/features/workflows/workflow-dock.tsx
+#: src/features/workflows/workflow-step-pane.tsx
 msgid "Select a step."
 msgstr "Select a step."
 
@@ -8706,6 +8892,10 @@ msgstr "Series to discard"
 msgid "Series to move"
 msgstr "Series to move"
 
+#: src/features/workflows/workflow-step-sentence.tsx
+msgid "set"
+msgstr "set"
+
 #: src/components/set-cells-dialog.tsx
 #: src/features/components/column-filters.ts
 msgid "Set"
@@ -8724,6 +8914,10 @@ msgstr "Set selected cells"
 #: src/features/series/series-panel.tsx
 msgid "Set selected cells…"
 msgstr "Set selected cells…"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "set to {operand}"
+msgstr "set to {operand}"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Set up this chart"
@@ -8907,6 +9101,10 @@ msgstr "Show the run in progress"
 #: src/features/runs/run-controls.tsx
 msgid "Show the solver log"
 msgstr "Show the solver log"
+
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "Show the step"
+msgstr "Show the step"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Show the top {top}"
@@ -9243,6 +9441,14 @@ msgstr "Start-up opex"
 msgid "Started"
 msgstr "Started"
 
+#: src/features/workflows/workflow-frame-header.tsx
+msgid "starting from"
+msgstr "starting from"
+
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "Starting from"
+msgstr "Starting from"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
 msgstr "Starts"
@@ -9281,6 +9487,11 @@ msgstr "Still being worked out…"
 #: src/features/drafts/draft-lock.ts
 msgid "Still saving {network}. Try again."
 msgstr "Still saving {network}. Try again."
+
+#: src/features/workflows/workflow-frame-header.tsx
+#: src/features/workflows/workflow-step-pane.tsx
+msgid "stop"
+msgstr "stop"
 
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx
@@ -9550,6 +9761,10 @@ msgstr "The change to {shown} was not applied."
 #: src/features/series/series-page-values.tsx
 msgid "The chart readout covers {value} to {last}"
 msgstr "The chart readout covers {value} to {last}"
+
+#: src/features/workflows/workflow-code-pane.tsx
+msgid "The code as saved."
+msgstr "The code as saved."
 
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
@@ -10153,6 +10368,10 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 msgid "Theme"
 msgstr "Theme"
 
+#: src/features/workflows/workflow-frame.tsx
+msgid "Then"
+msgstr "Then"
+
 #: src/features/expressions/names-check.ts
 msgid "There is no component type {name}."
 msgstr "There is no component type {name}."
@@ -10362,6 +10581,10 @@ msgstr "This type no longer has any of its columns."
 msgid "This version holds no results."
 msgstr "This version holds no results."
 
+#: src/features/workflows/workflow-editor-frame.tsx
+msgid "This workflow cannot be shown as steps."
+msgstr "This workflow cannot be shown as steps."
+
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
 #: src/features/series/import-sheet-dialog.tsx
@@ -10458,6 +10681,10 @@ msgstr "Timestep labels file"
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Title"
 msgstr "Title"
+
+#: src/features/workflows/workflow-step-sentence.tsx
+msgid "to"
+msgstr "to"
 
 #: src/components/chart/time-window.tsx
 #: src/components/data-grid/locale-text.ts
@@ -10617,6 +10844,7 @@ msgstr "Try a different name."
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/statistics-tab.tsx
 #: src/features/visualisation/use-dashboards.ts
+#: src/features/workflows/workflow-code-pane.tsx
 msgid "Try again"
 msgstr "Try again"
 
@@ -11200,6 +11428,10 @@ msgstr "Workflow {name}, switch workflow"
 msgid "Workflow run"
 msgstr "Workflow run"
 
+#: src/features/workflows/workflow-canvas.tsx
+msgid "Workflow steps"
+msgstr "Workflow steps"
+
 #: src/features/workflows/workflows-section.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Workflows"
@@ -11272,6 +11504,7 @@ msgid "Years differ"
 msgstr "Years differ"
 
 #: src/features/visualisation/filters.ts
+#: src/features/workflows/values.ts
 msgid "yes"
 msgstr "yes"
 
