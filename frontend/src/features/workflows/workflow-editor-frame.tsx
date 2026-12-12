@@ -19,6 +19,7 @@ import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
 import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
+import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import {
 	ResizableHandle,
@@ -75,6 +76,8 @@ function EditorBody({
 			? step
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
+	// The route found the draft, so it has been discarded since, here or in another tab.
+	if (opens === "draft" && shown === undefined) return <WorkflowNotFound />;
 	return (
 		<div
 			style={

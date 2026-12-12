@@ -156,6 +156,24 @@ test("says so when the browser cannot discard the draft from the bar", async () 
 	expect(screen.getByText("Unsaved")).toBeVisible();
 });
 
+test("answers not found with Back to Demo when another tab discards the open draft", async () => {
+	// Arrange
+	await draftWorkflow("Demo", "sweep");
+	await open("sweep", "?draft=true&tab=code");
+	await screen.findByText("Unsaved");
+
+	// Act
+	act(() => useWorkflowDrafts.setState({ drafts: {} }));
+
+	// Assert
+	expect(await screen.findByText("No workflow named sweep")).toBeVisible();
+	expect(screen.getByRole("link", { name: "Back to Demo" })).toHaveAttribute(
+		"href",
+		"/projects/Demo",
+	);
+	expect(document.querySelector("[data-slot=skeleton]")).toBeNull();
+});
+
 test("opens a stored workflow", async () => {
 	// Arrange
 	serveStored("raise-gas");
