@@ -418,3 +418,44 @@ test("reads a live run's steps again only from the first one not finished", asyn
 	expect(offsets.slice(2)).toEqual([249]);
 	vi.useRealTimers();
 });
+
+test("reads an ending run's steps afresh past a first read sent before it ended", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let stepsAsked = () => {};
+	const isStepsAsked = new Promise<void>((resolve) => {
+		stepsAsked = resolve;
+	});
+	let isEnded = false;
+	let runReads = 0;
+	server.use(
+		getListWorkflowRunsMockHandler(() => {
+			runReads += 1;
+			return runPage(workflowRun({ status: "running", finished_at: null }));
+		}),
+		getListWorkflowRunNodesMockHandler(async () => {
+			await isStepsAsked;
+			isEnded = true;
+			return runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]);
+		}),
+		getListWorkflowRunStepsMockHandler(async () => {
+			if (isEnded) return runSteps([{ step_key: "load" }]);
+			stepsAsked();
+			await held;
+			return runSteps([
+				{ step_key: "load", status: "running", finished_at: null },
+			]);
+		}),
+	);
+	await open();
+	await waitFor(() => expect(runReads).toBeGreaterThan(1));
+
+	// Act
+	release();
+
+	// Assert
+	expect(await pill(/^Load step load, Succeeded · 2s$/)).toBeVisible();
+});

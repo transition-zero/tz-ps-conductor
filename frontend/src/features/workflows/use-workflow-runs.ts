@@ -124,9 +124,11 @@ const runNodesQueryOptions = (
 				void client.invalidateQueries({
 					queryKey: getListWorkflowsQueryKey(project),
 				});
-				void client.invalidateQueries({
-					queryKey: getListWorkflowRunStepsQueryKey(id),
-				});
+				// An invalidation joins a first read in flight, which may predate the end.
+				const stepsKey = getListWorkflowRunStepsQueryKey(id);
+				void client
+					.cancelQueries({ queryKey: stepsKey, exact: true })
+					.then(() => client.invalidateQueries({ queryKey: stepsKey }));
 				useWorkflowRunStarts.getState().forget(project, name);
 			}
 			return nodes;
