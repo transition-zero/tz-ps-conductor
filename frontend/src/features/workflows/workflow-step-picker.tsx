@@ -151,41 +151,44 @@ export function WorkflowStepPicker({
 						}}
 						className="text-sm"
 					/>
-					<div className="flex h-80 min-h-0 flex-col">
-						<CommandList className="px-1.5 pb-1.5">
-							{catalog.isPending ? (
-								<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`Loading steps…`}</p>
-							) : catalog.isError ? (
-								<ReadFailed
-									title={t`Could not read the steps.`}
-									error={catalog.error}
-									onRetry={() => void catalog.refetch()}
-									className="px-2 py-6"
-								/>
-							) : (
-								groups.length === 0 &&
-								unaddable.length === 0 && (
-									<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
-								)
-							)}
-							{groups.map((group) => (
-								<CommandGroup
-									key={group.name ?? ""}
-									heading={group.name ?? t`Other`}
-									className={GROUP_CLASS}
-								>
-									{group.steps.map((step) => (
-										<WorkflowStepPickerRow
-											key={step.name}
-											step={step}
-											onSelect={() => add(step)}
-										/>
-									))}
-								</CommandGroup>
-							))}
-						</CommandList>
-					</div>
+					{!catalog.isError && (
+						<div className="flex h-80 min-h-0 flex-col">
+							<CommandList className="px-1.5 pb-1.5">
+								{catalog.isPending ? (
+									<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`Loading steps…`}</p>
+								) : (
+									groups.length === 0 &&
+									unaddable.length === 0 && (
+										<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
+									)
+								)}
+								{groups.map((group) => (
+									<CommandGroup
+										key={group.name ?? ""}
+										heading={group.name ?? t`Other`}
+										className={GROUP_CLASS}
+									>
+										{group.steps.map((step) => (
+											<WorkflowStepPickerRow
+												key={step.name}
+												step={step}
+												onSelect={() => add(step)}
+											/>
+										))}
+									</CommandGroup>
+								))}
+							</CommandList>
+						</div>
+					)}
 				</Command>
+				{catalog.isError && (
+					<ReadFailed
+						title={t`Could not read the steps.`}
+						error={catalog.error}
+						onRetry={() => void catalog.refetch()}
+						className="h-80 px-3.5 py-6"
+					/>
+				)}
 				{unaddable.length > 0 && (
 					<Collapsible className="border-t px-2 py-1.5">
 						<CollapsibleTrigger className="group/more flex w-full cursor-pointer items-center gap-1 rounded-md px-1 py-1 text-start text-sm text-foreground-secondary hover:text-foreground">

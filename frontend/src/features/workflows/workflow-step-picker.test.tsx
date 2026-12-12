@@ -267,7 +267,7 @@ test("says the steps are loading while the catalog loads", async () => {
 	expect(shown.queryByText("No step matches.")).toBeNull();
 });
 
-test("offers Try again when the catalog cannot be read", async () => {
+test("offers Try again, from the keyboard, when the catalog cannot be read", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
@@ -291,9 +291,10 @@ test("offers Try again when the catalog cannot be read", async () => {
 	const shown = await picker();
 	const retry = await shown.findByRole("button", { name: "Try again" });
 	failing = false;
+	retry.focus();
 
 	// Act
-	await userEvent.click(retry);
+	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	expect(await shown.findAllByRole("option")).not.toHaveLength(0);
