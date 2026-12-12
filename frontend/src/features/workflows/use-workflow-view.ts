@@ -31,20 +31,21 @@ export function useWorkflowView(): WorkflowView {
 	const workflow = match?.params.workflow ?? "";
 	const version = match?.search.version;
 	const opensStored = match?.context.opens === "stored";
-	const current = useQuery({
+	const head = useQuery({
 		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 		enabled: opensStored && version !== undefined,
-	}).data?.version.version_id;
+	});
+	const current = head.data?.version.version_id;
+	// Until the current version is known, an earlier one asked for cannot be told from it.
 	const isVersion =
 		opensStored &&
 		version !== undefined &&
-		current !== undefined &&
-		version !== current;
+		(current === undefined ? head.isPending : version !== current);
 	const viewed = useQuery({
 		...getGetWorkflowQueryOptions(project, workflow, { version }),
 		staleTime: "static",
-		enabled: isVersion,
+		enabled: isVersion && current !== undefined,
 	});
 	if (!isVersion) return { kind: "editing" };
 	return {

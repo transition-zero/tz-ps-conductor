@@ -1,3 +1,5 @@
+import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
@@ -21,7 +23,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 import {
 	EXTRA_STEPS,
 	RAISE_GAS,
@@ -192,6 +194,54 @@ test("hides the draft controls and Save version while a version is viewed", asyn
 	expect(screen.queryByRole("button", { name: /Save version/ })).toBeNull();
 	expect(screen.queryByText("No problems")).toBeNull();
 	expect(screen.queryByText("Checking…")).toBeNull();
+});
+
+test("offers no edit while the current version is unknown and an old one is asked for", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	let isUnavailable = true;
+	server.use(
+		getGetCapabilitiesMockHandler(() => {
+			const served = capabilities();
+			return isUnavailable
+				? {
+						...served,
+						workflow_runs: {
+							...served.workflow_runs,
+							is_available: false,
+							reason: "workflow-engine-not-installed",
+						},
+					}
+				: served;
+		}),
+		getGetWorkflowMockHandler(async ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === V1.version.version_id) return V1;
+			await held;
+			return V2;
+		}),
+	);
+	editStored(50);
+
+	const { queryClient } = await open(`?version=${V1.version.version_id}`);
+
+	// Act
+	isUnavailable = false;
+	await act(async () => {
+		await queryClient.invalidateQueries({
+			queryKey: getGetCapabilitiesQueryKey(),
+		});
+	});
+
+	// Assert
+	expect(await screen.findByText("Viewing version…")).toBeVisible();
+	expect(screen.queryByRole("button", { name: /Add input/ })).toBeNull();
+	release();
+	expect(await screen.findByText("Viewing version 1")).toBeVisible();
 });
 
 test("edits when the version named is the current one", async () => {
