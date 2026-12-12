@@ -37,7 +37,10 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
-import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getListWorkflowRunsMockHandler,
+	getListWorkflowsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
 	getCheckWorkflowMockHandler,
 	getListWorkflowVersionsMockHandler,
@@ -184,6 +187,7 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListWorkflowsMockHandler({ items: [] }),
+	getListWorkflowRunsMockHandler(empty),
 	getListWorkflowStepsMockHandler({ items: WORKFLOW_STEPS }),
 	getListWorkflowVariableTypesMockHandler({ items: WORKFLOW_VARIABLE_TYPES }),
 	getCheckWorkflowMockHandler({ code: RAISE_GAS_CODE, refusal: null }),

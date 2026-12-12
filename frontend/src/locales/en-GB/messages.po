@@ -1924,6 +1924,12 @@ msgstr "{name} spans several lines"
 msgid "{name} takes only its listed values"
 msgstr "{name} takes only its listed values"
 
+#. placeholder {0}: status.words
+#: src/features/workflows/workflow-frame.tsx
+#: src/features/workflows/workflow-step-pill.tsx
+msgid "{name}, {0}"
+msgstr "{name}, {0}"
+
 #. placeholder {0}: choiceLabel(chosenChoice)
 #: src/features/statistics/custom-statistic-value.tsx
 msgid "{name}: {0}"

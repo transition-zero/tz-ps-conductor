@@ -12,6 +12,7 @@ import {
 } from "@/features/workflows/use-workflow-folds";
 import { useWorkflowNodeDrag } from "@/features/workflows/use-workflow-node-drag";
 import { useWorkflowNodeShortcuts } from "@/features/workflows/use-workflow-node-shortcuts";
+import { useWorkflowNodeStatus } from "@/features/workflows/use-workflow-node-status";
 import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowFrameHeader } from "@/features/workflows/workflow-frame-header";
@@ -29,6 +30,8 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	const problemsId = useId();
 	const shortcuts = useWorkflowNodeShortcuts(node.id);
 	const drag = useWorkflowNodeDrag(node.id);
+	const status = useWorkflowNodeStatus(node.id);
+	const name = t`${label} ${node.id}`;
 	const scope = useFoldScope();
 	const isFolded = useIsFolded(scope, node.id);
 	const fold = (next: boolean) =>
@@ -38,7 +41,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			ref={drag.ref}
 			role="treeitem"
 			tabIndex={tabIndex}
-			aria-label={t`${label} ${node.id}`}
+			aria-label={status === undefined ? name : t`${name}, ${status.words}`}
 			aria-selected={isSelected}
 			aria-expanded={!isFolded}
 			aria-invalid={isRefused || undefined}
@@ -66,7 +69,11 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 				"group/frame max-w-5xl min-w-0 cursor-pointer rounded-2xl border border-border-strong bg-card/55 ps-1.5 pe-3.5 outline-none transition-colors duration-200 focus-visible:border-brand motion-reduce:transition-none",
 				isFolded ? "w-fit" : "w-full pb-3",
 				drag.isDragging && "opacity-40",
-				isSelected && "border-brand ring-3 ring-brand-soft",
+				status?.isQueued && "opacity-60",
+				isSelected &&
+					!status?.isRunning &&
+					"border-brand ring-3 ring-brand-soft",
+				status?.isRunning && "border-warning ring-3 ring-warning/20",
 				isRefused && "border-destructive",
 			)}
 		>

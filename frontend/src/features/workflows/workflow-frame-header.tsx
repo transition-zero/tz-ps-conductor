@@ -29,6 +29,7 @@ import { readReference } from "@/features/workflows/values";
 import { WorkflowConditionControl } from "@/features/workflows/workflow-condition-control";
 import { WorkflowFrameLimit } from "@/features/workflows/workflow-frame-limit";
 import { WorkflowFrameReference } from "@/features/workflows/workflow-frame-reference";
+import { WorkflowNodeStatus } from "@/features/workflows/workflow-node-status";
 import { WorkflowNodeToolbar } from "@/features/workflows/workflow-node-toolbar";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import {
@@ -342,15 +343,18 @@ export function WorkflowFrameHeader({
 				)}
 				{!isFolded && more}
 			</div>
-			{isFolded ? (
-				<span className="flex h-7 shrink-0 items-center text-sm text-foreground-secondary">
-					{plural(countSteps(node), { one: "# step", other: "# steps" })}
-				</span>
-			) : (
-				<span className="flex h-7 shrink-0 items-center font-mono text-xs text-foreground-faint">
-					{node.id}
-				</span>
-			)}
+			<span className="flex h-7 shrink-0 items-center gap-1.5">
+				{isFolded ? (
+					<span className="text-sm text-foreground-secondary">
+						{plural(countSteps(node), { one: "# step", other: "# steps" })}
+					</span>
+				) : (
+					<span className="font-mono text-xs text-foreground-faint">
+						{node.id}
+					</span>
+				)}
+				<WorkflowNodeStatus id={node.id} />
+			</span>
 			<WorkflowNodeToolbar
 				id={node.id}
 				className={cn(
