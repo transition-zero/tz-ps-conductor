@@ -4,7 +4,7 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { getRouteApi, useMatchRoute } from "@tanstack/react-router";
+import { getRouteApi, useMatchRoute, useRouter } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
@@ -97,6 +97,7 @@ export function useStartWorkflowRun(): {
 	const queryClient = useQueryClient();
 	const navigate = routeApi.useNavigate();
 	const matchRoute = useMatchRoute();
+	const router = useRouter();
 	const viewedRunId = routeApi.useSearch({ select: (search) => search.run });
 	// The draft's form, also while a run's or an earlier version's is shown.
 	const form =
@@ -183,6 +184,8 @@ export function useStartWorkflowRun(): {
 					params: { project, workflow },
 					search: { run: viewedRun },
 					includeSearch: true,
+					// Matches where a navigation in flight goes, not the page it leaves.
+					pending: router.state.status === "pending" || undefined,
 				})
 			)
 				void navigate({ search: (prev) => ({ ...prev, run: undefined }) });

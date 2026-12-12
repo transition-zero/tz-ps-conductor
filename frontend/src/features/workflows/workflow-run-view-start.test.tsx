@@ -2,6 +2,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowRunCreate } from "@tz-ps-conductor/sdk/generated/model/workflowRunCreate";
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getCreateWorkflowRunMockHandler,
 	getGetWorkflowRunGraphMockHandler,
@@ -162,6 +163,14 @@ const toolbarOf = async (name: RegExp) =>
 	within(await screen.findByRole("treeitem", { name }));
 
 const banner = () => screen.queryByRole("status", { name: /^Viewing/ });
+
+const gate = () => {
+	let resolve = () => {};
+	const promise = new Promise<void>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+};
 
 beforeEach(() => {
 	server.use(
@@ -358,6 +367,50 @@ test("stays on the run shown now when a Run from is answered late", async () => 
 	);
 	expect(router.state.location.search).toMatchObject({ run: R0.id });
 	expect(banner()).toHaveAccessibleName("Viewing run c0c0c0c0");
+});
+
+test("leaves a navigation in flight alone when a Run from is answered late", async () => {
+	// Arrange
+	const sent = serveRuns();
+	const start = gate();
+	const networks = gate();
+	server.use(
+		getCreateWorkflowRunMockHandler(async () => {
+			sent.push({ body: {}, ifMatch: null });
+			await start.promise;
+			return NEW_RUN;
+		}),
+		getListNetworksMockHandler(async () => {
+			await networks.promise;
+			return { items: [], total: 0, limit: 50, offset: 0 };
+		}),
+	);
+	const { router, queryClient } = await open(`?run=${R1.id}`);
+	const solve = await toolbarOf(/^Solve step solve, Infeasible/);
+	await userEvent.click(
+		await solve.findByRole("button", { name: "Run from here" }),
+	);
+	await waitFor(() => expect(sent).toHaveLength(1));
+	let leaving: Promise<void> = Promise.resolve();
+	act(() => {
+		leaving = router.navigate({
+			to: "/projects/$project",
+			params: { project: "Demo" },
+		});
+	});
+	await waitFor(() => expect(router.state.status).toBe("pending"));
+
+	// Act
+	start.resolve();
+	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+	networks.resolve();
+	await act(async () => {
+		await leaving;
+	});
+
+	// Assert
+	await waitFor(() => expect(router.state.status).toBe("idle"));
+	expect(router.state.location.pathname).toBe("/projects/Demo");
 });
 
 test("asks for inputs over the draft's form", async () => {
