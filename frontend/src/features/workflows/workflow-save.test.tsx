@@ -640,8 +640,8 @@ const refuseSave = () =>
 						{
 							location: "body.workflow.steps.1.body.2.keywords.p_nom",
 							message: "Amount needs a number.",
-							step_id: "raise",
-							parameter: "p_nom",
+							step_id: null,
+							parameter: null,
 						},
 					],
 				},
