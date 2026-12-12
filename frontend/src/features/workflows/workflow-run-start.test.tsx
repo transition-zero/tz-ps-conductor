@@ -176,6 +176,49 @@ test("runs the saved workflow", async () => {
 	]);
 });
 
+test("says a refusal of the run's inputs, not asking for them, once an earlier version is shown", async () => {
+	// Arrange
+	const V6 = storedWorkflow("raise-gas", RAISE_GAS, 6);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent = answerStarts(async () => {
+		await held;
+		return problem(
+			422,
+			"invalid-workflow-values",
+			"the run values hold 1 problem",
+			{
+				errors: [{ location: "body.values.rate", message: "Required." }],
+			},
+		);
+	});
+	const { router } = await open();
+	server.use(
+		getGetWorkflowMockHandler(({ request }) =>
+			new URL(request.url).searchParams.has("version") ? V6 : V7,
+		),
+	);
+	await userEvent.click(await runButton());
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await act(async () => {
+		await router.navigate({
+			to: ".",
+			search: { version: V6.version.version_id },
+		});
+	});
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await screen.findByText("the run values hold 1 problem"),
+	).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "Run raise-gas" })).toBeNull();
+});
+
 test("marks the project's workflows stale once a run starts", async () => {
 	// Arrange
 	answerStarts();

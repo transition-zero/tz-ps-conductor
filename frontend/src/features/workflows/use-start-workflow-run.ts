@@ -118,13 +118,16 @@ export function useStartWorkflowRun(): {
 	);
 	const isSavedFirst = savesFirst(opens, edits);
 	// Whether the editor still shows `viewedRun`, or editing when it is undefined, counting
-	// a navigation in flight as already landed.
+	// a navigation in flight as already landed. An earlier version is not editing.
 	const isShowing = (viewedRun: string | undefined) =>
 		matchRoute({
 			to: "/projects/$project/workflows/$workflow",
 			params: { project, workflow },
 			pending: router.state.status === "pending" || undefined,
-		}) !== false && router.latestLocation.search.run === viewedRun;
+		}) !== false &&
+		router.latestLocation.search.run === viewedRun &&
+		(viewedRun !== undefined ||
+			router.latestLocation.search.version === undefined);
 	const refuse = (description: string, isSaved: boolean, isAnswered: boolean) =>
 		toast.add({
 			title: t`Could not start the run`,
