@@ -1,7 +1,20 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import { expect, test } from "vitest";
 import {
-	removeStep,
+	buildNodeId,
+	duplicateNode,
+	findNameClash,
+	findNode,
+	insertNode,
+	listIds,
+	moveNode,
+	moveTo,
+	ROOT,
+	removeNode,
+	renameNode,
 	renameVariable,
+	resolveGap,
 	setArgument,
 } from "@/features/workflows/form";
 import { RAISE_GAS } from "@/test/workflows";
@@ -23,7 +36,7 @@ test("names the deleted step as the start of a for each whose start is null", ()
 	};
 
 	// Act
-	const removal = removeStep(form, "load", () => true);
+	const removal = removeNode(form, "load", () => true);
 
 	// Assert
 	expect(removal).toEqual({
@@ -60,6 +73,443 @@ test("drops a keyword of the input's name when it writes the input", () => {
 		input: 3,
 		keywords: { label: "x" },
 	});
+});
+
+const step = (id: string, name = "workflow.calculate") => ({
+	kind: "step" as const,
+	id,
+	step: name,
+});
+
+const BODY = { owner: "raise-loop", branch: "body" } as const;
+
+const loopOf = (form: WorkflowForm, id = "raise-loop") =>
+	findNode(form, id) as WorkflowLoopUntilNode;
+
+test("places a node at the start, between and at the end of a block", () => {
+	// Act
+	const first = insertNode(RAISE_GAS, { block: ROOT, index: 0 }, step("a"));
+	const between = insertNode(first, { block: ROOT, index: 2 }, step("b"));
+	const last = insertNode(between, { block: ROOT, index: 5 }, step("c"));
+
+	// Assert
+	expect(last.steps.map((node) => "id" in node && node.id)).toEqual([
+		"a",
+		"load",
+		"b",
+		"raise-loop",
+		"save",
+		"c",
+	]);
+});
+
+test("keeps a loop's test after the node it followed when a node is added after it", () => {
+	// Act
+	const next = insertNode(RAISE_GAS, { block: BODY, index: 1 }, step("new"));
+
+	// Assert
+	expect(
+		loopOf(next).body.map((node) => ("id" in node ? node.id : node.kind)),
+	).toEqual(["solve", "finished_when", "new", "raise"]);
+});
+
+test("moves a node up and down within its block, and not past its ends", () => {
+	// Act
+	const up = moveNode(RAISE_GAS, "save", -1);
+	const down = moveNode(up, "load", 1);
+	const top = moveNode(down, "save", -1);
+	const foot = moveNode(down, "raise-loop", 1);
+
+	// Assert
+	expect(listIds(up)).toEqual(["load", "save", "raise-loop", "solve", "raise"]);
+	expect(listIds(down)).toEqual([
+		"save",
+		"load",
+		"raise-loop",
+		"solve",
+		"raise",
+	]);
+	expect(top).toEqual(down);
+	expect(foot).toEqual(down);
+});
+
+test("moves a node into a loop body and out of it", () => {
+	// Act
+	const into = moveTo(RAISE_GAS, "save", { block: BODY, index: 2 });
+	const out = moveTo(into, "save", { block: ROOT, index: 0 });
+
+	// Assert
+	expect(into.steps.map((node) => "id" in node && node.id)).toEqual([
+		"load",
+		"raise-loop",
+	]);
+	expect(loopOf(into).body.map((node) => "id" in node && node.id)).toEqual([
+		"solve",
+		false,
+		"raise",
+		"save",
+	]);
+	expect(listIds(out)).toEqual([
+		"save",
+		"load",
+		"raise-loop",
+		"solve",
+		"raise",
+	]);
+});
+
+test("does not move a frame into itself", () => {
+	// Act
+	const next = moveTo(RAISE_GAS, "raise-loop", { block: BODY, index: 0 });
+
+	// Assert
+	expect(next).toBe(RAISE_GAS);
+});
+
+test("counts a drop below the node's own place before it is taken out", () => {
+	// Act
+	const next = moveTo(RAISE_GAS, "load", { block: ROOT, index: 2 });
+
+	// Assert
+	expect(next.steps.map((node) => "id" in node && node.id)).toEqual([
+		"raise-loop",
+		"load",
+		"save",
+	]);
+});
+
+test("duplicates a loop with its test reading the copy's steps", () => {
+	// Act
+	const { form, id } = duplicateNode(RAISE_GAS, "raise-loop");
+
+	// Assert
+	expect(id).toBe("raise-loop-2");
+	expect(listIds(form)).toEqual([
+		"load",
+		"raise-loop",
+		"solve",
+		"raise",
+		"raise-loop-2",
+		"solve-2",
+		"raise-2",
+		"save",
+	]);
+	expect(loopOf(form, "raise-loop-2").body[1]).toEqual({
+		kind: "finished_when",
+		condition: { $output: "solve-2", attributes: ["is_feasible"] },
+		value: { $output: "solve-2", attributes: ["network"] },
+	});
+});
+
+test("names an id from a step name, apart from the ids taken", () => {
+	// Arrange
+	const taken = { ...RAISE_GAS, steps: [step("update-component")] };
+
+	// Act
+	const ids = [
+		buildNodeId(RAISE_GAS, "workflow.update_component"),
+		buildNodeId(taken, "workflow.update_component"),
+		buildNodeId(RAISE_GAS, "9x"),
+		buildNodeId(RAISE_GAS, "___"),
+	];
+
+	// Assert
+	expect(ids).toEqual(["update-component", "update-component-2", "x", "step"]);
+});
+
+test("removes a loop and everything in it, pinning the node after it", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		steps: RAISE_GAS.steps.map((node) =>
+			"id" in node && node.id === "save" ? step("save", "workflow.save") : node,
+		),
+	};
+
+	// Act
+	const removal = removeNode(form, "raise-loop", () => true);
+
+	// Assert
+	expect(removal).toEqual({
+		form: {
+			...form,
+			steps: [
+				form.steps[0],
+				{ ...step("save", "workflow.save"), input: { $output: "raise-loop" } },
+			],
+		},
+	});
+});
+
+test("refuses to remove a node a loop after it reads by position", () => {
+	// Act
+	const removal = removeNode(RAISE_GAS, "load", () => true);
+
+	// Assert
+	expect(removal).toEqual({ blockedBy: "raise-loop" });
+});
+
+test("renames a node and every read of it", () => {
+	// Act
+	const next = renameNode(RAISE_GAS, "solve", "run");
+
+	// Assert
+	expect(listIds(next)).toEqual(["load", "raise-loop", "run", "raise", "save"]);
+	expect(loopOf(next).body[1]).toEqual({
+		kind: "finished_when",
+		condition: { $output: "run", attributes: ["is_feasible"] },
+		value: { $output: "run", attributes: ["network"] },
+	});
+});
+
+const bodyOf = (form: WorkflowForm, id = "raise-loop") =>
+	loopOf(form, id).body.map((node) => ("id" in node ? node.id : node.kind));
+
+const withBody = (body: WorkflowLoopUntilNode["body"]): WorkflowForm => ({
+	...RAISE_GAS,
+	steps: RAISE_GAS.steps.map((node) =>
+		node.kind === "loop_until" ? { ...node, body } : node,
+	),
+});
+
+test("keeps a loop's test after the node it followed when that node is dragged down", () => {
+	// Arrange
+	const [, finished] = loopOf(RAISE_GAS).body;
+	if (finished === undefined) throw new Error("RAISE_GAS has a test");
+	const form = withBody([step("a"), finished, step("b"), step("c")]);
+
+	// Act
+	const dragged = moveTo(form, "a", { block: BODY, index: 2 });
+
+	// Assert
+	expect(bodyOf(dragged)).toEqual(["b", "a", "finished_when", "c"]);
+	expect(dragged).toEqual(moveNode(form, "a", 1));
+});
+
+test("keeps a loop's test in its place when the node it followed is dragged out", () => {
+	// Act
+	const dragged = moveTo(RAISE_GAS, "solve", { block: ROOT, index: 0 });
+
+	// Assert
+	expect(bodyOf(dragged)).toEqual(["finished_when", "raise"]);
+});
+
+test("finds the place of a gap by the node above it, and no place once that node is gone", () => {
+	// Arrange
+	const gap = { block: BODY, after: "solve" };
+	const moved = moveTo(RAISE_GAS, "solve", { block: ROOT, index: 0 });
+
+	// Act
+	const places = [
+		resolveGap(RAISE_GAS, gap),
+		resolveGap(RAISE_GAS, { block: BODY, after: null }),
+		resolveGap(moved, gap),
+		resolveGap(RAISE_GAS, {
+			block: { owner: "gone", branch: "body" },
+			after: null,
+		}),
+	];
+
+	// Assert
+	expect(places).toEqual([
+		{ block: BODY, index: 1 },
+		{ block: BODY, index: 0 },
+		undefined,
+		undefined,
+	]);
+});
+
+test("names a new node apart from an id a read still names", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		steps: [{ ...step("save", "workflow.save"), input: { $output: "load" } }],
+	};
+
+	// Act
+	const id = buildNodeId(form, "workflow.load");
+
+	// Assert
+	expect(id).toBe("load-2");
+});
+
+test("counts on from a copied id's own number", () => {
+	// Arrange
+	const form = { ...RAISE_GAS, steps: [step("solve"), step("solve-2")] };
+
+	// Act
+	const id = buildNodeId(form, "solve-2");
+
+	// Assert
+	expect(id).toBe("solve-3");
+});
+
+test("names no node whose output the generated code would give an input's name", () => {
+	// Arrange
+	const form = {
+		...RAISE_GAS,
+		variables: [{ name: "seed_output", type: "float", default: 1 }],
+		steps: [],
+	};
+
+	// Act
+	const id = buildNodeId(form, "seed");
+	const clash = findNameClash(form, "seed", "step");
+
+	// Assert
+	expect(id).toBe("seed-2");
+	expect(clash).toEqual({
+		name: "seed_output",
+		holder: { kind: "input", name: "seed_output" },
+	});
+});
+
+test("names no loop whose pass the generated code would call as another loop's", () => {
+	// Act
+	const clashes = [
+		findNameClash(RAISE_GAS, "current", "loop_until"),
+		findNameClash(RAISE_GAS, "current", "step"),
+		findNameClash(RAISE_GAS, "raise-loop", "step", "raise-loop"),
+		findNameClash(RAISE_GAS, "raise-loop", "step"),
+		findNameClash(RAISE_GAS, "if", "step"),
+	];
+
+	// Assert
+	expect(clashes).toEqual([
+		{ name: "current_pass", holder: { kind: "pass" } },
+		undefined,
+		undefined,
+		{ name: "raise_loop_output", holder: { kind: "node", id: "raise-loop" } },
+		undefined,
+	]);
+});
+
+const readingPrevious = (
+	attribute: string,
+	variables: WorkflowForm["variables"] = RAISE_GAS.variables,
+): WorkflowForm => ({
+	...RAISE_GAS,
+	variables,
+	steps: RAISE_GAS.steps.map((node) =>
+		node.kind === "loop_until"
+			? {
+					...node,
+					body: node.body.map((held) =>
+						held.kind === "finished_when"
+							? {
+									...held,
+									condition: {
+										$previous: { $output: "solve", attributes: [attribute] },
+									},
+								}
+							: held,
+					),
+				}
+			: node,
+	),
+});
+
+test("names no step whose read in a loop's test the generated code would give an input's name", () => {
+	// Arrange
+	const form = readingPrevious("is_feasible", [
+		...RAISE_GAS.variables,
+		{ name: "previous_run_is_feasible", type: "bool", default: true },
+	]);
+
+	// Act
+	const clash = findNameClash(form, "run", "step", "solve");
+
+	// Assert
+	expect(clash).toEqual({
+		name: "previous_run_is_feasible",
+		holder: { kind: "input", name: "previous_run_is_feasible" },
+	});
+});
+
+test("names no node whose output the generated code would give a loop test's read", () => {
+	// Arrange
+	const form = readingPrevious("output");
+
+	// Act
+	const id = buildNodeId(form, "previous-solve");
+	const clash = findNameClash(form, "previous-solve", "step");
+
+	// Assert
+	expect(id).toBe("previous-solve-2");
+	expect(clash).toEqual({
+		name: "previous_solve_output",
+		holder: { kind: "previous", loop: "raise-loop" },
+	});
+});
+
+test("names a loop's copy apart from the names its tests' reads of the pass before take", () => {
+	// Arrange
+	const form = readingPrevious("is_feasible", [
+		...RAISE_GAS.variables,
+		{ name: "previous_solve_2_is_feasible", type: "bool", default: true },
+	]);
+
+	// Act
+	const { form: copied } = duplicateNode(form, "raise-loop");
+
+	// Assert
+	expect(listIds(copied)).toEqual([
+		"load",
+		"raise-loop",
+		"solve",
+		"raise",
+		"raise-loop-2",
+		"solve-3",
+		"raise-2",
+		"save",
+	]);
+	expect(loopOf(copied, "raise-loop-2").body[1]).toHaveProperty("condition", {
+		$previous: { $output: "solve-3", attributes: ["is_feasible"] },
+	});
+});
+
+test("names each node of a copy apart from the names the copy's other nodes take", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			{ kind: "step", id: "previous-solve", step: "workflow.solve" },
+			{
+				kind: "step",
+				id: "reader",
+				step: "workflow.solve",
+				input: { $output: "previous-solve-2" },
+			},
+			{
+				kind: "loop_until",
+				id: "loop",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{ kind: "step", id: "solve-2", step: "workflow.solve" },
+					{
+						kind: "finished_when",
+						condition: {
+							$previous: { $output: "solve-2", attributes: ["output"] },
+						},
+						value: { $output: "solve-2" },
+					},
+					{ kind: "step", id: "previous-solve-4", step: "workflow.solve" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const { form: copied } = duplicateNode(form, "loop");
+
+	// Assert
+	expect(listIds(copied).slice(-3)).toEqual([
+		"loop-2",
+		"solve-3",
+		"previous-solve-5",
+	]);
 });
 
 test("renames only the reads of an input, not a mapping that also holds `$var`", () => {

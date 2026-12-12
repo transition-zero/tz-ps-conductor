@@ -3,7 +3,10 @@ import { ON_MAC } from "@/features/drafts/constants";
 
 // The letter the key types, so a layout that moves it matches; the physical key only
 // where the layout types no Latin letter.
-const isKey = (event: KeyboardEvent, letter: "z" | "y") =>
+export const isKey = (
+	event: Pick<KeyboardEvent, "key" | "code">,
+	letter: string,
+) =>
 	/^[a-z]$/i.test(event.key)
 		? event.key.toLowerCase() === letter
 		: event.code === `Key${letter.toUpperCase()}`;

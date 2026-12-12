@@ -97,7 +97,28 @@ test("keeps a refused step's message inside its tree item", async () => {
 	expect(
 		await within(change).findByText("Amount needs a number."),
 	).toBeVisible();
-	expect(change).toHaveAccessibleDescription("Amount needs a number.");
+	expect(change).toHaveAccessibleDescription(
+		"Amount needs a number. Drag with the pointer to move this step. Its menu moves it from the keyboard.",
+	);
+});
+
+test("describes a refused frame with its message and how to move it", async () => {
+	// Arrange
+	refuse({
+		message: "The loop gives no network.",
+		step_id: "raise-loop",
+		parameter: null,
+		location: "body.workflow.steps.1",
+	});
+
+	// Act
+	await openDraft();
+
+	// Assert
+	await screen.findByText("The loop gives no network.");
+	expect(await pill("Loop until raise-loop")).toHaveAccessibleDescription(
+		"The loop gives no network. Drag with the pointer to move this step. Its menu moves it from the keyboard.",
+	);
 });
 
 test("underlines the refused span of an expression", async () => {
@@ -456,6 +477,25 @@ test("scrolls to the step a refusal names though it is already selected", async 
 			),
 		)
 		.toContain("raise");
+});
+
+test("unfolds the frame around the step a refusal names", async () => {
+	// Arrange
+	refuse(AMOUNT);
+	await openDraft(RAISE_GAS, "&step=raise");
+	await pill("Change step raise");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold raise-loop" }),
+	);
+	const list = await openPillList();
+
+	// Act
+	await userEvent.click(
+		within(list).getByRole("button", { name: "Show the step" }),
+	);
+
+	// Assert
+	expect(await pill("Change step raise")).toBeVisible();
 });
 
 test("shows the step from the Code tab when the refusal names only a location", async () => {

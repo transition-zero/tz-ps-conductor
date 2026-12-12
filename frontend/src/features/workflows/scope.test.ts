@@ -3,8 +3,16 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { describe, expect, test } from "vitest";
 import {
+	moveNode,
+	moveToGap,
+	ROOT,
+	removeNode,
+} from "@/features/workflows/form";
+import {
 	findScope,
+	findStopTestBreak,
 	isFitting,
+	isLoopKept,
 	isReadable,
 	listReferenceOffers,
 	type Scope,
@@ -432,4 +440,171 @@ describe("listReferenceOffers", () => {
 			isReadable(scope, form.variables, { kind: "var", name: "base" }),
 		).toBe(true);
 	});
+});
+
+describe("isLoopKept", () => {
+	const calculate = (id: string): WorkflowNode => ({
+		kind: "step",
+		id,
+		step: "workflow.calculate",
+		keywords: { expression: "1" },
+	});
+
+	const stoppingWith = (value: string | number | boolean | null) =>
+		formOf([
+			calculate("cost"),
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					calculate("next"),
+					{ kind: "finished_when", condition: true, value },
+				],
+			},
+		]);
+
+	test.each([
+		["a whole number", 5, true],
+		["a number", 1.5, true],
+		["a text", "high", false],
+		["a true or false", true, false],
+		["nothing", null, false],
+	] as const)(
+		"keeps a loop over a number that stops with %s: %s",
+		(_, value, kept) => {
+			// Act
+			const isKept = isLoopKept(stoppingWith(value), STEPS, "again");
+
+			// Assert
+			expect(isKept).toBe(kept);
+		},
+	);
+
+	test("keeps a for each only when its last step gives back what it starts from", () => {
+		// Arrange
+		const over = (body: WorkflowNode[]) =>
+			formOf([
+				step("load", "workflow.load"),
+				{ kind: "for_each", id: "each", items: { $var: "base" }, body },
+			]);
+
+		// Act
+		const solved = isLoopKept(
+			over([step("solve", "workflow.solve")]),
+			STEPS,
+			"each",
+		);
+		const changed = isLoopKept(over([step("change")]), STEPS, "each");
+		const empty = isLoopKept(over([]), STEPS, "each");
+
+		// Assert
+		expect(solved).toBe(false);
+		expect(changed).toBe(true);
+		expect(empty).toBe(true);
+	});
+});
+
+const LOOP_BODY = { owner: "raise-loop", branch: "body" } as const;
+
+const removed = (form: WorkflowForm, id: string) => {
+	const removal = removeNode(form, id, () => true);
+	if (!("form" in removal)) throw new Error(`${id} not deleted`);
+	return removal.form;
+};
+
+test("finds the loop whose stop test reads a step moved out of its body", () => {
+	// Act
+	const moved = moveToGap(RAISE_GAS, "solve", { block: ROOT, after: "load" });
+
+	// Assert
+	expect(findStopTestBreak(RAISE_GAS, moved, STEPS)).toBe("raise-loop");
+});
+
+test("finds the loop whose stop test reads a deleted step", () => {
+	// Act
+	const next = removed(RAISE_GAS, "solve");
+
+	// Assert
+	expect(findStopTestBreak(RAISE_GAS, next, STEPS)).toBe("raise-loop");
+});
+
+test("finds no break when a moved step is one no stop test reads", () => {
+	// Act
+	const moved = moveToGap(RAISE_GAS, "raise", { block: ROOT, after: "save" });
+
+	// Assert
+	expect(findStopTestBreak(RAISE_GAS, moved, STEPS)).toBeUndefined();
+});
+
+test("finds no break in a stop test that already read what it cannot", () => {
+	// Arrange
+	const form = moveToGap(RAISE_GAS, "solve", { block: ROOT, after: "load" });
+
+	// Act
+	const moved = moveToGap(form, "raise", { block: LOOP_BODY, after: null });
+
+	// Assert
+	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();
+});
+
+test("finds no break when a swap reorders a loop's stop tests and each reads what it did", () => {
+	// Arrange
+	const form = formOf([
+		{
+			kind: "loop_until",
+			id: "loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				step("a", "workflow.solve"),
+				{
+					kind: "finished_when",
+					condition: { $output: "gone", attributes: ["is_feasible"] },
+					value: { $loop_input: {} },
+				},
+				step("b", "workflow.solve"),
+				{
+					kind: "finished_when",
+					condition: { $output: "b", attributes: ["is_feasible"] },
+					value: { $loop_input: {} },
+				},
+			],
+		},
+	]);
+
+	// Act
+	const moved = moveNode(form, "a", 1);
+
+	// Assert
+	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();
+});
+
+test("finds the loop whose stop test reads a field of a step that a move changes the type of", () => {
+	// Arrange
+	const form = formOf([
+		{
+			kind: "loop_until",
+			id: "raise-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				step("calculate", "workflow.calculate"),
+				step("solve", "workflow.solve"),
+				conditionNode("branch", { $var: "gas_price" }, []),
+				{
+					kind: "finished_when",
+					condition: { $output: "branch", attributes: ["is_feasible"] },
+					value: { $loop_input: {} },
+				},
+			],
+		},
+	]);
+
+	// Act
+	const moved = moveToGap(form, "solve", { block: LOOP_BODY, after: null });
+
+	// Assert
+	expect(findStopTestBreak(form, moved, STEPS)).toBe("raise-loop");
 });

@@ -540,3 +540,10 @@ export async function typeIn(target: HTMLElement, text: string) {
 	target.focus();
 	await userEvent.type(target, text, { skipClick: true });
 }
+
+// A step the server lists but marks as one this editor cannot add.
+export const UNADDABLE_STEP: WorkflowStepDescription = {
+	...extraStep("extra.opaque", "Opaque", []),
+	group: "Model",
+	is_editable: false,
+};

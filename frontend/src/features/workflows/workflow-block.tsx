@@ -1,25 +1,57 @@
-import type { ColumnItem } from "@/features/workflows/layout";
+import { useLingui } from "@lingui/react/macro";
+import type { ColumnBlock } from "@/features/workflows/layout";
+import { gapKey } from "@/features/workflows/use-workflow-picker";
+import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
 import { WorkflowFrame } from "@/features/workflows/workflow-frame";
 import { WorkflowStepPill } from "@/features/workflows/workflow-step-pill";
 
-function WorkflowBlockRail() {
-	return <span aria-hidden className="ms-4 block h-4 w-0.5 bg-brand/40" />;
-}
-
-/** One block's nodes on the rail, each joined to the one above it. */
-export function WorkflowBlock({ items }: { items: readonly ColumnItem[] }) {
+/** One block's nodes on the rail, each joined to the one above it, with a place to add a step between and after them. */
+export function WorkflowBlock({ block }: { block: ColumnBlock }) {
+	const { t } = useLingui();
+	const { ref, items } = block;
+	const owner = ref.owner;
+	let endLabel: string;
+	if (owner === null) endLabel = t`Add a step at the end`;
+	else if (ref.branch === "then")
+		endLabel = t`Add a step at the end of ${owner}'s Then`;
+	else if (ref.branch === "otherwise")
+		endLabel = t`Add a step at the end of ${owner}'s Otherwise`;
+	else endLabel = t`Add a step at the end of ${owner}`;
+	const end = { block: ref, after: items.at(-1)?.id ?? null };
+	// The gaps and nodes are one keyed list, each gap keyed by its own identity rather than
+	// the node below it, so an open picker keeps its search while steps come and go.
 	return (
 		<div className="flex w-full flex-col items-start">
-			{items.map((item) => (
-				<div key={item.id} className="flex w-full flex-col items-start">
-					<WorkflowBlockRail />
-					{item.kind === "step" ? (
-						<WorkflowStepPill item={item} />
-					) : (
-						<WorkflowFrame item={item} />
-					)}
-				</div>
-			))}
+			{[
+				...items.flatMap((item, index) => {
+					const above = items[index - 1];
+					const gap = { block: ref, after: above?.id ?? null };
+					return [
+						<WorkflowAddGap
+							key={gapKey(gap)}
+							gap={gap}
+							label={
+								above === undefined
+									? undefined
+									: t`Add a step after ${above.id}`
+							}
+							isEnd={false}
+						/>,
+						item.kind === "step" ? (
+							<WorkflowStepPill key={item.id} item={item} />
+						) : (
+							<WorkflowFrame key={item.id} item={item} />
+						),
+					];
+				}),
+				<WorkflowAddGap
+					key={gapKey(end)}
+					gap={end}
+					label={endLabel}
+					isEnd
+					isTabStop={items.length === 0}
+				/>,
+			]}
 		</div>
 	);
 }

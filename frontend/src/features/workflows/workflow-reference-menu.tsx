@@ -1,6 +1,5 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { type ReactNode, useState } from "react";
 import {
 	listReferenceOffers,
@@ -8,6 +7,7 @@ import {
 	type Scope,
 	type Wants,
 } from "@/features/workflows/scope";
+import { useTypeWords } from "@/features/workflows/use-type-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatReference, type Reference } from "@/features/workflows/values";
 import {
@@ -43,27 +43,7 @@ export function WorkflowReferenceMenu({
 	const [showsAll, setShowsAll] = useState(false);
 	const { fitting, other } = listReferenceOffers(scope, variables, wants);
 	const offers = showsAll ? [...fitting, ...other] : fitting;
-	const typeWord = (type: WorkflowStepValueType | undefined) => {
-		switch (type?.kind) {
-			case "network":
-			case "network_ref":
-				return t`a network`;
-			case "number":
-			case "integer":
-				return type.is_nullable ? t`a number or none` : t`a number`;
-			case "boolean":
-				return t`yes or no`;
-			case "string":
-				return t`text`;
-			case "list":
-			case "tuple":
-				return t`a list`;
-			case "enum":
-				return t`a choice`;
-			default:
-				return t`a value`;
-		}
-	};
+	const typeWord = useTypeWords();
 	const loopWords: Record<string, string> = {
 		loop_input: t`The pass's input`,
 		loop_item: t`The item of the pass`,

@@ -160,7 +160,11 @@ test("draws an empty workflow", async () => {
 	const empty = await screen.findByText("Add the first step.");
 	expect(empty).toBeVisible();
 	expect(empty.closest("[role=tree]")).toBeNull();
-	expect(screen.queryByRole("button", { name: /step/ })).toBeNull();
+	expect(
+		screen
+			.getAllByRole("button", { name: /step/ })
+			.map((button) => button.getAttribute("aria-label")),
+	).toEqual(["Add the first step"]);
 	expect(
 		within(screen.getByRole("group", { name: "Inputs" })).getByText("Inputs"),
 	).toBeVisible();
@@ -744,6 +748,61 @@ test("holds one tab stop and moves through the steps with the arrow keys", async
 	expect(third).toBe(await pill("Solve step solve"));
 	expect(router.state.location.search).toEqual({ step: "raise-loop" });
 	expect(stops()).toEqual([await pill("Loop until raise-loop")]);
+});
+
+test("leaves focus where it is on a move key at a block's first node", async () => {
+	// Arrange
+	await open();
+	const solve = await pill("Solve step solve");
+	act(() => solve.focus());
+
+	// Act
+	await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+
+	// Assert
+	expect(solve).toHaveFocus();
+});
+
+test("keeps a tab stop on the folded frame around the selected step", async () => {
+	// Arrange
+	await open("?step=raise");
+	await pill("Change step raise");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen
+				.getAllByRole("treeitem")
+				.filter((item) => item.getAttribute("tabindex") === "0"),
+		).toEqual([
+			screen.getByRole("treeitem", { name: "Loop until raise-loop" }),
+		]),
+	);
+});
+
+test("leaves the drag handles' roles and tab order to the tree", async () => {
+	// Arrange
+	await open();
+	const tree = await screen.findByRole("tree");
+	await pill("Solve step solve");
+
+	// Act
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+
+	// Assert
+	expect(tree.querySelectorAll("[aria-roledescription]")).toHaveLength(0);
+	expect(tree.querySelectorAll("[role=button]")).toHaveLength(0);
+	expect(
+		tree.querySelectorAll("div[tabindex='0']:not([role=treeitem])"),
+	).toHaveLength(0);
+	expect(await pill("Solve step solve")).toHaveAccessibleDescription(
+		"Drag with the pointer to move this step. Its menu moves it from the keyboard.",
+	);
 });
 
 test("groups a frame's steps inside it", async () => {
