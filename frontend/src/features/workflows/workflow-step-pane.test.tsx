@@ -2102,6 +2102,36 @@ test("reads a step anew in a newer version that holds its first parameter by nam
 	});
 });
 
+test("writes the input of a step another tab gave one, though it held its first parameter by name", async () => {
+	// Arrange
+	const sum = { kind: "step", id: "sum", step: "extra.combine" } as const;
+	serveExtra([{ ...sum, keywords: { values: [1, 2] } }]);
+	await open("sum");
+	await (await pane()).findByLabelText("Values");
+	useWorkflowDrafts
+		.getState()
+		.edit(
+			"Demo",
+			"raise-gas",
+			"stored",
+			(form) => ({ ...form, steps: [{ ...sum, input: [5] }] }),
+			{
+				base: {
+					form: EMPTY_WORKFLOW("raise-gas"),
+					baseVersionId: "raise-gas-v1",
+				},
+			},
+		);
+	const field = await (await pane()).findByDisplayValue(/5/);
+
+	// Act
+	await userEvent.clear(field);
+	await typeIn(field, "[[3]");
+
+	// Assert
+	expect(draftNode("sum")).toEqual({ ...sum, input: [3] });
+});
+
 test("keeps a variadic first parameter under its name after it is cleared and the step is shown again", async () => {
 	// Arrange
 	serveExtra([
