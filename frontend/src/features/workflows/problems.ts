@@ -145,7 +145,9 @@ export function findSaveTargetProblems(
 const sameProblem = (a: WorkflowProblem, b: WorkflowProblem) =>
 	a.message === b.message &&
 	a.stepId === b.stepId &&
-	a.parameter === b.parameter;
+	a.parameter === b.parameter &&
+	a.position === b.position &&
+	a.end === b.end;
 
 /** Every problem, the check's first, with a save problem the check also found once. */
 export function joinProblems(

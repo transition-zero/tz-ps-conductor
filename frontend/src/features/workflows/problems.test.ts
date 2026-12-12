@@ -220,3 +220,22 @@ test("shows a save problem the check also found once", () => {
 	// Assert
 	expect(joined).toEqual([check, other, client]);
 });
+
+test("keeps a save problem at another span of the parameter the check refused", () => {
+	// Arrange
+	const at = (position: number, end: number): WorkflowProblem => ({
+		message: "No such component.",
+		stepId: "cost",
+		parameter: "expression",
+		position,
+		end,
+		source: "save",
+	});
+	const check: WorkflowProblem = { ...at(4, 12), source: "check" };
+
+	// Act
+	const joined = joinProblems(check, [at(4, 12), at(20, 28)], []);
+
+	// Assert
+	expect(joined).toEqual([check, at(20, 28)]);
+});
