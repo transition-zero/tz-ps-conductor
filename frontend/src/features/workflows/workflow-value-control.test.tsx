@@ -13,6 +13,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -380,6 +381,35 @@ test("picks a project network for a step and reads it through an input", async (
 		default: { project: "Demo", name: "other" },
 	});
 	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+});
+
+test("keeps the focus on Save as when its target changes", async () => {
+	// Arrange
+	serve(
+		withSteps(load, {
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_version_of: { $var: "base" } },
+		}),
+	);
+	await open();
+	const step = await pill("Save step save");
+	const target = within(step).getByRole("combobox", { name: "Save as" });
+	target.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("option", { name: "as new network" });
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
+	await waitFor(() => expect(nodeOf("save")).not.toHaveProperty("keywords"));
+	await waitFor(() =>
+		expect(
+			within(step).getByRole("combobox", { name: "Save as" }),
+		).toHaveFocus(),
+	);
 });
 
 test("saves as a new network under a name typed in, and as a new version of no network at once", async () => {
