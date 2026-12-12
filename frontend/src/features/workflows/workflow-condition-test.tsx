@@ -50,6 +50,7 @@ export function WorkflowConditionTest({
 	label,
 	isLoopTest,
 	invalid = false,
+	describedBy,
 }: {
 	test: ConditionTest;
 	onChange: (test: ConditionTest) => void;
@@ -57,6 +58,7 @@ export function WorkflowConditionTest({
 	label: string;
 	isLoopTest: boolean;
 	invalid?: boolean;
+	describedBy?: string;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
@@ -82,6 +84,7 @@ export function WorkflowConditionTest({
 				label={t`Choose what ${named} reads`}
 				isLoopTest={isLoopTest}
 				invalid={invalid}
+				describedBy={invalid ? describedBy : undefined}
 				onPick={(next) => onChange({ ...test, left: next })}
 				className={cn(
 					VALUE_CHIP_CLASS,
@@ -120,6 +123,9 @@ export function WorkflowConditionTest({
 			? undefined
 			: formatReference(previous);
 	const rightType = operandTypeFor(leftType, test.operator);
+	const rightRead = readReference(test.right);
+	const isRightGone =
+		rightRead !== undefined && !isReadable(scope, variables, rightRead);
 	const readsPrevious = readsPassBefore(left, scope, isLoopTest);
 	return (
 		<span className="inline-flex flex-wrap items-center gap-1.5">
@@ -142,7 +148,8 @@ export function WorkflowConditionTest({
 				scope={scope}
 				label={label}
 				isLoopTest={isLoopTest}
-				invalid={invalid}
+				invalid={isGone}
+				describedBy={isGone ? describedBy : undefined}
 				onPick={pick}
 				className={isGone ? undefined : CONDITION_CHIP_CLASS}
 			/>
@@ -205,6 +212,8 @@ export function WorkflowConditionTest({
 							label={t`What ${named} compares with`}
 							placeholder={t`a value`}
 							isLoopTest={isLoopTest}
+							invalid={isRightGone}
+							describedBy={isRightGone ? describedBy : undefined}
 							onChange={(next) => onChange({ ...test, right: next ?? null })}
 						/>
 						{readsPrevious && (

@@ -137,14 +137,14 @@ export function WorkflowFramePane({
 							key={`condition:${at}`}
 							label={finished}
 							isGone={readsGone(test?.condition, endScope, variables, true)}
-							control={({ invalid }) => (
+							control={({ describedBy }) => (
 								<WorkflowConditionControl
 									value={test?.condition}
 									scope={endScope}
 									label={finished}
 									isLoopTest
 									variant="field"
-									invalid={invalid}
+									describedBy={describedBy}
 									onChange={(next) =>
 										edit(
 											(current) =>
@@ -187,7 +187,7 @@ export function WorkflowFramePane({
 					label={t`At most`}
 					problems={problemsOf("max_passes")}
 					isGone={readsGone(node.max_passes, scope, variables)}
-					control={({ describedBy }) => (
+					control={({ describedBy, invalid }) => (
 						<span className={FRAME_FIELD_CLASS}>
 							<WorkflowValueControl
 								type={INTEGER}
@@ -195,6 +195,7 @@ export function WorkflowFramePane({
 								scope={scope}
 								label={t`At most`}
 								problem={problemsOf("max_passes")[0]}
+								invalid={invalid}
 								describedBy={describedBy}
 								onChange={(next) => setField("max_passes", next)}
 							/>
@@ -260,14 +261,15 @@ export function WorkflowFramePane({
 				label={t`Condition`}
 				problems={problemsOf("condition")}
 				isGone={readsGone(node.condition, scope, variables)}
-				control={({ invalid }) => (
+				control={({ describedBy }) => (
 					<WorkflowConditionControl
 						value={node.condition}
 						scope={scope}
 						label={t`Condition`}
 						isLoopTest={false}
 						variant="field"
-						invalid={invalid}
+						invalid={problemsOf("condition").length > 0}
+						describedBy={describedBy}
 						onChange={(next) =>
 							edit(
 								(current) => setFrameField(current, node.id, "condition", next),

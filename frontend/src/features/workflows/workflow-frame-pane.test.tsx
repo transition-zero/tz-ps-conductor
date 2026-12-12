@@ -403,3 +403,111 @@ test("shows a loop that gives none as giving none", async () => {
 		}),
 	).toHaveTextContent("none");
 });
+
+test("describes a pass limit whose read is gone", async () => {
+	// Arrange
+	serve(
+		withSteps({
+			kind: "loop_until",
+			id: "settle",
+			max_passes: { $var: "gone" },
+			on_limit: "stop",
+			body: [],
+		}),
+	);
+
+	// Act
+	await open("settle");
+
+	// Assert
+	const chip = await (await pane()).findByRole("button", {
+		name: "At most: needs a source; gone is gone",
+	});
+	expect(chip).toHaveAttribute("aria-invalid", "true");
+	expect(chip).toHaveAccessibleDescription("needs a source");
+});
+
+test("marks only the test of a condition whose read is gone", async () => {
+	// Arrange
+	serve(
+		withSteps(
+			conditionNode(
+				"check",
+				{ $all: [{ $var: "gas_price" }, { $output: "gone" }] },
+				[],
+			),
+		),
+	);
+
+	// Act
+	await open("check");
+
+	// Assert
+	const step = await pane();
+	const gone = await step.findByRole("button", {
+		name: "Test 2 of condition: needs a source; gone is gone",
+	});
+	expect(gone).toHaveAttribute("aria-invalid", "true");
+	expect(gone).toHaveAccessibleDescription("needs a source");
+	const kept = step.getByRole("button", {
+		name: "Test 1 of condition: gas_price",
+	});
+	expect(kept).not.toHaveAttribute("aria-invalid");
+	expect(kept).not.toHaveAccessibleDescription();
+});
+
+test("describes a loop's test whose read is gone", async () => {
+	// Arrange
+	serve(
+		withSteps({
+			kind: "loop_until",
+			id: "settle",
+			max_passes: 3,
+			on_limit: "stop",
+			body: [
+				{
+					kind: "finished_when",
+					condition: { $output: "gone" },
+					value: { $loop_input: {} },
+				},
+			],
+		}),
+	);
+
+	// Act
+	await open("settle");
+
+	// Assert
+	const chip = await (await pane()).findByRole("button", {
+		name: "Finished when: needs a source; gone is gone",
+	});
+	expect(chip).toHaveAttribute("aria-invalid", "true");
+	expect(chip).toHaveAccessibleDescription("needs a source");
+});
+
+test("describes a condition it cannot build whose read is gone", async () => {
+	// Arrange
+	serve(
+		withSteps(
+			conditionNode(
+				"check",
+				{
+					$compare: {
+						left: { $abs: { $output: "gone" } },
+						operator: "<",
+						right: 1,
+					},
+				},
+				[],
+			),
+		),
+	);
+
+	// Act
+	await open("check");
+
+	// Assert
+	expect(
+		await (await pane()).findByRole("group", { name: "Condition" }),
+	).toHaveAccessibleDescription("needs a source");
+});

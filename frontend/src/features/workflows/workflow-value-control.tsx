@@ -70,6 +70,9 @@ export interface WorkflowValueControlProps {
 	isNewNetwork?: boolean;
 	// A problem placed on this value, which marks its chip.
 	problem?: WorkflowProblem;
+	// Marks the chip as a problem does, for a problem shown elsewhere, such as a read that
+	// is gone.
+	invalid?: boolean;
 	describedBy?: string;
 	// A loop's finished-when test, the only value that may read the pass number.
 	isLoopTest?: boolean;
@@ -88,6 +91,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 	const reference = readReference(value);
 	const kind = controlFor(type, value);
 	const hasFixedControl = type.kind !== "network";
+	const invalid = props.problem !== undefined || props.invalid === true;
 	if (props.isNewNetwork)
 		return (
 			<WorkflowFixedControl
@@ -115,7 +119,7 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				wants={wants}
 				scope={scope}
 				label={label}
-				invalid={props.problem !== undefined}
+				invalid={invalid}
 				describedBy={props.describedBy}
 				isLoopTest={props.isLoopTest}
 				onPick={(next) => onChange(buildReferenceValue(next))}
@@ -135,13 +139,13 @@ export function WorkflowValueControl(props: WorkflowValueControlProps) {
 				wants={wants}
 				label={t`Choose what ${lowerFirst(label)} reads`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
-				invalid={props.problem !== undefined}
+				invalid={invalid}
 				describedBy={props.describedBy}
 				isLoopTest={props.isLoopTest}
 				className={cn(
 					VALUE_CHIP_CLASS,
 					EMPTY_VALUE_CHIP_CLASS,
-					props.problem !== undefined && PROBLEM_CHIP_CLASS,
+					invalid && PROBLEM_CHIP_CLASS,
 				)}
 			>
 				{props.placeholder ?? t`choose`}
@@ -181,6 +185,7 @@ function WorkflowFixedControl({
 	isOperand = false,
 	isNewNetwork = false,
 	problem,
+	invalid: isInvalid = false,
 	describedBy,
 	startsOpen = false,
 	onDismiss,
@@ -192,7 +197,7 @@ function WorkflowFixedControl({
 	const { form } = useWorkflowEditing();
 	const words = useChangeWords();
 	const isEmpty = value === undefined;
-	const invalid = problem !== undefined;
+	const invalid = problem !== undefined || isInvalid;
 	const chip = cn(
 		VALUE_CHIP_CLASS,
 		tone === "code" && "font-mono",

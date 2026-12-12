@@ -34,7 +34,8 @@ const EMPTY: ConditionTest = {
 
 /**
  * A loop's or an If's condition, built from tests joined by "and" or "or". A condition
- * of a shape the control cannot build reads as text that can only be cleared.
+ * of a shape the control cannot build reads as text that can only be cleared. `invalid`
+ * marks a test that reads nothing yet; a test whose read is gone marks itself.
  */
 export function WorkflowConditionControl({
 	value,
@@ -44,6 +45,7 @@ export function WorkflowConditionControl({
 	isLoopTest,
 	variant,
 	invalid = false,
+	describedBy,
 }: {
 	value: WorkflowValue | null | undefined;
 	onChange: (value: WorkflowValue | null) => void;
@@ -52,11 +54,12 @@ export function WorkflowConditionControl({
 	isLoopTest: boolean;
 	variant: "chip" | "field";
 	invalid?: boolean;
+	describedBy?: string;
 }) {
 	const { t } = useLingui();
 	const condition = readCondition(value);
 	const named = lowerFirst(label);
-	const shared = { scope, isLoopTest, invalid };
+	const shared = { scope, isLoopTest, invalid, describedBy };
 	let body: ReactNode;
 	if (condition.kind === "other")
 		body = (
@@ -182,14 +185,16 @@ export function WorkflowConditionControl({
 			</>
 		);
 	}
+	const className =
+		"group/condition inline-flex min-w-0 flex-wrap items-center gap-1.5";
+	if (variant === "chip") return <span className={className}>{body}</span>;
 	return (
-		<span
-			className={cn(
-				"group/condition inline-flex min-w-0 flex-wrap items-center gap-1.5",
-				variant === "field" && FRAME_FIELD_CLASS,
-			)}
+		<fieldset
+			aria-label={label}
+			aria-describedby={describedBy}
+			className={cn(className, FRAME_FIELD_CLASS)}
 		>
 			{body}
-		</span>
+		</fieldset>
 	);
 }
