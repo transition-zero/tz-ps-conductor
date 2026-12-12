@@ -7,7 +7,7 @@ import {
 	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	handoverOf,
@@ -715,6 +715,38 @@ test("shows every error a refused save gives one field of the Step tab", async (
 	expect(choice).toHaveAccessibleDescription(
 		"Choose what happens when it cannot be solved. Stop is not offered here.",
 	);
+});
+
+test("shows a step's error each time a refused save repeats it", async () => {
+	// Arrange
+	const error = {
+		location: "body.workflow.steps.1.body.0",
+		message: "This solve cannot run here.",
+		step_id: "solve",
+	};
+	server.use(
+		getSaveWorkflowMockHandler(() => {
+			throw problem(422, "/problems/invalid-workflow", "Refused.", {
+				errors: [error, error],
+			});
+		}),
+	);
+	const logged = vi.spyOn(console, "error");
+	onTestFinished(() => logged.mockRestore());
+	await open("?tab=step&step=solve");
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	const panel = await screen.findByRole("tabpanel");
+	expect(
+		await within(panel).findAllByText("This solve cannot run here."),
+	).toHaveLength(2);
+	expect(screen.getAllByText("This solve cannot run here.")).toHaveLength(4);
+	expect(logged.mock.calls.map(String).join("\n")).not.toContain("same key");
 });
 
 test("shows every error a refused save gives one change of the Step tab", async () => {

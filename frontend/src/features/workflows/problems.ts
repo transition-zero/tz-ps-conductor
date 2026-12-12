@@ -168,3 +168,16 @@ export const problemsOf = (
 	problems: readonly WorkflowProblem[],
 	id: string,
 ): WorkflowProblem[] => problems.filter((problem) => problem.stepId === id);
+
+/** Each problem with a key unique among them, as a refusal may repeat a problem word for word. */
+export function keyedProblems(
+	problems: readonly WorkflowProblem[],
+): [string, WorkflowProblem][] {
+	const seen = new Map<string, number>();
+	return problems.map((problem) => {
+		const text = JSON.stringify(problem);
+		const count = (seen.get(text) ?? 0) + 1;
+		seen.set(text, count);
+		return [`${text}#${count}`, problem];
+	});
+}

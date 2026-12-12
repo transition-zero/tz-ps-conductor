@@ -11,7 +11,10 @@ import {
 	setArgument,
 	setVariables,
 } from "@/features/workflows/form";
-import type { WorkflowProblem } from "@/features/workflows/problems";
+import {
+	keyedProblems,
+	type WorkflowProblem,
+} from "@/features/workflows/problems";
 import type { Scope } from "@/features/workflows/scope";
 import { readInputValue, readKeyword } from "@/features/workflows/steps";
 import { useControlKind } from "@/features/workflows/use-control-kind";
@@ -403,21 +406,14 @@ export function WorkflowStepFieldProblems({
 	id?: string;
 	problems: WorkflowProblem[];
 }) {
-	// A refusal may repeat a problem word for word.
-	const seen = new Map<string, number>();
 	return (
 		problems.length > 0 && (
 			<div id={id} className="grid gap-1">
-				{problems.map((problem) => {
-					const text = JSON.stringify(problem);
-					const count = (seen.get(text) ?? 0) + 1;
-					seen.set(text, count);
-					return (
-						<p key={`${text}#${count}`} className="text-xs text-destructive">
-							{problem.message}
-						</p>
-					);
-				})}
+				{keyedProblems(problems).map(([key, problem]) => (
+					<p key={key} className="text-xs text-destructive">
+						{problem.message}
+					</p>
+				))}
 			</div>
 		)
 	);
