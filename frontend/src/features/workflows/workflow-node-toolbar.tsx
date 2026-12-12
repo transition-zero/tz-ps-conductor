@@ -70,14 +70,17 @@ export function WorkflowNodeToolbar({
 						{t`Move down`}
 						{shortcut(keys.down)}
 					</DropdownMenuItem>
-					<DropdownMenuItem onClick={actions.duplicate}>
+					<DropdownMenuItem
+						disabled={!actions.hasCatalog}
+						onClick={actions.duplicate}
+					>
 						{t`Duplicate`}
 						{shortcut(keys.duplicate)}
 					</DropdownMenuItem>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem
 						variant="destructive"
-						disabled={!actions.canRemove}
+						disabled={!actions.hasCatalog}
 						onClick={actions.remove}
 					>
 						{t`Delete`}

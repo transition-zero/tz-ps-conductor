@@ -2,7 +2,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
 import { ON_MAC } from "@/features/drafts/constants";
-import { listIds } from "@/features/workflows/form";
+import { findNode, listIds } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	fireEvent,
@@ -96,6 +96,20 @@ test("duplicates a step after itself and selects the copy", async () => {
 	expect(
 		await screen.findByRole("treeitem", { name: "Save step save-2" }),
 	).toHaveFocus();
+});
+
+test("pins a copy of a step that reads by position to what flows into it", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await choose("solve", /^Duplicate/);
+
+	// Assert
+	const form = draftForm();
+	expect(form && findNode(form, "solve-2")).toMatchObject({
+		input: { $loop_input: {} },
+	});
 });
 
 test("duplicates a loop with everything in it", async () => {

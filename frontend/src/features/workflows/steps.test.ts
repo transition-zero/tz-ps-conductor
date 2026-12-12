@@ -1,9 +1,14 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
-import { findNode, ROOT } from "@/features/workflows/form";
-import { insertStep, listPickerSteps } from "@/features/workflows/steps";
+import { findNode, ROOT, removeNode } from "@/features/workflows/form";
 import {
+	insertCopy,
+	insertStep,
+	listPickerSteps,
+} from "@/features/workflows/steps";
+import {
+	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
 	UNADDABLE_STEP,
@@ -16,6 +21,14 @@ const named = (name: string) =>
 	[...WORKFLOW_STEPS, ...EXTRA_STEPS].find(
 		(step) => step.name === name,
 	) as WorkflowStepDescription;
+
+const inserted = (
+	result: ReturnType<typeof insertStep> | ReturnType<typeof insertCopy>,
+) => {
+	if (result === undefined || "blockedBy" in result)
+		throw new Error(`not added: ${JSON.stringify(result)}`);
+	return result;
+};
 
 const names = (groups: ReturnType<typeof listPickerSteps>["groups"]) =>
 	groups.map((group) => [group.name, group.steps.map((step) => step.label)]);
@@ -94,11 +107,13 @@ test("names a new step apart from the form it is added to", () => {
 	};
 
 	// Act
-	const { id } = insertStep(
-		form,
-		WORKFLOW_STEPS,
-		{ block: ROOT, index: 3 },
-		named("workflow.calculate"),
+	const { id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 3 },
+			named("workflow.calculate"),
+		),
 	);
 
 	// Assert
@@ -110,17 +125,21 @@ test("reads the workflow's network input in a new Load, and writes a new Save to
 	const form: WorkflowForm = { ...RAISE_GAS, steps: [] };
 
 	// Act
-	const load = insertStep(
-		form,
-		WORKFLOW_STEPS,
-		{ block: ROOT, index: 0 },
-		named("workflow.load"),
+	const load = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 0 },
+			named("workflow.load"),
+		),
 	);
-	const save = insertStep(
-		load.form,
-		WORKFLOW_STEPS,
-		{ block: ROOT, index: 1 },
-		named("workflow.save"),
+	const save = inserted(
+		insertStep(
+			load.form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.save"),
+		),
 	);
 
 	// Assert
@@ -142,11 +161,13 @@ test("reads the workflow's network input in a new Load, and writes a new Save to
 
 test("carries on past an infeasible pass in a Solve added to a loop", () => {
 	// Act
-	const { form, id } = insertStep(
-		RAISE_GAS,
-		WORKFLOW_STEPS,
-		{ block: BODY, index: 2 },
-		named("workflow.solve"),
+	const { form, id } = inserted(
+		insertStep(
+			RAISE_GAS,
+			WORKFLOW_STEPS,
+			{ block: BODY, index: 2 },
+			named("workflow.solve"),
+		),
 	);
 
 	// Assert
@@ -158,11 +179,13 @@ test("carries on past an infeasible pass in a Solve added to a loop", () => {
 
 test("wires a step that takes a network to the network of a Solve above it", () => {
 	// Act
-	const { form, id } = insertStep(
-		RAISE_GAS,
-		WORKFLOW_STEPS,
-		{ block: BODY, index: 1 },
-		named("workflow.change"),
+	const { form, id } = inserted(
+		insertStep(
+			RAISE_GAS,
+			WORKFLOW_STEPS,
+			{ block: BODY, index: 1 },
+			named("workflow.change"),
+		),
 	);
 
 	// Assert
@@ -176,11 +199,13 @@ test("wires a step that takes a network to the network of a Solve above it", () 
 
 test("keeps the step below reading what it read when the new step gives something else", () => {
 	// Act
-	const { form } = insertStep(
-		LOAD_SAVE,
-		WORKFLOW_STEPS,
-		{ block: ROOT, index: 1 },
-		named("workflow.calculate"),
+	const { form } = inserted(
+		insertStep(
+			LOAD_SAVE,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.calculate"),
+		),
 	);
 
 	// Assert
@@ -194,11 +219,13 @@ test("keeps the step below reading what it read when the new step gives somethin
 
 test("lets the step below read the new step when it gives what it takes", () => {
 	// Act
-	const { form } = insertStep(
-		LOAD_SAVE,
-		WORKFLOW_STEPS,
-		{ block: ROOT, index: 1 },
-		named("workflow.change"),
+	const { form } = inserted(
+		insertStep(
+			LOAD_SAVE,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.change"),
+		),
 	);
 
 	// Assert
@@ -207,4 +234,128 @@ test("lets the step below read the new step when it gives what it takes", () => 
 		id: "save",
 		step: "workflow.save",
 	});
+});
+
+test("names a new step apart from a deleted step its reader is still pinned to", () => {
+	// Arrange
+	const removal = removeNode(LOAD_SAVE, "load", () => true);
+	if (!("form" in removal)) throw new Error("load is deleted");
+
+	// Act
+	const { form, id } = inserted(
+		insertStep(
+			removal.form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 0 },
+			named("workflow.load"),
+		),
+	);
+
+	// Assert
+	expect(id).toBe("load-2");
+	expect(findNode(form, "save")).toMatchObject({ input: { $output: "load" } });
+});
+
+test("pins a for each with no start to what it read when the new step gives something else", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+			{ kind: "for_each", id: "each", items: { $var: "base" }, body: [] },
+		],
+	};
+
+	// Act
+	const { form: next } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.calculate"),
+		),
+	);
+
+	// Assert
+	expect(findNode(next, "each")).toMatchObject({ start: { $output: "load" } });
+});
+
+test("refuses a step before a loop or an If whose first step would read what it does not take", () => {
+	// Arrange
+	const withIf: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+			conditionNode("check", true, [
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+			]),
+		],
+	};
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const results = [
+		insertStep(RAISE_GAS, WORKFLOW_STEPS, place, named("workflow.calculate")),
+		insertStep(withIf, WORKFLOW_STEPS, place, named("workflow.calculate")),
+		insertStep(RAISE_GAS, WORKFLOW_STEPS, place, named("workflow.change")),
+	];
+
+	// Assert
+	expect(results[0]).toEqual({ blockedBy: "raise-loop" });
+	expect(results[1]).toEqual({ blockedBy: "check" });
+	expect(results[2]).toHaveProperty("id", "change");
+});
+
+test("pins a copy that reads by position to what the original reads", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+			{
+				kind: "step",
+				id: "cost",
+				step: "workflow.calculate",
+				keywords: { expression: "1" },
+			},
+		],
+	};
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "cost");
+	const inLoop = insertCopy(RAISE_GAS, WORKFLOW_STEPS, "solve");
+
+	// Assert
+	expect(findNode(inserted(copied).form, "cost-2")).toEqual({
+		kind: "step",
+		id: "cost-2",
+		step: "workflow.calculate",
+		input: { $output: "load" },
+		keywords: { expression: "1" },
+	});
+	expect(findNode(inserted(inLoop).form, "solve-2")).toMatchObject({
+		input: { $loop_input: {} },
+	});
+});
+
+test("lets the step after a copy read it when the copy gives what it takes", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowForm["steps"][number],
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+		],
+	};
+
+	// Act
+	const copied = insertCopy(form, WORKFLOW_STEPS, "load");
+
+	// Assert
+	expect(copied).toMatchObject({ id: "load-2" });
+	expect(inserted(copied).form.steps).toEqual([
+		form.steps[0],
+		{ ...form.steps[0], id: "load-2" },
+		form.steps[1],
+	]);
 });

@@ -31,6 +31,7 @@ import {
 } from "@/ui/command";
 import { BoxIcon, ChevronRightIcon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
+import { toast } from "@/ui/toast";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
@@ -86,11 +87,25 @@ export function WorkflowStepPicker({
 	const shown = findStep(steps, highlighted) ?? findStep(steps, first);
 	const add = (step: WorkflowStepDescription) => {
 		let id: string | undefined;
+		let blockedBy: string | undefined;
 		edit((current) => {
 			const inserted = insertStep(current, steps, place, step);
+			if ("blockedBy" in inserted) {
+				blockedBy = inserted.blockedBy;
+				return current;
+			}
 			id = inserted.id;
 			return inserted.form;
 		});
+		if (blockedBy !== undefined) {
+			const label = stepLabel(step);
+			const frame = blockedBy;
+			toast.add({
+				title: t`${label} cannot go here: the first step of ${frame} would read what it gives.`,
+				type: "error",
+			});
+			return;
+		}
 		if (id === undefined) return;
 		const added = id;
 		void navigate({

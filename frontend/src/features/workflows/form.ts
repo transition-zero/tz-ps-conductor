@@ -6,7 +6,7 @@ import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import { STEP_ID } from "@/features/workflows/constants";
-import { renameOutputReads } from "@/features/workflows/values";
+import { listReads, renameOutputReads } from "@/features/workflows/values";
 
 export type Branch = "steps" | "body" | "then" | "otherwise";
 
@@ -114,25 +114,84 @@ export function countSteps(node: WorkflowNode): number {
 
 export const isStepId = (id: string) => STEP_ID.test(id);
 
+/** The ids a new node may not take: every node's, and every id a `$output` still names. */
+function listTakenIds(form: WorkflowForm): Set<string> {
+	const taken = new Set(listIds(form));
+	for (const read of listReads(form.steps))
+		if (read.kind === "output") taken.add(read.step);
+	return taken;
+}
+
+const pythonName = (id: string) => id.replaceAll("-", "_");
+
+export type NameHolder =
+	| { kind: "input"; name: string }
+	| { kind: "workflow" }
+	| { kind: "node"; id: string }
+	| { kind: "pass" };
+
+const isLoop = (kind: IdNode["kind"]) =>
+	kind === "loop_until" || kind === "for_each";
+
+function listGeneratedNames(id: string, kind: IdNode["kind"]): string[] {
+	const name = pythonName(id);
+	return isLoop(kind) ? [`${name}_output`, `${name}_pass`] : [`${name}_output`];
+}
+
 /**
- * A free node id built from a step name or an id.
+ * The name the generated module would give a node `id` of `kind` that something else
+ * already holds, as the server's `validate_module_names` rules. `self` is the node being
+ * renamed, whose own names do not count.
+ */
+export function findNameClash(
+	form: WorkflowForm,
+	id: string,
+	kind: IdNode["kind"],
+	self?: string,
+): { name: string; holder: NameHolder } | undefined {
+	const held = new Map<string, NameHolder>();
+	held.set(pythonName(form.name), { kind: "workflow" });
+	for (const variable of form.variables)
+		held.set(variable.name, { kind: "input", name: variable.name });
+	let hasLoopUntil = kind === "loop_until";
+	walk(form.steps, ROOT, (node) => {
+		if (node.id === self) return;
+		if (node.kind === "loop_until") hasLoopUntil = true;
+		for (const name of listGeneratedNames(node.id, node.kind))
+			held.set(name, { kind: "node", id: node.id });
+	});
+	if (hasLoopUntil) held.set("current_pass", { kind: "pass" });
+	for (const name of listGeneratedNames(id, kind)) {
+		const holder = held.get(name);
+		if (holder !== undefined) return { name, holder };
+	}
+	return undefined;
+}
+
+/**
+ * A free node id built from a step name or an id, past any number it ends in. Free means
+ * no node holds it, no `$output` names it, and the generated module has its names free.
  * @example buildNodeId(form, "workflow.update_component") // "update-component", or "update-component-2"
  */
 export function buildNodeId(
 	form: WorkflowForm,
 	base: string,
-	taken: ReadonlySet<string> = new Set(listIds(form)),
+	taken: ReadonlySet<string> = listTakenIds(form),
+	kind: IdNode["kind"] = "step",
 ): string {
 	const word = (base.split(".").at(-1) ?? base)
 		.toLowerCase()
 		.replaceAll(/[^a-z0-9]+/g, "-")
 		.replace(/^[^a-z]+/, "")
-		.replace(/-+$/, "");
+		.replace(/-+$/, "")
+		.replace(/-\d+$/, "");
 	const stem = isStepId(word) ? word : "step";
-	if (!taken.has(stem)) return stem;
+	const isFree = (id: string) =>
+		!taken.has(id) && findNameClash(form, id, kind) === undefined;
+	if (isFree(stem)) return stem;
 	for (let count = 2; ; count += 1) {
 		const next = `${stem}-${count}`;
-		if (!taken.has(next)) return next;
+		if (isFree(next)) return next;
 	}
 }
 
@@ -213,7 +272,8 @@ function changeBlock(
 }
 
 // A loop's finished-when test runs where it sits in the body, so it keeps its place
-// after the node it followed, whatever moves around it.
+// after the node it followed, whatever moves around it. When that node has left the
+// body, it follows the nearest node before it that is still there, else it goes first.
 function rebuild(
 	shown: IdNode[],
 	nodes: readonly WorkflowNode[],
@@ -221,13 +281,17 @@ function rebuild(
 	let rebuilt: WorkflowNode[] = shown;
 	nodes.forEach((test, at) => {
 		if (hasId(test)) return;
-		const before = nodes.slice(0, at).filter(hasId).at(-1);
 		const anchor =
-			before === undefined
-				? -1
-				: rebuilt.findIndex((node) => hasId(node) && node.id === before.id);
-		const index =
-			anchor === -1 && before !== undefined ? rebuilt.length : anchor + 1;
+			nodes
+				.slice(0, at)
+				.filter(hasId)
+				.reverse()
+				.map((before) =>
+					rebuilt.findIndex((node) => hasId(node) && node.id === before.id),
+				)
+				.find((index) => index !== -1) ?? -1;
+		let index = anchor + 1;
+		while (rebuilt[index]?.kind === "finished_when") index += 1;
 		rebuilt = [...rebuilt.slice(0, index), test, ...rebuilt.slice(index)];
 	});
 	return rebuilt;
@@ -303,9 +367,39 @@ export function moveTo(
 		(place.index === from.index || place.index === from.index + 1)
 	)
 		return form;
-	const index =
-		isSameBlock && from.index < place.index ? place.index - 1 : place.index;
-	return insertNode(takeOut(form, id), { ...place, index }, node);
+	if (!isSameBlock) return insertNode(takeOut(form, id), place, node);
+	const index = from.index < place.index ? place.index - 1 : place.index;
+	return changeBlock(form, place.block, (nodes) => {
+		const others = listShown(nodes).filter((held) => held.id !== id);
+		return rebuild(
+			[...others.slice(0, index), node, ...others.slice(index)],
+			nodes,
+		);
+	});
+}
+
+/** Where a node dropped on a gap goes: after the node `after`, or first when null. */
+export interface Gap {
+	block: BlockRef;
+	after: string | null;
+}
+
+/** The place a gap stands for in `form`; undefined once its block or its node above is gone. */
+export function resolveGap(form: WorkflowForm, gap: Gap): Place | undefined {
+	const { owner, branch } = gap.block;
+	if (owner !== null) {
+		const frame = findNode(form, owner);
+		if (
+			frame === undefined ||
+			!listBlocks(frame).some(([held]) => held === branch)
+		)
+			return undefined;
+	}
+	if (gap.after === null) return { block: gap.block, index: 0 };
+	const index = listShown(getBlock(form, gap.block)).findIndex(
+		(node) => node.id === gap.after,
+	);
+	return index === -1 ? undefined : { block: gap.block, index: index + 1 };
 }
 
 /** Renames a node and points every `$output` that read it at the new id. */
@@ -329,10 +423,10 @@ export function duplicateNode(
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
 	if (node === undefined || place === undefined) return { form, id: undefined };
-	const taken = new Set(listIds(form));
+	const taken = listTakenIds(form);
 	const names = new Map<string, string>();
 	walk([node], ROOT, (held) => {
-		const next = buildNodeId(form, held.id, taken);
+		const next = buildNodeId(form, held.id, taken, held.kind);
 		taken.add(next);
 		names.set(held.id, next);
 	});

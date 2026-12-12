@@ -201,7 +201,7 @@ export function WorkflowStepPane({
 		<Button
 			variant="outline"
 			className="w-fit text-destructive"
-			disabled={!actions.canRemove}
+			disabled={!actions.hasCatalog}
 			onClick={actions.remove}
 		>
 			{t`Delete step`}

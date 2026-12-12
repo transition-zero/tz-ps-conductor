@@ -4,7 +4,6 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import { useContext } from "react";
 import {
-	duplicateNode,
 	findPlace,
 	getBlock,
 	listOwners,
@@ -15,9 +14,8 @@ import {
 	removeNode,
 } from "@/features/workflows/form";
 import {
-	findInputParameter,
-	findStep,
-	readKeyword,
+	insertCopy,
+	readsByPosition,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
@@ -54,24 +52,36 @@ export function useWorkflowNodeActions(id: string) {
 		edit(change);
 		select(id);
 	};
-	const readsPrevious = (held: WorkflowStepNode) => {
-		const first = findInputParameter(findStep(steps, held.step));
-		return first !== undefined && readKeyword(held, first.name) === undefined;
-	};
+	const readsPrevious = (held: WorkflowStepNode) =>
+		readsByPosition(held, steps);
 	return {
 		canMoveUp: place !== undefined && place.index > 0,
 		canMoveDown: place !== undefined && place.index < shown.length - 1,
-		canRemove: steps !== undefined,
+		hasCatalog: steps !== undefined,
 		moveUp: () => move((current) => moveNode(current, id, -1)),
 		moveDown: () => move((current) => moveNode(current, id, 1)),
 		moveTo: (to: Place) => move((current) => moveTo(current, id, to)),
 		duplicate: () => {
+			if (steps === undefined) return;
 			let copy: string | undefined;
+			let blockedBy: string | undefined;
 			edit((current) => {
-				const duplicated = duplicateNode(current, id);
-				copy = duplicated.id;
-				return duplicated.form;
+				const copied = insertCopy(current, steps, id);
+				if (copied === undefined) return current;
+				if ("blockedBy" in copied) {
+					blockedBy = copied.blockedBy;
+					return current;
+				}
+				copy = copied.id;
+				return copied.form;
 			});
+			if (blockedBy !== undefined) {
+				const frame = blockedBy;
+				toast.add({
+					title: t`${id} cannot be duplicated: the first step of ${frame} would read what it gives.`,
+					type: "error",
+				});
+			}
 			if (copy !== undefined) select(copy);
 		},
 		remove: () => {

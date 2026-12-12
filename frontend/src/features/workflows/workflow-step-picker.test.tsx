@@ -63,12 +63,12 @@ test("adds a step between two steps", async () => {
 	await open();
 
 	// Act
-	await addFrom("Add a step after load", "Calculate");
+	await addFrom("Add a step after load", "Change");
 
 	// Assert
 	expect(draftIds()).toEqual([
 		"load",
-		"calculate",
+		"change",
 		"raise-loop",
 		"solve",
 		"raise",
@@ -202,6 +202,22 @@ test("folds away the steps this editor cannot add, and gives the reason once", a
 		"aria-disabled",
 		"true",
 	);
+});
+
+test("says why a step cannot go before a loop whose first step would not take it", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await addFrom("Add a step after load", "Calculate");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Calculate cannot go here: the first step of raise-loop would read what it gives.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
 });
 
 test("names a second Calculate calculate-2", async () => {
