@@ -121,7 +121,10 @@ test("refuses an empty number, and runs once it is given", async () => {
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-test("refuses a number that is not whole for an int", async () => {
+test.each([
+	["a number that is not whole", "2.5"],
+	["a whole number beyond what a number holds exactly", "9007199254740993"],
+])("refuses %s for an int", async (_, typed) => {
 	// Arrange
 	serve(ASKS);
 	const sent = answerStarts();
@@ -129,7 +132,7 @@ test("refuses a number that is not whole for an int", async () => {
 	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
 	await typeIn(await field("carbon_price"), "30");
 	await userEvent.clear(await field("years"));
-	await typeIn(await field("years"), "2.5");
+	await typeIn(await field("years"), typed);
 
 	// Act
 	await submit();

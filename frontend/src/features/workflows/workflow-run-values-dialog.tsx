@@ -179,7 +179,7 @@ function readValue(
 			const number = Number(text.trim());
 			if (!Number.isFinite(number))
 				return { refusal: variable.type === "int" ? "whole" : "number" };
-			if (variable.type === "int" && !Number.isInteger(number))
+			if (variable.type === "int" && !Number.isSafeInteger(number))
 				return { refusal: "whole" };
 			return { value: number };
 		}
