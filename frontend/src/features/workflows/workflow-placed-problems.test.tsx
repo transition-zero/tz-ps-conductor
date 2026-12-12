@@ -20,7 +20,7 @@ const AMOUNT: PlacedError = {
 	message: "Amount needs a number.",
 	step_id: "raise",
 	parameter: "p_nom",
-	location: "steps.1.body.2.keywords.p_nom",
+	location: "body.workflow.steps.1.body.2.keywords.p_nom",
 };
 
 const WITH_COST: WorkflowForm = {
@@ -77,7 +77,7 @@ test("underlines the refused span of an expression", async () => {
 		message: "Refused on PyPSA at position 4: no component Generatr.",
 		step_id: "cost",
 		parameter: "expression",
-		location: "steps.3.keywords.expression",
+		location: "body.workflow.steps.3.keywords.expression",
 	});
 
 	// Act
@@ -99,7 +99,7 @@ test("marks the whole expression when the refusal gives no position", async () =
 		message: "This expression gives no number.",
 		step_id: "cost",
 		parameter: "expression",
-		location: "steps.3.keywords.expression",
+		location: "body.workflow.steps.3.keywords.expression",
 	});
 
 	// Act
@@ -120,7 +120,7 @@ test("marks a loop that a refusal names", async () => {
 		message: "A loop needs a test that finishes it.",
 		step_id: "raise-loop",
 		parameter: null,
-		location: "steps.1",
+		location: "body.workflow.steps.1",
 	});
 
 	// Act

@@ -27,18 +27,21 @@ export interface PlaceableError {
 	end?: number;
 }
 
+const IN_WORKFLOW = "body.workflow.";
+
 /**
  * The id of the node a refusal's `location` points into: the innermost node with an id
- * on the path.
- * @example readLocatedStep("steps.1.body.2.keywords.p_nom", form) // "raise"
+ * on the path. A location outside `body.workflow` names no node.
+ * @example readLocatedStep("body.workflow.steps.1.body.2.keywords.p_nom", form) // "raise"
  */
 function readLocatedStep(
 	location: string,
 	form: WorkflowForm,
 ): string | undefined {
+	if (!location.startsWith(IN_WORKFLOW)) return undefined;
 	let held: unknown = form;
 	let found: string | undefined;
-	for (const part of location.split(".")) {
+	for (const part of location.slice(IN_WORKFLOW.length).split(".")) {
 		if (held === null || typeof held !== "object") break;
 		held = Object.hasOwn(held, part)
 			? (held as Record<string, unknown>)[part]

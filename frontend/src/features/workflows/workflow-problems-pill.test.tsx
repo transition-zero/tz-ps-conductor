@@ -25,7 +25,7 @@ const REFUSED: WorkflowCheck = {
 		message: "Amount needs a number.",
 		step_id: "raise",
 		parameter: "p_nom",
-		location: "steps.1.body.2.keywords.p_nom",
+		location: "body.workflow.steps.1.body.2.keywords.p_nom",
 	},
 };
 
@@ -103,7 +103,7 @@ test("lists a refusal with no place under the pill", async () => {
 			message: "Two inputs are named gas_price. Rename one.",
 			step_id: null,
 			parameter: null,
-			location: "variables.1.name",
+			location: "body.workflow.variables.1.name",
 		},
 	});
 	await openDraft();

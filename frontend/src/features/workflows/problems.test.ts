@@ -56,7 +56,7 @@ describe("placeProblem", () => {
 	test("finds the step from the location when the refusal names none", () => {
 		// Act
 		const problem = placeProblem(
-			refusal({ location: "steps.1.body.2.keywords.p_nom" }),
+			refusal({ location: "body.workflow.steps.1.body.2.keywords.p_nom" }),
 			RAISE_GAS,
 			"save",
 		);
