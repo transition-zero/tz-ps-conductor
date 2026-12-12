@@ -125,14 +125,21 @@ export function writeCondition(condition: Condition): WorkflowValue | null {
 	}
 }
 
+// The kinds the server's check orders: an int or a float, and a str. An Enum of str has no order.
+const ORDERED_KINDS = new Set(["number", "integer", "string"]);
+
 /**
- * The operators a test of a read of `kind` offers, null being "is true": a yes-or-no
- * is true or equal, a number ordered or equal, anything else any of them.
+ * The operators a test of a read of `type` offers, null being "is true", as the server's
+ * check takes them: a yes-or-no is true or equal, a number or a text ordered or equal,
+ * anything else, or anything that may be null, only equal. An unknown type offers all.
  */
 export function operatorsFor(
-	kind: WorkflowStepValueType["kind"] | undefined,
+	type: WorkflowStepValueType | undefined,
 ): (ConditionOperator | null)[] {
-	if (kind === "boolean") return [null, "==", "!="];
-	if (kind === "number" || kind === "integer") return [...CONDITION_OPERATORS];
-	return [null, ...CONDITION_OPERATORS];
+	if (type === undefined || type.kind === "unknown")
+		return [null, ...CONDITION_OPERATORS];
+	if (type.is_nullable) return ["==", "!="];
+	if (type.kind === "boolean") return [null, "==", "!="];
+	if (ORDERED_KINDS.has(type.kind)) return [...CONDITION_OPERATORS];
+	return ["==", "!="];
 }

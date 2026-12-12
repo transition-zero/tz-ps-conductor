@@ -1,3 +1,4 @@
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { expect, test } from "vitest";
 import {
 	operatorsFor,
@@ -133,18 +134,36 @@ test("reads a shape it cannot build as other", () => {
 	);
 });
 
-test("offers is true and equality for a yes-or-no, the orderings for a number, and all for anything else", () => {
+test("offers the operators the server's check takes for each type", () => {
+	// Arrange
+	const types: (WorkflowStepValueType | undefined)[] = [
+		{ kind: "boolean", is_nullable: false },
+		{ kind: "number", is_nullable: false },
+		{ kind: "integer", is_nullable: false },
+		{ kind: "string", is_nullable: false },
+		{ kind: "boolean", is_nullable: true },
+		{ kind: "number", is_nullable: true },
+		{ kind: "enum", is_nullable: false, allowed_values: ["fail"] },
+		{ kind: "network", is_nullable: false },
+		{ kind: "unknown", is_nullable: false },
+		undefined,
+	];
+
 	// Act
-	const offers = (
-		["boolean", "number", "integer", "string", undefined] as const
-	).map(operatorsFor);
+	const offers = types.map(operatorsFor);
 
 	// Assert
+	const all = ["<", "<=", ">", ">=", "==", "!="];
 	expect(offers).toEqual([
 		[null, "==", "!="],
-		["<", "<=", ">", ">=", "==", "!="],
-		["<", "<=", ">", ">=", "==", "!="],
-		[null, "<", "<=", ">", ">=", "==", "!="],
-		[null, "<", "<=", ">", ">=", "==", "!="],
+		all,
+		all,
+		all,
+		["==", "!="],
+		["==", "!="],
+		["==", "!="],
+		["==", "!="],
+		[null, ...all],
+		[null, ...all],
 	]);
 });

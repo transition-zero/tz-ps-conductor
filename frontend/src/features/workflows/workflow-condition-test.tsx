@@ -79,7 +79,7 @@ export function WorkflowConditionTest({
 		left.kind === "pass_number"
 			? INTEGER
 			: referenceType(left, scope, variables);
-	const operators = operatorsFor(leftType?.kind);
+	const operators = operatorsFor(leftType);
 	const words: Record<ConditionOperator | typeof IS_TRUE, string> = {
 		[IS_TRUE]: t`is true`,
 		"<": "<",

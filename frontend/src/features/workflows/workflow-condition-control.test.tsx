@@ -20,7 +20,7 @@ import {
 
 const feasible = { $output: "solve", attributes: ["is_feasible"] };
 
-const objective = { $output: "solve", attributes: ["objective"] };
+const cost = { $output: "cost" };
 
 const load: WorkflowNode = {
 	kind: "step",
@@ -45,7 +45,17 @@ const raiseLoop = RAISE_GAS.steps[1] as WorkflowLoopUntilNode;
 
 const [loopSolve, , loopRaise] = raiseLoop.body;
 
-// raise-loop with an If between its test and raise, and its test's condition as given.
+// A Calculate gives a number that is never null, which a test may order.
+const loopCost: WorkflowNode = {
+	kind: "step",
+	id: "cost",
+	step: "workflow.calculate",
+	input: { $output: "solve", attributes: ["network"] },
+	keywords: { expression: "sum(Generator.p_nom)" },
+};
+
+// raise-loop with a Calculate after its Solve, an If between its test and raise, and its
+// test's condition as given.
 const withLoopedCondition = (
 	condition: WorkflowValue | null,
 	test: WorkflowValue = feasible,
@@ -57,6 +67,7 @@ const withLoopedCondition = (
 					...node,
 					body: [
 						loopSolve as WorkflowNode,
+						loopCost,
 						{
 							kind: "finished_when",
 							condition: test,
@@ -183,6 +194,24 @@ test("offers only the orderings for a number", async () => {
 	]);
 });
 
+test("offers only equality for a number that may be null", async () => {
+	// Arrange
+	serve(withCondition({ $output: "solve", attributes: ["objective"] }));
+	await open();
+	const check = await frame("If check");
+
+	// Act
+	await pressOpen(
+		within(check).getByRole("combobox", {
+			name: "How condition of check compares",
+		}),
+	);
+
+	// Assert
+	const options = await screen.findAllByRole("option");
+	expect(options.map((option) => option.textContent)).toEqual(["=", "≠"]);
+});
+
 test("turns a test around with not, and back", async () => {
 	// Arrange
 	serve(withCondition(feasible));
@@ -303,7 +332,7 @@ test("offers the pass number only in a loop's test", async () => {
 test("offers a pass before only in a loop's test", async () => {
 	// Arrange
 	const compared = {
-		$compare: { left: objective, operator: "<", right: 5 },
+		$compare: { left: cost, operator: "<", right: 5 },
 	};
 	serve(withLoopedCondition(compared, compared));
 	await open();
@@ -324,9 +353,9 @@ test("offers a pass before only in a loop's test", async () => {
 	).toBeNull();
 	expect(loopTestOf(draftForm())?.condition).toEqual({
 		$compare: {
-			left: objective,
+			left: cost,
 			operator: "<",
-			right: { $previous: objective },
+			right: { $previous: cost },
 		},
 	});
 	expect(
