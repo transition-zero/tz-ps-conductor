@@ -848,6 +848,24 @@ test("keeps a new workflow whose name was taken since", async () => {
 	).toBeDefined();
 });
 
+test("writes the saved version's number for the locale", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) =>
+			storedWorkflow("raise-gas", (await request.json()).workflow, 1234),
+		),
+	);
+	await open();
+	await inputs();
+	editStored(50);
+
+	// Act
+	await userEvent.click(await saveButton());
+
+	// Assert
+	expect(await screen.findByText("v1,234")).toBeVisible();
+});
+
 test("clears Saved on the next edit", async () => {
 	// Arrange
 	answerSaves();

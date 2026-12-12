@@ -11472,7 +11472,7 @@ msgstr "Use the default"
 
 #. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(number)
-#. placeholder {0}: i18n.number(shown.data.version_number)
+#. placeholder {0}: i18n.number(savedNumber)
 #: src/features/drafts/use-stale-words.ts
 #: src/features/history/compare-versions.tsx
 #: src/features/history/version-panel.tsx
@@ -11482,6 +11482,7 @@ msgstr "Use the default"
 #: src/features/series/import-sheet-dialog.tsx
 #: src/features/solve/logs-sheet.tsx
 #: src/features/solve/run-outcome.tsx
+#: src/features/workflows/workflow-bar.tsx
 msgid "v{0}"
 msgstr "v{0}"
 
@@ -11523,10 +11524,6 @@ msgstr "v{now} was saved after your draft started."
 #: src/features/shell/crumbs.tsx
 msgid "v{number}"
 msgstr "v{number}"
-
-#: src/features/workflows/workflow-bar.tsx
-msgid "v{savedNumber}"
-msgstr "v{savedNumber}"
 
 #: src/features/shell/crumbs.tsx
 msgid "V{shown}"
