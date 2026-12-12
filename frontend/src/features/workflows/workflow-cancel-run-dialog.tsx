@@ -11,7 +11,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useRef } from "react";
-import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
+import {
+	workflowRunQueryOptions,
+	workflowRunsQueryOptions,
+} from "@/features/workflows/use-workflow-runs";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { WorkflowLiveRunStatus } from "@/features/workflows/workflow-live-run-status";
 import { problemOf } from "@/lib/errors";
@@ -66,6 +69,10 @@ export function WorkflowCancelRunDialog({
 							each.id === cancelled.id ? cancelled : each,
 						),
 					},
+			);
+			queryClient.setQueryData<WorkflowRun>(
+				workflowRunQueryOptions(cancelled.id).queryKey,
+				(held) => held && cancelled,
 			);
 			onOpenChange(false);
 		},
