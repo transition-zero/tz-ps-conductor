@@ -9,7 +9,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setArgument } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
@@ -127,6 +127,10 @@ const editLoad = () =>
 			),
 	);
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 beforeEach(() => {
 	requested = [];
 	server.use(getGetWorkflowMockHandler(V7));
@@ -172,6 +176,48 @@ test("reads no preview of a step with no output", async () => {
 
 	// Assert
 	expect(requested).toEqual(["load"]);
+});
+
+test("shows a step's card on the poll that sees it end in a live run", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let hasEnded = false;
+	const live = () =>
+		({
+			...runNodes("running", [
+				{ step_key: "load", status: "succeeded" },
+				{ step_key: "raise-loop", status: "running" },
+				{
+					step_key: "raise-loop/1/solve",
+					status: hasEnded ? "infeasible" : "running",
+				},
+				...(hasEnded
+					? [{ step_key: "raise-loop/1/raise", status: "running" as const }]
+					: []),
+			]),
+			passes: runPasses("raise-loop", ["running"]),
+		}) satisfies WorkflowRunNodes;
+	serveRun(
+		live(),
+		undefined,
+		workflowRun({ status: "running", finished_at: null }),
+	);
+	server.use(getListWorkflowRunNodesMockHandler(() => live()));
+	await open();
+	await pill(/^Solve step solve, Running/);
+	expect(noCard("solve")).toBeNull();
+	expect(requested).not.toContain("raise-loop/1/solve");
+
+	// Act
+	hasEnded = true;
+	await act(async () => {
+		await vi.advanceTimersByTimeAsync(1_000);
+	});
+
+	// Assert
+	expect(
+		within(await card("solve")).getByText("raise-loop/1/solve"),
+	).toBeVisible();
 });
 
 test("opens a card with Output, and closes it again", async () => {
