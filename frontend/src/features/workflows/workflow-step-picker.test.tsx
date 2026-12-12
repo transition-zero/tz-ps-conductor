@@ -167,7 +167,7 @@ test("describes the highlighted step", async () => {
 	expect(shown.getByText("on_infeasible")).toBeVisible();
 });
 
-const shownGroups = (shown: ReturnType<typeof within>) =>
+const shownGroups = (shown: Awaited<ReturnType<typeof picker>>) =>
 	shown.getAllByRole("group").map((group) => [
 		document.getElementById(group.getAttribute("aria-labelledby") ?? "")
 			?.textContent,
