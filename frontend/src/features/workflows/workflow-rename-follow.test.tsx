@@ -635,8 +635,11 @@ test("follows a second rename heard while it reads for the first", async () => {
 		release = resolve;
 	});
 	let reads = 0;
+	let secondReads = 0;
 	server.use(
-		getListWorkflowRunsMockHandler(async () => {
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "gas-price") secondReads += 1;
 			if (isHeld) {
 				reads += 1;
 				await reading;
@@ -654,6 +657,7 @@ test("follows a second rename heard while it reads for the first", async () => {
 
 	// Act
 	renamedElsewhere("raise-gas-price", "gas-price");
+	await waitFor(() => expect(secondReads).toBeGreaterThan(0));
 	release();
 
 	// Assert
@@ -672,10 +676,12 @@ test("keeps the picked passes of its newest run when it follows a second rename 
 		release = resolve;
 	});
 	let reads = 0;
+	let secondReads = 0;
 	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
 	server.use(
 		getListWorkflowRunsMockHandler(async ({ request }) => {
 			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "gas-price") secondReads += 1;
 			if (isHeld && workflow === "raise-gas-price") {
 				reads += 1;
 				await reading;
@@ -701,6 +707,7 @@ test("keeps the picked passes of its newest run when it follows a second rename 
 	// Act
 	run = { ...run, name: "gas-price" };
 	renamedElsewhere("raise-gas-price", "gas-price");
+	await waitFor(() => expect(secondReads).toBeGreaterThan(0));
 	release();
 
 	// Assert
@@ -884,8 +891,11 @@ test("stays with a change written between two renames heard while it reads", asy
 		release = resolve;
 	});
 	let reads = 0;
+	let secondReads = 0;
 	server.use(
-		getListWorkflowRunsMockHandler(async () => {
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "gas-price") secondReads += 1;
 			if (isHeld) {
 				reads += 1;
 				await reading;
@@ -919,6 +929,7 @@ test("stays with a change written between two renames heard while it reads", asy
 
 	// Act
 	renamedElsewhere("raise-gas-price", "gas-price");
+	await waitFor(() => expect(secondReads).toBeGreaterThan(0));
 	release();
 
 	// Assert
