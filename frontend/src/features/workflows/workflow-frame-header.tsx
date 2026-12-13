@@ -361,7 +361,7 @@ export function WorkflowFrameHeader({
 				)}
 				<WorkflowNodeStatus path={item.path} />
 				{(node.kind === "loop_until" || node.kind === "for_each") && (
-					<WorkflowPassCircles loopId={item.path} />
+					<WorkflowPassCircles path={item.path} />
 				)}
 			</span>
 			<WorkflowNodeToolbar

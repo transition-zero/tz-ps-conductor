@@ -49,7 +49,13 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 									/>,
 								]
 							: item.kind === "call"
-								? [<WorkflowCall key={item.id} item={item} />]
+								? [
+										<WorkflowCall key={item.id} item={item} />,
+										<WorkflowStepOutput
+											key={`${item.id}:output`}
+											path={item.path}
+										/>,
+									]
 								: [<WorkflowFrame key={item.id} item={item} />]),
 					];
 				}),

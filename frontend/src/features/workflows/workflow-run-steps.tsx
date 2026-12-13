@@ -6,7 +6,11 @@ import {
 	type DataGridColumn,
 } from "@/components/data-grid";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
-import { splitStepKey } from "@/features/workflows/run-keys";
+import {
+	labelOfKey,
+	pathOfKey,
+	splitStepKey,
+} from "@/features/workflows/run-keys";
 import {
 	useWorkflowNodeStatusLabels,
 	type WorkflowNodeStatusLabel,
@@ -15,7 +19,7 @@ import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-con
 
 interface StepRow {
 	key: string;
-	id: string;
+	use: string;
 	pass: string;
 	label: WorkflowNodeStatusLabel;
 }
@@ -23,7 +27,7 @@ interface StepRow {
 const PLAIN = { sortable: false, suppressMovable: true };
 
 function StepCell({ data }: DataGridCellProps<StepRow, unknown>) {
-	return <span className="font-mono">{data?.id}</span>;
+	return <span className="font-mono">{data?.use}</span>;
 }
 
 function StatusCell({ data }: DataGridCellProps<StepRow, unknown>) {
@@ -49,7 +53,8 @@ function StatusCell({ data }: DataGridCellProps<StepRow, unknown>) {
 
 /**
  * The steps a run has started, listed in the dock when its graph cannot be read, under
- * the server's reason. A loop's pass is left out; its steps name it.
+ * the server's reason. A loop's pass is left out; its steps name it. A step inside a
+ * call is named by the calls around it.
  */
 export function WorkflowRunSteps({ detail }: { detail: string }) {
 	const { t, i18n } = useLingui();
@@ -63,7 +68,7 @@ export function WorkflowRunSteps({ detail }: { detail: string }) {
 				return [
 					{
 						key: step.step_key,
-						id,
+						use: labelOfKey(pathOfKey(step.step_key)),
 						pass:
 							passes.length === 0
 								? "—"

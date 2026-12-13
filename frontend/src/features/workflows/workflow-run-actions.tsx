@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { shortId } from "@/features/runs/utils";
+import { labelOfKey } from "@/features/workflows/run-keys";
 import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-target";
@@ -45,6 +46,7 @@ export function WorkflowRunActions({
 	const { start } = useStartWorkflowRun();
 	const { key, from, fromRunId, isUnstored } = useWorkflowRunTarget(selected);
 	const runFrom = fromRunId === undefined ? undefined : shortId(fromRunId);
+	const target = key === undefined ? undefined : labelOfKey(key);
 	const kbd = (text: string) =>
 		as === "menu" ? (
 			<DropdownMenuShortcut className="tracking-normal">
@@ -68,9 +70,9 @@ export function WorkflowRunActions({
 						key: "to",
 						icon: <PlayIcon className="size-3" />,
 						label:
-							key === undefined
+							target === undefined
 								? t`Run to the selected step`
-								: t`Run to ${key}`,
+								: t`Run to ${target}`,
 						aside: kbd(ON_MAC ? t`⇧↵` : t`Shift+Enter`),
 						disabled: key === undefined,
 						onClick: () => {
@@ -81,9 +83,9 @@ export function WorkflowRunActions({
 						key: "from",
 						icon: <ArrowRightToLineIcon />,
 						label:
-							key === undefined
+							target === undefined
 								? t`Run from the selected step`
-								: t`Run from ${key}`,
+								: t`Run from ${target}`,
 						aside: runFrom !== undefined && (
 							<span className="ms-auto ps-3 text-muted-foreground">
 								{t`reuses run ${runFrom} above it`}

@@ -84,6 +84,22 @@ export function pathOfKey(key: string): string {
 }
 
 /**
+ * A step key or use path as the run menus say it: a call's level is a `›`, a loop's pass
+ * stays in the key.
+ * @example labelOfKey("top-up-loop/2/top-up/add-gas-change") // "top-up-loop/2/top-up › add-gas-change"
+ */
+export const labelOfKey = (key: string) =>
+	key
+		.split("/")
+		.reduce(
+			(label, part, at, parts) =>
+				at === 0
+					? part
+					: `${label}${isNumber(part) || isNumber(parts[at - 1] ?? "") ? "/" : " › "}${part}`,
+			"",
+		);
+
+/**
  * The node a path names, when each call on it calls a function whose body holds the
  * next part. A bare id names any node, a function's step in its own frame among them.
  */

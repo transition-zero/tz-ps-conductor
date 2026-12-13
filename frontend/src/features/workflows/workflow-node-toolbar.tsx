@@ -114,7 +114,7 @@ export function WorkflowNodeToolbar({
 					</Tooltip>
 				</>
 			)}
-			{shown !== undefined && kind === "step" && (
+			{shown !== undefined && (kind === "step" || kind === "call") && (
 				<Tooltip disabled={hasStepOutput}>
 					<TooltipTrigger
 						render={

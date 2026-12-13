@@ -12,7 +12,8 @@ import { isClientError } from "@/lib/errors";
 
 /**
  * The shown run's preview of the use `path` in its shown pass, read once its step has
- * ended with an output. Undefined for a node that is not a step, or where no run is shown.
+ * ended with an output. Undefined for a node that is neither a step nor a call, or where
+ * no run is shown.
  */
 export function useWorkflowStepPreview(path: string):
 	| {
@@ -24,7 +25,8 @@ export function useWorkflowStepPreview(path: string):
 	| undefined {
 	const { form, shown } = useWorkflowRunContext();
 	const run = useWorkflowNodeRun(path);
-	const isStep = form !== null && findPathNode(form, path)?.kind === "step";
+	const kind = form === null ? undefined : findPathNode(form, path)?.kind;
+	const givesOutput = kind === "step" || kind === "call";
 	const runId = shown?.id ?? "";
 	const key = run?.key ?? "";
 	const query = useQuery(
@@ -35,9 +37,9 @@ export function useWorkflowStepPreview(path: string):
 				query: {
 					// A refusal stands: an observer, or a pass picked again, never reads it again.
 					enabled: (held) =>
-						isStep &&
+						givesOutput &&
 						run !== undefined &&
-						hasOutput(run.node?.status, "step") &&
+						hasOutput(run.node?.status, kind) &&
 						!isClientError(held.state.error),
 					// A step's output in a run never changes once it has ended, so it is kept.
 					staleTime: Number.POSITIVE_INFINITY,
@@ -46,6 +48,7 @@ export function useWorkflowStepPreview(path: string):
 			},
 		),
 	);
-	if (!isStep || run === undefined || shown === undefined) return undefined;
+	if (!givesOutput || run === undefined || shown === undefined)
+		return undefined;
 	return { key: run.key, node: run.node, runId: shown.id, query };
 }

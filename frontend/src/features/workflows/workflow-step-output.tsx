@@ -8,7 +8,7 @@ import { WorkflowOutputTablesMenu } from "@/features/workflows/workflow-output-t
 import { WorkflowOutputValue } from "@/features/workflows/workflow-output-value";
 import { cn } from "@/lib/utils";
 
-/** The card under the use `path` of a step, with its output in the shown pass. */
+/** The card under the use `path` of a step or a call, with its output in the shown pass. */
 export function WorkflowStepOutput({ path }: { path: string }) {
 	const { t } = useLingui();
 	const { id } = splitPath(path);

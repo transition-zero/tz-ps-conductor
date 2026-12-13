@@ -244,7 +244,7 @@ function PassRows({ form, path }: { form: WorkflowForm; path: string }) {
 				className="flex flex-wrap items-center gap-2 text-sm text-foreground-secondary"
 			>
 				{rows.length > 1 && <span className="font-mono text-xs">{loop}</span>}
-				<WorkflowPassCircles loopId={loop} />
+				<WorkflowPassCircles path={loop} />
 				{showing !== undefined && <span>{t`showing pass ${showing}`}</span>}
 			</div>
 		);
@@ -460,7 +460,7 @@ export function WorkflowOutputPane({
 		);
 	return (
 		<div className="p-4">
-			{node.kind === "step" ? (
+			{node.kind === "step" || node.kind === "call" ? (
 				<StepOutput form={form} node={node} path={selected ?? node.id} />
 			) : (
 				<FrameOutput form={form} node={node} path={selected ?? node.id} />

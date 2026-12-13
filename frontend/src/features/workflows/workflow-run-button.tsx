@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useCallback } from "react";
+import { labelOfKey } from "@/features/workflows/run-keys";
 import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
 import { useWorkflowRunShortcut } from "@/features/workflows/use-workflow-run-shortcut";
 import { WorkflowRunActions } from "@/features/workflows/workflow-run-actions";
@@ -23,7 +24,7 @@ export function WorkflowRunButton({
 	const { t } = useLingui();
 	const { start, isStarting, isBusy: isDisabled } = useStartWorkflowRun();
 	const run = useCallback(() => start({}), [start]);
-	const stepId = runFrom?.id;
+	const step = runFrom === undefined ? undefined : labelOfKey(runFrom.id);
 	const canRun = useCallback(() => !isDisabled, [isDisabled]);
 	useWorkflowRunShortcut(run, canRun);
 	return (
@@ -40,7 +41,7 @@ export function WorkflowRunButton({
 					? t`Starting…`
 					: runFrom === undefined
 						? t`Run`
-						: t`Run from ${stepId}`}
+						: t`Run from ${step}`}
 			</Button>
 			<DropdownMenu>
 				<DropdownMenuTrigger

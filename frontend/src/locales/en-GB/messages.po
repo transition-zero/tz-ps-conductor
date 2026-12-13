@@ -9746,13 +9746,13 @@ msgstr "Run {run} was cancelled before {label} ended."
 msgid "Run fact"
 msgstr "Run fact"
 
-#: src/features/workflows/workflow-run-actions.tsx
-msgid "Run from {key}"
-msgstr "Run from {key}"
-
 #: src/features/workflows/workflow-run-button.tsx
-msgid "Run from {stepId}"
-msgstr "Run from {stepId}"
+msgid "Run from {step}"
+msgstr "Run from {step}"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run from {target}"
+msgstr "Run from {target}"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Run from here"
@@ -9772,8 +9772,8 @@ msgid "Run summary"
 msgstr "Run summary"
 
 #: src/features/workflows/workflow-run-actions.tsx
-msgid "Run to {key}"
-msgstr "Run to {key}"
+msgid "Run to {target}"
+msgstr "Run to {target}"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 #: src/features/workflows/workflow-output-pane.tsx
