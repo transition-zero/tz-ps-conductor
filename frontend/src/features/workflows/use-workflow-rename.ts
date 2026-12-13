@@ -56,7 +56,7 @@ const NAME_REFUSALS: ReadonlySet<string> = new Set([
 
 // The cached runs of `from` read as `to`'s, so a run view or the live run on the bar
 // does not take them for another workflow's until they are read again.
-function renameCachedRuns(
+export function renameCachedRuns(
 	queryClient: QueryClient,
 	project: string,
 	from: string,

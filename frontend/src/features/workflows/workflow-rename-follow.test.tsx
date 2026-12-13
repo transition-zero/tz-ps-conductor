@@ -1,6 +1,11 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import {
+	getGetWorkflowRunGraphMockHandler,
+	getGetWorkflowRunMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunStepsMockHandler,
 	getListWorkflowRunsMockHandler,
 	getListWorkflowsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
@@ -24,7 +29,15 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { pressOpen, RAISE_GAS, storedWorkflow } from "@/test/workflows";
+import {
+	pressOpen,
+	RAISE_GAS,
+	runGraph,
+	runNodes,
+	runSteps,
+	storedWorkflow,
+	workflowRun,
+} from "@/test/workflows";
 
 let stored: Record<string, StoredWorkflow>;
 
@@ -184,4 +197,40 @@ test("tells other windows of a rename made here", async () => {
 			},
 		]),
 	);
+});
+
+test("keeps a viewed run when it follows a rename", async () => {
+	// Arrange
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	server.use(
+		getListWorkflowRunsMockHandler(() => ({
+			items: [run],
+			total: 1,
+			limit: 10,
+			offset: 0,
+		})),
+		getGetWorkflowRunMockHandler(() => run),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router } = await open(`?run=${run.id}`);
+	await screen.findByRole("status", { name: /^Viewing run/ });
+
+	// Act
+	run = { ...run, name: "raise-gas-price" };
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(
+		await screen.findByRole("status", { name: /^Viewing run/ }),
+	).toBeVisible();
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });

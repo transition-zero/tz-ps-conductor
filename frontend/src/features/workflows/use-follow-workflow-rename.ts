@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect } from "react";
 import type { DraftSlot } from "@/features/workflows/use-workflow-drafts";
+import { renameCachedRuns } from "@/features/workflows/use-workflow-rename";
 import { useWorkflowRunStarts } from "@/features/workflows/use-workflow-run-starts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
 import { subscribeWorkflowRenamed } from "@/features/workflows/workflow-renames";
@@ -17,6 +19,7 @@ export function useFollowWorkflowRename(
 	opens: DraftSlot,
 ): void {
 	const navigate = routeApi.useNavigate();
+	const queryClient = useQueryClient();
 	useEffect(
 		() =>
 			subscribeWorkflowRenamed((renamed) => {
@@ -26,6 +29,13 @@ export function useFollowWorkflowRename(
 					renamed.isDraft !== (opens === "draft")
 				)
 					return;
+				for (const queryKey of renameCachedRuns(
+					queryClient,
+					project,
+					workflow,
+					renamed.to,
+				))
+					void queryClient.invalidateQueries({ queryKey });
 				useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 				useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
 				void navigate({
@@ -35,6 +45,6 @@ export function useFollowWorkflowRename(
 					ignoreBlocker: true,
 				});
 			}),
-		[project, workflow, opens, navigate],
+		[project, workflow, opens, navigate, queryClient],
 	);
 }
