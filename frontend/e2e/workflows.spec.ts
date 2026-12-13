@@ -880,3 +880,185 @@ test("renames a workflow and makes a copy", async ({ page, request }) => {
 	).toBeVisible();
 	await expect(grid.getByText("run-demo", { exact: true })).toHaveCount(0);
 });
+
+test("builds a function, calls it twice and runs from inside a call", async ({
+	page,
+	request,
+}) => {
+	test.setTimeout(240_000);
+	// Arrange
+	const project = `functions-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const posted = async (path: string, data: object) =>
+		expect(await request.post(path, { data })).toBeOK();
+	await posted("/api/projects", { name: project });
+	await posted(`/api/projects/${project}/networks`, {
+		name: "grid",
+		framework: "PyPSA",
+		timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
+	});
+	const create = (type: string, name: string, body: object) => ({
+		op: "create",
+		type,
+		name,
+		body,
+	});
+	await posted(`/api/projects/${project}/networks/grid/components:batch`, {
+		operations: [
+			create("carriers", "gas", { co2_emissions: 0.2 }),
+			create("buses", "north", { x: 10, y: 54 }),
+			create("generators", "gas", {
+				bus: "north",
+				carrier: "gas",
+				p_nom: 300,
+				marginal_cost: 50,
+			}),
+			create("loads", "demand", { bus: "north", p_set: 100 }),
+		],
+		title: "Seed",
+	});
+	await posted(`/api/projects/${project}/workflows`, {
+		title: "run-demo",
+		workflow: {
+			name: "run-demo",
+			variables: [
+				{
+					name: "base",
+					type: "NetworkRef",
+					framework: "pypsa",
+					default: { project, name: "grid" },
+				},
+			],
+			steps: [
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+			],
+		},
+	});
+	await page.goto(`/projects/${project}/workflows/run-demo`);
+	const tree = page.getByRole("tree", { name: "Workflow steps" });
+	const add = async (gap: string, entry: string, within = tree) => {
+		await within.getByRole("button", { name: gap, exact: true }).click();
+		await page.getByRole("option", { name: entry, exact: true }).click();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+	};
+
+	// Act
+	await add("Add a step at the end", "New function");
+	const opened = tree.getByRole("treeitem", { name: /^function function/ });
+	await add("Add a step at the end", "Change", opened);
+	const change = opened.getByRole("treeitem", { name: /^Change step change/ });
+	const enter = async (label: string, text: string) => {
+		await change.getByRole("button", { name: label, exact: true }).click();
+		await page.getByRole("textbox", { name: label, exact: true }).fill(text);
+		await page.keyboard.press("Enter");
+	};
+	await enter("Component type", "Generator");
+	await enter("Name", "gas");
+	await change.getByRole("button", { name: "Change another value" }).click();
+	await change
+		.getByRole("button", { name: "Attribute of the change of bus" })
+		.click();
+	await page.getByRole("combobox", { name: "Search" }).fill("p_nom");
+	await page.getByRole("option", { name: "Use p_nom" }).click();
+	await change.getByRole("combobox", { name: "How p_nom changes" }).click();
+	await page.getByRole("option", { name: "add", exact: true }).click();
+	const strip = page.getByRole("group", { name: "Functions" });
+	await strip.getByRole("button", { name: "function 1 use" }).click();
+	await page.getByRole("tab", { name: "Step" }).click();
+	const dock = page.getByRole("tabpanel", { name: "Step" });
+	const rename = async (label: string, text: string) => {
+		await dock.getByRole("textbox", { name: label, exact: true }).fill(text);
+		await page.keyboard.press("Enter");
+	};
+	await rename("Name", "add-gas");
+	await dock.getByRole("button", { name: "Add a parameter" }).click();
+	await rename("Name of value", "mw");
+	await rename("Default of mw", "10");
+	const first = tree.getByRole("treeitem", { name: /^add-gas function/ });
+	const amount = first
+		.getByRole("treeitem", { name: /^Change step change/ })
+		.getByRole("button", { name: "Amount of p_nom", exact: true });
+	await amount.hover();
+	await first
+		.getByRole("button", { name: "Read amount of p_nom from…" })
+		.click();
+	await page.getByRole("option", { name: /^mw/ }).click();
+	await dock.getByRole("button", { name: "Choose what add-gas gives" }).click();
+	await page.getByRole("option", { name: "change a network" }).click();
+	await first.getByRole("button", { name: "Fold function" }).click();
+	await add("Add a step at the end", "Loop until…");
+	await add("Add a step at the end of loop", "Solve");
+	await add("Add a step at the end of loop", "add-gas");
+	await dock.getByRole("button", { name: "Choose what net reads" }).click();
+	await page.getByRole("option", { name: /^solve\.network/ }).click();
+	await dock.getByLabel("Mw", { exact: true }).fill("20");
+	const loop = tree.getByRole("treeitem", { name: /^Loop until loop/ });
+	await loop
+		.getByRole("button", { name: "Test of loop: solve.is_feasible" })
+		.click();
+	await page.getByRole("option", { name: /The pass number/ }).click();
+	await loop
+		.getByRole("combobox", { name: "How test of loop compares" })
+		.click();
+	await page.getByRole("option", { name: "≥" }).click();
+	await loop
+		.getByRole("button", {
+			name: "What test of loop compares with",
+			exact: true,
+		})
+		.click();
+	await page
+		.getByRole("textbox", { name: "What test of loop compares with" })
+		.fill("2");
+	await page.keyboard.press("Enter");
+	await page.getByRole("button", { name: "Save version" }).click();
+	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+	await page.getByRole("button", { name: "Run", exact: true }).click();
+	await expect(page.getByText("run-demo: Succeeded")).toBeVisible({
+		timeout: 60_000,
+	});
+	for (const name of [
+		/^Load step load, Succeeded/,
+		/^add-gas function, Succeeded/,
+		/^Loop until loop, Succeeded/,
+		/^Solve step solve, Succeeded/,
+	])
+		await expect(tree.getByRole("treeitem", { name })).toBeVisible();
+	await first.hover();
+	await first.getByRole("button", { name: "Output", exact: true }).click();
+	await expect(
+		page.getByRole("region", { name: "Output of function" }),
+	).toBeVisible();
+	await loop
+		.getByRole("group", { name: "Passes of loop" })
+		.getByRole("button", { name: "1", exact: true })
+		.click();
+	await loop.getByRole("button", { name: "Unfold add-gas" }).click();
+	const second = loop
+		.getByRole("treeitem", { name: /^add-gas add-gas, Succeeded/ })
+		.getByRole("treeitem", { name: /^Change step change, Succeeded/ });
+	await second.hover();
+	await second.getByRole("button", { name: "Run from here" }).click();
+
+	// Assert
+	await expect(
+		tree.getByRole("treeitem", { name: /^add-gas function, Reused from run/ }),
+	).toBeVisible({ timeout: 60_000 });
+	await expect(
+		tree.getByRole("treeitem", { name: /^Loop until loop, Succeeded/ }),
+	).toBeVisible({ timeout: 60_000 });
+	await expect(
+		strip.getByRole("button", { name: "add-gas 2 uses" }),
+	).toBeVisible();
+	await strip.getByRole("button", { name: "add-gas 2 uses" }).click();
+	await page.getByRole("tab", { name: "Step" }).click();
+	await dock.getByRole("button", { name: "Delete function" }).click();
+	await expect(page.getByText("add-gas is still called")).toBeVisible();
+	await expect(
+		page.getByText("Remove its 2 call steps, then delete the function."),
+	).toBeVisible();
+});
