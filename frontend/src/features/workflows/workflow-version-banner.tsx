@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import { useState } from "react";
 import type { WorkflowView } from "@/features/workflows/use-workflow-view";
+import { useWorkflowWriting } from "@/features/workflows/use-workflow-writing";
 import { WorkflowReadOnlyBanner } from "@/features/workflows/workflow-read-only-banner";
 import { WorkflowRestoreDialog } from "@/features/workflows/workflow-restore-dialog";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -19,6 +20,10 @@ export function WorkflowVersionBanner({
 	// The version asked about, not the one viewed: a restore under way outlives a move to another.
 	const [asked, setAsked] = useState<StoredWorkflow>();
 	const { stored } = view;
+	const isWriting = useWorkflowWriting(
+		stored?.project ?? "",
+		stored?.name ?? "",
+	);
 	const dialog = asked !== undefined && (
 		<WorkflowRestoreDialog
 			open={isAsking}
@@ -50,6 +55,7 @@ export function WorkflowVersionBanner({
 			>
 				<Button
 					size="sm"
+					disabled={isWriting}
 					onClick={() => {
 						setAsked(stored);
 						setIsAsking(true);

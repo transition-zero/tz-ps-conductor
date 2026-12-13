@@ -53,6 +53,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -2986,6 +2987,30 @@ test("renames a workflow from its row", async () => {
 	expect(sent).toEqual(["raise-gas as raise-gas-price"]);
 	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-gas-price"]));
 	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+});
+
+test("offers no Rename on a row while a save of its workflow is sent", async () => {
+	// Arrange
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	const { queryClient } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	void queryClient
+		.getMutationCache()
+		.build(queryClient, {
+			mutationKey: saveMutationKey("Aurelia", "raise-gas"),
+			mutationFn: () => new Promise<never>(() => {}),
+		})
+		.execute(undefined);
+
+	// Act
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for raise-gas" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toHaveAttribute("aria-disabled", "true");
 });
 
 test("offers Open, Rename and Discard on an unsaved row", async () => {

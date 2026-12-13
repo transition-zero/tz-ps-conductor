@@ -12,6 +12,7 @@ import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { useMakeWorkflowCopy } from "@/features/workflows/use-make-workflow-copy";
 import { useRenameWorkflow } from "@/features/workflows/use-rename-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowWriting } from "@/features/workflows/use-workflow-writing";
 import type { WorkflowRow } from "@/features/workflows/utils";
 import { WorkflowRunStatusWords } from "@/features/workflows/workflow-run-status-words";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -101,6 +102,7 @@ function UpdatedCell({ data }: Cell) {
 function ActionsCell({ data }: Cell) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
+	const isWriting = useWorkflowWriting(data?.project ?? "", data?.name ?? "");
 	if (!data) return null;
 	const { project, name, unsaved } = data;
 	const rename = () =>
@@ -157,7 +159,7 @@ function ActionsCell({ data }: Cell) {
 					</>
 				) : (
 					<>
-						<DropdownMenuItem onClick={rename}>
+						<DropdownMenuItem disabled={isWriting} onClick={rename}>
 							<PencilIcon />
 							{t`Rename…`}
 						</DropdownMenuItem>
