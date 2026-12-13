@@ -69,13 +69,15 @@ interface WorkflowDrafts {
 	moveProject: (from: string, to: string) => Promise<void>;
 	// The slot of `from` becomes `to`'s, its form named `to` and its undo history ended. Its
 	// base becomes `onto.to` when it was `onto.from`. "kept" when `to` already holds the slot,
-	// this tab's unwritten edits to it included, "none" when `from` holds none. Rejects, changing nothing, when the browser refuses it.
+	// this tab's unwritten edits to it included, unless `replaces`, which drops that slot;
+	// "none" when `from` holds none. Rejects, changing nothing, when the browser refuses it.
 	moveWorkflow: (
 		project: string,
 		from: string,
 		to: string,
 		slot: DraftSlot,
 		onto?: { from: string; to: string },
+		replaces?: boolean,
 	) => Promise<"moved" | "kept" | "none">;
 	dropProject: (project: string) => Promise<void>;
 	// In memory only, by `historyKey`: the undo history ends with the tab.
@@ -924,7 +926,14 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						publish(moved);
 					});
 				},
-				moveWorkflow: async (project, from, to, slot, onto) => {
+				moveWorkflow: async (
+					project,
+					from,
+					to,
+					slot,
+					onto,
+					replaces = false,
+				) => {
 					await get().flush();
 					return underLock(() => {
 						const fromKey = historyKey(project, from, slot);
@@ -947,7 +956,10 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							publish(drafts);
 							return "none";
 						}
-						if (workflowDraftOf(drafts, project, to, slot) !== undefined) {
+						if (
+							!replaces &&
+							workflowDraftOf(drafts, project, to, slot) !== undefined
+						) {
 							publish(drafts);
 							return "kept";
 						}

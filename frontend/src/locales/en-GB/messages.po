@@ -2333,10 +2333,6 @@ msgstr "{title}. {meaning}"
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 
-#: src/features/workflows/use-workflow-rename.ts
-msgid "{to} already had changes in this browser, so the changes made to {from} were not moved."
-msgstr "{to} already had changes in this browser, so the changes made to {from} were not moved."
-
 #: src/features/components/use-type-edit-scope.ts
 msgid "{to} is already in use, so the rename of {from} was not kept."
 msgstr "{to} is already in use, so the rename of {from} was not kept."
@@ -2469,6 +2465,11 @@ msgstr "{word}, current version, {date}"
 #: src/features/workflows/workflow-step-summary.tsx
 msgid "{words}, optional"
 msgstr "{words}, optional"
+
+#. placeholder {0}: renamed.to
+#: src/features/workflows/use-follow-workflow-rename.ts
+msgid "{workflow} was renamed to {0} in another window."
+msgstr "{workflow} was renamed to {0} in another window."
 
 #: src/features/expressions/names-check.ts
 msgid "{written} is a result, which a constraint can't use."
@@ -9708,6 +9709,10 @@ msgstr "Save draft…"
 #: src/features/runs/solve-form.tsx
 msgid "Save only"
 msgstr "Save only"
+
+#: src/features/workflows/use-follow-workflow-rename.ts
+msgid "Save or discard the changes made here."
+msgstr "Save or discard the changes made here."
 
 #: src/features/series/series-page-download.tsx
 msgid "Save the draft before downloading."

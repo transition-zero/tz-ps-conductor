@@ -126,17 +126,19 @@ export function useWorkflowRename(target: RenameTarget) {
 	) => {
 		let moved: "moved" | "kept" | "none" | "refused";
 		try {
-			moved = await useWorkflowDrafts
-				.getState()
-				.moveWorkflow(project, from, to, slot, onto);
+			moved = await useWorkflowDrafts.getState().moveWorkflow(
+				project,
+				from,
+				to,
+				slot,
+				onto,
+				// The server has just stored the workflow under `to`, so a `stored` slot there
+				// is a leftover no stored workflow owns, and would show as this one's edits.
+				slot === "stored",
+			);
 		} catch {
 			moved = "refused";
 		}
-		if (moved === "kept")
-			toast.add({
-				title: t`${to} already had changes in this browser, so the changes made to ${from} were not moved.`,
-				type: "warning",
-			});
 		if (moved === "refused")
 			toast.add({
 				title: t`This browser would not move your changes to ${to}.`,
@@ -146,7 +148,7 @@ export function useWorkflowRename(target: RenameTarget) {
 		return moved;
 	};
 
-	const handOver = async (to: string) => {
+	const handOver = async (to: string, isLeft: boolean) => {
 		announceWorkflowRenamed({ project, from, to, isDraft });
 		useWorkflowFolds.getState().moveFolds(project, from, to);
 		useWorkflowSaved.getState().forgetWorkflow(project, from);
@@ -154,20 +156,22 @@ export function useWorkflowRename(target: RenameTarget) {
 		const isShowing =
 			((router.state.location.search as { draft?: boolean }).draft === true) ===
 			isDraft;
-		if (isShowing)
-			await followRename(
-				{ to: EDITOR, params: { project, workflow: from } },
-				{ to: EDITOR, params: { project, workflow: to } },
-				() =>
-					markShown({
-						project,
-						workflow: to,
-						draft: isDraft,
-						cause: "stay",
-					}),
-				// The old name is gone, and changes left under it stay in this browser.
-				true,
-			);
+		if (!isShowing) return;
+		const following = followRename(
+			{ to: EDITOR, params: { project, workflow: from } },
+			{ to: EDITOR, params: { project, workflow: to } },
+			() =>
+				markShown({
+					project,
+					workflow: to,
+					draft: isDraft,
+					cause: "stay",
+				}),
+			// Changes the browser would not move stay under the old name, so leaving asks.
+			!isLeft,
+		);
+		// Leaving then waits on the person's answer, which the rename does not.
+		if (!isLeft) await following;
 	};
 
 	const readHead = async () => {
@@ -195,7 +199,7 @@ export function useWorkflowRename(target: RenameTarget) {
 			return { aboveField: t`Could not rename the workflow. Try again.` };
 		if (moved === "none") return undefined;
 		toast.add({ title: t`Workflow renamed`, type: "success" });
-		await handOver(to);
+		await handOver(to, false);
 		return undefined;
 	};
 
@@ -266,11 +270,11 @@ export function useWorkflowRename(target: RenameTarget) {
 				: item,
 		);
 		const runKeys = renameCachedRuns(queryClient, project, from, renamed.name);
-		await moveDraft(renamed.name, "stored", {
+		const moved = await moveDraft(renamed.name, "stored", {
 			from: head.version.version_id,
 			to: renamed.version.version_id,
 		});
-		await handOver(renamed.name);
+		await handOver(renamed.name, moved !== "moved" && moved !== "none");
 		removePath(queryClient, getGetWorkflowQueryKey(project, from)[0]);
 		queryClient.removeQueries({
 			queryKey: workflowRunsQueryOptions(project, from).queryKey,

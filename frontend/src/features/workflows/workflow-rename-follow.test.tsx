@@ -16,10 +16,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { WORKFLOW_RENAMES_CHANNEL } from "@/features/workflows/constants";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
 	newerOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	renderWithRouter,
@@ -233,4 +235,39 @@ test("keeps a viewed run when it follows a rename", async () => {
 		await screen.findByRole("status", { name: /^Viewing run/ }),
 	).toBeVisible();
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+});
+
+test("stays with changes not yet written, and says the workflow was renamed", async () => {
+	// Arrange
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => ({ ...form, variables: [] }),
+				{
+					base: { form: RAISE_GAS, baseVersionId: "raise-gas-v7" },
+				},
+			),
+	);
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"raise-gas was renamed to raise-gas-price in another window.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
 });

@@ -25,6 +25,7 @@ import {
 	isFoldedIn,
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	renderWithRouter,
@@ -630,10 +631,12 @@ test("renames an unsaved draft in this browser only", async () => {
 	).toBe("sweep-carbon");
 });
 
-test("says when the changes stay under the old name", async () => {
+test("puts the changes over ones left under the new name by a workflow no longer stored", async () => {
 	// Arrange
-	serve();
+	const { release } = serve({ held: true });
 	editStored(50);
+	const { router } = await open();
+	await renameTo(await openRename(), "raise-gas-price");
 	act(() =>
 		useWorkflowDrafts
 			.getState()
@@ -644,10 +647,9 @@ test("says when the changes stay under the old name", async () => {
 				},
 			}),
 	);
-	const { router } = await open();
 
 	// Act
-	await renameTo(await openRename(), "raise-gas-price");
+	release();
 
 	// Assert
 	await waitFor(() =>
@@ -655,10 +657,33 @@ test("says when the changes stay under the old name", async () => {
 			"/projects/Demo/workflows/raise-gas-price",
 		),
 	);
-	expect(screen.queryByText("Leave without saving?")).toBeNull();
+	expect(await screen.findByText("Unsaved · 1 change")).toBeVisible();
 	expect(
-		await toast(
-			"raise-gas-price already had changes in this browser, so the changes made to raise-gas were not moved.",
-		),
+		workflowDraftOf(
+			useWorkflowDrafts.getState().drafts,
+			"Demo",
+			"raise-gas-price",
+			"stored",
+		)?.baseVersionId,
+	).toBe("raise-gas-price-v8");
+});
+
+test("asks before leaving the changes the browser would not move", async () => {
+	// Arrange
+	serve();
+	editStored(50);
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	await open();
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+
+	// Assert
+	expect(
+		await toast("This browser would not move your changes to raise-gas-price."),
 	).toBeVisible();
+	expect(await screen.findByText("Leave without saving?")).toBeVisible();
 });
