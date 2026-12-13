@@ -247,3 +247,51 @@ test("does not drag a step out of a function", async () => {
 	expect(draftForm() ?? TOP_UP_GAS).toEqual(TOP_UP_GAS);
 	expect(screen.queryByText(/Unsaved/)).toBeNull();
 });
+
+test("makes a function from a step's menu, and selects it", async () => {
+	// Arrange
+	const { router } = await open();
+
+	// Act
+	await pressOpen(await screen.findByRole("button", { name: "More for load" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Make a function" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty("function", "load"),
+	);
+	expect(await call("load load")).toBeVisible();
+	expect(draftForm()?.functions?.map((held) => held.name)).toEqual([
+		"add-gas",
+		"load",
+	]);
+});
+
+test("inlines a use from a call's menu", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pressOpen(
+		await screen.findByRole("button", { name: "More for head-start" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Inline this use" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("treeitem", {
+			name: "Change step add-gas-change-2",
+		}),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("treeitem", { name: "add-gas head-start" }),
+	).toBeNull();
+	expect(draftForm()?.steps[1]).toMatchObject({
+		id: "add-gas-change-2",
+		keywords: { p_nom: { $add: 10 } },
+	});
+});

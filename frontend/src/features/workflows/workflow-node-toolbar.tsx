@@ -34,8 +34,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 /**
  * The hover toolbar of the use `path`: Run to here and Run from here, a step's Output,
- * then its ⋯ menu, which moves, duplicates and deletes it, and which a viewed run leaves
- * out.
+ * then its ⋯ menu, which moves, duplicates and deletes it, makes a workflow's step or
+ * frame a function and inlines a call, and which a viewed run leaves out.
  */
 export function WorkflowNodeToolbar({
 	path,
@@ -175,6 +175,19 @@ export function WorkflowNodeToolbar({
 						<DropdownMenuItem onClick={actions.addAfter}>
 							{t`Add a step after`}
 						</DropdownMenuItem>
+						{actions.canMakeFunction && (
+							<DropdownMenuItem
+								disabled={!actions.hasCatalog}
+								onClick={actions.makeFunction}
+							>
+								{t`Make a function`}
+							</DropdownMenuItem>
+						)}
+						{actions.canInline && (
+							<DropdownMenuItem onClick={actions.inline}>
+								{t`Inline this use`}
+							</DropdownMenuItem>
+						)}
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
 							variant="destructive"

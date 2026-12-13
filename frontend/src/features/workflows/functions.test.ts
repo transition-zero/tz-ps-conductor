@@ -5,11 +5,13 @@ import { findNode, functionBlock, ROOT } from "@/features/workflows/form";
 import {
 	addParameter,
 	findFunction,
+	inlineCall,
 	insertCall,
 	insertNewFunction,
 	listCallableFunctions,
 	listCalls,
 	listTakenFunctionNames,
+	makeFunction,
 	removeFunction,
 	removeParameter,
 	renameFunction,
@@ -20,6 +22,7 @@ import {
 } from "@/features/workflows/functions";
 import {
 	ADD_GAS,
+	RAISE_GAS,
 	TOP_UP_GAS,
 	TOP_UP_GAS_SIGNATURES,
 	WORKFLOW_STEPS,
@@ -427,4 +430,119 @@ test("never names a function's step recorded or output", () => {
 	// Assert
 	expect("id" in inside && inside.id).toBe("recorded-2");
 	expect("id" in outside && outside.id).toBe("recorded");
+});
+
+test("makes a function of a step, its outside reads as parameters", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: RAISE_GAS.steps.map((node) =>
+			node.kind === "loop_until"
+				? {
+						...node,
+						body: node.body.map((inner) =>
+							inner.kind === "step" && inner.id === "raise"
+								? {
+										...inner,
+										keywords: {
+											...inner.keywords,
+											p_nom: { $add: { $var: "gas_price" } },
+										},
+									}
+								: inner,
+						),
+					}
+				: node,
+		),
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "raise", new Map());
+
+	// Assert
+	expect(made?.name).toBe("raise-2");
+	expect(made?.callId).toBe("raise");
+	expect(made && findFunction(made.form, "raise-2")).toEqual({
+		name: "raise-2",
+		parameters: [
+			{ name: "net", type: "Network" },
+			{ name: "gas_price", type: "float" },
+		],
+		steps: [
+			{
+				kind: "step",
+				id: "raise-2",
+				step: "workflow.change",
+				input: { $param: "net" },
+				keywords: {
+					component_type: "Generator",
+					name: "gas",
+					p_nom: { $add: { $param: "gas_price" } },
+				},
+			},
+		],
+		result: { $output: "raise-2" },
+	});
+	expect(made && findNode(made.form, "raise")).toEqual({
+		kind: "call",
+		id: "raise",
+		function: "raise-2",
+		input: { $loop_input: {} },
+		arguments: { gas_price: { $var: "gas_price" } },
+	});
+});
+
+test("inlines a use with its arguments put in and fresh ids", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps,
+			{
+				kind: "step",
+				id: "save",
+				step: "workflow.save",
+				input: { $output: "head-start" },
+				keywords: { as_new_version_of: { $var: "base" } },
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, "head-start");
+	const looped = inlineCall(form, "top-up");
+
+	// Assert
+	expect(inlined.steps.map((node) => "id" in node && node.id)).toEqual([
+		"load",
+		"add-gas-change-2",
+		"top-up-loop",
+		"save",
+	]);
+	expect(inlined.steps[1]).toEqual({
+		kind: "step",
+		id: "add-gas-change-2",
+		step: "workflow.change",
+		keywords: {
+			component_type: "Generator",
+			name: "gas",
+			p_nom: { $add: 10 },
+		},
+	});
+	expect(findNode(inlined, "save")).toHaveProperty("input", {
+		$output: "add-gas-change-2",
+	});
+	expect(inlined.functions).toEqual([ADD_GAS]);
+	expect(findNode(looped, "add-gas-change-2")).toEqual({
+		kind: "step",
+		id: "add-gas-change-2",
+		step: "workflow.change",
+		input: { $loop_input: {} },
+		keywords: {
+			component_type: "Generator",
+			name: "gas",
+			p_nom: { $add: 20 },
+		},
+	});
+	expect(findNode(looped, "top-up")).toBeUndefined();
 });

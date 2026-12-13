@@ -32,6 +32,15 @@ export const NEW_PARAMETER_TYPE = "float";
 
 export const NETWORK_TYPE = "Network";
 
+// The parameter type a function takes for a value of each catalog kind.
+export const PARAMETER_TYPE_OF_KIND: Readonly<Record<string, string>> = {
+	network: NETWORK_TYPE,
+	number: "float",
+	integer: "int",
+	boolean: "bool",
+	string: "str",
+};
+
 // Python's lower-case keywords: a workflow's name, with "_" for "-", names its function.
 export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
 	"and",

@@ -351,6 +351,7 @@ test("lists the menu's shortcuts", async () => {
 					"Move down⌥↓",
 					"Duplicate⌘D",
 					"Add a step after",
+					"Make a function",
 					"Delete⌫",
 				]
 			: [
@@ -358,6 +359,7 @@ test("lists the menu's shortcuts", async () => {
 					"Move downAlt+↓",
 					"DuplicateCtrl+D",
 					"Add a step after",
+					"Make a function",
 					"Delete⌫",
 				],
 	);

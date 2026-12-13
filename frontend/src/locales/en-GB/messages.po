@@ -6865,6 +6865,10 @@ msgstr "Infeasible · {detail}"
 msgid "Info"
 msgstr "Info"
 
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Inline this use"
+msgstr "Inline this use"
+
 #: src/features/expressions/expression-editor.tsx
 msgctxt "an attribute's kind"
 msgid "input"
@@ -7474,6 +7478,10 @@ msgstr "Make a copy of {name}"
 #: src/features/workflows/workflows-table.tsx
 msgid "Make a copy…"
 msgstr "Make a copy…"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Make a function"
+msgstr "Make a function"
 
 #: src/features/workflows/workflow-make-copy-dialog.tsx
 msgid "Making a copy…"

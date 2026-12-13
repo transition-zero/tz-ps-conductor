@@ -10,22 +10,47 @@ import {
 	NEW_FUNCTION_NAME,
 	NEW_PARAMETER_NAME,
 	NEW_PARAMETER_TYPE,
+	PARAMETER_TYPE_OF_KIND,
 	PYTHON_KEYWORDS,
 	VARIABLE_NAME,
 	WORKFLOW_NAME,
 } from "@/features/workflows/constants";
 import {
 	buildNodeId,
+	findNode,
+	findPlace,
+	functionBlock,
+	type IdNode,
 	insertNode,
+	listIds,
 	listNodes,
+	listShown,
 	listTakenIds,
 	type Place,
 	type StepRemoval,
+	takeOut,
 	updateNode,
 } from "@/features/workflows/form";
-import { findFlowingAt } from "@/features/workflows/scope";
-import { type Blocked, keepLowerReading } from "@/features/workflows/steps";
-import { listReads } from "@/features/workflows/values";
+import {
+	findFlowingAt,
+	findScope,
+	referenceType,
+	type Scope,
+	type Signatures,
+} from "@/features/workflows/scope";
+import {
+	type Blocked,
+	keepLowerReading,
+	nameFlowing,
+	readsByPosition,
+} from "@/features/workflows/steps";
+import {
+	buildReferenceValue,
+	listReads,
+	type Reference,
+	readReference,
+	renameOutputReads,
+} from "@/features/workflows/values";
 
 export const readFunctions = (form: WorkflowForm): WorkflowFunction[] =>
 	form.functions ?? [];
@@ -507,3 +532,306 @@ export const findResultReader = (
 			(reference) => reference.kind === "output" && reference.step === id,
 		),
 	)?.name;
+
+const LOOP_READS: ReadonlySet<Reference["kind"]> = new Set([
+	"loop_input",
+	"loop_item",
+	"pass_number",
+]);
+
+const isLoopNode = (value: ValueObject) =>
+	value.kind === "loop_until" || value.kind === "for_each";
+
+// `value` with each read of what lies outside the nodes `inside` replaced. A loop's own
+// reads in its body read inside.
+function mapOutsideReads(
+	value: unknown,
+	inside: ReadonlySet<string>,
+	replace: (reference: Reference, value: WorkflowValue) => unknown,
+	isInLoop = false,
+): unknown {
+	if (Array.isArray(value))
+		return value.map((item) =>
+			mapOutsideReads(item, inside, replace, isInLoop),
+		);
+	if (!isValueObject(value)) return value;
+	const reference = readReference(value);
+	if (reference !== undefined) {
+		const isInside =
+			(reference.kind === "output" && inside.has(reference.step)) ||
+			reference.kind === "param" ||
+			(isInLoop && LOOP_READS.has(reference.kind));
+		return isInside ? value : replace(reference, value as WorkflowValue);
+	}
+	return Object.fromEntries(
+		Object.entries(value).map(([key, field]) => [
+			key,
+			mapOutsideReads(
+				field,
+				inside,
+				replace,
+				isInLoop || (key === "body" && isLoopNode(value)),
+			),
+		]),
+	);
+}
+
+function nameParameter(reference: Reference, taken: ReadonlySet<string>) {
+	const word = (
+		reference.kind === "output"
+			? [reference.step, ...reference.attributes].join("_")
+			: reference.kind === "var" || reference.kind === "param"
+				? reference.name
+				: reference.kind === "loop_input"
+					? NETWORK_PARAMETER.name
+					: reference.kind === "loop_item"
+						? "item"
+						: reference.kind
+	)
+		.toLowerCase()
+		.replaceAll(/[^a-z0-9]+/g, "_");
+	const base = isParameterName(word) ? word : NEW_PARAMETER_NAME;
+	let name = base;
+	for (let count = 2; taken.has(name); count += 1) name = `${base}_${count}`;
+	return name;
+}
+
+function typeOfRead(
+	reference: Reference,
+	scope: Scope,
+	form: WorkflowForm,
+): string {
+	if (reference.kind === "var")
+		return (
+			form.variables.find((variable) => variable.name === reference.name)
+				?.type ?? NEW_PARAMETER_TYPE
+		);
+	if (reference.kind === "pass_number") return "int";
+	const kind = referenceType(reference, scope, form.variables)?.kind;
+	return (
+		(kind === undefined ? undefined : PARAMETER_TYPE_OF_KIND[kind]) ??
+		NEW_PARAMETER_TYPE
+	);
+}
+
+/**
+ * Turns a workflow's step or frame into a function, and puts a call of it in its place
+ * under the node's id, so what read the node reads the call. Each value it read from
+ * outside becomes a parameter the call gives, and a network flowing into it the first,
+ * `net`; its output is the result.
+ */
+export function makeFunction(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	id: string,
+	signatures: Signatures,
+): { form: WorkflowForm; callId: string; name: string } | undefined {
+	const node = findNode(form, id);
+	const place = findPlace(form, id);
+	if (
+		node === undefined ||
+		node.kind === "call" ||
+		place === undefined ||
+		place.block.function !== undefined
+	)
+		return undefined;
+	const inside = new Set(listIds({ ...form, steps: [node], functions: [] }));
+	const { type } = findFlowingAt(form, steps, place, signatures);
+	const readsFlowing =
+		type?.kind === "network" &&
+		(node.kind !== "step" || readsByPosition(node, steps));
+	const scope = findScope(form, steps, id, signatures) ?? { outputs: [] };
+	let parameters: WorkflowFunctionParameter[] = readsFlowing
+		? [NETWORK_PARAMETER]
+		: [];
+	const given: Record<string, WorkflowValue> = {};
+	const named = new Map<string, string>();
+	const mapped = mapOutsideReads(node, inside, (reference, value) => {
+		const key = JSON.stringify(value);
+		let name = named.get(key);
+		if (name === undefined) {
+			name = nameParameter(
+				reference,
+				new Set(parameters.map((parameter) => parameter.name)),
+			);
+			named.set(key, name);
+			parameters.push({ name, type: typeOfRead(reference, scope, form) });
+			given[name] = value;
+		}
+		return { $param: name };
+	}) as IdNode;
+	// A step's named input is the parameter a call gives by position.
+	const input =
+		!readsFlowing && mapped.kind === "step"
+			? readReference(mapped.input)
+			: undefined;
+	if (input?.kind === "param")
+		parameters = [
+			...parameters.filter((parameter) => parameter.name === input.name),
+			...parameters.filter((parameter) => parameter.name !== input.name),
+		];
+	const name = suggestFunctionName(form, id);
+	const innerId = buildNodeId(
+		form,
+		id,
+		listTakenIds(form, functionBlock(name)),
+		node.kind,
+	);
+	const made: WorkflowFunction = {
+		name,
+		parameters,
+		steps: [{ ...renameOutputReads(mapped, id, innerId), id: innerId }],
+		result: { $output: innerId },
+	};
+	const inputName = readsFlowing ? undefined : findInputParameter(made);
+	const { [inputName ?? ""]: callInput, ...others } = given;
+	const call: WorkflowCallNode = withArguments(
+		{
+			kind: "call",
+			id,
+			function: name,
+			...(inputName !== undefined && { input: callInput }),
+		},
+		others,
+	);
+	return {
+		form: withFunctions(
+			updateNode(form, id, () => call),
+			[...readFunctions(form), made],
+		),
+		callId: id,
+		name,
+	};
+}
+
+function putParamReads(
+	value: unknown,
+	values: ReadonlyMap<string, WorkflowValue>,
+): unknown {
+	if (Array.isArray(value))
+		return value.map((item) => putParamReads(item, values));
+	if (!isValueObject(value)) return value;
+	const reference = readReference(value);
+	if (reference?.kind === "param") return values.get(reference.name) ?? null;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, field]) => [
+			key,
+			putParamReads(field, values),
+		]),
+	);
+}
+
+function renameNodeIds(
+	value: unknown,
+	names: ReadonlyMap<string, string>,
+): unknown {
+	if (Array.isArray(value))
+		return value.map((item) => renameNodeIds(item, names));
+	if (!isValueObject(value)) return value;
+	const renamed = Object.fromEntries(
+		Object.entries(value).map(([key, field]) => [
+			key,
+			renameNodeIds(field, names),
+		]),
+	);
+	return typeof value.kind === "string" &&
+		typeof value.id === "string" &&
+		names.has(value.id)
+		? { ...renamed, id: names.get(value.id) }
+		: renamed;
+}
+
+// `value` with each read of the node `id` reading `gives` instead, a field of it reading
+// that field of what `gives` names.
+function pointReadsAt<T>(value: T, id: string, gives: unknown): T {
+	if (Array.isArray(value))
+		return value.map((item) => pointReadsAt(item, id, gives)) as T;
+	if (!isValueObject(value)) return value;
+	const reference = readReference(value);
+	if (reference?.kind === "output" && reference.step === id) {
+		const given = readReference(gives);
+		if (given?.kind === "output")
+			return buildReferenceValue({
+				...given,
+				attributes: [...given.attributes, ...reference.attributes],
+			}) as T;
+		return reference.attributes.length === 0 ? (gives as T) : value;
+	}
+	return Object.fromEntries(
+		Object.entries(value).map(([key, field]) => [
+			key,
+			pointReadsAt(field, id, gives),
+		]),
+	) as T;
+}
+
+/**
+ * Puts a copy of the function's steps in place of the call `callId`, under fresh ids,
+ * each parameter read as the call gives it, else as its default; the first `Network` as
+ * the call's input, else what flows in. Whatever read the call reads what the result
+ * names.
+ */
+export function inlineCall(form: WorkflowForm, callId: string): WorkflowForm {
+	const call = findNode(form, callId);
+	const place = findPlace(form, callId);
+	const held =
+		call?.kind === "call" ? findFunction(form, call.function) : undefined;
+	if (call?.kind !== "call" || held === undefined || place === undefined)
+		return form;
+	const inputName = findInputParameter(held);
+	const values = new Map<string, WorkflowValue>();
+	for (const parameter of held.parameters) {
+		const value =
+			call.arguments !== undefined &&
+			Object.hasOwn(call.arguments, parameter.name)
+				? call.arguments[parameter.name]
+				: parameter.name === inputName
+					? (call.input ?? nameFlowing(form, place))
+					: parameter.default;
+		if (value !== undefined) values.set(parameter.name, value);
+	}
+	const taken = listTakenIds(form, place.block);
+	const names = new Map<string, string>();
+	for (const inner of listNodes({
+		...form,
+		steps: held.steps,
+		functions: [],
+	})) {
+		const next = buildNodeId(form, inner.id, taken, inner.kind);
+		taken.add(next);
+		names.set(inner.id, next);
+	}
+	const copy = (value: unknown) => {
+		let renamed = putParamReads(value, values);
+		for (const [from, to] of names)
+			renamed = renameOutputReads(renamed, from, to);
+		return renameNodeIds(renamed, names);
+	};
+	const nodes = listShown(copy(held.steps) as IdNode[]);
+	const [first] = nodes;
+	if (
+		inputName !== undefined &&
+		call.input !== undefined &&
+		first !== undefined
+	)
+		if (first.kind === "step" && first.input === undefined)
+			nodes[0] = { ...first, input: call.input };
+		else if (first.kind === "for_each" && first.start == null)
+			nodes[0] = { ...first, start: call.input };
+	let next = takeOut(form, callId);
+	nodes.forEach((node, index) => {
+		next = insertNode(next, { ...place, index: place.index + index }, node);
+	});
+	const gives = copy(held.result);
+	return {
+		...next,
+		steps: pointReadsAt(next.steps, callId, gives),
+		...(next.functions !== undefined && {
+			functions: next.functions.map((fn) => ({
+				...fn,
+				steps: pointReadsAt(fn.steps, callId, gives),
+				result: pointReadsAt(fn.result, callId, gives),
+			})),
+		}),
+	};
+}

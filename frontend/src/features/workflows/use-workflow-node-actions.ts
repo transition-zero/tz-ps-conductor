@@ -4,6 +4,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import { useContext } from "react";
 import {
+	findNode,
 	findPlace,
 	type Gap,
 	getBlock,
@@ -13,7 +14,12 @@ import {
 	moveToGap,
 	removeNode,
 } from "@/features/workflows/form";
-import { findResultReader } from "@/features/workflows/functions";
+import {
+	findFunction,
+	findResultReader,
+	inlineCall,
+	makeFunction,
+} from "@/features/workflows/functions";
 import { joinPath, splitPath } from "@/features/workflows/run-keys";
 import { findStopTestBreak } from "@/features/workflows/scope";
 import {
@@ -23,7 +29,9 @@ import {
 	readsByPosition,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { useWorkflowFunctionSelection } from "@/features/workflows/use-workflow-function-selection";
 import {
 	gapKey,
 	useWorkflowPicker,
@@ -48,7 +56,10 @@ export function useWorkflowNodeActions(path: string) {
 	const navigate = routeApi.useNavigate();
 	const selected = routeApi.useSearch({ select: (search) => search.step });
 	const stop = useContext(WorkflowTreeStop);
+	const signatures = useFunctionSignatures();
+	const { select: selectFunction } = useWorkflowFunctionSelection();
 	const place = form === null ? undefined : findPlace(form, id);
+	const node = form === null ? undefined : findNode(form, id);
 	const shown =
 		form === null || place === undefined
 			? []
@@ -102,6 +113,34 @@ export function useWorkflowNodeActions(path: string) {
 		canMoveUp: place !== undefined && place.index > 0,
 		canMoveDown: place !== undefined && place.index < shown.length - 1,
 		hasCatalog: steps !== undefined,
+		canMakeFunction:
+			calls.length === 0 &&
+			place?.block.function === undefined &&
+			node !== undefined &&
+			node.kind !== "call",
+		canInline:
+			form !== null &&
+			node?.kind === "call" &&
+			findFunction(form, node.function) !== undefined,
+		makeFunction: () => {
+			if (steps === undefined) return;
+			let name: string | undefined;
+			edit((current) => {
+				const made = makeFunction(current, steps, id, signatures);
+				name = made?.name;
+				return made?.form ?? current;
+			});
+			if (name !== undefined) selectFunction(name);
+		},
+		inline: () => {
+			edit((current) => inlineCall(current, id));
+			const held = selected === undefined ? undefined : splitPath(selected);
+			if (held !== undefined && (held.id === id || held.calls.includes(id)))
+				void navigate({
+					search: (prev) => ({ ...prev, step: undefined }),
+					replace: true,
+				});
+		},
 		moveUp: () => move((current) => moveNode(current, id, -1)),
 		moveDown: () => move((current) => moveNode(current, id, 1)),
 		// Resolved in the form the edit is given, so a gap another tab's write removed

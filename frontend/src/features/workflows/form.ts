@@ -501,8 +501,8 @@ export function insertNode(
 	});
 }
 
-// Takes a node out and leaves every read of it as it was, as a move does.
-function takeOut(form: WorkflowForm, id: string): WorkflowForm {
+/** Takes a node out and leaves every read of it as it was, as a move does. */
+export function takeOut(form: WorkflowForm, id: string): WorkflowForm {
 	const place = findPlace(form, id);
 	if (place === undefined) return form;
 	return changeBlock(form, place.block, (nodes) =>

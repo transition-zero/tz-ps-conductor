@@ -297,9 +297,11 @@ export function readsByPosition(
 	);
 }
 
-// What a node reading by position at `place` reads, named: the node above, else the
-// loop's input at a loop body's start, else what flows into the If at a branch's start.
-function nameFlowing(
+/**
+ * What a node reading by position at `place` reads, named: the node above, else the
+ * loop's input at a loop body's start, else what flows into the If at a branch's start.
+ */
+export function nameFlowing(
 	form: WorkflowForm,
 	place: Place,
 ): { $output: string } | { $loop_input: Record<string, never> } | undefined {
