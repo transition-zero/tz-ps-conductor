@@ -458,6 +458,34 @@ test("shows the server's refusal of a name", async () => {
 	expect(field).toHaveAttribute("aria-invalid", "true");
 });
 
+test("says a workflow with a run in progress is not renamed", async () => {
+	// Arrange
+	serve({
+		answer: () =>
+			problem(
+				409,
+				"/problems/workflow-run-in-progress",
+				"the workflow 'raise-gas' of the project 'Demo' has the run 'b2b2' in progress.",
+			),
+	});
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"A run of this workflow is in progress. Wait for it to end, or cancel it, and rename again.",
+		),
+	).toBeVisible();
+	expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+});
+
 test("shows any other refusal above the field", async () => {
 	// Arrange
 	serve({
