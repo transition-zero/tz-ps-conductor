@@ -22,5 +22,5 @@ def run_function[T](
             output = run_module_function(function, *arguments, **keywords)
         rows.record_loop_output(output)
         get_active_preview_writer(f"the call {id!r}")(rows.key, output)
-        rows.record_succeeded()
+        rows.record_call_ended()
         return output

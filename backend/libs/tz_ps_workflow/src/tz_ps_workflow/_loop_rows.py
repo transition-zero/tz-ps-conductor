@@ -69,6 +69,9 @@ class LoopRows:
     def record_succeeded(self) -> None:
         self.report.record_step_succeeded(self.key)
 
+    def record_call_ended(self) -> None:
+        self.report.record_call_ended(self.key)
+
     def record_not_converged(self) -> None:
         self.report.record_step_ended(self.key, StepStatus.NOT_CONVERGED)
 
