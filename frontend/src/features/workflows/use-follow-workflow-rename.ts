@@ -42,6 +42,9 @@ export function useFollowWorkflowRename(
 		let isListening = true;
 		// The name the editor is moving to, which a rename heard during a read starts from.
 		let following = workflow;
+		// Taken when the first rename of a chain is heard, so an edit made between two
+		// renames of the chain is not taken for the state before them.
+		let chainRevision: number | undefined;
 		const unsubscribe = subscribeWorkflowRenamed(async (renamed) => {
 			if (
 				renamed.project !== project ||
@@ -67,7 +70,7 @@ export function useFollowWorkflowRename(
 				(renamed.moved !== "moved" && renamed.moved !== "none")
 			)
 				return stay();
-			const revision = lastRevision();
+			if (following === workflow) chainRevision = lastRevision();
 			following = renamed.to;
 			// Noted before the read, so a run it reads under the new name is still this one's.
 			noteFollowedRename(renamed);
@@ -97,7 +100,7 @@ export function useFollowWorkflowRename(
 			if (
 				!isListening ||
 				isUnwritten() ||
-				(edited !== undefined && edited !== revision)
+				(edited !== undefined && edited !== chainRevision)
 			) {
 				forgetFollowedRename(renamed);
 				if (isListening) stay();
