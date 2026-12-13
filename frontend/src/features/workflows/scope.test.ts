@@ -10,6 +10,7 @@ import {
 	removeNode,
 } from "@/features/workflows/form";
 import {
+	describeSignature,
 	findFlowingAt,
 	findScope,
 	findStopTestBreak,
@@ -255,6 +256,31 @@ describe("inside a function", () => {
 	const signatures = new Map(
 		TOP_UP_GAS_SIGNATURES.map((signature) => [signature.name, signature]),
 	);
+
+	test("reads a function's parameters from the form when its last signature is stale", () => {
+		// Arrange
+		const form = {
+			...TOP_UP_GAS,
+			functions: (TOP_UP_GAS.functions ?? []).map((held) => ({
+				...held,
+				parameters: held.parameters.map((parameter) =>
+					parameter.name === "mw" ? { ...parameter, name: "power" } : parameter,
+				),
+			})),
+		};
+
+		// Act
+		const signature = describeSignature(form, "add-gas", signatures);
+
+		// Assert
+		expect(signature?.parameters.map((parameter) => parameter.name)).toEqual([
+			"net",
+			"power",
+		]);
+		expect(signature?.parameters[0]?.is_keyword_only).toBe(false);
+		expect(signature?.parameters[1]?.type.kind).toBe("number");
+		expect(signature?.output.kind).toBe("network");
+	});
 
 	test("scopes a function's step to its parameters", () => {
 		// Act

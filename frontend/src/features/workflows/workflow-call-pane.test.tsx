@@ -1,6 +1,8 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, test } from "vitest";
 import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
@@ -125,4 +127,50 @@ test("refuses the id recorded for a step in a function", async () => {
 		),
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();
+});
+
+test("names a call's argument as the function's parameter renamed since the last check", async () => {
+	// Arrange
+	const sent: WorkflowForm[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push(body.workflow);
+			const saved = storedWorkflow("top-up-gas", body.workflow, 3);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation:
+			"/projects/Demo/workflows/top-up-gas?tab=step&function=add-gas",
+	});
+	const name = await (await pane()).findByRole("textbox", {
+		name: "Name of mw",
+	});
+	name.focus();
+	(name as HTMLInputElement).select();
+	await typeIn(name, "power{Enter}");
+	await waitFor(() =>
+		expect(draftForm()?.steps[1]).toMatchObject({ arguments: { power: 10 } }),
+	);
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "top-up-gas" },
+		search: { tab: "step", step: "head-start" },
+	});
+	const box = await (await pane()).findByLabelText("Power");
+	box.focus();
+	(box as HTMLInputElement).select();
+
+	// Act
+	await typeIn(box, "15");
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.steps[1]).toMatchObject({ arguments: { power: 15 } });
+	expect(sent[0]?.steps[1]).not.toHaveProperty("arguments.mw");
 });

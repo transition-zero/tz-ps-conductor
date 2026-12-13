@@ -131,32 +131,47 @@ export const parameterType = (
 export type Signatures = ReadonlyMap<string, WorkflowFunctionSignature>;
 
 /**
- * The signature of the function `name`: as `signatures` give it, else, for a function
- * the last check did not see, its parameters as the form types them and an output not
- * known. Undefined when the form holds no such function. A first `Network` is the one
- * parameter a call gives by position.
+ * The signature of the function `name`: as `signatures` give it while its parameters
+ * are still the form's, by name and in order. Else its parameters as the form types
+ * them, keeping the known type of one whose name and kind still match, and the known
+ * output, else an output not known. Undefined when the form holds no such function. A
+ * first `Network` is the one parameter a call gives by position.
  */
 export function describeSignature(
 	form: WorkflowForm,
 	name: string,
 	signatures: Signatures = new Map(),
 ): WorkflowFunctionSignature | undefined {
-	const known = signatures.get(name);
-	if (known !== undefined) return known;
 	const held = form.functions?.find((each) => each.name === name);
 	if (held === undefined) return undefined;
+	const known = signatures.get(name);
+	if (
+		known !== undefined &&
+		known.parameters.length === held.parameters.length &&
+		known.parameters.every(
+			(parameter, index) => parameter.name === held.parameters[index]?.name,
+		)
+	)
+		return known;
+	const typeOf = (parameter: WorkflowFunctionParameter) => {
+		const type = parameterType(parameter);
+		const same = known?.parameters.find(
+			(each) => each.name === parameter.name,
+		)?.type;
+		return same?.kind === type.kind ? same : type;
+	};
 	return {
 		name,
 		parameters: held.parameters.map((parameter, index) => ({
 			name: parameter.name,
-			type: parameterType(parameter),
+			type: typeOf(parameter),
 			is_required: !Object.hasOwn(parameter, "default"),
 			is_keyword_only: index > 0 || parameter.type !== NETWORK_TYPE,
 			...(Object.hasOwn(parameter, "default") && {
 				default: parameter.default,
 			}),
 		})),
-		output: UNKNOWN_TYPE,
+		output: known?.output ?? UNKNOWN_TYPE,
 	};
 }
 
