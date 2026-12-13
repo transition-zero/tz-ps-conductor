@@ -901,3 +901,21 @@ test("counts only the runs it moved while the new name's runs are read again", a
 	expect(screen.queryByRole("button", { name: "Show older runs" })).toBeNull();
 	release();
 });
+
+test("follows a rename of a stored workflow opened at a draft's address", async () => {
+	// Arrange
+	serve();
+	const { router } = await open("?draft=true");
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).toEqual({});
+});
