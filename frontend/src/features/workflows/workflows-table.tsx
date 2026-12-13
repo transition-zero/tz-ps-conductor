@@ -135,7 +135,7 @@ function ActionsCell({ data }: Cell) {
 							<FolderOpenIcon />
 							{t`Open`}
 						</DropdownMenuItem>
-						<DropdownMenuItem onClick={rename}>
+						<DropdownMenuItem disabled={isWriting} onClick={rename}>
 							<PencilIcon />
 							{t`Rename…`}
 						</DropdownMenuItem>

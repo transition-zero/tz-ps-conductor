@@ -3015,6 +3015,31 @@ test("offers no Rename on a row while a save of its workflow is sent", async () 
 	).toHaveAttribute("aria-disabled", "true");
 });
 
+test("offers no Rename on an unsaved row while its first save is sent", async () => {
+	// Arrange
+	serveWorkflows([]);
+	await draftWorkflow("sweep");
+	const { queryClient } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	void queryClient
+		.getMutationCache()
+		.build(queryClient, {
+			mutationKey: saveMutationKey("Aurelia", "sweep"),
+			mutationFn: () => new Promise<never>(() => {}),
+		})
+		.execute(undefined);
+
+	// Act
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for sweep" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
 test("offers Open, Rename and Discard on an unsaved row", async () => {
 	// Arrange
 	serveWorkflows([]);
