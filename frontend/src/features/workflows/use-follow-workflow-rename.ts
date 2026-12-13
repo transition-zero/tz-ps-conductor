@@ -26,7 +26,8 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 /**
  * Moves the editor to the new name when another tab or window renames the workflow it
  * shows. The changes there moved with the rename, so leaving the old name does not ask.
- * An edit made here and not yet written did not move, so the editor then stays and says so.
+ * An edit made here and not yet written, or made since the rename was heard, did not move,
+ * so the editor then stays and says so.
  */
 export function useFollowWorkflowRename(
 	project: string,
@@ -45,11 +46,13 @@ export function useFollowWorkflowRename(
 				renamed.isDraft !== (opens === "draft")
 			)
 				return;
+			const key = historyKey(project, workflow, opens);
 			const isUnwritten = () =>
-				Object.hasOwn(
-					useWorkflowDrafts.getState().unwritten,
-					historyKey(project, workflow, opens),
-				);
+				Object.hasOwn(useWorkflowDrafts.getState().unwritten, key);
+			const lastRevision = () => {
+				const { revisions } = useWorkflowDrafts.getState();
+				return Object.hasOwn(revisions, key) ? revisions[key]?.last : undefined;
+			};
 			const stay = () =>
 				toast.add({
 					title: t`${workflow} was renamed to ${renamed.to} in another window.`,
@@ -57,6 +60,7 @@ export function useFollowWorkflowRename(
 					type: "warning",
 				});
 			if (isUnwritten()) return stay();
+			const revision = lastRevision();
 			// Noted before the read, so a run it reads under the new name is still this one's.
 			noteFollowedRename(renamed);
 			// Read again before following, so the run shown is not taken for another
@@ -79,8 +83,13 @@ export function useFollowWorkflowRename(
 					),
 				]);
 			}
-			// An edit made during the read did not move either.
-			if (!isListening || isUnwritten()) {
+			// An edit made during the read did not move either, written since or not.
+			const edited = lastRevision();
+			if (
+				!isListening ||
+				isUnwritten() ||
+				(edited !== undefined && edited !== revision)
+			) {
 				forgetFollowedRename(renamed);
 				if (isListening) stay();
 				return;

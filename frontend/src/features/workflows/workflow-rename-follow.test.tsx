@@ -439,6 +439,61 @@ test("stays with changes made while it reads the moved runs again", async () => 
 	);
 });
 
+test("stays with changes made and written while it reads the moved runs again", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	server.use(
+		getListWorkflowRunsMockHandler(async () => {
+			if (isHeld) {
+				reads += 1;
+				await reading;
+			}
+			return { items: [], total: 0, limit: 10, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	isHeld = true;
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => ({ ...form, variables: [] }),
+				{
+					base: { form: RAISE_GAS, baseVersionId: "raise-gas-v7" },
+				},
+			),
+	);
+	await waitFor(() =>
+		expect(useWorkflowDrafts.getState().unwritten).toEqual({}),
+	);
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"raise-gas was renamed to raise-gas-price in another window.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
 test("leaves a notebook run of the old name under that name when it follows", async () => {
 	// Arrange
 	const notebook = workflowRun({ workflow_version_id: null });
