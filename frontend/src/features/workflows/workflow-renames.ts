@@ -77,3 +77,20 @@ export function forgetFollowedRename(renamed: WorkflowRenamed): void {
 			followedKey(renamed.project, renamed.from, renamed.isDraft),
 		);
 }
+
+/** Forgets each rename into `to` once the editor shows it. */
+export function forgetRenamesFollowedTo(
+	project: string,
+	to: string,
+	isDraft: boolean,
+): void {
+	for (const [key, held] of followed) {
+		const [heldProject, , heldIsDraft] = JSON.parse(key) as [
+			string,
+			string,
+			boolean,
+		];
+		if (heldProject === project && heldIsDraft === isDraft && held === to)
+			followed.delete(key);
+	}
+}

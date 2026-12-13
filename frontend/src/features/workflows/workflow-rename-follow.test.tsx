@@ -28,6 +28,7 @@ import {
 	newerOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { isFollowedRename } from "@/features/workflows/workflow-renames";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
@@ -151,6 +152,34 @@ test("forgets the old name's workflow and reads the project's workflows again wh
 		expect(
 			queryClient.getQueryData(getGetWorkflowQueryKey("Demo", "raise-gas")),
 		).toBeUndefined(),
+	);
+});
+
+test("forgets a rename once it has followed it", async () => {
+	// Arrange
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	await waitFor(() =>
+		expect(
+			isFollowedRename({
+				project: "Demo",
+				from: "raise-gas",
+				to: "raise-gas-price",
+				isDraft: false,
+			}),
+		).toBe(false),
 	);
 });
 

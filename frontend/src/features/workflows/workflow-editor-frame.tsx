@@ -51,7 +51,10 @@ import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
-import { isFollowedRename } from "@/features/workflows/workflow-renames";
+import {
+	forgetRenamesFollowedTo,
+	isFollowedRename,
+} from "@/features/workflows/workflow-renames";
 import { WorkflowRunBanner } from "@/features/workflows/workflow-run-banner";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
 import { WorkflowRunSteps } from "@/features/workflows/workflow-run-steps";
@@ -106,6 +109,10 @@ export function WorkflowEditorFrame() {
 		});
 	} else if (isHandedOver && !mounted.isHandedOver)
 		setMounted({ ...mounted, isHandedOver });
+	useEffect(
+		() => forgetRenamesFollowedTo(project, workflow, opens === "draft"),
+		[project, workflow, opens],
+	);
 	useEffect(
 		() => () => {
 			const { handovers, forget, endHandover } = useWorkflowSaved.getState();
