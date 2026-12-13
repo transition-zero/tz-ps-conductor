@@ -14,6 +14,7 @@ import {
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useTypeWords } from "@/features/workflows/use-type-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { buildReferenceValue } from "@/features/workflows/values";
@@ -34,9 +35,12 @@ export function WorkflowMismatchChip({
 	const typeWords = useTypeWords();
 	const { form, edit } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const signatures = useFunctionSignatures();
 	const input = findInputParameter(step);
 	if (input === undefined) return null;
-	const scope = (form && findScope(form, steps, node.id)) ?? { outputs: [] };
+	const scope = (form && findScope(form, steps, node.id, signatures)) ?? {
+		outputs: [],
+	};
 	const label = stepLabel(step);
 	const reads = typeWords(flowing);
 	const takes = typeWords(input.type);

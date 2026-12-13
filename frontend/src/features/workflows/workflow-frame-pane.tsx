@@ -25,6 +25,7 @@ import {
 } from "@/features/workflows/scope";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useFrameWords } from "@/features/workflows/use-frame-words";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { useWorkflowFrameEdit } from "@/features/workflows/use-workflow-frame-edit";
@@ -95,11 +96,13 @@ export function WorkflowFramePane({
 	const { form, edit } = useWorkflowEditing();
 	const editFrame = useWorkflowFrameEdit();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const signatures = useFunctionSignatures();
 	const problems = useStepProblems(node.id);
 	const actions = useWorkflowNodeActions(node.id);
 	const words = useFrameWords();
 	const variables = form?.variables ?? [];
-	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
+	const scope: Scope = (form &&
+		findScope(form, steps, node.id, signatures)) ?? {
 		outputs: [],
 	};
 	const problemsOf = (field: FrameField) =>
@@ -120,7 +123,7 @@ export function WorkflowFramePane({
 	let fields: ReactNode;
 	if (node.kind === "loop_until") {
 		const endScope =
-			form === null ? scope : findTestScope(form, steps, node.id);
+			form === null ? scope : findTestScope(form, steps, node.id, signatures);
 		const tests = listFinishedWhen(node);
 		const shown = tests.length === 0 ? [undefined] : tests;
 		const isNumbered = shown.length > 1;

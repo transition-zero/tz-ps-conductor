@@ -8793,6 +8793,10 @@ msgstr "Pagination"
 msgid "Paragraph"
 msgstr "Paragraph"
 
+#: src/features/workflows/workflow-reference-menu.tsx
+msgid "Parameters"
+msgstr "Parameters"
+
 #: src/features/shell/error-page.tsx
 msgid "Part of Conductor couldn't be loaded"
 msgstr "Part of Conductor couldn't be loaded"

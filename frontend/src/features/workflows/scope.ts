@@ -1,9 +1,12 @@
 import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunctionParameter } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionParameter";
+import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import { NETWORK_TYPE } from "@/features/workflows/constants";
 import {
 	addFinishedWhen,
 	findNode,
@@ -27,9 +30,16 @@ export interface ScopeOutput {
 	isFrame?: boolean;
 }
 
+export interface ScopeParam {
+	name: string;
+	type: WorkflowStepValueType;
+}
+
 /** What a value of one node may read besides the inputs, as the server's check rules it. */
 export interface Scope {
 	outputs: ScopeOutput[];
+	// Set only inside a function, whose nodes read its parameters and never the inputs.
+	params?: readonly ScopeParam[];
 	// Set only in a loop body.
 	loopInput?: WorkflowStepValueType;
 	// Set only in the body of a for each, and not in a loop inside it.
@@ -107,6 +117,48 @@ export const variableType = (
 		: "enum",
 	is_nullable: false,
 });
+
+const NETWORK: WorkflowStepValueType = { kind: "network", is_nullable: false };
+
+export const parameterType = (
+	parameter: WorkflowFunctionParameter,
+): WorkflowStepValueType =>
+	parameter.type === NETWORK_TYPE
+		? NETWORK
+		: variableType({ name: parameter.name, type: parameter.type });
+
+/** Each function's signature as the last check that answered gave it, by name. */
+export type Signatures = ReadonlyMap<string, WorkflowFunctionSignature>;
+
+/**
+ * The signature of the function `name`: as `signatures` give it, else, for a function
+ * the last check did not see, its parameters as the form types them and an output not
+ * known. Undefined when the form holds no such function. A first `Network` is the one
+ * parameter a call gives by position.
+ */
+export function describeSignature(
+	form: WorkflowForm,
+	name: string,
+	signatures: Signatures = new Map(),
+): WorkflowFunctionSignature | undefined {
+	const known = signatures.get(name);
+	if (known !== undefined) return known;
+	const held = form.functions?.find((each) => each.name === name);
+	if (held === undefined) return undefined;
+	return {
+		name,
+		parameters: held.parameters.map((parameter, index) => ({
+			name: parameter.name,
+			type: parameterType(parameter),
+			is_required: !Object.hasOwn(parameter, "default"),
+			is_keyword_only: index > 0 || parameter.type !== NETWORK_TYPE,
+			...(Object.hasOwn(parameter, "default") && {
+				default: parameter.default,
+			}),
+		})),
+		output: UNKNOWN_TYPE,
+	};
+}
 
 // What fills a number as Python's subclassing and its int-for-float rule allow.
 const NUMBERS: Record<string, readonly string[]> = {
@@ -249,6 +301,7 @@ export function referenceType(
 ): WorkflowStepValueType | undefined {
 	switch (reference?.kind) {
 		case "var": {
+			if (scope.params !== undefined) return undefined;
 			const variable = variables.find((held) => held.name === reference.name);
 			return variable === undefined ? undefined : variableType(variable);
 		}
@@ -260,6 +313,8 @@ export function referenceType(
 				type = type?.kind === "unknown" ? type : fieldOf(type, attribute);
 			return type;
 		}
+		case "param":
+			return scope.params?.find((param) => param.name === reference.name)?.type;
 		case "loop_input":
 			return scope.loopInput;
 		case "loop_item":
@@ -269,7 +324,8 @@ export function referenceType(
 	}
 }
 
-// Visits every node with the scope it reads in; `owner` is the frame whose block holds it.
+// Visits every node with the scope it reads in, the workflow's first, then each
+// function's; `owner` is the frame whose block holds it.
 function walkScopes(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
@@ -279,6 +335,7 @@ function walkScopes(
 		owner: string | null,
 		flowing: WorkflowStepValueType | undefined,
 	) => void,
+	signatures?: Signatures,
 ) {
 	const block = (
 		nodes: readonly WorkflowNode[],
@@ -296,6 +353,9 @@ function walkScopes(
 				case "step":
 					gives = findStep(steps, node.step)?.output ?? UNKNOWN_TYPE;
 					break;
+				case "call":
+					gives = describeSignature(form, node.function, signatures)?.output;
+					break;
 				case "loop_until": {
 					const loopInput = flowing ?? UNKNOWN_TYPE;
 					const previousSteps = node.body.flatMap((held) =>
@@ -305,6 +365,7 @@ function walkScopes(
 						node.body,
 						{
 							outputs: [],
+							...(scope.params !== undefined && { params: scope.params }),
 							loopInput,
 							previousSteps,
 							loopKeywords: addLoopKeywords(scope, node),
@@ -335,6 +396,7 @@ function walkScopes(
 						node.body,
 						{
 							outputs: [],
+							...(scope.params !== undefined && { params: scope.params }),
 							loopInput,
 							loopItem,
 							loopKeywords: addLoopKeywords(scope, node),
@@ -363,6 +425,19 @@ function walkScopes(
 		return flowing;
 	};
 	block(form.steps, { outputs: [] }, undefined, null);
+	for (const held of form.functions ?? []) {
+		const params = held.parameters.map((parameter) => ({
+			name: parameter.name,
+			type: parameterType(parameter),
+		}));
+		const first = held.parameters[0];
+		block(
+			held.steps,
+			{ outputs: [], params },
+			first?.type === NETWORK_TYPE ? NETWORK : undefined,
+			null,
+		);
+	}
 }
 
 /**
@@ -374,11 +449,17 @@ export function findScope(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	id: string,
+	signatures?: Signatures,
 ): Scope | undefined {
 	let found: Scope | undefined;
-	walkScopes(form, steps, (node, scope) => {
-		if (node.kind !== "finished_when" && node.id === id) found = scope;
-	});
+	walkScopes(
+		form,
+		steps,
+		(node, scope) => {
+			if (node.kind !== "finished_when" && node.id === id) found = scope;
+		},
+		signatures,
+	);
 	return found;
 }
 
@@ -394,6 +475,7 @@ export function findFlowingAt(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	place: Place,
+	signatures?: Signatures,
 ): {
 	type: WorkflowStepValueType | undefined;
 	scope: Scope;
@@ -406,12 +488,17 @@ export function findFlowingAt(
 	});
 	let type: WorkflowStepValueType | undefined;
 	let scope: Scope = { outputs: [] };
-	walkScopes(probed, steps, (node, read, __, flowing) => {
-		if (node.kind !== "finished_when" && node.id === PROBE) {
-			type = flowing;
-			scope = read;
-		}
-	});
+	walkScopes(
+		probed,
+		steps,
+		(node, read, __, flowing) => {
+			if (node.kind !== "finished_when" && node.id === PROBE) {
+				type = flowing;
+				scope = read;
+			}
+		},
+		signatures,
+	);
 	const above =
 		place.index > 0
 			? listShown(getBlock(form, place.block))[place.index - 1]?.id
@@ -428,11 +515,17 @@ export function findFinishedWhenScopes(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	id: string,
+	signatures?: Signatures,
 ): Scope[] {
 	const found: Scope[] = [];
-	walkScopes(form, steps, (node, scope, owner) => {
-		if (node.kind === "finished_when" && owner === id) found.push(scope);
-	});
+	walkScopes(
+		form,
+		steps,
+		(node, scope, owner) => {
+			if (node.kind === "finished_when" && owner === id) found.push(scope);
+		},
+		signatures,
+	);
 	return found;
 }
 
@@ -445,9 +538,12 @@ export function findTestScope(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	id: string,
+	signatures?: Signatures,
 ): Scope {
 	return (
-		findFinishedWhenScopes(addFinishedWhen(form, id), steps, id).at(-1) ?? {
+		findFinishedWhenScopes(addFinishedWhen(form, id), steps, id, signatures).at(
+			-1,
+		) ?? {
 			outputs: [],
 		}
 	);
@@ -541,7 +637,7 @@ export function isIfKept(
 export interface ReferenceOffer {
 	reference: Reference;
 	type: WorkflowStepValueType | undefined;
-	group: "inputs" | "steps" | "loop";
+	group: "inputs" | "parameters" | "steps" | "loop";
 	// The loop whose call takes this input's name as a keyword, which its body cannot read.
 	takenBy?: string;
 }
@@ -557,16 +653,24 @@ export function listReferenceOffers(
 	options: { isLoopTest?: boolean } = {},
 ): { fitting: ReferenceOffer[]; other: ReferenceOffer[] } {
 	const offers: ReferenceOffer[] = [
-		...variables.map(
-			(variable): ReferenceOffer => ({
-				reference: { kind: "var", name: variable.name },
-				type: variableType(variable),
-				group: "inputs",
-				takenBy: isLoopKeyword(scope, variable.name)
-					? scope.loopKeywords?.[variable.name]
-					: undefined,
-			}),
-		),
+		...(scope.params === undefined
+			? variables.map(
+					(variable): ReferenceOffer => ({
+						reference: { kind: "var", name: variable.name },
+						type: variableType(variable),
+						group: "inputs",
+						takenBy: isLoopKeyword(scope, variable.name)
+							? scope.loopKeywords?.[variable.name]
+							: undefined,
+					}),
+				)
+			: scope.params.map(
+					(param): ReferenceOffer => ({
+						reference: { kind: "param", name: param.name },
+						type: param.type,
+						group: "parameters",
+					}),
+				)),
 		...scope.outputs.flatMap((output): ReferenceOffer[] => [
 			{
 				reference: { kind: "output", step: output.id, attributes: [] },

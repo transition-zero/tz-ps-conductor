@@ -3,6 +3,7 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import {
 	findNode,
 	listBlocks,
+	listNodes,
 	SAVE_STEP,
 	SAVE_TARGETS,
 } from "@/features/workflows/form";
@@ -10,6 +11,8 @@ import {
 export interface WorkflowProblem {
 	message: string;
 	stepId?: string;
+	// Set only for a refusal of the function itself, not of a node inside it.
+	functionName?: string;
 	parameter?: string;
 	// Code points into the parameter's expression.
 	position?: number;
@@ -29,30 +32,73 @@ export interface PlaceableError {
 
 const IN_WORKFLOW = "body.workflow.";
 
+const readIndex = (part: string | undefined) =>
+	part !== undefined && /^\d+$/.test(part) ? Number(part) : undefined;
+
+interface Located {
+	stepId?: string;
+	functionName?: string;
+	parameter?: string;
+}
+
+// The keyword, argument or, for a call's `input`, the first parameter that `field` names.
+function readParameter(
+	node: WorkflowNode,
+	field: string | undefined,
+	name: string | undefined,
+	form: WorkflowForm,
+): string | undefined {
+	if (node.kind === "call") {
+		if (field === "arguments") return name;
+		if (field === "input")
+			return form.functions?.find((held) => held.name === node.function)
+				?.parameters[0]?.name;
+		return undefined;
+	}
+	return field === "keywords" ? name : undefined;
+}
+
 /**
  * The innermost node with an id on a refusal's `location`, and the keyword of that node
- * the path goes through. A location outside `body.workflow` names no node.
+ * the path goes through; else, for a location on a function but in none of its nodes,
+ * that function, and the parameter it names. A location outside `body.workflow` names
+ * neither. The indexes are those of the form the refusal answers.
  * @example readLocated("body.workflow.steps.1.body.2.keywords.p_nom", form) // { stepId: "raise", parameter: "p_nom" }
  */
-function readLocated(
-	location: string,
-	form: WorkflowForm,
-): { stepId?: string; parameter?: string } {
+function readLocated(location: string, form: WorkflowForm): Located {
 	if (!location.startsWith(IN_WORKFLOW)) return {};
-	const [first, ...path] = location.slice(IN_WORKFLOW.length).split(".");
+	let [first, ...path] = location.slice(IN_WORKFLOW.length).split(".");
 	let nodes: readonly WorkflowNode[] | undefined =
 		first === "steps" ? form.steps : undefined;
-	let found: { stepId?: string; parameter?: string } = {};
+	let found: Located = {};
+	if (first === "functions") {
+		const held = form.functions?.[readIndex(path[0]) ?? -1];
+		if (held === undefined) return {};
+		if (path[1] !== "steps") {
+			const parameter =
+				path[1] === "parameters"
+					? held.parameters[readIndex(path[2]) ?? -1]?.name
+					: undefined;
+			return {
+				functionName: held.name,
+				...(parameter !== undefined && { parameter }),
+			};
+		}
+		nodes = held.steps;
+		path = path.slice(2);
+		found = { functionName: held.name };
+	}
 	for (let at = 0; nodes !== undefined && at < path.length; at += 2) {
-		const index = path[at] ?? "";
-		const node = /^\d+$/.test(index) ? nodes[Number(index)] : undefined;
+		const index = readIndex(path[at]);
+		const node = index === undefined ? undefined : nodes[index];
 		if (node === undefined) break;
-		if ("id" in node && typeof node.id === "string")
+		if ("id" in node && typeof node.id === "string") {
+			const parameter = readParameter(node, path[at + 1], path[at + 2], form);
 			found = {
 				stepId: node.id,
-				...(path[at + 1] === "keywords" &&
-					path[at + 2] !== undefined && { parameter: path[at + 2] }),
+				...(parameter !== undefined && { parameter }),
 			};
+		}
 		nodes = listBlocks(node).find(([branch]) => branch === path[at + 1])?.[1];
 	}
 	return found;
@@ -63,7 +109,8 @@ const MISSING_ARGUMENT = /missing a required argument: '([^']+)'/;
 /**
  * Where a refusal belongs: on the step it names, else the one its `location` points
  * into, and on the parameter it names, else the keyword of that step its `location`
- * points into, else the one a missing-argument message quotes.
+ * points into, else the one a missing-argument message quotes. A refusal of a function
+ * but of none of its nodes belongs on that function.
  * A step the form no longer holds leaves it unplaced.
  */
 export function placeProblem(
@@ -73,6 +120,15 @@ export function placeProblem(
 ): WorkflowProblem {
 	const located = readLocated(error.location, form);
 	const stepId = error.step_id ?? located.stepId;
+	if (stepId === undefined && located.functionName !== undefined) {
+		const parameter = error.parameter ?? located.parameter;
+		return {
+			message: error.message,
+			functionName: located.functionName,
+			...(parameter !== undefined && { parameter }),
+			source,
+		};
+	}
 	if (stepId === undefined || findNode(form, stepId) === undefined)
 		return { message: error.message, source };
 	const parameter =
@@ -120,13 +176,6 @@ export function problemSpan(
 	return { start, end: start + length };
 }
 
-function listSteps(nodes: readonly WorkflowNode[]): WorkflowNode[] {
-	return nodes.flatMap((node) => [
-		node,
-		...listBlocks(node).flatMap(([, inner]) => listSteps(inner)),
-	]);
-}
-
 /**
  * The Save steps that name no network to save to, or both: the server finds these only
  * when the workflow runs.
@@ -134,7 +183,7 @@ function listSteps(nodes: readonly WorkflowNode[]): WorkflowNode[] {
 export function findSaveTargetProblems(
 	form: WorkflowForm,
 ): { stepId: string; parameter: string; kind: "none" | "both" }[] {
-	return listSteps(form.steps).flatMap((node) => {
+	return listNodes(form).flatMap((node) => {
 		if (node.kind !== "step" || node.step !== SAVE_STEP) return [];
 		const keywords = node.keywords ?? {};
 		const named = SAVE_TARGETS.filter(
@@ -154,6 +203,7 @@ export function findSaveTargetProblems(
 const sameProblem = (a: WorkflowProblem, b: WorkflowProblem) =>
 	a.message === b.message &&
 	a.stepId === b.stepId &&
+	a.functionName === b.functionName &&
 	a.parameter === b.parameter &&
 	a.position === b.position &&
 	a.end === b.end;

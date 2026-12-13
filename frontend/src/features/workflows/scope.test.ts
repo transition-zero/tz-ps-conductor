@@ -3,12 +3,14 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { describe, expect, test } from "vitest";
 import {
+	functionBlock,
 	moveNode,
 	moveToGap,
 	ROOT,
 	removeNode,
 } from "@/features/workflows/form";
 import {
+	findFlowingAt,
 	findScope,
 	findStopTestBreak,
 	findTestScope,
@@ -24,6 +26,8 @@ import {
 	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
@@ -244,6 +248,83 @@ describe("findScope", () => {
 
 		// Assert
 		expect(ids(scope)).toEqual([]);
+	});
+});
+
+describe("inside a function", () => {
+	const signatures = new Map(
+		TOP_UP_GAS_SIGNATURES.map((signature) => [signature.name, signature]),
+	);
+
+	test("scopes a function's step to its parameters", () => {
+		// Act
+		const scope = findScope(TOP_UP_GAS, STEPS, "add-gas-change", signatures);
+
+		// Assert
+		expect(scope?.params?.map((param) => param.name)).toEqual(["net", "mw"]);
+		expect(scope?.outputs).toEqual([]);
+	});
+
+	test("offers parameters, never inputs, inside a function", () => {
+		// Arrange
+		const scope = findScope(TOP_UP_GAS, STEPS, "add-gas-change", signatures);
+		if (scope === undefined) throw new Error("No add-gas-change");
+
+		// Act
+		const { fitting, other } = listReferenceOffers(scope, TOP_UP_GAS.variables);
+
+		// Assert
+		const offers = [...fitting, ...other];
+		expect(offers).toContainEqual(
+			expect.objectContaining({
+				reference: { kind: "param", name: "mw" },
+				group: "parameters",
+			}),
+		);
+		expect(offers.some((offer) => offer.reference.kind === "var")).toBe(false);
+	});
+
+	test("flows a first Network parameter into a function's first step", () => {
+		// Act
+		const { type } = findFlowingAt(
+			TOP_UP_GAS,
+			STEPS,
+			{ block: functionBlock("add-gas"), index: 0 },
+			signatures,
+		);
+
+		// Assert
+		expect(type).toEqual(NETWORK);
+	});
+
+	test("types a call's output by its signature", () => {
+		// Act
+		const { scope } = findFlowingAt(
+			TOP_UP_GAS,
+			STEPS,
+			{ block: ROOT, index: 3 },
+			signatures,
+		);
+
+		// Assert
+		expect(
+			scope.outputs.find((output) => output.id === "head-start")?.type,
+		).toEqual(NETWORK);
+	});
+
+	test("types a call with no signature as unknown", () => {
+		// Act
+		const { scope } = findFlowingAt(
+			TOP_UP_GAS,
+			STEPS,
+			{ block: ROOT, index: 3 },
+			new Map(),
+		);
+
+		// Assert
+		expect(
+			scope.outputs.find((output) => output.id === "head-start")?.type,
+		).toEqual(UNKNOWN_TYPE);
 	});
 });
 

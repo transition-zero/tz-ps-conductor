@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { PlacedError } from "@tz-ps-conductor/sdk/generated/model/placedError";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import { checkWorkflow } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect, useState } from "react";
 import { CHECK_PAUSE_MS } from "@/features/workflows/constants";
@@ -12,6 +13,8 @@ export interface WorkflowCheckState {
 	code: string | undefined;
 	// Whether `code` is the code of the form as it stands.
 	isCodeCurrent: boolean;
+	// The signatures the last check that passed gave, so a refusal does not lose them.
+	functions: readonly WorkflowFunctionSignature[] | undefined;
 	// Whether `code` is the stored code of the stored form, unchanged, with no check passed.
 	isStoredCode: boolean;
 	// Whether the last check got no answer, as when the server went away.
@@ -60,11 +63,20 @@ export function useWorkflowCheck(
 	useEffect(() => {
 		if (answered != null) setPassed(answered);
 	}, [answered]);
+	const answeredFunctions = isCurrent
+		? (check.data?.functions ?? undefined)
+		: undefined;
+	const [passedFunctions, setPassedFunctions] =
+		useState<readonly WorkflowFunctionSignature[]>();
+	useEffect(() => {
+		if (answeredFunctions !== undefined) setPassedFunctions(answeredFunctions);
+	}, [answeredFunctions]);
 	if (text === undefined)
 		return {
 			refusal: null,
 			code: seedCode,
 			isCodeCurrent: true,
+			functions: undefined,
 			isStoredCode: seedCode !== undefined,
 			hasFailed: false,
 			isChecking: false,
@@ -74,6 +86,7 @@ export function useWorkflowCheck(
 		refusal: isCurrent ? check.data?.refusal : undefined,
 		code: answered ?? passed ?? seedCode,
 		isCodeCurrent: answered != null,
+		functions: answeredFunctions ?? passedFunctions,
 		isStoredCode:
 			answered == null &&
 			passed === undefined &&

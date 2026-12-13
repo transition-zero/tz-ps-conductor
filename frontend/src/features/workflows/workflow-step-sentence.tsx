@@ -23,6 +23,7 @@ import {
 	readKeyword,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useNamedArguments } from "@/features/workflows/use-named-arguments";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
@@ -60,7 +61,9 @@ export function WorkflowStepSentence({
 	const problems = useStepProblems(node.id);
 	const [pickedTarget, setPickedTarget] = useState<string>();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
-	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
+	const signatures = useFunctionSignatures();
+	const scope: Scope = (form &&
+		findScope(form, steps, node.id, signatures)) ?? {
 		outputs: [],
 	};
 	const keywords = node.keywords ?? {};
@@ -95,7 +98,7 @@ export function WorkflowStepSentence({
 	const flowing =
 		form === null || place === undefined || steps === undefined
 			? undefined
-			: findFlowingAt(form, steps, place).type;
+			: findFlowingAt(form, steps, place, signatures).type;
 	if (
 		input !== undefined &&
 		flowing !== undefined &&

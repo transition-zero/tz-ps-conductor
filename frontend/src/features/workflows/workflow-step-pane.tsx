@@ -15,6 +15,7 @@ import {
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 import { formatValue, readReference } from "@/features/workflows/values";
@@ -86,6 +87,7 @@ export function WorkflowStepPane({
 }) {
 	const { t } = useLingui();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const signatures = useFunctionSignatures();
 	const problems = useStepProblems(selected ?? "");
 	const actions = useWorkflowNodeActions(selected ?? "");
 	const node: IdNode | undefined =
@@ -171,7 +173,9 @@ export function WorkflowStepPane({
 	const takesChanges = step.parameters.some(
 		(parameter) => parameter.type.kind === "attribute_changes",
 	);
-	const scope = (form && findScope(form, steps, node.id)) ?? { outputs: [] };
+	const scope = (form && findScope(form, steps, node.id, signatures)) ?? {
+		outputs: [],
+	};
 	return (
 		<div className="grid gap-4 p-4">
 			<div className="grid gap-1">

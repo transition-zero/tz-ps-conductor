@@ -23,6 +23,7 @@ import {
 	type Scope,
 } from "@/features/workflows/scope";
 import { stepListQueryOptions } from "@/features/workflows/steps";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { useWorkflowFrameEdit } from "@/features/workflows/use-workflow-frame-edit";
 import { readReference } from "@/features/workflows/values";
@@ -92,8 +93,10 @@ export function WorkflowFrameHeader({
 	const isEditable = form !== null && !isReadOnly;
 	const editFrame = useWorkflowFrameEdit();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const signatures = useFunctionSignatures();
 	const variables = form?.variables ?? [];
-	const scope: Scope = (form && findScope(form, steps, node.id)) ?? {
+	const scope: Scope = (form &&
+		findScope(form, steps, node.id, signatures)) ?? {
 		outputs: [],
 	};
 	const isGone = (value: unknown) => readsGone(value, scope, variables);
@@ -114,9 +117,11 @@ export function WorkflowFrameHeader({
 		const tests = listFinishedWhen(node);
 		const [first, ...rest] = tests;
 		const testScopes =
-			form === null ? [] : findFinishedWhenScopes(form, steps, node.id);
+			form === null
+				? []
+				: findFinishedWhenScopes(form, steps, node.id, signatures);
 		const endScope =
-			form === null ? scope : findTestScope(form, steps, node.id);
+			form === null ? scope : findTestScope(form, steps, node.id, signatures);
 		const isGoneInTest = (value: unknown, index: number) =>
 			readsGone(value, testScopes[index] ?? scope, variables, true);
 		const conditionOf = (index: number, value: WorkflowValue | undefined) => {
