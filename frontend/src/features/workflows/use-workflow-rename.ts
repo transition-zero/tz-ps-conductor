@@ -61,7 +61,6 @@ export function useWorkflowRename(target: RenameTarget) {
 	const followRename = useFollowRename();
 	const { project, name: from, isDraft } = target;
 	const mutation = useMutation({
-		mutationKey: renameMutationKey(project, from),
 		mutationFn: ({
 			data,
 			ifMatch,
@@ -253,5 +252,12 @@ export function useWorkflowRename(target: RenameTarget) {
 		return undefined;
 	};
 
-	return (to: string) => (isDraft ? renameDraft(to) : renameStored(to));
+	// The whole rename, hand-over included, is the keyed mutation, so a save or a run
+	// waits until the editor has left the old name, which then answers 404.
+	const renaming = useMutation({
+		mutationKey: renameMutationKey(project, from),
+		mutationFn: (to: string) => (isDraft ? renameDraft(to) : renameStored(to)),
+	});
+
+	return (to: string) => renaming.mutateAsync(to);
 }

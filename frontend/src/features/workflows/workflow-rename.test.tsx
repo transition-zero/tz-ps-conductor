@@ -35,6 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 import {
 	pressOpen,
 	RAISE_GAS,
@@ -721,4 +722,37 @@ test("says when another window already holds unsaved changes under the new name"
 		),
 	).toBeVisible();
 	expect(sent).toHaveLength(0);
+});
+
+test("keeps Save, Run and Discard off until the rename has handed over", async () => {
+	// Arrange
+	serve();
+	editStored(50);
+	const { router } = await open();
+	await screen.findByText("Unsaved · 1 change");
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toHaveLength(1),
+	);
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: /Save version/, hidden: true }),
+	).toBeDisabled();
+	expect(
+		screen.getByRole("button", { name: "Discard", hidden: true }),
+	).toBeDisabled();
+	expect(
+		screen.getByRole("button", { name: "Run", hidden: true }),
+	).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
 });
