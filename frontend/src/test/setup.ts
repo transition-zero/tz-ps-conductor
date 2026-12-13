@@ -5,6 +5,7 @@ import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
 import { forgetDraftLocks } from "@/features/drafts/draft-lock";
 import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
+import { forgetFollowedRenames } from "@/features/workflows/workflow-renames";
 import {
 	clearIndexedDb,
 	installIndexedDb,
@@ -181,6 +182,7 @@ afterEach(async () => {
 	clearIndexedDb();
 	forgetLoadedDrafts();
 	forgetDraftLocks();
+	forgetFollowedRenames();
 	resetWebLocks();
 	document.documentElement.className = "";
 	failOnStray(expect.getState().currentTestName);

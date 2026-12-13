@@ -165,3 +165,7 @@ export function forgetRenamesFollowedTo(
 			followed.delete(key);
 	}
 }
+
+export function forgetFollowedRenames(): void {
+	followed.clear();
+}
