@@ -2000,6 +2000,38 @@ describe("useWorkflowDrafts", () => {
 			expect(useWorkflowDrafts.getState().drafts).toEqual({});
 		});
 
+		test.each([
+			["drops changes under the new name it answers true for", true, undefined],
+			[
+				"keeps changes under the new name it answers false for",
+				false,
+				stored("raise-gas-price", "theirs", 1),
+			],
+		])("%s when the old name holds no changes", async (_, isReplaced, held) => {
+			// Arrange
+			editStored("theirs", "raise-gas-price");
+			await useWorkflowDrafts.getState().flush();
+
+			// Act
+			const moved = await useWorkflowDrafts
+				.getState()
+				.moveWorkflow(
+					"Demo",
+					"raise-gas",
+					"raise-gas-price",
+					"stored",
+					undefined,
+					() => isReplaced,
+				);
+
+			// Assert
+			expect(moved).toBe("none");
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas-price"]?.stored,
+			).toEqual(held);
+			expect(storedDrafts().Demo?.["raise-gas-price"]?.stored).toEqual(held);
+		});
+
 		test("ends the old name's undo history when it holds no changes", async () => {
 			// Arrange
 			editStored("a");
