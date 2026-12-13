@@ -849,3 +849,55 @@ test("keeps the picked passes and open outputs of the run it shows across a rena
 		openOutputs: { solve: true },
 	});
 });
+
+test("counts only the runs it moved while the new name's runs are read again", async () => {
+	// Arrange
+	runs = [
+		workflowRun({
+			id: "c3c3c3c3-0000-4000-8000-000000000003",
+			workflow_version_id: null,
+			submitted_at: "2026-12-13T10:00:00Z",
+		}),
+		...Array.from({ length: 10 }, (_, i) =>
+			workflowRun({
+				id: `d4d4d4d4-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`,
+				workflow_version_id: V7.version.version_id,
+				submitted_at: `2026-12-12T${String(10 + i).padStart(2, "0")}:00:00Z`,
+			}),
+		),
+	];
+	serve();
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "raise-gas-price") await reading;
+			const items = runs.filter((run) => run.name === workflow);
+			return {
+				items: items.slice(0, 10),
+				total: items.length,
+				limit: 10,
+				offset: 0,
+			};
+		}),
+	);
+	const { router } = await open("?tab=runs");
+	expect(
+		await screen.findByRole("button", { name: "Show older runs" }),
+	).toBeVisible();
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(screen.queryByRole("button", { name: "Show older runs" })).toBeNull();
+	release();
+});

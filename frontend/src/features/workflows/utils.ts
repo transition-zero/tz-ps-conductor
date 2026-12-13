@@ -87,16 +87,19 @@ export function renameCachedRuns(
 	const page = queryClient.getQueryData<WorkflowRunPage>(
 		workflowRunsQueryOptions(project, from).queryKey,
 	);
-	if (page !== undefined)
+	if (page !== undefined) {
+		const items = page.items.flatMap((run) =>
+			isMovedRun(run, project, from) ? [{ ...run, name: to }] : [],
+		);
 		queryClient.setQueryData<WorkflowRunPage>(
 			workflowRunsQueryOptions(project, to).queryKey,
 			{
 				...page,
-				items: page.items.flatMap((run) =>
-					isMovedRun(run, project, from) ? [{ ...run, name: to }] : [],
-				),
+				items,
+				total: page.total - (page.items.length - items.length),
 			},
 		);
+	}
 	const keys = movedRunKeys(queryClient, project, from);
 	for (const queryKey of keys)
 		queryClient.setQueryData<WorkflowRun>(
