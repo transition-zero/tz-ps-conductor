@@ -48,6 +48,8 @@ def iterate_annotation_imports(annotation: object) -> Iterator[tuple[str, str]]:
     for argument in get_args(annotation):
         yield from iterate_annotation_imports(argument)
     origin = get_origin(annotation)
+    if origin in _UNION_ORIGINS:
+        return
     if origin is not None:
         yield from iterate_annotation_imports(origin)
     elif isinstance(annotation, type) and annotation is not type(None):

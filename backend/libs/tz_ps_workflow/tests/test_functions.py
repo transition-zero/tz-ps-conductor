@@ -744,3 +744,23 @@ def test_a_loop_that_stops_the_run_inside_a_call_leaves_each_later_step_not_star
     assert nodes["outer/1/stuck-call/tick-loop"] is NodeStatus.NOT_CONVERGED
     assert nodes["outer/1/stuck-call/if-done"] is NodeStatus.NOT_STARTED
     assert nodes["outer/1/if-after"] is NodeStatus.NOT_STARTED
+
+
+def test_a_function_whose_result_may_be_none_reads_back_into_the_same_text(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    solved = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("solve-it", solve)
+        .set_result(Output("solve-it").objective)
+    )
+    workflow = Workflow("objective").add_function("solve-once", solved)
+
+    # Act
+    text = _write(workflow, tmp_path)
+
+    # Assert
+    assert "def solve_once(net: Network) -> float | None:" in text
+    assert _read_back(text, tmp_path) == text

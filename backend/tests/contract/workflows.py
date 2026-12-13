@@ -1804,3 +1804,33 @@ def test_a_refused_check_answers_no_signatures(client: TestClient) -> None:
     # Assert
     assert body["refusal"] is not None
     assert body["functions"] is None
+
+
+def test_a_saved_function_whose_result_may_be_none_reads_back_unchanged(
+    client: TestClient,
+) -> None:
+    # Arrange
+    sent = _build_function_form(
+        functions=[
+            {
+                "name": "solve-objective",
+                "parameters": [{"name": "net", "type": "Network"}],
+                "steps": [{"kind": "step", "id": "solve-it", "step": "workflow.solve"}],
+                "result": {"$output": "solve-it", "attributes": ["objective"]},
+            }
+        ],
+        steps=[
+            {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+            {"kind": "call", "id": "head-solve", "function": "solve-objective"},
+        ],
+    )
+    assert _check(client, sent)["refusal"] is None
+    created = post(client, _WORKFLOWS, {"title": "Objective", "workflow": sent})
+    assert created.status_code == 201, created.text
+
+    # Act
+    answered = get(client, f"{_WORKFLOWS}/{_FUNCTION_NAME}")
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["workflow"] == sent
