@@ -9,8 +9,8 @@ import {
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowRename } from "@/features/workflows/use-workflow-rename";
 import {
+	draftNames,
 	storedWorkflowNames,
-	unversionedDraftNames,
 	workflowNameProblem,
 } from "@/features/workflows/utils";
 
@@ -41,7 +41,7 @@ function WorkflowRenameDialogFor({
 	const taken = useMemo(() => {
 		const names = new Set([
 			...storedWorkflowNames(workflows.data?.items ?? []),
-			...unversionedDraftNames(drafts, project),
+			...draftNames(drafts, project),
 		]);
 		names.delete(name);
 		return names;

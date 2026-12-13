@@ -31,6 +31,13 @@ import {
 import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { readReference } from "@/features/workflows/values";
 
+/**
+ * The names a project's drafts hold in either slot. A name for a new or moved workflow
+ * must avoid them all: the editor would show a `stored` slot found there as its edits.
+ */
+export const draftNames = (drafts: Drafts, project: string) =>
+	Object.keys(projectDraftsOf(drafts, project));
+
 /** The names of a project's drafts that no stored version underlies. */
 export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, slots]) =>

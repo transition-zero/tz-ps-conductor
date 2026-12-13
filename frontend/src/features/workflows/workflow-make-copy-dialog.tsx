@@ -17,11 +17,11 @@ import {
 } from "@/features/workflows/use-make-workflow-copy";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import {
+	draftNames,
 	inOrder,
 	storedWorkflowNames,
 	storedWorkflowQueryOptions,
 	suggestCopyName,
-	unversionedDraftNames,
 	workflowNameProblem,
 } from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
@@ -87,7 +87,7 @@ function WorkflowMakeCopyForm({
 		() =>
 			new Set([
 				...storedWorkflowNames(workflows.data?.items ?? []),
-				...unversionedDraftNames(drafts, project),
+				...draftNames(drafts, project),
 				name,
 			]),
 		[workflows.data, drafts, project, name],

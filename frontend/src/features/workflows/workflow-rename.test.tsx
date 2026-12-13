@@ -388,6 +388,34 @@ test("refuses a name the project has", async () => {
 	expect(sent).toHaveLength(0);
 });
 
+test("refuses a name changes are left under", async () => {
+	// Arrange
+	const { sent } = serve();
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas-price", "stored", setGasPrice(60), {
+				base: {
+					form: { ...RAISE_GAS, name: "raise-gas-price" },
+					baseVersionId: "gone",
+				},
+			}),
+	);
+	await open();
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"This project already has a workflow named raise-gas-price.",
+		),
+	).toBeVisible();
+	expect(sent).toHaveLength(0);
+});
+
 test("refuses a name outside the rule", async () => {
 	// Arrange
 	const { sent } = serve();

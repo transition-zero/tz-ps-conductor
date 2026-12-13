@@ -174,6 +174,30 @@ test("suggests the next name when the copy's name is taken", async () => {
 	);
 });
 
+test("suggests the next name when changes are left under the copy's name", async () => {
+	// Arrange
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas-copy", "stored", setGasPrice(60), {
+				base: {
+					form: { ...RAISE_GAS, name: "raise-gas-copy" },
+					baseVersionId: "gone",
+				},
+			}),
+	);
+	serve();
+	await open();
+
+	// Act
+	const dialog = await openCopy();
+
+	// Assert
+	await waitFor(() =>
+		expect(nameField(dialog)).toHaveValue("raise-gas-copy-2"),
+	);
+});
+
 test("makes a copy of the current version and opens it", async () => {
 	// Arrange
 	const { sent } = serve();
