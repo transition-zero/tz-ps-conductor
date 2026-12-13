@@ -1685,6 +1685,20 @@ def test_a_workflow_move_takes_its_stored_runs_and_their_saves(store: WorkflowRu
     ) == [kept]
 
 
+def test_a_workflow_move_to_a_name_that_holds_the_nul_character_is_refused_and_moves_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "older", workflow_version_id="v1")
+
+    # Act
+    with pytest.raises(NulCharacterError):
+        store.rename_workflow("Demo", "raise-gas", "raise\x00gas", ["v1"])
+
+    # Assert
+    assert store.get("older").request.workflow_name == "raise-gas"
+
+
 def test_a_workflow_move_leaves_a_run_of_no_stored_version(store: WorkflowRunStore) -> None:
     # Arrange
     store.create(
