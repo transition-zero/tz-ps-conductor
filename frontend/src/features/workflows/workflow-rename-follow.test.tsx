@@ -27,6 +27,7 @@ import {
 	useWorkflowDrafts,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
+import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import {
 	newerOf,
 	useWorkflowSaved,
@@ -689,6 +690,11 @@ const viewRunThroughTwoRenames = async () => {
 	const reading = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	let isRunHeld = false;
+	let releaseRun = () => {};
+	const runReading = new Promise<void>((resolve) => {
+		releaseRun = resolve;
+	});
 	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
 	server.use(
 		getListWorkflowRunsMockHandler(async ({ request }) => {
@@ -697,7 +703,10 @@ const viewRunThroughTwoRenames = async () => {
 			const items = [run].filter((each) => each.name === workflow);
 			return { items, total: items.length, limit: 10, offset: 0 };
 		}),
-		getGetWorkflowRunMockHandler(() => run),
+		getGetWorkflowRunMockHandler(async () => {
+			if (isRunHeld) await runReading;
+			return run;
+		}),
 		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
 		getListWorkflowRunNodesMockHandler(
 			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
@@ -717,11 +726,12 @@ const viewRunThroughTwoRenames = async () => {
 			)?.name,
 		).toBe("raise-gas-price"),
 	);
-	const renameAgain = () => {
+	const renameAgain = (isRunReadHeld = false) => {
+		isRunHeld = isRunReadHeld;
 		run = { ...run, name: "gas-price" };
 		renamedElsewhere("raise-gas-price", "gas-price");
 	};
-	return { ...rendered, runId: run.id, renameAgain, release };
+	return { ...rendered, runId: run.id, renameAgain, release, releaseRun };
 };
 
 test("keeps a viewed run when it follows a second rename heard while it reads for the first", async () => {
@@ -749,6 +759,47 @@ test("keeps a viewed run when it follows a second rename heard while it reads fo
 		await screen.findByRole("status", { name: /^Viewing run/ }),
 	).toBeVisible();
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+});
+
+test("keeps the picked passes of a viewed run when it follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	const { router, queryClient, runId, renameAgain, release, releaseRun } =
+		await viewRunThroughTwoRenames();
+
+	// Act
+	renameAgain(true);
+	await waitFor(() =>
+		expect(
+			isFollowedRename({
+				project: "Demo",
+				from: "raise-gas",
+				to: "gas-price",
+				isDraft: false,
+			}),
+		).toBe(true),
+	);
+	// Draws the editor again while the run still holds the middle name.
+	await act(async () => {
+		queryClient.setQueryData(
+			workflowRunsQueryOptions("Demo", "raise-gas").queryKey,
+			{ items: [], total: 0, limit: 10, offset: 0 },
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+	releaseRun();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+	release();
+
+	// Assert
+	expect(
+		await screen.findByRole("status", { name: /^Viewing run/ }),
+	).toBeVisible();
+	expect(useWorkflowPasses.getState().runId).toBe(runId);
+	expect(useWorkflowPasses.getState().picked).toEqual({ "raise-loop": 1 });
 });
 
 test("stays on the name it has when a later rename heard while it reads kept the changes", async () => {

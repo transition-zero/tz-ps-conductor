@@ -61,7 +61,12 @@ export function subscribeWorkflowRenamed(
 	return () => held.removeEventListener("message", heard);
 }
 
-const followed = new Map<string, string>();
+// `through` holds the names a chain of renames passed through, which a run read during
+// the chain can still carry, until the editor reaches `to` or stays.
+const followed = new Map<
+	string,
+	{ to: string; through: ReadonlySet<string> }
+>();
 
 const followedKey = (project: string, from: string, isDraft: boolean) =>
 	JSON.stringify([project, from, isDraft]);
@@ -73,7 +78,11 @@ export function noteFollowedRename({
 	to,
 	isDraft,
 }: WorkflowRenamed): void {
-	followed.set(followedKey(project, from, isDraft), to);
+	const key = followedKey(project, from, isDraft);
+	const held = followed.get(key);
+	const through = new Set(held && [...held.through, held.to]);
+	through.delete(to);
+	followed.set(key, { to, through });
 }
 
 /** Whether the editor moving from `from` to `to` follows a rename of one workflow. */
@@ -83,18 +92,26 @@ export const isFollowedRename = ({
 	to,
 	isDraft,
 }: WorkflowRenamed): boolean =>
-	followed.get(followedKey(project, from, isDraft)) === to;
+	followed.get(followedKey(project, from, isDraft))?.to === to;
 
-/** Whether `run` is the stored workflow's, under its name or one the editor follows it to. */
+/**
+ * Whether `run` is the stored workflow's, under its name or one the editor follows it to
+ * or through.
+ */
 export const isRunOfWorkflow = (
 	run: Pick<WorkflowRun, "project" | "name">,
 	project: string,
 	name: string,
-): boolean =>
-	run.project === project &&
-	(run.name === name ||
-		(run.name !== null &&
-			isFollowedRename({ project, from: name, to: run.name, isDraft: false })));
+): boolean => {
+	if (run.project !== project) return false;
+	if (run.name === name) return true;
+	const held = followed.get(followedKey(project, name, false));
+	return (
+		run.name !== null &&
+		held !== undefined &&
+		(held.to === run.name || held.through.has(run.name))
+	);
+};
 
 /** Forgets a rename the editor did not follow after all. */
 export function forgetFollowedRename(renamed: WorkflowRenamed): void {
@@ -125,7 +142,7 @@ export function forgetRenamesFollowedTo(
 			string,
 			boolean,
 		];
-		if (heldProject === project && heldIsDraft === isDraft && held === to)
+		if (heldProject === project && heldIsDraft === isDraft && held.to === to)
 			followed.delete(key);
 	}
 }
