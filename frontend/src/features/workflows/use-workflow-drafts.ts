@@ -69,7 +69,7 @@ interface WorkflowDrafts {
 	moveProject: (from: string, to: string) => Promise<void>;
 	// The slot of `from` becomes `to`'s, its form named `to` and its undo history ended. Its
 	// base becomes `onto.to` when it was `onto.from`. "kept" when `to` already holds the slot,
-	// "none" when `from` holds none. Rejects, changing nothing, when the browser refuses it.
+	// this tab's unwritten edits to it included, "none" when `from` holds none. Rejects, changing nothing, when the browser refuses it.
 	moveWorkflow: (
 		project: string,
 		from: string,
@@ -935,9 +935,11 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						const drafts = withUnwritten(
 							fromStorage,
 							inMemory,
-							Object.hasOwn(still.unwritten, fromKey)
-								? { [fromKey]: true }
-								: {},
+							Object.fromEntries(
+								[fromKey, toKey]
+									.filter((key) => Object.hasOwn(still.unwritten, key))
+									.map((key) => [key, true]),
+							),
 							still.restored,
 						);
 						const moving = workflowDraftOf(drafts, project, from, slot);

@@ -1934,6 +1934,31 @@ describe("useWorkflowDrafts", () => {
 			});
 		});
 
+		test("keeps the changes made to the new name while the move waited for the lock", async () => {
+			// Arrange
+			editStored("mine");
+			await useWorkflowDrafts.getState().flush();
+			const release = holdElsewhere(KEY);
+			await waitFor(async () =>
+				expect((await navigator.locks.query()).held).toHaveLength(1),
+			);
+			const moving = moveRaiseGas();
+			editStored("theirs", "raise-gas-price");
+
+			// Act
+			release();
+			const moved = await moving;
+
+			// Assert
+			expect(moved).toBe("kept");
+			expect(useWorkflowDrafts.getState().drafts).toEqual({
+				Demo: {
+					"raise-gas": { stored: stored("raise-gas", "mine", 1) },
+					"raise-gas-price": { stored: stored("raise-gas-price", "theirs", 1) },
+				},
+			});
+		});
+
 		test("answers none when the old name holds no changes", async () => {
 			// Act
 			const moved = await moveRaiseGas();
