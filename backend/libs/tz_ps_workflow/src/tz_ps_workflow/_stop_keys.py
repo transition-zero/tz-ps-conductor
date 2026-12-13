@@ -4,6 +4,7 @@ from collections.abc import Iterable, Sequence
 from typing import Final
 
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     ForEachStep,
     LoopStep,
@@ -40,29 +41,34 @@ def _read_key(step_key: object, role: str) -> str:
 
 
 def _validate_step_key(graph: WorkflowGraph, step_key: object, role: str) -> str:
-    """A key names a step, a loop or a pass of a loop, with the key of each pass around it in
-    front, and a condition has no row, so no key names it. A pass number is checked against
-    the count of passes when its loop starts, and ``RunStart.validate_passes_ran`` checks it
-    at launch against the passes a loop takes from an earlier run."""
+    """A key names a step, a call, a loop or a pass of a loop, with the key of each pass and
+    call around it in front, and a condition has no row, so no key names it. A pass number is
+    checked against the count of passes when its loop starts, and
+    ``RunStart.validate_passes_ran`` checks it at launch against the passes a loop takes from
+    an earlier run."""
     key = _read_key(step_key, role)
-    if not _holds_row(graph.steps, parse_step_key(key)):
+    if not _holds_row(graph, graph.steps, parse_step_key(key)):
         raise StepKeyNotFoundError(
             f"the workflow {graph.name!r} has no step, loop or pass with the key {key!r}"
         )
     return key
 
 
-def _holds_row(steps: Iterable[Step], parts: Sequence[str]) -> bool:
-    """``parts`` alternate a step id and a pass number, the outer loop first."""
+def _holds_row(graph: WorkflowGraph, steps: Iterable[Step], parts: Sequence[str]) -> bool:
+    """``parts`` hold a step id, then a pass number after a loop's id, or a step of the
+    function after a call's id, the outer one first."""
     step_id, *rest = parts
     step = _find_step_with_row(steps, step_id)
     if step is None:
         return False
     if not rest:
         return True
+    if isinstance(step, CallStep):
+        function = graph.find_function(step.function_name)
+        return function is not None and _holds_row(graph, function.steps, rest)
     if not isinstance(step, LoopStep | ForEachStep) or not is_pass_number(rest[0]):
         return False
-    return len(rest) == 1 or _holds_row(step.steps, rest[1:])
+    return len(rest) == 1 or _holds_row(graph, step.steps, rest[1:])
 
 
 def _find_step_with_row(steps: Iterable[Step], step_id: str) -> Step | None:

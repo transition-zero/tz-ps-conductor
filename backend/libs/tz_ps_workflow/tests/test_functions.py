@@ -6,7 +6,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from tz_ps_models import StepStatus, WorkflowRunStatus
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
+    Branch,
     FunctionBody,
     LoopBody,
     LoopInput,
@@ -20,13 +23,16 @@ from tz_ps_workflow import (
     VariableNotFoundError,
     Workflow,
     WorkflowError,
+    WorkflowRun,
 )
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow.errors import (
     DuplicateStepError,
     RecursiveFunctionError,
+    StepKeyNotFoundError,
     UnknownFunctionError,
 )
+from tz_ps_workflow.graph import NodeStatus
 from tz_ps_workflow.steps import Add, load, update_component
 
 from tz_ps_conductor import Network
@@ -370,3 +376,231 @@ def test_a_call_with_a_network_input_passes_it_by_position(tmp_path: Path) -> No
     # Assert
     assert 'run_function(add_gas, load_output, mw=10.0, id="head-start")' in text
     assert _read_back(text, tmp_path) == text
+
+
+def _run(steps: types.ModuleType, calls: Path, up_to: str | None = None) -> WorkflowRun:
+    run = _build_workflow(steps).run(project=RUN_PROJECT, start=1.0, path=str(calls), up_to=up_to)
+    return get_finished_run(run)
+
+
+def _read_calls(calls: Path) -> list[str]:
+    return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+
+
+def _list_node_statuses(run: WorkflowRun) -> dict[str, NodeStatus]:
+    return {state.step_key: state.status for state in run.list_node_statuses()}
+
+
+def _list_step_statuses(run: WorkflowRun) -> dict[str, StepStatus]:
+    return {record.step_key: record.status for record in run.list_step_statuses()}
+
+
+def test_each_step_of_a_function_runs_under_the_key_of_its_call(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Act
+    run = _run(steps, calls)
+
+    # Assert
+    assert {
+        "head",
+        "head/first-add",
+        "head/second-add",
+        "grow/1/again",
+        "grow/1/again/first-add",
+        "grow/2/again/second-add",
+    } <= set(_list_step_statuses(run))
+    assert run.get_step_output("head") == 3.0
+    assert run.get_step_output("grow/2/again/second-add") == 43.0
+
+
+def test_a_call_node_reads_its_own_row_and_each_of_its_steps_reads_its_use(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Act
+    run = _run(steps, calls)
+
+    # Assert
+    states = {state.step_key: state for state in run.list_node_statuses()}
+    assert states["head"].status is NodeStatus.SUCCEEDED
+    assert states["head/second-add"].status is NodeStatus.SUCCEEDED
+    assert states["grow/2/again/first-add"].passes == (2,)
+    assert [state.loop_key for state in run.list_pass_statuses()] == ["grow", "grow"]
+
+
+def test_a_run_up_to_a_step_inside_a_call_stops_after_that_step(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Act
+    run = _run(steps, calls, up_to="head/first-add")
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.STOPPED
+    records = _list_step_statuses(run)
+    assert records["head/first-add"] is StepStatus.SUCCEEDED
+    assert records["head"] is StepStatus.STOPPED
+    assert "head/second-add" not in records
+    assert _read_calls(calls) == ["add 1.0"]
+
+
+def test_a_run_up_to_a_key_that_names_no_step_of_the_function_is_refused(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Act / Assert
+    with pytest.raises(StepKeyNotFoundError, match="'head/nowhere'"):
+        _run(steps, calls, up_to="head/nowhere")
+
+
+def test_a_run_from_a_step_inside_a_call_reuses_each_step_before_it(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    earlier = _run(steps, calls)
+    before = len(_read_calls(calls))
+
+    # Act
+    again = get_finished_run(_build_workflow(steps).run_from(earlier, "grow/2/again/second-add"))
+
+    # Assert
+    assert _read_calls(calls)[before:] == ["add 10.0"]
+    records = _list_step_statuses(again)
+    assert records["head"] is StepStatus.REUSED
+    assert records["grow/1"] is StepStatus.REUSED
+    assert records["grow/2/again/first-add"] is StepStatus.REUSED
+    assert again.get_step_output("grow/2/again/second-add") == 43.0
+
+
+def test_a_function_called_twice_keeps_each_use_apart(steps: types.ModuleType, calls: Path) -> None:
+    # Arrange
+    earlier = _run(steps, calls)
+    before = len(_read_calls(calls))
+
+    # Act
+    again = get_finished_run(_build_workflow(steps).run_from(earlier, "grow/2/again/second-add"))
+
+    # Assert
+    assert earlier.get_step_output("head/first-add") == 2.0
+    assert earlier.get_step_output("grow/2/again/first-add") == 33.0
+    nodes = _list_node_statuses(again)
+    assert nodes["head/first-add"] is NodeStatus.REUSED
+    assert nodes["head/second-add"] is NodeStatus.REUSED
+    assert nodes["grow/2/again/second-add"] is NodeStatus.SUCCEEDED
+    assert [line for line in _read_calls(calls)[before:] if line.startswith("add")] == ["add 10.0"]
+
+
+def test_a_start_key_with_a_call_level_names_only_passes_as_passes(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    earlier = _run(steps, calls)
+    workflow = _build_workflow(steps)
+
+    # Act
+    inside_a_pass = get_finished_run(workflow.run_from(earlier, "grow/2/again/first-add"))
+    inside_the_head = get_finished_run(workflow.run_from(earlier, "head/second-add"))
+
+    # Assert
+    assert inside_a_pass.get_status().status is earlier.get_status().status
+    assert inside_the_head.get_status().status is earlier.get_status().status
+    with pytest.raises(StepKeyNotFoundError, match="ends after pass 2"):
+        workflow.run_from(earlier, "grow/3/again/first-add")
+
+
+def test_a_call_writes_the_preview_of_its_result(steps: types.ModuleType, calls: Path) -> None:
+    # Act
+    run = _run(steps, calls)
+
+    # Assert
+    assert run.get_step_preview("head").value == 3.0
+
+
+def test_a_call_inside_a_condition_reads_the_branch_input(
+    steps: types.ModuleType, calls: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow("branching")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_function("add-twice", _build_add_twice(steps))
+        .add_step("seed", steps.add, Var("start"), 0.0, path=Var("path"))
+        .add_condition(
+            "is-small",
+            Output("seed") < 5.0,
+            then=Branch().add_call("grow", "add-twice", value=Output("seed"), path=Var("path")),
+            otherwise=Branch(),
+        )
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls)))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert run.get_step_output("grow") == 3.0
+    text = _write(workflow, tmp_path)
+    assert _read_back(text, tmp_path) == text
+
+
+def test_a_call_in_the_branch_not_taken_shows_its_steps_skipped(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow("branching")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_function("add-twice", _build_add_twice(steps))
+        .add_step("seed", steps.add, Var("start"), 0.0, path=Var("path"))
+        .add_condition(
+            "is-small",
+            Output("seed") < 5.0,
+            then=Branch(),
+            otherwise=Branch().add_call(
+                "grow", "add-twice", value=Output("seed"), path=Var("path")
+            ),
+        )
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls)))
+
+    # Assert
+    nodes = _list_node_statuses(run)
+    assert nodes["grow"] is NodeStatus.SKIPPED
+    assert nodes["grow/first-add"] is NodeStatus.SKIPPED
+
+
+def test_a_division_by_zero_inside_a_call_names_the_call(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    divides = (
+        FunctionBody()
+        .add_parameter("value", float)
+        .add_parameter("path", str)
+        .add_parameter("zero", float, default=0.0)
+        .add_step("seed-add", steps.add, Var("value"), 0.0, path=Var("path"))
+        .add_condition(
+            "if-high",
+            Output("seed-add") / Var("zero") > 1.0,
+            then=Branch(),
+            otherwise=Branch(),
+        )
+        .set_result(Output("if-high"))
+    )
+    workflow = (
+        Workflow("divides")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_function("divide", divides)
+        .add_call("head", "divide", value=Var("start"), path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls)))
+
+    # Assert
+    assert str(run.get_status()) == (
+        "failed, the condition 'if-high' divides by zero in the call 'head'"
+    )

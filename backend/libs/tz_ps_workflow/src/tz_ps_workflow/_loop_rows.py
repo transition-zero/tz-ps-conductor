@@ -46,11 +46,11 @@ class LoopRows:
     def is_pass_reused(self, pass_number: int) -> bool:
         return self.start.is_reused(build_pass_row_key(self.key, pass_number))
 
-    def run_reused_loop(self) -> object:
-        """Runs no pass."""
+    def run_reused_loop(self, kind: str = "loop") -> object:
+        """Runs no pass, nor a step of a call."""
         validate_run_not_cancelled(self.report)
         self.report.record_step_started(self.key)
-        return self._run_reused_row(self.key, "loop")
+        return self._run_reused_row(self.key, kind)
 
     def run_reused_pass(self, pass_number: int, item: JsonValue) -> object:
         """Calls no pass function."""
@@ -123,9 +123,9 @@ class LoopRows:
         self.stop.validate_not_stop_within(row_key)
 
 
-def build_loop_rows(loop_id: str) -> LoopRows:
+def build_loop_rows(loop_id: str, kind: str = "loop") -> LoopRows:
     """Raises StepOutsideRunError outside a run."""
-    caller = f"the loop {loop_id!r}"
+    caller = f"the {kind} {loop_id!r}"
     return LoopRows(
         build_step_key(loop_id),
         get_active_report(caller),

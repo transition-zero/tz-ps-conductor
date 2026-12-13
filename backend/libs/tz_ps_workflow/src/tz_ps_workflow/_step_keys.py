@@ -18,6 +18,12 @@ def build_pass_row_key(loop_key: str, pass_number: int) -> str:
     return f"{loop_key}{_SEPARATOR}{pass_number}"
 
 
+def build_call_key_prefix(call_key: str) -> str:
+    """The part that a call puts in front of the id of each step of its function, as
+    ``top-up-loop/1/top-up/``."""
+    return f"{call_key}{_SEPARATOR}"
+
+
 def build_step_key_in_pass(pass_key: str, step_id: str) -> str:
     return f"{pass_key}{step_id}"
 

@@ -8,6 +8,7 @@ from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._engine import run_in_a_thread
 from tz_ps_workflow._for_each import for_each
 from tz_ps_workflow._frameworks import OfFramework
+from tz_ps_workflow._function_calls import run_function
 from tz_ps_workflow._functions import FunctionBody
 from tz_ps_workflow._launch import WorkflowRunHandles, get_workflow_run
 from tz_ps_workflow._loop_pass import LoopPass
@@ -196,6 +197,7 @@ __all__ = [
     "WorkflowRun",
     "WorkflowRunHandles",
     "for_each",
+    "run_function",
     "get_workflow_run",
     "is_utf8",
     "list_saved_versions",

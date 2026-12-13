@@ -32,7 +32,12 @@ from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._run_stops import RunStop, RunStoppedError
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
-from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
+from tz_ps_workflow._step_keys import (
+    build_call_key_prefix,
+    build_pass_key,
+    build_step_key_in_pass,
+    is_pass_number,
+)
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow.errors import (
@@ -196,7 +201,7 @@ class _ActiveRun:
             await write_end()
             raise _build_step_exited_error(step_key, error) from error
         self._record_step_ended(step_key, output)
-        await run_in_a_thread(partial(self._write_preview, step_key, output))
+        await run_in_a_thread(partial(self.write_preview, step_key, output))
         await write_end()
         await self._validate_not_stop(step_key)
         return self.outputs.normalise_output(step_key, output)
@@ -247,7 +252,7 @@ class _ActiveRun:
         log_step_ended(self.report.get_step(step_key))
         return await self._write_steps()
 
-    def _write_preview(self, step_key: str, output: object) -> None:
+    def write_preview(self, step_key: str, output: object) -> None:
         """A step that answered must not fail because its preview could not be built or
         written: the run's own record of the output is already whole."""
         try:
@@ -623,6 +628,10 @@ def get_active_reused_output_reader(caller: str) -> Callable[[str], ReusedOutput
     return _get_active_run(caller).read_reused_output
 
 
+def get_active_preview_writer(caller: str) -> Callable[[str, object], None]:
+    return _get_active_run(caller).write_preview
+
+
 def validate_run_not_cancelled(report: RunReport) -> None:
     """Called at the end of the run and after the row that it stops after, because a cancel
     that comes during the last step meets no check before a next step."""
@@ -635,7 +644,7 @@ def run_module_function[T](
 ) -> T:
     """Runs a function of the active run's generated module. A division by zero in one of its
     conditions raises ``ConditionDivisionByZeroError``, which names the condition and the
-    pass."""
+    innermost pass or call around it."""
     try:
         return function(*arguments, **keywords)
     except ZeroDivisionError as error:
@@ -643,7 +652,8 @@ def run_module_function[T](
         if name is None:
             raise
         place = _PASS_KEY.get().removesuffix("/")
-        message = f"{name} divides by zero" + (f" in the pass {place!r}" if place else "")
+        level = "pass" if is_pass_number(place.rpartition("/")[2]) else "call"
+        message = f"{name} divides by zero" + (f" in the {level} {place!r}" if place else "")
         raise ConditionDivisionByZeroError(message) from error
 
 
@@ -656,6 +666,16 @@ def build_step_key(step_id: str) -> str:
 def set_pass_key(loop_key: str, pass_number: int) -> Iterator[None]:
     """For the ``with`` block alone; the key of the pass around it comes back after."""
     token = _PASS_KEY.set(build_pass_key(loop_key, pass_number))
+    try:
+        yield
+    finally:
+        _PASS_KEY.reset(token)
+
+
+@contextmanager
+def set_call_key(call_key: str) -> Iterator[None]:
+    """For the ``with`` block alone: each step of a function runs under the key of its call."""
+    token = _PASS_KEY.set(build_call_key_prefix(call_key))
     try:
         yield
     finally:
