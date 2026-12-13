@@ -50,13 +50,15 @@ function WorkflowRenameDialogFor({
 		return names;
 	};
 	// A draft's rename never reaches the server, which refuses a stored workflow's name for
-	// a stored one, so the check needs the list: it waits for one a draft opened by its
-	// address has not read yet.
+	// a stored one, so a draft checks a list read now: a cached one can miss a workflow
+	// another window stored since.
 	const readStoredNames = async () => {
-		if (workflows.data !== undefined) return workflows.data.items;
-		if (!target.isDraft) return [];
+		if (!target.isDraft) return workflows.data?.items ?? [];
 		return (
-			await queryClient.ensureQueryData(getListWorkflowsQueryOptions(project))
+			await queryClient.fetchQuery({
+				...getListWorkflowsQueryOptions(project),
+				staleTime: 0,
+			})
 		).items;
 	};
 	return (

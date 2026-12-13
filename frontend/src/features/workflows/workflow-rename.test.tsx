@@ -759,6 +759,34 @@ test("refuses a draft's rename to a stored name submitted before the workflow na
 	).toBeVisible();
 });
 
+test("refuses a draft's rename to a name another window stored since the workflow names loaded", async () => {
+	// Arrange
+	serve();
+	await act(async () => {
+		await useWorkflowDrafts.getState().create("Demo", "sweep", {
+			name: "sweep",
+			variables: [],
+			steps: [],
+		});
+	});
+	await open("?draft=true", "sweep");
+	const dialog = await openRename();
+	stored["sweep-carbon"] = storedWorkflow("sweep-carbon", {
+		...RAISE_GAS,
+		name: "sweep-carbon",
+	});
+
+	// Act
+	await renameTo(dialog, "sweep-carbon");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"This project already has a workflow named sweep-carbon.",
+		),
+	).toBeVisible();
+});
+
 test("keeps a draft under its name when the workflow names will not load", async () => {
 	// Arrange
 	serve();
