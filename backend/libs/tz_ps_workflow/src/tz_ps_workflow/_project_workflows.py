@@ -177,7 +177,7 @@ class ProjectWorkflows:
             # workflow is taking for the first time.
             validate_stored_workflow_name(graph.name)
         if moved_from is not None and moved_from != graph.name:
-            self._validate_no_live_run(moved_from)
+            self._validate_no_live_run(moved_from, expected_version_id)
         record = self.warehouse.save(
             self._build_save(graph, title, description),
             expected_version_id=expected_version_id,
@@ -263,12 +263,16 @@ class ProjectWorkflows:
         key = self._build_key(name)
         moved = validate_stored_workflow_name(to_name)
         self._validate_the_new_name_is_free_in_the_module(key, moved, expected_version_id)
-        self._validate_no_live_run(name)
+        self._validate_no_live_run(name, expected_version_id)
         record = self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
         self._rename_the_runs(name, moved)
         return record
 
-    def _validate_no_live_run(self, name: str) -> None:
+    def _validate_no_live_run(self, name: str, expected_version_id: VersionId) -> None:
+        # A stale caller is told to reload before it is told of a run it has not seen.
+        _validate_the_source_version(
+            self._build_key(name), self.warehouse.get(self._build_key(name)), expected_version_id
+        )
         live = WorkflowRunFilter(project=self.project, workflow_name=name, is_live=True)
         for run in self.runs.list(live):
             if run.request.workflow_version_id is not None and not run.status.is_terminal:
