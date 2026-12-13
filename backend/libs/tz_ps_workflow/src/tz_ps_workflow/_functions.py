@@ -30,6 +30,7 @@ from tz_ps_workflow.errors import (
     ReservedNameError,
     UnknownArgumentError,
     UnknownFunctionError,
+    UnsupportedValueError,
     UnsupportedVariableTypeError,
     VariableOrderError,
     locate_refusal,
@@ -63,6 +64,11 @@ class FunctionBody(StepBlock):
         return self
 
     def set_result(self, result: Reference, /) -> Self:
+        if not isinstance(result, Reference):
+            raise UnsupportedValueError(
+                f"the result of a function reads a step's output or a parameter, and {result!r} "
+                "reads neither"
+            )
         self._result = result
         return self
 

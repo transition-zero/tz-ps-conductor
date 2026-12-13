@@ -234,3 +234,21 @@ def test_an_input_to_a_function_that_takes_no_network_first_is_refused_at_the_in
     # Assert
     assert refusal.location == "steps.2.input"
     assert refusal.step_id == "p"
+
+
+@pytest.mark.parametrize(
+    "result",
+    [12, {"$compare": {"left": {"$param": "mw"}, "operator": ">", "right": 1.0}}],
+)
+def test_a_result_that_names_no_value_of_the_function_is_refused_at_the_result(
+    result: object,
+) -> None:
+    # Arrange
+    form = copy.deepcopy(_TOP_UP_GAS)
+    form["functions"][0]["result"] = result
+
+    # Act
+    refusal = _refuse(form)
+
+    # Assert
+    assert refusal.location == "functions.0.result"
