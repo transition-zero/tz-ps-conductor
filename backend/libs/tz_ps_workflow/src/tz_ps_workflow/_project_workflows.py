@@ -68,7 +68,9 @@ class StoredWorkflow:
         this, so the two keep one set of rules: the store refuses a second live run of the
         workflow with ``WorkflowRunInProgressError``, every refused value comes back in one
         ``InvalidRunValuesError``, and a ``NetworkRef`` takes the network's current version
-        alone. ``idempotency_key`` makes a retried start answer the first run.
+        alone. ``idempotency_key`` makes a retried start answer the first run. A fresh start
+        through a handle opened before a rename raises ``WorkflowNotFoundError``, or
+        ``WorkflowChangedError`` once another workflow holds the name; open it again.
 
         The code the run writes is the code this version stores, because ``open`` parses the
         stored text with ``parse_generated_text``, which takes the generated text alone. An
@@ -177,14 +179,14 @@ class ProjectWorkflows:
             # workflow is taking for the first time.
             validate_stored_workflow_name(graph.name)
         if moved_from is not None and moved_from != graph.name:
-            self._validate_no_live_run(moved_from)
+            self._validate_no_live_run(moved_from, expected_version_id)
         record = self.warehouse.save(
             self._build_save(graph, title, description),
             expected_version_id=expected_version_id,
             moved_from=moved_from,
         )
         if moved_from is not None and moved_from != graph.name:
-            self._move_the_runs(moved_from, graph.name)
+            self._rename_the_runs(moved_from, graph.name)
         return _build_stored(record, workflow.copy())
 
     def open(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> StoredWorkflow:
@@ -263,24 +265,28 @@ class ProjectWorkflows:
         key = self._build_key(name)
         moved = validate_stored_workflow_name(to_name)
         self._validate_the_new_name_is_free_in_the_module(key, moved, expected_version_id)
-        self._validate_no_live_run(name)
+        self._validate_no_live_run(name, expected_version_id)
         record = self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
-        self._move_the_runs(name, moved)
+        self._rename_the_runs(name, moved)
         return record
 
-    def _validate_no_live_run(self, name: str) -> None:
+    def _validate_no_live_run(self, name: str, expected_version_id: VersionId) -> None:
+        # A stale caller is told to reload before it is told of a run it has not seen.
+        _validate_the_source_version(
+            self._build_key(name), self.warehouse.get(self._build_key(name)), expected_version_id
+        )
         live = WorkflowRunFilter(project=self.project, workflow_name=name, is_live=True)
         for run in self.runs.list(live):
             if run.request.workflow_version_id is not None and not run.status.is_terminal:
                 raise WorkflowRunInProgressError(self._build_key(name), run.run_id)
 
-    def _move_the_runs(self, from_name: str, to_name: str) -> None:
+    def _rename_the_runs(self, from_name: str, to_name: str) -> None:
         try:
             version_ids = [
                 version.version_id
                 for version in self.warehouse.list_versions(self._build_key(to_name))
             ]
-            self.runs.move_workflow(self.project, from_name, to_name, version_ids)
+            self.runs.rename_workflow(self.project, from_name, to_name, version_ids)
         except Exception:
             logger.exception(
                 "the runs of workflow %r in project %r stay under that name after its move to %r",

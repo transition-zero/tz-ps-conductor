@@ -198,7 +198,7 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
         return RecordResult.APPLIED
 
-    def move_workflow(
+    def rename_workflow(
         self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
     ) -> int:
         saves_move, runs_move = STATEMENTS.build_workflow_move(

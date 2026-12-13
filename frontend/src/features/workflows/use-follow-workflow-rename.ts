@@ -1,7 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { getListWorkflowRunsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import {
+	getGetWorkflowRunQueryKey,
+	getListWorkflowRunsQueryKey,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect } from "react";
 import {
@@ -40,10 +43,21 @@ export function useFollowWorkflowRename(
 	const queryClient = useQueryClient();
 	useEffect(() => {
 		let isListening = true;
+		// The name the editor is moving to, which a rename heard during a read starts from.
+		let following = workflow;
+		// Taken when the first rename of a chain is heard, so an edit made between two
+		// renames of the chain is not taken for the state before them.
+		let chainRevision: number | undefined;
+		// Set when a later rename of the chain must stay, so an earlier read's continuation
+		// does not move the editor to a name that rename left.
+		let isChainStopped = false;
+		// The single-run reads of the runs the chain moves, so a viewed run that stays under
+		// the old name is not kept in the URL.
+		let movedRuns = new Set<string>();
 		const unsubscribe = subscribeWorkflowRenamed(async (renamed) => {
 			if (
 				renamed.project !== project ||
-				renamed.from !== workflow ||
+				renamed.from !== following ||
 				renamed.isDraft !== (opens === "draft")
 			)
 				return;
@@ -63,11 +77,20 @@ export function useFollowWorkflowRename(
 			if (
 				isUnwritten() ||
 				(renamed.moved !== "moved" && renamed.moved !== "none")
-			)
+			) {
+				if (following !== workflow) isChainStopped = true;
 				return stay();
-			const revision = lastRevision();
+			}
+			if (following === workflow) {
+				chainRevision = lastRevision();
+				isChainStopped = false;
+				movedRuns = new Set();
+			}
+			following = renamed.to;
+			// From the name the editor shows, so a rename later in the chain replaces the note.
+			const chained = { ...renamed, from: workflow };
 			// Noted before the read, so a run it reads under the new name is still this one's.
-			noteFollowedRename(renamed);
+			noteFollowedRename(chained);
 			// Read again before following, so the run shown is not taken for another
 			// workflow's while it is read. The old name's list would read empty, so it is
 			// left as it is and the new name's is read in its place.
@@ -75,6 +98,11 @@ export function useFollowWorkflowRename(
 				const left = hashKey(
 					workflowRunsQueryOptions(project, workflow).queryKey,
 				);
+				// A run an earlier read of the chain gave the middle name moves too.
+				const moved = [...new Set([workflow, renamed.from])].flatMap((name) =>
+					movedRunKeys(queryClient, project, name),
+				);
+				for (const queryKey of moved) movedRuns.add(hashKey(queryKey));
 				await Promise.all([
 					queryClient.invalidateQueries({
 						queryKey: getListWorkflowRunsQueryKey(project),
@@ -83,19 +111,24 @@ export function useFollowWorkflowRename(
 					queryClient.prefetchQuery(
 						workflowRunsQueryOptions(project, renamed.to),
 					),
-					...movedRunKeys(queryClient, project, workflow).map((queryKey) =>
+					...moved.map((queryKey) =>
 						queryClient.invalidateQueries({ queryKey }),
 					),
 				]);
+			}
+			if (following !== renamed.to) return;
+			if (isChainStopped) {
+				forgetFollowedRename(chained);
+				return;
 			}
 			// An edit made during the read did not move either, written since or not.
 			const edited = lastRevision();
 			if (
 				!isListening ||
 				isUnwritten() ||
-				(edited !== undefined && edited !== revision)
+				(edited !== undefined && edited !== chainRevision)
 			) {
-				forgetFollowedRename(renamed);
+				forgetFollowedRename(chained);
 				if (isListening) stay();
 				return;
 			}
@@ -104,7 +137,12 @@ export function useFollowWorkflowRename(
 			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
 			await navigate({
 				params: { project, workflow: renamed.to },
-				search: (previous) => previous,
+				search: ({ run, ...previous }) =>
+					run === undefined ||
+					renamed.isDraft ||
+					movedRuns.has(hashKey(getGetWorkflowRunQueryKey(run)))
+						? { ...previous, run }
+						: previous,
 				replace: true,
 				ignoreBlocker: true,
 			});

@@ -251,11 +251,26 @@ def test_a_rename_of_a_workflow_with_a_run_in_progress_moves_nothing(
     assert workflows.runs.get("ran-before-the-rename").request.workflow_name == _NAME
 
 
+def test_a_stale_rename_of_a_workflow_with_a_run_in_progress_is_told_to_reload(
+    workflows: ProjectWorkflows,
+) -> None:
+    # Arrange
+    first = workflows.add(_build(), title="First")
+    workflows.save(
+        _build(with_a_note=True), title="Note", expected_version_id=first.version.version_id
+    )
+    _create_run(workflows, first.version.version_id)
+
+    # Act / Assert
+    with pytest.raises(WorkflowChangedError):
+        workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
+
+
 class _RunsThatWillNotMove:
     def list(self, filter: WorkflowRunFilter | None = None) -> Sequence[WorkflowRunRecord]:
         return []
 
-    def move_workflow(
+    def rename_workflow(
         self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
     ) -> int:
         raise OSError("the run store is unreachable")

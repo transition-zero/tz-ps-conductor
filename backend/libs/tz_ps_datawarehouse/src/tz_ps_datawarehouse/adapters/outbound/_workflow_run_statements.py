@@ -33,6 +33,7 @@ from tz_ps_models import (
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
+    validate_storable_text,
 )
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
@@ -146,6 +147,7 @@ class WorkflowRunStatements:
     ) -> tuple[Update, Update]:
         """The saves' update, then the runs': the saves pick their runs by the name the runs
         update changes, so they run in this order, in one transaction."""
+        validate_storable_text(to_name)
         runs, saves = self._runs, self._saves
         moving = (
             runs.c.project == project,

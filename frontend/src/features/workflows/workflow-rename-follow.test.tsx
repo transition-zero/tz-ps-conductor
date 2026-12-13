@@ -27,6 +27,7 @@ import {
 	useWorkflowDrafts,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
+import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import {
 	newerOf,
 	useWorkflowSaved,
@@ -196,6 +197,34 @@ test("forgets a rename once it has followed it", async () => {
 	);
 });
 
+test("opens a workflow that took the name it followed a rename from afresh", async () => {
+	// Arrange
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas-price, switch workflow",
+	});
+	act(() => useWorkflowPasses.getState().showOutput("load", true));
+	stored["raise-gas"] = storedWorkflow("raise-gas", RAISE_GAS, 1);
+
+	// Act
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "raise-gas" },
+		});
+	});
+
+	// Assert
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	expect(useWorkflowPasses.getState().openOutputs).toEqual({});
+});
+
 test("stays on another workflow", async () => {
 	// Arrange
 	const { router } = await open();
@@ -213,6 +242,37 @@ test("stays on another workflow", async () => {
 	expect(router.state.location.pathname).toBe(
 		"/projects/Demo/workflows/raise-gas",
 	);
+});
+
+test("reads a renamed workflow's runs again on another workflow", async () => {
+	// Arrange
+	const ran = workflowRun({
+		name: "retire-coal",
+		workflow_version_id: "retire-coal-v1",
+	});
+	const { queryClient } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	queryClient.setQueryData(getGetWorkflowRunQueryKey(ran.id), ran);
+	const oldList = workflowRunsQueryOptions("Demo", "retire-coal").queryKey;
+	queryClient.setQueryData(oldList, {
+		items: [ran],
+		total: 1,
+		limit: 10,
+		offset: 0,
+	});
+
+	// Act
+	renamedElsewhere("retire-coal", "retire-coal-2030");
+
+	// Assert
+	await waitFor(() =>
+		expect(queryClient.getQueryState(oldList)?.isInvalidated).toBe(true),
+	);
+	expect(
+		queryClient.getQueryState(getGetWorkflowRunQueryKey(ran.id))?.isInvalidated,
+	).toBe(true);
 });
 
 test("forgets the old name's save state when it follows", async () => {
@@ -567,6 +627,334 @@ test("stays with changes made while it reads the moved runs again", async () => 
 	);
 });
 
+test("follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	let secondReads = 0;
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "gas-price") secondReads += 1;
+			if (isHeld) {
+				reads += 1;
+				await reading;
+			}
+			return { items: [], total: 0, limit: 10, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	isHeld = true;
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+	// Act
+	renamedElsewhere("raise-gas-price", "gas-price");
+	await waitFor(() => expect(secondReads).toBeGreaterThan(0));
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+});
+
+test("keeps the picked passes of its newest run when it follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let releaseSecond = () => {};
+	const secondReading = new Promise<void>((resolve) => {
+		releaseSecond = resolve;
+	});
+	let reads = 0;
+	let secondReads = 0;
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "gas-price") {
+				secondReads += 1;
+				await secondReading;
+			}
+			if (isHeld && workflow === "raise-gas-price") {
+				reads += 1;
+				await reading;
+			}
+			const items = [run].filter((each) => each.name === workflow);
+			return { items, total: items.length, limit: 10, offset: 0 };
+		}),
+		getGetWorkflowRunMockHandler(() => run),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router } = await open();
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(run.id));
+	act(() => useWorkflowPasses.getState().pick(run.id, "raise-loop", 1, 3));
+	isHeld = true;
+	run = { ...run, name: "raise-gas-price" };
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+	// Act
+	run = { ...run, name: "gas-price" };
+	renamedElsewhere("raise-gas-price", "gas-price");
+	await waitFor(() => expect(secondReads).toBeGreaterThan(0));
+	release();
+	// Gives a read again of the name the editor shows time to land before it moves.
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	releaseSecond();
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(run.id));
+	expect(useWorkflowPasses.getState().picked).toEqual({ "raise-loop": 1 });
+});
+
+// Holds the first rename's read of the new name's runs until `release`, once the viewed
+// run's read again has given it the middle name.
+const viewRunThroughTwoRenames = async () => {
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let isRunHeld = false;
+	let releaseRun = () => {};
+	const runReading = new Promise<void>((resolve) => {
+		releaseRun = resolve;
+	});
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (isHeld && workflow === "raise-gas-price") await reading;
+			const items = [run].filter((each) => each.name === workflow);
+			return { items, total: items.length, limit: 10, offset: 0 };
+		}),
+		getGetWorkflowRunMockHandler(async () => {
+			if (isRunHeld) await runReading;
+			return run;
+		}),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const rendered = await open(`?run=${run.id}`);
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(run.id));
+	act(() => useWorkflowPasses.getState().pick(run.id, "raise-loop", 1, 3));
+	isHeld = true;
+	run = { ...run, name: "raise-gas-price" };
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() =>
+		expect(
+			rendered.queryClient.getQueryData<WorkflowRun>(
+				getGetWorkflowRunQueryKey(run.id),
+			)?.name,
+		).toBe("raise-gas-price"),
+	);
+	const renameAgain = (isRunReadHeld = false) => {
+		isRunHeld = isRunReadHeld;
+		run = { ...run, name: "gas-price" };
+		renamedElsewhere("raise-gas-price", "gas-price");
+	};
+	return { ...rendered, runId: run.id, renameAgain, release, releaseRun };
+};
+
+test("keeps a viewed run when it follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	const { router, queryClient, runId, renameAgain, release } =
+		await viewRunThroughTwoRenames();
+
+	// Act
+	renameAgain();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(runId))
+				?.name,
+		).toBe("gas-price"),
+	);
+	expect(
+		await screen.findByRole("status", { name: /^Viewing run/ }),
+	).toBeVisible();
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+});
+
+test("keeps the picked passes of a viewed run when it follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	const { router, queryClient, runId, renameAgain, release, releaseRun } =
+		await viewRunThroughTwoRenames();
+
+	// Act
+	renameAgain(true);
+	await waitFor(() =>
+		expect(
+			isFollowedRename({
+				project: "Demo",
+				from: "raise-gas",
+				to: "gas-price",
+				isDraft: false,
+			}),
+		).toBe(true),
+	);
+	// Draws the editor again while the run still holds the middle name.
+	await act(async () => {
+		queryClient.setQueryData(
+			workflowRunsQueryOptions("Demo", "raise-gas").queryKey,
+			{ items: [], total: 0, limit: 10, offset: 0 },
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+	releaseRun();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+	release();
+
+	// Assert
+	expect(
+		await screen.findByRole("status", { name: /^Viewing run/ }),
+	).toBeVisible();
+	expect(useWorkflowPasses.getState().runId).toBe(runId);
+	expect(useWorkflowPasses.getState().picked).toEqual({ "raise-loop": 1 });
+});
+
+test("stays on the name it has when a later rename heard while it reads kept the changes", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	server.use(
+		getListWorkflowRunsMockHandler(async () => {
+			if (isHeld) {
+				reads += 1;
+				await reading;
+			}
+			return { items: [], total: 0, limit: 10, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	isHeld = true;
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+	// Act
+	renamedElsewhere("raise-gas-price", "gas-price", "kept");
+	expect(
+		await screen.findByText(
+			"raise-gas was renamed to gas-price in another window.",
+		),
+	).toBeVisible();
+	release();
+
+	// Assert
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
+test("stays with a change written between two renames heard while it reads", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	let secondReads = 0;
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "gas-price") secondReads += 1;
+			if (isHeld) {
+				reads += 1;
+				await reading;
+			}
+			return { items: [], total: 0, limit: 10, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	isHeld = true;
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => ({ ...form, variables: [] }),
+				{
+					base: { form: RAISE_GAS, baseVersionId: "raise-gas-v7" },
+				},
+			),
+	);
+	await waitFor(() =>
+		expect(useWorkflowDrafts.getState().unwritten).toEqual({}),
+	);
+
+	// Act
+	renamedElsewhere("raise-gas-price", "gas-price");
+	await waitFor(() => expect(secondReads).toBeGreaterThan(0));
+	release();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"raise-gas was renamed to gas-price in another window.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
 test("stays with changes made and written while it reads the moved runs again", async () => {
 	// Arrange
 	let isHeld = false;
@@ -645,6 +1033,33 @@ test("leaves a notebook run of the old name under that name when it follows", as
 			getGetWorkflowRunQueryKey(notebook.id),
 		)?.name,
 	).toBe("raise-gas");
+});
+
+test("stops viewing a notebook run of the old name when it follows", async () => {
+	// Arrange
+	const notebook = workflowRun({ workflow_version_id: null });
+	server.use(
+		getGetWorkflowRunMockHandler(() => notebook),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router } = await open(`?run=${notebook.id}`);
+	await screen.findByRole("status", { name: /^Viewing run/ });
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).not.toHaveProperty("run");
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });
 
 test("leaves the runs of a stored workflow alone when an unsaved draft of its name is renamed", async () => {

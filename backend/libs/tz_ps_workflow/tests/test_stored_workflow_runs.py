@@ -7,7 +7,12 @@ from types import ModuleType
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressError
+from tz_ps_datawarehouse import (
+    IdempotencyConflictError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
+    WorkflowRunInProgressError,
+)
 from tz_ps_models import NetworkRef, RecordResult, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
@@ -116,6 +121,52 @@ def test_a_run_after_a_rename_writes_the_code_of_the_version_it_names(
         opened.version.version_id,
         opened.version.code_hash,
     )
+
+
+def test_a_keyed_retry_through_a_handle_kept_across_a_rename_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    first = get_finished_run(stored.run(base=base, idempotency_key="renamed-1"))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="renamed-1")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_start_through_a_handle_kept_across_a_rename_is_refused_and_records_no_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    with pytest.raises(WorkflowNotFoundError):
+        stored.run(base=base)
+
+    # Assert
+    assert get_workflow_run_store().list() == []
+
+
+def test_a_start_through_a_handle_whose_name_another_workflow_took_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+    _store(workflows)
+
+    # Act
+    with pytest.raises(WorkflowChangedError):
+        stored.run(base=base)
+
+    # Assert
+    assert get_workflow_run_store().list() == []
 
 
 def test_a_run_of_a_stored_workflow_records_the_version_it_runs(

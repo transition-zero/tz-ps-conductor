@@ -70,7 +70,8 @@ interface WorkflowDrafts {
 	// The slot of `from` becomes `to`'s, its form named `to` and its undo history ended. Its
 	// base becomes `onto.to` when it was `onto.from`. "kept" when `to` already holds the slot,
 	// this tab's unwritten edits to it included, unless `replaces` answers true for that
-	// slot, which drops it; "none" when `from` holds none, whose undo history then ends too.
+	// slot, which drops it; "none" when `from` holds none, whose undo history then ends too,
+	// and `to`'s slot is dropped when `replaces` answers true for it.
 	// Rejects, changing nothing, when the browser refuses it.
 	moveWorkflow: (
 		project: string,
@@ -955,12 +956,37 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							still.restored,
 						);
 						const moving = workflowDraftOf(drafts, project, from, slot);
-						if (moving === undefined || from === to) {
-							if (from !== to) get().endHistory(project, from, slot);
+						const held = workflowDraftOf(drafts, project, to, slot);
+						const dropped = <T>(record: Record<string, T>) =>
+							without(without(record, fromKey), toKey);
+						const forget = () => {
+							const state = get();
+							set({
+								history: dropped(state.history),
+								unwritten: dropped(state.unwritten),
+								cleanups: dropped(state.cleanups),
+								fallbacks: dropped(state.fallbacks),
+								undone: dropped(state.undone),
+								revisions: dropped(state.revisions),
+							});
+						};
+						if (from === to) {
 							publish(drafts);
 							return "none";
 						}
-						const held = workflowDraftOf(drafts, project, to, slot);
+						if (moving === undefined) {
+							get().endHistory(project, from, slot);
+							if (held === undefined || !replaces(held)) {
+								publish(drafts);
+								return "none";
+							}
+							const cleared = stored(
+								withSlot(drafts, project, to, slot, undefined),
+							);
+							forget();
+							publish(cleared);
+							return "none";
+						}
 						if (held !== undefined && !replaces(held)) {
 							publish(drafts);
 							return "kept";
@@ -982,17 +1008,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 								},
 							),
 						);
-						const dropped = <T>(record: Record<string, T>) =>
-							without(without(record, fromKey), toKey);
-						const state = get();
-						set({
-							history: dropped(state.history),
-							unwritten: dropped(state.unwritten),
-							cleanups: dropped(state.cleanups),
-							fallbacks: dropped(state.fallbacks),
-							undone: dropped(state.undone),
-							revisions: dropped(state.revisions),
-						});
+						forget();
 						publish(moved);
 						return "moved";
 					});

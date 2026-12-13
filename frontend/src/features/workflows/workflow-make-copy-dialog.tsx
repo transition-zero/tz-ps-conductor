@@ -1,7 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import {
+	type ParsedLocation,
+	useNavigate,
+	useRouter,
+} from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import {
@@ -66,6 +70,10 @@ export function WorkflowMakeCopyDialog() {
 	);
 }
 
+// The page, not its selection: a step picked while the drafts wait is still the page.
+const pageOf = ({ pathname, search }: ParsedLocation) =>
+	JSON.stringify([pathname, (search as { draft?: boolean }).draft === true]);
+
 function WorkflowMakeCopyForm({
 	source,
 	onSubmittingChange,
@@ -78,6 +86,7 @@ function WorkflowMakeCopyForm({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const router = useRouter();
 	const { project, name, versionId } = source;
 	const [refusal, setRefusal] = useState<string>();
 	const [problem, setProblem] = useState<string>();
@@ -161,6 +170,7 @@ function WorkflowMakeCopyForm({
 		defaultValues: { name: "" },
 		onSubmit: async ({ value }) => {
 			const to = value.name.trim();
+			const madeFrom = pageOf(router.latestLocation);
 			setRefusal(undefined);
 			setProblem(undefined);
 			const named = workflowNameProblem(to, taken);
@@ -191,6 +201,7 @@ function WorkflowMakeCopyForm({
 				.getState()
 				.flush()
 				.catch(() => false);
+			if (pageOf(router.latestLocation) !== madeFrom) return;
 			void navigate({
 				to: "/projects/$project/workflows/$workflow",
 				params: { project, workflow: made.name },

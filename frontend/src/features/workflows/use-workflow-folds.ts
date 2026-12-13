@@ -141,6 +141,10 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 						: []),
 				]);
 				if (writeStored(folds)) unsaved.clear();
+				else {
+					unsaved.add(fromKey);
+					unsaved.add(foldsKey({ project, name: to }));
+				}
 				return { folds };
 			}),
 	};

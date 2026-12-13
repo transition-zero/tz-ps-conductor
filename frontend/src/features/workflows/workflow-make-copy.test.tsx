@@ -25,6 +25,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 import { pressOpen, RAISE_GAS, storedWorkflow } from "@/test/workflows";
 
 const V6 = storedWorkflow("raise-gas", RAISE_GAS, 6);
@@ -282,6 +283,58 @@ test("leaves the unsaved changes with the original", async () => {
 			"stored",
 		)?.edits,
 	).toBe(2);
+});
+
+test("stays where the person went while it waits to keep the original's changes", async () => {
+	// Arrange
+	stored["retire-coal"] = storedWorkflow("retire-coal", {
+		...RAISE_GAS,
+		name: "retire-coal",
+	});
+	serve();
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "stored", setGasPrice(50), {
+				base: { form: RAISE_GAS, baseVersionId: V7.version.version_id },
+			}),
+	);
+	const { router } = await open();
+	const dialog = await openCopy();
+	await waitFor(() => expect(nameField(dialog)).toHaveValue("raise-gas-copy"));
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toHaveLength(1),
+	);
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas", "stored", setGasPrice(55)),
+	);
+	await makeCopy(dialog);
+	await screen.findByText("Copy saved");
+	expect(useWorkflowDrafts.getState().unwritten).not.toEqual({});
+
+	// Act
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "retire-coal" },
+			ignoreBlocker: true,
+		});
+	});
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(useWorkflowDrafts.getState().unwritten).toEqual({}),
+	);
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/retire-coal",
+	);
 });
 
 test("refuses a taken name", async () => {

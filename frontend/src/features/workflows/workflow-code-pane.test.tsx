@@ -5,8 +5,9 @@ import {
 	getGetWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { delay, HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { holdTimers } from "@/test/held-timers";
 import {
 	act,
 	renderWithRouter,
@@ -88,10 +89,6 @@ const withRaiseBy = (amount: number): WorkflowForm =>
 beforeEach(() => {
 	checks = 0;
 	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", RAISE_GAS)));
-});
-
-afterEach(() => {
-	vi.useRealTimers();
 });
 
 test("shows the code the check writes, highlighted", async () => {
@@ -399,21 +396,16 @@ test("checks again 450 ms after the draft changes", async () => {
 	);
 	await openDraft();
 	await screen.findByText("· the draft as it stands");
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const pause = holdTimers(450);
 
 	// Act
 	changeDraft(withRaiseBy(30));
-	await act(async () => {
-		vi.advanceTimersByTime(449);
-	});
 
 	// Assert
+	expect(pause.held()).toBe(1);
 	expect(checks).toBe(1);
 	expect(line("    gas_price: float = 45.0,")).toBeVisible();
-	await act(async () => {
-		vi.advanceTimersByTime(1);
-	});
-	vi.useRealTimers();
+	await act(async () => pause.release());
 	await waitFor(() => expect(checks).toBe(2));
 	expect(posted[1]).toEqual(withRaiseBy(30));
 	await waitFor(() =>
