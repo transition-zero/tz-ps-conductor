@@ -18,7 +18,7 @@ from tz_ps_workflow._graph import (
     Step,
     StepCall,
     WorkflowGraph,
-    iterate_loops_in_pass,
+    iterate_steps_in_pass,
 )
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._recording_runs import RecordingRowFinder, read_pass_count
@@ -236,8 +236,19 @@ class _Walk:
         yield from self.iterate_block(after, finished.build_skipped_place())
 
     def _holds_stopped_loop(self, loop: Loop, place: _Place) -> bool:
-        inner_loops = iterate_loops_in_pass(loop.steps)
-        return any(self._has_stopped_run(inner, place) for inner in inner_loops)
+        return self._holds_stopped_run(loop.steps, place)
+
+    def _holds_stopped_run(self, steps: Iterable[Step], place: _Place) -> bool:
+        """A loop of a call's function stops the run from inside the call."""
+        for step in iterate_steps_in_pass(steps):
+            if isinstance(step, LoopStep | ForEachStep) and self._has_stopped_run(step, place):
+                return True
+            if isinstance(step, CallStep) and self._holds_stopped_run(
+                self._functions[step.function_name].steps,
+                place.build_call_place(place.build_step_key(step.step_id)),
+            ):
+                return True
+        return False
 
     def _has_stopped_run(self, loop: Loop, place: _Place) -> bool:
         """At its pass limit only a ``STOP`` loop stops the run, but every loop passes on the

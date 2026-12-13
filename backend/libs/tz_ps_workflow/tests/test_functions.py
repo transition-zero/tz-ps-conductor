@@ -683,3 +683,64 @@ def test_a_parameter_may_not_take_a_name_the_module_gives_another_thing(
     # Act / Assert
     with pytest.raises(ReservedNameError, match=repr(name)):
         workflow.add_function("adds", body)
+
+
+def _build_stuck(steps: types.ModuleType) -> FunctionBody:
+    body = (
+        LoopBody()
+        .add_step("tick", steps.add, LoopInput(), 1.0, path=Var("path"))
+        .set_finished_when(Output("tick") > 1000.0, value=Output("tick"))
+    )
+    return (
+        FunctionBody()
+        .add_parameter("value", float)
+        .add_parameter("path", str)
+        .add_step("seed-add", steps.add, Var("value"), 0.0, path=Var("path"))
+        .add_loop_until("tick-loop", body=body, max_passes=2)
+        .add_condition(
+            "if-done",
+            Output("tick-loop") > 0.0,
+            then=Branch().add_step(
+                "done-add", steps.add, Output("tick-loop"), 1.0, path=Var("path")
+            ),
+            otherwise=Branch(),
+        )
+        .set_result(Output("tick-loop"))
+    )
+
+
+def test_a_loop_that_stops_the_run_inside_a_call_leaves_each_later_step_not_started(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_call("stuck-call", "stuck", value=LoopInput(), path=Var("path"))
+        .add_condition(
+            "if-after",
+            Output("stuck-call") > 0.0,
+            then=Branch().add_step(
+                "late-add", steps.add, Output("stuck-call"), 1.0, path=Var("path")
+            ),
+            otherwise=Branch(),
+        )
+        .set_finished_when(Output("stuck-call") > 0.0, value=Output("stuck-call"))
+    )
+    workflow = (
+        Workflow("stops")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_function("stuck", _build_stuck(steps))
+        .add_step("seed", steps.add, Var("start"), 0.0, path=Var("path"))
+        .add_loop_until("outer", body=body, max_passes=2)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls)))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.NOT_CONVERGED
+    nodes = _list_node_statuses(run)
+    assert nodes["outer/1/stuck-call/tick-loop"] is NodeStatus.NOT_CONVERGED
+    assert nodes["outer/1/stuck-call/if-done"] is NodeStatus.NOT_STARTED
+    assert nodes["outer/1/if-after"] is NodeStatus.NOT_STARTED
