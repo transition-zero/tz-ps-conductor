@@ -42,6 +42,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getCopyWorkflowMockHandler,
 	getGetWorkflowMockHandler,
@@ -53,6 +54,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { WORKFLOW_RENAMES_CHANNEL } from "@/features/workflows/constants";
 import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isActivityRead } from "@/test/activity";
@@ -3100,4 +3102,30 @@ test("makes a copy from a row", async () => {
 			"/projects/Aurelia/workflows/raise-gas-copy",
 		),
 	);
+});
+
+test("lists a workflow renamed in another window under its new name", async () => {
+	// Arrange
+	let listed = [storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")];
+	server.use(getListWorkflowsMockHandler(() => ({ items: listed })));
+	const { queryClient } = await openPage();
+	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-gas"]));
+	queryClient.setQueryData(getGetWorkflowQueryKey("Aurelia", "raise-gas"), {});
+	const otherWindow = new BroadcastChannel(WORKFLOW_RENAMES_CHANNEL);
+	onTestFinished(() => otherWindow.close());
+
+	// Act
+	listed = [storedWorkflow("raise-gas-price", "2026-12-02T10:00:00Z")];
+	otherWindow.postMessage({
+		project: "Aurelia",
+		from: "raise-gas",
+		to: "raise-gas-price",
+		isDraft: false,
+	});
+
+	// Assert
+	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-gas-price"]));
+	expect(
+		queryClient.getQueryData(getGetWorkflowQueryKey("Aurelia", "raise-gas")),
+	).toBeUndefined();
 });

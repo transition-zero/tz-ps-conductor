@@ -19,6 +19,7 @@ import { WelcomeDialog } from "@/features/welcome/welcome-dialog";
 import { NewWorkflowDialog } from "@/features/workflows/new-workflow-dialog";
 import { WorkflowMakeCopyDialog } from "@/features/workflows/workflow-make-copy-dialog";
 import { WorkflowRenameDialog } from "@/features/workflows/workflow-rename-dialog";
+import { WorkflowRenameListener } from "@/features/workflows/workflow-rename-listener";
 
 // The router draws a not-found in place of this route's component, so it draws the
 // frame again around it.
@@ -36,6 +37,7 @@ export const Route = createFileRoute("/_shell")({
 			<NewWorkflowDialog />
 			<WorkflowRenameDialog />
 			<WorkflowMakeCopyDialog />
+			<WorkflowRenameListener />
 			<ProjectMenuDialogs />
 			<ComponentInspector />
 			<CancelSolve />

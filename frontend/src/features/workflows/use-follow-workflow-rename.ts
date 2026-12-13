@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { getListWorkflowRunsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect } from "react";
 import {
 	type DraftSlot,
@@ -15,6 +16,7 @@ import {
 	noteFollowedRename,
 	subscribeWorkflowRenamed,
 } from "@/features/workflows/workflow-renames";
+import { removePath } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -68,12 +70,15 @@ export function useFollowWorkflowRename(
 			useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
 			noteFollowedRename(renamed);
-			void navigate({
+			await navigate({
 				params: { project, workflow: renamed.to },
 				search: (previous) => previous,
 				replace: true,
 				ignoreBlocker: true,
 			});
+			// The shell's listener spared the old name's reads while this editor showed them.
+			if (!renamed.isDraft)
+				removePath(queryClient, getGetWorkflowQueryKey(project, workflow)[0]);
 		});
 		return () => {
 			isListening = false;

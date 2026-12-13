@@ -1,7 +1,11 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
-import { getGetWorkflowRunQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import {
+	getGetWorkflowRunQueryKey,
+	getListWorkflowsQueryKey,
+	getListWorkflowsQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
@@ -10,6 +14,7 @@ import {
 	getListWorkflowRunsMockHandler,
 	getListWorkflowsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	getGetWorkflowMockHandler,
 	getListWorkflowVersionsMockHandler,
@@ -119,6 +124,33 @@ test("follows a rename made in another window", async () => {
 			name: "Workflow raise-gas-price, switch workflow",
 		}),
 	).toBeVisible();
+});
+
+test("forgets the old name's workflow and reads the project's workflows again when it follows", async () => {
+	// Arrange
+	const { router, queryClient } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	await queryClient.fetchQuery(getListWorkflowsQueryOptions("Demo"));
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(
+		queryClient.getQueryState(getListWorkflowsQueryKey("Demo"))?.isInvalidated,
+	).toBe(true);
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getGetWorkflowQueryKey("Demo", "raise-gas")),
+		).toBeUndefined(),
+	);
 });
 
 test("stays on another workflow", async () => {
