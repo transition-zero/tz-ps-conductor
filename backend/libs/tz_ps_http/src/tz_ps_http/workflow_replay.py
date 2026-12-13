@@ -524,6 +524,18 @@ def _replay_condition(
     _run_builder_call(
         lambda: block.add_condition(node.id, condition, then=then, otherwise=otherwise), place
     )
+    catalog.record_output(node.id, _find_branches_output_type(node, catalog))
+
+
+def _find_branches_output_type(node: WorkflowConditionNode, catalog: _StepCatalog) -> Any:
+    """The type both branches end on, or None where a branch is empty, ends on a node that
+    answers no type, or the two differ."""
+    if not node.then or not node.otherwise:
+        return None
+    then, otherwise = (
+        catalog.outputs.get(getattr(branch[-1], "id", "")) for branch in (node.then, node.otherwise)
+    )
+    return then if then == otherwise else None
 
 
 def _replay_loop(

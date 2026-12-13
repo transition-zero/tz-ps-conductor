@@ -8,8 +8,11 @@ import pytest
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
+from tz_ps_testing.workflow_steps import Fuel, get_fuel, load
 from tz_ps_workflow import Branch, Equal, FunctionBody, Output, Var, Workflow
 from tz_ps_workflow.steps import OnInfeasible
+
+from tz_ps_conductor import Network
 
 pytestmark = pytest.mark.usefixtures("registered_frameworks")
 
@@ -281,6 +284,45 @@ def test_a_comparison_of_a_call_with_an_enum_member_replays_from_its_own_form() 
         .add_condition(
             "is-continue",
             Equal(Output("chosen"), OnInfeasible.CONTINUE),
+            then=Branch(),
+            otherwise=Branch(),
+        )
+    )
+    form = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
+
+    # Act
+    replayed = build_workflow(WorkflowForm.model_validate(form))
+
+    # Assert
+    read = build_workflow_form(replayed._graph).model_dump(mode="json")  # noqa: SLF001
+    assert read == form
+
+
+def test_a_comparison_of_a_call_that_returns_a_conditions_output_replays_from_its_own_form() -> (
+    None
+):
+    # Arrange
+    choose = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("first", get_fuel, Var("net"), generator="gas")
+        .add_condition(
+            "choose",
+            Equal(Output("first"), Fuel.COAL),
+            then=Branch().add_step("again", get_fuel, Var("net"), generator="wind"),
+            otherwise=Branch().add_step("other", get_fuel, Var("net"), generator="solar"),
+        )
+        .set_result(Output("choose"))
+    )
+    workflow = (
+        Workflow("picks")
+        .add_network_variable("base", framework="pypsa")
+        .add_function("pick", choose)
+        .add_step("load", load, Var("base"))
+        .add_call("picked", "pick")
+        .add_condition(
+            "is-coal",
+            Equal(Output("picked"), Fuel.COAL),
             then=Branch(),
             otherwise=Branch(),
         )
