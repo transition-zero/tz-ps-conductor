@@ -51,7 +51,7 @@ const followed = new Map<string, string>();
 const followedKey = (project: string, from: string, isDraft: boolean) =>
 	JSON.stringify([project, from, isDraft]);
 
-/** Records a rename this window's editor follows. */
+/** Records a rename this window's editor follows, from before it leaves the old name. */
 export function noteFollowedRename({
 	project,
 	from,
@@ -69,3 +69,11 @@ export const isFollowedRename = ({
 	isDraft,
 }: WorkflowRenamed): boolean =>
 	followed.get(followedKey(project, from, isDraft)) === to;
+
+/** Forgets a rename the editor did not follow after all. */
+export function forgetFollowedRename(renamed: WorkflowRenamed): void {
+	if (isFollowedRename(renamed))
+		followed.delete(
+			followedKey(renamed.project, renamed.from, renamed.isDraft),
+		);
+}

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { getListWorkflowRunsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
@@ -10,9 +10,11 @@ import {
 	useWorkflowDrafts,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowRunStarts } from "@/features/workflows/use-workflow-run-starts";
+import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
 import { movedRunKeys } from "@/features/workflows/utils";
 import {
+	forgetFollowedRename,
 	noteFollowedRename,
 	subscribeWorkflowRenamed,
 } from "@/features/workflows/workflow-renames";
@@ -55,21 +57,36 @@ export function useFollowWorkflowRename(
 					type: "warning",
 				});
 			if (isUnwritten()) return stay();
+			// Noted before the read, so a run it reads under the new name is still this one's.
+			noteFollowedRename(renamed);
 			// Read again before following, so the run shown is not taken for another
-			// workflow's while it is read.
-			if (!renamed.isDraft)
-				await Promise.all(
-					[
-						getListWorkflowRunsQueryKey(project),
-						...movedRunKeys(queryClient, project, workflow),
-					].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+			// workflow's while it is read. The old name's list would read empty, so it is
+			// left as it is and the new name's is read in its place.
+			if (!renamed.isDraft) {
+				const left = hashKey(
+					workflowRunsQueryOptions(project, workflow).queryKey,
 				);
-			if (!isListening) return;
+				await Promise.all([
+					queryClient.invalidateQueries({
+						queryKey: getListWorkflowRunsQueryKey(project),
+						predicate: ({ queryHash }) => queryHash !== left,
+					}),
+					queryClient.prefetchQuery(
+						workflowRunsQueryOptions(project, renamed.to),
+					),
+					...movedRunKeys(queryClient, project, workflow).map((queryKey) =>
+						queryClient.invalidateQueries({ queryKey }),
+					),
+				]);
+			}
 			// An edit made during the read did not move either.
-			if (isUnwritten()) return stay();
+			if (!isListening || isUnwritten()) {
+				forgetFollowedRename(renamed);
+				if (isListening) stay();
+				return;
+			}
 			useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
-			noteFollowedRename(renamed);
 			await navigate({
 				params: { project, workflow: renamed.to },
 				search: (previous) => previous,
@@ -77,8 +94,13 @@ export function useFollowWorkflowRename(
 				ignoreBlocker: true,
 			});
 			// The shell's listener spared the old name's reads while this editor showed them.
-			if (!renamed.isDraft)
+			if (!renamed.isDraft) {
 				removePath(queryClient, getGetWorkflowQueryKey(project, workflow)[0]);
+				queryClient.removeQueries({
+					queryKey: workflowRunsQueryOptions(project, workflow).queryKey,
+					exact: true,
+				});
+			}
 		});
 		return () => {
 			isListening = false;

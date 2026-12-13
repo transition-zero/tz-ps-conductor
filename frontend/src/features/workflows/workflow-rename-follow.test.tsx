@@ -23,6 +23,7 @@ import {
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { WORKFLOW_RENAMES_CHANNEL } from "@/features/workflows/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import {
 	newerOf,
 	useWorkflowSaved,
@@ -269,6 +270,52 @@ test("keeps a viewed run when it follows a rename", async () => {
 	).toBeVisible();
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });
+
+test.each([
+	["the run it views", true],
+	["its newest run", false],
+])(
+	"keeps the picked passes of %s when it follows a rename",
+	async (_, isViewed) => {
+		// Arrange
+		let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+		server.use(
+			getListWorkflowRunsMockHandler(({ request }) => {
+				const items = [run].filter(
+					(each) =>
+						each.name === new URL(request.url).searchParams.get("workflow"),
+				);
+				return { items, total: items.length, limit: 10, offset: 0 };
+			}),
+			getGetWorkflowRunMockHandler(() => run),
+			getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+			getListWorkflowRunNodesMockHandler(
+				runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+			),
+			getListWorkflowRunStepsMockHandler(runSteps([])),
+		);
+		const { router } = await open(isViewed ? `?run=${run.id}` : "");
+		await waitFor(() =>
+			expect(useWorkflowPasses.getState().runId).toBe(run.id),
+		);
+		act(() => useWorkflowPasses.getState().pick(run.id, "raise-loop", 1, 3));
+
+		// Act
+		run = { ...run, name: "raise-gas-price" };
+		renamedElsewhere("raise-gas", "raise-gas-price");
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Demo/workflows/raise-gas-price",
+			),
+		);
+		await waitFor(() =>
+			expect(useWorkflowPasses.getState().runId).toBe(run.id),
+		);
+		expect(useWorkflowPasses.getState().picked).toEqual({ "raise-loop": 1 });
+	},
+);
 
 test("stays with changes not yet written, and says the workflow was renamed", async () => {
 	// Arrange
