@@ -46,6 +46,11 @@ class NodeStatus(StrEnum):
     SKIPPED = "skipped"
 
 
+_FINISHED_CALL_STATUSES: Final = frozenset(
+    {NodeStatus.SUCCEEDED, NodeStatus.INFEASIBLE, NodeStatus.NOT_CONVERGED}
+)
+
+
 @dataclass(frozen=True)
 class NodeState:
     """``passes`` holds the pass of each loop around the node, the outer loop first.
@@ -174,15 +179,19 @@ class _Walk:
 
     def _iterate_call(self, call: CallStep, place: _Place) -> Iterator[NodeState]:
         """The call's own row, then each step of its function at its key in this call. A reused
-        call ran no step, and a call that succeeded went past each of its steps."""
+        call ran no step, and a call that ended with an output went past each of its steps,
+        unless a loop of its function stopped the run."""
         call_state = self._build_state(call.step_id, place, place.unrecorded_status)
         yield call_state
         call_place = place.build_call_place(call_state.step_key)
+        steps = self._functions[call.function_name].steps
         if call_state.status is NodeStatus.REUSED:
             call_place = call_place.build_reused_place()
-        elif call_state.status is NodeStatus.SUCCEEDED:
+        elif call_state.status in _FINISHED_CALL_STATUSES and not self._holds_stopped_run(
+            steps, call_place
+        ):
             call_place = call_place.build_gone_past_place()
-        yield from self.iterate_block(self._functions[call.function_name].steps, call_place)
+        yield from self.iterate_block(steps, call_place)
 
     def _iterate_loop(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)

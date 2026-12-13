@@ -365,6 +365,42 @@ def test_a_pass_whose_call_holds_an_infeasible_step_has_the_call_and_the_row_inf
     assert nodes["count/2/supply-call"] is NodeStatus.SUCCEEDED
 
 
+def test_a_run_up_to_an_infeasible_call_shows_the_condition_that_ends_its_function_as_run(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    supply = (
+        FunctionBody()
+        .add_parameter("value", float)
+        .add_step("solve", steps.try_supply, Var("value"))
+        .add_condition(
+            "check",
+            Var("value") > 0.0,
+            then=Branch(),
+            otherwise=Branch().add_step("retry", steps.try_supply, Var("value")),
+        )
+        .set_result(Var("value"))
+    )
+    workflow = (
+        Workflow("supplies")
+        .add_variable("start", float)
+        .add_function("supply", supply)
+        .add_call("supply-call", "supply", value=Var("start"))
+        .add_step("after", steps.add, Output("supply-call"), 1)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=4.0, up_to="supply-call"))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.STOPPED
+    nodes = {state.step_key: state.status for state in run.list_node_statuses()}
+    assert nodes["supply-call"] is NodeStatus.INFEASIBLE
+    assert nodes["supply-call/check"] is NodeStatus.SUCCEEDED
+    assert nodes["supply-call/retry"] is NodeStatus.SKIPPED
+    assert nodes["after"] is NodeStatus.NOT_STARTED
+
+
 def test_a_loop_over_a_list_inside_another_keys_each_pass_with_the_pass_of_each_loop(
     steps: types.ModuleType,
 ) -> None:
