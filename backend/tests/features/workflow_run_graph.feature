@@ -61,15 +61,18 @@ Feature: Reading the graph of a workflow run, and the status of each node
     When the top-up workflow runs through the HTTP API on "short-of-supply" to its end as workflow run "topped"
     And the nodes of workflow run "topped" are read
     Then the API answers 200
+    And the response is served as application/json
     And the nodes read the run as "succeeded"
     And node "head-start" reads "succeeded"
     And node "head-start/add-gas-change" reads "succeeded"
     And node "top-up-loop/1/top-up/add-gas-change" reads "succeeded"
     When the graph of workflow run "topped" is read
     Then the API answers 200
+    And the response is served as application/json
     And the graph holds the JSON form of the top-up workflow
     When the preview of the step "head-start" of workflow run "topped" is read
     Then the API answers 200
+    And the response is served as application/json
     And the preview holds the table "Generator" with 1 of 1 rows
 
   Scenario: A run whose step package the server does not install answers 409 with the reason
