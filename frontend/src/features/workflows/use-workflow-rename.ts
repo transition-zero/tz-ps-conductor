@@ -152,7 +152,9 @@ export function useWorkflowRename(target: RenameTarget) {
 
 	const renameDraft = async (to: string): Promise<RenameRefusal> => {
 		const moved = await moveDraft(to, "draft");
-		if (moved === "kept" || moved === "refused")
+		if (moved === "kept")
+			return t`${to} already holds unsaved changes in another window.`;
+		if (moved === "refused")
 			return { aboveField: t`Could not rename the workflow. Try again.` };
 		if (moved === "none") return undefined;
 		toast.add({ title: t`Workflow renamed`, type: "success" });

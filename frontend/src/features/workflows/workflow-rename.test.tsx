@@ -687,3 +687,38 @@ test("asks before leaving the changes the browser would not move", async () => {
 	).toBeVisible();
 	expect(await screen.findByText("Leave without saving?")).toBeVisible();
 });
+
+test("says when another window already holds unsaved changes under the new name", async () => {
+	// Arrange
+	const { sent } = serve();
+	await act(async () => {
+		await useWorkflowDrafts.getState().create("Demo", "sweep", {
+			name: "sweep",
+			variables: [],
+			steps: [],
+		});
+	});
+	await open("?draft=true", "sweep");
+	const dialog = await openRename();
+	const held = JSON.parse(
+		localStorage.getItem("conductor:workflow-drafts") ?? "{}",
+	);
+	held.state.drafts.Demo["sweep-carbon"] = {
+		draft: {
+			form: { name: "sweep-carbon", variables: [], steps: [] },
+			edits: 0,
+		},
+	};
+	localStorage.setItem("conductor:workflow-drafts", JSON.stringify(held));
+
+	// Act
+	await renameTo(dialog, "sweep-carbon");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"sweep-carbon already holds unsaved changes in another window.",
+		),
+	).toBeVisible();
+	expect(sent).toHaveLength(0);
+});

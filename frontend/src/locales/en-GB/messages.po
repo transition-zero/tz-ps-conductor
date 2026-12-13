@@ -2333,6 +2333,10 @@ msgstr "{title}. {meaning}"
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 
+#: src/features/workflows/use-workflow-rename.ts
+msgid "{to} already holds unsaved changes in another window."
+msgstr "{to} already holds unsaved changes in another window."
+
 #: src/features/components/use-type-edit-scope.ts
 msgid "{to} is already in use, so the rename of {from} was not kept."
 msgstr "{to} is already in use, so the rename of {from} was not kept."
