@@ -5,7 +5,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore, WorkflowWarehouse
+from tz_ps_datawarehouse import (
+    WorkflowChangedError,
+    WorkflowRunFilter,
+    WorkflowRunInProgressError,
+    WorkflowRunStore,
+    WorkflowWarehouse,
+)
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -159,7 +165,8 @@ class ProjectWorkflows:
         it there and then: the move and the version are one write, so a refused save leaves
         the workflow under ``moved_from`` at the version the caller read. It raises
         WorkflowAlreadyExistsError when the project holds the builder's name. The runs of the
-        workflow's versions follow it after the write, as ``rename`` describes.
+        workflow's versions follow it after the write, and a live run refuses the move, as
+        ``rename`` describes.
 
         Raises WorkflowChangedError when the workflow moved on, whose message tells the
         modeller to reload.
@@ -169,6 +176,8 @@ class ProjectWorkflows:
             # The builder's name is the destination of the move, so it is a name a stored
             # workflow is taking for the first time.
             validate_stored_workflow_name(graph.name)
+        if moved_from is not None and moved_from != graph.name:
+            self._validate_no_live_run(moved_from)
         record = self.warehouse.save(
             self._build_save(graph, title, description),
             expected_version_id=expected_version_id,
@@ -243,7 +252,9 @@ class ProjectWorkflows:
         The runs of the workflow's versions, and their saved step outputs, then move to
         ``to_name`` too; a run of no stored version keeps the name it ran under. The workflow
         and its runs can sit in separate stores, so this is a second write: one that fails is
-        logged and leaves the runs under ``name``.
+        logged and leaves the runs under ``name``. A live run would make the one-live-run
+        guard refuse that write, so a workflow with one is not moved: this raises
+        WorkflowRunInProgressError. A run that starts between the two writes is not caught.
 
         Raises WorkflowAlreadyExistsError when the project holds ``to_name``,
         WorkflowChangedError when the workflow moved on, as ``save`` does, and
@@ -252,9 +263,16 @@ class ProjectWorkflows:
         key = self._build_key(name)
         moved = validate_stored_workflow_name(to_name)
         self._validate_the_new_name_is_free_in_the_module(key, moved, expected_version_id)
+        self._validate_no_live_run(name)
         record = self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
         self._move_the_runs(name, moved)
         return record
+
+    def _validate_no_live_run(self, name: str) -> None:
+        held = WorkflowRunFilter(project=self.project, workflow_name=name)
+        for run in self.runs.list(held):
+            if run.request.workflow_version_id is not None and not run.status.is_terminal:
+                raise WorkflowRunInProgressError(self._build_key(name), run.run_id)
 
     def _move_the_runs(self, from_name: str, to_name: str) -> None:
         try:

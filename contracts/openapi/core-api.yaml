@@ -11027,7 +11027,9 @@ paths:
         '409':
           description: |
             The document names a workflow the project already stores (`workflow-exists`),
-            so the rename is refused and nothing is written.
+            or it renames a workflow that has a run in progress
+            (`workflow-run-in-progress`), whose `run_id` names it. The rename is refused
+            and nothing is written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
