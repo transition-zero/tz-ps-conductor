@@ -181,8 +181,16 @@ def _replay_function(
 
 
 def _get_parameter_type(name: str, catalog: _StepCatalog, place: str) -> type:
+    """A function takes a loaded network, never a reference to one."""
     if name == NETWORK_PARAMETER_TYPE:
         return Network
+    found = catalog.variable_types.get(name)
+    if found is None or found is NetworkRef:
+        raise InvalidWorkflowError(
+            place,
+            f"a parameter holds a {NETWORK_PARAMETER_TYPE}, bool, int, float, str or an Enum a "
+            f"step module of this server defines, and none of them is named {name!r}",
+        )
     return catalog.get_variable_type(name, place)
 
 

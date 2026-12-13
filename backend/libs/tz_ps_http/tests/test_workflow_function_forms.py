@@ -293,3 +293,19 @@ def test_a_comparison_of_a_call_with_an_enum_member_replays_from_its_own_form() 
     # Assert
     read = build_workflow_form(replayed._graph).model_dump(mode="json")  # noqa: SLF001
     assert read == form
+
+
+@pytest.mark.parametrize("type_name", ["NetworkRef", "nowhere"])
+def test_a_parameter_type_no_function_takes_is_refused_with_the_types_a_parameter_takes(
+    type_name: str,
+) -> None:
+    # Arrange
+    form = copy.deepcopy(_TOP_UP_GAS)
+    form["functions"][0]["parameters"][1] = {"name": "mw", "type": type_name}
+
+    # Act
+    refusal = _refuse(form)
+
+    # Assert
+    assert refusal.location == "functions.0.parameters.1.type"
+    assert "a parameter holds a Network, bool" in str(refusal)
