@@ -11,7 +11,10 @@ import {
 import { useWorkflowRunStarts } from "@/features/workflows/use-workflow-run-starts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
 import { movedRunKeys } from "@/features/workflows/utils";
-import { subscribeWorkflowRenamed } from "@/features/workflows/workflow-renames";
+import {
+	noteFollowedRename,
+	subscribeWorkflowRenamed,
+} from "@/features/workflows/workflow-renames";
 import { toast } from "@/ui/toast";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -58,6 +61,7 @@ export function useFollowWorkflowRename(
 					);
 				useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 				useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
+				noteFollowedRename(renamed);
 				void navigate({
 					params: { project, workflow: renamed.to },
 					search: (previous) => previous,

@@ -51,6 +51,7 @@ import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
+import { isFollowedRename } from "@/features/workflows/workflow-renames";
 import { WorkflowRunBanner } from "@/features/workflows/workflow-run-banner";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
 import { WorkflowRunSteps } from "@/features/workflows/workflow-run-steps";
@@ -88,7 +89,21 @@ export function WorkflowEditorFrame() {
 			mounted.isHandedOver &&
 			opens === "stored" &&
 			mounted.body === JSON.stringify([project, workflow, "draft"]);
-		setMounted({ body, key: isCreated ? mounted.key : body, isHandedOver });
+		// A rename keeps the editor too, so the run it shows keeps its passes and outputs.
+		const [, was] = JSON.parse(mounted.body) as [string, string, string];
+		const isRenamed =
+			mounted.body === JSON.stringify([project, was, opens]) &&
+			isFollowedRename({
+				project,
+				from: was,
+				to: workflow,
+				isDraft: opens === "draft",
+			});
+		setMounted({
+			body,
+			key: isCreated || isRenamed ? mounted.key : body,
+			isHandedOver,
+		});
 	} else if (isHandedOver && !mounted.isHandedOver)
 		setMounted({ ...mounted, isHandedOver });
 	useEffect(

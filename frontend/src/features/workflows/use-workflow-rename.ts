@@ -31,7 +31,10 @@ import {
 	renameCachedRuns,
 	storedWorkflowQueryOptions,
 } from "@/features/workflows/utils";
-import { announceWorkflowRenamed } from "@/features/workflows/workflow-renames";
+import {
+	announceWorkflowRenamed,
+	noteFollowedRename,
+} from "@/features/workflows/workflow-renames";
 import { problemOf } from "@/lib/errors";
 import { useFollowRename } from "@/lib/follow-rename";
 import { removePath, updateListItems } from "@/lib/query-client";
@@ -113,6 +116,7 @@ export function useWorkflowRename(target: RenameTarget) {
 			((router.state.location.search as { draft?: boolean }).draft === true) ===
 			isDraft;
 		if (!isShowing) return;
+		noteFollowedRename({ project, from, to, isDraft });
 		const following = followRename(
 			{ to: EDITOR, params: { project, workflow: from } },
 			{ to: EDITOR, params: { project, workflow: to } },

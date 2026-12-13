@@ -25,6 +25,7 @@ import {
 	isFoldedIn,
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
+import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
@@ -755,4 +756,30 @@ test("keeps Save, Run and Discard off until the rename has handed over", async (
 			"/projects/Demo/workflows/raise-gas-price",
 		),
 	);
+});
+
+test("keeps the picked passes and open outputs of the run it shows across a rename", async () => {
+	// Arrange
+	serve();
+	const { router } = await open();
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(R2.id));
+	act(() => {
+		useWorkflowPasses.getState().pick(R2.id, "raise-loop", 1, 3);
+		useWorkflowPasses.getState().showOutput("solve", true);
+	});
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(useWorkflowPasses.getState()).toMatchObject({
+		runId: R2.id,
+		picked: { "raise-loop": 1 },
+		openOutputs: { solve: true },
+	});
 });

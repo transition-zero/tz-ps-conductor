@@ -45,3 +45,27 @@ export function subscribeWorkflowRenamed(
 	held.addEventListener("message", heard);
 	return () => held.removeEventListener("message", heard);
 }
+
+const followed = new Map<string, string>();
+
+const followedKey = (project: string, from: string, isDraft: boolean) =>
+	JSON.stringify([project, from, isDraft]);
+
+/** Records a rename this window's editor follows. */
+export function noteFollowedRename({
+	project,
+	from,
+	to,
+	isDraft,
+}: WorkflowRenamed): void {
+	followed.set(followedKey(project, from, isDraft), to);
+}
+
+/** Whether the editor moving from `from` to `to` follows a rename of one workflow. */
+export const isFollowedRename = ({
+	project,
+	from,
+	to,
+	isDraft,
+}: WorkflowRenamed): boolean =>
+	followed.get(followedKey(project, from, isDraft)) === to;
