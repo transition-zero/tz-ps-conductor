@@ -55,7 +55,7 @@
 
 export type GetWorkflowRunStepPreviewParams = {
   /**
-   * The step's id, with one part for each loop around it, as `years/8/solve`.
+   * The step's id, with one part for each loop and each call around it, as `years/8/solve` or `top-up-loop/1/top-up/add-gas-change`.
    * @minLength 1
    */
   step: string;

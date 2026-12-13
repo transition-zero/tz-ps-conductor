@@ -336,7 +336,9 @@ test("marks a refused frame field", async () => {
 		parameter: "max_passes",
 		location: "body.workflow.steps.1",
 	};
-	server.use(getCheckWorkflowMockHandler({ code: null, refusal }));
+	server.use(
+		getCheckWorkflowMockHandler({ code: null, refusal, functions: null }),
+	);
 	await useWorkflowDrafts.getState().create("Demo", "raise-gas", RAISE_GAS);
 	renderWithRouter({
 		initialLocation:

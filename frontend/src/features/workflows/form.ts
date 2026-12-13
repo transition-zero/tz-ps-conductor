@@ -265,6 +265,7 @@ const FRAME_NAMES: Record<IdNode["kind"], readonly string[]> = {
 	],
 	for_each: ["loop_input", "loop_item", "for_each"],
 	condition: [],
+	call: ["run_function"],
 };
 
 /**

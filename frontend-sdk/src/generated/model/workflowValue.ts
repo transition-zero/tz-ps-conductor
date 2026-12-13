@@ -59,7 +59,8 @@
  * its value, and the key of an object is always a string that does not start
  * with `$`. Every other value is an object with one key that starts with `$`:
  *
- *   * `{"$var": <name>}`: the value of a variable.
+ *   * `{"$var": <name>}`: the value of a variable, outside every function.
+ *   * `{"$param": <name>}`: the value of a parameter, in a step of a function.
  *   * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
  *     step, or a field of it.
  *   * `{"$loop_input": {}}`: the input of the current pass of a loop.

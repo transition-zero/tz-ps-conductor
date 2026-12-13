@@ -153,7 +153,7 @@ test("shows an old version's code in the Code tab", async () => {
 	server.use(
 		getCheckWorkflowMockHandler(async ({ request }) => {
 			checks.push(await request.json());
-			return { code: "# checked", refusal: null };
+			return { code: "# checked", refusal: null, functions: [] };
 		}),
 	);
 

@@ -67,7 +67,7 @@ export interface WorkflowRunCreate {
      */
   solve_params?: WorkflowRunCreateSolveParams;
   /**
-     * The key of the step, the pass or the loop that the run stops after, as `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass and each loop around it. A run that never reaches the key runs to its end.
+     * The key of the step, the call, the pass or the loop that the run stops after, as `years/7`, `years/7/solve` or `head-start/add-gas-change`. A step of a function has its call's key in front of its id. The run reads `stopped`, and so does each pass, loop and call around it. A run that never reaches the key runs to its end.
      * @nullable
      */
   up_to?: string | null;
@@ -77,7 +77,7 @@ export interface WorkflowRunCreate {
      */
   from_run_id?: string | null;
   /**
-     * The key of the step, the pass or the loop the run starts from, as `years/8`. Given with `from_run_id` or not at all.
+     * The key of the step, the call, the pass or the loop the run starts from, as `years/8` or `top-up-loop/1/top-up/add-gas-change`. A part after an id is a pass when it is a number, and otherwise a step of that call's function. Given with `from_run_id` or not at all.
      * @nullable
      */
   from_step_key?: string | null;

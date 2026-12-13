@@ -17,10 +17,15 @@ import {
 import { server } from "@/test/server";
 import { RAISE_GAS, RAISE_GAS_CODE, storedWorkflow } from "@/test/workflows";
 
-const PASSED: WorkflowCheck = { code: RAISE_GAS_CODE, refusal: null };
+const PASSED: WorkflowCheck = {
+	code: RAISE_GAS_CODE,
+	refusal: null,
+	functions: [],
+};
 
 const REFUSED: WorkflowCheck = {
 	code: null,
+	functions: null,
 	refusal: {
 		message: "Amount needs a number.",
 		step_id: "raise",
@@ -99,6 +104,7 @@ test("lists a refusal with no place under the pill", async () => {
 	// Arrange
 	serveChecks({
 		code: null,
+		functions: null,
 		refusal: {
 			message: "Two inputs are named gas_price. Rename one.",
 			step_id: null,

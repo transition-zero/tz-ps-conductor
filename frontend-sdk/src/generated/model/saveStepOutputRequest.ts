@@ -59,7 +59,7 @@ import type { NetworkReference } from './networkReference.ts';
  */
 export interface SaveStepOutputRequest {
   /**
-     * The step whose output is saved, with one part for each loop around it.
+     * The step whose output is saved, with one part for each loop and each call around it.
      * @minLength 1
      */
   step_key: string;

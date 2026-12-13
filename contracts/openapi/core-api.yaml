@@ -583,7 +583,8 @@ components:
         step_key:
           type: string
           description: >-
-            The step's id, with one part for each loop around it, as `years/8/solve`.
+            The step's id, with one part for each loop and each call around it, as
+            `years/8/solve` or `top-up-loop/1/top-up/add-gas-change`.
 
     PreviewTable:
       type: object
@@ -648,7 +649,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            The step whose output is saved, with one part for each loop around it.
+            The step whose output is saved, with one part for each loop and each call
+            around it.
         as_new_version_of:
           oneOf:
             - $ref: '#/components/schemas/NetworkReference'
@@ -4750,9 +4752,11 @@ components:
         up_to:
           type: [string, "null"]
           description: >-
-            The key of the step, the pass or the loop that the run stops after, as
-            `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass
-            and each loop around it. A run that never reaches the key runs to its end.
+            The key of the step, the call, the pass or the loop that the run stops after,
+            as `years/7`, `years/7/solve` or `head-start/add-gas-change`. A step of a
+            function has its call's key in front of its id. The run reads `stopped`, and
+            so does each pass, loop and call around it. A run that never reaches the key
+            runs to its end.
         from_run_id:
           type: [string, "null"]
           description: >-
@@ -4763,8 +4767,10 @@ components:
         from_step_key:
           type: [string, "null"]
           description: >-
-            The key of the step, the pass or the loop the run starts from, as `years/8`.
-            Given with `from_run_id` or not at all.
+            The key of the step, the call, the pass or the loop the run starts from, as
+            `years/8` or `top-up-loop/1/top-up/add-gas-change`. A part after an id is a
+            pass when it is a number, and otherwise a step of that call's function. Given
+            with `from_run_id` or not at all.
 
     WorkflowRunStatus:
       type: string
@@ -4924,10 +4930,11 @@ components:
     WorkflowCheck:
       type: object
       additionalProperties: false
-      required: [code, refusal]
+      required: [code, refusal, functions]
       description: |
         Exactly one of `code` and `refusal` is null: the builder stops at the first
-        refusal, so a document it refuses has no code.
+        refusal, so a document it refuses has no code. `functions` is null exactly when
+        `code` is.
       properties:
         code:
           type: [string, 'null']
@@ -4936,6 +4943,31 @@ components:
           oneOf:
             - {$ref: '#/components/schemas/PlacedError'}
             - {type: 'null'}
+        functions:
+          oneOf:
+            - type: array
+              items: {$ref: '#/components/schemas/WorkflowFunctionSignature'}
+            - {type: 'null'}
+          description: >-
+            The signature of each function of the workflow, in the form's stored order,
+            which puts each function after every function it calls.
+
+    WorkflowFunctionSignature:
+      type: object
+      additionalProperties: false
+      required: [name, parameters, output]
+      description: >-
+        What a call of one function takes and gives, in the vocabulary of a step's
+        description. Every parameter but a `Network` first goes in a call's
+        `arguments`, so it reads as keyword only.
+      properties:
+        name: {type: string}
+        parameters:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowStepParameter'}
+        output:
+          $ref: '#/components/schemas/WorkflowStepValueType'
+          description: The type of the function's result, as the checks work it out.
 
     StoredWorkflowUpdate:
       type: object
@@ -4976,7 +5008,9 @@ components:
         One step, one loop, or one pass of a loop, that the run started. A step in a
         loop has one entry for each pass, and its key holds the loop key and the pass
         number before the step id, as `raise-loop/2/solve`. The entry of the pass itself
-        has the key `raise-loop/2`. Passes count from 1.
+        has the key `raise-loop/2`. Passes count from 1. A step of a function has the key
+        of its call in front of its id, with no pass number, as
+        `top-up-loop/1/top-up/add-gas-change`, and the call has an entry of its own.
       required:
         [step_key, status, started_at, finished_at, detail, item, reused_from_run_id]
       properties:
@@ -5073,10 +5107,61 @@ components:
         variables:
           type: array
           items: {$ref: '#/components/schemas/WorkflowVariable'}
+        functions:
+          type: array
+          description: >-
+            The functions that a `call` node runs. Absent when the workflow defines none.
+            A function may call another, and none may call itself, directly or through
+            another. A form may list a function before one it calls, and is stored with
+            each function after every function it calls.
+          items: {$ref: '#/components/schemas/WorkflowFunction'}
         steps:
           type: array
           description: The nodes of the workflow, in the order that they run.
           items: {$ref: '#/components/schemas/WorkflowNode'}
+
+    WorkflowFunction:
+      type: object
+      additionalProperties: false
+      description: >-
+        Steps that run once at each call, with typed parameters and a result. A step of
+        a function reads a parameter with `$param`, the outputs of the steps before it in
+        the function, and nothing of the workflow. Each step id is unique across the
+        workflow and every function, and a step of a function may not take the id
+        `recorded` or `output`. A step of a function runs under the key of its call, as
+        `top-up-loop/1/top-up/add-gas-change`.
+      required: [name, parameters, steps, result]
+      properties:
+        name:
+          type: string
+          description: Named as a workflow is, as `add-gas`, and its own identity in the form.
+        parameters:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowFunctionParameter'}
+        steps:
+          type: array
+          description: >-
+            The nodes of the function. A first step that names no input reads the first
+            parameter when that parameter is a `Network`.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+        result:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: What a call gives, a reference to a step's output or a parameter.
+
+    WorkflowFunctionParameter:
+      type: object
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name: {type: string}
+        type:
+          type: string
+          description: >-
+            `Network`, or the name of a type a variable takes: `bool`, `int`, `float`,
+            `str`, or an Enum of a step package.
+        default:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: The value a call that leaves the parameter out gives it.
 
     WorkflowVariable:
       type: object
@@ -5099,12 +5184,13 @@ components:
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the five kinds apart.
+        One node of a workflow. `kind` tells the six kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
         - $ref: '#/components/schemas/WorkflowForEachNode'
+        - $ref: '#/components/schemas/WorkflowCallNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -5113,7 +5199,34 @@ components:
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
           for_each: '#/components/schemas/WorkflowForEachNode'
+          call: '#/components/schemas/WorkflowCallNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
+
+    WorkflowCallNode:
+      type: object
+      additionalProperties: false
+      description: >-
+        A use of one of the workflow's functions. The call has a node status of its own,
+        and each step of the function has one at the call's key.
+      required: [kind, id, function]
+      properties:
+        kind: {type: string, const: call}
+        id: {type: string}
+        function:
+          type: string
+          description: The `name` of a function of the workflow.
+        input:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to what the function's first parameter reads when that parameter
+            is a `Network`. Absent when it reads the output of the node before the call,
+            and for a function whose first parameter is not a `Network`.
+        arguments:
+          type: object
+          description: >-
+            The value of each other parameter, by its name. A parameter with a default
+            may be left out.
+          additionalProperties: {$ref: '#/components/schemas/WorkflowValue'}
 
     WorkflowStepNode:
       type: object
@@ -5233,7 +5346,8 @@ components:
         its value, and the key of an object is always a string that does not start
         with `$`. Every other value is an object with one key that starts with `$`:
 
-          * `{"$var": <name>}`: the value of a variable.
+          * `{"$var": <name>}`: the value of a variable, outside every function.
+          * `{"$param": <name>}`: the value of a parameter, in a step of a function.
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
@@ -5446,7 +5560,8 @@ components:
         step_key:
           type: string
           description: >-
-            The key of the node in this pass, as `raise-loop/2/solve`. A step or a loop
+            The key of the node in this pass, as `raise-loop/2/solve`, or in this call,
+            as `top-up-loop/1/top-up/add-gas-change`. A step or a loop
             that started has an entry with this key in the steps of the run.
         step_id: {type: string}
         passes:
@@ -9895,6 +10010,39 @@ paths:
             Cache-Control:
               schema: {type: string, const: no-cache}
 
+  /workflow-parameter-types:
+    get:
+      tags: [registry]
+      operationId: list_workflow_parameter_types
+      summary: The types a parameter of a workflow function holds, each with its label.
+      description: |
+        Every type an editor offers for a parameter of a workflow's function. The label
+        is what a modeller reads, and `name` is the type the stored form carries. A
+        function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+        Enum that a step package defines is a parameter type as well, and carries its own
+        name, so it is not in this list.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The parameter types.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: A digest of the body.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowVariableTypePage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+
   /frameworks:
     get:
       tags: [registry]
@@ -11447,7 +11595,8 @@ paths:
           required: true
           schema: {type: string, minLength: 1}
           description: >-
-            The step's id, with one part for each loop around it, as `years/8/solve`.
+            The step's id, with one part for each loop and each call around it, as
+            `years/8/solve` or `top-up-loop/1/top-up/add-gas-change`.
       responses:
         '200':
           description: The preview of the step's output.

@@ -49,14 +49,17 @@ function buildBlock(
 	ref: BlockRef,
 	steps: readonly WorkflowStepDescription[] | undefined,
 ): ColumnBlock {
-	const items = listShown(nodes).map((node): ColumnItem => {
+	const items = listShown(nodes).flatMap((node): ColumnItem[] => {
 		const base = { id: node.id };
 		if (node.kind === "step")
-			return { ...base, kind: "step", node, step: findStep(steps, node.step) };
+			return [
+				{ ...base, kind: "step", node, step: findStep(steps, node.step) },
+			];
+		if (node.kind === "call") return [];
 		const blocks = listBlocks(node).map(([branch, inside]) =>
 			buildBlock(inside, { owner: node.id, branch }, steps),
 		);
-		return { ...base, kind: node.kind, node, blocks };
+		return [{ ...base, kind: node.kind, node, blocks }];
 	});
 	return { ref, items };
 }

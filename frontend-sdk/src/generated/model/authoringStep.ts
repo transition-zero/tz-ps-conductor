@@ -58,6 +58,6 @@
  */
 export interface AuthoringStep {
   workflow_run_id: string;
-  /** The step's id, with one part for each loop around it, as `years/8/solve`. */
+  /** The step's id, with one part for each loop and each call around it, as `years/8/solve` or `top-up-loop/1/top-up/add-gas-change`. */
   step_key: string;
 }
