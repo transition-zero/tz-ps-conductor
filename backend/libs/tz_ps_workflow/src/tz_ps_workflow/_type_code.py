@@ -6,7 +6,8 @@ from typing import Final, Union, get_args, get_origin
 
 from tz_ps_workflow._import_parser import is_workflow_class
 from tz_ps_workflow._modules import find_public_module
-from tz_ps_workflow._step_definition import is_step_class
+from tz_ps_workflow._registry import discover_step_modules
+from tz_ps_workflow._step_definition import is_step_module
 from tz_ps_workflow._types import build_type_text
 from tz_ps_workflow.errors import UnsupportedLoopTypeError
 
@@ -73,6 +74,10 @@ def _is_writable(annotation: object) -> bool:
 
 
 def _is_readable_class(value: type) -> bool:
-    if find_public_module(value) == "builtins":
+    """Judged at the module that ``iterate_annotation_imports`` imports the class from."""
+    module = find_public_module(value)
+    if module is None or value.__module__ == "__main__":
+        return False
+    if module == "builtins" or module in discover_step_modules():
         return True
-    return is_step_class(value) or is_workflow_class(value)
+    return is_step_module(module) or is_workflow_class(value)

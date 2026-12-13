@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import runpy
 import subprocess
 import types
@@ -292,6 +293,57 @@ def test_a_loop_whose_start_may_be_none_writes_code_that_reads_back(tmp_path: Pa
     Workflow.load_module(first).write(second)
 
     # Assert
+    assert second.read_text(encoding="utf-8") == first.read_text(encoding="utf-8")
+
+
+_REEXPORTING_STEPS = """\
+from tz_ps_workflow import Recovery, step
+
+from tag_steps.models import Tag
+
+
+@step(name="tags.list_tags", version=1, recovery=Recovery.RECOMPUTE)
+def list_tags(value: float) -> tuple[Tag, ...]:
+    return (Tag("a"), Tag("b"))
+
+
+@step(name="tags.count_tag", version=1)
+def count_tag(value: float, tag: Tag) -> float:
+    return value + len(tag)
+"""
+
+
+def test_a_loop_over_a_class_that_a_step_package_re_exports_writes_code_that_reads_back(
+    tmp_path: Path, install_step_package: Callable[..., None]
+) -> None:
+    # Arrange
+    modules = {
+        "tag_steps.models": "class Tag(str): ...\n",
+        "tag_steps.__init__": _REEXPORTING_STEPS,
+    }
+    install_step_package("tag-steps", modules, {"tags": "tag_steps"})
+    tags = importlib.import_module("tag_steps")
+    workflow = (
+        Workflow("tagged")
+        .add_variable("start", float)
+        .add_step("tags", tags.list_tags, Var("start"))
+        .add_for_each(
+            "each-tag",
+            start=Var("start"),
+            items=Output("tags"),
+            body=LoopBody().add_step("count", tags.count_tag, LoopInput(), LoopItem()),
+        )
+    )
+    first, second = tmp_path / "first" / "tagged.py", tmp_path / "second" / "tagged.py"
+    first.parent.mkdir()
+    second.parent.mkdir()
+    workflow.write(first)
+
+    # Act
+    Workflow.load_module(first).write(second)
+
+    # Assert
+    assert "from tag_steps import Tag, count_tag, list_tags\n" in first.read_text(encoding="utf-8")
     assert second.read_text(encoding="utf-8") == first.read_text(encoding="utf-8")
 
 
