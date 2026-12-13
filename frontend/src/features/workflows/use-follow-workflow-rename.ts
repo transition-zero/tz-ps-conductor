@@ -80,8 +80,10 @@ export function useFollowWorkflowRename(
 				isChainStopped = false;
 			}
 			following = renamed.to;
+			// From the name the editor shows, so a rename later in the chain replaces the note.
+			const chained = { ...renamed, from: workflow };
 			// Noted before the read, so a run it reads under the new name is still this one's.
-			noteFollowedRename(renamed);
+			noteFollowedRename(chained);
 			// Read again before following, so the run shown is not taken for another
 			// workflow's while it is read. The old name's list would read empty, so it is
 			// left as it is and the new name's is read in its place.
@@ -104,7 +106,7 @@ export function useFollowWorkflowRename(
 			}
 			if (following !== renamed.to) return;
 			if (isChainStopped) {
-				forgetFollowedRename(renamed);
+				forgetFollowedRename(chained);
 				return;
 			}
 			// An edit made during the read did not move either, written since or not.
@@ -114,7 +116,7 @@ export function useFollowWorkflowRename(
 				isUnwritten() ||
 				(edited !== undefined && edited !== chainRevision)
 			) {
-				forgetFollowedRename(renamed);
+				forgetFollowedRename(chained);
 				if (isListening) stay();
 				return;
 			}

@@ -604,6 +604,55 @@ test("follows a second rename heard while it reads for the first", async () => {
 	);
 });
 
+test("keeps the picked passes of its newest run when it follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (isHeld && workflow === "raise-gas-price") {
+				reads += 1;
+				await reading;
+			}
+			const items = [run].filter((each) => each.name === workflow);
+			return { items, total: items.length, limit: 10, offset: 0 };
+		}),
+		getGetWorkflowRunMockHandler(() => run),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router } = await open();
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(run.id));
+	act(() => useWorkflowPasses.getState().pick(run.id, "raise-loop", 1, 3));
+	isHeld = true;
+	run = { ...run, name: "raise-gas-price" };
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+	// Act
+	run = { ...run, name: "gas-price" };
+	renamedElsewhere("raise-gas-price", "gas-price");
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(run.id));
+	expect(useWorkflowPasses.getState().picked).toEqual({ "raise-loop": 1 });
+});
+
 test("stays on the name it has when a later rename heard while it reads kept the changes", async () => {
 	// Arrange
 	let isHeld = false;
