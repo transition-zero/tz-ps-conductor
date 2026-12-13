@@ -168,7 +168,6 @@ export function useWorkflowRename(target: RenameTarget) {
 				// The old name is gone, and changes left under it stay in this browser.
 				true,
 			);
-		toast.add({ title: t`Workflow renamed`, type: "success" });
 	};
 
 	const readHead = async () => {
@@ -195,6 +194,7 @@ export function useWorkflowRename(target: RenameTarget) {
 		if (moved === "kept" || moved === "refused")
 			return { aboveField: t`Could not rename the workflow. Try again.` };
 		if (moved === "none") return undefined;
+		toast.add({ title: t`Workflow renamed`, type: "success" });
 		await handOver(to);
 		return undefined;
 	};
@@ -247,6 +247,7 @@ export function useWorkflowRename(target: RenameTarget) {
 					refusal?.detail ?? t`Could not rename the workflow. Try again.`,
 			};
 		}
+		toast.add({ title: t`Workflow renamed`, type: "success" });
 		queryClient.setQueryData(
 			storedWorkflowQueryOptions(project, renamed.name).queryKey,
 			renamed,
