@@ -1968,6 +1968,20 @@ describe("useWorkflowDrafts", () => {
 			expect(useWorkflowDrafts.getState().drafts).toEqual({});
 		});
 
+		test("ends the old name's undo history when it holds no changes", async () => {
+			// Arrange
+			editStored("a");
+			useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored");
+
+			// Act
+			const moved = await moveRaiseGas();
+			useWorkflowDrafts.getState().redo("Demo", "raise-gas", "stored");
+
+			// Assert
+			expect(moved).toBe("none");
+			expect(useWorkflowDrafts.getState().drafts).toEqual({});
+		});
+
 		test("moves this tab's unwritten changes", async () => {
 			// Arrange
 			editStored("a");

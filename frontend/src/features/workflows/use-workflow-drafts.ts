@@ -70,7 +70,8 @@ interface WorkflowDrafts {
 	// The slot of `from` becomes `to`'s, its form named `to` and its undo history ended. Its
 	// base becomes `onto.to` when it was `onto.from`. "kept" when `to` already holds the slot,
 	// this tab's unwritten edits to it included, unless `replaces`, which drops that slot;
-	// "none" when `from` holds none. Rejects, changing nothing, when the browser refuses it.
+	// "none" when `from` holds none, whose undo history then ends too. Rejects, changing
+	// nothing, when the browser refuses it.
 	moveWorkflow: (
 		project: string,
 		from: string,
@@ -953,6 +954,14 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						);
 						const moving = workflowDraftOf(drafts, project, from, slot);
 						if (moving === undefined || from === to) {
+							if (from !== to) {
+								const { history, undone, revisions } = get();
+								set({
+									history: without(history, fromKey),
+									undone: without(undone, fromKey),
+									revisions: without(revisions, fromKey),
+								});
+							}
 							publish(drafts);
 							return "none";
 						}
