@@ -559,7 +559,7 @@ def _replay_loop(
 ) -> None:
     max_passes = _build_value(node.max_passes, int, f"{place}.max_passes", catalog)
     body = LoopBody()
-    _replay_block(body, node.body, catalog, f"{place}.body")
+    _replay_block(body, node.body, catalog, f"{place}.body", given)
     _run_builder_call(
         lambda: block.add_loop_until(
             node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
@@ -580,12 +580,13 @@ def _replay_for_each(
     start = (
         None if node.start is MISSING else _build_value(node.start, Any, f"{place}.start", catalog)
     )
+    carried = given if start is None else catalog.find_declared_type(start)
     body = LoopBody()
-    _replay_block(body, node.body, catalog, f"{place}.body")
+    _replay_block(body, node.body, catalog, f"{place}.body", carried)
     _run_builder_call(
         lambda: block.add_for_each(node.id, items=items, body=body, start=start), place
     )
-    catalog.record_output(node.id, given if start is None else catalog.find_declared_type(start))
+    catalog.record_output(node.id, carried)
 
 
 def _replay_finished_when(

@@ -467,6 +467,42 @@ def test_a_comparison_of_a_call_that_returns_a_loops_output_replays_from_its_for
     assert read == form
 
 
+def test_a_loop_that_starts_an_outer_loops_body_compares_with_an_enum_member_in_replay() -> None:
+    # Arrange
+    inner = (
+        LoopBody()
+        .add_step("again", get_fuel, Var("net"), generator="gas")
+        .set_finished_when(Equal(Output("again"), Fuel.GAS), value=Output("again"))
+    )
+    outer = (
+        LoopBody()
+        .add_loop_until("inner", body=inner, max_passes=2)
+        .set_finished_when(Equal(Output("inner"), Fuel.GAS), value=Output("inner"))
+    )
+    settle = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("first", get_fuel, Var("net"), generator="gas")
+        .add_loop_until("outer", body=outer, max_passes=2)
+        .set_result(Output("outer"))
+    )
+    workflow = (
+        Workflow("settles")
+        .add_network_variable("base", framework="pypsa")
+        .add_function("settle-fuel", settle)
+        .add_step("load", load, Var("base"))
+        .add_call("settled", "settle-fuel")
+    )
+    form = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
+
+    # Act
+    replayed = build_workflow(WorkflowForm.model_validate(form))
+
+    # Assert
+    read = build_workflow_form(replayed._graph).model_dump(mode="json")  # noqa: SLF001
+    assert read == form
+
+
 @pytest.mark.parametrize("type_name", ["NetworkRef", "nowhere"])
 def test_a_parameter_type_no_function_takes_is_refused_with_the_types_a_parameter_takes(
     type_name: str,
