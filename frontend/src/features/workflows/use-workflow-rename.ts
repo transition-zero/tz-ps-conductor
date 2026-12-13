@@ -165,6 +165,8 @@ export function useWorkflowRename(target: RenameTarget) {
 						draft: isDraft,
 						cause: "stay",
 					}),
+				// The old name is gone, and changes left under it stay in this browser.
+				true,
 			);
 		toast.add({ title: t`Workflow renamed`, type: "success" });
 	};

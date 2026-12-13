@@ -644,12 +644,18 @@ test("says when the changes stay under the old name", async () => {
 				},
 			}),
 	);
-	await open();
+	const { router } = await open();
 
 	// Act
 	await renameTo(await openRename(), "raise-gas-price");
 
 	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(screen.queryByText("Leave without saving?")).toBeNull();
 	expect(
 		await toast(
 			"raise-gas-price already had changes in this browser, so the changes made to raise-gas were not moved.",
