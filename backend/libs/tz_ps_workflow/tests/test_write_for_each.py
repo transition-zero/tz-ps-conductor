@@ -8,9 +8,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from tz_ps_testing.workflow_steps import set_carrier
+from tz_ps_testing.workflow_steps import carry_objective, list_amounts, set_carrier
 from tz_ps_workflow import Branch, LoopBody, LoopInput, LoopItem, Output, Var, Workflow
-from tz_ps_workflow.steps import Add, load, save, update_component
+from tz_ps_workflow.steps import Add, load, save, solve, update_component
 
 _RunRuff = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -266,6 +266,33 @@ def test_a_loop_over_a_list_inside_loop_until_and_the_reverse_import_both_loops(
     assert ast.unparse(_read_function(second, "years_pass").args) == (
         "loop_input: Network, loop_item: int, is_done: bool"
     )
+
+
+def test_a_loop_whose_start_may_be_none_writes_code_that_reads_back(tmp_path: Path) -> None:
+    # Arrange
+    workflow = (
+        Workflow("carries")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve)
+        .add_step("amounts", list_amounts, Output("solve").network, amounts=[1.0, 2.0])
+        .add_for_each(
+            "amounts-loop",
+            items=Output("amounts"),
+            start=Output("solve").objective,
+            body=LoopBody().add_step("carry", carry_objective, LoopInput(), amount=LoopItem()),
+        )
+    )
+    first, second = tmp_path / "first" / "carries.py", tmp_path / "second" / "carries.py"
+    first.parent.mkdir()
+    second.parent.mkdir()
+    workflow.write(first)
+
+    # Act
+    Workflow.load_module(first).write(second)
+
+    # Assert
+    assert second.read_text(encoding="utf-8") == first.read_text(encoding="utf-8")
 
 
 def _validate_ruff_checks(folder: Path, run_ruff: _RunRuff) -> None:

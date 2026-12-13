@@ -92,6 +92,11 @@ def get_fuel_or_dispatch(net: Network, generator: str) -> Fuel | Dispatch:
     return Fuel.GAS
 
 
+@step(name="testing.carry_objective", version=1, recovery=Recovery.RECOMPUTE)
+def carry_objective(objective: float | None, amount: float) -> float | None:
+    return objective
+
+
 @step(name="testing.is_converged", version=1, recovery=Recovery.RECOMPUTE)
 def is_converged(result: LoopResult[Network]) -> bool:
     return result.is_converged
