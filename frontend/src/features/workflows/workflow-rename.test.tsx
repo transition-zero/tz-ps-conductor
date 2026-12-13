@@ -103,7 +103,9 @@ const renamedAs = (from: string, body: StoredWorkflowUpdate) => {
 	delete stored[from];
 	stored[next.name] = next;
 	runs = runs.map((run) =>
-		run.name === from ? { ...run, name: next.name } : run,
+		run.name === from && run.workflow_version_id !== null
+			? { ...run, name: next.name }
+			: run,
 	);
 	return next;
 };
@@ -115,7 +117,19 @@ type Sent = {
 };
 
 function serve({
-	answer = (sent: Sent) => renamedAs(sent.name, sent.body),
+	answer = (sent: Sent) =>
+		runs.find(
+			(run) =>
+				run.name === sent.name &&
+				run.workflow_version_id !== null &&
+				["queued", "running"].includes(run.status),
+		) === undefined
+			? renamedAs(sent.name, sent.body)
+			: problem(
+					409,
+					"/problems/workflow-run-in-progress",
+					`the workflow '${sent.name}' of the project 'Demo' has a run in progress.`,
+				),
 	held = false,
 }: {
 	answer?: (sent: Sent, call: number) => StoredWorkflow | Response;
@@ -645,7 +659,7 @@ test("keeps a viewed run across a rename", async () => {
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });
 
-test("keeps a live run on the bar across a rename", async () => {
+test("keeps a live run on the bar when its workflow's rename is refused", async () => {
 	// Arrange
 	runs = [{ ...R2, status: "running", finished_at: null }, R1];
 	serve();
@@ -655,16 +669,18 @@ test("keeps a live run on the bar across a rename", async () => {
 	).toBeVisible();
 
 	// Act
-	await renameTo(await openRename(), "raise-gas-price");
-	await toast("Workflow renamed");
+	const dialog = await openRename();
+	await renameTo(dialog, "raise-gas-price");
 
 	// Assert
 	expect(
-		await screen.findByRole("button", {
-			name: "Workflow raise-gas-price, switch workflow",
-		}),
+		await within(dialog).findByText(/A run of this workflow is in progress/),
 	).toBeVisible();
-	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
+	expect(stored["raise-gas"]).toBeDefined();
+	expect(runs.map((run) => run.name)).toEqual([R2.name, R1.name]);
+	expect(
+		screen.getByRole("button", { name: "Cancel run", hidden: true }),
+	).toBeInTheDocument();
 });
 
 test("renames an unsaved draft in this browser only", async () => {
