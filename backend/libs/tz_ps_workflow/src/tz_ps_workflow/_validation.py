@@ -27,7 +27,7 @@ from tz_ps_workflow._graph import (
     WorkflowGraph,
 )
 from tz_ps_workflow._loops import LoopResult, OnLimit
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._references import Reference, Var
 from tz_ps_workflow._scopes import Scope, TypedValue
 from tz_ps_workflow._step_definition import is_recorded_step
 from tz_ps_workflow._type_code import validate_writable_type
@@ -132,7 +132,7 @@ class _GraphCheck:
         self.call_outputs[call.step_id] = result.value_type
         if not holds_network_or_network_ref(result.value_type):
             return result
-        return TypedValue(result.value_type, next(iter(frameworks), None))
+        return TypedValue(result.value_type, _find_result_framework(call, function, frameworks))
 
     def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
         with locate_refusal(call.step_id):
@@ -217,10 +217,21 @@ def _build_function_scope_graph(function: FunctionDefinition) -> WorkflowGraph:
     return replace(function.build_graph(), variables=parameters)
 
 
+def _find_result_framework(
+    call: CallStep, function: FunctionDefinition, received: ReceivedFrameworks
+) -> str | None:
+    """A function that returns one of its parameters gives the framework of that argument;
+    otherwise the networks the call passes must share one framework."""
+    if isinstance(function.result, Var):
+        return dict(received).get(function.result.name)
+    return _find_one_framework(call.step_id, received)
+
+
 def _validate_call_arguments(
     scope: Scope, function: FunctionDefinition, call: CallStep
-) -> list[str]:
-    """The framework of each network that the call passes, in the order of the parameters."""
+) -> ReceivedFrameworks:
+    """The framework of each network that the call passes, by parameter, in the order of the
+    parameters."""
     given = list_call_arguments(function, call)
     given_names = {parameter.name for parameter, _ in given}
     for parameter in function.parameters:
@@ -238,10 +249,10 @@ def _validate_call_arguments(
                 source = scope.get_reference_value(value, place)
                 _validate_reference_type(source.value_type, parameter.value_type, f"{place} reads")
                 if source.framework is not None:
-                    frameworks.append(source.framework)
+                    frameworks.append((parameter.name, source.framework))
             else:
                 validate_value_type(value, parameter.value_type, place)
-    return frameworks
+    return tuple(frameworks)
 
 
 @dataclass(frozen=True)
