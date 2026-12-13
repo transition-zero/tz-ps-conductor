@@ -293,7 +293,8 @@ def _replay_block(
     it; each later node is given the type of the node before it."""
     for index, node in enumerate(nodes):
         _replay_node(block, node, catalog, f"{place}.{index}", given)
-        given = catalog.outputs.get(getattr(node, "id", ""))
+        if hasattr(node, "id"):
+            given = catalog.outputs.get(node.id)
 
 
 def _replay_node(

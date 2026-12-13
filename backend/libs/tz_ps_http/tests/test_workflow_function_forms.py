@@ -9,7 +9,7 @@ import pytest
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_testing.workflow_steps import Fuel, get_fuel, list_amounts, load
+from tz_ps_testing.workflow_steps import Fuel, Stage, get_fuel, get_stage, list_amounts, load
 from tz_ps_workflow import Branch, Equal, FunctionBody, LoopBody, Output, Var, Workflow
 from tz_ps_workflow.steps import OnInfeasible
 
@@ -492,6 +492,46 @@ def test_a_loop_that_starts_an_outer_loops_body_compares_with_an_enum_member_in_
         .add_function("settle-fuel", settle)
         .add_step("load", load, Var("base"))
         .add_call("settled", "settle-fuel")
+    )
+    form = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
+
+    # Act
+    replayed = build_workflow(WorkflowForm.model_validate(form))
+
+    # Assert
+    read = build_workflow_form(replayed._graph).model_dump(mode="json")  # noqa: SLF001
+    assert read == form
+
+
+def test_a_loop_after_a_finished_when_check_compares_with_a_plain_enum_member_in_replay() -> None:
+    # Arrange
+    inner = (
+        LoopBody()
+        .add_step("again", get_stage, Var("net"), generator="gas")
+        .set_finished_when(Equal(Output("again"), Stage.FINAL), value=Output("again"))
+    )
+    outer = (
+        LoopBody()
+        .add_step("tag", get_stage, Var("net"), generator="gas")
+        .set_finished_when(Equal(Output("tag"), Stage.FINAL), value=Output("tag"))
+        .add_loop_until("inner", body=inner, max_passes=2)
+        .add_condition(
+            "is-final", Equal(Output("inner"), Stage.FINAL), then=Branch(), otherwise=Branch()
+        )
+    )
+    settle = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("first", get_stage, Var("net"), generator="gas")
+        .add_loop_until("outer", body=outer, max_passes=2)
+        .set_result(Output("outer"))
+    )
+    workflow = (
+        Workflow("settles")
+        .add_network_variable("base", framework="pypsa")
+        .add_function("settle-stage", settle)
+        .add_step("load", load, Var("base"))
+        .add_call("settled", "settle-stage")
     )
     form = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
 
