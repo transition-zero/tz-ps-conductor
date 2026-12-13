@@ -113,6 +113,25 @@ export const isRunOfWorkflow = (
 	);
 };
 
+/** The names whose editor follows a chain of renames that has reached `name` and not ended. */
+export const namesFollowingInto = (
+	project: string,
+	name: string,
+	isDraft: boolean,
+): string[] =>
+	[...followed].flatMap(([key, held]) => {
+		const [heldProject, from, heldIsDraft] = JSON.parse(key) as [
+			string,
+			string,
+			boolean,
+		];
+		return heldProject === project &&
+			heldIsDraft === isDraft &&
+			(held.to === name || held.through.has(name))
+			? [from]
+			: [];
+	});
+
 /** Forgets a rename the editor did not follow after all. */
 export function forgetFollowedRename(renamed: WorkflowRenamed): void {
 	if (isFollowedRename(renamed))

@@ -7,7 +7,10 @@ import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows
 import { useEffect } from "react";
 import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { movedRunKeys } from "@/features/workflows/utils";
-import { subscribeWorkflowRenamed } from "@/features/workflows/workflow-renames";
+import {
+	namesFollowingInto,
+	subscribeWorkflowRenamed,
+} from "@/features/workflows/workflow-renames";
 import { removePath } from "@/lib/query-client";
 
 /**
@@ -24,17 +27,22 @@ export function WorkflowRenameListener() {
 					queryKey: getListWorkflowsQueryKey(project),
 				});
 				removePath(queryClient, getGetWorkflowQueryKey(project, from)[0]);
-				// An editor still showing the old name's list would read it empty, so it is
+				// An editor still showing the old name's list, or the list of a name whose
+				// chain of renames it follows through `from`, would read it empty, so each is
 				// marked stale and left as it is.
-				const left = workflowRunsQueryOptions(project, from).queryKey;
-				void queryClient.invalidateQueries({
-					queryKey: left,
-					exact: true,
-					refetchType: "none",
-				});
+				const left = [from, ...namesFollowingInto(project, from, false)].map(
+					(name) => workflowRunsQueryOptions(project, name).queryKey,
+				);
+				for (const queryKey of left)
+					void queryClient.invalidateQueries({
+						queryKey,
+						exact: true,
+						refetchType: "none",
+					});
+				const spared = new Set(left.map(hashKey));
 				void queryClient.invalidateQueries({
 					queryKey: getListWorkflowRunsQueryKey(project),
-					predicate: ({ queryHash }) => queryHash !== hashKey(left),
+					predicate: ({ queryHash }) => !spared.has(queryHash),
 				});
 				for (const queryKey of movedRunKeys(queryClient, project, from))
 					void queryClient.invalidateQueries({ queryKey });

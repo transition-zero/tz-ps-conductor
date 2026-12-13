@@ -675,13 +675,20 @@ test("keeps the picked passes of its newest run when it follows a second rename 
 	const reading = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	let releaseSecond = () => {};
+	const secondReading = new Promise<void>((resolve) => {
+		releaseSecond = resolve;
+	});
 	let reads = 0;
 	let secondReads = 0;
 	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
 	server.use(
 		getListWorkflowRunsMockHandler(async ({ request }) => {
 			const workflow = new URL(request.url).searchParams.get("workflow");
-			if (workflow === "gas-price") secondReads += 1;
+			if (workflow === "gas-price") {
+				secondReads += 1;
+				await secondReading;
+			}
 			if (isHeld && workflow === "raise-gas-price") {
 				reads += 1;
 				await reading;
@@ -709,6 +716,11 @@ test("keeps the picked passes of its newest run when it follows a second rename 
 	renamedElsewhere("raise-gas-price", "gas-price");
 	await waitFor(() => expect(secondReads).toBeGreaterThan(0));
 	release();
+	// Gives a read again of the name the editor shows time to land before it moves.
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	releaseSecond();
 
 	// Assert
 	await waitFor(() =>
