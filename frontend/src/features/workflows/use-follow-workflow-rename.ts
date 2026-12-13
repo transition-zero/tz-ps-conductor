@@ -32,43 +32,52 @@ export function useFollowWorkflowRename(
 	const { t } = useLingui();
 	const navigate = routeApi.useNavigate();
 	const queryClient = useQueryClient();
-	useEffect(
-		() =>
-			subscribeWorkflowRenamed(async (renamed) => {
-				if (
-					renamed.project !== project ||
-					renamed.from !== workflow ||
-					renamed.isDraft !== (opens === "draft")
-				)
-					return;
-				const { unwritten } = useWorkflowDrafts.getState();
-				if (Object.hasOwn(unwritten, historyKey(project, workflow, opens))) {
-					toast.add({
-						title: t`${workflow} was renamed to ${renamed.to} in another window.`,
-						description: t`Copy what you need from the changes made here, then discard them.`,
-						type: "warning",
-					});
-					return;
-				}
-				// Read again before following, so the run shown is not taken for another
-				// workflow's while it is read.
-				if (!renamed.isDraft)
-					await Promise.all(
-						[
-							getListWorkflowRunsQueryKey(project),
-							...movedRunKeys(queryClient, project, workflow),
-						].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-					);
-				useWorkflowSaved.getState().forgetWorkflow(project, workflow);
-				useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
-				noteFollowedRename(renamed);
-				void navigate({
-					params: { project, workflow: renamed.to },
-					search: (previous) => previous,
-					replace: true,
-					ignoreBlocker: true,
+	useEffect(() => {
+		let isListening = true;
+		const unsubscribe = subscribeWorkflowRenamed(async (renamed) => {
+			if (
+				renamed.project !== project ||
+				renamed.from !== workflow ||
+				renamed.isDraft !== (opens === "draft")
+			)
+				return;
+			const isUnwritten = () =>
+				Object.hasOwn(
+					useWorkflowDrafts.getState().unwritten,
+					historyKey(project, workflow, opens),
+				);
+			const stay = () =>
+				toast.add({
+					title: t`${workflow} was renamed to ${renamed.to} in another window.`,
+					description: t`Copy what you need from the changes made here, then discard them.`,
+					type: "warning",
 				});
-			}),
-		[project, workflow, opens, navigate, queryClient, t],
-	);
+			if (isUnwritten()) return stay();
+			// Read again before following, so the run shown is not taken for another
+			// workflow's while it is read.
+			if (!renamed.isDraft)
+				await Promise.all(
+					[
+						getListWorkflowRunsQueryKey(project),
+						...movedRunKeys(queryClient, project, workflow),
+					].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+				);
+			if (!isListening) return;
+			// An edit made during the read did not move either.
+			if (isUnwritten()) return stay();
+			useWorkflowSaved.getState().forgetWorkflow(project, workflow);
+			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
+			noteFollowedRename(renamed);
+			void navigate({
+				params: { project, workflow: renamed.to },
+				search: (previous) => previous,
+				replace: true,
+				ignoreBlocker: true,
+			});
+		});
+		return () => {
+			isListening = false;
+			unsubscribe();
+		};
+	}, [project, workflow, opens, navigate, queryClient, t]);
 }
