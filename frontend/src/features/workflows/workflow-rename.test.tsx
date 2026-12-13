@@ -562,7 +562,7 @@ test("says why a workflow that cannot be read is not renamed", async () => {
 test("lists the workflow's runs under its new name", async () => {
 	// Arrange
 	serve();
-	await open("?tab=runs");
+	const { router } = await open("?tab=runs");
 	await screen.findByRole("list", { name: "Earlier runs" });
 
 	// Act
@@ -570,6 +570,16 @@ test("lists the workflow's runs under its new name", async () => {
 	await toast("Workflow renamed");
 
 	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas-price, switch workflow",
+		}),
+	).toBeVisible();
 	await waitFor(() =>
 		expect(
 			within(screen.getByRole("list", { name: "Earlier runs" })).getAllByRole(
