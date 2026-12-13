@@ -1640,6 +1640,13 @@ def test_a_workflow_move_takes_its_stored_runs_and_their_saves(store: WorkflowRu
         update={"workflow_name": "raise-gas"}
     )
     store.record_saved_step_output(saved)
+    store.create(
+        "notebook",
+        _REQUEST.model_copy(update={"project": "Demo", "workflow_name": "raise-gas"}),
+        executor_id="executor-1",
+    )
+    kept = saved.model_copy(update={"workflow_run_id": "notebook"})
+    store.record_saved_step_output(kept)
 
     # Act
     moved = store.move_workflow("Demo", "raise-gas", "raise-gas-price", ["v1", "v2"])
@@ -1648,10 +1655,16 @@ def test_a_workflow_move_takes_its_stored_runs_and_their_saves(store: WorkflowRu
     assert moved == 2
     listed = store.list(WorkflowRunFilter(project="Demo", workflow_name="raise-gas-price"))
     assert [run.run_id for run in listed] == ["newer", "older"]
-    assert store.list(WorkflowRunFilter(project="Demo", workflow_name="raise-gas")) == []
+    assert [
+        run.run_id
+        for run in store.list(WorkflowRunFilter(project="Demo", workflow_name="raise-gas"))
+    ] == ["notebook"]
     assert store.list_saved_step_outputs(
         SavedStepOutputFilter(project="Demo", workflow_name="raise-gas-price")
     ) == [saved.model_copy(update={"workflow_name": "raise-gas-price"})]
+    assert store.list_saved_step_outputs(
+        SavedStepOutputFilter(project="Demo", workflow_name="raise-gas")
+    ) == [kept]
 
 
 def test_a_workflow_move_leaves_a_run_of_no_stored_version(store: WorkflowRunStore) -> None:
