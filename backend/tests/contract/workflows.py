@@ -1763,3 +1763,44 @@ def test_a_form_without_functions_answers_without_the_field(client: TestClient) 
     # Assert
     assert answered.status_code == 200, answered.text
     assert "functions" not in answered.json()["workflow"]
+
+
+def test_check_answers_each_function_signature(client: TestClient) -> None:
+    # Act
+    body = _check(client, _build_function_form())
+
+    # Assert
+    assert body["functions"] == [
+        {
+            "name": "add-gas",
+            "parameters": [
+                {
+                    "name": "net",
+                    "type": {"kind": "network", "is_nullable": False},
+                    "is_required": True,
+                    "is_keyword_only": False,
+                },
+                {
+                    "name": "mw",
+                    "type": {"kind": "number", "is_nullable": False},
+                    "is_required": False,
+                    "is_keyword_only": True,
+                    "default": 10.0,
+                },
+            ],
+            "output": {"kind": "network", "is_nullable": False},
+        }
+    ]
+
+
+def test_a_refused_check_answers_no_signatures(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["steps"][1]["arguments"] = {"mw": "ten"}
+
+    # Act
+    body = _check(client, form)
+
+    # Assert
+    assert body["refusal"] is not None
+    assert body["functions"] is None

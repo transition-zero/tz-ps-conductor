@@ -139,6 +139,7 @@ from tz_ps_workflow import (
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     WorkflowRunHandles,
+    list_parameter_types,
     list_saved_versions_in,
     list_variable_types,
 )
@@ -4030,6 +4031,31 @@ def list_workflow_variable_types(
         items=[
             schemas.WorkflowVariableType(name=held.name, label=held.label)
             for held in list_variable_types()
+        ]
+    )
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/workflow-parameter-types",
+    operation_id="list_workflow_parameter_types",
+    response_model=schemas.WorkflowVariableTypePage,
+    responses=_NOT_MODIFIED,
+    tags=["registry"],
+    description=(
+        "Every type an editor offers for a parameter of a workflow's function. The label is "
+        "what a modeller reads, and `name` is the type the stored form carries. A function "
+        "takes a loaded network, so `Network` takes the place of `NetworkRef`."
+    ),
+)
+def list_workflow_parameter_types(
+    response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.WorkflowVariableTypePage | Response:
+    body = schemas.WorkflowVariableTypePage(
+        items=[
+            schemas.WorkflowVariableType(name=held.name, label=held.label)
+            for held in list_parameter_types()
         ]
     )
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))

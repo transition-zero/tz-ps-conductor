@@ -23,6 +23,7 @@ from tz_ps_workflow import (
     StepValueType,
     UnknownArgumentError,
     Var,
+    Workflow,
     is_utf8,
     list_steps,
 )
@@ -182,6 +183,23 @@ class WorkflowStepDescription(BaseModel):
     is_editable: bool
     parameters: list[WorkflowStepParameter]
     output: WorkflowStepValueType
+
+
+class WorkflowFunctionSignature(BaseModel):
+    name: str
+    parameters: list[WorkflowStepParameter]
+    output: WorkflowStepValueType
+
+
+def build_function_signatures(workflow: Workflow) -> list[WorkflowFunctionSignature]:
+    return [
+        WorkflowFunctionSignature(
+            name=signature.name,
+            parameters=[_build_step_parameter(held) for held in signature.parameters],
+            output=_build_step_value_type(signature.output),
+        )
+        for signature in workflow.list_function_signatures()
+    ]
 
 
 def build_workflow_form(graph: WorkflowGraph, catalog: StepCatalog | None = None) -> WorkflowForm:

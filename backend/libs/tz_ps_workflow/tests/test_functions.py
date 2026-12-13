@@ -17,6 +17,7 @@ from tz_ps_workflow import (
     NotGeneratedCodeError,
     Output,
     ReservedNameError,
+    StepValueKind,
     TypeMismatchError,
     UnknownArgumentError,
     Var,
@@ -33,7 +34,7 @@ from tz_ps_workflow.errors import (
     UnknownFunctionError,
 )
 from tz_ps_workflow.graph import NodeStatus
-from tz_ps_workflow.steps import Add, load, update_component
+from tz_ps_workflow.steps import Add, load, solve, update_component
 
 from tz_ps_conductor import Network
 
@@ -604,3 +605,40 @@ def test_a_division_by_zero_inside_a_call_names_the_call(
     assert str(run.get_status()) == (
         "failed, the condition 'if-high' divides by zero in the call 'head'"
     )
+
+
+def test_a_function_signature_gives_its_parameters_and_result_type(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _build_typed_workflow(steps)
+
+    # Act
+    (signature,) = workflow.list_function_signatures()
+
+    # Assert
+    assert signature.name == "add-twice"
+    assert [(held.name, held.is_required) for held in signature.parameters] == [
+        ("value", True),
+        ("path", True),
+        ("amount", False),
+    ]
+    assert (signature.parameters[2].has_default, signature.parameters[2].default) == (True, 1.0)
+    assert signature.output.kind is StepValueKind.NUMBER
+
+
+def test_a_signature_reads_a_result_field_of_a_model() -> None:
+    # Arrange
+    solved = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("solve-it", solve)
+        .set_result(Output("solve-it").network)
+    )
+    workflow = Workflow("solves").add_function("solve-once", solved)
+
+    # Act
+    (signature,) = workflow.list_function_signatures()
+
+    # Assert
+    assert signature.output.kind is StepValueKind.NETWORK

@@ -43,7 +43,7 @@ from tz_ps_http.segments import (
     parse_stored_version_query,
     parse_version_segment,
 )
-from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
+from tz_ps_http.workflow_forms import WorkflowForm, build_function_signatures, build_workflow_form
 from tz_ps_http.workflow_replay import NESTED_TOO_DEEP, build_workflow
 from tz_ps_http.workflow_run_resources import build_workflow_run_resource
 
@@ -108,8 +108,10 @@ def check_workflow(
         workflow = build_workflow(body.workflow)
         code = _run_and_locate_document_refusals(lambda: workflows.build_stored_code(workflow))
     except InvalidWorkflowError as refusal:
-        return schemas.WorkflowCheck(code=None, refusal=build_placed_error(refusal))
-    return schemas.WorkflowCheck(code=code, refusal=None)
+        return schemas.WorkflowCheck(code=None, refusal=build_placed_error(refusal), functions=None)
+    return schemas.WorkflowCheck(
+        code=code, refusal=None, functions=build_function_signatures(workflow)
+    )
 
 
 @router.put(

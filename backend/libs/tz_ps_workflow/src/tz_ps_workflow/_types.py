@@ -39,6 +39,14 @@ def list_variable_types() -> tuple[VariableTypeDescription, ...]:
     )
 
 
+def list_parameter_types() -> tuple[VariableTypeDescription, ...]:
+    """A function takes a loaded network, so ``Network`` takes the place of ``NetworkRef``."""
+    return (
+        VariableTypeDescription(name="Network", label=_VARIABLE_TYPE_LABELS["NetworkRef"]),
+        *(held for held in list_variable_types() if held.name != "NetworkRef"),
+    )
+
+
 def validate_variable_type(name: str, value_type: type) -> None:
     if value_type in _VARIABLE_TYPES or is_step_enum(value_type):
         return
