@@ -6,6 +6,8 @@ import type { StepPreview } from "@tz-ps-conductor/sdk/generated/model/stepPrevi
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
+import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraph } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraph";
@@ -16,6 +18,7 @@ import type { WorkflowRunStatus } from "@tz-ps-conductor/sdk/generated/model/wor
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
 import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import type { WorkflowVariableType } from "@tz-ps-conductor/sdk/generated/model/workflowVariableType";
 import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
@@ -715,3 +718,101 @@ export const SOLVE_PREVIEW = stepPreview("raise-loop/3/solve", {
 	},
 	tables: PREVIEW_TABLES,
 });
+
+export const ADD_GAS: WorkflowFunction = {
+	name: "add-gas",
+	parameters: [
+		{ name: "net", type: "Network" },
+		{ name: "mw", type: "float" },
+	],
+	steps: [
+		{
+			kind: "step",
+			id: "add-gas-change",
+			step: "workflow.change",
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: { $add: { $param: "mw" } },
+			},
+		},
+	],
+	result: { $output: "add-gas-change" },
+};
+
+// The form of the demo workflow top-up-gas, with `mw` given by every call.
+export const TOP_UP_GAS: WorkflowForm = {
+	name: "top-up-gas",
+	variables: [{ name: "base", type: "NetworkRef", framework: "pypsa" }],
+	functions: [ADD_GAS],
+	steps: [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{
+			kind: "call",
+			id: "head-start",
+			function: "add-gas",
+			arguments: { mw: 10 },
+		},
+		{
+			kind: "loop_until",
+			id: "top-up-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				{
+					kind: "step",
+					id: "top-up-solve",
+					step: "workflow.solve",
+					keywords: { on_infeasible: "continue" },
+				},
+				{
+					kind: "finished_when",
+					condition: { $output: "top-up-solve", attributes: ["is_feasible"] },
+					value: { $output: "top-up-solve", attributes: ["network"] },
+				},
+				{
+					kind: "call",
+					id: "top-up",
+					function: "add-gas",
+					input: { $loop_input: {} },
+					arguments: { mw: 20 },
+				},
+			],
+		},
+	],
+};
+
+export const TOP_UP_GAS_SIGNATURES: WorkflowFunctionSignature[] = [
+	{
+		name: "add-gas",
+		parameters: [
+			{
+				name: "net",
+				type: NETWORK,
+				is_required: true,
+				is_keyword_only: false,
+			},
+			{
+				name: "mw",
+				type: { kind: "number", is_nullable: false },
+				is_required: true,
+				is_keyword_only: true,
+			},
+		],
+		output: NETWORK,
+	},
+];
+
+// The labels tz_ps_workflow gives a function's parameter types.
+export const PARAMETER_TYPES: WorkflowVariableType[] = [
+	{ name: "Network", label: "Network" },
+	{ name: "str", label: "Text" },
+	{ name: "int", label: "Whole number" },
+	{ name: "float", label: "Number" },
+	{ name: "bool", label: "True or false" },
+];

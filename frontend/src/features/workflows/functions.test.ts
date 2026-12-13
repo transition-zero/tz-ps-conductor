@@ -1,0 +1,430 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
+import { expect, test } from "vitest";
+import { findNode, functionBlock, ROOT } from "@/features/workflows/form";
+import {
+	addParameter,
+	findFunction,
+	insertCall,
+	insertNewFunction,
+	listCallableFunctions,
+	listCalls,
+	listTakenFunctionNames,
+	removeFunction,
+	removeParameter,
+	renameFunction,
+	renameParameter,
+	setParameterDefault,
+	setParameterType,
+	suggestFunctionName,
+} from "@/features/workflows/functions";
+import {
+	ADD_GAS,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
+	WORKFLOW_STEPS,
+} from "@/test/workflows";
+
+const SIGNATURES = new Map(
+	TOP_UP_GAS_SIGNATURES.map((signature) => [signature.name, signature]),
+);
+
+const withoutCalls = (form: WorkflowForm): WorkflowForm => ({
+	...form,
+	steps: form.steps.filter((node) => node.kind === "step"),
+});
+
+// `outer` calls add-gas from inside its own body.
+const OUTER: WorkflowFunction = {
+	name: "outer",
+	parameters: [{ name: "net", type: "Network" }],
+	steps: [
+		{
+			kind: "call",
+			id: "outer-add",
+			function: "add-gas",
+			arguments: { mw: 5 },
+		},
+	],
+	result: { $output: "outer-add" },
+};
+
+const withParameters = (
+	...parameters: WorkflowFunction["parameters"]
+): WorkflowForm => ({
+	...TOP_UP_GAS,
+	functions: [{ ...ADD_GAS, parameters }],
+});
+
+test("drops functions when the last one goes", () => {
+	// Arrange
+	const form = withoutCalls(TOP_UP_GAS);
+
+	// Act
+	const removal = removeFunction(form, "add-gas");
+
+	// Assert
+	expect("form" in removal && "functions" in removal.form).toBe(false);
+	expect(removal).toEqual({
+		form: { name: form.name, variables: form.variables, steps: form.steps },
+	});
+});
+
+test("refuses to delete a function a call uses", () => {
+	// Act
+	const removal = removeFunction(TOP_UP_GAS, "add-gas");
+
+	// Assert
+	expect(removal).toEqual({ blockedBy: "head-start" });
+});
+
+test("renames a function and each call of it", () => {
+	// Arrange
+	const form = { ...TOP_UP_GAS, functions: [ADD_GAS, OUTER] };
+
+	// Act
+	const renamed = renameFunction(form, "add-gas", "grow-gas");
+
+	// Assert
+	expect(findFunction(renamed, "add-gas")).toBeUndefined();
+	expect(findFunction(renamed, "grow-gas")?.steps).toEqual(ADD_GAS.steps);
+	expect(listCalls(renamed, "grow-gas")).toEqual([
+		"head-start",
+		"top-up",
+		"outer-add",
+	]);
+	expect(listCalls(renamed, "add-gas")).toEqual([]);
+});
+
+test("refuses a function name the workflow, an input, a loop's pass or another function holds", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		variables: [...TOP_UP_GAS.variables, { name: "gas_mw", type: "float" }],
+		functions: [ADD_GAS, OUTER],
+	};
+
+	// Act
+	const taken = listTakenFunctionNames(form, "outer");
+
+	// Assert
+	expect([...taken].sort()).toEqual([
+		"add-gas",
+		"base",
+		"gas-mw",
+		"top-up-gas",
+		"top-up-loop-pass",
+	]);
+});
+
+test("renames a parameter in the body, the result and each call", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [{ ...ADD_GAS, result: { $param: "mw" } }],
+	};
+
+	// Act
+	const renamed = renameParameter(form, "add-gas", "mw", "size");
+
+	// Assert
+	const held = findFunction(renamed, "add-gas");
+	expect(held?.parameters.map((parameter) => parameter.name)).toEqual([
+		"net",
+		"size",
+	]);
+	expect(findNode(renamed, "add-gas-change")).toMatchObject({
+		keywords: { p_nom: { $add: { $param: "size" } } },
+	});
+	expect(held?.result).toEqual({ $param: "size" });
+	expect(findNode(renamed, "head-start")).toMatchObject({
+		arguments: { size: 10 },
+	});
+	expect(findNode(renamed, "top-up")).toEqual({
+		kind: "call",
+		id: "top-up",
+		function: "add-gas",
+		input: { $loop_input: {} },
+		arguments: { size: 20 },
+	});
+});
+
+test("refuses to remove a parameter a step reads", () => {
+	// Act
+	const removal = removeParameter(TOP_UP_GAS, "add-gas", "mw");
+
+	// Assert
+	expect(removal).toEqual({ blockedBy: "add-gas-change" });
+});
+
+test("removes a parameter and each call's argument of it", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				steps: [],
+				result: { $param: "net" },
+			},
+		],
+	};
+
+	// Act
+	const removal = removeParameter(form, "add-gas", "mw");
+
+	// Assert
+	if (!("form" in removal)) throw new Error("the removal was refused");
+	expect(findFunction(removal.form, "add-gas")?.parameters).toEqual([
+		{ name: "net", type: "Network" },
+	]);
+	expect(findNode(removal.form, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+	});
+	expect(findNode(removal.form, "top-up")).toEqual({
+		kind: "call",
+		id: "top-up",
+		function: "add-gas",
+		input: { $loop_input: {} },
+	});
+});
+
+test("drops each call's input when the first parameter stops being a Network", () => {
+	// Act
+	const retyped = setParameterType(TOP_UP_GAS, "add-gas", "net", "float");
+
+	// Assert
+	expect(findFunction(retyped, "add-gas")?.parameters[0]).toEqual({
+		name: "net",
+		type: "float",
+	});
+	expect(findNode(retyped, "top-up")).toEqual({
+		kind: "call",
+		id: "top-up",
+		function: "add-gas",
+		arguments: { mw: 20 },
+	});
+});
+
+test("moves a call's argument to its input when a Network comes first", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				parameters: [
+					{ name: "scale", type: "float" },
+					{ name: "net", type: "Network" },
+				],
+				steps: [],
+				result: { $param: "net" },
+			},
+		],
+		steps: [
+			{
+				kind: "call" as const,
+				id: "head-start",
+				function: "add-gas",
+				arguments: { scale: 2, net: { $output: "load" } },
+			},
+		],
+	};
+
+	// Act
+	const removal = removeParameter(form, "add-gas", "scale");
+	const moved = setParameterDefault(form, "add-gas", "scale", 1);
+
+	// Assert
+	expect(
+		"form" in removal ? findNode(removal.form, "head-start") : removal,
+	).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+		input: { $output: "load" },
+	});
+	expect(findFunction(moved, "add-gas")?.parameters).toEqual([
+		{ name: "net", type: "Network" },
+		{ name: "scale", type: "float", default: 1 },
+	]);
+	expect(findNode(moved, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+		input: { $output: "load" },
+		arguments: { scale: 2 },
+	});
+});
+
+test("adds a parameter before those with a default", () => {
+	// Arrange
+	const form = withParameters(
+		{ name: "net", type: "Network" },
+		{ name: "value", type: "float" },
+		{ name: "mw", type: "float", default: 10 },
+	);
+
+	// Act
+	const added = addParameter(form, "add-gas");
+
+	// Assert
+	expect(findFunction(added, "add-gas")?.parameters).toEqual([
+		{ name: "net", type: "Network" },
+		{ name: "value", type: "float" },
+		{ name: "value_2", type: "float" },
+		{ name: "mw", type: "float", default: 10 },
+	]);
+});
+
+test("moves a parameter given a default after the required ones", () => {
+	// Arrange
+	const form = withParameters(
+		{ name: "net", type: "Network" },
+		{ name: "mw", type: "float" },
+		{ name: "share", type: "float" },
+		{ name: "cap", type: "float", default: 5 },
+	);
+
+	// Act
+	const given = setParameterDefault(form, "add-gas", "mw", 10);
+	const cleared = setParameterDefault(given, "add-gas", "mw", undefined);
+
+	// Assert
+	expect(
+		findFunction(given, "add-gas")?.parameters.map(({ name }) => name),
+	).toEqual(["net", "share", "mw", "cap"]);
+	expect(findFunction(given, "add-gas")?.parameters[2]).toEqual({
+		name: "mw",
+		type: "float",
+		default: 10,
+	});
+	expect(
+		findFunction(cleared, "add-gas")?.parameters.map(({ name }) => name),
+	).toEqual(["net", "share", "mw", "cap"]);
+	expect(findFunction(cleared, "add-gas")?.parameters[2]).toEqual({
+		name: "mw",
+		type: "float",
+	});
+});
+
+test("calls only functions that do not call the one it is in", () => {
+	// Arrange
+	const f: WorkflowFunction = {
+		name: "f",
+		parameters: [],
+		steps: [],
+		result: null,
+	};
+	const g: WorkflowFunction = {
+		name: "g",
+		parameters: [],
+		steps: [{ kind: "call", id: "g-calls-f", function: "f" }],
+		result: null,
+	};
+	const h: WorkflowFunction = {
+		name: "h",
+		parameters: [],
+		steps: [{ kind: "call", id: "h-calls-g", function: "g" }],
+		result: null,
+	};
+	const form = { ...TOP_UP_GAS, functions: [ADD_GAS, f, g, h] };
+
+	// Act
+	const callable = listCallableFunctions(form, "f");
+
+	// Assert
+	expect(callable.map(({ name }) => name)).toEqual(["add-gas"]);
+	expect(listCallableFunctions(form).map(({ name }) => name)).toEqual([
+		"add-gas",
+		"f",
+		"g",
+		"h",
+	]);
+});
+
+test("adds a new function and its call that reads the step above", () => {
+	// Arrange
+	const form = withoutCalls(TOP_UP_GAS);
+
+	// Act
+	const added = insertNewFunction(form, WORKFLOW_STEPS, {
+		block: ROOT,
+		index: 1,
+	});
+
+	// Assert
+	expect(added.name).toBe(suggestFunctionName(form));
+	expect(added.name).toBe("function");
+	expect(findFunction(added.form, added.name)).toEqual({
+		name: "function",
+		parameters: [{ name: "net", type: "Network" }],
+		steps: [],
+		result: { $param: "net" },
+	});
+	expect(added.form.steps[1]).toEqual({
+		kind: "call",
+		id: added.id,
+		function: "function",
+	});
+});
+
+test("adds a call with only its required arguments left out", () => {
+	// Arrange
+	const form = withParameters(
+		{ name: "net", type: "Network" },
+		{ name: "mw", type: "float" },
+		{ name: "cap", type: "float", default: 5 },
+	);
+
+	// Act
+	const inserted = insertCall(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		"add-gas",
+		SIGNATURES,
+	);
+
+	// Assert
+	if ("blockedBy" in inserted) throw new Error("the call was refused");
+	expect(inserted.id).toBe("add-gas");
+	expect(findNode(inserted.form, "add-gas")).toEqual({
+		kind: "call",
+		id: "add-gas",
+		function: "add-gas",
+	});
+});
+
+test("never names a function's step recorded or output", () => {
+	// Arrange
+	const recorded: WorkflowFunction = {
+		name: "recorded",
+		parameters: [{ name: "net", type: "Network" }],
+		steps: [],
+		result: { $param: "net" },
+	};
+	const form = { ...TOP_UP_GAS, functions: [ADD_GAS, recorded] };
+
+	// Act
+	const inside = insertCall(
+		form,
+		WORKFLOW_STEPS,
+		{ block: functionBlock("add-gas"), index: 1 },
+		"recorded",
+		SIGNATURES,
+	);
+	const outside = insertCall(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		"recorded",
+		SIGNATURES,
+	);
+
+	// Assert
+	expect("id" in inside && inside.id).toBe("recorded-2");
+	expect("id" in outside && outside.id).toBe("recorded");
+});

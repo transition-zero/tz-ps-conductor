@@ -20,6 +20,7 @@ import {
 	listIds,
 	listOwners,
 	listShown,
+	listTakenIds,
 	type NameClash,
 	type Place,
 	SAVE_STEP,
@@ -535,7 +536,7 @@ export function findFrameEditBreak(
  * taking it. The frames around `place` are the ones being edited, so the check reports
  * theirs. `original` is as `findBroken` takes it.
  */
-function keepLowerReading(
+export function keepLowerReading(
 	form: WorkflowForm,
 	next: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
@@ -601,7 +602,7 @@ export function insertStep(
 	place: Place,
 	step: WorkflowStepDescription,
 ): { form: WorkflowForm; id: string } | Blocked {
-	const id = buildNodeId(form, step.name);
+	const id = buildNodeId(form, step.name, listTakenIds(form, place.block));
 	const flowing = findFlowingAt(form, steps, place);
 	const { type } = flowing;
 	const defaults = buildDefaults(form, steps, step, place, flowing);
@@ -741,11 +742,13 @@ export function insertCopy(
 				);
 	const copy = findNode(pinned, duplicated.id);
 	const at = { ...place, index: place.index + 1 };
-	const copied = listIds({ ...form, steps: [original] });
+	const copied = listIds({ ...form, steps: [original], functions: [] });
 	const originals = new Map(
-		listIds({ ...pinned, steps: copy === undefined ? [] : [copy] }).map(
-			(held, index) => [held, copied[index] ?? held],
-		),
+		listIds({
+			...pinned,
+			steps: copy === undefined ? [] : [copy],
+			functions: [],
+		}).map((held, index) => [held, copied[index] ?? held]),
 	);
 	const broken = findBroken(
 		form,

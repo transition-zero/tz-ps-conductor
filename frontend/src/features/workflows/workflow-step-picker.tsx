@@ -160,6 +160,10 @@ export function WorkflowStepPicker({
 				const node = holder.id;
 				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which ${node} holds.`;
 			}
+			if (holder.kind === "function") {
+				const held = holder.name;
+				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the function ${held} holds.`;
+			}
 			toast.add({ title, type: "error" });
 			return;
 		}

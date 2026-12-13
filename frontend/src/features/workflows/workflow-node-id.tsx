@@ -48,6 +48,10 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 				const loop = holder.loop;
 				return t`In the generated code, ${name} would name both this step and a value the test of ${loop} reads from the pass before.`;
 			}
+			case "function": {
+				const held = holder.name;
+				return t`In the generated code, ${name} would name both this step and the function ${held}.`;
+			}
 		}
 	};
 	const rename = (next: string) => {

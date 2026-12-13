@@ -21,6 +21,17 @@ export const WORKFLOW_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 // What the server's `validate_step_id` takes.
 export const STEP_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
+// The folders a call keeps its own objects in, beside its function's steps.
+export const RESERVED_IN_FUNCTION: readonly string[] = ["recorded", "output"];
+
+export const NEW_FUNCTION_NAME = "function";
+
+export const NEW_PARAMETER_NAME = "value";
+
+export const NEW_PARAMETER_TYPE = "float";
+
+export const NETWORK_TYPE = "Network";
+
 // Python's lower-case keywords: a workflow's name, with "_" for "-", names its function.
 export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
 	"and",
