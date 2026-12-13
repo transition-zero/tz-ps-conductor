@@ -3,7 +3,7 @@ import { useId } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import type { ColumnCall } from "@/features/workflows/layout";
 import { keyedProblems } from "@/features/workflows/problems";
-import { useFunctionWords } from "@/features/workflows/use-function-words";
+import { useCallSignatureWords } from "@/features/workflows/use-call-signature-words";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import {
 	useFoldScope,
@@ -23,21 +23,6 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ChevronRightIcon, FunctionSquareIcon } from "@/ui/icons";
 
-/** What a call's open frame says it calls: the signature, with the server's type labels. */
-function useCallWords(item: ColumnCall): string {
-	const { t } = useLingui();
-	const functionWords = useFunctionWords();
-	const { fn } = item;
-	if (fn === undefined) return t`calls a function this workflow does not have`;
-	const { input, parameters: listed, result } = functionWords(fn);
-	const parameters = [
-		...(input === undefined ? [] : [input]),
-		...listed.map((parameter) => `${parameter.name}: ${parameter.type}`),
-	].join(", ");
-	const name = fn.name;
-	return t`calls ${name}(${parameters}) → ${result}`;
-}
-
 /**
  * A call step: a pill that folds open into its function's steps, drawn under the call's
  * path. A call of a function the form lacks, or of one already on its path, has no body.
@@ -53,7 +38,7 @@ export function WorkflowCall({ item }: { item: ColumnCall }) {
 	const shortcuts = useWorkflowNodeShortcuts(path);
 	const drag = useWorkflowNodeDrag(path);
 	const status = useWorkflowNodeStatus(path);
-	const words = useCallWords(item);
+	const words = useCallSignatureWords()(item.fn);
 	const scope = useFoldScope();
 	const isShut = useIsFolded(scope, path, "call");
 	const canOpen = body !== undefined;

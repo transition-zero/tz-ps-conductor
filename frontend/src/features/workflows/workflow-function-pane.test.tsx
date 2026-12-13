@@ -1,0 +1,402 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import {
+	getCheckWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test } from "vitest";
+import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	pressOpen,
+	storedWorkflow,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
+	typeIn,
+} from "@/test/workflows";
+
+const STORED = storedWorkflow("top-up-gas", TOP_UP_GAS, 2);
+
+const OLD = storedWorkflow("top-up-gas", TOP_UP_GAS, 1);
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/top-up-gas?tab=step&function=add-gas${search}`,
+	});
+
+const pane = async () => within(await screen.findByRole("tabpanel"));
+
+const draftForm = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["top-up-gas"]?.stored?.form;
+
+const draftFunction = (name = "add-gas") =>
+	draftForm()?.functions?.find((held) => held.name === name);
+
+const replaceText = async (box: HTMLElement, text: string) => {
+	box.focus();
+	(box as HTMLInputElement).select();
+	await typeIn(box, text);
+};
+
+beforeEach(() => {
+	localStorage.removeItem(FOLDS_STORAGE_KEY);
+	useWorkflowFolds.setState({ folds: {} });
+	server.use(
+		getGetWorkflowMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") ===
+			OLD.version.version_id
+				? OLD
+				: STORED,
+		),
+		getCheckWorkflowMockHandler({
+			code: "# checked",
+			refusal: null,
+			functions: TOP_UP_GAS_SIGNATURES,
+		}),
+	);
+});
+
+test("shows a function's name, parameters, return and uses", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const shown = await pane();
+	expect(
+		await shown.findByRole("heading", { name: /^Function\s*add-gas$/ }),
+	).toBeVisible();
+	expect(shown.getByRole("textbox", { name: "Name" })).toHaveValue("add-gas");
+	expect(shown.getByRole("textbox", { name: "Name of net" })).toHaveValue(
+		"net",
+	);
+	expect(
+		shown.getByRole("combobox", { name: "Type of net" }),
+	).toHaveTextContent("Network");
+	expect(shown.getByRole("textbox", { name: "Name of mw" })).toHaveValue("mw");
+	expect(shown.getByRole("combobox", { name: "Type of mw" })).toHaveTextContent(
+		"Number",
+	);
+	expect(
+		shown.getByRole("button", { name: "Choose what add-gas gives" }),
+	).toHaveTextContent("add-gas-change");
+	expect(shown.getByText("head-start · top-up-loop › top-up")).toBeVisible();
+});
+
+test("renames a function and each call of it", async () => {
+	// Arrange
+	const sent: WorkflowForm[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push(body.workflow);
+			const saved = storedWorkflow("top-up-gas", body.workflow, 3);
+			server.use(getGetWorkflowMockHandler(saved));
+			return saved;
+		}),
+	);
+	const { router } = await open();
+
+	// Act
+	await replaceText(
+		await (await pane()).findByRole("textbox", { name: "Name" }),
+		"gas-top-up{Enter}",
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty(
+			"function",
+			"gas-top-up",
+		),
+	);
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.functions?.map((held) => held.name)).toEqual(["gas-top-up"]);
+	expect(sent[0]?.steps[1]).toMatchObject({ function: "gas-top-up" });
+	expect(sent[0]?.steps[2]).toMatchObject({
+		body: [{}, {}, { function: "gas-top-up" }],
+	});
+});
+
+test("refuses a function name the workflow holds", async () => {
+	// Arrange
+	await open();
+	const name = await (await pane()).findByRole("textbox", { name: "Name" });
+
+	// Act
+	await replaceText(name, "top-up-gas{Enter}");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		"In the generated code, top-up-gas would name both this function and the workflow.",
+	);
+	expect(name).toHaveAttribute("aria-invalid", "true");
+	expect(draftForm()).toBeUndefined();
+});
+
+test("adds a parameter", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Add a parameter" }),
+	);
+
+	// Assert
+	const shown = await pane();
+	expect(
+		await shown.findByRole("textbox", { name: "Name of value" }),
+	).toHaveValue("value");
+	expect(
+		shown.getByRole("combobox", { name: "Type of value" }),
+	).toHaveTextContent("Number");
+	expect(draftFunction()?.parameters).toEqual([
+		{ name: "net", type: "Network" },
+		{ name: "mw", type: "float" },
+		{ name: "value", type: "float" },
+	]);
+});
+
+test("offers the server's parameter types", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pressOpen(
+		await (await pane()).findByRole("combobox", { name: "Type of mw" }),
+	);
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual(["Network", "Text", "Whole number", "Number", "True or false"]);
+});
+
+test("renames a parameter and undoes it in one step", async () => {
+	// Arrange
+	await open();
+	await replaceText(
+		await (await pane()).findByRole("textbox", { name: "Name of mw" }),
+		"amount{Enter}",
+	);
+	await waitFor(() =>
+		expect(draftFunction()?.parameters[1]?.name).toBe("amount"),
+	);
+	expect(draftFunction()?.steps[0]).toMatchObject({
+		keywords: { p_nom: { $add: { $param: "amount" } } },
+	});
+	expect(draftForm()?.steps[1]).toMatchObject({ arguments: { amount: 10 } });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(
+		await (await pane()).findByRole("textbox", { name: "Name of mw" }),
+	).toHaveValue("mw");
+	expect(draftForm() ?? TOP_UP_GAS).toEqual(TOP_UP_GAS);
+});
+
+test("says which step still reads a parameter it will not remove", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Remove mw" }),
+	);
+
+	// Assert
+	expect(
+		await (await pane()).findByText(
+			"mw cannot be removed: add-gas-change reads it.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("sets a parameter's default", async () => {
+	// Arrange
+	await open();
+	const box = await (await pane()).findByRole("textbox", {
+		name: "Default of mw",
+	});
+	expect(box).toHaveAttribute("placeholder", "No default");
+
+	// Act
+	await typeIn(box, "5{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(draftFunction()?.parameters[1]).toEqual({
+			name: "mw",
+			type: "float",
+			default: 5,
+		}),
+	);
+});
+
+test("chooses what the function gives", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", {
+			name: "Choose what add-gas gives",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /^net\s*a network$/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftFunction()?.result).toEqual({ $param: "net" }),
+	);
+	expect(
+		(await pane()).getByRole("button", { name: "Choose what add-gas gives" }),
+	).toHaveTextContent("net");
+});
+
+test("refuses to delete a function a call uses, and shows the calls", async () => {
+	// Arrange
+	const { router } = await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Fold top-up-loop" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete function" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("add-gas is still called")).toBeVisible();
+	expect(
+		screen.getByText("Remove its 2 call steps, then delete the function."),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Show the calls" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty("step", "head-start"),
+	);
+	expect(router.state.location.search).not.toHaveProperty("function");
+	expect(
+		await screen.findByRole("treeitem", { name: "add-gas top-up" }),
+	).toBeVisible();
+});
+
+test("deletes an unused function, and undoes it", async () => {
+	// Arrange
+	const { router } = await open();
+	await userEvent.click(
+		within(await screen.findByRole("group", { name: "Functions" })).getByRole(
+			"button",
+			{ name: "New function" },
+		),
+	);
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty("function", "function"),
+	);
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete function" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftForm()?.functions?.map((held) => held.name)).toEqual([
+			"add-gas",
+		]),
+	);
+	expect(router.state.location.search).not.toHaveProperty("function");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(draftForm()?.functions?.map((held) => held.name)).toEqual([
+			"add-gas",
+			"function",
+		]),
+	);
+});
+
+test("ends with no changes when the only function edit is undone", async () => {
+	// Arrange
+	await open();
+	await replaceText(
+		await (await pane()).findByRole("textbox", { name: "Name" }),
+		"gas-top-up{Enter}",
+	);
+	expect(await screen.findByText(/Unsaved/)).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByText(/Unsaved/)).toBeNull());
+	expect(draftForm() ?? TOP_UP_GAS).toEqual(TOP_UP_GAS);
+});
+
+test("marks the field a refusal names", async () => {
+	// Arrange
+	const message = "mw is the name of a step's output.";
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: {
+				message,
+				location: "body.workflow.functions.0.parameters.1",
+				step_id: null,
+				parameter: null,
+			},
+			functions: null,
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	const box = await (await pane()).findByRole("textbox", {
+		name: "Name of mw",
+	});
+	await waitFor(() => expect(box).toHaveAccessibleDescription(message));
+	expect(box).toHaveAttribute("aria-invalid", "true");
+});
+
+test("disables every field in a version view", async () => {
+	// Act
+	await open(`&version=${OLD.version.version_id}`);
+
+	// Assert
+	const shown = await pane();
+	expect(
+		await shown.findByRole("heading", { name: /^Function\s*add-gas$/ }),
+	).toBeVisible();
+	for (const box of shown.getAllByRole("textbox")) expect(box).toBeDisabled();
+	for (const box of shown.getAllByRole("combobox")) expect(box).toBeDisabled();
+	expect(shown.queryByRole("button", { name: "Add a parameter" })).toBeNull();
+	expect(shown.queryByRole("button", { name: "Remove mw" })).toBeNull();
+	expect(shown.queryByRole("button", { name: "Delete function" })).toBeNull();
+});

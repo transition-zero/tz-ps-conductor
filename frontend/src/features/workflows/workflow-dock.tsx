@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { DOCK_TABS } from "@/features/workflows/constants";
 import type { DockTab } from "@/features/workflows/utils";
+import { WorkflowFunctionPane } from "@/features/workflows/workflow-function-pane";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 
@@ -25,7 +26,7 @@ export function WorkflowDock({
 	runs: ReactNode;
 }) {
 	const { t } = useLingui();
-	const { tab = defaultTab } = routeApi.useSearch();
+	const { tab = defaultTab, function: selectedFunction } = routeApi.useSearch();
 	const navigate = routeApi.useNavigate();
 	const labels: Record<DockTab, string> = {
 		output: t`Output`,
@@ -59,7 +60,13 @@ export function WorkflowDock({
 				<ScrollArea className="size-full">{output}</ScrollArea>
 			</TabsContent>
 			<TabsContent value="step" className="min-h-0">
-				<ScrollArea className="size-full">{step}</ScrollArea>
+				<ScrollArea className="size-full">
+					{selectedFunction === undefined ? (
+						step
+					) : (
+						<WorkflowFunctionPane name={selectedFunction} />
+					)}
+				</ScrollArea>
 			</TabsContent>
 			<TabsContent value="code" className="min-h-0">
 				{code}

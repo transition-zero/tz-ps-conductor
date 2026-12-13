@@ -13,6 +13,7 @@ import {
 	moveToGap,
 	removeNode,
 } from "@/features/workflows/form";
+import { findResultReader } from "@/features/workflows/functions";
 import { joinPath, splitPath } from "@/features/workflows/run-keys";
 import { findStopTestBreak } from "@/features/workflows/scope";
 import {
@@ -138,6 +139,11 @@ export function useWorkflowNodeActions(path: string) {
 			let refusal: string | undefined;
 			let isRemoved = false;
 			edit((current) => {
+				const reader = findResultReader(current, id);
+				if (reader !== undefined) {
+					refusal = t`${id} cannot be deleted: the function ${reader} gives it.`;
+					return current;
+				}
 				const removed = removeNode(current, id, readsPrevious);
 				if ("blockedBy" in removed) {
 					const { blockedBy } = removed;

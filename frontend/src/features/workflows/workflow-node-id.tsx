@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { RESERVED_IN_FUNCTION } from "@/features/workflows/constants";
 import {
 	findNameClash,
 	findNode,
+	functionOf,
 	isStepId,
 	listIds,
 	listTakenIds,
@@ -62,6 +64,11 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 			const clash = findNameClash(current, next, kind, id);
 			if (!isStepId(next))
 				refused = t`Use lower-case letters, digits and single hyphens, starting with a letter.`;
+			else if (
+				functionOf(current, id) !== undefined &&
+				RESERVED_IN_FUNCTION.includes(next)
+			)
+				refused = t`A step in a function cannot be named recorded or output.`;
 			else if (listIds(current).includes(next))
 				refused = t`Another step is called ${next}.`;
 			else if (listTakenIds(current).has(next))

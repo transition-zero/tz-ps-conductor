@@ -20,6 +20,7 @@ import { useFunctionSignatures } from "@/features/workflows/use-function-signatu
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 import { formatValue, readReference } from "@/features/workflows/values";
+import { WorkflowCallPane } from "@/features/workflows/workflow-call-pane";
 import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
 import { WorkflowFramePane } from "@/features/workflows/workflow-frame-pane";
 import { WorkflowNodeId } from "@/features/workflows/workflow-node-id";
@@ -99,7 +100,9 @@ export function WorkflowStepPane({
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
 		);
-	if (node.kind !== "step" && node.kind !== "call")
+	if (node.kind === "call")
+		return <WorkflowCallPane path={selected ?? node.id} />;
+	if (node.kind !== "step")
 		return <WorkflowFramePane node={node} path={selected ?? node.id} />;
 	const deleteButton = !actions.isReadOnly && (
 		<Button
@@ -111,37 +114,6 @@ export function WorkflowStepPane({
 			{t`Delete step`}
 		</Button>
 	);
-	if (node.kind === "call")
-		return (
-			<div className="grid gap-4 p-4">
-				<WorkflowNodeId key={node.id} id={node.id} label={node.function} />
-				{keyedProblems(
-					problems.filter((problem) => problem.parameter === undefined),
-				).map(([key, problem]) => (
-					<p key={key} className="text-xs text-destructive">
-						{problem.message}
-					</p>
-				))}
-				{node.input !== undefined && (
-					<Field
-						label={t`Input`}
-						value={formatValue(node.input)}
-						isCode={isCode(node.input)}
-						problems={[]}
-					/>
-				)}
-				{Object.entries(node.arguments ?? {}).map(([name, value]) => (
-					<Field
-						key={name}
-						label={name}
-						value={formatValue(value)}
-						isCode={isCode(value)}
-						problems={problems.filter((problem) => problem.parameter === name)}
-					/>
-				))}
-				{deleteButton}
-			</div>
-		);
 	const fieldNames = new Set<string>();
 	{
 		const shownStep = findStep(steps, node.step);

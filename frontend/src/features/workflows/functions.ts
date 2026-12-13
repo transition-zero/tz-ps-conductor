@@ -25,6 +25,7 @@ import {
 } from "@/features/workflows/form";
 import { findFlowingAt } from "@/features/workflows/scope";
 import { type Blocked, keepLowerReading } from "@/features/workflows/steps";
+import { listReads } from "@/features/workflows/values";
 
 export const readFunctions = (form: WorkflowForm): WorkflowFunction[] =>
 	form.functions ?? [];
@@ -495,3 +496,14 @@ export const setCallInput = (
 		if (node.kind !== "call") return node;
 		return value === undefined ? withoutInput(node) : { ...node, input: value };
 	});
+
+/** The function whose result reads what the node `id` gives. */
+export const findResultReader = (
+	form: WorkflowForm,
+	id: string,
+): string | undefined =>
+	readFunctions(form).find((held) =>
+		listReads(held.result).some(
+			(reference) => reference.kind === "output" && reference.step === id,
+		),
+	)?.name;

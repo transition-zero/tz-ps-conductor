@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/workflowCallNode";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
@@ -11,6 +12,7 @@ import {
 	setArgument,
 	setVariables,
 } from "@/features/workflows/form";
+import { setCallArgument, setCallInput } from "@/features/workflows/functions";
 import {
 	keyedProblems,
 	type WorkflowProblem,
@@ -462,7 +464,7 @@ export function WorkflowStepField({
 	scope,
 	problems,
 }: {
-	node: WorkflowStepNode;
+	node: WorkflowStepNode | WorkflowCallNode;
 	parameter: WorkflowStepParameter;
 	isInput: boolean;
 	scope: Scope;
@@ -473,11 +475,18 @@ export function WorkflowStepField({
 	const named = useNamedArguments(node);
 	const problemId = useId();
 	const describedBy = problems.length === 0 ? undefined : problemId;
-	const value = isInput
-		? readInputValue(node, parameter)
-		: readKeyword(node, parameter.name);
+	const value =
+		node.kind === "call"
+			? isInput
+				? node.input
+				: node.arguments?.[parameter.name]
+			: isInput
+				? readInputValue(node, parameter)
+				: readKeyword(node, parameter.name);
 	const isNewNetwork =
-		node.step === SAVE_STEP && parameter.name === "as_new_network";
+		node.kind === "step" &&
+		node.step === SAVE_STEP &&
+		parameter.name === "as_new_network";
 	const reference = readReference(value);
 	const label = words(parameter.name);
 	const placeholder =
@@ -489,17 +498,20 @@ export function WorkflowStepField({
 						typeof parameter.default !== "string",
 				);
 	const onChange: WorkflowValueChange = (next, alsoChange) =>
-		edit(
-			(current) =>
-				setArgument(
-					alsoChange === undefined ? current : alsoChange(current),
-					node.id,
-					parameter.name,
-					next,
-					isInput && !named.has(parameter.name),
-				),
-			`${node.id}:${parameter.name}`,
-		);
+		edit((current) => {
+			const changed = alsoChange === undefined ? current : alsoChange(current);
+			if (node.kind === "call")
+				return isInput
+					? setCallInput(changed, node.id, next)
+					: setCallArgument(changed, node.id, parameter.name, next);
+			return setArgument(
+				changed,
+				node.id,
+				parameter.name,
+				next,
+				isInput && !named.has(parameter.name),
+			);
+		}, `${node.id}:${parameter.name}`);
 	const pick = (next: Parameters<typeof buildReferenceValue>[0]) =>
 		onChange(buildReferenceValue(next));
 	if (
