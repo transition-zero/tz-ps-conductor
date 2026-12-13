@@ -71,6 +71,8 @@ export const SUGGESTED_WORKFLOW_NAME = "new-workflow";
 
 export const COPY_SUFFIX = "-copy";
 
+export const WORKFLOW_RENAMES_CHANNEL = "conductor:workflow-renames";
+
 export const WORKFLOWS_SORTS = ["name", "-name", "updated", "-updated"];
 
 export const DOCK_TABS = ["output", "step", "code", "runs"] as const;

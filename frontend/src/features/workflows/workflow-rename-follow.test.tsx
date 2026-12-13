@@ -1,0 +1,187 @@
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
+import {
+	getListWorkflowRunsMockHandler,
+	getListWorkflowsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
+	getGetWorkflowMockHandler,
+	getListWorkflowVersionsMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { WORKFLOW_RENAMES_CHANNEL } from "@/features/workflows/constants";
+import {
+	newerOf,
+	useWorkflowSaved,
+} from "@/features/workflows/use-workflow-saved";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import { pressOpen, RAISE_GAS, storedWorkflow } from "@/test/workflows";
+
+let stored: Record<string, StoredWorkflow>;
+
+beforeEach(() => {
+	stored = {
+		"raise-gas": storedWorkflow("raise-gas", RAISE_GAS, 7),
+		"retire-coal": storedWorkflow("retire-coal", {
+			...RAISE_GAS,
+			name: "retire-coal",
+		}),
+	};
+	server.use(
+		getGetWorkflowMockHandler(({ params }) => {
+			const found = stored[params.name];
+			if (found === undefined) throw new Error(`No workflow ${params.name}`);
+			return found;
+		}),
+		getListWorkflowVersionsMockHandler(({ params }) => ({
+			items: [stored[params.name]?.version].flatMap((each) =>
+				each === undefined ? [] : [each],
+			),
+		})),
+		getListWorkflowsMockHandler(() => ({
+			items: Object.values(stored).map(({ name, version }) => ({
+				name,
+				version,
+				latest_run: null,
+			})),
+		})),
+		getListWorkflowRunsMockHandler({
+			items: [],
+			total: 0,
+			limit: 10,
+			offset: 0,
+		}),
+	);
+});
+
+// Another window's channel, which this window hears as it would another tab's.
+const otherWindow = () => {
+	const channel = new BroadcastChannel(WORKFLOW_RENAMES_CHANNEL);
+	onTestFinished(() => channel.close());
+	return channel;
+};
+
+const renamedElsewhere = (from: string, to: string) => {
+	delete stored[from];
+	stored[to] = storedWorkflow(to, { ...RAISE_GAS, name: to }, 8);
+	otherWindow().postMessage({ project: "Demo", from, to, isDraft: false });
+};
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas${search}`,
+	});
+
+test("follows a rename made in another window", async () => {
+	// Arrange
+	const { router } = await open("?tab=code&step=solve");
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).toEqual({ tab: "code", step: "solve" });
+	expect(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas-price, switch workflow",
+		}),
+	).toBeVisible();
+});
+
+test("stays on another workflow", async () => {
+	// Arrange
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+
+	// Act
+	renamedElsewhere("retire-coal", "retire-coal-2030");
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+
+	// Assert
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
+test("forgets the old name's save state when it follows", async () => {
+	// Arrange
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	act(() =>
+		useWorkflowSaved
+			.getState()
+			.setNewer("Demo", "raise-gas", "raise-gas-v6", "raise-gas-v7"),
+	);
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(
+		newerOf(useWorkflowSaved.getState().newer, "Demo", "raise-gas"),
+	).toBeUndefined();
+});
+
+test("tells other windows of a rename made here", async () => {
+	// Arrange
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = (await request.json()) as StoredWorkflowUpdate;
+			return storedWorkflow(body.workflow.name, body.workflow, 8);
+		}),
+	);
+	const heard: unknown[] = [];
+	otherWindow().onmessage = (event) => heard.push(event.data);
+	await open();
+	await pressOpen(await screen.findByRole("button", { name: "Workflow menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Rename workflow" });
+	const field = within(dialog).getByRole("textbox", { name: "Name" });
+
+	// Act
+	await userEvent.clear(field);
+	await userEvent.type(field, "raise-gas-price");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toEqual([
+			{
+				project: "Demo",
+				from: "raise-gas",
+				to: "raise-gas-price",
+				isDraft: false,
+			},
+		]),
+	);
+});

@@ -37,6 +37,7 @@ import {
 	markShown,
 	storedWorkflowQueryOptions,
 } from "@/features/workflows/utils";
+import { announceWorkflowRenamed } from "@/features/workflows/workflow-renames";
 import { problemOf } from "@/lib/errors";
 import { useFollowRename } from "@/lib/follow-rename";
 import { removePath, updateListItems } from "@/lib/query-client";
@@ -146,6 +147,7 @@ export function useWorkflowRename(target: RenameTarget) {
 	};
 
 	const handOver = async (to: string) => {
+		announceWorkflowRenamed({ project, from, to, isDraft });
 		useWorkflowFolds.getState().moveFolds(project, from, to);
 		useWorkflowSaved.getState().forgetWorkflow(project, from);
 		useWorkflowRunStarts.getState().forgetWorkflow(project, from);

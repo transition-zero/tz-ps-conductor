@@ -18,6 +18,7 @@ import {
 } from "@/features/workflows/constants";
 import { findNode } from "@/features/workflows/form";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
+import { useFollowWorkflowRename } from "@/features/workflows/use-follow-workflow-rename";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import { useViewedForm } from "@/features/workflows/use-viewed-form";
@@ -75,6 +76,7 @@ export function WorkflowEditorFrame() {
 		select: (context) => context.opens,
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	useFollowWorkflowRename(project, workflow, opens);
 	const isHandedOver = useWorkflowSaved(
 		(state) => handoverOf(state.handovers, project, workflow) !== undefined,
 	);
