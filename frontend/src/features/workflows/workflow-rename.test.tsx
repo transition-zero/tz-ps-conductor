@@ -27,6 +27,7 @@ import {
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
+import { isFollowedRename } from "@/features/workflows/workflow-renames";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
@@ -767,6 +768,44 @@ test("keeps changes made to the renamed workflow under its new name before the r
 	expect(
 		workflowDraftOf(drafts, "Demo", "raise-gas", "stored")?.form.variables,
 	).toEqual(setGasPrice(50)(RAISE_GAS).variables);
+});
+
+test("forgets the rename when the person stays with the changes it kept under the old name", async () => {
+	// Arrange
+	const { release } = serve({ held: true });
+	editStored(50);
+	const { router } = await open();
+	await renameTo(await openRename(), "raise-gas-price");
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas-price", "stored", setGasPrice(60), {
+				base: {
+					form: { ...RAISE_GAS, name: "raise-gas-price" },
+					baseVersionId: "raise-gas-price-v8",
+				},
+			}),
+	);
+	release();
+	await screen.findByText("Leave without saving?");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			isFollowedRename({
+				project: "Demo",
+				from: "raise-gas",
+				to: "raise-gas-price",
+				isDraft: false,
+			}),
+		).toBe(false),
+	);
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
 });
 
 test("asks before leaving the changes the browser would not move", async () => {

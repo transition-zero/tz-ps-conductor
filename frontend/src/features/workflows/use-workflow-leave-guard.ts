@@ -20,6 +20,7 @@ import {
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
 import { markShown } from "@/features/workflows/utils";
+import { forgetRenameFollowedFrom } from "@/features/workflows/workflow-renames";
 import { toast } from "@/ui/toast";
 
 const opensDraft = (search: object) =>
@@ -138,6 +139,8 @@ export function useWorkflowLeaveGuard(
 		edits,
 		stay: () => {
 			leaving.current += 1;
+			// A rename that asked before leaving its changes behind is no longer followed.
+			forgetRenameFollowedFrom(project, workflow, opens === "draft");
 			if (blocker.status === "blocked") blocker.reset();
 		},
 		leave: async () => {

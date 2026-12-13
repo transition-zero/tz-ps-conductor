@@ -90,6 +90,15 @@ export function forgetFollowedRename(renamed: WorkflowRenamed): void {
 		);
 }
 
+/** Forgets the rename from `from`, which the editor stayed on. */
+export function forgetRenameFollowedFrom(
+	project: string,
+	from: string,
+	isDraft: boolean,
+): void {
+	followed.delete(followedKey(project, from, isDraft));
+}
+
 /** Forgets each rename into `to` once the editor shows it. */
 export function forgetRenamesFollowedTo(
 	project: string,
