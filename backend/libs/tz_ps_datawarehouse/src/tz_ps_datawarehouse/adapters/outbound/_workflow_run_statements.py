@@ -441,6 +441,8 @@ class WorkflowRunStatements:
             columns.append(self._runs.c.workflow_name == filter.workflow_name)
         if filter.is_latest_of_each_workflow:
             columns.extend(self._build_latest_of_each_workflow())
+        if filter.is_live:
+            columns.append(self._runs.c.status.in_(_LIVE_STATUSES))
         return columns
 
     def _build_latest_of_each_workflow(self) -> list[ColumnElement[bool]]:

@@ -269,8 +269,8 @@ class ProjectWorkflows:
         return record
 
     def _validate_no_live_run(self, name: str) -> None:
-        held = WorkflowRunFilter(project=self.project, workflow_name=name)
-        for run in self.runs.list(held):
+        live = WorkflowRunFilter(project=self.project, workflow_name=name, is_live=True)
+        for run in self.runs.list(live):
             if run.request.workflow_version_id is not None and not run.status.is_terminal:
                 raise WorkflowRunInProgressError(self._build_key(name), run.run_id)
 

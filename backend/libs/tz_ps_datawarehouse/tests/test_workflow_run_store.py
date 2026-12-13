@@ -873,6 +873,24 @@ def test_the_count_of_the_runs_of_one_workflow_holds_every_window(
     assert [run.run_id for run in store.list(_RAISE_GAS_IN_DEMO, offset=1, limit=1)] == ["raise-1"]
 
 
+def test_a_filter_for_live_runs_keeps_the_queued_and_running_runs_alone(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    for seconds, status in enumerate(WorkflowRunStatus):
+        write_workflow_run_row(
+            {**_build_workflow_row(status.value, "raise-gas", seconds), "status": status.value}
+        )
+    live = _RAISE_GAS_IN_DEMO.model_copy(update={"is_live": True})
+
+    # Act
+    listed = store.list(live)
+
+    # Assert
+    assert sorted(run.run_id for run in listed) == ["queued", "running"]
+    assert store.read_count(live) == 2
+
+
 def test_a_second_run_with_one_id_is_refused_though_the_workflow_has_a_live_run(
     store: WorkflowRunStore,
 ) -> None:
