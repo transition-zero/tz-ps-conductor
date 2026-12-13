@@ -84,5 +84,6 @@ Feature: Keeping a proving workflow in a project
     When "raise-gas" in project "Demo" is saved as "raise-gas-price"
     Then the API answers 409
     And the problem is a "workflow-run-in-progress"
+    And the response is served as application/problem+json
     And a read of "raise-gas" in project "Demo" answers version number 1
     And the workflow runs of "raise-gas" in project "Demo" hold that run
