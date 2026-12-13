@@ -645,3 +645,113 @@ def _announced(module: str) -> Iterator[None]:
     finally:
         _registry._announced = announced
         _registry._discovered = None
+
+
+_TOP_UP_NAME = "top-up-gas"
+
+_TOP_UP_FORM: Mapping[str, Any] = {
+    "name": _TOP_UP_NAME,
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
+    "functions": [
+        {
+            "name": "add-gas",
+            "parameters": [
+                {"name": "net", "type": "Network"},
+                {"name": "mw", "type": "float", "default": 10.0},
+            ],
+            "steps": [
+                {
+                    "kind": "step",
+                    "id": "add-gas-change",
+                    "step": "workflow.change",
+                    "keywords": {
+                        "component_type": "Generator",
+                        "name": "gas",
+                        "p_nom": {"$add": {"$param": "mw"}},
+                    },
+                }
+            ],
+            "result": {"$output": "add-gas-change", "attributes": []},
+        }
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {"kind": "call", "id": "head-start", "function": "add-gas"},
+        {
+            "kind": "loop_until",
+            "id": "top-up-loop",
+            "max_passes": 3,
+            "on_limit": "stop",
+            "body": [
+                {
+                    "kind": "call",
+                    "id": "top-up",
+                    "function": "add-gas",
+                    "input": {"$loop_input": {}},
+                    "arguments": {"mw": 20.0},
+                },
+                {
+                    "kind": "finished_when",
+                    "condition": {
+                        "$compare": {"left": {"$pass_number": {}}, "operator": ">=", "right": 1}
+                    },
+                    "value": {"$output": "top-up", "attributes": []},
+                },
+            ],
+        },
+    ],
+}
+
+
+def _store_the_top_up_workflow(client: TestClient) -> None:
+    added = add_components(
+        client,
+        (
+            {"component_type": "Bus", "name": "zone"},
+            {"component_type": "Generator", "name": "gas", "bus": "zone", "p_nom": 30.0},
+        ),
+        _PROJECT,
+        _NETWORK,
+    )
+    assert [answer.status_code for answer in added] == [201, 201], [a.text for a in added]
+    answered = post(client, _WORKFLOWS, {"title": "Top up the gas", "workflow": _TOP_UP_FORM})
+    assert answered.status_code == 201, answered.text
+
+
+def _start_the_top_up(client: TestClient, body: Mapping[str, Any]) -> Any:
+    return client.post(f"{_WORKFLOWS}/{_TOP_UP_NAME}/runs", json=dict(body))
+
+
+def test_a_run_up_to_a_step_inside_a_call_answers_stopped(client: TestClient) -> None:
+    # Arrange
+    _store_the_top_up_workflow(client)
+
+    # Act
+    answered = _start_the_top_up(client, {**_START, "up_to": "head-start/add-gas-change"})
+
+    # Assert
+    assert answered.status_code == 202, answered.text
+    ended = _wait_for_the_end(client, answered.json()["id"])
+    assert ended["status"] == "stopped", ended
+    assert _read_step_statuses(client, str(ended["id"])) == {
+        "load": "succeeded",
+        "head-start": "stopped",
+        "head-start/add-gas-change": "succeeded",
+    }
+
+
+def test_a_start_inside_a_call_of_a_pass_that_never_ran_is_refused(client: TestClient) -> None:
+    # Arrange
+    _store_the_top_up_workflow(client)
+    earlier = _start_the_top_up(client, _START).json()["id"]
+    assert _wait_for_the_end(client, earlier)["status"] == "succeeded"
+
+    # Act
+    answered = _start_the_top_up(
+        client,
+        {"from_run_id": earlier, "from_step_key": "top-up-loop/9/top-up/add-gas-change"},
+    )
+
+    # Assert
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/step-key-not-found")
