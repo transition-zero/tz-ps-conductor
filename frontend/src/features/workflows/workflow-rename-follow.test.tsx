@@ -244,6 +244,37 @@ test("stays on another workflow", async () => {
 	);
 });
 
+test("reads a renamed workflow's runs again on another workflow", async () => {
+	// Arrange
+	const ran = workflowRun({
+		name: "retire-coal",
+		workflow_version_id: "retire-coal-v1",
+	});
+	const { queryClient } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	queryClient.setQueryData(getGetWorkflowRunQueryKey(ran.id), ran);
+	const oldList = workflowRunsQueryOptions("Demo", "retire-coal").queryKey;
+	queryClient.setQueryData(oldList, {
+		items: [ran],
+		total: 1,
+		limit: 10,
+		offset: 0,
+	});
+
+	// Act
+	renamedElsewhere("retire-coal", "retire-coal-2030");
+
+	// Assert
+	await waitFor(() =>
+		expect(queryClient.getQueryState(oldList)?.isInvalidated).toBe(true),
+	);
+	expect(
+		queryClient.getQueryState(getGetWorkflowRunQueryKey(ran.id))?.isInvalidated,
+	).toBe(true);
+});
+
 test("forgets the old name's save state when it follows", async () => {
 	// Arrange
 	const { router } = await open();
