@@ -6,7 +6,12 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowNotFoundError, WorkflowRunStore
+from tz_ps_datawarehouse import (
+    IdempotencyConflictError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
+    WorkflowRunStore,
+)
 from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline
 from tz_ps_models import (
     NetworkKey,
@@ -14,6 +19,7 @@ from tz_ps_models import (
     RecordResult,
     RequiredStep,
     StepRecord,
+    VersionId,
     WorkflowKey,
     WorkflowRunRecord,
     WorkflowRunRequest,
@@ -322,6 +328,7 @@ def run_workflow(
     if held is not None and idempotency_key is not None:
         _validate_retry_matches(held, graph, arguments, idempotency_key)
         return _build_handle(get_workflow_run_store(), held)
+    _validate_the_name_holds_the_version(project, arguments)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
     if up_to_step_key is not None:
         arguments.start.validate_passes_ran(up_to_step_key, "the run stops after")
@@ -368,6 +375,19 @@ def run_workflow(
     return WorkflowRun(
         run_id, store, previews, projects, lambda: contents, ended, read_takeover_seconds()
     )
+
+
+def _validate_the_name_holds_the_version(project: str, arguments: RunArguments) -> None:
+    """The one-live-run guard is keyed on the name a run records, so a handle opened before a
+    rename would record a name the workflow no longer holds and start beside its live run."""
+    if arguments.workflow_name is None or arguments.workflow_version_id is None:
+        return
+    key = WorkflowKey(project, arguments.workflow_name)
+    versions = get_warehouse().workflows.list_versions(key)
+    if all(version.version_id != arguments.workflow_version_id for version in versions):
+        raise WorkflowChangedError(
+            key, VersionId(arguments.workflow_version_id), versions[-1].version_id
+        )
 
 
 def _build_handle(store: WorkflowRunStore, record: WorkflowRunRecord) -> WorkflowRun:

@@ -68,7 +68,9 @@ class StoredWorkflow:
         this, so the two keep one set of rules: the store refuses a second live run of the
         workflow with ``WorkflowRunInProgressError``, every refused value comes back in one
         ``InvalidRunValuesError``, and a ``NetworkRef`` takes the network's current version
-        alone. ``idempotency_key`` makes a retried start answer the first run.
+        alone. ``idempotency_key`` makes a retried start answer the first run. A fresh start
+        through a handle opened before a rename raises ``WorkflowNotFoundError``, or
+        ``WorkflowChangedError`` once another workflow holds the name; open it again.
 
         The code the run writes is the code this version stores, because ``open`` parses the
         stored text with ``parse_generated_text``, which takes the generated text alone. An
