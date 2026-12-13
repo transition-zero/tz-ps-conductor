@@ -76,7 +76,9 @@ export const movedRunKeys = (
 /**
  * Gives the cached runs a stored rename of `from` moves the name `to`, and answers the
  * single-run keys it changed, so a run view or the live run on the bar does not take them
- * for another workflow's until they are read again.
+ * for another workflow's until they are read again. The new list's total leaves out only
+ * the runs on the page that keep the old name, so until the read again lands it can be
+ * high, never low, and Show older runs never hides a run.
  */
 export function renameCachedRuns(
 	queryClient: QueryClient,
