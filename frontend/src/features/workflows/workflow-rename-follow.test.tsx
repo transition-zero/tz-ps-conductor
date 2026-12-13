@@ -22,7 +22,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { WORKFLOW_RENAMES_CHANNEL } from "@/features/workflows/constants";
-import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	historyKey,
+	useWorkflowDrafts,
+} from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import {
 	newerOf,
@@ -471,6 +474,45 @@ test.each(["kept", "refused"] as const)(
 		).toBe(false);
 	},
 );
+
+test("ends the old name's undo history when it follows", async () => {
+	// Arrange
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	act(() => {
+		useWorkflowDrafts
+			.getState()
+			.edit(
+				"Demo",
+				"raise-gas",
+				"stored",
+				(form) => ({ ...form, variables: [] }),
+				{ base: { form: RAISE_GAS, baseVersionId: "raise-gas-v7" } },
+			);
+		useWorkflowDrafts.getState().undo("Demo", "raise-gas", "stored");
+	});
+	await act(async () => {
+		await useWorkflowDrafts.getState().flush();
+	});
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+
+	// Assert
+	expect(
+		Object.hasOwn(
+			useWorkflowDrafts.getState().undone,
+			historyKey("Demo", "raise-gas", "stored"),
+		),
+	).toBe(false);
+});
 
 test("stays with changes made while it reads the moved runs again", async () => {
 	// Arrange

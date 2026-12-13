@@ -82,6 +82,8 @@ interface WorkflowDrafts {
 		replaces?: (held: WorkflowDraft) => boolean,
 	) => Promise<"moved" | "kept" | "none">;
 	dropProject: (project: string) => Promise<void>;
+	// Ends the undo history this tab holds for the slot, for a name the slot has left.
+	endHistory: (project: string, name: string, slot: DraftSlot) => void;
 	// In memory only, by `historyKey`: the undo history ends with the tab.
 	history: Record<string, DraftHistory>;
 	// The slots this tab has changed since it last wrote them, by `historyKey`.
@@ -955,14 +957,7 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						);
 						const moving = workflowDraftOf(drafts, project, from, slot);
 						if (moving === undefined || from === to) {
-							if (from !== to) {
-								const { history, undone, revisions } = get();
-								set({
-									history: without(history, fromKey),
-									undone: without(undone, fromKey),
-									revisions: without(revisions, fromKey),
-								});
-							}
+							if (from !== to) get().endHistory(project, from, slot);
 							publish(drafts);
 							return "none";
 						}
@@ -1001,6 +996,15 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 						});
 						publish(moved);
 						return "moved";
+					});
+				},
+				endHistory: (project, name, slot) => {
+					const key = historyKey(project, name, slot);
+					const { history, undone, revisions } = get();
+					set({
+						history: without(history, key),
+						undone: without(undone, key),
+						revisions: without(revisions, key),
 					});
 				},
 				dropProject: async (project) => {

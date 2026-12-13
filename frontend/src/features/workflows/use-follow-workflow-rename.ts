@@ -100,6 +100,7 @@ export function useFollowWorkflowRename(
 				if (isListening) stay();
 				return;
 			}
+			useWorkflowDrafts.getState().endHistory(project, workflow, opens);
 			useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
 			await navigate({
