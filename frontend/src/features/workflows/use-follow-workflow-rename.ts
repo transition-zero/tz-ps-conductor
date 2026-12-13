@@ -62,8 +62,7 @@ export function useFollowWorkflowRename(
 				});
 			if (
 				isUnwritten() ||
-				renamed.moved === "kept" ||
-				renamed.moved === "refused"
+				(renamed.moved !== "moved" && renamed.moved !== "none")
 			)
 				return stay();
 			const revision = lastRevision();

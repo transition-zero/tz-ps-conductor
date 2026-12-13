@@ -10,7 +10,7 @@ export type WorkflowRenamed = {
 
 export type DraftMove = "moved" | "kept" | "none" | "refused";
 
-export type WorkflowRenameAnnounced = WorkflowRenamed & { moved: DraftMove };
+export type WorkflowRenameAnnounced = WorkflowRenamed & { moved?: DraftMove };
 
 const MOVES: ReadonlySet<unknown> = new Set<DraftMove>([
 	"moved",
@@ -27,7 +27,7 @@ const isRenamed = (data: unknown): data is WorkflowRenameAnnounced => {
 		typeof from === "string" &&
 		typeof to === "string" &&
 		typeof isDraft === "boolean" &&
-		MOVES.has(moved)
+		(moved === undefined || MOVES.has(moved))
 	);
 };
 
