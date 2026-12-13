@@ -70,9 +70,8 @@ interface WorkflowDrafts {
 	// The slot of `from` becomes `to`'s, its form named `to` and its undo history ended. Its
 	// base becomes `onto.to` when it was `onto.from`. "kept" when `to` already holds the slot,
 	// this tab's unwritten edits to it included, unless `replaces` answers true for that
-	// slot, which drops it;
-	// "none" when `from` holds none, whose undo history then ends too. Rejects, changing
-	// nothing, when the browser refuses it.
+	// slot, which drops it; "none" when `from` holds none, whose undo history then ends too.
+	// Rejects, changing nothing, when the browser refuses it.
 	moveWorkflow: (
 		project: string,
 		from: string,
