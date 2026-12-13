@@ -124,7 +124,7 @@ def _list_functions_in_call_order(functions: Sequence[WorkflowFunction]) -> list
     ordered: list[int] = []
     visiting: set[int] = set()
 
-    def visit(index: int) -> None:
+    def add_with_callees(index: int) -> None:
         if index in ordered:
             return
         if index in visiting:
@@ -136,12 +136,12 @@ def _list_functions_in_call_order(functions: Sequence[WorkflowFunction]) -> list
         visiting.add(index)
         for called in _iterate_called_names(functions[index].steps):
             if called in by_name:
-                visit(by_name[called])
+                add_with_callees(by_name[called])
         visiting.discard(index)
         ordered.append(index)
 
     for index in range(len(functions)):
-        visit(index)
+        add_with_callees(index)
     return ordered
 
 
