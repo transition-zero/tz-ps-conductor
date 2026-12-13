@@ -9,14 +9,17 @@ from tz_ps_workflow._comparisons import (
     Subtraction,
 )
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     LoopStep,
     Step,
     StepCall,
     Variable,
     WorkflowGraph,
+    iterate_graph_steps,
 )
 from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
@@ -30,12 +33,14 @@ from tz_ps_workflow._values import build_written_fields
 
 __all__ = [
     "Absolute",
+    "CallStep",
     "Comparison",
     "ComparisonOperator",
     "ConditionStep",
     "Division",
     "FinishCheck",
     "ForEachStep",
+    "FunctionDefinition",
     "LoopStep",
     "NodeState",
     "NodeStatus",
@@ -47,6 +52,7 @@ __all__ = [
     "Variable",
     "WorkflowGraph",
     "bind_arguments",
+    "iterate_graph_steps",
     "build_recording_row_finder",
     "build_written_fields",
     "find_input_name",

@@ -29,6 +29,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import (
     Absolute,
+    CallStep,
     Comparison,
     ConditionStep,
     Division,
@@ -231,6 +232,8 @@ class _NodeBuilder:
                 return self._build_for_each_node(item, read_by_default)
             case FinishCheck():
                 return _build_finished_when_node(item)
+            case CallStep():
+                raise UnconvertibleGraphError(f"the form holds no call, such as {item.step_id!r}")
             case _:
                 assert_never(item)
 

@@ -7,7 +7,7 @@ from typing import Final
 from tz_ps_workflow._arguments import find_input_name
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import validate_condition
-from tz_ps_workflow._graph import ConditionStep, ForEachStep, LoopStep, Step, StepCall
+from tz_ps_workflow._graph import CallStep, ConditionStep, ForEachStep, LoopStep, Step, StepCall
 from tz_ps_workflow._names import validate_step_id
 from tz_ps_workflow._references import Output, Reference
 from tz_ps_workflow.errors import MissingArgumentError, locate_refusal
@@ -67,6 +67,10 @@ def _build_step_with_input(condition_id: str, step: Step, branch_input: Referenc
         with locate_refusal(step.step_id, "start"):
             start = _build_value_with_input(condition_id, step.start, branch_input)
         return replace(step, start=start)
+    if isinstance(step, CallStep):
+        with locate_refusal(step.step_id):
+            call_input = _build_value_with_input(condition_id, step.input, branch_input)
+        return replace(step, input=call_input)
     nested_input = branch_input if _is_branch_input(step.branch_input) else step.branch_input
     with locate_refusal(step.step_id):
         return replace(

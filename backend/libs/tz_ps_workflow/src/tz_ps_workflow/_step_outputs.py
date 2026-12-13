@@ -20,6 +20,8 @@ from tz_ps_conductor import Network
 from tz_ps_workflow._loops import LoopResult
 from tz_ps_workflow._step_keys import is_pass_number, parse_step_key
 from tz_ps_workflow._step_objects import (
+    OUTPUT_FOLDER,
+    RECORDED_FOLDER,
     build_handover_keys,
     build_handover_keys_with_run_values,
     build_step_prefix,
@@ -33,14 +35,9 @@ from tz_ps_workflow.errors import (
     UnsupportedValueError,
 )
 
-_RECORDED: Final = "recorded"
-
 _RECORD_FILE: Final = "output.json"
 
 _VALUE: Final = "value"
-
-# Where a solve of the step writes its target, which the step's record may name.
-_OUTPUT: Final = "output"
 
 _NETWORK: Final = "network"
 
@@ -203,7 +200,7 @@ class StepOutputs:
             logger.exception("a write that failed could not discard the object %s", key)
 
     def _build_prefix(self, step_key: str) -> str:
-        return f"{build_step_prefix(self._run_id, step_key)}/{_RECORDED}"
+        return f"{build_step_prefix(self._run_id, step_key)}/{RECORDED_FOLDER}"
 
 
 @dataclass(frozen=True)
@@ -230,13 +227,13 @@ def _build_record_key(run_id: str, step_key: str) -> ObjectKey:
 
 
 def _build_prefix(run_id: str, step_key: str) -> str:
-    return f"{build_step_prefix(run_id, step_key)}/{_RECORDED}"
+    return f"{build_step_prefix(run_id, step_key)}/{RECORDED_FOLDER}"
 
 
 def _build_owned_prefixes(step_prefix: str) -> tuple[str, str]:
     """The step's own record, and the target of a solve that ran under the step's own key.
     The step's input is left out: the solve step frees it once the solve has an outcome."""
-    return (f"{step_prefix}/{_RECORDED}/", f"{step_prefix}/{_OUTPUT}/")
+    return (f"{step_prefix}/{RECORDED_FOLDER}/", f"{step_prefix}/{OUTPUT_FOLDER}/")
 
 
 def _iterate_network_keys(node: JsonValue) -> Iterator[HandoverKeys]:

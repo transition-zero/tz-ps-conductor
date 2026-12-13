@@ -8,6 +8,7 @@ from tz_ps_ports import ObjectStore
 
 from tz_ps_workflow._engine import CurrentStep
 from tz_ps_workflow._step_objects import (
+    OUTPUT_FOLDER,
     build_handover_keys,
     build_handover_keys_with_run_values,
     build_step_prefix,
@@ -46,6 +47,6 @@ def build_solve_handovers(current: CurrentStep) -> SolveHandovers:
     prefix = build_step_prefix(current.workflow_run_id, current.step_key)
     return SolveHandovers(
         input=build_handover_keys(f"{prefix}/input"),
-        target=build_handover_keys_with_run_values(f"{prefix}/output"),
+        target=build_handover_keys_with_run_values(f"{prefix}/{OUTPUT_FOLDER}"),
         idempotency_key=f"workflow:{current.workflow_run_id}:{current.step_key}",
     )

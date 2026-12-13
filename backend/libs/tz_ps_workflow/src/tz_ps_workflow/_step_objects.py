@@ -6,6 +6,11 @@ from tz_ps_models import HandoverKeys, ObjectKey
 
 _WORKFLOW_RUN_PREFIX: Final = "workflow-run"
 
+# The folders of a step's own objects, beside the keys of the steps inside it.
+RECORDED_FOLDER: Final = "recorded"
+
+OUTPUT_FOLDER: Final = "output"
+
 _TOPOLOGY: Final = "topology.json"
 
 _SERIES: Final = "series.parquet"
