@@ -8,7 +8,8 @@ import pytest
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_workflow import Workflow
+from tz_ps_workflow import Branch, Equal, FunctionBody, Output, Var, Workflow
+from tz_ps_workflow.steps import OnInfeasible
 
 pytestmark = pytest.mark.usefixtures("registered_frameworks")
 
@@ -268,3 +269,27 @@ def test_a_call_that_gives_its_network_as_input_and_as_an_argument_is_refused_at
     # Assert
     assert refusal.location == "steps.1.input"
     assert (refusal.step_id, refusal.parameter) == ("head-start", "net")
+
+
+def test_a_comparison_of_a_call_with_an_enum_member_replays_from_its_own_form() -> None:
+    # Arrange
+    pick = FunctionBody().add_parameter("policy", OnInfeasible).set_result(Var("policy"))
+    workflow = (
+        Workflow("picks")
+        .add_function("pick", pick)
+        .add_call("chosen", "pick", policy=OnInfeasible.CONTINUE)
+        .add_condition(
+            "is-continue",
+            Equal(Output("chosen"), OnInfeasible.CONTINUE),
+            then=Branch(),
+            otherwise=Branch(),
+        )
+    )
+    form = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
+
+    # Act
+    replayed = build_workflow(WorkflowForm.model_validate(form))
+
+    # Assert
+    read = build_workflow_form(replayed._graph).model_dump(mode="json")  # noqa: SLF001
+    assert read == form

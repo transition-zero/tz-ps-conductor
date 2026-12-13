@@ -171,8 +171,9 @@ def _replay_function(
     with catalog.set_function_scope(parameters):
         _replay_block(body, function.steps, catalog, f"{place}.steps")
         result = _build_value(function.result, None, f"{place}.result", catalog)
+        result_type = catalog.find_declared_type(result)
     _run_builder_call(lambda: body.set_result(result), f"{place}.result")
-    catalog.record_function(function.name, parameters)
+    catalog.record_function(function.name, parameters, result_type)
     try:
         _run_builder_call(lambda: workflow.add_function(function.name, body), place)
     except WorkflowNameClashError as refusal:
@@ -394,6 +395,7 @@ def _replay_call(block: _Block, node: WorkflowCallNode, catalog: _StepCatalog, p
     _run_builder_call(
         lambda: block.add_call(node.id, node.function, call_input, **arguments), place
     )
+    catalog.record_output(node.id, catalog.function_results.get(node.function))
 
 
 def _replay_step(
@@ -600,6 +602,7 @@ class _StepCatalog:
     declared: dict[str, type]
     outputs: dict[str, Any]
     function_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
+    function_results: dict[str, Any] = field(default_factory=dict)
     _function_depth: list[None] = field(default_factory=list)
 
     @property
@@ -620,10 +623,13 @@ class _StepCatalog:
             self.declared.clear()
             self.declared.update(held)
 
-    def record_function(self, name: str, parameters: Mapping[str, Any]) -> None:
+    def record_function(self, name: str, parameters: Mapping[str, Any], result: Any) -> None:
         """The type of each parameter, in order, so a call's argument is turned back by the
-        type of the parameter it goes to."""
+        type of the parameter it goes to, and the result's type where ``find_declared_type``
+        works it out, so a comparison with the call reads its other side against it."""
         self.function_parameters[name] = dict(parameters)
+        if result is not None:
+            self.function_results[name] = result
 
     @classmethod
     def build(cls) -> _StepCatalog:
