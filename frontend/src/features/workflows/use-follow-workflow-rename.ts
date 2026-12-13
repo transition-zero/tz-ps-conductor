@@ -1,7 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { getListWorkflowRunsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
+import {
+	getGetWorkflowRunQueryKey,
+	getListWorkflowRunsQueryKey,
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect } from "react";
 import {
@@ -48,6 +51,9 @@ export function useFollowWorkflowRename(
 		// Set when a later rename of the chain must stay, so an earlier read's continuation
 		// does not move the editor to a name that rename left.
 		let isChainStopped = false;
+		// The single-run reads of the runs the chain moves, so a viewed run that stays under
+		// the old name is not kept in the URL.
+		let movedRuns = new Set<string>();
 		const unsubscribe = subscribeWorkflowRenamed(async (renamed) => {
 			if (
 				renamed.project !== project ||
@@ -78,6 +84,7 @@ export function useFollowWorkflowRename(
 			if (following === workflow) {
 				chainRevision = lastRevision();
 				isChainStopped = false;
+				movedRuns = new Set();
 			}
 			following = renamed.to;
 			// From the name the editor shows, so a rename later in the chain replaces the note.
@@ -91,6 +98,11 @@ export function useFollowWorkflowRename(
 				const left = hashKey(
 					workflowRunsQueryOptions(project, workflow).queryKey,
 				);
+				// A run an earlier read of the chain gave the middle name moves too.
+				const moved = [...new Set([workflow, renamed.from])].flatMap((name) =>
+					movedRunKeys(queryClient, project, name),
+				);
+				for (const queryKey of moved) movedRuns.add(hashKey(queryKey));
 				await Promise.all([
 					queryClient.invalidateQueries({
 						queryKey: getListWorkflowRunsQueryKey(project),
@@ -99,10 +111,9 @@ export function useFollowWorkflowRename(
 					queryClient.prefetchQuery(
 						workflowRunsQueryOptions(project, renamed.to),
 					),
-					// A run an earlier read of the chain gave the middle name moves too.
-					...[...new Set([workflow, renamed.from])]
-						.flatMap((name) => movedRunKeys(queryClient, project, name))
-						.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+					...moved.map((queryKey) =>
+						queryClient.invalidateQueries({ queryKey }),
+					),
 				]);
 			}
 			if (following !== renamed.to) return;
@@ -126,7 +137,12 @@ export function useFollowWorkflowRename(
 			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
 			await navigate({
 				params: { project, workflow: renamed.to },
-				search: (previous) => previous,
+				search: ({ run, ...previous }) =>
+					run === undefined ||
+					renamed.isDraft ||
+					movedRuns.has(hashKey(getGetWorkflowRunQueryKey(run)))
+						? { ...previous, run }
+						: previous,
 				replace: true,
 				ignoreBlocker: true,
 			});

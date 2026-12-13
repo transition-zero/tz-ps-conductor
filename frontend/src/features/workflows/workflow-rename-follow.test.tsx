@@ -981,6 +981,33 @@ test("leaves a notebook run of the old name under that name when it follows", as
 	).toBe("raise-gas");
 });
 
+test("stops viewing a notebook run of the old name when it follows", async () => {
+	// Arrange
+	const notebook = workflowRun({ workflow_version_id: null });
+	server.use(
+		getGetWorkflowRunMockHandler(() => notebook),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router } = await open(`?run=${notebook.id}`);
+	await screen.findByRole("status", { name: /^Viewing run/ });
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).not.toHaveProperty("run");
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+});
+
 test("leaves the runs of a stored workflow alone when an unsaved draft of its name is renamed", async () => {
 	// Arrange
 	const ran = workflowRun({ workflow_version_id: "raise-gas-v7" });
