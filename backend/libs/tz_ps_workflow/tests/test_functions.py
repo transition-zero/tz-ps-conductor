@@ -784,3 +784,75 @@ def test_a_first_condition_whose_branches_call_a_function_of_no_network_needs_no
     assert run.get_step_output("grow") == 3.0
     text = _write(workflow, tmp_path)
     assert _read_back(text, tmp_path) == text
+
+
+def _build_looping_workflow(steps: types.ModuleType) -> Workflow:
+    def build_once(step_id: str) -> LoopBody:
+        return (
+            LoopBody()
+            .add_step(step_id, steps.add, LoopInput(), 0.0, path=Var("path"))
+            .set_finished_when(Output(step_id) > 0.0, value=Output(step_id))
+        )
+
+    grow_body = (
+        LoopBody()
+        .add_step("grow-add", steps.add, LoopInput(), Var("amount"), path=Var("path"))
+        .set_finished_when(Output("grow-add") > 4.0, value=Output("grow-add"))
+    )
+    grow = (
+        FunctionBody()
+        .add_parameter("value", float)
+        .add_parameter("path", str)
+        .add_parameter("amount", float)
+        .add_step("seed-add", steps.add, Var("value"), 0.0, path=Var("path"))
+        .add_loop_until("grow-loop", body=grow_body, max_passes=3)
+        .set_result(Output("grow-loop"))
+    )
+    return (
+        Workflow("loops-in-calls")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_function("grow", grow)
+        .add_step("seed", steps.add, Var("start"), 0.0, path=Var("path"))
+        .add_loop_until("early", body=build_once("early-add"), max_passes=2)
+        .add_call("head", "grow", value=Var("start"), path=Var("path"), amount=2.0)
+        .add_loop_until("late", body=build_once("late-add"), max_passes=2)
+    )
+
+
+def test_a_loop_inside_a_call_lists_its_passes_at_the_call_in_graph_order(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Act
+    run = get_finished_run(
+        _build_looping_workflow(steps).run(project=RUN_PROJECT, start=1.0, path=str(calls))
+    )
+
+    # Assert
+    assert [(state.loop_key, state.passes) for state in run.list_pass_statuses()] == [
+        ("early", (1,)),
+        ("head/grow-loop", (1,)),
+        ("head/grow-loop", (2,)),
+        ("late", (1,)),
+    ]
+
+
+def test_a_run_from_a_pass_of_a_loop_inside_a_call_reuses_the_passes_before_it(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = _build_looping_workflow(steps)
+    earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls)))
+    before = len(_read_calls(calls))
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "head/grow-loop/2/grow-add"))
+
+    # Assert
+    assert again.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _read_calls(calls)[before:] == ["add 2.0", "add 0.0"]
+    records = _list_step_statuses(again)
+    assert records["head/seed-add"] is StepStatus.REUSED
+    assert records["head/grow-loop/1"] is StepStatus.REUSED
+    assert records["head/grow-loop/2/grow-add"] is StepStatus.SUCCEEDED
+    assert again.get_step_output("head") == 5.0
