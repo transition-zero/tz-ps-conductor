@@ -567,6 +567,43 @@ test("stays with changes made while it reads the moved runs again", async () => 
 	);
 });
 
+test("follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	server.use(
+		getListWorkflowRunsMockHandler(async () => {
+			if (isHeld) {
+				reads += 1;
+				await reading;
+			}
+			return { items: [], total: 0, limit: 10, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	isHeld = true;
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+	// Act
+	renamedElsewhere("raise-gas-price", "gas-price");
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+});
+
 test("stays with changes made and written while it reads the moved runs again", async () => {
 	// Arrange
 	let isHeld = false;

@@ -40,10 +40,12 @@ export function useFollowWorkflowRename(
 	const queryClient = useQueryClient();
 	useEffect(() => {
 		let isListening = true;
+		// The name the editor is moving to, which a rename heard during a read starts from.
+		let following = workflow;
 		const unsubscribe = subscribeWorkflowRenamed(async (renamed) => {
 			if (
 				renamed.project !== project ||
-				renamed.from !== workflow ||
+				renamed.from !== following ||
 				renamed.isDraft !== (opens === "draft")
 			)
 				return;
@@ -66,6 +68,7 @@ export function useFollowWorkflowRename(
 			)
 				return stay();
 			const revision = lastRevision();
+			following = renamed.to;
 			// Noted before the read, so a run it reads under the new name is still this one's.
 			noteFollowedRename(renamed);
 			// Read again before following, so the run shown is not taken for another
@@ -88,6 +91,7 @@ export function useFollowWorkflowRename(
 					),
 				]);
 			}
+			if (following !== renamed.to) return;
 			// An edit made during the read did not move either, written since or not.
 			const edited = lastRevision();
 			if (
