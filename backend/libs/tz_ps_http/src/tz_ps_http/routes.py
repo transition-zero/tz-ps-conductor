@@ -5468,7 +5468,8 @@ def list_workflow_run_nodes(
     description=(
         "The first rows of the output of one step of the run. Every step that ended with an "
         "output has a preview, a step that the engine recomputes on a replay included. The "
-        "step key goes in the query, because it holds a `/` for each loop around the step. A "
+        "step key goes in the query, because it holds a `/` for each loop and each call around "
+        "the step. A "
         "step that did not end with an output answers 404 (`step-preview-not-found`), and a "
         "run whose outputs the cache has deleted answers 410 (`step-output-expired`); a "
         "retry cannot bring either back. A read keeps the run's outputs another cache time. A "

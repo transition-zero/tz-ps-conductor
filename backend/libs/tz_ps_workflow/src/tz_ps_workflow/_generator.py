@@ -122,7 +122,9 @@ def _build_import_block(graph: WorkflowGraph) -> list[str]:
 
 def _list_read_step_ids(graph: WorkflowGraph) -> frozenset[str]:
     """A step's output gets a name when a later step reads it, or a pass passes it on."""
-    values = [value for step in iterate_graph_steps(graph) for value in _list_read_values(step)]
+    values = [
+        value for step in iterate_graph_steps(graph) for value in _list_read_values(graph, step)
+    ]
     values.extend(function.result for function in graph.functions)
     read = {value.step_id for value in values if isinstance(value, Output)}
     loops = (
@@ -132,7 +134,10 @@ def _list_read_step_ids(graph: WorkflowGraph) -> frozenset[str]:
     return frozenset(read | passed_on)
 
 
-def _list_read_values(step: Step) -> Iterable[object]:
+def _list_read_values(graph: WorkflowGraph, step: Step) -> Iterable[object]:
+    """A call reads its input only when its function takes a ``Network`` first."""
+    if isinstance(step, CallStep):
+        return [value for _, value in list_call_arguments(get_function(graph, step), step)]
     values = iterate_step_values(step)
     if isinstance(step, ConditionStep) and not (step.then and step.otherwise):
         return (*values, step.branch_input)

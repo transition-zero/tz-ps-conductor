@@ -11588,7 +11588,7 @@ paths:
         The first rows of the output of one step of the run. Every step that ended
         with an output has a preview, a step that the engine recomputes on a replay
         included. The step key goes in the query, because it holds a `/` for each loop
-        around the step. A read keeps the run's outputs another cache time.
+        and each call around the step. A read keeps the run's outputs another cache time.
       parameters:
         - name: step
           in: query

@@ -209,3 +209,28 @@ def test_a_function_listed_before_the_one_it_calls_is_stored_after_it() -> None:
     # Assert
     read = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
     assert [function["name"] for function in read["functions"]] == ["add-gas", "add-gas-twice"]
+
+
+def test_an_input_to_a_function_that_takes_no_network_first_is_refused_at_the_input() -> None:
+    # Arrange
+    plus: dict[str, Any] = {
+        "name": "plus",
+        "parameters": [{"name": "x", "type": "float"}],
+        "steps": [],
+        "result": {"$param": "x"},
+    }
+    form = {
+        **_TOP_UP_GAS,
+        "functions": [_ADD_GAS, plus],
+        "steps": [
+            *_TOP_UP_GAS["steps"][:2],
+            {"kind": "call", "id": "p", "function": "plus", "input": 3.0},
+        ],
+    }
+
+    # Act
+    refusal = _refuse(form)
+
+    # Assert
+    assert refusal.location == "steps.2.input"
+    assert refusal.step_id == "p"

@@ -367,6 +367,13 @@ def _find_call_parameter(
 def _replay_call(block: _Block, node: WorkflowCallNode, catalog: _StepCatalog, place: str) -> None:
     parameters = catalog.function_parameters.get(node.function, {})
     first_type = next(iter(parameters.values()), None)
+    takes_input = node.function not in catalog.function_parameters or first_type is Network
+    if node.input is not MISSING and not takes_input:
+        raise InvalidWorkflowError(
+            f"{place}.input",
+            f"the function {node.function!r} takes no network first, so a call of it takes "
+            "no input",
+        )
     call_input = (
         None
         if node.input is MISSING

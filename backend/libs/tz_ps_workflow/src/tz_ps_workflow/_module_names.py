@@ -37,6 +37,9 @@ _LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
 }
 
 
+_BODY_NAMES: Final = (LOOP_INPUT_NAME, LOOP_ITEM_NAME, CURRENT_PASS_NAME)
+
+
 class _Claim(NamedTuple):
     name: str
     owner: str
@@ -65,6 +68,7 @@ def validate_module_names(graph: WorkflowGraph, previous: WorkflowGraph | None =
         for loop in iterate_loops(function.steps):
             with locate_refusal(loop.step_id):
                 _validate_loop_keywords(function.build_graph(), loop)
+    _validate_parameter_names(graph)
 
 
 def _build_clash(
@@ -135,6 +139,27 @@ def _iterate_step_condition_parts(step: Step) -> Iterator[object]:
     elif isinstance(step, LoopStep):
         for check in step.finish_checks:
             yield from iterate_condition_parts(check.condition)
+
+
+def _validate_parameter_names(graph: WorkflowGraph) -> None:
+    """A parameter is a name inside its function, so it would hide a module name that the
+    function's code reads, and a first parameter named ``loop_input`` reads as a pass."""
+    variables = {variable.name for variable in graph.variables}
+    taken = {
+        claim.name: claim.owner
+        for claim in _iterate_claims(graph)
+        if claim.name not in variables or claim.step_id is not None
+    }
+    for name in _BODY_NAMES:
+        taken.setdefault(name, "a name the body of a loop takes")
+    for function in graph.functions:
+        for parameter in function.parameters:
+            owner = taken.get(parameter.name)
+            if owner is not None:
+                raise ReservedNameError(
+                    f"the parameter {parameter.name!r} of the function {function.name!r} would "
+                    f"take a name in the generated module that {owner} holds"
+                )
 
 
 def _validate_loop_keywords(graph: WorkflowGraph, loop: Loop) -> None:

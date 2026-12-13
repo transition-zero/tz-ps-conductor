@@ -642,3 +642,44 @@ def test_a_signature_reads_a_result_field_of_a_model() -> None:
 
     # Assert
     assert signature.output.kind is StepValueKind.NETWORK
+
+
+def test_a_call_whose_function_takes_no_network_first_reads_back_after_a_step(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow("after-a-step")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_function("add-twice", _build_add_twice(steps))
+        .add_step("seed", steps.add, Var("start"), 0.0, path=Var("path"))
+        .add_call("head", "add-twice", value=Var("start"), path=Var("path"))
+    )
+
+    # Act
+    text = _write(workflow, tmp_path)
+
+    # Assert
+    assert _read_back(text, tmp_path) == text
+
+
+@pytest.mark.parametrize("name", ["plus_one_output", "loop_input", "add", "adds", "run_function"])
+def test_a_parameter_may_not_take_a_name_the_module_gives_another_thing(
+    steps: types.ModuleType, name: str
+) -> None:
+    # Arrange
+    body = (
+        FunctionBody()
+        .add_parameter(name, float)
+        .add_parameter("path", str)
+        .add_step("plus-one", steps.add, Var(name), 1.0, path=Var("path"))
+        .set_result(Output("plus-one"))
+    )
+    workflow = _build_typed_workflow(steps).add_call(
+        "head", "add-twice", value=Var("start"), path=Var("path")
+    )
+
+    # Act / Assert
+    with pytest.raises(ReservedNameError, match=repr(name)):
+        workflow.add_function("adds", body)

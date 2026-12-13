@@ -1835,7 +1835,8 @@ def _validate_step_key(step_key: str) -> str:
 
 
 StepKey = Annotated[str, Field(min_length=1), AfterValidator(_validate_step_key)]
-"""One step of a run, as `<loop key>/<pass>/` for each loop around it and then the step id."""
+"""One step of a run, as `<loop key>/<pass>/` for each loop around it and `<call key>/` for
+each call, and then the step id."""
 
 
 class NetworkReference(BaseModel):
