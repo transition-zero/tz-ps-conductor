@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -8,8 +9,8 @@ import pytest
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_testing.workflow_steps import Fuel, get_fuel, load
-from tz_ps_workflow import Branch, Equal, FunctionBody, Output, Var, Workflow
+from tz_ps_testing.workflow_steps import Fuel, get_fuel, list_amounts, load
+from tz_ps_workflow import Branch, Equal, FunctionBody, LoopBody, Output, Var, Workflow
 from tz_ps_workflow.steps import OnInfeasible
 
 from tz_ps_conductor import Network
@@ -402,6 +403,56 @@ def test_a_comparison_of_a_call_that_returns_a_condition_with_an_empty_branch_re
         .add_condition(
             "is-coal",
             Equal(Output("picked"), Fuel.COAL),
+            then=Branch(),
+            otherwise=Branch(),
+        )
+    )
+    form = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
+
+    # Act
+    replayed = build_workflow(WorkflowForm.model_validate(form))
+
+    # Assert
+    read = build_workflow_form(replayed._graph).model_dump(mode="json")  # noqa: SLF001
+    assert read == form
+
+
+def _add_loop_until(body: FunctionBody) -> FunctionBody:
+    loop_body = (
+        LoopBody()
+        .add_step("again", get_fuel, Var("net"), generator="gas")
+        .set_finished_when(Equal(Output("again"), Fuel.GAS), value=Output("again"))
+    )
+    return body.add_loop_until("settle", body=loop_body, max_passes=2)
+
+
+def _add_for_each(body: FunctionBody) -> FunctionBody:
+    loop_body = LoopBody().add_step("again", get_fuel, Var("net"), generator="gas")
+    return body.add_step("amounts", list_amounts, Var("net"), amounts=[1.0]).add_for_each(
+        "settle", start=Output("first"), items=Output("amounts"), body=loop_body
+    )
+
+
+@pytest.mark.parametrize("add_loop", [_add_loop_until, _add_for_each])
+def test_a_comparison_of_a_call_that_returns_a_loops_output_replays_from_its_form(
+    add_loop: Callable[[FunctionBody], FunctionBody],
+) -> None:
+    # Arrange
+    started = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("first", get_fuel, Var("net"), generator="gas")
+    )
+    settle = add_loop(started).set_result(Output("settle"))
+    workflow = (
+        Workflow("settles")
+        .add_network_variable("base", framework="pypsa")
+        .add_function("settle-fuel", settle)
+        .add_step("load", load, Var("base"))
+        .add_call("settled", "settle-fuel")
+        .add_condition(
+            "is-gas",
+            Equal(Output("settled"), Fuel.GAS),
             then=Branch(),
             otherwise=Branch(),
         )

@@ -310,11 +310,11 @@ def _replay_node(
             case WorkflowConditionNode():
                 _replay_condition(block, node, catalog, place, given)
             case WorkflowLoopUntilNode():
-                _replay_loop(block, node, catalog, place)
+                _replay_loop(block, node, catalog, place, given)
             case WorkflowFinishedWhenNode():
                 _replay_finished_when(block, node, catalog, place)
             case WorkflowForEachNode():
-                _replay_for_each(block, node, catalog, place)
+                _replay_for_each(block, node, catalog, place, given)
             case WorkflowCallNode():
                 _replay_call(block, node, catalog, place)
             case _:
@@ -555,6 +555,7 @@ def _replay_loop(
     node: WorkflowLoopUntilNode,
     catalog: _StepCatalog,
     place: str,
+    given: Any,
 ) -> None:
     max_passes = _build_value(node.max_passes, int, f"{place}.max_passes", catalog)
     body = LoopBody()
@@ -565,6 +566,7 @@ def _replay_loop(
         ),
         place,
     )
+    catalog.record_output(node.id, given)
 
 
 def _replay_for_each(
@@ -572,6 +574,7 @@ def _replay_for_each(
     node: WorkflowForEachNode,
     catalog: _StepCatalog,
     place: str,
+    given: Any,
 ) -> None:
     items = _build_value(node.items, Any, f"{place}.items", catalog)
     start = (
@@ -582,6 +585,7 @@ def _replay_for_each(
     _run_builder_call(
         lambda: block.add_for_each(node.id, items=items, body=body, start=start), place
     )
+    catalog.record_output(node.id, given if start is None else catalog.find_declared_type(start))
 
 
 def _replay_finished_when(
