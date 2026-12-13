@@ -118,6 +118,21 @@ def test_a_run_after_a_rename_writes_the_code_of_the_version_it_names(
     )
 
 
+def test_a_keyed_retry_through_a_handle_kept_across_a_rename_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    first = get_finished_run(stored.run(base=base, idempotency_key="renamed-1"))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="renamed-1")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
 def test_a_run_of_a_stored_workflow_records_the_version_it_runs(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:

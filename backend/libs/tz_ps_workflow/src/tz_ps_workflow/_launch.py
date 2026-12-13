@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowNotFoundError, WorkflowRunStore
 from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline
 from tz_ps_models import (
     NetworkKey,
@@ -492,7 +492,11 @@ def _validate_retry_matches(
         for name, value in arguments.values.items()
         if name in stored_values
     )
-    if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
+    if (
+        differs
+        or not _is_retry_of_this_workflow(held, graph, arguments)
+        or _build_retry_identity(held) != _build_asked_identity(arguments)
+    ):
         raise IdempotencyConflictError(idempotency_key)
 
 
@@ -558,7 +562,6 @@ def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
     request = held.request
     return (
         request.project,
-        request.workflow_name,
         request.given_variable_names,
         {name: dict(params) for name, params in request.solve_params.items()},
         request.up_to_step_key,
@@ -571,10 +574,32 @@ def _read_workflow_name(graph: WorkflowGraph, arguments: RunArguments) -> str:
     return graph.name if arguments.workflow_name is None else arguments.workflow_name
 
 
-def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tuple[object, ...]:
+def _is_retry_of_this_workflow(
+    held: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunArguments
+) -> bool:
+    """A rename gives a stored workflow's runs the new name, so a handle opened before it
+    asks under a name its held run no longer carries. The version the handle runs is then
+    one of the versions of the workflow under the name the run carries."""
+    held_name = held.request.workflow_name
+    if held_name == _read_workflow_name(graph, arguments):
+        return True
+    if (
+        held_name is None
+        or arguments.workflow_name is None
+        or held.request.workflow_version_id is None
+    ):
+        return False
+    try:
+        return arguments.workflow_version_id in _list_version_ids(
+            WorkflowKey(arguments.project, held_name)
+        )
+    except WorkflowNotFoundError:
+        return False
+
+
+def _build_asked_identity(arguments: RunArguments) -> tuple[object, ...]:
     return (
         arguments.project,
-        _read_workflow_name(graph, arguments),
         tuple(sorted(arguments.values.keys())),
         {
             name: dict(params)
