@@ -1934,6 +1934,38 @@ describe("useWorkflowDrafts", () => {
 			});
 		});
 
+		test.each([
+			["replaces changes it answers true for", true, "moved", "mine"],
+			["keeps changes it answers false for", false, "kept", "theirs"],
+		])("%s under the new name", async (_, isReplaced, answer, kept) => {
+			// Arrange
+			editStored("mine");
+			editStored("theirs", "raise-gas-price");
+			const asked: unknown[] = [];
+
+			// Act
+			const moved = await useWorkflowDrafts
+				.getState()
+				.moveWorkflow(
+					"Demo",
+					"raise-gas",
+					"raise-gas-price",
+					"stored",
+					undefined,
+					(held) => {
+						asked.push(held);
+						return isReplaced;
+					},
+				);
+
+			// Assert
+			expect(moved).toBe(answer);
+			expect(asked).toEqual([stored("raise-gas-price", "theirs", 1)]);
+			expect(
+				useWorkflowDrafts.getState().drafts.Demo?.["raise-gas-price"]?.stored,
+			).toEqual(stored("raise-gas-price", kept, 1));
+		});
+
 		test("keeps the changes made to the new name while the move waited for the lock", async () => {
 			// Arrange
 			editStored("mine");

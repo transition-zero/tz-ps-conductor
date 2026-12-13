@@ -12,6 +12,7 @@ import {
 import {
 	getGetWorkflowQueryKey,
 	getListWorkflowVersionsQueryKey,
+	getListWorkflowVersionsQueryOptions,
 	saveWorkflow,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import type { RenameRefusal } from "@/features/forms/rename-dialog";
@@ -19,6 +20,7 @@ import type { RenameTarget } from "@/features/workflows/use-rename-workflow";
 import {
 	type DraftSlot,
 	useWorkflowDrafts,
+	type WorkflowDraft,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import { olderRunsQueryKey } from "@/features/workflows/use-workflow-older-runs";
@@ -83,19 +85,13 @@ export function useWorkflowRename(target: RenameTarget) {
 		to: string,
 		slot: DraftSlot,
 		onto?: { from: string; to: string },
+		replaces?: (held: WorkflowDraft) => boolean,
 	) => {
 		let moved: "moved" | "kept" | "none" | "refused";
 		try {
-			moved = await useWorkflowDrafts.getState().moveWorkflow(
-				project,
-				from,
-				to,
-				slot,
-				onto,
-				// The server has just stored the workflow under `to`, so a `stored` slot there
-				// is a leftover no stored workflow owns, and would show as this one's edits.
-				slot === "stored",
-			);
+			moved = await useWorkflowDrafts
+				.getState()
+				.moveWorkflow(project, from, to, slot, onto, replaces);
 		} catch {
 			moved = "refused";
 		}
@@ -243,10 +239,27 @@ export function useWorkflowRename(target: RenameTarget) {
 		if (isShowing())
 			noteFollowedRename({ project, from, to: renamed.name, isDraft });
 		const runKeys = renameCachedRuns(queryClient, project, from, renamed.name);
-		const moved = await moveDraft(renamed.name, "stored", {
-			from: head.version.version_id,
-			to: renamed.version.version_id,
-		});
+		const versions = await queryClient
+			.fetchQuery({
+				...getListWorkflowVersionsQueryOptions(project, renamed.name),
+				staleTime: 0,
+			})
+			.catch(() => undefined);
+		const own = new Set([
+			head.version.version_id,
+			renamed.version.version_id,
+			...(versions?.items ?? []).map((each) => each.version_id),
+		]);
+		const moved = await moveDraft(
+			renamed.name,
+			"stored",
+			{ from: head.version.version_id, to: renamed.version.version_id },
+			// A `stored` slot under the new name on a version of this workflow holds edits
+			// another window made since the server stored it there. One on no version of it is
+			// a leftover no stored workflow owns, and would show as this one's edits.
+			(held) =>
+				held.baseVersionId === undefined || !own.has(held.baseVersionId),
+		);
 		await handOver(renamed.name, moved !== "moved" && moved !== "none");
 		removePath(queryClient, getGetWorkflowQueryKey(project, from)[0]);
 		queryClient.removeQueries({
