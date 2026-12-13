@@ -604,6 +604,49 @@ test("follows a second rename heard while it reads for the first", async () => {
 	);
 });
 
+test("stays on the name it has when a later rename heard while it reads kept the changes", async () => {
+	// Arrange
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let reads = 0;
+	server.use(
+		getListWorkflowRunsMockHandler(async () => {
+			if (isHeld) {
+				reads += 1;
+				await reading;
+			}
+			return { items: [], total: 0, limit: 10, offset: 0 };
+		}),
+	);
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	isHeld = true;
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+
+	// Act
+	renamedElsewhere("raise-gas-price", "gas-price", "kept");
+	expect(
+		await screen.findByText(
+			"raise-gas was renamed to gas-price in another window.",
+		),
+	).toBeVisible();
+	release();
+
+	// Assert
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+	expect(router.state.location.pathname).toBe(
+		"/projects/Demo/workflows/raise-gas",
+	);
+});
+
 test("stays with a change written between two renames heard while it reads", async () => {
 	// Arrange
 	let isHeld = false;
