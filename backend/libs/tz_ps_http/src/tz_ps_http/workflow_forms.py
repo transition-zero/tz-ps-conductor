@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Annotated, Any, Final, Literal, assert_never, cast
 
@@ -35,6 +35,7 @@ from tz_ps_workflow.graph import (
     Division,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     LoopStep,
     Step,
     StepCall,
@@ -48,10 +49,15 @@ from tz_ps_workflow.graph import (
 )
 from tz_ps_workflow.steps import Add, Scale, Set
 
+from tz_ps_conductor import Network
 from tz_ps_http.errors import UnconvertibleGraphError
 
 _CHANGE_KEYS: Final[Mapping[type, str]] = {Set: "$set", Add: "$add", Scale: "$scale"}
 _FINISH_CHECK_PLACE: Final = "a finished-when test"
+NETWORK_PARAMETER_TYPE: Final = "Network"
+# A function reads its parameters alone, so each Var in it is a parameter.
+_VAR_MARKER: Final = "$var"
+_PARAM_MARKER: Final = "$param"
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +104,14 @@ class WorkflowForEachNode(BaseModel):
     body: list[WorkflowNode]
 
 
+class WorkflowCallNode(BaseModel):
+    kind: Literal["call"]
+    id: str
+    function: str
+    input: JsonValue | MISSING = MISSING
+    arguments: dict[str, JsonValue] | MISSING = MISSING
+
+
 class WorkflowFinishedWhenNode(BaseModel):
     kind: Literal["finished_when"]
     condition: JsonValue
@@ -109,14 +123,31 @@ WorkflowNode = Annotated[
     | WorkflowConditionNode
     | WorkflowLoopUntilNode
     | WorkflowForEachNode
+    | WorkflowCallNode
     | WorkflowFinishedWhenNode,
     Field(discriminator="kind"),
 ]
 
 
+class WorkflowFunctionParameter(BaseModel):
+    name: str
+    type: str
+    default: JsonValue | MISSING = MISSING
+
+
+class WorkflowFunction(BaseModel):
+    name: str
+    parameters: list[WorkflowFunctionParameter]
+    steps: list[WorkflowNode]
+    result: JsonValue
+
+
 class WorkflowForm(BaseModel):
+    """``functions`` is absent when the workflow defines none."""
+
     name: str
     variables: list[WorkflowVariable]
+    functions: list[WorkflowFunction] | MISSING = MISSING
     steps: list[WorkflowNode]
 
 
@@ -155,10 +186,12 @@ class WorkflowStepDescription(BaseModel):
 
 def build_workflow_form(graph: WorkflowGraph, catalog: StepCatalog | None = None) -> WorkflowForm:
     """Raises ``UnconvertibleGraphError`` for a part of the graph that the form cannot hold."""
-    node_builder = _NodeBuilder(build_step_catalog() if catalog is None else catalog)
+    node_builder = _NodeBuilder(build_step_catalog() if catalog is None else catalog, graph)
+    functions = [node_builder.build_function(function) for function in graph.functions]
     return WorkflowForm(
         name=graph.name,
         variables=[_build_variable(variable) for variable in graph.variables],
+        functions=functions or MISSING,
         steps=node_builder.build_block(graph.steps, None),
     )
 
@@ -206,7 +239,22 @@ def build_step_catalog() -> StepCatalog:
 
 @dataclass(frozen=True)
 class _NodeBuilder:
+    """``var_marker`` is the marker each ``Var`` of the block is written with."""
+
     catalog: StepCatalog
+    graph: WorkflowGraph
+    var_marker: str = _VAR_MARKER
+
+    def build_function(self, function: FunctionDefinition) -> WorkflowFunction:
+        inside = replace(self, var_marker=_PARAM_MARKER)
+        return WorkflowFunction(
+            name=function.name,
+            parameters=[_build_function_parameter(held) for held in function.parameters],
+            steps=inside.build_block(function.steps, _find_first_input(function)),
+            result=_build_form_value(
+                function.result, f"the result of {function.name!r}", _PARAM_MARKER
+            ),
+        )
 
     def build_block(
         self, block: Iterable[Step | FinishCheck], first_input: object
@@ -231,14 +279,14 @@ class _NodeBuilder:
             case ForEachStep():
                 return self._build_for_each_node(item, read_by_default)
             case FinishCheck():
-                return _build_finished_when_node(item)
+                return _build_finished_when_node(item, self.var_marker)
             case CallStep():
-                raise UnconvertibleGraphError(f"the form holds no call, such as {item.step_id!r}")
+                return self._build_call_node(item, read_by_default)
             case _:
                 assert_never(item)
 
     def _build_step_node(self, call: StepCall, read_by_default: object) -> WorkflowStepNode:
-        bound = _build_bound_call(call)
+        bound = _build_bound_call(call, self.var_marker)
         return WorkflowStepNode(
             kind="step",
             id=call.step_id,
@@ -252,7 +300,7 @@ class _NodeBuilder:
             kind="condition",
             id=condition.step_id,
             condition=_build_form_value(
-                condition.condition, f"the condition {condition.step_id!r}"
+                condition.condition, f"the condition {condition.step_id!r}", self.var_marker
             ),
             then=self.build_block(condition.then, condition.branch_input),
             otherwise=self.build_block(condition.otherwise, condition.branch_input),
@@ -262,7 +310,9 @@ class _NodeBuilder:
         return WorkflowLoopUntilNode(
             kind="loop_until",
             id=loop.step_id,
-            max_passes=_build_form_value(loop.max_passes, f"the loop {loop.step_id!r}"),
+            max_passes=_build_form_value(
+                loop.max_passes, f"the loop {loop.step_id!r}", self.var_marker
+            ),
             on_limit=loop.on_limit,
             body=self.build_block(loop.body, LoopInput()),
         )
@@ -275,10 +325,49 @@ class _NodeBuilder:
         return WorkflowForEachNode(
             kind="for_each",
             id=loop.step_id,
-            start=MISSING if is_start_by_default else _build_form_value(loop.start, place),
-            items=_build_form_value(loop.items, place),
+            start=MISSING
+            if is_start_by_default
+            else _build_form_value(loop.start, place, self.var_marker),
+            items=_build_form_value(loop.items, place, self.var_marker),
             body=self.build_block(loop.steps, LoopInput()),
         )
+
+    def _build_call_node(self, call: CallStep, read_by_default: object) -> WorkflowCallNode:
+        """The input is left out when the call reads the output above it, or when its function
+        takes no network first, as a step node's is."""
+        function = self.graph.find_function(call.function_name)
+        takes_input = function is not None and _find_first_input(function) is not None
+        is_default = call.input == read_by_default and read_by_default is not None
+        place = f"the call {call.step_id!r}"
+        arguments = {
+            name: _build_form_value(value, place, self.var_marker) for name, value in call.arguments
+        }
+        return WorkflowCallNode(
+            kind="call",
+            id=call.step_id,
+            function=call.function_name,
+            input=MISSING
+            if not takes_input or is_default or call.input is None
+            else _build_form_value(call.input, place, self.var_marker),
+            arguments=arguments or MISSING,
+        )
+
+
+def _find_first_input(function: FunctionDefinition) -> Var | None:
+    first = function.parameters[0] if function.parameters else None
+    return Var(first.name) if first is not None and first.value_type is Network else None
+
+
+def _build_function_parameter(parameter: Variable) -> WorkflowFunctionParameter:
+    is_network = parameter.value_type is Network
+    place = f"the default of the parameter {parameter.name!r}"
+    return WorkflowFunctionParameter(
+        name=parameter.name,
+        type=NETWORK_PARAMETER_TYPE if is_network else parameter.value_type.__name__,
+        default=_build_form_value(parameter.default, place, _PARAM_MARKER)
+        if parameter.has_default
+        else MISSING,
+    )
 
 
 @dataclass(frozen=True)
@@ -289,6 +378,7 @@ class _BoundCall:
     call: StepCall
     input_name: str | None
     arguments: Mapping[str, object]
+    var_marker: str
 
     def build_input(self, read_by_default: object) -> JsonValue | MISSING:
         if self.input_name is None or self.input_name not in self.arguments:
@@ -297,30 +387,31 @@ class _BoundCall:
         # Nothing is read by default before the first step, and a None input is a plain value.
         if read_by_default is not None and given == read_by_default:
             return MISSING
-        return _build_form_value(given, self.call.build_argument_place(self.input_name))
+        place = self.call.build_argument_place(self.input_name)
+        return _build_form_value(given, place, self.var_marker)
 
     def build_keywords(self) -> dict[str, JsonValue] | MISSING:
         keywords = {
-            name: _build_form_value(value, self.call.build_argument_place(name))
+            name: _build_form_value(value, self.call.build_argument_place(name), self.var_marker)
             for name, value in self.arguments.items()
             if name != self.input_name
         }
         return keywords or MISSING
 
 
-def _build_bound_call(call: StepCall) -> _BoundCall:
+def _build_bound_call(call: StepCall, var_marker: str) -> _BoundCall:
     try:
         arguments = bind_arguments(call)
     except UnknownArgumentError as error:
         raise UnconvertibleGraphError(str(error)) from error
-    return _BoundCall(call, find_input_name(call.function), arguments)
+    return _BoundCall(call, find_input_name(call.function), arguments, var_marker)
 
 
-def _build_finished_when_node(check: FinishCheck) -> WorkflowFinishedWhenNode:
+def _build_finished_when_node(check: FinishCheck, var_marker: str) -> WorkflowFinishedWhenNode:
     return WorkflowFinishedWhenNode(
         kind="finished_when",
-        condition=_build_form_value(check.condition, _FINISH_CHECK_PLACE),
-        value=_build_form_value(check.value, _FINISH_CHECK_PLACE),
+        condition=_build_form_value(check.condition, _FINISH_CHECK_PLACE, var_marker),
+        value=_build_form_value(check.value, _FINISH_CHECK_PLACE, var_marker),
     )
 
 
@@ -330,7 +421,9 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
         name=variable.name,
         type=variable.value_type.__name__,
         framework=MISSING if variable.framework is None else variable.framework,
-        default=_build_form_value(variable.default, place) if variable.has_default else MISSING,
+        default=_build_form_value(variable.default, place, _VAR_MARKER)
+        if variable.has_default
+        else MISSING,
     )
 
 
@@ -405,28 +498,28 @@ def _build_or_missing[Held, Built](
     return MISSING if held is None else build(held)
 
 
-def _build_form_value(value: object, place: str) -> JsonValue:
+def _build_form_value(value: object, place: str, var_marker: str) -> JsonValue:
     match value:
         case Var() | Output() | LoopInput() | LoopItem():
-            return _build_reference(value)
+            return _build_reference(value, var_marker)
         case PassNumber():
             return {"$pass_number": {}}
         case Previous():
-            return {"$previous": _build_reference(value.reference)}
+            return {"$previous": _build_reference(value.reference, var_marker)}
         case Subtraction() | Division() | Absolute():
-            return _build_arithmetic(value, place)
+            return _build_arithmetic(value, place, var_marker)
         case Set() | Add() | Scale():
-            return {_CHANGE_KEYS[type(value)]: _build_form_value(value.value, place)}
+            return {_CHANGE_KEYS[type(value)]: _build_form_value(value.value, place, var_marker)}
         case Comparison() | All() | AnyOf() | Not():
-            return _build_condition(value, place)
+            return _build_condition(value, place, var_marker)
         case _:
-            return _build_plain_value(value, place)
+            return _build_plain_value(value, place, var_marker)
 
 
-def _build_reference(reference: Var | Output | LoopInput | LoopItem) -> JsonValue:
+def _build_reference(reference: Var | Output | LoopInput | LoopItem, var_marker: str) -> JsonValue:
     match reference:
         case Var():
-            return {"$var": reference.name}
+            return {var_marker: reference.name}
         case Output():
             return {"$output": reference.step_id, "attributes": list(reference.attributes)}
         case LoopInput():
@@ -435,51 +528,65 @@ def _build_reference(reference: Var | Output | LoopInput | LoopItem) -> JsonValu
             return {"$loop_item": {}}
 
 
-def _build_arithmetic(arithmetic: Subtraction | Division | Absolute, place: str) -> JsonValue:
+def _build_arithmetic(
+    arithmetic: Subtraction | Division | Absolute, place: str, var_marker: str
+) -> JsonValue:
     match arithmetic:
         case Subtraction():
-            return {"$subtract": _build_operands(arithmetic, place)}
+            return {"$subtract": _build_operands(arithmetic, place, var_marker)}
         case Division():
-            return {"$divide": _build_operands(arithmetic, place)}
+            return {"$divide": _build_operands(arithmetic, place, var_marker)}
         case Absolute():
-            return {"$abs": _build_form_value(arithmetic.value, place)}
+            return {"$abs": _build_form_value(arithmetic.value, place, var_marker)}
 
 
-def _build_operands(arithmetic: Subtraction | Division, place: str) -> JsonValue:
-    return [_build_form_value(side, place) for side in (arithmetic.left, arithmetic.right)]
+def _build_operands(arithmetic: Subtraction | Division, place: str, var_marker: str) -> JsonValue:
+    return [
+        _build_form_value(side, place, var_marker) for side in (arithmetic.left, arithmetic.right)
+    ]
 
 
-def _build_condition(condition: Comparison | All | AnyOf | Not, place: str) -> JsonValue:
+def _build_condition(
+    condition: Comparison | All | AnyOf | Not, place: str, var_marker: str
+) -> JsonValue:
     match condition:
         case Comparison():
-            return {"$compare": _build_comparison(condition, place)}
+            return {"$compare": _build_comparison(condition, place, var_marker)}
         case All():
-            return {"$all": [_build_form_value(joined, place) for joined in condition.conditions]}
+            return {
+                "$all": [
+                    _build_form_value(joined, place, var_marker) for joined in condition.conditions
+                ]
+            }
         case AnyOf():
-            return {"$any": [_build_form_value(joined, place) for joined in condition.conditions]}
+            return {
+                "$any": [
+                    _build_form_value(joined, place, var_marker) for joined in condition.conditions
+                ]
+            }
         case Not():
-            return {"$not": _build_form_value(condition.condition, place)}
+            return {"$not": _build_form_value(condition.condition, place, var_marker)}
 
 
-def _build_comparison(comparison: Comparison, place: str) -> JsonValue:
+def _build_comparison(comparison: Comparison, place: str, var_marker: str) -> JsonValue:
     return {
-        "left": _build_form_value(comparison.left, place),
+        "left": _build_form_value(comparison.left, place, var_marker),
         "operator": comparison.operator,
-        "right": _build_form_value(comparison.right, place),
+        "right": _build_form_value(comparison.right, place, var_marker),
     }
 
 
-def _build_plain_value(value: object, place: str) -> JsonValue:
+def _build_plain_value(value: object, place: str, var_marker: str) -> JsonValue:
     match value:
         # Before str and int, which a StrEnum or an IntEnum member also is.
         case Enum():
-            return _build_plain_value(value.value, place)
+            return _build_plain_value(value.value, place, var_marker)
         case BaseModel():
-            return _build_object(build_written_fields(value), place)
+            return _build_object(build_written_fields(value), place, var_marker)
         case dict():
-            return _build_object(value, place)
+            return _build_object(value, place, var_marker)
         case list() | tuple():
-            return [_build_form_value(member, place) for member in value]
+            return [_build_form_value(member, place, var_marker) for member in value]
         case None | bool() | int() | float() | str():
             return value
         case _:
@@ -488,9 +595,10 @@ def _build_plain_value(value: object, place: str) -> JsonValue:
             )
 
 
-def _build_object(entries: Mapping[Any, object], place: str) -> JsonValue:
+def _build_object(entries: Mapping[Any, object], place: str, var_marker: str) -> JsonValue:
     return {
-        _validate_key(key, place): _build_form_value(entry, place) for key, entry in entries.items()
+        _validate_key(key, place): _build_form_value(entry, place, var_marker)
+        for key, entry in entries.items()
     }
 
 

@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import inspect
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from enum import Enum
 from types import UnionType
 from typing import Any, Final, Union, assert_never, get_args, get_origin
@@ -28,6 +29,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow import (
     All,
     Branch,
+    FunctionBody,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -54,12 +56,17 @@ from tz_ps_workflow.graph import (
 )
 from tz_ps_workflow.steps import Add, Scale, Set
 
+from tz_ps_conductor import Network
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import (
+    NETWORK_PARAMETER_TYPE,
+    WorkflowCallNode,
     WorkflowConditionNode,
     WorkflowFinishedWhenNode,
     WorkflowForEachNode,
     WorkflowForm,
+    WorkflowFunction,
+    WorkflowFunctionParameter,
     WorkflowLoopUntilNode,
     WorkflowNode,
     WorkflowStepNode,
@@ -90,6 +97,8 @@ _BLOCK_FIELDS: Final = frozenset({"then", "otherwise", "body"})
 _UNION_ORIGINS: Final = frozenset({Union, UnionType})
 _CONTAINER_ORIGINS: Final = frozenset({list, set, frozenset, dict})
 
+_Block = Workflow | Branch | LoopBody | FunctionBody
+
 
 def build_workflow(form: WorkflowForm) -> Workflow:
     """Raises ``InvalidWorkflowError``, whose ``location`` is the path in the form, for a
@@ -99,10 +108,97 @@ def build_workflow(form: WorkflowForm) -> Workflow:
     try:
         for index, variable in enumerate(form.variables):
             _add_variable(workflow, variable, catalog, f"variables.{index}")
+        functions = [] if form.functions is MISSING else form.functions
+        for index in _list_functions_in_call_order(functions):
+            _replay_function(workflow, functions[index], catalog, f"functions.{index}")
         _replay_block(workflow, form.steps, catalog, "steps")
     except WorkflowNameClashError as refusal:
         raise InvalidWorkflowError("name", str(refusal)) from refusal
     return workflow
+
+
+def _list_functions_in_call_order(functions: Sequence[WorkflowFunction]) -> list[int]:
+    """The index of each function after every function that it calls, in the form's order
+    otherwise, because the builder takes a call only to a function it already holds."""
+    by_name = {function.name: index for index, function in enumerate(functions)}
+    ordered: list[int] = []
+    visiting: set[int] = set()
+
+    def visit(index: int) -> None:
+        if index in ordered:
+            return
+        if index in visiting:
+            raise InvalidWorkflowError(
+                f"functions.{index}",
+                f"the function {functions[index].name!r} calls itself, through another "
+                "function or not, and a function may not call itself",
+            )
+        visiting.add(index)
+        for called in _iterate_called_names(functions[index].steps):
+            if called in by_name:
+                visit(by_name[called])
+        visiting.discard(index)
+        ordered.append(index)
+
+    for index in range(len(functions)):
+        visit(index)
+    return ordered
+
+
+def _iterate_called_names(nodes: Sequence[WorkflowNode]) -> Iterator[str]:
+    for node in nodes:
+        match node:
+            case WorkflowCallNode():
+                yield node.function
+            case WorkflowConditionNode():
+                yield from _iterate_called_names([*node.then, *node.otherwise])
+            case WorkflowLoopUntilNode() | WorkflowForEachNode():
+                yield from _iterate_called_names(node.body)
+
+
+def _replay_function(
+    workflow: Workflow, function: WorkflowFunction, catalog: _StepCatalog, place: str
+) -> None:
+    """A function's name that clashes with the workflow's is placed on the function, which
+    joins the workflow after the workflow is named."""
+    body = FunctionBody()
+    parameters: dict[str, Any] = {}
+    for index, parameter in enumerate(function.parameters):
+        parameter_place = f"{place}.parameters.{index}"
+        value_type = _get_parameter_type(parameter.type, catalog, f"{parameter_place}.type")
+        parameters[parameter.name] = value_type
+        _add_parameter(body, parameter, value_type, parameter_place, catalog)
+    with catalog.set_function_scope(parameters):
+        _replay_block(body, function.steps, catalog, f"{place}.steps")
+        result = _build_value(function.result, None, f"{place}.result", catalog)
+    _run_builder_call(lambda: body.set_result(result), f"{place}.result")
+    catalog.record_function(function.name, parameters)
+    try:
+        _run_builder_call(lambda: workflow.add_function(function.name, body), place)
+    except WorkflowNameClashError as refusal:
+        raise InvalidWorkflowError(f"{place}.name", str(refusal)) from refusal
+
+
+def _get_parameter_type(name: str, catalog: _StepCatalog, place: str) -> type:
+    if name == NETWORK_PARAMETER_TYPE:
+        return Network
+    return catalog.get_variable_type(name, place)
+
+
+def _add_parameter(
+    body: FunctionBody,
+    parameter: WorkflowFunctionParameter,
+    value_type: type,
+    place: str,
+    catalog: _StepCatalog,
+) -> None:
+    if parameter.default is MISSING:
+        _run_builder_call(lambda: body.add_parameter(parameter.name, value_type), place)
+        return
+    default = _build_value(parameter.default, value_type, f"{place}.default", catalog)
+    _run_builder_call(
+        lambda: body.add_parameter(parameter.name, value_type, default=default), place
+    )
 
 
 class _Ambiguous:
@@ -178,7 +274,7 @@ def _add_network_variable(
 
 
 def _replay_block(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     nodes: Sequence[WorkflowNode],
     catalog: _StepCatalog,
     place: str,
@@ -188,7 +284,7 @@ def _replay_block(
 
 
 def _replay_node(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowNode,
     catalog: _StepCatalog,
     place: str,
@@ -205,6 +301,8 @@ def _replay_node(
                 _replay_finished_when(block, node, catalog, place)
             case WorkflowForEachNode():
                 _replay_for_each(block, node, catalog, place)
+            case WorkflowCallNode():
+                _replay_call(block, node, catalog, place)
             case _:
                 assert_never(node)
     except InvalidWorkflowError as refusal:
@@ -242,7 +340,9 @@ def _is_in_a_child_node(node: WorkflowNode, path: str) -> bool:
 
 
 def _find_parameter(node: WorkflowNode, path: str, catalog: _StepCatalog) -> str | None:
-    field = path.partition(".")[0]
+    field, _, rest = path.partition(".")
+    if isinstance(node, WorkflowCallNode):
+        return _find_call_parameter(node, field, rest, catalog)
     if not isinstance(node, WorkflowStepNode):
         return field if field in _NODE_PARAMETERS else None
     if field == "input":
@@ -251,8 +351,39 @@ def _find_parameter(node: WorkflowNode, path: str, catalog: _StepCatalog) -> str
     return None
 
 
+def _find_call_parameter(
+    node: WorkflowCallNode, field: str, rest: str, catalog: _StepCatalog
+) -> str | None:
+    """An argument goes by its parameter's name, and the input to the function's first
+    parameter."""
+    if field == "arguments" and rest:
+        return rest
+    if field == "input":
+        parameters = list(catalog.function_parameters.get(node.function, {}))
+        return parameters[0] if parameters else None
+    return None
+
+
+def _replay_call(block: _Block, node: WorkflowCallNode, catalog: _StepCatalog, place: str) -> None:
+    parameters = catalog.function_parameters.get(node.function, {})
+    first_type = next(iter(parameters.values()), None)
+    call_input = (
+        None
+        if node.input is MISSING
+        else _build_value(node.input, first_type, f"{place}.input", catalog)
+    )
+    given = {} if node.arguments is MISSING else node.arguments
+    arguments = {
+        name: _build_value(value, parameters.get(name), f"{place}.arguments.{name}", catalog)
+        for name, value in given.items()
+    }
+    _run_builder_call(
+        lambda: block.add_call(node.id, node.function, call_input, **arguments), place
+    )
+
+
 def _replay_step(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowStepNode,
     catalog: _StepCatalog,
     place: str,
@@ -278,7 +409,7 @@ def _replay_step(
 
 
 def _build_the_unnamed_input(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowStepNode,
     annotations: _AnnotatedParameters,
     keywords: Mapping[str, Any],
@@ -357,7 +488,7 @@ def _build_annotated_parameters(
 
 
 def _replay_condition(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowConditionNode,
     catalog: _StepCatalog,
     place: str,
@@ -372,7 +503,7 @@ def _replay_condition(
 
 
 def _replay_loop(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowLoopUntilNode,
     catalog: _StepCatalog,
     place: str,
@@ -389,7 +520,7 @@ def _replay_loop(
 
 
 def _replay_for_each(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowForEachNode,
     catalog: _StepCatalog,
     place: str,
@@ -406,7 +537,7 @@ def _replay_for_each(
 
 
 def _replay_finished_when(
-    block: Workflow | Branch | LoopBody,
+    block: _Block,
     node: WorkflowFinishedWhenNode,
     catalog: _StepCatalog,
     place: str,
@@ -454,6 +585,31 @@ class _StepCatalog:
     variable_types: Mapping[str, type]
     declared: dict[str, type]
     outputs: dict[str, Any]
+    function_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
+    _function_depth: list[None] = field(default_factory=list)
+
+    @property
+    def is_in_function(self) -> bool:
+        return bool(self._function_depth)
+
+    @contextmanager
+    def set_function_scope(self, parameters: Mapping[str, Any]) -> Iterator[None]:
+        """For the ``with`` block alone, a ``Var`` reads a parameter and no variable."""
+        held = dict(self.declared)
+        self.declared.clear()
+        self.declared.update(parameters)
+        self._function_depth.append(None)
+        try:
+            yield
+        finally:
+            self._function_depth.pop()
+            self.declared.clear()
+            self.declared.update(held)
+
+    def record_function(self, name: str, parameters: Mapping[str, Any]) -> None:
+        """The type of each parameter, in order, so a call's argument is turned back by the
+        type of the parameter it goes to."""
+        self.function_parameters[name] = dict(parameters)
 
     @classmethod
     def build(cls) -> _StepCatalog:
@@ -690,8 +846,8 @@ def _build_marked_value(
     marker: str, given: Mapping[str, JsonValue], place: str, catalog: _StepCatalog
 ) -> Any:
     match marker:
-        case "$var":
-            return Var(_read_text(given["$var"], place))
+        case "$var" | "$param":
+            return _build_variable_read(marker, given, place, catalog)
         case "$output":
             return _build_output(given, place)
         case "$loop_input":
@@ -722,6 +878,22 @@ def _build_marked_value(
             return _build_part(lambda: Not(held), place)
         case _:
             raise InvalidWorkflowError(place, f"this server does not know the marker {marker!r}")
+
+
+def _build_variable_read(
+    marker: str, given: Mapping[str, JsonValue], place: str, catalog: _StepCatalog
+) -> Var:
+    """A function reads its parameters alone, and the workflow its variables alone, so each
+    marker reads back as the one it was written with."""
+    if catalog.is_in_function and marker == "$var":
+        raise InvalidWorkflowError(
+            place, "a step of a function reads one of its parameters, as {'$param': <name>}"
+        )
+    if not catalog.is_in_function and marker == "$param":
+        raise InvalidWorkflowError(
+            place, "'$param' reads a parameter of a function, and this is outside every function"
+        )
+    return Var(_read_text(given[marker], place))
 
 
 def _build_part(build: Callable[[], Any], place: str) -> Any:

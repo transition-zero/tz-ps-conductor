@@ -3,6 +3,7 @@ headers each route answers."""
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from typing import Any
@@ -1635,3 +1636,130 @@ def modes(net: Network) -> tuple[mode, ...]:
     assert refusal["step_id"] == "introduce"
     assert saved.status_code == 422, saved.text
     assert saved.json()["errors"] == [refusal]
+
+
+_FUNCTION_NAME = "top-up-gas"
+
+_ADD_GAS: Mapping[str, Any] = {
+    "name": "add-gas",
+    "parameters": [
+        {"name": "net", "type": "Network"},
+        {"name": "mw", "type": "float", "default": 10},
+    ],
+    "steps": [
+        {
+            "kind": "step",
+            "id": "add-gas-change",
+            "step": "workflow.change",
+            "keywords": {
+                "component_type": "Generator",
+                "name": "gas",
+                "p_nom": {"$add": {"$param": "mw"}},
+            },
+        }
+    ],
+    "result": {"$output": "add-gas-change", "attributes": []},
+}
+
+_FUNCTION_FORM: Mapping[str, Any] = {
+    "name": _FUNCTION_NAME,
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
+    "functions": [_ADD_GAS],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {"kind": "call", "id": "head-start", "function": "add-gas", "arguments": {"mw": 20.0}},
+        {
+            "kind": "step",
+            "id": "save",
+            "step": "workflow.save",
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
+
+def _build_function_form(**changes: Any) -> dict[str, Any]:
+    return copy.deepcopy({**_FUNCTION_FORM, **changes})
+
+
+def _check(client: TestClient, form: Mapping[str, Any]) -> Any:
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    assert answered.status_code == 200, answered.text
+    return answered.json()
+
+
+def test_a_saved_form_with_functions_reads_back_unchanged(client: TestClient) -> None:
+    # Arrange
+    sent = _build_function_form()
+    created = post(client, _WORKFLOWS, {"title": "First", "workflow": sent})
+    assert created.status_code == 201, created.text
+
+    # Act
+    answered = get(client, f"{_WORKFLOWS}/{_FUNCTION_NAME}")
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["workflow"] == sent
+
+
+def test_check_gives_the_code_of_a_workflow_with_a_function(client: TestClient) -> None:
+    # Act
+    body = _check(client, _build_function_form())
+
+    # Assert
+    assert body["refusal"] is None
+    assert "def add_gas(" in body["code"]
+    assert "run_function(add_gas," in body["code"]
+
+
+def test_check_places_a_refusal_inside_a_function_on_its_step(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["functions"][0]["steps"][0]["keywords"]["component_type"] = 7
+
+    # Act
+    refusal = _check(client, form)["refusal"]
+
+    # Assert
+    assert refusal["step_id"] == "add-gas-change"
+    assert refusal["location"].startswith("body.workflow.functions.0")
+
+
+def test_check_places_a_bad_argument_on_the_call(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["steps"][1]["arguments"] = {"mw": "ten"}
+
+    # Act
+    refusal = _check(client, form)["refusal"]
+
+    # Assert
+    assert (refusal["step_id"], refusal["parameter"]) == ("head-start", "mw")
+
+
+def test_a_function_named_as_its_workflow_is_refused_at_its_name(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["functions"][0]["name"] = _FUNCTION_NAME
+    form["steps"][1]["function"] = _FUNCTION_NAME
+
+    # Act
+    answered = post(client, _WORKFLOWS, {"title": "Clash", "workflow": form})
+
+    # Assert
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    assert body["errors"][0]["location"] == "body.workflow.functions.0.name"
+
+
+def test_a_form_without_functions_answers_without_the_field(client: TestClient) -> None:
+    # Arrange
+    _create(client)
+
+    # Act
+    answered = get(client, _WORKFLOW)
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert "functions" not in answered.json()["workflow"]
