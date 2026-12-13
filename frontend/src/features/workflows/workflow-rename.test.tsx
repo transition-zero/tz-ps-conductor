@@ -27,6 +27,7 @@ import {
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
+import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { isFollowedRename } from "@/features/workflows/workflow-renames";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
@@ -1160,6 +1161,52 @@ test("counts only the runs it moved while the new name's runs are read again", a
 		),
 	);
 	expect(screen.queryByRole("button", { name: "Show older runs" })).toBeNull();
+	release();
+});
+
+test("keeps the runs the new name already holds while its runs are read again", async () => {
+	// Arrange
+	const notebook = workflowRun({
+		id: "e5e5e5e5-0000-4000-8000-000000000005",
+		name: "raise-gas-price",
+		workflow_version_id: null,
+		submitted_at: "2026-12-11T12:00:00Z",
+	});
+	runs = [R2, R1, notebook];
+	serve();
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (isHeld && workflow === "raise-gas-price") await reading;
+			const items = runs.filter((run) => run.name === workflow);
+			return { items, total: items.length, limit: 10, offset: 0 };
+		}),
+	);
+	const { router, queryClient } = await open("?tab=runs");
+	await queryClient.fetchQuery(
+		workflowRunsQueryOptions("Demo", "raise-gas-price"),
+	);
+	isHeld = true;
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	const page = queryClient.getQueryData(
+		workflowRunsQueryOptions("Demo", "raise-gas-price").queryKey,
+	);
+	expect(page?.items.map((run) => run.id)).toEqual([R2.id, notebook.id, R1.id]);
+	expect(page?.total).toBe(3);
 	release();
 });
 

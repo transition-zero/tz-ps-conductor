@@ -76,9 +76,10 @@ export const movedRunKeys = (
 /**
  * Gives the cached runs a stored rename of `from` moves the name `to`, and answers the
  * single-run keys it changed, so a run view or the live run on the bar does not take them
- * for another workflow's until they are read again. The new list's total leaves out only
- * the runs on the page that keep the old name, so until the read again lands it can be
- * high, never low, and Show older runs never hides a run.
+ * for another workflow's until they are read again. They join the runs a cached page of
+ * `to` holds. The new list's total leaves out only the runs on the page that keep the old
+ * name, so until the read again lands it can be high, and low only by runs of `to` this
+ * cache never read.
  */
 export function renameCachedRuns(
 	queryClient: QueryClient,
@@ -93,14 +94,19 @@ export function renameCachedRuns(
 		const items = page.items.flatMap((run) =>
 			isMovedRun(run, project, from) ? [{ ...run, name: to }] : [],
 		);
-		queryClient.setQueryData<WorkflowRunPage>(
-			workflowRunsQueryOptions(project, to).queryKey,
-			{
-				...page,
-				items,
-				total: page.total - (page.items.length - items.length),
-			},
-		);
+		const destination = workflowRunsQueryOptions(project, to).queryKey;
+		const held = queryClient.getQueryData<WorkflowRunPage>(destination);
+		const moved = new Set(items.map((run) => run.id));
+		const joined = [
+			...items,
+			...(held?.items ?? []).filter((run) => !moved.has(run.id)),
+		].sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at));
+		queryClient.setQueryData<WorkflowRunPage>(destination, {
+			...page,
+			items: joined.slice(0, page.limit),
+			total:
+				page.total - (page.items.length - items.length) + (held?.total ?? 0),
+		});
 	}
 	const keys = movedRunKeys(queryClient, project, from);
 	for (const queryKey of keys)
