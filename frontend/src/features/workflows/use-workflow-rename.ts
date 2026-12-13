@@ -35,6 +35,7 @@ import {
 } from "@/features/workflows/utils";
 import {
 	announceWorkflowRenamed,
+	type DraftMove,
 	forgetFollowedRename,
 	noteFollowedRename,
 } from "@/features/workflows/workflow-renames";
@@ -87,7 +88,7 @@ export function useWorkflowRename(target: RenameTarget) {
 		onto?: { from: string; to: string },
 		replaces?: (held: WorkflowDraft) => boolean,
 	) => {
-		let moved: "moved" | "kept" | "none" | "refused";
+		let moved: DraftMove;
 		try {
 			moved = await useWorkflowDrafts
 				.getState()
@@ -108,8 +109,8 @@ export function useWorkflowRename(target: RenameTarget) {
 		((router.state.location.search as { draft?: boolean }).draft === true) ===
 		isDraft;
 
-	const handOver = async (to: string, isLeft: boolean) => {
-		announceWorkflowRenamed({ project, from, to, isDraft });
+	const handOver = async (to: string, isLeft: boolean, moved: DraftMove) => {
+		announceWorkflowRenamed({ project, from, to, isDraft, moved });
 		useWorkflowFolds.getState().moveFolds(project, from, to);
 		useWorkflowSaved.getState().forgetWorkflow(project, from);
 		useWorkflowRunStarts.getState().forgetWorkflow(project, from);
@@ -162,7 +163,7 @@ export function useWorkflowRename(target: RenameTarget) {
 			return { aboveField: t`Could not rename the workflow. Try again.` };
 		if (moved === "none") return undefined;
 		toast.add({ title: t`Workflow renamed`, type: "success" });
-		await handOver(to, false);
+		await handOver(to, false, moved);
 		return undefined;
 	};
 
@@ -260,7 +261,7 @@ export function useWorkflowRename(target: RenameTarget) {
 			(held) =>
 				held.baseVersionId === undefined || !own.has(held.baseVersionId),
 		);
-		await handOver(renamed.name, moved !== "moved" && moved !== "none");
+		await handOver(renamed.name, moved !== "moved" && moved !== "none", moved);
 		removePath(queryClient, getGetWorkflowQueryKey(project, from)[0]);
 		queryClient.removeQueries({
 			queryKey: workflowRunsQueryOptions(project, from).queryKey,

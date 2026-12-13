@@ -8,14 +8,26 @@ export type WorkflowRenamed = {
 	isDraft: boolean;
 };
 
-const isRenamed = (data: unknown): data is WorkflowRenamed => {
-	const { project, from, to, isDraft } = (data ??
-		{}) as Partial<WorkflowRenamed>;
+export type DraftMove = "moved" | "kept" | "none" | "refused";
+
+export type WorkflowRenameAnnounced = WorkflowRenamed & { moved: DraftMove };
+
+const MOVES: ReadonlySet<unknown> = new Set<DraftMove>([
+	"moved",
+	"kept",
+	"none",
+	"refused",
+]);
+
+const isRenamed = (data: unknown): data is WorkflowRenameAnnounced => {
+	const { project, from, to, isDraft, moved } = (data ??
+		{}) as Partial<WorkflowRenameAnnounced>;
 	return (
 		typeof project === "string" &&
 		typeof from === "string" &&
 		typeof to === "string" &&
-		typeof isDraft === "boolean"
+		typeof isDraft === "boolean" &&
+		MOVES.has(moved)
 	);
 };
 
@@ -30,13 +42,15 @@ const windowChannel = () => {
 };
 
 /** Tells this profile's other tabs and windows that a workflow was renamed here. */
-export function announceWorkflowRenamed(renamed: WorkflowRenamed): void {
+export function announceWorkflowRenamed(
+	renamed: WorkflowRenameAnnounced,
+): void {
 	windowChannel()?.postMessage(renamed);
 }
 
 /** Hears the renames another tab or window announces. */
 export function subscribeWorkflowRenamed(
-	listener: (renamed: WorkflowRenamed) => void,
+	listener: (renamed: WorkflowRenameAnnounced) => void,
 ): () => void {
 	const held = windowChannel();
 	if (held === undefined) return () => {};

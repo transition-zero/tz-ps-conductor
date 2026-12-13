@@ -93,10 +93,20 @@ const otherWindow = () => {
 	return channel;
 };
 
-const renamedElsewhere = (from: string, to: string) => {
+const renamedElsewhere = (
+	from: string,
+	to: string,
+	moved: "moved" | "kept" | "none" | "refused" = "moved",
+) => {
 	delete stored[from];
 	stored[to] = storedWorkflow(to, { ...RAISE_GAS, name: to }, 8);
-	otherWindow().postMessage({ project: "Demo", from, to, isDraft: false });
+	otherWindow().postMessage({
+		project: "Demo",
+		from,
+		to,
+		isDraft: false,
+		moved,
+	});
 };
 
 const open = (search = "") =>
@@ -259,6 +269,7 @@ test("tells other windows of a rename made here", async () => {
 				from: "raise-gas",
 				to: "raise-gas-price",
 				isDraft: false,
+				moved: "none",
 			},
 		]),
 	);
@@ -429,6 +440,38 @@ test("stays with changes not yet written, and says the workflow was renamed", as
 	);
 });
 
+test.each(["kept", "refused"] as const)(
+	"stays when the renaming window's browser %s the changes there",
+	async (moved) => {
+		// Arrange
+		const { router } = await open();
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas, switch workflow",
+		});
+
+		// Act
+		renamedElsewhere("raise-gas", "raise-gas-price", moved);
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"raise-gas was renamed to raise-gas-price in another window.",
+			),
+		).toBeVisible();
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas",
+		);
+		expect(
+			isFollowedRename({
+				project: "Demo",
+				from: "raise-gas",
+				to: "raise-gas-price",
+				isDraft: false,
+			}),
+		).toBe(false);
+	},
+);
+
 test("stays with changes made while it reads the moved runs again", async () => {
 	// Arrange
 	refuseLocalStorageWrites("conductor:workflow-drafts");
@@ -582,6 +625,7 @@ test("leaves the runs of a stored workflow alone when an unsaved draft of its na
 		from: "raise-gas",
 		to: "raise-gas-2030",
 		isDraft: true,
+		moved: "moved",
 	});
 
 	// Assert

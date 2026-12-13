@@ -27,7 +27,8 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
  * Moves the editor to the new name when another tab or window renames the workflow it
  * shows. The changes there moved with the rename, so leaving the old name does not ask.
  * An edit made here and not yet written, or made since the rename was heard, did not move,
- * so the editor then stays and says so.
+ * nor did changes the renaming window's browser kept or refused to move, so the editor
+ * then stays and says so.
  */
 export function useFollowWorkflowRename(
 	project: string,
@@ -59,7 +60,12 @@ export function useFollowWorkflowRename(
 					description: t`Copy what you need from the changes made here, then discard them.`,
 					type: "warning",
 				});
-			if (isUnwritten()) return stay();
+			if (
+				isUnwritten() ||
+				renamed.moved === "kept" ||
+				renamed.moved === "refused"
+			)
+				return stay();
 			const revision = lastRevision();
 			// Noted before the read, so a run it reads under the new name is still this one's.
 			noteFollowedRename(renamed);
