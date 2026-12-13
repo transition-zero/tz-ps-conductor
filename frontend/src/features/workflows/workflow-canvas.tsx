@@ -170,7 +170,9 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 								}}
 								className="flex w-full flex-1 flex-col items-start"
 							>
-								<WorkflowBlock block={{ ref: ROOT, items: column }} />
+								<WorkflowBlock
+									block={{ ref: ROOT, prefix: "", items: column }}
+								/>
 								<DragOverlay dropAnimation={null}>
 									{(source) => <WorkflowDragPreview id={String(source.id)} />}
 								</DragOverlay>

@@ -43,7 +43,9 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 									<WorkflowStepPill key={item.id} item={item} />,
 									<WorkflowStepOutput key={`${item.id}:output`} id={item.id} />,
 								]
-							: [<WorkflowFrame key={item.id} item={item} />]),
+							: item.kind === "call"
+								? []
+								: [<WorkflowFrame key={item.id} item={item} />]),
 					];
 				}),
 				<WorkflowAddGap

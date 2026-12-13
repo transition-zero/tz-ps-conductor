@@ -38,7 +38,7 @@ export function useWorkflowStepPreview(id: string):
 					enabled: (held) =>
 						isStep &&
 						run !== undefined &&
-						hasOutput(run.node?.status) &&
+						hasOutput(run.node?.status, "step") &&
 						!isClientError(held.state.error),
 					// A step's output in a run never changes once it has ended, so it is kept.
 					staleTime: Number.POSITIVE_INFINITY,

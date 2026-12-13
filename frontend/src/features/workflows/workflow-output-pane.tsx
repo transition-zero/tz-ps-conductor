@@ -275,7 +275,7 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 			</WorkflowOutputNotice>
 		</div>
 	);
-	if (!hasOutput(status)) {
+	if (!hasOutput(status, node.kind)) {
 		const detail = preview.node?.detail;
 		switch (status) {
 			case "not_started":

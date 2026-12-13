@@ -1,7 +1,13 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { expect, test } from "vitest";
 import { buildColumn, type ColumnItem } from "@/features/workflows/layout";
-import { conditionNode, RAISE_GAS, WORKFLOW_STEPS } from "@/test/workflows";
+import {
+	ADD_GAS,
+	conditionNode,
+	RAISE_GAS,
+	TOP_UP_GAS,
+	WORKFLOW_STEPS,
+} from "@/test/workflows";
 
 const form = (steps: WorkflowForm["steps"]): WorkflowForm => ({
 	name: "sketch",
@@ -16,7 +22,11 @@ const byId = (
 	for (const item of items) {
 		if (item.id === id) return item;
 		if (item.kind === "step") continue;
-		for (const block of item.blocks) {
+		for (const block of item.kind === "call"
+			? item.body === undefined
+				? []
+				: [item.body]
+			: item.blocks) {
 			const found = byId(block.items, id);
 			if (found !== undefined) return found;
 		}
@@ -93,4 +103,73 @@ test("lays out a step the catalog lacks without its description", () => {
 	expect(odd).toMatchObject({ id: "odd", kind: "step" });
 	if (odd?.kind !== "step") throw new Error("no unknown step");
 	expect(odd.step).toBeUndefined();
+});
+
+test("draws a call's function under its path", () => {
+	// Act
+	const column = buildColumn(TOP_UP_GAS, WORKFLOW_STEPS);
+
+	// Assert
+	const call = byId(column, "head-start");
+	if (call?.kind !== "call") throw new Error("no call");
+	expect(call.path).toBe("head-start");
+	expect(call.fn?.name).toBe("add-gas");
+	expect(call.body?.prefix).toBe("head-start/");
+	expect(call.body?.ref).toEqual({
+		function: "add-gas",
+		owner: null,
+		branch: "steps",
+	});
+	expect(call.body?.items.map((item) => [item.id, item.path])).toEqual([
+		["add-gas-change", "head-start/add-gas-change"],
+	]);
+	const inLoop = byId(column, "top-up");
+	expect(inLoop?.path).toBe("top-up");
+});
+
+test("stops a call of a function already on its path", () => {
+	// Arrange
+	const cycle: WorkflowForm = {
+		...form([{ kind: "call", id: "outer", function: "spin" }]),
+		functions: [
+			{
+				name: "spin",
+				parameters: [],
+				steps: [{ kind: "call", id: "inner", function: "spin" }],
+				result: null,
+			},
+		],
+	};
+
+	// Act
+	const column = buildColumn(cycle, WORKFLOW_STEPS);
+
+	// Assert
+	const outer = column[0];
+	if (outer?.kind !== "call") throw new Error("no call");
+	const inner = outer.body?.items[0];
+	if (inner?.kind !== "call") throw new Error("no inner call");
+	expect(inner.path).toBe("outer/inner");
+	expect(inner.fn?.name).toBe("spin");
+	expect(inner.body).toBeUndefined();
+});
+
+test("draws a call of a missing function without its steps", () => {
+	// Arrange
+	const missing: WorkflowForm = {
+		...form([{ kind: "call", id: "lost", function: "gone" }]),
+		functions: [ADD_GAS],
+	};
+
+	// Act
+	const column = buildColumn(missing, WORKFLOW_STEPS);
+
+	// Assert
+	expect(column[0]).toMatchObject({
+		kind: "call",
+		id: "lost",
+		path: "lost",
+		fn: undefined,
+		body: undefined,
+	});
 });
