@@ -369,12 +369,12 @@ def _find_call_parameter(
     node: WorkflowCallNode, field: str, rest: str, catalog: _StepCatalog
 ) -> str | None:
     """An argument goes by its parameter's name, and the input to the function's first
-    parameter."""
+    parameter where that takes a network, the one parameter an input can go to."""
     if field == "arguments" and rest:
         return rest.partition(".")[0]
     if field == "input":
-        parameters = list(catalog.function_parameters.get(node.function, {}))
-        return parameters[0] if parameters else None
+        first = next(iter(catalog.function_parameters.get(node.function, {}).items()), None)
+        return first[0] if first is not None and first[1] is Network else None
     return None
 
 

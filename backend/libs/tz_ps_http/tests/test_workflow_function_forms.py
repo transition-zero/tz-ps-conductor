@@ -237,7 +237,7 @@ def test_an_input_to_a_function_that_takes_no_network_first_is_refused_at_the_in
 
     # Assert
     assert refusal.location == "steps.2.input"
-    assert refusal.step_id == "p"
+    assert (refusal.step_id, refusal.parameter) == ("p", None)
 
 
 @pytest.mark.parametrize(
