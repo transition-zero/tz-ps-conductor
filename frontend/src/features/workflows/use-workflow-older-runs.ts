@@ -46,8 +46,15 @@ export function useWorkflowOlderRuns(
 		enabled: isShown,
 		gcTime: 0,
 	});
-	const { data, hasNextPage, fetchNextPage, isFetching, isError, refetch } =
-		query;
+	const {
+		data,
+		hasNextPage,
+		fetchNextPage,
+		isFetching,
+		isError,
+		isFetchNextPageError,
+		refetch,
+	} = query;
 	const readFor = useRef(newestId);
 	useEffect(() => {
 		if (readFor.current === newestId) return;
@@ -65,11 +72,12 @@ export function useWorkflowOlderRuns(
 	return {
 		runs,
 		hasMore: isShown
-			? hasNextPage || (isError && data === undefined)
+			? hasNextPage || isError
 			: total !== undefined && total > WORKFLOW_RUNS_LISTED,
 		showMore: () => {
 			if (!isShown) setIsShown(true);
-			else if (data === undefined) void refetch();
+			else if (data === undefined || (isError && !isFetchNextPageError))
+				void refetch();
 			else void fetchNextPage();
 		},
 		isLoading: isFetching,

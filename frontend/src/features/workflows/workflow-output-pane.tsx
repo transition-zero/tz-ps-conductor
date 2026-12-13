@@ -30,6 +30,7 @@ import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-target";
 import { useWorkflowStepPreview } from "@/features/workflows/use-workflow-step-preview";
+import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import { WorkflowOutputNotice } from "@/features/workflows/workflow-output-notice";
 import { WorkflowOutputTables } from "@/features/workflows/workflow-output-tables";
 import { WorkflowOutputValue } from "@/features/workflows/workflow-output-value";
@@ -386,6 +387,13 @@ export function WorkflowOutputPane({
 	const { form, runs, shown, isListError, refetchList } =
 		useWorkflowRunContext();
 	const { start, isBusy } = useStartWorkflowRun();
+	const view = useWorkflowView();
+	const isGraphPending =
+		view.kind === "run" &&
+		view.graph === undefined &&
+		view.unreadable === undefined &&
+		!view.isNotFound &&
+		!view.isError;
 	const node =
 		selected === undefined || form === null
 			? undefined
@@ -402,6 +410,12 @@ export function WorkflowOutputPane({
 					<PlayIcon />
 					{t`Save and run`}
 				</Button>
+			</div>
+		);
+	if (isGraphPending)
+		return (
+			<div className="p-4">
+				<Skeletons />
 			</div>
 		);
 	if (node === undefined || form === null)
