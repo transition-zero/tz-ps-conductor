@@ -64,6 +64,10 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
 }
 
 
+def is_parsable_module(module: str, announced: frozenset[str]) -> bool:
+    return module in announced or module in _WORKFLOW_NAMES
+
+
 def is_workflow_class(value: type) -> bool:
     return any(
         imported.value is value for names in _WORKFLOW_NAMES.values() for imported in names.values()
@@ -109,7 +113,7 @@ class _ImportCheck:
             raise self.source.build_refusal(
                 statement, "a generated module names each module in full"
             )
-        if module not in self.announced and module not in _WORKFLOW_NAMES:
+        if not is_parsable_module(module, self.announced):
             raise self.source.build_unannounced_module_refusal(
                 statement,
                 f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "

@@ -1873,3 +1873,80 @@ def test_a_saved_function_that_answers_the_version_it_saved_reads_back_unchanged
     # Assert
     assert answered.status_code == 200, answered.text
     assert answered.json()["workflow"] == sent
+
+
+_LABEL_HELPERS = """
+from tz_ps_workflow import step
+
+from vendor_helpers.models import Label
+
+
+@step(name="helpers.keep", version=1)
+def keep_label(label: Label) -> Label:
+    return label
+"""
+
+_LABEL_STEPS = """
+from tz_ps_workflow import Recovery, step
+
+from vendor_helpers import Label
+
+
+@step(name="labels.first", version=1, recovery=Recovery.RECOMPUTE)
+def build_label(value: float) -> Label:
+    return Label("a")
+
+
+@step(name="labels.next", version=1, recovery=Recovery.RECOMPUTE)
+def build_next_label(label: Label) -> Label:
+    return label
+"""
+
+
+def test_a_loop_over_a_class_only_an_unannounced_module_gives_is_refused_by_check_and_save(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package(
+        "vendor-helpers",
+        {
+            "vendor_helpers.models": "class Label(str): ...\n",
+            "vendor_helpers.__init__": _LABEL_HELPERS,
+        },
+        {},
+    )
+    install_step_package("label-steps", {"label_steps": _LABEL_STEPS}, {"labels": "label_steps"})
+    form = {
+        "name": "labelled",
+        "variables": [{"name": "start", "type": "float"}],
+        "steps": [
+            {"kind": "step", "id": "first", "step": "labels.first", "input": {"$var": "start"}},
+            {
+                "kind": "loop_until",
+                "id": "relabel",
+                "max_passes": 2,
+                "on_limit": "stop",
+                "body": [
+                    {"kind": "step", "id": "next", "step": "labels.next"},
+                    {
+                        "kind": "finished_when",
+                        "condition": {
+                            "$compare": {"left": {"$pass_number": {}}, "operator": ">", "right": 1}
+                        },
+                        "value": {"$output": "next", "attributes": []},
+                    },
+                ],
+            },
+        ],
+    }
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    created = post(client, _WORKFLOWS, {"title": "Labels", "workflow": form})
+
+    # Assert
+    assert checked.status_code == 422, checked.text
+    assert checked.json()["type"].endswith("/step-not-available")
+    assert "'vendor_helpers'" in checked.json()["detail"]
+    assert created.status_code == 422, created.text
+    assert get(client, f"{_WORKFLOWS}/labelled").status_code == 404
