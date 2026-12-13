@@ -383,6 +383,10 @@ def _replay_call(block: _Block, node: WorkflowCallNode, catalog: _StepCatalog, p
             f"the function {node.function!r} takes no network first, so a call of it takes "
             "no input",
         )
+    if node.input is None:
+        raise InvalidWorkflowError(
+            f"{place}.input", "the input of a call is a reference to a network, not null"
+        )
     given = {} if node.arguments is MISSING else node.arguments
     first_name = next(iter(parameters), None)
     if node.input is not MISSING and first_type is Network and first_name in given:

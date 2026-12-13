@@ -274,6 +274,19 @@ def test_a_call_that_gives_its_network_as_input_and_as_an_argument_is_refused_at
     assert (refusal.step_id, refusal.parameter) == ("head-start", "net")
 
 
+def test_a_call_with_a_null_input_is_refused_at_the_input_and_takes_no_preceding_network() -> None:
+    # Arrange
+    form = copy.deepcopy(_TOP_UP_GAS)
+    form["steps"][1]["input"] = None
+
+    # Act
+    refusal = _refuse(form)
+
+    # Assert
+    assert refusal.location == "steps.1.input"
+    assert (refusal.step_id, refusal.parameter) == ("head-start", "net")
+
+
 def test_a_comparison_of_a_call_with_an_enum_member_replays_from_its_own_form() -> None:
     # Arrange
     pick = FunctionBody().add_parameter("policy", OnInfeasible).set_result(Var("policy"))
