@@ -350,7 +350,7 @@ here, in the same pull request.
 | 9 | Delete a workflow | Missing | None | later |
 | 10 | Delete a workflow run | Missing | Draft PRs #2016, #2011 | later |
 | 11 | Save a step's network output | Covered (`:save-step-output`, `saved-versions`) | — | later |
-| 12 | A rename moves the version history; whether the workflow's runs follow it is not stated. The menu rung checks, and if they stay under the old name, adds the fix here | Unknown | — | 10 |
+| 12 | A rename moves the version history; whether the workflow's runs follow it is not stated. The menu rung checks, and if they stay under the old name, adds the fix here | Checked by 10: missing. A run keeps the `workflow_name` it started under, so after a rename the runs list, `latest_run` and saved step outputs stay under the old name, and the one-live-run guard (an index on project and name) no longer holds a live run against the new name. Fix: a save that moves a workflow also moves the runs of its versions and their saved outputs | None | 10 (backend task) |
 | 13 | A workflow run's log (`GET /workflow-runs/{id}/log`), for a Log tab in the dock | Missing; only solves have `GET /runs/{id}/log` | None | later |
 | 14 | A run names the run it started from (`from_run_id` on `WorkflowRun`), for a "from run" column | Missing; only step records carry `reused_from_run_id` | None | later |
 | 15 | Whether authoring needs its own capability, apart from `workflow_runs` | Not needed while the engine serves the catalog and check | — | later |
@@ -370,6 +370,8 @@ here, in the same pull request.
 | 39 | A preview names each field of a model's value with a display label, so `is_feasible` can be translated; today the client reads the Python name with `_` as a space | Missing: `StepPreview.value` carries field names only | None | later |
 | 37 | A run accepts an Enum input given as its member name or value in JSON, so a start or a Run from can set one | Missing: the override path checks strictly and demands the Enum member itself, which JSON cannot carry; every string spelling is refused, on a fresh start as on a Run from, so an Enum input cannot be overridden | None | later; 7 starts an Enum input at the earlier run's value only by omitting it, and a refused one cannot be recovered |
 | 40 | A run names the key it ran to (`up_to`) and the key it started from (`from_step_key`, beside row 14's `from_run_id`), so a row of Earlier runs reads "Cancelled · to raise-loop/2" as mockup 15 draws it | Missing: `WorkflowRun` carries neither; only the start's body names them | None | later; 9 shows the run's `note` for a failed or stopped run, and its elapsed time otherwise |
+| 41 | A copy from a document (`StoredWorkflowCopy` taking a `workflow` form), so Make a copy can carry the draft's unsaved changes, or copy an unsaved draft | Missing: a copy takes a stored version only | None | later; 10 copies the stored version and leaves the changes with the original |
+| 42 | A rename that writes no version and needs no document (`POST …/workflows/{name}:rename`, as `WorkflowWarehouse.rename` does), so a rename adds no version to the history and a workflow whose code no longer reads back can still be renamed | Missing over HTTP: a rename is a save whose document names the new workflow, so it writes a version and needs the form | None | later; 10 renames by save and refuses an unreadable workflow with its reason |
 
 ## Rungs
 

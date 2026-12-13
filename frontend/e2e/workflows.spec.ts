@@ -758,3 +758,125 @@ test("views an earlier run and runs from its step", async ({
 	await page.getByRole("tab", { name: "Runs" }).click();
 	await expect(runs.getByRole("link")).toHaveCount(3);
 });
+
+test("renames a workflow and makes a copy", async ({ page, request }) => {
+	test.setTimeout(240_000);
+	// Arrange
+	const project = `rename-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const posted = async (path: string, data: object, headers = {}) => {
+		const answer = await request.post(path, { data, headers });
+		await expect(answer).toBeOK();
+		return answer.json();
+	};
+	await posted("/api/projects", { name: project });
+	await posted(`/api/projects/${project}/networks`, {
+		name: "grid",
+		framework: "PyPSA",
+		timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
+	});
+	const create = (type: string, name: string, body: object) => ({
+		op: "create",
+		type,
+		name,
+		body,
+	});
+	await posted(`/api/projects/${project}/networks/grid/components:batch`, {
+		operations: [
+			create("carriers", "gas", { co2_emissions: 0.2 }),
+			create("buses", "north", { x: 10, y: 54 }),
+			create("generators", "gas-north", {
+				bus: "north",
+				carrier: "gas",
+				p_nom: 300,
+				marginal_cost: 50,
+			}),
+			create("loads", "demand", { bus: "north", p_set: 100 }),
+		],
+		title: "Seed",
+	});
+	const stored = await posted(`/api/projects/${project}/workflows`, {
+		title: "run-demo",
+		workflow: {
+			name: "run-demo",
+			variables: [
+				{
+					name: "base",
+					type: "NetworkRef",
+					framework: "pypsa",
+					default: { project, name: "grid" },
+				},
+			],
+			steps: [
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+			],
+		},
+	});
+	const run = await posted(
+		`/api/projects/${project}/workflows/run-demo/runs`,
+		{},
+		{ "If-Match": `"${stored.version.version_id}"` },
+	);
+	await expect
+		.poll(
+			async () =>
+				(await (await request.get(`/api/workflow-runs/${run.id}`)).json())
+					.status,
+			{ timeout: 60_000 },
+		)
+		.toBe("succeeded");
+	await page.goto(`/projects/${project}/workflows/run-demo`);
+	const inputs = page.getByRole("group", { name: "Inputs" });
+	await inputs.getByRole("button", { name: "Add input" }).click();
+	await page.getByRole("menuitem", { name: "Number", exact: true }).click();
+	await expect(page.getByText("Unsaved · 1 change")).toBeVisible();
+
+	// Act
+	await page.getByRole("button", { name: "Workflow menu" }).click();
+	await page.getByRole("menuitem", { name: "Rename…" }).click();
+	const rename = page.getByRole("dialog", { name: "Rename workflow" });
+	await rename.getByLabel("Name").fill("run-demo-2");
+	await rename.getByRole("button", { name: "Rename" }).click();
+
+	// Assert
+	await expect(page).toHaveURL(
+		new RegExp(`/projects/${project}/workflows/run-demo-2(\\?|$)`),
+	);
+	await expect(page.getByText("Unsaved · 1 change")).toBeVisible();
+	await page.getByRole("tab", { name: "Runs" }).click();
+	await expect(
+		page
+			.getByRole("list", { name: "Earlier runs" })
+			.getByRole("link", { name: new RegExp(`^${run.id.slice(0, 8)}`) }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Save version" }).click();
+	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+	// Act
+	await page.getByRole("button", { name: "Workflow menu" }).click();
+	await page.getByRole("menuitem", { name: "Make a copy…" }).click();
+	const copy = page.getByRole("dialog", { name: "Make a copy of run-demo-2" });
+	await expect(copy.getByLabel("Name")).toHaveValue("run-demo-2-copy");
+	await copy.getByRole("button", { name: "Make a copy" }).click();
+
+	// Assert
+	await expect(page).toHaveURL(
+		new RegExp(`/projects/${project}/workflows/run-demo-2-copy(\\?|$)`),
+	);
+	await expect(
+		page.getByRole("button", { name: "V1, open versions" }),
+	).toBeVisible();
+	await expect(page.getByText(/Unsaved/)).toHaveCount(0);
+	await page.goto(`/projects/${project}`);
+	const grid = page.getByRole("grid", { name: "Workflows" });
+	await expect(grid.getByText("run-demo-2", { exact: true })).toBeVisible();
+	await expect(
+		grid.getByText("run-demo-2-copy", { exact: true }),
+	).toBeVisible();
+	await expect(grid.getByText("run-demo", { exact: true })).toHaveCount(0);
+});
