@@ -32,6 +32,7 @@ import {
 	updateNode,
 } from "@/features/workflows/form";
 import {
+	describeSignature,
 	findFlowingAt,
 	findScope,
 	referenceType,
@@ -41,6 +42,7 @@ import {
 import {
 	type Blocked,
 	keepLowerReading,
+	matchType,
 	nameFlowing,
 	readsByPosition,
 } from "@/features/workflows/steps";
@@ -154,7 +156,8 @@ export const listCallableFunctions = (
 	);
 
 /**
- * The form with a call of `name` at `place`, reading by position what flows in, and
+ * The form with a call of `name` at `place`, reading by position what flows in, or the
+ * field of the node above that holds the `Network` the function takes first, and
  * giving no argument, so the check names each one a call must give. The node below
  * keeps reading what it read (`keepLowerReading`).
  */
@@ -166,7 +169,23 @@ export function insertCall(
 	signatures: ReadonlyMap<string, WorkflowFunctionSignature>,
 ): { form: WorkflowForm; id: string } | Blocked {
 	const id = buildNodeId(form, name, listTakenIds(form, place.block));
-	const next = insertNode(form, place, { kind: "call", id, function: name });
+	const [first] = describeSignature(form, name, signatures)?.parameters ?? [];
+	const { type } = findFlowingAt(form, steps, place, signatures);
+	const read = nameFlowing(form, place);
+	const via =
+		first === undefined ||
+		first.is_keyword_only ||
+		type === undefined ||
+		read === undefined ||
+		!("$output" in read)
+			? undefined
+			: matchType(type, first.type)?.via;
+	const next = insertNode(form, place, {
+		kind: "call",
+		id,
+		function: name,
+		...(via !== undefined && { input: { ...read, attributes: [via] } }),
+	});
 	const kept = keepLowerReading(
 		form,
 		next,

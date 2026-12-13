@@ -993,8 +993,6 @@ test("builds a function, calls it twice and runs from inside a call", async ({
 	await add("Add a step at the end", "Loop until…");
 	await add("Add a step at the end of loop", "Solve");
 	await add("Add a step at the end of loop", "add-gas");
-	await dock.getByRole("button", { name: "Choose what net reads" }).click();
-	await page.getByRole("option", { name: /^solve\.network/ }).click();
 	await dock.getByLabel("Mw", { exact: true }).fill("20");
 	const loop = tree.getByRole("treeitem", { name: /^Loop until loop/ });
 	await loop

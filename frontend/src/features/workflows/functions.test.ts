@@ -401,6 +401,35 @@ test("adds a call with only its required arguments left out", () => {
 	});
 });
 
+test("gives a call after a Solve the network the Solve holds", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+		],
+	};
+
+	// Act
+	const inserted = insertCall(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		"add-gas",
+		SIGNATURES,
+	);
+
+	// Assert
+	if ("blockedBy" in inserted) throw new Error("the call was refused");
+	expect(findNode(inserted.form, inserted.id)).toEqual({
+		kind: "call",
+		id: inserted.id,
+		function: "add-gas",
+		input: { $output: "solve", attributes: ["network"] },
+	});
+});
+
 test("never names a function's step recorded or output", () => {
 	// Arrange
 	const recorded: WorkflowFunction = {

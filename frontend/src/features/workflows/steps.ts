@@ -219,9 +219,16 @@ export function matchInput(
 	type: WorkflowStepValueType,
 ): { via?: string } | undefined {
 	const input = findInputParameter(step);
-	if (input === undefined) return undefined;
-	if (isFitting(type, input.type)) return {};
-	const field = type.fields?.find((held) => isFitting(held.type, input.type));
+	return input === undefined ? undefined : matchType(type, input.type);
+}
+
+/** How a value of `type` fills `wants`: itself (`{}`), the field named `via`, else undefined. */
+export function matchType(
+	type: WorkflowStepValueType,
+	wants: WorkflowStepValueType,
+): { via?: string } | undefined {
+	if (isFitting(type, wants)) return {};
+	const field = type.fields?.find((held) => isFitting(held.type, wants));
 	return field === undefined ? undefined : { via: field.name };
 }
 
