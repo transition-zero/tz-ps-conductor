@@ -191,7 +191,11 @@ export function WorkflowStepPicker({
 		if (id === undefined) return;
 		const added = id;
 		void navigate({
-			search: (prev) => ({ ...prev, step: joinPath(prefix, added) }),
+			search: (prev) => ({
+				...prev,
+				step: joinPath(prefix, added),
+				function: undefined,
+			}),
 			replace: true,
 		});
 		onDone(added);

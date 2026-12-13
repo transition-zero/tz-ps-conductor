@@ -49,7 +49,12 @@ export function WorkflowOutputTablesMenu({
 							onClick={() => {
 								openTableOf(id, table.name);
 								void navigate({
-									search: (prev) => ({ ...prev, tab: "output", step: id }),
+									search: (prev) => ({
+										...prev,
+										tab: "output",
+										step: id,
+										function: undefined,
+									}),
 									replace: true,
 								});
 							}}

@@ -1,15 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
-import { getListWorkflowParameterTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import type { ColumnCall } from "@/features/workflows/layout";
 import { keyedProblems } from "@/features/workflows/problems";
-import { describeSignature, parameterType } from "@/features/workflows/scope";
-import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
+import { useFunctionWords } from "@/features/workflows/use-function-words";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
-import { useTypeWords } from "@/features/workflows/use-type-words";
-import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
 	useFoldScope,
 	useIsFolded,
@@ -31,36 +26,14 @@ import { ChevronRightIcon, FunctionSquareIcon } from "@/ui/icons";
 /** What a call's open frame says it calls: the signature, with the server's type labels. */
 function useCallWords(item: ColumnCall): string {
 	const { t } = useLingui();
-	const { form } = useWorkflowEditing();
-	const signatures = useFunctionSignatures();
-	const typeWords = useTypeWords();
-	const types = useQuery({
-		...getListWorkflowParameterTypesQueryOptions(),
-		staleTime: "static",
-	}).data?.items;
+	const functionWords = useFunctionWords();
 	const { fn } = item;
 	if (fn === undefined) return t`calls a function this workflow does not have`;
-	const labelOf = (type: string) =>
-		types?.find((held) => held.name === type)?.label ?? type;
-	const output =
-		form === null
-			? undefined
-			: describeSignature(form, fn.name, signatures)?.output;
-	const outputType = types?.find(
-		(held) =>
-			output !== undefined &&
-			!output.is_nullable &&
-			parameterType({ name: held.name, type: held.name }).kind === output.kind,
-	);
-	const result =
-		outputType === undefined ? typeWords(output) : outputType.label;
-	const parameters = fn.parameters
-		.map((parameter, index) =>
-			index === 0 && parameterType(parameter).kind === "network"
-				? parameter.name
-				: `${parameter.name}: ${labelOf(parameter.type)}`,
-		)
-		.join(", ");
+	const { input, parameters: listed, result } = functionWords(fn);
+	const parameters = [
+		...(input === undefined ? [] : [input]),
+		...listed.map((parameter) => `${parameter.name}: ${parameter.type}`),
+	].join(", ");
 	const name = fn.name;
 	return t`calls ${name}(${parameters}) → ${result}`;
 }

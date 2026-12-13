@@ -6,9 +6,14 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
-import { ROOT } from "@/features/workflows/form";
-import { buildColumn, listFoldable } from "@/features/workflows/layout";
-import { findPathNode, listPathOwners } from "@/features/workflows/run-keys";
+import { functionOf, ROOT } from "@/features/workflows/form";
+import { readFunctions } from "@/features/workflows/functions";
+import {
+	buildColumn,
+	buildFunctionColumn,
+	listFoldable,
+} from "@/features/workflows/layout";
+import { isUse, listPathOwners } from "@/features/workflows/run-keys";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import {
 	isFoldedIn,
@@ -18,12 +23,15 @@ import {
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
 import { useWorkflowPicker } from "@/features/workflows/use-workflow-picker";
+import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
-import { scrollToNode } from "@/features/workflows/utils";
+import { moveInTree, scrollToNode } from "@/features/workflows/utils";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowDragAnnouncer } from "@/features/workflows/workflow-drag-announcer";
 import { WorkflowDragPreview } from "@/features/workflows/workflow-drag-preview";
+import { WorkflowFunctionFrame } from "@/features/workflows/workflow-function-frame";
+import { WorkflowFunctionsStrip } from "@/features/workflows/workflow-functions-strip";
 import { WorkflowInputs } from "@/features/workflows/workflow-inputs";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -35,12 +43,21 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const scope = useFoldScope();
 	const { project, name, version, run } = scope;
 	const selected = routeApi.useSearch({ select: (search) => search.step });
+	const selectedFunction = routeApi.useSearch({
+		select: (search) => search.function,
+	});
+	const problems = useWorkflowProblemsContext()?.problems;
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const column = buildColumn(form, steps);
 	const [focused, setFocused] = useState<string>();
 	const [toFocus, setToFocus] = useState<string>();
 	useEffect(() => () => useWorkflowPicker.getState().setOpenAt(undefined), []);
-	const foldable = listFoldable(column);
+	const foldable = [
+		...listFoldable(column),
+		...readFunctions(form).flatMap((fn) =>
+			listFoldable(buildFunctionColumn(form, fn.name, steps).items),
+		),
+	];
 	const drawnEntries = JSON.stringify(
 		foldable.map((each) => (each.isCall ? openEntry(each.path) : each.path)),
 	);
@@ -86,20 +103,29 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 			isFoldedIn(folds, scope, owner.path, owner.isCall ? "call" : "frame"),
 		)?.path ?? path;
 	const held = [focused, selected].find(
-		(path) => path !== undefined && findPathNode(form, path) !== undefined,
+		(path) => path !== undefined && isUse(form, path),
 	);
 	const stop = held === undefined ? column[0]?.path : drawn(held);
+	const framed = readFunctions(form)
+		.map((fn) => fn.name)
+		.filter(
+			(name) =>
+				name === selectedFunction ||
+				(selected !== undefined &&
+					functionOf(form, selected.split("/")[0] ?? selected) === name) ||
+				problems?.some((problem) => problem.functionName === name),
+		);
 	const clear = (event?: MouseEvent) => {
 		if (
 			event?.target instanceof Element &&
 			(!event.currentTarget.contains(event.target) ||
 				event.target.closest(
-					"[data-slot=scroll-area-scrollbar], [data-slot=scroll-area-corner], [data-slot=workflow-inputs]",
+					"[data-slot=scroll-area-scrollbar], [data-slot=scroll-area-corner], [data-slot=workflow-inputs], [data-slot=workflow-functions], [data-slot=workflow-function-frame]",
 				))
 		)
 			return;
 		void navigate({
-			search: (prev) => ({ ...prev, step: undefined }),
+			search: (prev) => ({ ...prev, step: undefined, function: undefined }),
 			replace: true,
 		});
 	};
@@ -110,84 +136,62 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 			onClick={clear}
 		>
 			<div className="flex min-h-full min-w-fit flex-col items-start p-6">
-				<WorkflowInputs variables={form.variables} />
-				{column.length === 0 ? (
-					<WorkflowTreeStop
-						value={{ id: undefined, move: setFocused, focus: setToFocus }}
+				<WorkflowTreeStop
+					value={{
+						id: column.length === 0 ? undefined : stop,
+						move: setFocused,
+						focus: setToFocus,
+					}}
+				>
+					<DragDropProvider
+						// Its handle attributes would give each node a second tab stop and
+						// a role the tree does not have; the announcer speaks for it.
+						plugins={(defaults) =>
+							defaults.filter((plugin) => plugin !== Accessibility)
+						}
 					>
-						<WorkflowAddGap
-							gap={{ block: ROOT, after: null }}
-							label={t`Add the first step`}
-							isEnd
-							isTabStop
-						>
-							<span
-								aria-hidden
-								className="ms-10 self-end text-sm text-foreground-faint"
-							>{t`Add the first step.`}</span>
-						</WorkflowAddGap>
-					</WorkflowTreeStop>
-				) : (
-					<WorkflowTreeStop
-						value={{ id: stop, move: setFocused, focus: setToFocus }}
-					>
-						<DragDropProvider
-							// Its handle attributes would give each node a second tab stop and
-							// a role the tree does not have; the announcer speaks for it.
-							plugins={(defaults) =>
-								defaults.filter((plugin) => plugin !== Accessibility)
-							}
-						>
+						<WorkflowInputs variables={form.variables} />
+						<WorkflowFunctionsStrip form={form} />
+						{framed.map((name) => (
+							<WorkflowFunctionFrame key={name} name={name} />
+						))}
+						{column.length === 0 ? (
+							<WorkflowAddGap
+								gap={{ block: ROOT, after: null }}
+								label={t`Add the first step`}
+								isEnd
+								isTabStop
+							>
+								<span
+									aria-hidden
+									className="ms-10 self-end text-sm text-foreground-faint"
+								>{t`Add the first step.`}</span>
+							</WorkflowAddGap>
+						) : (
 							<div
 								role="tree"
 								aria-label={t`Workflow steps`}
-								onKeyDown={(event) => {
-									// A popover's keys bubble here through the portal.
-									if (
-										!(event.target instanceof Node) ||
-										!event.currentTarget.contains(event.target)
-									)
-										return;
-									if (
-										event.defaultPrevented ||
-										event.altKey ||
-										event.metaKey ||
-										event.ctrlKey ||
-										event.shiftKey
-									)
-										return;
-									if (event.key === "Escape") clear();
-									if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
-										return;
-									const items = [
-										...event.currentTarget.querySelectorAll<HTMLElement>(
-											"[role=treeitem]",
-										),
-									];
-									const active = document.activeElement;
-									const at =
-										active instanceof HTMLElement ? items.indexOf(active) : -1;
-									const next = items[at + (event.key === "ArrowDown" ? 1 : -1)];
-									if (at === -1 || next === undefined) return;
-									event.preventDefault();
-									next.focus();
-								}}
+								onKeyDown={(event) => moveInTree(event, () => clear())}
 								className="flex w-full flex-1 flex-col items-start"
 							>
 								<WorkflowBlock
 									block={{ ref: ROOT, prefix: "", items: column }}
 								/>
+							</div>
+						)}
+						{(column.length > 0 || framed.length > 0) && (
+							<>
 								<DragOverlay dropAnimation={null}>
 									{(source) => <WorkflowDragPreview path={String(source.id)} />}
 								</DragOverlay>
-							</div>
-							<WorkflowDragAnnouncer />
-							<p id={DRAG_HELP_ID} hidden>
-								{t`Drag with the pointer to move this step. Its menu moves it from the keyboard.`}
-							</p>
-						</DragDropProvider>
-					</WorkflowTreeStop>
-				)}
+								<WorkflowDragAnnouncer />
+								<p id={DRAG_HELP_ID} hidden>
+									{t`Drag with the pointer to move this step. Its menu moves it from the keyboard.`}
+								</p>
+							</>
+						)}
+					</DragDropProvider>
+				</WorkflowTreeStop>
 			</div>
 		</ScrollArea>
 	);

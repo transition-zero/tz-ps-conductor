@@ -3,6 +3,7 @@ import { ON_MAC } from "@/features/drafts/constants";
 import {
 	findPathNode,
 	hasOutput,
+	isUse,
 	splitPath,
 } from "@/features/workflows/run-keys";
 import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
@@ -50,7 +51,11 @@ export function WorkflowNodeToolbar({
 	const run = useWorkflowNodeRun(path);
 	const isOutputShown = useWorkflowOutputShown(path);
 	const showOutput = useWorkflowPasses((state) => state.showOutput);
-	const kind = form === null ? undefined : findPathNode(form, path)?.kind;
+	// A function's step in its own frame is no use, so it has no output.
+	const kind =
+		form === null || !isUse(form, path)
+			? undefined
+			: findPathNode(form, path)?.kind;
 	const hasStepOutput = hasOutput(run?.node?.status, kind);
 	const { start, isBusy } = useStartWorkflowRun();
 	const target = useWorkflowRunTarget(path);

@@ -19,7 +19,7 @@ export function useWorkflowReveal(): (path: string) => void {
 	return (path) => {
 		if (form !== null) unfoldPath(scope, form, path);
 		void navigate({
-			search: (prev) => ({ ...prev, step: path }),
+			search: (prev) => ({ ...prev, step: path, function: undefined }),
 			replace: true,
 		}).then(() => scrollToNode(path));
 	};

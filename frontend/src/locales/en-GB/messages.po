@@ -1384,6 +1384,10 @@ msgstr "{head} {unit}"
 msgid "{head} and {last}"
 msgstr "{head} and {last}"
 
+#: src/features/workflows/workflow-function-frame.tsx
+msgid "{heading} → {result}"
+msgstr "{heading} → {result}"
+
 #: src/features/series/fit.ts
 msgid "{held, plural, =1 {The file ends at {end}, so the last timestep holds its last value.} one {The file ends at {end}, so the last # timestep holds its last value.} other {The file ends at {end}, so the last # timesteps hold its last value.}}"
 msgstr "{held, plural, =1 {The file ends at {end}, so the last timestep holds its last value.} one {The file ends at {end}, so the last # timestep holds its last value.} other {The file ends at {end}, so the last # timesteps hold its last value.}}"
@@ -2427,6 +2431,10 @@ msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 #: src/features/visualisation/markdown-card.tsx
 msgid "{used} of {most} characters"
 msgstr "{used} of {most} characters"
+
+#: src/features/workflows/workflow-functions-strip.tsx
+msgid "{uses, plural, =0 {unused} one {# use} other {# uses}}"
+msgstr "{uses, plural, =0 {unused} one {# use} other {# uses}}"
 
 #: src/features/visualisation/filters.ts
 msgid "{value} {unit}"
@@ -6341,6 +6349,10 @@ msgctxt "a completion's kind"
 msgid "function"
 msgstr "function"
 
+#: src/features/workflows/workflow-functions-strip.tsx
+msgid "Functions"
+msgstr "Functions"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "generator"
@@ -7826,6 +7838,10 @@ msgstr "New chart"
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "New dashboard"
 msgstr "New dashboard"
+
+#: src/features/workflows/workflow-functions-strip.tsx
+msgid "New function"
+msgstr "New function"
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "New Markdown"
@@ -10716,6 +10732,10 @@ msgstr "Step id"
 #: src/features/workflows/workflow-reference-menu.tsx
 msgid "Steps above"
 msgstr "Steps above"
+
+#: src/features/workflows/workflow-function-frame.tsx
+msgid "Steps of {name}"
+msgstr "Steps of {name}"
 
 #: src/features/workflows/workflow-run-steps.tsx
 msgid "Steps of the run"

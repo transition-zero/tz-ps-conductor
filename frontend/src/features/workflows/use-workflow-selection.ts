@@ -31,7 +31,7 @@ export function useWorkflowSelection(path: string) {
 	const navigate = routeApi.useNavigate();
 	const select = () =>
 		void navigate({
-			search: (prev) => ({ ...prev, step: path }),
+			search: (prev) => ({ ...prev, step: path, function: undefined }),
 			replace: true,
 		});
 	return {

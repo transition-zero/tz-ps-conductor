@@ -55,7 +55,7 @@ export function useWorkflowNodeActions(path: string) {
 	const select = (next: string) => {
 		const at = joinPath(prefix, next);
 		void navigate({
-			search: (prev) => ({ ...prev, step: at }),
+			search: (prev) => ({ ...prev, step: at, function: undefined }),
 			replace: true,
 		});
 		stop.focus(at);
