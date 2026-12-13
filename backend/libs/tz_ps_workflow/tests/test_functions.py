@@ -304,11 +304,30 @@ def test_a_module_whose_function_another_function_calls_before_it_is_defined_is_
     steps: types.ModuleType, tmp_path: Path
 ) -> None:
     # Arrange
-    text = _write(_build_workflow(steps), tmp_path).replace("add_twice(", "add_thrice(", 1)
+    add_four = (
+        FunctionBody()
+        .add_parameter("value", float)
+        .add_parameter("path", str)
+        .add_call("first-twice", "add-twice", value=Var("value"), path=Var("path"))
+        .add_call("second-twice", "add-twice", value=Output("first-twice"), path=Var("path"))
+        .set_result(Output("second-twice"))
+    )
+    workflow = _build_typed_workflow(steps).add_function("add-four", add_four)
+    text = _write(workflow, tmp_path)
+    callee = text.index("def add_twice(")
+    caller = text.index("def add_four(")
+    swapped = (
+        text[:callee]
+        + text[caller:].rstrip("\n")
+        + "\n\n\n"
+        + text[callee:caller].rstrip("\n")
+        + "\n"
+    )
+    parse_generated_text(text)
 
     # Act / Assert
-    with pytest.raises(NotGeneratedCodeError):
-        parse_generated_text(text)
+    with pytest.raises(NotGeneratedCodeError, match="no function before it defines"):
+        parse_generated_text(swapped)
 
 
 def test_a_loop_inside_a_function_passes_the_function_parameters_it_reads(
