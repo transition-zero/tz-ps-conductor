@@ -268,6 +268,11 @@ test("stays with changes not yet written, and says the workflow was renamed", as
 			"raise-gas was renamed to raise-gas-price in another window.",
 		),
 	).toBeVisible();
+	expect(
+		screen.getByText(
+			"Copy what you need from the changes made here, then discard them.",
+		),
+	).toBeVisible();
 	expect(router.state.location.pathname).toBe(
 		"/projects/Demo/workflows/raise-gas",
 	);

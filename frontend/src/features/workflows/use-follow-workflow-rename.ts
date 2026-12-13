@@ -45,7 +45,7 @@ export function useFollowWorkflowRename(
 				if (Object.hasOwn(unwritten, historyKey(project, workflow, opens))) {
 					toast.add({
 						title: t`${workflow} was renamed to ${renamed.to} in another window.`,
-						description: t`Save or discard the changes made here.`,
+						description: t`Copy what you need from the changes made here, then discard them.`,
 						type: "warning",
 					});
 					return;

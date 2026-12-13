@@ -4407,6 +4407,10 @@ msgstr "Copy the log"
 msgid "Copy the run id"
 msgstr "Copy the run id"
 
+#: src/features/workflows/use-follow-workflow-rename.ts
+msgid "Copy what you need from the changes made here, then discard them."
+msgstr "Copy what you need from the changes made here, then discard them."
+
 #: src/components/data-grid/range-menu.tsx
 msgid "Copy with headers"
 msgstr "Copy with headers"
@@ -9717,10 +9721,6 @@ msgstr "Save draft…"
 #: src/features/runs/solve-form.tsx
 msgid "Save only"
 msgstr "Save only"
-
-#: src/features/workflows/use-follow-workflow-rename.ts
-msgid "Save or discard the changes made here."
-msgstr "Save or discard the changes made here."
 
 #: src/features/series/series-page-download.tsx
 msgid "Save the draft before downloading."
