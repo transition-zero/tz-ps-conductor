@@ -6322,6 +6322,10 @@ msgctxt "a completion's kind"
 msgid "function"
 msgstr "function"
 
+#: src/features/workflows/workflow-functions-banner.tsx
+msgid "Functions are edited in code for now."
+msgstr "Functions are edited in code for now."
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "generator"
@@ -11974,6 +11978,10 @@ msgstr "This workflow changed since you opened it."
 #: src/features/workflows/use-start-workflow-run.ts
 msgid "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
 msgstr "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
+
+#: src/features/workflows/workflow-functions-banner.tsx
+msgid "This workflow has functions, so it opens read-only."
+msgstr "This workflow has functions, so it opens read-only."
 
 #: src/features/workflows/workflow-output-pane.tsx
 msgid "This workflow has not run yet."

@@ -116,6 +116,14 @@ export function countSteps(node: WorkflowNode): number {
 	);
 }
 
+export function holdsFunctions(form: WorkflowForm): boolean {
+	let found = (form.functions?.length ?? 0) > 0;
+	walk(form.steps, ROOT, (node) => {
+		if (node.kind === "call") found = true;
+	});
+	return found;
+}
+
 export const isStepId = (id: string) => STEP_ID.test(id);
 
 /** The ids a new node may not take: every node's, and every id a `$output` still names. */
