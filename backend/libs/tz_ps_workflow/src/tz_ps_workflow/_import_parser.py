@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Final
 
-from tz_ps_models import NetworkRef
+from tz_ps_models import NetworkRef, VersionId
 
 from tz_ps_conductor import Network
 from tz_ps_workflow import three_valued
@@ -42,7 +42,10 @@ RUN_FUNCTION: Final = ImportedName("tz_ps_workflow", "run_function", None)
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     "typing": {"Annotated": ImportedName("typing", "Annotated", Annotated)},
     "tz_ps_conductor": {"Network": ImportedName("tz_ps_conductor", "Network", Network)},
-    "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
+    "tz_ps_models": {
+        "NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef),
+        "VersionId": ImportedName("tz_ps_models", "VersionId", VersionId),
+    },
     "tz_ps_workflow": {
         "Finished": FINISHED,
         "LoopPass": LOOP_PASS,
@@ -59,6 +62,12 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
         for function in THREE_VALUED_FUNCTIONS.values()
     },
 }
+
+
+def is_workflow_class(value: type) -> bool:
+    return any(
+        imported.value is value for names in _WORKFLOW_NAMES.values() for imported in names.values()
+    )
 
 
 @dataclass(frozen=True)

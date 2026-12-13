@@ -1834,3 +1834,42 @@ def test_a_saved_function_whose_result_may_be_none_reads_back_unchanged(
     # Assert
     assert answered.status_code == 200, answered.text
     assert answered.json()["workflow"] == sent
+
+
+def test_a_saved_function_that_answers_the_version_it_saved_reads_back_unchanged(
+    client: TestClient,
+) -> None:
+    # Arrange
+    sent = _build_function_form(
+        functions=[
+            {
+                "name": "save-once",
+                "parameters": [{"name": "net", "type": "Network"}],
+                "steps": [
+                    {"kind": "step", "id": "ref", "step": "testing.build_network_ref"},
+                    {
+                        "kind": "step",
+                        "id": "write",
+                        "step": "workflow.save",
+                        "input": {"$param": "net"},
+                        "keywords": {"as_new_version_of": {"$output": "ref", "attributes": []}},
+                    },
+                ],
+                "result": {"$output": "write", "attributes": ["version_id"]},
+            }
+        ],
+        steps=[
+            {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+            {"kind": "call", "id": "head-save", "function": "save-once"},
+        ],
+    )
+    assert _check(client, sent)["refusal"] is None
+    created = post(client, _WORKFLOWS, {"title": "Saves", "workflow": sent})
+    assert created.status_code == 201, created.text
+
+    # Act
+    answered = get(client, f"{_WORKFLOWS}/{_FUNCTION_NAME}")
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["workflow"] == sent

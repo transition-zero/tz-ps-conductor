@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from tz_ps_models import StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
+from tz_ps_testing.workflow_steps import build_network_ref
 from tz_ps_workflow import (
     Branch,
     FunctionBody,
@@ -20,6 +21,7 @@ from tz_ps_workflow import (
     StepValueKind,
     TypeMismatchError,
     UnknownArgumentError,
+    UnsupportedLoopTypeError,
     Var,
     VariableNotFoundError,
     Workflow,
@@ -34,7 +36,7 @@ from tz_ps_workflow.errors import (
     UnknownFunctionError,
 )
 from tz_ps_workflow.graph import NodeStatus
-from tz_ps_workflow.steps import Add, load, solve, update_component
+from tz_ps_workflow.steps import Add, load, save, solve, update_component
 
 from tz_ps_conductor import Network
 
@@ -783,6 +785,58 @@ def test_a_function_whose_result_may_be_none_reads_back_into_the_same_text(
     # Assert
     assert "def solve_once(net: Network) -> float | None:" in text
     assert _read_back(text, tmp_path) == text
+
+
+def test_a_function_that_answers_the_version_it_saved_reads_back_into_the_same_text(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    saved = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("ref", build_network_ref)
+        .add_step("write", save, Var("net"), as_new_version_of=Output("ref"))
+        .set_result(Output("write").version_id)
+    )
+    workflow = Workflow("saves").add_function("save-once", saved)
+
+    # Act
+    text = _write(workflow, tmp_path)
+
+    # Assert
+    assert "def save_once(net: Network) -> VersionId | None:" in text
+    assert _read_back(text, tmp_path) == text
+
+
+_TAG_STEPS = """\
+from fn_tags.tags import Tag
+from tz_ps_workflow import step
+
+
+@step(name="fn.tag", version=1)
+def tag(value: float) -> Tag:
+    return Tag(str(value))
+"""
+
+
+def test_a_function_whose_result_is_a_class_the_module_cannot_import_is_refused(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    modules = {"fn_tags.tags": "class Tag(str): ...\n", "fn_tags.steps": _TAG_STEPS}
+    install_step_package("fn-tags", modules, {"fn": "fn_tags.steps"})
+    steps = importlib.import_module("fn_tags.steps")
+    tagged = (
+        FunctionBody().add_parameter("value", float).add_step("tag-it", steps.tag, Var("value"))
+    )
+    workflow = Workflow("tags")
+
+    # Act
+    with pytest.raises(UnsupportedLoopTypeError, match="'tag-once'.*Tag") as refusal:
+        workflow.add_function("tag-once", tagged.set_result(Output("tag-it")))
+
+    # Assert
+    assert "cannot name that type" in str(refusal.value)
 
 
 def test_a_first_condition_whose_branches_call_a_function_of_no_network_needs_no_step_before(
