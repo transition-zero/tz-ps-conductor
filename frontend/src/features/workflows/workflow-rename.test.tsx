@@ -701,6 +701,77 @@ test("renames an unsaved draft in this browser only", async () => {
 	).toBe("sweep-carbon");
 });
 
+test("refuses a draft's rename to a stored name submitted before the workflow names load", async () => {
+	// Arrange
+	serve();
+	let release = () => {};
+	const loading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListWorkflowsMockHandler(async () => {
+			await loading;
+			return {
+				items: Object.values(stored).map(({ name, version }) => ({
+					name,
+					version,
+					latest_run: null,
+				})),
+			};
+		}),
+	);
+	await act(async () => {
+		await useWorkflowDrafts.getState().create("Demo", "sweep", {
+			name: "sweep",
+			variables: [],
+			steps: [],
+		});
+	});
+	await open("?draft=true", "sweep");
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "retire-coal");
+	release();
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"This project already has a workflow named retire-coal.",
+		),
+	).toBeVisible();
+});
+
+test("keeps a draft under its name when the workflow names will not load", async () => {
+	// Arrange
+	serve();
+	server.use(
+		getListWorkflowsMockHandler(() => {
+			throw problem(500, "/problems/internal", "Down.");
+		}),
+	);
+	await act(async () => {
+		await useWorkflowDrafts.getState().create("Demo", "sweep", {
+			name: "sweep",
+			variables: [],
+			steps: [],
+		});
+	});
+	const { router } = await open("?draft=true", "sweep");
+	const dialog = await openRename();
+
+	// Act
+	await renameTo(dialog, "sweep-carbon");
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"Could not check the workflow names. Try again.",
+		),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe("/projects/Demo/workflows/sweep");
+});
+
 test("puts the changes over ones left under the new name by a workflow no longer stored", async () => {
 	// Arrange
 	const { release } = serve({ held: true });

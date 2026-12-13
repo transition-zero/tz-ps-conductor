@@ -4449,6 +4449,10 @@ msgstr "Could not check the latest version. Your draft is kept."
 msgid "Could not check the project. Try again."
 msgstr "Could not check the project. Try again."
 
+#: src/features/workflows/workflow-rename-dialog.tsx
+msgid "Could not check the workflow names. Try again."
+msgstr "Could not check the workflow names. Try again."
+
 #: src/features/workflows/workflow-problems-pill.tsx
 msgid "Could not check the workflow."
 msgstr "Could not check the workflow."
