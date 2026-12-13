@@ -681,6 +681,76 @@ test("keeps the picked passes of its newest run when it follows a second rename 
 	expect(useWorkflowPasses.getState().picked).toEqual({ "raise-loop": 1 });
 });
 
+// Holds the first rename's read of the new name's runs until `release`, once the viewed
+// run's read again has given it the middle name.
+const viewRunThroughTwoRenames = async () => {
+	let isHeld = false;
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (isHeld && workflow === "raise-gas-price") await reading;
+			const items = [run].filter((each) => each.name === workflow);
+			return { items, total: items.length, limit: 10, offset: 0 };
+		}),
+		getGetWorkflowRunMockHandler(() => run),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const rendered = await open(`?run=${run.id}`);
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(run.id));
+	act(() => useWorkflowPasses.getState().pick(run.id, "raise-loop", 1, 3));
+	isHeld = true;
+	run = { ...run, name: "raise-gas-price" };
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() =>
+		expect(
+			rendered.queryClient.getQueryData<WorkflowRun>(
+				getGetWorkflowRunQueryKey(run.id),
+			)?.name,
+		).toBe("raise-gas-price"),
+	);
+	const renameAgain = () => {
+		run = { ...run, name: "gas-price" };
+		renamedElsewhere("raise-gas-price", "gas-price");
+	};
+	return { ...rendered, runId: run.id, renameAgain, release };
+};
+
+test("keeps a viewed run when it follows a second rename heard while it reads for the first", async () => {
+	// Arrange
+	const { router, queryClient, runId, renameAgain, release } =
+		await viewRunThroughTwoRenames();
+
+	// Act
+	renameAgain();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/gas-price",
+		),
+	);
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(runId))
+				?.name,
+		).toBe("gas-price"),
+	);
+	expect(
+		await screen.findByRole("status", { name: /^Viewing run/ }),
+	).toBeVisible();
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+});
+
 test("stays on the name it has when a later rename heard while it reads kept the changes", async () => {
 	// Arrange
 	let isHeld = false;

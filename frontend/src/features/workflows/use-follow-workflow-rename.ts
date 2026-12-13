@@ -99,9 +99,10 @@ export function useFollowWorkflowRename(
 					queryClient.prefetchQuery(
 						workflowRunsQueryOptions(project, renamed.to),
 					),
-					...movedRunKeys(queryClient, project, workflow).map((queryKey) =>
-						queryClient.invalidateQueries({ queryKey }),
-					),
+					// A run an earlier read of the chain gave the middle name moves too.
+					...[...new Set([workflow, renamed.from])]
+						.flatMap((name) => movedRunKeys(queryClient, project, name))
+						.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
 				]);
 			}
 			if (following !== renamed.to) return;
