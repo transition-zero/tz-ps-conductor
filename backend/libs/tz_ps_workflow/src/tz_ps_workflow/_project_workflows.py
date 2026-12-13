@@ -184,7 +184,7 @@ class ProjectWorkflows:
             moved_from=moved_from,
         )
         if moved_from is not None and moved_from != graph.name:
-            self._move_the_runs(moved_from, graph.name)
+            self._rename_the_runs(moved_from, graph.name)
         return _build_stored(record, workflow.copy())
 
     def open(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> StoredWorkflow:
@@ -265,7 +265,7 @@ class ProjectWorkflows:
         self._validate_the_new_name_is_free_in_the_module(key, moved, expected_version_id)
         self._validate_no_live_run(name)
         record = self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
-        self._move_the_runs(name, moved)
+        self._rename_the_runs(name, moved)
         return record
 
     def _validate_no_live_run(self, name: str) -> None:
@@ -274,13 +274,13 @@ class ProjectWorkflows:
             if run.request.workflow_version_id is not None and not run.status.is_terminal:
                 raise WorkflowRunInProgressError(self._build_key(name), run.run_id)
 
-    def _move_the_runs(self, from_name: str, to_name: str) -> None:
+    def _rename_the_runs(self, from_name: str, to_name: str) -> None:
         try:
             version_ids = [
                 version.version_id
                 for version in self.warehouse.list_versions(self._build_key(to_name))
             ]
-            self.runs.move_workflow(self.project, from_name, to_name, version_ids)
+            self.runs.rename_workflow(self.project, from_name, to_name, version_ids)
         except Exception:
             logger.exception(
                 "the runs of workflow %r in project %r stay under that name after its move to %r",

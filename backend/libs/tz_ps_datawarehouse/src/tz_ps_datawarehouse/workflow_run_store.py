@@ -123,7 +123,7 @@ class WorkflowRunStore(Protocol):
         another process may hold it."""
         ...
 
-    def move_workflow(
+    def rename_workflow(
         self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
     ) -> int:
         """Gives ``to_name`` to each run of ``project`` under ``from_name`` that ran one of
@@ -245,7 +245,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult: ...
 
-    async def move_workflow(
+    async def rename_workflow(
         self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
     ) -> int: ...
 

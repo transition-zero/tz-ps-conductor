@@ -255,7 +255,7 @@ class _RunsThatWillNotMove:
     def list(self, filter: WorkflowRunFilter | None = None) -> Sequence[WorkflowRunRecord]:
         return []
 
-    def move_workflow(
+    def rename_workflow(
         self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
     ) -> int:
         raise OSError("the run store is unreachable")
