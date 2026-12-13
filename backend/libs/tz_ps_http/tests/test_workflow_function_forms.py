@@ -379,6 +379,43 @@ def test_a_comparison_of_a_call_that_returns_a_conditions_output_replays_from_it
     assert read == form
 
 
+def test_a_comparison_of_a_call_that_returns_a_condition_with_an_empty_branch_replays() -> None:
+    # Arrange
+    choose = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("first", get_fuel, Var("net"), generator="gas")
+        .add_condition(
+            "choose",
+            Equal(Output("first"), Fuel.COAL),
+            then=Branch(),
+            otherwise=Branch().add_step("other", get_fuel, Var("net"), generator="solar"),
+        )
+        .set_result(Output("choose"))
+    )
+    workflow = (
+        Workflow("picks")
+        .add_network_variable("base", framework="pypsa")
+        .add_function("pick", choose)
+        .add_step("load", load, Var("base"))
+        .add_call("picked", "pick")
+        .add_condition(
+            "is-coal",
+            Equal(Output("picked"), Fuel.COAL),
+            then=Branch(),
+            otherwise=Branch(),
+        )
+    )
+    form = build_workflow_form(workflow._graph).model_dump(mode="json")  # noqa: SLF001
+
+    # Act
+    replayed = build_workflow(WorkflowForm.model_validate(form))
+
+    # Assert
+    read = build_workflow_form(replayed._graph).model_dump(mode="json")  # noqa: SLF001
+    assert read == form
+
+
 @pytest.mark.parametrize("type_name", ["NetworkRef", "nowhere"])
 def test_a_parameter_type_no_function_takes_is_refused_with_the_types_a_parameter_takes(
     type_name: str,

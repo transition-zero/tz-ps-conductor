@@ -287,9 +287,13 @@ def _replay_block(
     nodes: Sequence[WorkflowNode],
     catalog: _StepCatalog,
     place: str,
+    given: Any = None,
 ) -> None:
+    """``given`` is the type of what the block gives its first node, where the catalog knows
+    it; each later node is given the type of the node before it."""
     for index, node in enumerate(nodes):
-        _replay_node(block, node, catalog, f"{place}.{index}")
+        _replay_node(block, node, catalog, f"{place}.{index}", given)
+        given = catalog.outputs.get(getattr(node, "id", ""))
 
 
 def _replay_node(
@@ -297,13 +301,14 @@ def _replay_node(
     node: WorkflowNode,
     catalog: _StepCatalog,
     place: str,
+    given: Any,
 ) -> None:
     try:
         match node:
             case WorkflowStepNode():
                 _replay_step(block, node, catalog, place)
             case WorkflowConditionNode():
-                _replay_condition(block, node, catalog, place)
+                _replay_condition(block, node, catalog, place, given)
             case WorkflowLoopUntilNode():
                 _replay_loop(block, node, catalog, place)
             case WorkflowFinishedWhenNode():
@@ -520,24 +525,27 @@ def _replay_condition(
     node: WorkflowConditionNode,
     catalog: _StepCatalog,
     place: str,
+    given: Any,
 ) -> None:
     condition = _build_value(node.condition, None, f"{place}.condition", catalog)
     then, otherwise = Branch(), Branch()
-    _replay_block(then, node.then, catalog, f"{place}.then")
-    _replay_block(otherwise, node.otherwise, catalog, f"{place}.otherwise")
+    _replay_block(then, node.then, catalog, f"{place}.then", given)
+    _replay_block(otherwise, node.otherwise, catalog, f"{place}.otherwise", given)
     _run_builder_call(
         lambda: block.add_condition(node.id, condition, then=then, otherwise=otherwise), place
     )
-    catalog.record_output(node.id, _find_branches_output_type(node, catalog))
+    catalog.record_output(node.id, _find_branches_output_type(node, catalog, given))
 
 
-def _find_branches_output_type(node: WorkflowConditionNode, catalog: _StepCatalog) -> Any:
-    """The type both branches end on, or None where a branch is empty, ends on a node that
-    answers no type, or the two differ."""
-    if not node.then or not node.otherwise:
-        return None
+def _find_branches_output_type(
+    node: WorkflowConditionNode, catalog: _StepCatalog, given: Any
+) -> Any:
+    """The type both branches end on, where an empty branch ends on ``given`` as the
+    validator reads it; None where a branch ends on a node that answers no type, or the two
+    differ."""
     then, otherwise = (
-        catalog.outputs.get(getattr(branch[-1], "id", "")) for branch in (node.then, node.otherwise)
+        catalog.outputs.get(getattr(branch[-1], "id", "")) if branch else given
+        for branch in (node.then, node.otherwise)
     )
     return then if then == otherwise else None
 
