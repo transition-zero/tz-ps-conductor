@@ -33,6 +33,7 @@ import {
 } from "@/features/workflows/utils";
 import {
 	announceWorkflowRenamed,
+	forgetFollowedRename,
 	noteFollowedRename,
 } from "@/features/workflows/workflow-renames";
 import { problemOf } from "@/lib/errors";
@@ -107,15 +108,19 @@ export function useWorkflowRename(target: RenameTarget) {
 		return moved;
 	};
 
+	const isShowing = () =>
+		((router.state.location.search as { draft?: boolean }).draft === true) ===
+		isDraft;
+
 	const handOver = async (to: string, isLeft: boolean) => {
 		announceWorkflowRenamed({ project, from, to, isDraft });
 		useWorkflowFolds.getState().moveFolds(project, from, to);
 		useWorkflowSaved.getState().forgetWorkflow(project, from);
 		useWorkflowRunStarts.getState().forgetWorkflow(project, from);
-		const isShowing =
-			((router.state.location.search as { draft?: boolean }).draft === true) ===
-			isDraft;
-		if (!isShowing) return;
+		if (!isShowing()) {
+			forgetFollowedRename({ project, from, to, isDraft });
+			return;
+		}
 		noteFollowedRename({ project, from, to, isDraft });
 		const following = followRename(
 			{ to: EDITOR, params: { project, workflow: from } },
@@ -233,6 +238,10 @@ export function useWorkflowRename(target: RenameTarget) {
 				? { ...item, name: renamed.name, version: renamed.version }
 				: item,
 		);
+		// Noted before the runs take the new name: the drafts' lock can let the editor draw
+		// them under the old one, which would take them for another workflow's.
+		if (isShowing())
+			noteFollowedRename({ project, from, to: renamed.name, isDraft });
 		const runKeys = renameCachedRuns(queryClient, project, from, renamed.name);
 		const moved = await moveDraft(renamed.name, "stored", {
 			from: head.version.version_id,

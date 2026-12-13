@@ -1,3 +1,4 @@
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import { WORKFLOW_RENAMES_CHANNEL } from "@/features/workflows/constants";
 
 export type WorkflowRenamed = {
@@ -69,6 +70,17 @@ export const isFollowedRename = ({
 	isDraft,
 }: WorkflowRenamed): boolean =>
 	followed.get(followedKey(project, from, isDraft)) === to;
+
+/** Whether `run` is the stored workflow's, under its name or one the editor follows it to. */
+export const isRunOfWorkflow = (
+	run: Pick<WorkflowRun, "project" | "name">,
+	project: string,
+	name: string,
+): boolean =>
+	run.project === project &&
+	(run.name === name ||
+		(run.name !== null &&
+			isFollowedRename({ project, from: name, to: run.name, isDraft: false })));
 
 /** Forgets a rename the editor did not follow after all. */
 export function forgetFollowedRename(renamed: WorkflowRenamed): void {

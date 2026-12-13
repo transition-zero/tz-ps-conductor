@@ -300,6 +300,49 @@ test("keeps a viewed run when it follows a rename", async () => {
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });
 
+test("keeps showing a viewed run while it reads the moved runs again", async () => {
+	// Arrange
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListWorkflowRunsMockHandler(async ({ request }) => {
+			const workflow = new URL(request.url).searchParams.get("workflow");
+			if (workflow === "raise-gas-price") await reading;
+			const items = [run].filter((each) => each.name === workflow);
+			return { items, total: items.length, limit: 10, offset: 0 };
+		}),
+		getGetWorkflowRunMockHandler(() => run),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { queryClient } = await open(`?run=${run.id}`);
+	await screen.findByRole("status", { name: /^Viewing run/ });
+
+	// Act
+	run = { ...run, name: "raise-gas-price" };
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(run.id))
+				?.name,
+		).toBe("raise-gas-price"),
+	);
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+
+	// Assert
+	expect(screen.getByRole("status", { name: /^Viewing run/ })).toBeVisible();
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+	release();
+});
+
 test.each([
 	["the run it views", true],
 	["its newest run", false],

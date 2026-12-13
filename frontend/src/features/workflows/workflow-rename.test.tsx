@@ -2,6 +2,7 @@ import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/stored
 import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import { getGetWorkflowRunQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
@@ -848,6 +849,44 @@ test("keeps the picked passes and open outputs of the run it shows across a rena
 		picked: { "raise-loop": 1 },
 		openOutputs: { solve: true },
 	});
+});
+
+test("keeps the run it shows and its picked passes while the rename waits for the drafts", async () => {
+	// Arrange
+	serve();
+	const { queryClient } = await open(`?run=${R1.id}`);
+	await screen.findByRole("status", { name: /^Viewing run/ });
+	await waitFor(() => expect(useWorkflowPasses.getState().runId).toBe(R1.id));
+	act(() => useWorkflowPasses.getState().pick(R1.id, "raise-loop", 1, 3));
+	const release = holdElsewhere("conductor:workflow-drafts");
+	await waitFor(async () =>
+		expect((await navigator.locks.query()).held).toHaveLength(1),
+	);
+
+	// Act
+	await renameTo(await openRename(), "raise-gas-price");
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(R1.id))
+				?.name,
+		).toBe("raise-gas-price"),
+	);
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+
+	// Assert
+	expect(
+		screen
+			.getAllByRole("status", { hidden: true })
+			.map((each) => each.textContent),
+	).toContainEqual(expect.stringMatching(/^Viewing run/));
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+	expect(useWorkflowPasses.getState()).toMatchObject({
+		runId: R1.id,
+		picked: { "raise-loop": 1 },
+	});
+	release();
 });
 
 test("counts only the runs it moved while the new name's runs are read again", async () => {

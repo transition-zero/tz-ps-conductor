@@ -8,6 +8,7 @@ import { getGetWorkflowRunGraphQueryOptions } from "@tz-ps-conductor/sdk/generat
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { workflowRunQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
+import { isRunOfWorkflow } from "@/features/workflows/workflow-renames";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 
 const UNREADABLE = "/problems/workflow-run-unreadable";
@@ -73,8 +74,7 @@ export function useWorkflowView(): WorkflowView {
 		enabled: isRun,
 	});
 	const isForeign =
-		run.data !== undefined &&
-		(run.data.project !== project || run.data.name !== workflow);
+		run.data !== undefined && !isRunOfWorkflow(run.data, project, workflow);
 	const isOwn = run.data !== undefined && !isForeign;
 	const graph = useQuery({
 		...getGetWorkflowRunGraphQueryOptions(runId ?? ""),
