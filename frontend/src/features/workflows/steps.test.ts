@@ -52,7 +52,11 @@ const names = (groups: ReturnType<typeof listPickerSteps>["groups"]) =>
 		.map((group) => [
 			group.name,
 			group.entries.map((entry) =>
-				entry.kind === "step" ? entry.step.label : entry.frame,
+				entry.kind === "step"
+					? entry.step.label
+					: entry.kind === "frame"
+						? entry.frame
+						: entry.kind,
 			),
 		]);
 

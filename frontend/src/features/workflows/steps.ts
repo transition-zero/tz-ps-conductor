@@ -1,4 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
+import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
@@ -97,13 +99,30 @@ const SOLVE_STEP = "workflow.solve";
 
 export type PickerEntry =
 	| { kind: "step"; step: WorkflowStepDescription }
-	| { kind: "frame"; frame: FrameKind };
+	| { kind: "frame"; frame: FrameKind }
+	| {
+			kind: "function";
+			fn: WorkflowFunction;
+			signature: WorkflowFunctionSignature | undefined;
+	  }
+	| { kind: "new-function" };
+
+export interface PickerFunctions {
+	callable: readonly {
+		fn: WorkflowFunction;
+		signature: WorkflowFunctionSignature | undefined;
+	}[];
+	// Absent inside a function, whose steps cannot add one.
+	newLabel?: string;
+}
 
 export interface PickerGroup {
-	// Null for the steps the catalog gives no group, shown as "Other", and for Flow.
+	// Null for the steps the catalog gives no group, shown as "Other", for Functions and
+	// for Flow.
 	name: string | null;
 	// The loops and the If, which the catalog does not list.
 	isFlow?: true;
+	isFunctions?: true;
 	entries: PickerEntry[];
 }
 
@@ -116,14 +135,16 @@ const FRAME_KINDS: readonly FrameKind[] = [
 /**
  * The steps a search finds, those this editor can add grouped by their group in
  * alphabetical order with the ungrouped last, apart from those it cannot. In an empty
- * workflow Load and its group come first. The frames, found by `frameLabels`, follow
- * as the Flow group.
+ * workflow Load and its group come first. The callable functions and New function, found
+ * by name, follow as the Functions group, then the frames, found by `frameLabels`, as
+ * the Flow group.
  */
 export function listPickerSteps(
 	steps: readonly WorkflowStepDescription[],
 	query: string,
 	isEmpty: boolean,
 	frameLabels: Readonly<Record<FrameKind, string>>,
+	functions: PickerFunctions = { callable: [] },
 ): { groups: PickerGroup[]; unaddable: WorkflowStepDescription[] } {
 	const wanted = query.trim().toLowerCase();
 	const found = steps.filter(
@@ -161,6 +182,22 @@ export function listPickerSteps(
 		name,
 		entries: held.map((step) => ({ kind: "step", step })),
 	}));
+	const isFound = (text: string) =>
+		wanted === "" || text.toLowerCase().includes(wanted);
+	const functionEntries: PickerEntry[] = [
+		...functions.callable
+			.filter(({ fn }) => isFound(fn.name))
+			.map(({ fn, signature }) => ({
+				kind: "function" as const,
+				fn,
+				signature,
+			})),
+		...(functions.newLabel !== undefined && isFound(functions.newLabel)
+			? [{ kind: "new-function" as const }]
+			: []),
+	];
+	if (functionEntries.length > 0)
+		groups.push({ name: null, isFunctions: true, entries: functionEntries });
 	const frames = FRAME_KINDS.filter(
 		(kind) => wanted === "" || frameLabels[kind].toLowerCase().includes(wanted),
 	);

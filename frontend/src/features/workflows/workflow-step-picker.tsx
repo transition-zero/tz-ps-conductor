@@ -10,7 +10,13 @@ import {
 	type NameClash,
 	resolveGap,
 } from "@/features/workflows/form";
+import {
+	insertCall,
+	insertNewFunction,
+	listCallableFunctions,
+} from "@/features/workflows/functions";
 import { joinPath } from "@/features/workflows/run-keys";
+import { describeSignature } from "@/features/workflows/scope";
 import {
 	type Blocked,
 	insertFrame,
@@ -21,7 +27,12 @@ import {
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useFrameWords } from "@/features/workflows/use-frame-words";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import {
+	useFoldScope,
+	useWorkflowFolds,
+} from "@/features/workflows/use-workflow-folds";
 import { stepTone } from "@/features/workflows/utils";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import { WorkflowStepSummary } from "@/features/workflows/workflow-step-summary";
@@ -37,7 +48,12 @@ import {
 	CommandItem,
 	CommandList,
 } from "@/ui/command";
-import { BoxIcon, ChevronRightIcon } from "@/ui/icons";
+import {
+	BoxIcon,
+	ChevronRightIcon,
+	FunctionSquareIcon,
+	PlusIcon,
+} from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
 import { toast } from "@/ui/toast";
 
@@ -46,11 +62,29 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 const GROUP_CLASS =
 	"mb-0 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:tracking-wider **:[[cmdk-group-heading]]:text-foreground-secondary **:[[cmdk-group-heading]]:uppercase";
 
-const entryValue = (entry: PickerEntry) =>
-	entry.kind === "step" ? entry.step.name : `frame:${entry.frame}`;
+function entryValue(entry: PickerEntry): string {
+	if (entry.kind === "step") return entry.step.name;
+	if (entry.kind === "frame") return `frame:${entry.frame}`;
+	if (entry.kind === "function") return `function:${entry.fn.name}`;
+	return "new-function";
+}
 
 function WorkflowStepPickerLabel({ entry }: { entry: PickerEntry }) {
+	const { t } = useLingui();
 	const words = useFrameWords();
+	if (entry.kind === "function" || entry.kind === "new-function")
+		return (
+			<>
+				<WorkflowStepIcon
+					tone="info"
+					icon={entry.kind === "function" ? FunctionSquareIcon : PlusIcon}
+					className="size-5"
+				/>
+				<span className="truncate">
+					{entry.kind === "function" ? entry.fn.name : t`New function`}
+				</span>
+			</>
+		);
 	if (entry.kind === "frame")
 		return (
 			<>
@@ -113,9 +147,34 @@ export function WorkflowStepPicker({
 	const catalog = useQuery(stepListQueryOptions());
 	const steps = catalog.data?.items ?? [];
 	const words = useFrameWords();
+	const signatures = useFunctionSignatures();
+	const scope = useFoldScope();
 	const [query, setQuery] = useState("");
+	const inside = gap.block.function;
+	const functions = {
+		callable:
+			form === null
+				? []
+				: listCallableFunctions(form, inside).map((fn) => ({
+						fn,
+						signature: describeSignature(form, fn.name, signatures),
+					})),
+		...(inside === undefined && { newLabel: t`New function` }),
+	};
 	const list = (text: string) =>
-		listPickerSteps(steps, text, form?.steps.length === 0, words.entries);
+		listPickerSteps(
+			steps,
+			text,
+			form?.steps.length === 0,
+			words.entries,
+			functions,
+		);
+	const labelOf = (entry: PickerEntry) => {
+		if (entry.kind === "step") return stepLabel(entry.step);
+		if (entry.kind === "frame") return words.labels[entry.frame];
+		if (entry.kind === "function") return entry.fn.name;
+		return t`New function`;
+	};
 	const { groups, unaddable } = list(query);
 	const entries = groups.flatMap((group) => group.entries);
 	const first = entries[0];
@@ -135,10 +194,17 @@ export function WorkflowStepPicker({
 				isGone = true;
 				return current;
 			}
-			const inserted =
-				entry.kind === "step"
-					? insertStep(current, steps, place, entry.step)
-					: insertFrame(current, steps, place, entry.frame);
+			let inserted:
+				| ReturnType<typeof insertStep>
+				| ReturnType<typeof insertFrame>
+				| ReturnType<typeof insertCall>;
+			if (entry.kind === "step")
+				inserted = insertStep(current, steps, place, entry.step);
+			else if (entry.kind === "frame")
+				inserted = insertFrame(current, steps, place, entry.frame);
+			else if (entry.kind === "function")
+				inserted = insertCall(current, steps, place, entry.fn.name, signatures);
+			else inserted = insertNewFunction(current, steps, place);
 			if ("blockedBy" in inserted) {
 				blocked = inserted;
 				return current;
@@ -151,10 +217,7 @@ export function WorkflowStepPicker({
 			return inserted.form;
 		});
 		if (clash !== undefined) {
-			const label =
-				entry.kind === "step"
-					? stepLabel(entry.step)
-					: words.labels[entry.frame];
+			const label = labelOf(entry);
 			const { name, holder } = clash;
 			let title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the workflow holds.`;
 			if (holder.kind === "input") {
@@ -173,10 +236,7 @@ export function WorkflowStepPicker({
 			return;
 		}
 		if (blocked !== undefined) {
-			const label =
-				entry.kind === "step"
-					? stepLabel(entry.step)
-					: words.labels[entry.frame];
+			const label = labelOf(entry);
 			const frame = blocked.blockedBy;
 			const reasons: Record<Blocked["reason"], string> = {
 				reads: t`${label} cannot go here: the first step of ${frame} would read what it gives.`,
@@ -190,6 +250,10 @@ export function WorkflowStepPicker({
 		if (isGone) onDone();
 		if (id === undefined) return;
 		const added = id;
+		if (entry.kind === "new-function")
+			useWorkflowFolds
+				.getState()
+				.setOpen(scope, [joinPath(prefix, added)], true);
 		void navigate({
 			search: (prev) => ({
 				...prev,
@@ -232,8 +296,20 @@ export function WorkflowStepPicker({
 								)}
 								{groups.map((group) => (
 									<CommandGroup
-										key={group.isFlow ? "flow" : (group.name ?? "")}
-										heading={group.isFlow ? t`Flow` : (group.name ?? t`Other`)}
+										key={
+											group.isFlow
+												? "flow"
+												: group.isFunctions
+													? "functions"
+													: (group.name ?? "")
+										}
+										heading={
+											group.isFlow
+												? t`Flow`
+												: group.isFunctions
+													? t`Functions`
+													: (group.name ?? t`Other`)
+										}
 										className={GROUP_CLASS}
 									>
 										{group.entries.map((entry) => (

@@ -6414,6 +6414,7 @@ msgid "Function"
 msgstr "Function"
 
 #: src/features/workflows/workflow-functions-strip.tsx
+#: src/features/workflows/workflow-step-picker.tsx
 msgid "Functions"
 msgstr "Functions"
 
@@ -6468,6 +6469,10 @@ msgstr "Gives"
 #: src/features/workflows/workflow-frame-pane.tsx
 msgid "Gives ({n})"
 msgstr "Gives ({n})"
+
+#: src/features/workflows/workflow-step-summary.tsx
+msgid "Gives {gives}"
+msgstr "Gives {gives}"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -7921,6 +7926,8 @@ msgid "New dashboard"
 msgstr "New dashboard"
 
 #: src/features/workflows/workflow-functions-strip.tsx
+#: src/features/workflows/workflow-step-picker.tsx
+#: src/features/workflows/workflow-step-summary.tsx
 msgid "New function"
 msgstr "New function"
 
@@ -11050,6 +11057,10 @@ msgstr "Taken by {loop}"
 #: src/features/workflows/workflow-step-summary.tsx
 msgid "Takes"
 msgstr "Takes"
+
+#: src/features/workflows/workflow-step-summary.tsx
+msgid "Takes {takes} · Gives {gives}"
+msgstr "Takes {takes} · Gives {gives}"
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Taller"

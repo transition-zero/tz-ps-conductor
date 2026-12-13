@@ -1,8 +1,12 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import {
+	getCheckWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
 import {
 	findNode,
 	insertNode,
@@ -11,6 +15,7 @@ import {
 	removeNode,
 } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import {
 	act,
 	renderWithRouter,
@@ -20,10 +25,13 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	ADD_GAS,
 	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
 	storedWorkflow,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
 	UNADDABLE_STEP,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
@@ -52,6 +60,8 @@ async function addFrom(gap: string, step: string) {
 }
 
 beforeEach(() => {
+	localStorage.removeItem(FOLDS_STORAGE_KEY);
+	useWorkflowFolds.setState({ folds: {} });
 	serve(RAISE_GAS);
 });
 
@@ -197,6 +207,7 @@ test("lists the steps by group, with the ungrouped last under Other", async () =
 		["Model", ["Change", "Solve"]],
 		["Storage", ["Load", "Save"]],
 		["Other", ["Capped"]],
+		["Functions", ["New function"]],
 		["Flow", ["Loop until…", "For each…", "If…"]],
 	]);
 });
@@ -699,4 +710,157 @@ test("adds a Solve to a new loop, and the loop tests it", async () => {
 			name: "What loop gives: solve-2.network",
 		}),
 	).toBeVisible();
+});
+
+const openTopUp = (form: WorkflowForm = TOP_UP_GAS, search = "") => {
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("top-up-gas", form)),
+		getCheckWorkflowMockHandler({
+			code: "# checked",
+			refusal: null,
+			functions: TOP_UP_GAS_SIGNATURES,
+		}),
+	);
+	return renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/top-up-gas${search}`,
+	});
+};
+
+const topUpDraft = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["top-up-gas"]?.stored?.form;
+
+const groupOptions = (
+	shown: Awaited<ReturnType<typeof picker>>,
+	heading: string,
+) => shownGroups(shown).find(([name]) => name === heading)?.[1];
+
+test("offers the workflow's functions in the picker", async () => {
+	// Arrange
+	await openTopUp();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+
+	// Act
+	await userEvent.type(shown.getByLabelText("Find a step"), "add-gas");
+
+	// Assert
+	expect(shownGroups(shown)).toEqual([["Functions", ["add-gas"]]]);
+	expect(
+		shown.getByRole("option", { name: "add-gas", selected: true }),
+	).toBeVisible();
+	expect(await shown.findByText("Takes net, mw · Gives Network")).toBeVisible();
+});
+
+test("adds a call of a function", async () => {
+	// Arrange
+	const { router } = await openTopUp();
+
+	// Act
+	await addFrom("Add a step after load", "add-gas");
+
+	// Assert
+	expect(topUpDraft()?.steps[1]).toEqual({
+		kind: "call",
+		id: "add-gas",
+		function: "add-gas",
+	});
+	expect(router.state.location.search).toMatchObject({ step: "add-gas" });
+});
+
+test("adds a new function and its call, and opens it", async () => {
+	// Arrange
+	const { router } = await open();
+
+	// Act
+	await addFrom("Add a step after load", "New function");
+
+	// Assert
+	expect(draftForm()?.functions).toEqual([
+		{
+			name: "function",
+			parameters: [{ name: "net", type: "Network" }],
+			steps: [],
+			result: { $param: "net" },
+		},
+	]);
+	expect(draftForm()?.steps[1]).toEqual({
+		kind: "call",
+		id: "function",
+		function: "function",
+	});
+	expect(
+		await screen.findByRole("treeitem", { name: "function function" }),
+	).toHaveAttribute("aria-expanded", "true");
+	expect(router.state.location.search).toMatchObject({ step: "function" });
+});
+
+const callOf = (id: string, name: string) => ({
+	kind: "call" as const,
+	id,
+	function: name,
+	arguments: { mw: 1 },
+});
+
+test("offers inside a function only the functions that do not call it", async () => {
+	// Arrange
+	const net = { name: "net", type: "Network" };
+	await openTopUp(
+		{
+			...TOP_UP_GAS,
+			functions: [
+				ADD_GAS,
+				{
+					name: "twice",
+					parameters: [net],
+					steps: [callOf("twice-add", "add-gas")],
+					result: { $param: "net" },
+				},
+				{
+					name: "thrice",
+					parameters: [net],
+					steps: [{ ...callOf("thrice-twice", "twice"), arguments: {} }],
+					result: { $param: "net" },
+				},
+				{
+					name: "spare",
+					parameters: [net],
+					steps: [],
+					result: { $param: "net" },
+				},
+			],
+		},
+		"?function=add-gas",
+	);
+	const frame = await screen.findByRole("group", {
+		name: "add-gas mw Number → Network",
+	});
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Add a step at the end" }),
+	);
+
+	// Assert
+	expect(groupOptions(await picker(), "Functions")).toEqual(["spare"]);
+});
+
+test("offers no New function inside a function", async () => {
+	// Arrange
+	await openTopUp(TOP_UP_GAS, "?function=add-gas");
+	const frame = await screen.findByRole("group", {
+		name: "add-gas mw Number → Network",
+	});
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Add a step at the end" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(await shown.findByRole("option", { name: "Solve" })).toBeVisible();
+	expect(groupOptions(shown, "Functions")).toBeUndefined();
+	expect(shown.queryByRole("option", { name: "New function" })).toBeNull();
 });

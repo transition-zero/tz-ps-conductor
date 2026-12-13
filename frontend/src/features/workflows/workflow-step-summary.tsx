@@ -11,17 +11,31 @@ import {
 	stepLabel,
 } from "@/features/workflows/steps";
 import { useFrameWords } from "@/features/workflows/use-frame-words";
+import { useFunctionWords } from "@/features/workflows/use-function-words";
 import { useTypeWords } from "@/features/workflows/use-type-words";
 import { stepTone } from "@/features/workflows/utils";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import { Badge } from "@/ui/badge";
-import { BoxIcon } from "@/ui/icons";
+import { BoxIcon, FunctionSquareIcon, PlusIcon } from "@/ui/icons";
 
-/** What the step picker's highlighted entry is: a frame's sentence, or a step's description and values. */
+/**
+ * What the step picker's highlighted entry is: a frame's sentence, a function's
+ * signature, or a step's description and values.
+ */
 export function WorkflowStepSummary({ entry }: { entry: PickerEntry }) {
+	const { t } = useLingui();
 	const words = useFrameWords();
 	if (entry.kind === "step")
 		return <WorkflowStepSummaryStep step={entry.step} />;
+	if (entry.kind === "function")
+		return <WorkflowStepSummaryFunction entry={entry} />;
+	if (entry.kind === "new-function")
+		return (
+			<div className="flex flex-wrap items-center gap-2">
+				<WorkflowStepIcon tone="info" icon={PlusIcon} />
+				<b className="text-sm">{t`New function`}</b>
+			</div>
+		);
 	return (
 		<div className="grid content-start gap-3">
 			<div className="flex flex-wrap items-center gap-2">
@@ -30,6 +44,32 @@ export function WorkflowStepSummary({ entry }: { entry: PickerEntry }) {
 			</div>
 			<p className="text-sm text-foreground-secondary">
 				{words.descriptions[entry.frame]}
+			</p>
+		</div>
+	);
+}
+
+function WorkflowStepSummaryFunction({
+	entry,
+}: {
+	entry: Extract<PickerEntry, { kind: "function" }>;
+}) {
+	const { t } = useLingui();
+	const functionWords = useFunctionWords();
+	const { fn, signature } = entry;
+	const gives = functionWords(fn).result;
+	const takes = (signature?.parameters ?? fn.parameters)
+		.map((parameter) => parameter.name)
+		.join(", ");
+	const name = fn.name;
+	return (
+		<div className="grid content-start gap-3">
+			<div className="flex flex-wrap items-center gap-2">
+				<WorkflowStepIcon tone="info" icon={FunctionSquareIcon} />
+				<b className="text-sm">{name}</b>
+			</div>
+			<p className="text-sm text-foreground-secondary">
+				{takes === "" ? t`Gives ${gives}` : t`Takes ${takes} · Gives ${gives}`}
 			</p>
 		</div>
 	);
