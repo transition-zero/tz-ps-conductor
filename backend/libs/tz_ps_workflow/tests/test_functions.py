@@ -764,3 +764,23 @@ def test_a_function_whose_result_may_be_none_reads_back_into_the_same_text(
     # Assert
     assert "def solve_once(net: Network) -> float | None:" in text
     assert _read_back(text, tmp_path) == text
+
+
+def test_a_first_condition_whose_branches_call_a_function_of_no_network_needs_no_step_before(
+    steps: types.ModuleType, calls: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    workflow = _build_typed_workflow(steps).add_condition(
+        "is-positive",
+        Var("start") > 0.0,
+        then=Branch().add_call("grow", "add-twice", value=Var("start"), path=Var("path")),
+        otherwise=Branch().add_call("shrink", "add-twice", value=Var("start"), path=Var("path")),
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls)))
+
+    # Assert
+    assert run.get_step_output("grow") == 3.0
+    text = _write(workflow, tmp_path)
+    assert _read_back(text, tmp_path) == text

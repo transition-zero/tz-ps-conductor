@@ -68,9 +68,7 @@ def _build_step_with_input(condition_id: str, step: Step, branch_input: Referenc
             start = _build_value_with_input(condition_id, step.start, branch_input)
         return replace(step, start=start)
     if isinstance(step, CallStep):
-        with locate_refusal(step.step_id):
-            call_input = _build_value_with_input(condition_id, step.input, branch_input)
-        return replace(step, input=call_input)
+        return _build_call_with_input(condition_id, step, branch_input)
     nested_input = branch_input if _is_branch_input(step.branch_input) else step.branch_input
     with locate_refusal(step.step_id):
         return replace(
@@ -79,6 +77,19 @@ def _build_step_with_input(condition_id: str, step: Step, branch_input: Referenc
             then=_build_branch_steps(step.step_id, step.then, nested_input),
             otherwise=_build_branch_steps(step.step_id, step.otherwise, nested_input),
         )
+
+
+def _build_call_with_input(
+    condition_id: str, call: CallStep, branch_input: Reference | None
+) -> CallStep:
+    """The function is not known until the call joins its workflow, so a call with nothing to
+    read keeps no input, and a function that takes a network first then refuses the call for
+    leaving it out."""
+    if branch_input is None and _is_branch_input(call.input):
+        return replace(call, input=None)
+    with locate_refusal(call.step_id):
+        call_input = _build_value_with_input(condition_id, call.input, branch_input)
+    return replace(call, input=call_input)
 
 
 def _build_value_with_input[T](
