@@ -808,6 +808,33 @@ test("forgets the rename when the person stays with the changes it kept under th
 	);
 });
 
+test("records no followed rename for a workflow renamed from the project's grid", async () => {
+	// Arrange
+	serve();
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Actions for raise-gas" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Rename workflow" });
+
+	// Act
+	await renameTo(dialog, "raise-gas-price");
+	await toast("Workflow renamed");
+
+	// Assert
+	expect(
+		isFollowedRename({
+			project: "Demo",
+			from: "raise-gas",
+			to: "raise-gas-price",
+			isDraft: false,
+		}),
+	).toBe(false);
+});
+
 test("asks before leaving the changes the browser would not move", async () => {
 	// Arrange
 	serve();

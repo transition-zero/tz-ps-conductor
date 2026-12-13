@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { useMatchRoute, useRouter } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
@@ -65,6 +65,7 @@ export function useWorkflowRename(target: RenameTarget) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const router = useRouter();
+	const matchRoute = useMatchRoute();
 	const followRename = useFollowRename();
 	const { project, name: from, isDraft } = target;
 	const mutation = useMutation({
@@ -106,8 +107,13 @@ export function useWorkflowRename(target: RenameTarget) {
 	};
 
 	const isShowing = () =>
-		((router.state.location.search as { draft?: boolean }).draft === true) ===
-		isDraft;
+		matchRoute({
+			to: EDITOR,
+			params: { project, workflow: from },
+			pending: router.state.status === "pending" || undefined,
+		}) !== false &&
+		((router.latestLocation.search as { draft?: boolean }).draft === true) ===
+			isDraft;
 
 	const handOver = async (to: string, isLeft: boolean, moved: DraftMove) => {
 		announceWorkflowRenamed({ project, from, to, isDraft, moved });
@@ -119,19 +125,23 @@ export function useWorkflowRename(target: RenameTarget) {
 			return;
 		}
 		noteFollowedRename({ project, from, to, isDraft });
+		let isFollowing = false;
 		const following = followRename(
 			{ to: EDITOR, params: { project, workflow: from } },
 			{ to: EDITOR, params: { project, workflow: to } },
-			() =>
+			() => {
+				isFollowing = true;
 				markShown({
 					project,
 					workflow: to,
 					draft: isDraft,
 					cause: "stay",
-				}),
+				});
+			},
 			// Changes the browser would not move stay under the old name, so leaving asks.
 			!isLeft,
 		);
+		if (!isFollowing) forgetFollowedRename({ project, from, to, isDraft });
 		// Leaving then waits on the person's answer, which the rename does not.
 		if (!isLeft) await following;
 	};
