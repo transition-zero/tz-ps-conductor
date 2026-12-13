@@ -86,7 +86,9 @@ export function WorkflowEditorFrame() {
 	);
 	const body = JSON.stringify([project, workflow, opens]);
 	// A create opens its stored workflow in the same editor, so nothing being typed is lost.
-	const [mounted, setMounted] = useState({ body, key: body, isHandedOver });
+	// A count, not the body: a name a rename left can open another workflow, whose body
+	// would then match the key the followed editor kept.
+	const [mounted, setMounted] = useState({ body, key: 0, isHandedOver });
 	if (mounted.body !== body) {
 		const isCreated =
 			mounted.isHandedOver &&
@@ -104,7 +106,7 @@ export function WorkflowEditorFrame() {
 			});
 		setMounted({
 			body,
-			key: isCreated || isRenamed ? mounted.key : body,
+			key: isCreated || isRenamed ? mounted.key : mounted.key + 1,
 			isHandedOver,
 		});
 	} else if (isHandedOver && !mounted.isHandedOver)

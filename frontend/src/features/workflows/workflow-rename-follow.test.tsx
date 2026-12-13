@@ -196,6 +196,34 @@ test("forgets a rename once it has followed it", async () => {
 	);
 });
 
+test("opens a workflow that took the name it followed a rename from afresh", async () => {
+	// Arrange
+	const { router } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas-price, switch workflow",
+	});
+	act(() => useWorkflowPasses.getState().showOutput("load", true));
+	stored["raise-gas"] = storedWorkflow("raise-gas", RAISE_GAS, 1);
+
+	// Act
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "raise-gas" },
+		});
+	});
+
+	// Assert
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	expect(useWorkflowPasses.getState().openOutputs).toEqual({});
+});
+
 test("stays on another workflow", async () => {
 	// Arrange
 	const { router } = await open();
