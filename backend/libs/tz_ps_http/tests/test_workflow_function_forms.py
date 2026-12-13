@@ -252,3 +252,19 @@ def test_a_result_that_names_no_value_of_the_function_is_refused_at_the_result(
 
     # Assert
     assert refusal.location == "functions.0.result"
+
+
+def test_a_call_that_gives_its_network_as_input_and_as_an_argument_is_refused_at_the_input() -> (
+    None
+):
+    # Arrange
+    form = copy.deepcopy(_TOP_UP_GAS)
+    form["steps"][1]["input"] = 3.0
+    form["steps"][1]["arguments"]["net"] = {"$output": "load", "attributes": []}
+
+    # Act
+    refusal = _refuse(form)
+
+    # Assert
+    assert refusal.location == "steps.1.input"
+    assert (refusal.step_id, refusal.parameter) == ("head-start", "net")
