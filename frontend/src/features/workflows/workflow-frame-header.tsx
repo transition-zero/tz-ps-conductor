@@ -359,13 +359,13 @@ export function WorkflowFrameHeader({
 						{node.id}
 					</span>
 				)}
-				<WorkflowNodeStatus id={node.id} />
+				<WorkflowNodeStatus path={item.path} />
 				{(node.kind === "loop_until" || node.kind === "for_each") && (
-					<WorkflowPassCircles loopId={node.id} />
+					<WorkflowPassCircles loopId={item.path} />
 				)}
 			</span>
 			<WorkflowNodeToolbar
-				id={node.id}
+				path={item.path}
 				className={cn(
 					"invisible -my-0.5 group-hover/header:visible group-focus-visible/frame:visible group-focus-within/header:visible has-data-popup-open:visible",
 					isSelected && "visible",

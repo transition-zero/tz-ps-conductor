@@ -1,6 +1,7 @@
 import { useDragOperation, useDroppable } from "@dnd-kit/react";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
-import { type Gap, listOwners } from "@/features/workflows/form";
+import { functionOf, type Gap, listOwners } from "@/features/workflows/form";
+import { joinPath, splitPath } from "@/features/workflows/run-keys";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
 	gapKey,
@@ -32,24 +33,27 @@ const underPointer: CollisionDetector = ({ dragOperation, droppable }) => {
  * A place on a block's rail where a step may be added: between two nodes a (+) shown on
  * hover and focus, at a block's end a dashed one always shown, and with no `label` none.
  * A dragged node drops here, after the node `gap.after` or first in the block, unless
- * the place is inside it. Inside the tree a (+) is no tab stop, since a node's menu adds
- * after it; `isTabStop` keeps one where no node is there to.
+ * the place is inside it or across a function's edge. Inside the tree a (+) is no tab
+ * stop, since a node's menu adds after it; `isTabStop` keeps one where no node is there
+ * to. `prefix` is the path of the calls around the gap's block.
  */
 export function WorkflowAddGap({
 	gap,
+	prefix = "",
 	label,
 	isEnd,
 	isTabStop = false,
 	children,
 }: {
 	gap: Gap;
+	prefix?: string;
 	label?: string;
 	isEnd: boolean;
 	isTabStop?: boolean;
 	children?: ReactNode;
 }) {
 	const stop = useContext(WorkflowTreeStop);
-	const key = gapKey(gap);
+	const key = gapKey(gap, prefix);
 	const open = useWorkflowPicker((state) => state.openAt === key);
 	const setOpen = (next: boolean) =>
 		useWorkflowPicker.getState().setOpenAt(next ? key : undefined);
@@ -70,17 +74,23 @@ export function WorkflowAddGap({
 		if (isReadOnly && useWorkflowPicker.getState().openAt === key)
 			useWorkflowPicker.getState().setOpenAt(undefined);
 	}, [isReadOnly, key]);
-	const dragged = useDragOperation().source?.id;
+	const draggedPath = useDragOperation().source?.id;
+	const dragged =
+		draggedPath === undefined ? undefined : splitPath(String(draggedPath)).id;
 	const owner = gap.block.owner;
 	const isInsideDragged =
 		dragged !== undefined &&
 		owner !== null &&
 		form !== null &&
-		(owner === dragged || listOwners(form, owner).includes(String(dragged)));
+		(owner === dragged || listOwners(form, owner).includes(dragged));
+	const isAcrossFunction =
+		dragged !== undefined &&
+		form !== null &&
+		functionOf(form, dragged) !== gap.block.function;
 	const { ref, isDropTarget } = useDroppable({
 		id: key,
 		data: { gap },
-		disabled: isInsideDragged || isReadOnly,
+		disabled: isInsideDragged || isAcrossFunction || isReadOnly,
 		collisionDetector: underPointer,
 	});
 	return (
@@ -120,7 +130,7 @@ export function WorkflowAddGap({
 							!isTabStop &&
 							back !== null
 						)
-							stop.focus(back);
+							stop.focus(joinPath(prefix, back));
 					}}
 				>
 					<PopoverTrigger
@@ -142,10 +152,11 @@ export function WorkflowAddGap({
 					>
 						<WorkflowStepPicker
 							gap={gap}
+							prefix={prefix}
 							onDone={(id) => {
 								added.current = id;
 								setOpen(false);
-								if (id !== undefined) stop.focus(id);
+								if (id !== undefined) stop.focus(joinPath(prefix, id));
 							}}
 						/>
 					</PopoverContent>

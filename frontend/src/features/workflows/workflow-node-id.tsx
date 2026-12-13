@@ -10,6 +10,7 @@ import {
 	type NameHolder,
 	renameNode,
 } from "@/features/workflows/form";
+import { splitPath } from "@/features/workflows/run-keys";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
@@ -77,7 +78,13 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 			.getState()
 			.renameFolded({ project, name: workflow }, id, next);
 		void navigate({
-			search: (prev) => ({ ...prev, step: next }),
+			search: (prev) => ({
+				...prev,
+				step:
+					prev.step === undefined
+						? next
+						: [...splitPath(prev.step).calls, next].join("/"),
+			}),
 			replace: true,
 		});
 	};

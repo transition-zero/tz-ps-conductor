@@ -10,6 +10,7 @@ import {
 	type NameClash,
 	resolveGap,
 } from "@/features/workflows/form";
+import { joinPath } from "@/features/workflows/run-keys";
 import {
 	type Blocked,
 	insertFrame,
@@ -94,12 +95,16 @@ function WorkflowStepPickerRow({
 /**
  * The catalog's steps to add at `gap`: searched on the left, the highlighted one
  * described on the right. `onDone` gets no id when the gap is gone from the form.
+ * `prefix` is the path of the calls around the gap, so the added step is selected in
+ * the use it was added in.
  */
 export function WorkflowStepPicker({
 	gap,
+	prefix = "",
 	onDone,
 }: {
 	gap: Gap;
+	prefix?: string;
 	onDone: (id?: string) => void;
 }) {
 	const { t } = useLingui();
@@ -186,7 +191,7 @@ export function WorkflowStepPicker({
 		if (id === undefined) return;
 		const added = id;
 		void navigate({
-			search: (prev) => ({ ...prev, step: added }),
+			search: (prev) => ({ ...prev, step: joinPath(prefix, added) }),
 			replace: true,
 		});
 		onDone(added);

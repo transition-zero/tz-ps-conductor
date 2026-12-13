@@ -3,11 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { useId } from "react";
-import { findNode, type IdNode } from "@/features/workflows/form";
+import type { IdNode } from "@/features/workflows/form";
 import {
 	keyedProblems,
 	type WorkflowProblem,
 } from "@/features/workflows/problems";
+import { findPathNode } from "@/features/workflows/run-keys";
 import { findScope } from "@/features/workflows/scope";
 import {
 	findInputParameter,
@@ -88,17 +89,59 @@ export function WorkflowStepPane({
 	const { t } = useLingui();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const signatures = useFunctionSignatures();
-	const problems = useStepProblems(selected ?? "");
-	const actions = useWorkflowNodeActions(selected ?? "");
 	const node: IdNode | undefined =
 		form === null || selected === undefined
 			? undefined
-			: findNode(form, selected);
-	if (node === undefined || node.kind === "call")
+			: findPathNode(form, selected);
+	const problems = useStepProblems(node?.id ?? "");
+	const actions = useWorkflowNodeActions(selected ?? "");
+	if (node === undefined)
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
 		);
-	if (node.kind !== "step") return <WorkflowFramePane node={node} />;
+	if (node.kind !== "step" && node.kind !== "call")
+		return <WorkflowFramePane node={node} path={selected ?? node.id} />;
+	const deleteButton = !actions.isReadOnly && (
+		<Button
+			variant="outline"
+			className="w-fit text-destructive"
+			disabled={!actions.hasCatalog}
+			onClick={actions.remove}
+		>
+			{t`Delete step`}
+		</Button>
+	);
+	if (node.kind === "call")
+		return (
+			<div className="grid gap-4 p-4">
+				<WorkflowNodeId key={node.id} id={node.id} label={node.function} />
+				{keyedProblems(
+					problems.filter((problem) => problem.parameter === undefined),
+				).map(([key, problem]) => (
+					<p key={key} className="text-xs text-destructive">
+						{problem.message}
+					</p>
+				))}
+				{node.input !== undefined && (
+					<Field
+						label={t`Input`}
+						value={formatValue(node.input)}
+						isCode={isCode(node.input)}
+						problems={[]}
+					/>
+				)}
+				{Object.entries(node.arguments ?? {}).map(([name, value]) => (
+					<Field
+						key={name}
+						label={name}
+						value={formatValue(value)}
+						isCode={isCode(value)}
+						problems={problems.filter((problem) => problem.parameter === name)}
+					/>
+				))}
+				{deleteButton}
+			</div>
+		);
 	const fieldNames = new Set<string>();
 	{
 		const shownStep = findStep(steps, node.step);
@@ -149,16 +192,6 @@ export function WorkflowStepPane({
 		Object.entries(keywords)
 			.filter(([name]) => names(name))
 			.map(([name, value]) => field(name, value));
-	const deleteButton = !actions.isReadOnly && (
-		<Button
-			variant="outline"
-			className="w-fit text-destructive"
-			disabled={!actions.hasCatalog}
-			onClick={actions.remove}
-		>
-			{t`Delete step`}
-		</Button>
-	);
 	if (step === undefined)
 		return (
 			<div className="grid gap-4 p-4">

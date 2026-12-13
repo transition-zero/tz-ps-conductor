@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ColumnBlock } from "@/features/workflows/layout";
 import { gapKey } from "@/features/workflows/use-workflow-picker";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
+import { WorkflowCall } from "@/features/workflows/workflow-call";
 import { WorkflowFrame } from "@/features/workflows/workflow-frame";
 import { WorkflowStepOutput } from "@/features/workflows/workflow-step-output";
 import { WorkflowStepPill } from "@/features/workflows/workflow-step-pill";
@@ -9,7 +10,7 @@ import { WorkflowStepPill } from "@/features/workflows/workflow-step-pill";
 /** One block's nodes on the rail, each joined to the one above it, with a place to add a step between and after them. */
 export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 	const { t } = useLingui();
-	const { ref, items } = block;
+	const { ref, prefix, items } = block;
 	const owner = ref.owner;
 	let endLabel: string;
 	if (owner === null) endLabel = t`Add a step at the end`;
@@ -29,8 +30,9 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 					const gap = { block: ref, after: above?.id ?? null };
 					return [
 						<WorkflowAddGap
-							key={gapKey(gap)}
+							key={gapKey(gap, prefix)}
 							gap={gap}
+							prefix={prefix}
 							label={
 								above === undefined
 									? undefined
@@ -41,16 +43,20 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 						...(item.kind === "step"
 							? [
 									<WorkflowStepPill key={item.id} item={item} />,
-									<WorkflowStepOutput key={`${item.id}:output`} id={item.id} />,
+									<WorkflowStepOutput
+										key={`${item.id}:output`}
+										path={item.path}
+									/>,
 								]
 							: item.kind === "call"
-								? []
+								? [<WorkflowCall key={item.id} item={item} />]
 								: [<WorkflowFrame key={item.id} item={item} />]),
 					];
 				}),
 				<WorkflowAddGap
-					key={gapKey(end)}
+					key={gapKey(end, prefix)}
 					gap={end}
+					prefix={prefix}
 					label={endLabel}
 					isEnd
 					isTabStop={items.length === 0}

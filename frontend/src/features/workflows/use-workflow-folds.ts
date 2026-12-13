@@ -1,6 +1,8 @@
 import { getRouteApi } from "@tanstack/react-router";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { create } from "zustand";
 import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
+import { listPathOwners } from "@/features/workflows/run-keys";
 import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 
 type Folds = Record<string, string[]>;
@@ -62,18 +64,49 @@ function writeStored(folds: Folds): boolean {
 }
 
 interface WorkflowFolds {
-	// The folded frames of each workflow, by `foldsKey`; never part of a draft.
+	// Each workflow's folded frames and, as `open:<path>`, its open calls, by use path
+	// and `foldsKey`; never part of a draft. A call starts shut, a frame open.
 	folds: Folds;
 	setFolded: (
 		scope: FoldScope,
-		ids: readonly string[],
+		paths: readonly string[],
 		isFolded: boolean,
 	) => void;
+	setOpen: (
+		scope: FoldScope,
+		paths: readonly string[],
+		isOpen: boolean,
+	) => void;
 	renameFolded: (scope: FoldScope, from: string, to: string) => void;
-	// Forgets the folds of frames the workflow no longer holds.
-	keepFolded: (scope: FoldScope, ids: readonly string[]) => void;
+	// Forgets every entry the canvas no longer draws: `held` lists them as they are stored.
+	keepFolded: (scope: FoldScope, held: readonly string[]) => void;
 	// A version's or a run's folds of `from` are dropped, not moved.
 	moveFolds: (project: string, from: string, to: string) => void;
+}
+
+const OPEN = "open:";
+
+export const openEntry = (path: string) => `${OPEN}${path}`;
+
+function toggled(
+	held: readonly string[],
+	entries: readonly string[],
+	isAdded: boolean,
+): string[] {
+	const next = new Set(held);
+	for (const entry of entries)
+		if (isAdded) next.add(entry);
+		else next.delete(entry);
+	return [...next];
+}
+
+function renamed(entry: string, from: string, to: string): string {
+	const isOpen = entry.startsWith(OPEN);
+	const path = (isOpen ? entry.slice(OPEN.length) : entry)
+		.split("/")
+		.map((part) => (part === from ? to : part))
+		.join("/");
+	return isOpen ? openEntry(path) : path;
 }
 
 const heldIn = (folds: Folds, key: string) =>
@@ -110,18 +143,14 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 		});
 	return {
 		folds: readStored(),
-		setFolded: (scope, ids, isFolded) =>
-			change(scope, (held) => {
-				const next = new Set(held);
-				for (const id of ids)
-					if (isFolded) next.add(id);
-					else next.delete(id);
-				return [...next];
-			}),
+		setFolded: (scope, paths, isFolded) =>
+			change(scope, (held) => toggled(held, paths, isFolded)),
+		setOpen: (scope, paths, isOpen) =>
+			change(scope, (held) => toggled(held, paths.map(openEntry), isOpen)),
 		renameFolded: (scope, from, to) =>
-			change(scope, (held) => held.map((id) => (id === from ? to : id))),
-		keepFolded: (scope, ids) =>
-			change(scope, (held) => held.filter((id) => ids.includes(id))),
+			change(scope, (held) => held.map((entry) => renamed(entry, from, to))),
+		keepFolded: (scope, kept) =>
+			change(scope, (held) => held.filter((entry) => kept.includes(entry))),
 		moveFolds: (project, from, to) =>
 			set((state) => {
 				const fromKey = foldsKey({ project, name: from });
@@ -161,8 +190,45 @@ export function useFoldScope(): FoldScope {
 	return { project, name: workflow };
 }
 
-export const useIsFolded = (scope: FoldScope, id: string) =>
-	useWorkflowFolds((state) => isFoldedIn(state.folds, scope, id));
+export const useIsFolded = (
+	scope: FoldScope,
+	path: string,
+	kind: "frame" | "call" = "frame",
+) => useWorkflowFolds((state) => isFoldedIn(state.folds, scope, path, kind));
 
-export const isFoldedIn = (folds: Folds, scope: FoldScope, id: string) =>
-	heldIn(folds, foldsKey(scope)).includes(id);
+/** Whether the frame at `path` is folded, or the call at `path` shut. */
+export const isFoldedIn = (
+	folds: Folds,
+	scope: FoldScope,
+	path: string,
+	kind: "frame" | "call" = "frame",
+) => {
+	const held = heldIn(folds, foldsKey(scope));
+	return kind === "call"
+		? !held.includes(openEntry(path))
+		: held.includes(path);
+};
+
+/** Unfolds every frame and opens every call the use `path` is drawn inside. */
+export const unfoldPath = (
+	scope: FoldScope,
+	form: WorkflowForm,
+	path: string,
+) => unfoldOwners(scope, listPathOwners(form, path));
+
+export function unfoldOwners(
+	scope: FoldScope,
+	owners: readonly { path: string; isCall: boolean }[],
+) {
+	const { setFolded, setOpen } = useWorkflowFolds.getState();
+	setFolded(
+		scope,
+		owners.filter((owner) => !owner.isCall).map((owner) => owner.path),
+		false,
+	);
+	setOpen(
+		scope,
+		owners.filter((owner) => owner.isCall).map((owner) => owner.path),
+		true,
+	);
+}

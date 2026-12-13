@@ -1354,6 +1354,11 @@ msgstr "{from}–{to} of {count}"
 msgid "{full} MW"
 msgstr "{full} MW"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-call.tsx
+msgid "{function_} {0}"
+msgstr "{function_} {0}"
+
 #: src/features/series/fit.ts
 msgid "{gaps, plural, one {# timestep has no row in the file, so it is filled the same way.} other {# timesteps have no row in the file, so they are filled the same way.}}"
 msgstr "{gaps, plural, one {# timestep has no row in the file, so it is filled the same way.} other {# timesteps have no row in the file, so they are filled the same way.}}"
@@ -1984,6 +1989,7 @@ msgid "{name} takes only its listed values"
 msgstr "{name} takes only its listed values"
 
 #. placeholder {0}: status.words
+#: src/features/workflows/workflow-call.tsx
 #: src/features/workflows/workflow-frame.tsx
 #: src/features/workflows/workflow-step-pill.tsx
 msgid "{name}, {0}"
@@ -3609,6 +3615,14 @@ msgstr "Calliope has no quantity {held}."
 #: src/features/expressions/names-check.ts
 msgid "Calliope has no quantity on {named}. Use {list}."
 msgstr "Calliope has no quantity on {named}. Use {list}."
+
+#: src/features/workflows/workflow-call.tsx
+msgid "calls {name}({parameters}) → {result}"
+msgstr "calls {name}({parameters}) → {result}"
+
+#: src/features/workflows/workflow-call.tsx
+msgid "calls a function this workflow does not have"
+msgstr "calls a function this workflow does not have"
 
 #: src/features/shell/activity-tray.tsx
 msgid "Can't check on solves. Trying again."
@@ -6222,6 +6236,7 @@ msgid "Flow"
 msgstr "Flow"
 
 #. placeholder {0}: node.id
+#: src/features/workflows/workflow-call.tsx
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "Fold {0}"
 msgstr "Fold {0}"
@@ -6325,10 +6340,6 @@ msgstr "Full width · {0, plural, one {# row} other {# rows}}"
 msgctxt "a completion's kind"
 msgid "function"
 msgstr "function"
-
-#: src/features/workflows/workflow-functions-banner.tsx
-msgid "Functions are edited in code for now."
-msgstr "Functions are edited in code for now."
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -11991,10 +12002,6 @@ msgstr "This workflow changed since you opened it."
 msgid "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
 msgstr "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
 
-#: src/features/workflows/workflow-functions-banner.tsx
-msgid "This workflow has functions, so it opens read-only."
-msgstr "This workflow has functions, so it opens read-only."
-
 #: src/features/workflows/workflow-output-pane.tsx
 msgid "This workflow has not run yet."
 msgstr "This workflow has not run yet."
@@ -12362,6 +12369,7 @@ msgid "Undo last edit"
 msgstr "Undo last edit"
 
 #. placeholder {0}: node.id
+#: src/features/workflows/workflow-call.tsx
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "Unfold {0}"
 msgstr "Unfold {0}"

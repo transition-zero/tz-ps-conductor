@@ -1,0 +1,249 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import {
+	getCheckWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { beforeEach, expect, test, vi } from "vitest";
+import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
+import {
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	pressOpen,
+	storedWorkflow,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
+} from "@/test/workflows";
+
+const serve = (form: WorkflowForm) =>
+	server.use(getGetWorkflowMockHandler(storedWorkflow("top-up-gas", form)));
+
+const open = (search = "") =>
+	renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/top-up-gas${search}`,
+	});
+
+const call = (name: string) => screen.findByRole("treeitem", { name });
+
+const unfold = async (id: string) =>
+	userEvent.click(await screen.findByRole("button", { name: `Unfold ${id}` }));
+
+const draftForm = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["top-up-gas"]?.stored?.form;
+
+beforeEach(() => {
+	localStorage.removeItem(FOLDS_STORAGE_KEY);
+	useWorkflowFolds.setState({ folds: {} });
+	serve(TOP_UP_GAS);
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: "# checked",
+			refusal: null,
+			functions: TOP_UP_GAS_SIGNATURES,
+		}),
+	);
+});
+
+test("draws a call folded shut", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const head = await call("add-gas head-start");
+	expect(head).toHaveAttribute("aria-expanded", "false");
+	expect(within(head).getByText("mw")).toBeVisible();
+	expect(within(head).getByText("10")).toBeVisible();
+	expect(
+		screen.queryByRole("treeitem", { name: "Change step add-gas-change" }),
+	).toBeNull();
+});
+
+test("opens a call to show its function's steps", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await unfold("head-start");
+
+	// Assert
+	const head = await call("add-gas head-start");
+	expect(head).toHaveAttribute("aria-expanded", "true");
+	expect(
+		within(head).getByText("calls add-gas(net, mw: Number) → Network"),
+	).toBeVisible();
+	expect(
+		within(head).getByRole("treeitem", { name: "Change step add-gas-change" }),
+	).toBeVisible();
+});
+
+test("selects one use of a function's step", async () => {
+	// Arrange
+	const { router } = await open();
+	await unfold("head-start");
+	await unfold("top-up");
+
+	// Act
+	const top = await call("add-gas top-up");
+	await userEvent.click(
+		within(top).getByRole("treeitem", { name: "Change step add-gas-change" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty(
+			"step",
+			"top-up/add-gas-change",
+		),
+	);
+	const head = await call("add-gas head-start");
+	expect(
+		within(head).getByRole("treeitem", { name: "Change step add-gas-change" }),
+	).toHaveAttribute("aria-selected", "false");
+	expect(
+		within(top).getByRole("treeitem", { name: "Change step add-gas-change" }),
+	).toHaveAttribute("aria-selected", "true");
+});
+
+test("edits a function's step in one use and shows it in both", async () => {
+	// Arrange
+	await open();
+	await unfold("head-start");
+	await unfold("top-up");
+	const head = await call("add-gas head-start");
+
+	// Act
+	await pressOpen(
+		within(head).getByRole("button", { name: "More for add-gas-change" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Duplicate/ }),
+	);
+
+	// Assert
+	expect(
+		await within(head).findByRole("treeitem", {
+			name: "Change step add-gas-change-2",
+		}),
+	).toBeVisible();
+	expect(
+		within(await call("add-gas top-up")).getByRole("treeitem", {
+			name: "Change step add-gas-change-2",
+		}),
+	).toBeVisible();
+	expect(draftForm()?.functions?.[0]?.steps.map((node) => node.kind)).toEqual([
+		"step",
+		"step",
+	]);
+});
+
+test("draws a call of a missing function without its steps", async () => {
+	// Arrange
+	serve({
+		...TOP_UP_GAS,
+		steps: [
+			{
+				kind: "step",
+				id: "load",
+				step: "workflow.load",
+				input: { $var: "base" },
+			},
+			{ kind: "call", id: "head-start", function: "lost" },
+		],
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	const head = await call("lost head-start");
+	expect(
+		within(head).getByText("calls a function this workflow does not have"),
+	).toBeVisible();
+	expect(within(head).queryByRole("button", { name: /fold/i })).toBeNull();
+	expect(within(head).queryByRole("treeitem")).toBeNull();
+});
+
+test("reveals a step inside a shut call from its URL", async () => {
+	// Act
+	await open("?step=top-up/add-gas-change");
+
+	// Assert
+	const top = await call("add-gas top-up");
+	await waitFor(() => expect(top).toHaveAttribute("aria-expanded", "true"));
+	expect(
+		await screen.findByRole("treeitem", { name: "Loop until top-up-loop" }),
+	).toHaveAttribute("aria-expanded", "true");
+	expect(
+		await within(top).findByRole("treeitem", {
+			name: "Change step add-gas-change",
+		}),
+	).toHaveAttribute("aria-selected", "true");
+	expect(
+		screen.getAllByRole("treeitem", { name: "Change step add-gas-change" }),
+	).toHaveLength(1);
+});
+
+test("shuts every call with Collapse all", async () => {
+	// Arrange
+	await open();
+	await unfold("head-start");
+	expect(await call("add-gas head-start")).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+
+	// Assert
+	expect(await call("add-gas head-start")).toHaveAttribute(
+		"aria-expanded",
+		"false",
+	);
+	expect(
+		await screen.findByRole("treeitem", { name: "Loop until top-up-loop" }),
+	).toHaveAttribute("aria-expanded", "false");
+});
+
+test("keeps a call open after a reload", async () => {
+	// Arrange
+	await open();
+	await unfold("head-start");
+
+	// Act
+	vi.resetModules();
+	const { useWorkflowFolds: reloaded } = await import(
+		"@/features/workflows/use-workflow-folds"
+	);
+
+	// Assert
+	expect(reloaded.getState().folds).toEqual({
+		[JSON.stringify(["Demo", "top-up-gas"])]: ["open:head-start"],
+	});
+});
+
+test("does not drag a step out of a function", async () => {
+	// Arrange
+	await open();
+	await unfold("head-start");
+	const change = within(await call("add-gas head-start")).getByRole(
+		"treeitem",
+		{ name: "Change step add-gas-change" },
+	);
+	change.focus();
+
+	// Act
+	fireEvent.keyDown(change, { key: "ArrowUp", altKey: true });
+
+	// Assert
+	expect(draftForm() ?? TOP_UP_GAS).toEqual(TOP_UP_GAS);
+	expect(screen.queryByText(/Unsaved/)).toBeNull();
+});

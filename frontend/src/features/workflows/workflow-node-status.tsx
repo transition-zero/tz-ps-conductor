@@ -31,9 +31,9 @@ function WorkflowNodeStatusDot({ label }: { label: WorkflowNodeStatusLabel }) {
 	);
 }
 
-function WorkflowNodeStatusTicking({ id }: { id: string }) {
+function WorkflowNodeStatusTicking({ path }: { path: string }) {
 	const now = useNow();
-	const run = useWorkflowNodeRun(id);
+	const run = useWorkflowNodeRun(path);
 	const labels = useWorkflowNodeStatusLabels();
 	if (run?.node === undefined) return null;
 	return (
@@ -43,13 +43,13 @@ function WorkflowNodeStatusTicking({ id }: { id: string }) {
 	);
 }
 
-/** The node's status dot in the shown run, its words in a tooltip, or nothing. */
-export function WorkflowNodeStatus({ id }: { id: string }) {
-	const run = useWorkflowNodeRun(id);
+/** The use's status dot in the shown run, its words in a tooltip, or nothing. */
+export function WorkflowNodeStatus({ path }: { path: string }) {
+	const run = useWorkflowNodeRun(path);
 	const labels = useWorkflowNodeStatusLabels();
 	if (run?.node === undefined) return null;
 	if (run.node.status === "running")
-		return <WorkflowNodeStatusTicking id={id} />;
+		return <WorkflowNodeStatusTicking path={path} />;
 	return (
 		<WorkflowNodeStatusDot label={labels(run.node, run.step, run.isLive)} />
 	);

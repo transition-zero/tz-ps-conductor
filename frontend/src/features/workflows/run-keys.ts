@@ -107,6 +107,27 @@ export const isUse = (form: WorkflowForm, path: string) =>
 	findPathNode(form, path) !== undefined &&
 	functionOf(form, path.split("/")[0] ?? path) === undefined;
 
+/**
+ * The frames and calls a use path is drawn inside, outermost first, each by its own path.
+ * @example listPathOwners(TOP_UP_GAS, "top-up/add-gas-change") // top-up-loop, then the call top-up
+ */
+export function listPathOwners(
+	form: WorkflowForm,
+	path: string,
+): { path: string; isCall: boolean }[] {
+	const owners: { path: string; isCall: boolean }[] = [];
+	let prefix = "";
+	const parts = path.split("/");
+	for (const [at, part] of parts.entries()) {
+		for (const owner of listOwners(form, part).reverse())
+			owners.push({ path: joinPath(prefix, owner), isCall: false });
+		if (at === parts.length - 1) break;
+		owners.push({ path: joinPath(prefix, part), isCall: true });
+		prefix = `${prefix}${part}/`;
+	}
+	return owners;
+}
+
 const isLoopKind = (kind: IdNode["kind"] | undefined) =>
 	kind === "loop_until" || kind === "for_each";
 

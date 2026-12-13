@@ -89,8 +89,10 @@ function WorkflowFramePaneField({
 /** A loop's, a for each's or an If's values in the Step tab, each edited as its header edits it. */
 export function WorkflowFramePane({
 	node,
+	path,
 }: {
 	node: WorkflowLoopUntilNode | WorkflowForEachNode | WorkflowConditionNode;
+	path: string;
 }) {
 	const { t, i18n } = useLingui();
 	const { form, edit } = useWorkflowEditing();
@@ -98,7 +100,7 @@ export function WorkflowFramePane({
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const signatures = useFunctionSignatures();
 	const problems = useStepProblems(node.id);
-	const actions = useWorkflowNodeActions(node.id);
+	const actions = useWorkflowNodeActions(path);
 	const words = useFrameWords();
 	const variables = form?.variables ?? [];
 	const scope: Scope = (form &&

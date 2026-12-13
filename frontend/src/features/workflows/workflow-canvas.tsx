@@ -6,11 +6,14 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
-import { findNode, listIds, listOwners, ROOT } from "@/features/workflows/form";
-import { buildColumn } from "@/features/workflows/layout";
+import { ROOT } from "@/features/workflows/form";
+import { buildColumn, listFoldable } from "@/features/workflows/layout";
+import { findPathNode, listPathOwners } from "@/features/workflows/run-keys";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import {
 	isFoldedIn,
+	openEntry,
+	unfoldOwners,
 	useFoldScope,
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
@@ -37,25 +40,26 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const [focused, setFocused] = useState<string>();
 	const [toFocus, setToFocus] = useState<string>();
 	useEffect(() => () => useWorkflowPicker.getState().setOpenAt(undefined), []);
-	const frames = JSON.stringify(
-		listIds(form).filter((id) => findNode(form, id)?.kind !== "step"),
+	const foldable = listFoldable(column);
+	const drawnEntries = JSON.stringify(
+		foldable.map((each) => (each.isCall ? openEntry(each.path) : each.path)),
 	);
 	useEffect(() => {
 		useWorkflowFolds
 			.getState()
 			.keepFolded(
 				{ project, name, version, run },
-				JSON.parse(frames) as string[],
+				JSON.parse(drawnEntries) as string[],
 			);
-	}, [frames, project, name, version, run]);
+	}, [drawnEntries, project, name, version, run]);
 	const owners =
-		selected === undefined ? "[]" : JSON.stringify(listOwners(form, selected));
+		selected === undefined
+			? "[]"
+			: JSON.stringify(listPathOwners(form, selected));
 	useEffect(() => {
-		const unfolded = JSON.parse(owners) as string[];
-		if (unfolded.length > 0)
-			useWorkflowFolds
-				.getState()
-				.setFolded({ project, name, version, run }, unfolded, false);
+		const around = JSON.parse(owners) as { path: string; isCall: boolean }[];
+		if (around.length > 0)
+			unfoldOwners({ project, name, version, run }, around);
 	}, [owners, project, name, version, run]);
 	// A selected node inside a folded frame is drawn only once the frame unfolds.
 	const toScroll = useRef<string>(undefined);
@@ -77,14 +81,14 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 		node.focus();
 	});
 	const folds = useWorkflowFolds((state) => state.folds);
-	const drawn = (id: string) =>
-		listOwners(form, id)
-			.filter((owner) => isFoldedIn(folds, scope, owner))
-			.at(-1) ?? id;
+	const drawn = (path: string) =>
+		listPathOwners(form, path).find((owner) =>
+			isFoldedIn(folds, scope, owner.path, owner.isCall ? "call" : "frame"),
+		)?.path ?? path;
 	const held = [focused, selected].find(
-		(id) => id !== undefined && findNode(form, id) !== undefined,
+		(path) => path !== undefined && findPathNode(form, path) !== undefined,
 	);
-	const stop = held === undefined ? column[0]?.id : drawn(held);
+	const stop = held === undefined ? column[0]?.path : drawn(held);
 	const clear = (event?: MouseEvent) => {
 		if (
 			event?.target instanceof Element &&
@@ -174,7 +178,7 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 									block={{ ref: ROOT, prefix: "", items: column }}
 								/>
 								<DragOverlay dropAnimation={null}>
-									{(source) => <WorkflowDragPreview id={String(source.id)} />}
+									{(source) => <WorkflowDragPreview path={String(source.id)} />}
 								</DragOverlay>
 							</div>
 							<WorkflowDragAnnouncer />

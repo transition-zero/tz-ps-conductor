@@ -124,6 +124,7 @@ export type StepTone =
 	| "generator"
 	| "brand"
 	| "node"
+	| "info"
 	| "faint";
 
 // Whole class strings, so Tailwind finds them.
@@ -134,6 +135,7 @@ export const STEP_TONE_CLASSES: Record<StepTone, string> = {
 	generator: "bg-type-generator",
 	brand: "bg-brand",
 	node: "bg-type-node",
+	info: "bg-info",
 	faint: "bg-foreground-faint",
 };
 
@@ -144,6 +146,7 @@ export const STEP_TONE_TEXT_CLASSES: Record<StepTone, string> = {
 	generator: "text-type-generator",
 	brand: "text-brand",
 	node: "text-type-node",
+	info: "text-info",
 	faint: "text-foreground-faint",
 };
 

@@ -1,28 +1,26 @@
 import { getRouteApi } from "@tanstack/react-router";
-import { listOwners } from "@/features/workflows/form";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
+	unfoldPath,
 	useFoldScope,
-	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
 import { scrollToNode } from "@/features/workflows/utils";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 /**
- * Selects a node, unfolds the frames around it and scrolls to it, though it is selected
- * already.
+ * Selects a use, unfolds the frames and opens the calls around it and scrolls to it,
+ * though it is selected already.
  */
-export function useWorkflowReveal(): (id: string) => void {
+export function useWorkflowReveal(): (path: string) => void {
 	const navigate = routeApi.useNavigate();
 	const scope = useFoldScope();
 	const { form } = useWorkflowEditing();
-	return (id) => {
-		if (form !== null)
-			useWorkflowFolds.getState().setFolded(scope, listOwners(form, id), false);
+	return (path) => {
+		if (form !== null) unfoldPath(scope, form, path);
 		void navigate({
-			search: (prev) => ({ ...prev, step: id }),
+			search: (prev) => ({ ...prev, step: path }),
 			replace: true,
-		}).then(() => scrollToNode(id));
+		}).then(() => scrollToNode(path));
 	};
 }

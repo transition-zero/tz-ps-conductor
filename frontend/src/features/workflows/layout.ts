@@ -129,3 +129,21 @@ function buildBlock(
 	});
 	return { ref, prefix, items };
 }
+
+/** Every frame and call the column draws, with those inside each, by use path. */
+export function listFoldable(
+	items: readonly ColumnItem[],
+): { path: string; isCall: boolean }[] {
+	return items.flatMap((item) => {
+		if (item.kind === "step") return [];
+		if (item.kind === "call")
+			return [
+				{ path: item.path, isCall: true },
+				...listFoldable(item.body?.items ?? []),
+			];
+		return [
+			{ path: item.path, isCall: false },
+			...item.blocks.flatMap((block) => listFoldable(block.items)),
+		];
+	});
+}

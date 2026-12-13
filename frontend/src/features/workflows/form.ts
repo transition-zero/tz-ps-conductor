@@ -157,14 +157,6 @@ export function countSteps(node: WorkflowNode): number {
 	);
 }
 
-export function holdsFunctions(form: WorkflowForm): boolean {
-	let found = (form.functions?.length ?? 0) > 0;
-	walk(form.steps, ROOT, (node) => {
-		if (node.kind === "call") found = true;
-	});
-	return found;
-}
-
 // Every value of the form a read can sit in: the workflow's nodes, and each function's
 // nodes and result.
 const listValues = (form: WorkflowForm): unknown[] => [

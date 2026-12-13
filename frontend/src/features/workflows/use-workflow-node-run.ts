@@ -9,10 +9,10 @@ import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 
 /**
- * The node `id`'s entry in the shown run, at its key where the run's version held it,
+ * The use `path`'s entry in the shown run, at its key where the run's version held it,
  * which may differ from where the draft holds it.
  */
-export function useWorkflowNodeRun(id: string):
+export function useWorkflowNodeRun(path: string):
 	| {
 			key: string;
 			node: WorkflowRunNode | undefined;
@@ -26,7 +26,7 @@ export function useWorkflowNodeRun(id: string):
 		state.runId === shown?.id ? state.picked : undefined,
 	);
 	if (!drawsStatuses || form === null || nodes === undefined) return undefined;
-	const place = nodePlaceOf(placingForm(form, ran, id), nodes, id, picked);
+	const place = nodePlaceOf(placingForm(form, ran, path), nodes, path, picked);
 	if (place === undefined) return undefined;
 	return {
 		key: place.key,

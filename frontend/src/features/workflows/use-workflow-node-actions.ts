@@ -13,6 +13,7 @@ import {
 	moveToGap,
 	removeNode,
 } from "@/features/workflows/form";
+import { joinPath, splitPath } from "@/features/workflows/run-keys";
 import { findStopTestBreak } from "@/features/workflows/scope";
 import {
 	type Blocked,
@@ -32,11 +33,14 @@ import { toast } from "@/ui/toast";
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 /**
- * What the menu, the shortcuts, the drag and the Step tab do to the node `id`. Each
- * change works from the form it is given; a duplicate or a move selects and focuses the
- * node, and a delete focuses the node after it, else the one before.
+ * What the menu, the shortcuts, the drag and the Step tab do to the node the use `path`
+ * draws. Each change works from the form it is given; a duplicate or a move selects and
+ * focuses the node in the same use, and a delete focuses the node after it, else the one
+ * before, else what holds it.
  */
-export function useWorkflowNodeActions(id: string) {
+export function useWorkflowNodeActions(path: string) {
+	const { calls, id } = splitPath(path);
+	const prefix = calls.map((call) => `${call}/`).join("");
 	const { t } = useLingui();
 	const { form, edit, isReadOnly } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
@@ -49,11 +53,12 @@ export function useWorkflowNodeActions(id: string) {
 			? []
 			: listShown(getBlock(form, place.block));
 	const select = (next: string) => {
+		const at = joinPath(prefix, next);
 		void navigate({
-			search: (prev) => ({ ...prev, step: next }),
+			search: (prev) => ({ ...prev, step: at }),
 			replace: true,
 		});
-		stop.focus(next);
+		stop.focus(at);
 	};
 	const move = (change: Parameters<typeof edit>[0]) => {
 		let loop: string | undefined;
@@ -105,7 +110,7 @@ export function useWorkflowNodeActions(id: string) {
 			if (place !== undefined)
 				useWorkflowPicker
 					.getState()
-					.setOpenAt(gapKey({ block: place.block, after: id }));
+					.setOpenAt(gapKey({ block: place.block, after: id }, prefix));
 		},
 		duplicate: () => {
 			if (steps === undefined) return;
@@ -155,15 +160,19 @@ export function useWorkflowNodeActions(id: string) {
 			const index = place?.index ?? 0;
 			const next =
 				shown[index + 1]?.id ?? shown[index - 1]?.id ?? place?.block.owner;
+			const held = selected === undefined ? undefined : splitPath(selected);
 			if (
-				selected !== undefined &&
-				(selected === id || listOwners(form, selected).includes(id))
+				held !== undefined &&
+				(held.id === id ||
+					held.calls.includes(id) ||
+					listOwners(form, held.id).includes(id))
 			)
 				void navigate({
 					search: (prev) => ({ ...prev, step: undefined }),
 					replace: true,
 				});
-			if (next != null) stop.focus(next);
+			if (next != null) stop.focus(joinPath(prefix, next));
+			else if (calls.length > 0) stop.focus(prefix.slice(0, -1));
 		},
 	};
 }

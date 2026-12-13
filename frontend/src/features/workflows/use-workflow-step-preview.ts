@@ -5,17 +5,16 @@ import type { Error as Problem } from "@tz-ps-conductor/sdk/generated/model";
 import type { StepPreview } from "@tz-ps-conductor/sdk/generated/model/stepPreview";
 import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workflowRunNode";
 import { getGetWorkflowRunStepPreviewQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
-import { findNode } from "@/features/workflows/form";
-import { hasOutput } from "@/features/workflows/run-keys";
+import { findPathNode, hasOutput } from "@/features/workflows/run-keys";
 import { useWorkflowNodeRun } from "@/features/workflows/use-workflow-node-run";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import { isClientError } from "@/lib/errors";
 
 /**
- * The shown run's preview of the step `id` in its shown pass, read once the step has
+ * The shown run's preview of the use `path` in its shown pass, read once its step has
  * ended with an output. Undefined for a node that is not a step, or where no run is shown.
  */
-export function useWorkflowStepPreview(id: string):
+export function useWorkflowStepPreview(path: string):
 	| {
 			key: string;
 			node: WorkflowRunNode | undefined;
@@ -24,8 +23,8 @@ export function useWorkflowStepPreview(id: string):
 	  }
 	| undefined {
 	const { form, shown } = useWorkflowRunContext();
-	const run = useWorkflowNodeRun(id);
-	const isStep = form !== null && findNode(form, id)?.kind === "step";
+	const run = useWorkflowNodeRun(path);
+	const isStep = form !== null && findPathNode(form, path)?.kind === "step";
 	const runId = shown?.id ?? "";
 	const key = run?.key ?? "";
 	const query = useQuery(

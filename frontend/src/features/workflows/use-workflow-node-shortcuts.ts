@@ -12,12 +12,12 @@ import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-targ
  * starts once: its repeats would start another run each time one ends.
  */
 export function useWorkflowNodeShortcuts(
-	id: string,
+	path: string,
 ): (event: KeyboardEvent) => boolean {
-	const actions = useWorkflowNodeActions(id);
+	const actions = useWorkflowNodeActions(path);
 	const { isLive } = useWorkflowRunContext();
 	const { start, isStarting } = useStartWorkflowRun();
-	const { key } = useWorkflowRunTarget(id);
+	const { key } = useWorkflowRunTarget(path);
 	return (event) => {
 		if (actions.isReadOnly) return false;
 		if (
