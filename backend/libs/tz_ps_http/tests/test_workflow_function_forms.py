@@ -287,6 +287,35 @@ def test_a_call_with_a_null_input_is_refused_at_the_input_and_takes_no_preceding
     assert (refusal.step_id, refusal.parameter) == ("head-start", "net")
 
 
+def test_a_refusal_inside_an_argument_names_the_parameter_alone() -> None:
+    # Arrange
+    form = copy.deepcopy(_TOP_UP_GAS)
+    form["functions"][0]["parameters"].insert(1, {"name": "flag", "type": "bool"})
+    form["steps"].insert(
+        1,
+        {
+            "kind": "step",
+            "id": "find",
+            "step": "testing.get_fuel_or_dispatch",
+            "keywords": {"generator": "gas"},
+        },
+    )
+    form["steps"][2]["arguments"]["flag"] = {
+        "$compare": {
+            "left": {"$output": "find", "attributes": []},
+            "operator": "==",
+            "right": "gas",
+        }
+    }
+
+    # Act
+    refusal = _refuse(form)
+
+    # Assert
+    assert refusal.location == "steps.2.arguments.flag.right"
+    assert (refusal.step_id, refusal.parameter) == ("head-start", "flag")
+
+
 def test_a_comparison_of_a_call_with_an_enum_member_replays_from_its_own_form() -> None:
     # Arrange
     pick = FunctionBody().add_parameter("policy", OnInfeasible).set_result(Var("policy"))

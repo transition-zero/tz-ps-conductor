@@ -366,7 +366,7 @@ def _find_call_parameter(
     """An argument goes by its parameter's name, and the input to the function's first
     parameter."""
     if field == "arguments" and rest:
-        return rest
+        return rest.partition(".")[0]
     if field == "input":
         parameters = list(catalog.function_parameters.get(node.function, {}))
         return parameters[0] if parameters else None
