@@ -74,6 +74,7 @@ class StoredWorkflow:
             solve_params or {},
             self.version.version_id,
             up_to=up_to,
+            workflow_name=self.key.name,
         )
         return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
 

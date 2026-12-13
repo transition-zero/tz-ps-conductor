@@ -67,12 +67,14 @@ class RunArguments:
     and a network variable takes the current version alone. ``start`` is the start of a run
     from a step, which ``run_workflow_from`` checked. ``earlier_values`` are the values of
     the run that ``start`` continues, which a variable the caller leaves out takes its value
-    from."""
+    from. ``workflow_name`` is the name the run records, the graph's when ``None``: a stored
+    version's code can hold a name the workflow has moved away from."""
 
     project: str
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     workflow_version_id: str | None = None
+    workflow_name: str | None = None
     up_to: str | None = None
     start: RunStart = RunStart(None)
     earlier_values: Mapping[str, JsonValue] = field(default_factory=dict)
@@ -136,6 +138,7 @@ def run_workflow_from(
         arguments.values,
         solve_params,
         workflow_version_id=arguments.workflow_version_id,
+        workflow_name=arguments.workflow_name,
         up_to=arguments.up_to,
         start=start,
         earlier_values=_build_earlier_values(graph, record),
@@ -157,6 +160,7 @@ def _build_retry_arguments(
         arguments.values,
         solve_params,
         workflow_version_id=arguments.workflow_version_id,
+        workflow_name=arguments.workflow_name,
         up_to=arguments.up_to,
         start=RunStart(read_start_key(arguments.step_key), record.run_id),
     )
@@ -331,7 +335,7 @@ def run_workflow(
     run_id = uuid4().hex
     request = WorkflowRunRequest(
         project=project,
-        workflow_name=graph.name,
+        workflow_name=_read_workflow_name(graph, arguments),
         workflow_version_id=arguments.workflow_version_id,
         code_hash=code_hash,
         values=serialize_run_values(graph, values),
@@ -563,10 +567,14 @@ def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
     )
 
 
+def _read_workflow_name(graph: WorkflowGraph, arguments: RunArguments) -> str:
+    return graph.name if arguments.workflow_name is None else arguments.workflow_name
+
+
 def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tuple[object, ...]:
     return (
         arguments.project,
-        graph.name,
+        _read_workflow_name(graph, arguments),
         tuple(sorted(arguments.values.keys())),
         {
             name: dict(params)

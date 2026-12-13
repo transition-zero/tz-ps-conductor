@@ -19,6 +19,7 @@ from tz_ps_workflow import (
     UnknownStepError,
     Var,
     Workflow,
+    WorkflowRun,
 )
 from tz_ps_workflow.steps import load, save
 
@@ -903,3 +904,50 @@ def test_a_keyed_retry_after_a_swap_of_two_network_names_answers_the_first_run(
 
     # Assert
     assert retried.run_id == started.run_id
+
+
+def _restore_the_version_before_a_move(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> tuple[StoredWorkflow, WorkflowRun]:
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    moved = workflows.save(
+        _build(_MOVED_NAME),
+        title="Second",
+        expected_version_id=stored.version.version_id,
+        moved_from=_NAME,
+    )
+    workflows.restore_version(
+        _MOVED_NAME, stored.version.version_id, expected_version_id=moved.version.version_id
+    )
+    return workflows.open(_MOVED_NAME), earlier
+
+
+def test_a_run_of_a_version_from_before_a_move_records_the_name_it_is_stored_under(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    restored, _ = _restore_the_version_before_a_move(workflows, base)
+
+    # Act
+    run = restored.run(base=base)
+
+    # Assert
+    request = get_workflow_run_store().get(run.run_id).request
+    assert (request.workflow_name, request.code_hash) == (
+        _MOVED_NAME,
+        restored.version.code_hash,
+    )
+
+
+def test_a_run_from_a_step_of_a_version_from_before_a_move_records_the_name_it_is_stored_under(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    restored, earlier = _restore_the_version_before_a_move(workflows, base)
+
+    # Act
+    run = get_finished_run(restored.run_from(earlier, "save"))
+
+    # Assert
+    assert get_workflow_run_store().get(run.run_id).request.workflow_name == _MOVED_NAME
