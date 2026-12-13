@@ -1,11 +1,13 @@
 import { t } from "@lingui/core/macro";
-import { replaceEqualDeep } from "@tanstack/react-query";
+import { type QueryClient, replaceEqualDeep } from "@tanstack/react-query";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import { getGetWorkflowRunQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getGetWorkflowQueryOptions,
 	getWorkflow,
@@ -26,6 +28,7 @@ import {
 	type Drafts,
 	projectDraftsOf,
 } from "@/features/workflows/use-workflow-drafts";
+import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { readReference } from "@/features/workflows/values";
 
 /** The names of a project's drafts that no stored version underlies. */
@@ -33,6 +36,68 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, slots]) =>
 		slots.draft === undefined ? [] : [name],
 	);
+
+const isMovedRun = (run: WorkflowRun, project: string, name: string) =>
+	run.project === project &&
+	run.name === name &&
+	run.workflow_version_id !== null;
+
+/**
+ * The keys of the single-run reads the cache holds for the runs a stored rename of `name`
+ * moves: those of one of its versions. A run of no stored version keeps its name.
+ */
+export const movedRunKeys = (
+	queryClient: QueryClient,
+	project: string,
+	name: string,
+) =>
+	queryClient
+		.getQueryCache()
+		.findAll({
+			predicate: ({ queryKey, state }) => {
+				const held = state.data as WorkflowRun | undefined;
+				return (
+					queryKey.length === 1 &&
+					queryKey[0] === getGetWorkflowRunQueryKey(held?.id ?? "")[0] &&
+					held !== undefined &&
+					isMovedRun(held, project, name)
+				);
+			},
+		})
+		.map(({ queryKey }) => queryKey);
+
+/**
+ * Gives the cached runs a stored rename of `from` moves the name `to`, and answers the
+ * single-run keys it changed, so a run view or the live run on the bar does not take them
+ * for another workflow's until they are read again.
+ */
+export function renameCachedRuns(
+	queryClient: QueryClient,
+	project: string,
+	from: string,
+	to: string,
+) {
+	const page = queryClient.getQueryData<WorkflowRunPage>(
+		workflowRunsQueryOptions(project, from).queryKey,
+	);
+	if (page !== undefined)
+		queryClient.setQueryData<WorkflowRunPage>(
+			workflowRunsQueryOptions(project, to).queryKey,
+			{
+				...page,
+				items: page.items.flatMap((run) =>
+					isMovedRun(run, project, from) ? [{ ...run, name: to }] : [],
+				),
+			},
+		);
+	const keys = movedRunKeys(queryClient, project, from);
+	for (const queryKey of keys)
+		queryClient.setQueryData<WorkflowRun>(
+			queryKey,
+			(held) => held && { ...held, name: to },
+		);
+	return keys;
+}
 
 let clock = 0;
 const begun = new WeakMap<object, number>();

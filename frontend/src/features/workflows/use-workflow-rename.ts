@@ -1,18 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	type QueryClient,
-	useMutation,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
-import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
-import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
 import {
-	getGetWorkflowRunQueryKey,
 	getListWorkflowRunsQueryKey,
 	getListWorkflowsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
@@ -35,6 +28,7 @@ import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
 import {
 	inOrder,
 	markShown,
+	renameCachedRuns,
 	storedWorkflowQueryOptions,
 } from "@/features/workflows/utils";
 import { announceWorkflowRenamed } from "@/features/workflows/workflow-renames";
@@ -53,43 +47,6 @@ const NAME_REFUSALS: ReadonlySet<string> = new Set([
 	"/problems/invalid-workflow",
 	"/problems/validation-failed",
 ]);
-
-// The cached runs of `from` read as `to`'s, so a run view or the live run on the bar
-// does not take them for another workflow's until they are read again.
-export function renameCachedRuns(
-	queryClient: QueryClient,
-	project: string,
-	from: string,
-	to: string,
-) {
-	const renamed = (run: WorkflowRun) =>
-		run.project === project && run.name === from ? { ...run, name: to } : run;
-	const page = queryClient.getQueryData<WorkflowRunPage>(
-		workflowRunsQueryOptions(project, from).queryKey,
-	);
-	if (page !== undefined)
-		queryClient.setQueryData<WorkflowRunPage>(
-			workflowRunsQueryOptions(project, to).queryKey,
-			{ ...page, items: page.items.map(renamed) },
-		);
-	return queryClient
-		.getQueryCache()
-		.findAll({
-			predicate: ({ queryKey, state }) => {
-				const held = state.data as WorkflowRun | undefined;
-				return (
-					queryKey.length === 1 &&
-					queryKey[0] === getGetWorkflowRunQueryKey(held?.id ?? "")[0] &&
-					held?.project === project &&
-					held.name === from
-				);
-			},
-		})
-		.map(({ queryKey, state }) => {
-			queryClient.setQueryData(queryKey, renamed(state.data as WorkflowRun));
-			return queryKey;
-		});
-}
 
 /**
  * Renames a workflow: a stored one by saving the version the editor holds under the new

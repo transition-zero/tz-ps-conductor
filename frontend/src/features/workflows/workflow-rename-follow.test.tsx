@@ -1,6 +1,7 @@
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { StoredWorkflowUpdate } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowUpdate";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import { getGetWorkflowRunQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
@@ -270,4 +271,63 @@ test("stays with changes not yet written, and says the workflow was renamed", as
 	expect(router.state.location.pathname).toBe(
 		"/projects/Demo/workflows/raise-gas",
 	);
+});
+
+test("leaves a notebook run of the old name under that name when it follows", async () => {
+	// Arrange
+	const notebook = workflowRun({ workflow_version_id: null });
+	const { router, queryClient } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	queryClient.setQueryData(getGetWorkflowRunQueryKey(notebook.id), notebook);
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(
+		queryClient.getQueryData<WorkflowRun>(
+			getGetWorkflowRunQueryKey(notebook.id),
+		)?.name,
+	).toBe("raise-gas");
+});
+
+test("leaves the runs of a stored workflow alone when an unsaved draft of its name is renamed", async () => {
+	// Arrange
+	const ran = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	await act(async () => {
+		await useWorkflowDrafts.getState().create("Demo", "raise-gas", {
+			...RAISE_GAS,
+		});
+	});
+	const { router, queryClient } = await open("?draft=true");
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	queryClient.setQueryData(getGetWorkflowRunQueryKey(ran.id), ran);
+
+	// Act
+	otherWindow().postMessage({
+		project: "Demo",
+		from: "raise-gas",
+		to: "raise-gas-2030",
+		isDraft: true,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-2030",
+		),
+	);
+	expect(
+		queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(ran.id))
+			?.name,
+	).toBe("raise-gas");
 });

@@ -1,15 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { getListWorkflowRunsQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useEffect } from "react";
 import {
 	type DraftSlot,
 	historyKey,
 	useWorkflowDrafts,
 } from "@/features/workflows/use-workflow-drafts";
-import { renameCachedRuns } from "@/features/workflows/use-workflow-rename";
 import { useWorkflowRunStarts } from "@/features/workflows/use-workflow-run-starts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
+import { movedRunKeys } from "@/features/workflows/utils";
 import { subscribeWorkflowRenamed } from "@/features/workflows/workflow-renames";
 import { toast } from "@/ui/toast";
 
@@ -30,7 +31,7 @@ export function useFollowWorkflowRename(
 	const queryClient = useQueryClient();
 	useEffect(
 		() =>
-			subscribeWorkflowRenamed((renamed) => {
+			subscribeWorkflowRenamed(async (renamed) => {
 				if (
 					renamed.project !== project ||
 					renamed.from !== workflow ||
@@ -46,13 +47,15 @@ export function useFollowWorkflowRename(
 					});
 					return;
 				}
-				for (const queryKey of renameCachedRuns(
-					queryClient,
-					project,
-					workflow,
-					renamed.to,
-				))
-					void queryClient.invalidateQueries({ queryKey });
+				// Read again before following, so the run shown is not taken for another
+				// workflow's while it is read.
+				if (!renamed.isDraft)
+					await Promise.all(
+						[
+							getListWorkflowRunsQueryKey(project),
+							...movedRunKeys(queryClient, project, workflow),
+						].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+					);
 				useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 				useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
 				void navigate({
