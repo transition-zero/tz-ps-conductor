@@ -268,9 +268,11 @@ export function useWorkflowRename(target: RenameTarget) {
 			{ from: head.version.version_id, to: renamed.version.version_id },
 			// A `stored` slot under the new name on a version of this workflow holds edits
 			// another window made since the server stored it there. One on no version of it is
-			// a leftover no stored workflow owns, and would show as this one's edits.
+			// a leftover no stored workflow owns, and would show as this one's edits. Without
+			// the version list, a slot on an older version of this one would look like that.
 			(held) =>
-				held.baseVersionId === undefined || !own.has(held.baseVersionId),
+				held.baseVersionId === undefined ||
+				(versions !== undefined && !own.has(held.baseVersionId)),
 		);
 		await handOver(renamed.name, moved !== "moved" && moved !== "none", moved);
 		removePath(queryClient, getGetWorkflowQueryKey(project, from)[0]);

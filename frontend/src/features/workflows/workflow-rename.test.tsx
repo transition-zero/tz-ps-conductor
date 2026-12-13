@@ -825,6 +825,43 @@ test("puts the changes over ones left under the new name by a workflow no longer
 	).toBe("raise-gas-price-v8");
 });
 
+test("keeps changes left under the new name when the workflow's versions will not load", async () => {
+	// Arrange
+	const { release } = serve({ held: true });
+	server.use(
+		getListWorkflowVersionsMockHandler(() => {
+			throw new HttpResponse(null, { status: 500 });
+		}),
+	);
+	editStored(50);
+	await open();
+	await renameTo(await openRename(), "raise-gas-price");
+	act(() =>
+		useWorkflowDrafts
+			.getState()
+			.edit("Demo", "raise-gas-price", "stored", setGasPrice(60), {
+				base: {
+					form: { ...RAISE_GAS, name: "raise-gas-price" },
+					baseVersionId: "raise-gas-v6",
+				},
+			}),
+	);
+
+	// Act
+	release();
+
+	// Assert
+	expect(await screen.findByText("Leave without saving?")).toBeVisible();
+	expect(
+		workflowDraftOf(
+			useWorkflowDrafts.getState().drafts,
+			"Demo",
+			"raise-gas-price",
+			"stored",
+		)?.baseVersionId,
+	).toBe("raise-gas-v6");
+});
+
 test("keeps changes made to the renamed workflow under its new name before the rename answered", async () => {
 	// Arrange
 	const { release } = serve({ held: true });
