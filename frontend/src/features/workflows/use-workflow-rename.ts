@@ -254,6 +254,7 @@ export function useWorkflowRename(target: RenameTarget) {
 			.fetchQuery({
 				...getListWorkflowVersionsQueryOptions(project, renamed.name),
 				staleTime: 0,
+				retry: false,
 			})
 			.catch(() => undefined);
 		const own = new Set([
