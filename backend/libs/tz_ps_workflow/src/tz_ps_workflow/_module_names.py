@@ -144,6 +144,8 @@ def _iterate_step_condition_parts(step: Step) -> Iterator[object]:
 def _validate_parameter_names(graph: WorkflowGraph) -> None:
     """A parameter is a name inside its function, so it would hide a module name that the
     function's code reads, and a first parameter named ``loop_input`` reads as a pass."""
+    if not graph.functions:
+        return
     variables = {variable.name for variable in graph.variables}
     taken = {
         claim.name: claim.owner
