@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from tz_ps_testing.workflow_steps import carry_objective, list_amounts, set_carrier
+from tz_ps_testing.workflow_steps import list_amounts, read_objective, set_carrier
 from tz_ps_workflow import Branch, LoopBody, LoopInput, LoopItem, Output, Var, Workflow
 from tz_ps_workflow.steps import Add, load, save, solve, update_component
 
@@ -280,7 +280,7 @@ def test_a_loop_whose_start_may_be_none_writes_code_that_reads_back(tmp_path: Pa
             "amounts-loop",
             items=Output("amounts"),
             start=Output("solve").objective,
-            body=LoopBody().add_step("carry", carry_objective, LoopInput(), amount=LoopItem()),
+            body=LoopBody().add_step("carry", read_objective, LoopInput(), amount=LoopItem()),
         )
     )
     first, second = tmp_path / "first" / "carries.py", tmp_path / "second" / "carries.py"

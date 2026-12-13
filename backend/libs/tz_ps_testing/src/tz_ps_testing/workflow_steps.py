@@ -93,7 +93,7 @@ def get_fuel_or_dispatch(net: Network, generator: str) -> Fuel | Dispatch:
 
 
 @step(name="testing.carry_objective", version=1, recovery=Recovery.RECOMPUTE)
-def carry_objective(objective: float | None, amount: float) -> float | None:
+def read_objective(objective: float | None, amount: float) -> float | None:
     return objective
 
 
