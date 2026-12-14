@@ -1405,6 +1405,40 @@ test("refuses to inline a use giving a plain value to the start of a for each", 
 	expect(inlined).toEqual({ blockedBy: "each", reason: "value" });
 });
 
+test.each([
+	["a plain value", 20],
+	["a variable", { $var: "base" }],
+])(
+	"refuses to inline a use giving %s to a read that takes an attribute of it",
+	(_, given) => {
+		// Arrange
+		const form = usedForAFloat({
+			kind: "step",
+			id: "after",
+			step: "workflow.change",
+			input: { $output: "load" },
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: { $output: "c", attributes: ["p_nom"] },
+			},
+		});
+		const [load, call, after] = form.steps;
+		if (call?.kind !== "call" || load === undefined || after === undefined)
+			throw new Error("the form lacks its steps");
+
+		// Act
+		const inlined = inlineCall(
+			{ ...form, steps: [load, { ...call, arguments: { mw: given } }, after] },
+			WORKFLOW_STEPS,
+			"c",
+		);
+
+		// Assert
+		expect(inlined).toEqual({ blockedBy: "after", reason: "value" });
+	},
+);
+
 test("inlines a use giving a plain value to a keyword of a step", () => {
 	// Arrange
 	const form = usedForAFloat({

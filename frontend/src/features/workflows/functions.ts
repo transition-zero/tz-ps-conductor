@@ -764,6 +764,24 @@ function findReferenceOnlyReader(
 	);
 }
 
+// The last node, the innermost of those nested, reading a field of what the node `id`
+// gives: a plain value or a `$param` or `$var` carries none, so no read can follow it.
+function findAttributeReader(
+	form: WorkflowForm,
+	id: string,
+): string | undefined {
+	return listNodes(form)
+		.filter((node) =>
+			listReads(node).some(
+				(read) =>
+					read.kind === "output" &&
+					read.step === id &&
+					read.attributes.length > 0,
+			),
+		)
+		.at(-1)?.id;
+}
+
 const LOOP_READS: ReadonlySet<Reference["kind"]> = new Set([
 	"loop_input",
 	"loop_item",
@@ -1238,7 +1256,8 @@ function pinEntry(
  * - `loop`: a loop of the function whose body reads a parameter the call gives a read,
  *   which a loop's body cannot see from outside it.
  * - `value`: a function's result, or a field of a node that takes only a reference,
- *   which reads the call where the copy gives a plain value;
+ *   which reads the call where the copy gives a plain value; or a node that reads a
+ *   field of what the call gives where the copy gives no output;
  * - `name`: the call, whose copy would take a name the generated module already gives
  *   another, as a loop test's read of the pass before does, or a function's parameter holds;
  * - `unbound`: the call, which gives no value for a parameter that has no default.
@@ -1349,6 +1368,11 @@ export function inlineCall(
 	if (readReference(gives) === undefined) {
 		const holder = findReferenceOnlyReader(form, callId);
 		if (holder !== undefined) return { blockedBy: holder, reason: "value" };
+	}
+	if (readReference(gives)?.kind !== "output") {
+		const projector = findAttributeReader(form, callId);
+		if (projector !== undefined)
+			return { blockedBy: projector, reason: "value" };
 	}
 	const reader = block[place.index + 1];
 	const pinned = pinInlinedReader(
