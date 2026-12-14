@@ -234,6 +234,11 @@ export function WorkflowStepPicker({
 				const held = holder.name;
 				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the function ${held} holds.`;
 			}
+			if (holder.kind === "parameter") {
+				const parameter = holder.name;
+				const held = holder.function;
+				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the parameter ${parameter} of the function ${held} holds.`;
+			}
 			toast.add({ title, type: "error" });
 			return;
 		}

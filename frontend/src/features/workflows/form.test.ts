@@ -7,6 +7,7 @@ import {
 	buildFrameNode,
 	buildNodeId,
 	duplicateNode,
+	findFrameNameClash,
 	findNameClash,
 	findNode,
 	findPlace,
@@ -931,6 +932,57 @@ test("finds a clash with a function's name", () => {
 	expect(clash).toEqual({
 		name: "seed_output",
 		holder: { kind: "function", name: "seed-output" },
+	});
+});
+
+test("finds a clash with a function's parameter", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				parameters: [
+					...ADD_GAS.parameters,
+					{ name: "change_output", type: "float" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const clash = findNameClash(form, "change", "step");
+	const id = buildNodeId(form, "workflow.change");
+
+	// Assert
+	expect(clash).toEqual({
+		name: "change_output",
+		holder: { kind: "parameter", name: "change_output", function: "add-gas" },
+	});
+	expect(id).toBe("change-2");
+});
+
+test("finds a frame's name that a function's parameter holds", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		steps: [],
+		functions: [
+			{
+				...ADD_GAS,
+				parameters: [{ name: "loop_input", type: "float" }],
+				steps: [],
+			},
+		],
+	};
+
+	// Act
+	const clash = findFrameNameClash(form, "loop_until");
+
+	// Assert
+	expect(clash).toEqual({
+		name: "loop_input",
+		holder: { kind: "parameter", name: "loop_input", function: "add-gas" },
 	});
 });
 

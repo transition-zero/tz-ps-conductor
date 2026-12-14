@@ -55,6 +55,11 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 				const held = holder.name;
 				return t`In the generated code, ${name} would name both this step and the function ${held}.`;
 			}
+			case "parameter": {
+				const parameter = holder.name;
+				const held = holder.function;
+				return t`In the generated code, ${name} would name both this step and the parameter ${parameter} of the function ${held}.`;
+			}
 		}
 	};
 	const rename = (next: string) => {

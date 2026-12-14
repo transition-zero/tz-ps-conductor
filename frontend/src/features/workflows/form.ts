@@ -242,12 +242,28 @@ export type NameHolder =
 	| { kind: "node"; id: string }
 	| { kind: "pass" }
 	| { kind: "previous"; loop: string }
-	| { kind: "function"; name: string };
+	| { kind: "function"; name: string }
+	| { kind: "parameter"; name: string; function: string };
 
 export interface NameClash {
 	name: string;
 	holder: NameHolder;
 }
+
+const holdFunctionNames = (
+	form: WorkflowForm,
+	held: Map<string, NameHolder>,
+) => {
+	for (const { name, parameters } of readFunctionList(form)) {
+		held.set(pythonName(name), { kind: "function", name });
+		for (const parameter of parameters)
+			held.set(parameter.name, {
+				kind: "parameter",
+				name: parameter.name,
+				function: name,
+			});
+	}
+};
 
 const isLoop = (kind: IdNode["kind"]) =>
 	kind === "loop_until" || kind === "for_each";
@@ -300,8 +316,7 @@ export function findNameClash(
 	held.set(pythonName(form.name), { kind: "workflow" });
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
-	for (const { name } of readFunctionList(form))
-		held.set(pythonName(name), { kind: "function", name });
+	holdFunctionNames(form, held);
 	let hasLoopUntil = kind === "loop_until";
 	const introduced = listIntroducedNames(id, kind, previous);
 	walkForm(form, (node) => {
@@ -380,9 +395,10 @@ const FRAME_NAMES: Record<IdNode["kind"], readonly string[]> = {
 };
 
 /**
- * The name a new frame of `kind` needs, whatever its id, that the workflow, an input or
- * a node's own names already hold, as the server's `validate_module_names` rules. A
- * name a frame of the form already needs is not new, so it does not count.
+ * The name a new frame of `kind` needs, whatever its id, that the workflow, an input, a
+ * function's parameter or a node's own names already hold, as the server's
+ * `validate_module_names` rules. A name a frame of the form already needs is not new, so
+ * it does not count.
  */
 export function findFrameNameClash(
 	form: WorkflowForm,
@@ -394,8 +410,7 @@ export function findFrameNameClash(
 	]);
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
-	for (const { name } of readFunctionList(form))
-		held.set(pythonName(name), { kind: "function", name });
+	holdFunctionNames(form, held);
 	walkForm(form, (node) => {
 		for (const name of FRAME_NAMES[node.kind]) needed.add(name);
 		for (const name of listGeneratedNames(node.id, node.kind))

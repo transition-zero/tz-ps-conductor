@@ -2001,7 +2001,7 @@ const withParameterNamed = (
 	],
 });
 
-test("refuses to inline a use whose copy would take the name a function's parameter holds", () => {
+test("gives an inlined use's copy an id whose generated name no function's parameter holds", () => {
 	// Arrange
 	const form = withParameterNamed(TOP_UP_GAS, "add_gas_change_2_output");
 
@@ -2009,7 +2009,9 @@ test("refuses to inline a use whose copy would take the name a function's parame
 	const inlined = inlineCall(form, WORKFLOW_STEPS, "head-start");
 
 	// Assert
-	expect(inlined).toEqual({ blockedBy: "head-start", reason: "name" });
+	if (!("form" in inlined)) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "add-gas-change-2")).toBeUndefined();
+	expect(findNode(inlined.form, "add-gas-change-3")).toBeDefined();
 });
 
 test("names a made function apart from the name a function's parameter holds", () => {
