@@ -38,6 +38,7 @@ import {
 	describeSignature,
 	findFlowingAt,
 	findScope,
+	parameterType,
 	referenceType,
 	type Scope,
 	type Signatures,
@@ -217,22 +218,40 @@ const buildFunction = (
 
 /**
  * The form with a new function and a call of it at `place`. The function takes and
- * gives back the network that flows in there, else takes nothing and gives nothing.
+ * gives back the network that flows in there, or that a field of the node above holds,
+ * which the call then reads, else takes nothing and gives nothing.
  */
 export function insertNewFunction(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
+	signatures: Signatures,
 ): { form: WorkflowForm; id: string; name: string } {
 	const name = suggestFunctionName(form);
-	const { type } = findFlowingAt(form, steps, place);
+	const { type } = findFlowingAt(form, steps, place, signatures);
+	const read = nameFlowing(form, place);
+	const via =
+		type === undefined ||
+		type.kind === "unknown" ||
+		read === undefined ||
+		!("$output" in read)
+			? undefined
+			: matchType(type, parameterType(NETWORK_PARAMETER))?.via;
 	const added = withFunctions(form, [
 		...readFunctions(form),
-		buildFunction(name, type?.kind === "network" ? [NETWORK_PARAMETER] : []),
+		buildFunction(
+			name,
+			type?.kind === "network" || via !== undefined ? [NETWORK_PARAMETER] : [],
+		),
 	]);
 	const id = buildNodeId(added, name, listTakenIds(added, place.block));
 	return {
-		form: insertNode(added, place, { kind: "call", id, function: name }),
+		form: insertNode(added, place, {
+			kind: "call",
+			id,
+			function: name,
+			...(via !== undefined && { input: { ...read, attributes: [via] } }),
+		}),
 		id,
 		name,
 	};

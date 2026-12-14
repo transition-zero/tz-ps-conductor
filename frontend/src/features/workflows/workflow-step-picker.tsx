@@ -204,7 +204,7 @@ export function WorkflowStepPicker({
 				inserted = insertFrame(current, steps, place, entry.frame);
 			else if (entry.kind === "function")
 				inserted = insertCall(current, steps, place, entry.fn.name, signatures);
-			else inserted = insertNewFunction(current, steps, place);
+			else inserted = insertNewFunction(current, steps, place, signatures);
 			if ("blockedBy" in inserted) {
 				blocked = inserted;
 				return current;

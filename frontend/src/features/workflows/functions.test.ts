@@ -353,10 +353,12 @@ test("adds a new function and its call that reads the step above", () => {
 	const form = withoutCalls(TOP_UP_GAS);
 
 	// Act
-	const added = insertNewFunction(form, WORKFLOW_STEPS, {
-		block: ROOT,
-		index: 1,
-	});
+	const added = insertNewFunction(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		SIGNATURES,
+	);
 
 	// Assert
 	expect(added.name).toBe(suggestFunctionName(form));
@@ -707,4 +709,54 @@ test("keeps a default through a retype only where the new type can hold it", () 
 		{ name: "mw", type: "bool" },
 		{ name: "mw", type: "str" },
 	]);
+});
+
+test("gives a new function after a Solve the network the Solve holds", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+		],
+	};
+
+	// Act
+	const added = insertNewFunction(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		SIGNATURES,
+	);
+
+	// Assert
+	expect(findFunction(added.form, added.name)?.parameters).toEqual([
+		{ name: "net", type: "Network" },
+	]);
+	expect(findNode(added.form, added.id)).toHaveProperty("input", {
+		$output: "solve",
+		attributes: ["network"],
+	});
+});
+
+test("gives a new function after a call the network the call gives", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: TOP_UP_GAS.steps.slice(0, 2),
+	};
+
+	// Act
+	const added = insertNewFunction(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		SIGNATURES,
+	);
+
+	// Assert
+	expect(findFunction(added.form, added.name)?.parameters).toEqual([
+		{ name: "net", type: "Network" },
+	]);
+	expect(findNode(added.form, added.id)).not.toHaveProperty("input");
 });
