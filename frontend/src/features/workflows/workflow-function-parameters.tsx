@@ -5,7 +5,7 @@ import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowFunctionParameter } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionParameter";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListWorkflowParameterTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { NETWORK_TYPE } from "@/features/workflows/constants";
 import {
 	addParameter,
@@ -47,10 +47,12 @@ function ParameterRow({
 	fn,
 	parameter,
 	problems,
+	onRename,
 }: {
 	fn: WorkflowFunction;
 	parameter: WorkflowFunctionParameter;
 	problems: WorkflowProblem[];
+	onRename: (next: string) => void;
 }) {
 	const { t } = useLingui();
 	const { edit, isReadOnly } = useWorkflowEditing();
@@ -68,9 +70,15 @@ function ParameterRow({
 	const held = Object.hasOwn(parameter, "default")
 		? parameter.default
 		: undefined;
-	const fields = useForm({
-		defaultValues: { name, default: writeDefault(held) },
-	});
+	const heldText = writeDefault(held);
+	const fields = useForm({ defaultValues: { name, default: heldText } });
+	useEffect(() => {
+		fields.setFieldValue("name", name);
+	}, [fields, name]);
+	useEffect(() => {
+		fields.setFieldValue("default", heldText);
+		setDefaultRefusal(undefined);
+	}, [fields, heldText]);
 	const isKnownType = types.some((each) => each.name === type);
 	const typeItems = [
 		...types.map((each) => ({ value: each.name, label: each.label })),
@@ -86,12 +94,17 @@ function ParameterRow({
 		if (fn.parameters.some((other) => other.name === next))
 			return setRefusal(t`Another parameter is called ${next}.`);
 		setRefusal(undefined);
+		onRename(next);
 		edit((current) => renameParameter(current, fn.name, name, next));
 	};
 	const commitDefault = () => {
-		const text = fields.state.values.default.trim();
+		const typed = fields.state.values.default;
+		// An unchanged field keeps the default it shows, so a stored "" stays one.
+		if (typed === heldText) return setDefaultRefusal(undefined);
+		const isNumber = type === "int" || type === "float";
+		const text = isNumber ? typed.trim() : typed;
 		let value: WorkflowValue | undefined = text === "" ? undefined : text;
-		if (value !== undefined && (type === "int" || type === "float")) {
+		if (value !== undefined && isNumber) {
 			const number = Number(text);
 			if (type === "int" && !Number.isInteger(number))
 				return setDefaultRefusal(t`Enter a whole number.`);
@@ -265,7 +278,6 @@ function ParameterRow({
 	);
 }
 
-/** A function's parameters, each renamed, retyped, given a default or removed in place. */
 export function WorkflowFunctionParameters({
 	fn,
 	problems,
@@ -275,12 +287,27 @@ export function WorkflowFunctionParameters({
 }) {
 	const { t } = useLingui();
 	const { edit, isReadOnly } = useWorkflowEditing();
+	// A row keeps its key through a rename and a move, so its fields keep the focus.
+	const rowKeys = useRef(new Map<string, number>());
+	const nextRowKey = useRef(0);
+	const keyOf = (name: string) => {
+		let key = rowKeys.current.get(name);
+		if (key === undefined) {
+			key = nextRowKey.current++;
+			rowKeys.current.set(name, key);
+		}
+		return key;
+	};
 	return (
 		<div className="grid gap-2">
 			<span className="text-sm leading-none font-medium">{t`Parameters`}</span>
 			{fn.parameters.map((parameter) => (
 				<ParameterRow
-					key={`${parameter.name}:${parameter.type}:${writeDefault(parameter.default)}`}
+					key={keyOf(parameter.name)}
+					onRename={(next) => {
+						rowKeys.current.set(next, keyOf(parameter.name));
+						rowKeys.current.delete(parameter.name);
+					}}
 					fn={fn}
 					parameter={parameter}
 					problems={problems.filter(

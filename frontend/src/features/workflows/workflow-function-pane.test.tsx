@@ -424,3 +424,101 @@ test("disables every field in a version view", async () => {
 	expect(shown.queryByRole("button", { name: "Remove mw" })).toBeNull();
 	expect(shown.queryByRole("button", { name: "Delete function" })).toBeNull();
 });
+
+test("keeps the focus in a parameter's name whose Enter renames it", async () => {
+	// Arrange
+	await open();
+	const shown = await pane();
+
+	// Act
+	await replaceText(
+		await shown.findByRole("textbox", { name: "Name of mw" }),
+		"amount{Enter}",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftFunction()?.parameters[1]?.name).toBe("amount"),
+	);
+	expect(shown.getByRole("textbox", { name: "Name of amount" })).toHaveFocus();
+});
+
+test("keeps the focus in a default whose Enter sets it", async () => {
+	// Arrange
+	await open();
+	const shown = await pane();
+
+	// Act
+	await typeIn(
+		await shown.findByRole("textbox", { name: "Default of mw" }),
+		"5{Enter}",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftFunction()?.parameters[1]).toHaveProperty("default", 5),
+	);
+	expect(shown.getByRole("textbox", { name: "Default of mw" })).toHaveFocus();
+});
+
+test("keeps the focus in the function's name whose Enter renames it", async () => {
+	// Arrange
+	const { router } = await open();
+	const shown = await pane();
+
+	// Act
+	await replaceText(
+		await shown.findByRole("textbox", { name: "Name" }),
+		"top{Enter}",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty("function", "top"),
+	);
+	expect(shown.getByRole("textbox", { name: "Name" })).toHaveFocus();
+});
+
+test("keeps a text default exactly, an empty one included", async () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...(TOP_UP_GAS.functions?.[0] ?? { name: "", steps: [], result: null }),
+				parameters: [
+					{ name: "net", type: "Network" },
+					{ name: "mw", type: "float" },
+					{ name: "label", type: "str", default: "" },
+					{ name: "note", type: "str", default: "x" },
+				],
+			},
+		],
+	};
+	server.use(getGetWorkflowMockHandler(storedWorkflow("top-up-gas", form, 2)));
+	await open();
+	const shown = await pane();
+	const label = await shown.findByRole("textbox", { name: "Default of label" });
+
+	// Act
+	label.focus();
+	label.blur();
+	await replaceText(
+		shown.getByRole("textbox", { name: "Default of note" }),
+		" two words {Enter}",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftFunction()?.parameters[3]).toEqual({
+			name: "note",
+			type: "str",
+			default: " two words ",
+		}),
+	);
+	expect(draftFunction()?.parameters[2]).toEqual({
+		name: "label",
+		type: "str",
+		default: "",
+	});
+});

@@ -46,9 +46,11 @@ const AS_SELECT =
 function FunctionName({
 	fn,
 	form,
+	onRename,
 }: {
 	fn: WorkflowFunction;
 	form: WorkflowForm;
+	onRename: (next: string) => void;
 }) {
 	const { t } = useLingui();
 	const { edit, isReadOnly } = useWorkflowEditing();
@@ -57,6 +59,10 @@ function FunctionName({
 	const refusalId = useId();
 	const [refusal, setRefusal] = useState<string>();
 	const fields = useForm({ defaultValues: { name: fn.name } });
+	useEffect(() => {
+		fields.setFieldValue("name", fn.name);
+		setRefusal(undefined);
+	}, [fields, fn.name]);
 	const refusalOf = (next: string) => {
 		if (!isFunctionName(next))
 			return t`Use lower-case letters, digits and single hyphens, starting with a letter.`;
@@ -85,6 +91,7 @@ function FunctionName({
 		const refused = refusalOf(next);
 		setRefusal(refused);
 		if (refused !== undefined) return;
+		onRename(next);
 		edit((current) => renameFunction(current, fn.name, next));
 		select(next);
 	};
@@ -128,25 +135,32 @@ function FunctionName({
 }
 
 /** The Step tab for a function: its signature, what it gives, the calls of it and Delete function. */
-export function WorkflowFunctionPane({ name }: { name: string }) {
+export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 	const { t } = useLingui();
 	const { form, edit, isReadOnly } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const signatures = useFunctionSignatures();
+	// A rename edits the form before the URL selects the new name, so until it does the
+	// pane shows the renamed function, and its fields stay mounted and focused.
+	const [renamed, setRenamed] = useState<{ from: string; to: string }>();
+	const name =
+		form !== null &&
+		findFunction(form, selected) === undefined &&
+		renamed?.from === selected
+			? renamed.to
+			: selected;
 	const problems = useFunctionProblems(name);
 	const fn = form === null ? undefined : findFunction(form, name);
 	const isGone = form !== null && fn === undefined;
 	const navigate = routeApi.useNavigate();
-	// A rename edits the form before it selects the new name, so clear only a name
-	// that is still selected.
 	useEffect(() => {
 		if (isGone)
 			void navigate({
 				search: (prev) =>
-					prev.function === name ? { ...prev, function: undefined } : prev,
+					prev.function === selected ? { ...prev, function: undefined } : prev,
 				replace: true,
 			});
-	}, [isGone, name, navigate]);
+	}, [isGone, selected, navigate]);
 	if (form === null || fn === undefined)
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
@@ -178,7 +192,11 @@ export function WorkflowFunctionPane({ name }: { name: string }) {
 					</p>
 				))}
 			</div>
-			<FunctionName key={name} fn={fn} form={form} />
+			<FunctionName
+				fn={fn}
+				form={form}
+				onRename={(next) => setRenamed({ from: fn.name, to: next })}
+			/>
 			<WorkflowFunctionParameters fn={fn} problems={problems} />
 			<div className="grid gap-1.5">
 				<span className="text-sm leading-none font-medium">{t`Returns`}</span>
