@@ -341,7 +341,8 @@ def _find_window(node: Any) -> Window | None:
     name = node.name().getText()
     size = node.NUMBER()
     if size is not None:
-        return RollingWindow(int(size.getText())) if name == _ROLLING else None
+        # int() counts leading zeros towards its digit limit, and the guard above does not.
+        return RollingWindow(int(size.getText().lstrip("0") or "0")) if name == _ROLLING else None
     return Period(name) if name in list(Period) else None
 
 

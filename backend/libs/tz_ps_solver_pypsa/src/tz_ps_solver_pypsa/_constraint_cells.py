@@ -192,6 +192,9 @@ class CellBuilder:
         """One cell for each window, on the ``snapshot`` dimension at the window's first
         timestep, so that two windowed sides align and a row is stored at that timestep."""
         window = node.window
+        if isinstance(value, xr.DataArray) and value.size == 0 and SNAPSHOT not in value.dims:
+            # A selection that matches nothing has no timesteps to group, and counts as zero.
+            value = value * xr.zeros_like(self._weights)
         if window is None or SNAPSHOT not in value.dims:
             raise self.build_error("does not resolve on PyPSA")
         match node.function:

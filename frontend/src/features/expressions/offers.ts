@@ -95,7 +95,6 @@ export function offersOf(
 		return mode === "derived" ? keywordOffers(completion) : [];
 	}
 	if (completion.kind === "over") {
-		// A window is a constraint's alone, so only a constraint offers one.
 		const values =
 			mode === "constraint" ? [...DIMENSIONS, ...PERIODS] : DIMENSIONS;
 		return [
