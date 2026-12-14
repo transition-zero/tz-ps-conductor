@@ -51,7 +51,8 @@ const isMovedRun = (run: WorkflowRun, project: string, name: string) =>
 
 /**
  * The keys of the single-run reads the cache holds for the runs a stored rename of `name`
- * moves: those of one of its versions. A run of no stored version keeps its name.
+ * takes: those of one of its versions, which the server reads under the name the workflow
+ * has now. A run of no stored version keeps the name it ran under.
  */
 export const movedRunKeys = (
 	queryClient: QueryClient,
@@ -74,12 +75,12 @@ export const movedRunKeys = (
 		.map(({ queryKey }) => queryKey);
 
 /**
- * Gives the cached runs a stored rename of `from` moves the name `to`, and answers the
- * single-run keys it changed, so a run view or the live run on the bar does not take them
- * for another workflow's until they are read again. They join the runs a cached page of
- * `to` holds. The new list's total leaves out only the runs on the page that keep the old
- * name, so until the read again lands it can be high, and low only by runs of `to` this
- * cache never read.
+ * Gives the cached runs a stored rename of `from` takes the name `to`, as the server now
+ * answers them, and answers the single-run keys it changed, so a run view or the live run
+ * on the bar does not take them for another workflow's until they are read again. They
+ * join the runs a cached page of `to` holds. The new list's total leaves out only the runs
+ * on the page that keep the old name, so until the read again lands it can be high, and
+ * low only by runs of `to` this cache never read.
  */
 export function renameCachedRuns(
 	queryClient: QueryClient,

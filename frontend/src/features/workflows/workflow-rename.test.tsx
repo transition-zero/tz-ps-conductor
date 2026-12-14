@@ -104,7 +104,9 @@ const renamedAs = (from: string, body: StoredWorkflowUpdate) => {
 	delete stored[from];
 	stored[next.name] = next;
 	runs = runs.map((run) =>
-		run.name === from ? { ...run, name: next.name } : run,
+		run.name === from && run.workflow_version_id !== null
+			? { ...run, name: next.name }
+			: run,
 	);
 	return next;
 };
