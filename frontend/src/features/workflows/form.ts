@@ -452,7 +452,7 @@ function withBlock(
 	return node;
 }
 
-function mapNodes(
+export function mapNodes(
 	nodes: readonly WorkflowNode[],
 	change: (node: WorkflowNode) => WorkflowNode,
 ): WorkflowNode[] {

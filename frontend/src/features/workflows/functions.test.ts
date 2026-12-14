@@ -843,6 +843,32 @@ const CHANGE: WorkflowNode = {
 	keywords: { component_type: "Generator", name: "gas", p_nom: 5 },
 };
 
+test("leaves a literal record that shares a step's id as it was when inlining a use", () => {
+	// Arrange
+	const record = { kind: "asset", id: "add-gas-change" };
+	const [held] = ADD_GAS.steps;
+	if (held?.kind !== "step") throw new Error("add-gas starts with a step");
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				steps: [{ ...held, keywords: { ...held.keywords, target: record } }],
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "head-start");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "add-gas-change-2")).toHaveProperty(
+		"keywords.target",
+		record,
+	);
+});
+
 test("gives the node after an inlined use, read by position, what the use gave", () => {
 	// Arrange
 	const form = passAfterSolve(PASS, CHANGE);
@@ -1843,6 +1869,21 @@ const loadThenChange = (name: string, keywords: Record<string, unknown>) =>
 			},
 		],
 	}) as WorkflowForm;
+
+test("leaves a literal record that shares a step's id as it was when making a function", () => {
+	// Arrange
+	const record = { kind: "asset", id: "change" };
+	const form = loadThenChange("raise-gas", { p_nom: 5, target: record });
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	const [inner] = body?.steps ?? [];
+	expect(inner?.kind === "step" && inner.id).not.toBe("change");
+	expect(inner?.kind === "step" && inner.keywords?.target).toEqual(record);
+});
 
 test("gives the network a made function takes a name the generated module leaves free", () => {
 	// Arrange

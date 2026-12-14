@@ -27,6 +27,7 @@ import {
 	findPlace,
 	functionBlock,
 	getBlock,
+	hasId,
 	type IdNode,
 	insertNode,
 	listFinishedWhen,
@@ -34,6 +35,7 @@ import {
 	listNodes,
 	listShown,
 	listTakenIds,
+	mapNodes,
 	type NameClash,
 	type Place,
 	readsCallByPosition,
@@ -1076,7 +1078,7 @@ export function makeFunction(
 	const made: WorkflowFunction = {
 		name,
 		parameters,
-		steps: [renameNodeIds(body, names) as IdNode],
+		steps: renameNodeIds([body as IdNode], names),
 		result: { $output: innerId },
 	};
 	const inputName = readsFlowing ? undefined : findInputParameter(made);
@@ -1118,23 +1120,12 @@ function putParamReads(
 }
 
 function renameNodeIds(
-	value: unknown,
+	nodes: readonly WorkflowNode[],
 	names: ReadonlyMap<string, string>,
-): unknown {
-	if (Array.isArray(value))
-		return value.map((item) => renameNodeIds(item, names));
-	if (!isValueObject(value)) return value;
-	const renamed = Object.fromEntries(
-		Object.entries(value).map(([key, field]) => [
-			key,
-			renameNodeIds(field, names),
-		]),
+): WorkflowNode[] {
+	return mapNodes(nodes, (node) =>
+		hasId(node) ? { ...node, id: names.get(node.id) ?? node.id } : node,
 	);
-	return typeof value.kind === "string" &&
-		typeof value.id === "string" &&
-		names.has(value.id)
-		? { ...renamed, id: names.get(value.id) }
-		: renamed;
 }
 
 // `value` with each read of the node `id` reading `gives` instead, a field of it reading
@@ -1342,9 +1333,11 @@ export function inlineCall(
 		let renamed = putParamReads(value, values);
 		for (const [from, to] of names)
 			renamed = renameOutputReads(renamed, from, to);
-		return renameNodeIds(renamed, names);
+		return renamed;
 	};
-	const nodes = listShown(copy(held.steps) as IdNode[]);
+	const nodes = listShown(
+		renameNodeIds(copy(held.steps) as WorkflowNode[], names) as IdNode[],
+	);
 	let next: WorkflowForm | undefined = replaceNode(form, callId, nodes);
 	if (
 		entry !== undefined &&
