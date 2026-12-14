@@ -177,9 +177,14 @@ def _build_parameter_type(
         return StepValueType(kind=StepValueKind.ATTRIBUTE_CHANGES)
     if parameter.kind in _KEYWORDLESS_KINDS:
         return _UNKNOWN
-    # A tuple literal is one the form replay refuses, so no control can write one.
+    # The form replay refuses a tuple literal, and a network reaches a step only as a
+    # reference, never inside a list or a model, so no control can write either.
     value_type = _build_type(annotation, frozenset(), 0, budget)
-    return _UNKNOWN if _holds_tuple(value_type) or _holds_unknown(value_type) else value_type
+    if _holds_tuple(value_type) or _holds_unknown(value_type):
+        return _UNKNOWN
+    if any(map(_holds_non_json, _iterate_held(value_type))):
+        return _UNKNOWN
+    return value_type
 
 
 def _build_type(
