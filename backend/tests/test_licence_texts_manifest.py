@@ -43,12 +43,9 @@ def _named_licences(manifest: dict[str, Any]) -> list[str]:
         *manifest["packages"].values(),
         *manifest["native"],
         *manifest["duckdb_extensions"].values(),
+        *manifest["appimage"]["components"],
     ]
-    entries += [
-        include
-        for extension in manifest["duckdb_extensions"].values()
-        for include in extension["includes"]
-    ]
+    entries += [include for entry in list(entries) for include in entry.get("includes", [])]
     return [entry["licence"] for entry in entries]
 
 
