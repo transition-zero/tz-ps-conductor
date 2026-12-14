@@ -159,6 +159,7 @@ from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
     SeriesItem,
     SeriesPatch,
+    SeriesSource,
     SeriesStagingSpace,
     SeriesWriteSummary,
     build_series_change,
@@ -1277,7 +1278,7 @@ class Project:
     def write_series(
         self,
         name: str,
-        content: Iterable[bytes] | SeriesPatch,
+        content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource],
         *,
         title: str,
         item: SeriesItem | None = None,
@@ -1293,7 +1294,9 @@ class Project:
         ``content`` is either the bytes of the JSON body, in as many chunks as the caller
         has, or a ``SeriesPatch`` mapping already in memory. A stream keeps every number
         out of Python, because DuckDB is what reads it; a mapping cannot, because its
-        numbers are Python floats before this call.
+        numbers are Python floats before this call. ``content`` may also be a list of
+        ``SeriesSource``s, such as ``InlineSeriesPatch``, written as one change, so a
+        series two of them name is refused.
 
         A series ``content`` does not name is carried forward. ``None`` or an empty
         sequence against a name removes that series. No ``NetworkModel`` is built on
@@ -1334,8 +1337,6 @@ class Project:
             raise VersionConflictError(key, base_version_id, current)
         staging = self._build_staging(record.framework_name, staging_id)
         try:
-            if item is not None:
-                staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
             if prepare_change is not None:
                 change = prepare_change(change)

@@ -861,11 +861,11 @@ describe("an added row's colour", () => {
 		// Assert
 		await waitFor(async () =>
 			expect(await stored()).toMatchObject({
-				entries: [{ op: "create", name: "Solar", body: { color: "#f5c518" } }],
+				entries: [{ op: "create", name: "Solar", body: { color: "#fdcc5b" } }],
 			}),
 		);
 		await waitFor(() =>
-			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+			expect(cell("Solar", "color")).toHaveTextContent("#fdcc5b"),
 		);
 	});
 
@@ -895,7 +895,7 @@ describe("an added row's colour", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+			expect(cell("Solar", "color")).toHaveTextContent("#fdcc5b"),
 		);
 	});
 
@@ -921,7 +921,7 @@ describe("an added row's colour", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(cell("Wind", "color")).toHaveTextContent("#2a9d8f"),
+			expect(cell("Wind", "color")).toHaveTextContent("#06a299"),
 		);
 	});
 
@@ -957,7 +957,7 @@ describe("an added row's colour", () => {
 		// Assert
 		await waitFor(async () =>
 			expect(await stored()).toMatchObject({
-				entries: [{ op: "create", name: "Solar", body: { color: "#f5c518" } }],
+				entries: [{ op: "create", name: "Solar", body: { color: "#fdcc5b" } }],
 			}),
 		);
 	});
@@ -1024,7 +1024,7 @@ describe("an added row's colour", () => {
 		await waitFor(() => cell("New generator 2", "color"));
 		await rename("New generator 2", "Solar");
 		await waitFor(() =>
-			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+			expect(cell("Solar", "color")).toHaveTextContent("#fdcc5b"),
 		);
 		await act(async () => draftsSettled());
 		await userEvent.click(
@@ -1039,7 +1039,7 @@ describe("an added row's colour", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(cell("Wind", "color")).toHaveTextContent("#2a9d8f"),
+			expect(cell("Wind", "color")).toHaveTextContent("#06a299"),
 		);
 	});
 
@@ -1073,7 +1073,7 @@ describe("an added row's colour", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(cell("Solar", "color")).toHaveTextContent("#f5c518"),
+			expect(cell("Solar", "color")).toHaveTextContent("#fdcc5b"),
 		);
 	});
 
