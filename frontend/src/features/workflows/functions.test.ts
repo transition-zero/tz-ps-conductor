@@ -277,6 +277,48 @@ test("moves a call's argument to its input when a Network comes first", () => {
 	});
 });
 
+test("keeps a call's network by name when a default moves its Network parameter second", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				parameters: [
+					{ name: "net", type: "Network" },
+					{ name: "other", type: "Network" },
+				],
+				steps: [],
+				result: { $param: "net" },
+			},
+		],
+		steps: [
+			{
+				kind: "call" as const,
+				id: "head-start",
+				function: "add-gas",
+				input: { $output: "load" },
+				arguments: { other: { $output: "load-b" } },
+			},
+		],
+	};
+
+	// Act
+	const given = setParameterDefault(form, "add-gas", "net", null);
+
+	// Assert
+	expect(
+		findFunction(given, "add-gas")?.parameters.map(({ name }) => name),
+	).toEqual(["other", "net"]);
+	expect(findNode(given, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+		input: { $output: "load-b" },
+		arguments: { net: { $output: "load" } },
+	});
+});
+
 test("adds a parameter before those with a default", () => {
 	// Arrange
 	const form = withParameters(

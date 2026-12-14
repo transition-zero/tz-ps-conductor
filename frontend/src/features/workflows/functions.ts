@@ -384,7 +384,8 @@ const withRequiredFirst = (
 /**
  * Changes the function `name`, then keeps each call of it as the server reads it back: a
  * call drops the network it gave, by `input` or by name, once that parameter is no longer
- * the first `Network`, and gives a new first `Network` parameter's argument as its `input`.
+ * a `Network`, moves an `input` to the parameter's name once it is no longer the first, and
+ * gives a new first `Network` parameter's argument as its `input`.
  */
 function changeSignature(
 	form: WorkflowForm,
@@ -395,8 +396,18 @@ function changeSignature(
 	const changed = changeFunction(form, name, change);
 	const after = findInputParameter(findFunction(changed, name));
 	if (before === after) return changed;
+	const isStillNetwork = findFunction(changed, name)?.parameters.some(
+		(parameter) => parameter.name === before && parameter.type === NETWORK_TYPE,
+	);
 	return changeCalls(changed, name, (node) => {
-		const call = before === undefined ? node : withoutNetwork(node, before);
+		let call = node;
+		if (before !== undefined && !isStillNetwork)
+			call = withoutNetwork(node, before);
+		else if (before !== undefined && node.input !== undefined)
+			call = withArguments(withoutInput(node), {
+				...node.arguments,
+				[before]: node.input,
+			});
 		if (after === undefined || call.arguments?.[after] === undefined)
 			return call;
 		const { [after]: input, ...others } = call.arguments;
