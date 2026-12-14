@@ -387,3 +387,40 @@ test("types a function whose result reads a call inside it by that call", async 
 		within(await call("outer twice")).getByText("calls outer(net) → Network"),
 	).toBeVisible();
 });
+
+test("folds the frames of a function's own frame with Collapse all", async () => {
+	// Arrange
+	serve({
+		...TOP_UP_GAS,
+		functions: [
+			...(TOP_UP_GAS.functions ?? []),
+			{
+				name: "retry",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [
+					{
+						kind: "loop_until",
+						id: "retry-loop",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [],
+					},
+				],
+				result: { $output: "retry-loop" },
+			},
+		],
+	});
+	await open("?function=retry");
+	const inner = await screen.findByRole("treeitem", {
+		name: "Loop until retry-loop",
+	});
+	expect(inner).toHaveAttribute("aria-expanded", "true");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("treeitem", { name: "Loop until retry-loop" }),
+	).toHaveAttribute("aria-expanded", "false");
+});

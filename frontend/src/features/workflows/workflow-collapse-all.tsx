@@ -1,6 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { buildColumn, listFoldable } from "@/features/workflows/layout";
+import { readFunctions } from "@/features/workflows/functions";
+import {
+	buildColumn,
+	buildFunctionColumn,
+	listFoldable,
+} from "@/features/workflows/layout";
 import {
 	isFoldedIn,
 	useFoldScope,
@@ -9,13 +14,18 @@ import {
 import { Button } from "@/ui/button";
 
 /**
- * Folds every frame and shuts every call of the workflow, or unfolds and opens them all
- * once every one is folded.
+ * Folds every frame and shuts every call of the workflow and of its functions' own
+ * frames, or unfolds and opens them all once every one is folded.
  */
 export function WorkflowCollapseAll({ form }: { form: WorkflowForm }) {
 	const { t } = useLingui();
 	const scope = useFoldScope();
-	const foldable = listFoldable(buildColumn(form));
+	const foldable = [
+		...listFoldable(buildColumn(form)),
+		...readFunctions(form).flatMap((fn) =>
+			listFoldable(buildFunctionColumn(form, fn.name).items),
+		),
+	];
 	const frames = foldable
 		.filter((each) => !each.isCall)
 		.map((each) => each.path);
