@@ -26,7 +26,8 @@ class WorkflowRunFilter(BaseModel):
     workflow is stored under now. A run of one of those versions reads under that name, for
     ``workflow_name`` and ``is_latest_of_each_workflow``, in place of the name it recorded,
     so a workflow keeps its runs across a rename. Any other run reads under the name it
-    recorded."""
+    recorded. ``workflow_version_ids`` keeps only the runs of one of those versions, so an
+    empty set keeps none; a version is one workflow's under any project name."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -35,6 +36,7 @@ class WorkflowRunFilter(BaseModel):
     is_latest_of_each_workflow: bool = False
     is_live: bool = False
     workflow_names_by_version: Mapping[str, str] | None = None
+    workflow_version_ids: frozenset[str] | None = None
 
 
 class SavedProjectSpan(BaseModel):

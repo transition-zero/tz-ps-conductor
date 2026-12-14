@@ -430,6 +430,8 @@ class WorkflowRunStatements:
             columns.append(workflow_name == filter.workflow_name)
         if filter.is_live:
             columns.append(runs.c.status.in_(_LIVE_STATUSES))
+        if filter.workflow_version_ids is not None:
+            columns.append(self._build_version_membership(runs, filter.workflow_version_ids))
         if not filter.is_latest_of_each_workflow:
             return select(runs).select_from(source).where(*columns)
         # The tie on created_at falls to run_id, as the list's order does.
@@ -464,6 +466,16 @@ class WorkflowRunStatements:
             version_names, version_names.c.version_id == table.c.workflow_version_id
         )
         return source, func.coalesce(version_names.c.name, recorded)
+
+    def _build_version_membership(
+        self, table: Table, version_ids: frozenset[str]
+    ) -> ColumnElement[bool]:
+        """Bound as one JSON value, as the names are, so no count of versions reaches a bind
+        limit."""
+        if not version_ids:
+            return false()
+        version_names = self._build_version_names(json.dumps(dict.fromkeys(version_ids, "")))
+        return table.c.workflow_version_id.in_(select(version_names.c.version_id))
 
     def _build_held_update(
         self, run_id: str, held_by: str | None, values: dict[str, Any]

@@ -398,13 +398,13 @@ def _validate_no_live_run_without_a_first_version(
     run is recorded without one, so a run that passes this check cannot meet one later."""
     if arguments.workflow_first_version_id is None:
         return
-    live = get_workflow_run_store().list(WorkflowRunFilter(project=project, is_live=True))
+    # Keyed on the versions alone: a rename of the project since leaves such a run under the
+    # project name it recorded.
+    live = get_workflow_run_store().list(
+        WorkflowRunFilter(is_live=True, workflow_version_ids=arguments.workflow_version_ids)
+    )
     for record in live:
-        request = record.request
-        if (
-            request.workflow_first_version_id is None
-            and request.workflow_version_id in arguments.workflow_version_ids
-        ):
+        if record.request.workflow_first_version_id is None:
             key = WorkflowKey(project, _read_workflow_name(graph, arguments))
             raise WorkflowRunInProgressError(key, record.run_id)
 

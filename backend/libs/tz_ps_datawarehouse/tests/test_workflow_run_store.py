@@ -1085,6 +1085,49 @@ def test_the_runs_of_a_workflow_with_more_versions_than_a_statement_binds_are_li
     assert store.read_count(renamed) == 2
 
 
+def test_a_filter_of_versions_keeps_the_runs_of_those_versions_under_any_project_name(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(
+        {**_build_workflow_row("demo", "raise-gas", 0), "workflow_version_id": "v1"}
+    )
+    write_workflow_run_row(
+        {
+            **_build_workflow_row("renamed", "raise-gas", 1),
+            "project": "Other",
+            "workflow_version_id": "v2",
+        }
+    )
+    write_workflow_run_row(
+        {**_build_workflow_row("price", "price-check", 2), "workflow_version_id": "v9"}
+    )
+    write_workflow_run_row(_build_workflow_row("notebook", "raise-gas", 3))
+    versions = WorkflowRunFilter(workflow_version_ids=frozenset({"v1", "v2"}))
+
+    # Act
+    listed = store.list(versions)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["renamed", "demo"]
+    assert store.read_count(versions) == 2
+    assert store.list(WorkflowRunFilter(workflow_version_ids=frozenset())) == []
+
+
+def test_a_filter_of_more_versions_than_a_statement_binds_keeps_their_runs(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_workflow_with_many_versions(write_workflow_run_row)
+    versions = WorkflowRunFilter(workflow_version_ids=frozenset(_MANY_VERSIONS))
+
+    # Act
+    listed = store.list(versions)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["after", "before"]
+
+
 def test_the_latest_runs_of_workflows_with_more_versions_than_a_statement_binds_are_listed(
     store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
 ) -> None:

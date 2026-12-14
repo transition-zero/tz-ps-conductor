@@ -418,6 +418,25 @@ def test_a_keyed_retry_of_a_run_that_names_no_first_version_answers_it_after_a_r
     assert retried.run_id == first.run_id
 
 
+def test_a_live_run_that_names_no_first_version_refuses_a_run_after_a_project_rename(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    started = get_finished_run(stored.run(base=base)).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    store.create("legacy", legacy, executor_id="executor-1")
+    Project.get(RUN_PROJECT).rename(_RENAMED_PROJECT)
+    moved = ProjectWorkflows.get(_RENAMED_PROJECT).open(_NAME)
+    moved_base = NetworkRef(project=_RENAMED_PROJECT, name=_NETWORK)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        moved.run(base=moved_base)
+    assert refused.value.run_id == "legacy"
+
+
 def test_a_keyed_retry_through_a_new_workflow_that_took_the_name_is_a_different_request(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
