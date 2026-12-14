@@ -418,6 +418,43 @@ def test_a_keyed_retry_of_a_run_that_names_no_first_version_answers_it_after_a_r
     assert retried.run_id == first.run_id
 
 
+def test_a_keyed_retry_of_a_run_that_names_no_first_version_through_a_handle_kept_across_a_rename(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    started = get_finished_run(stored.run(base=base)).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    first = store.create("legacy", legacy, executor_id="executor-1", idempotency_key="renamed-5")
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="renamed-5")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_of_a_run_from_that_names_no_first_version_through_a_kept_handle(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    earlier = get_finished_run(stored.run(base=base))
+    started = get_finished_run(stored.run_from(earlier, "save")).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    first = store.create("legacy", legacy, executor_id="executor-1", idempotency_key="renamed-6")
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run_from(earlier, "save", idempotency_key="renamed-6")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
 def test_a_live_run_that_names_no_first_version_refuses_a_run_after_a_project_rename(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
@@ -1008,6 +1045,21 @@ def test_a_run_from_a_step_of_a_run_of_the_workflow_that_freed_this_name_is_refu
     # Act, Assert
     with pytest.raises(EarlierRunOfAnotherWorkflowError):
         again.run_from(earlier, "save")
+
+
+def test_a_run_from_through_a_handle_kept_across_a_rename_refuses_a_run_of_the_new_workflow(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The handle still names the name its workflow left, which a new workflow now holds."""
+    # Arrange
+    stored = _store(workflows)
+    workflows.rename(_NAME, to_name=_MOVED_NAME, expected_version_id=stored.version.version_id)
+    replacement = workflows.add(_build(), title="First")
+    replacement_run = get_finished_run(replacement.run(base=base))
+
+    # Act, Assert
+    with pytest.raises(EarlierRunOfAnotherWorkflowError):
+        stored.run_from(replacement_run, "save")
 
 
 def test_a_keyed_retry_that_names_a_network_a_rename_moved_answers_the_first_run(

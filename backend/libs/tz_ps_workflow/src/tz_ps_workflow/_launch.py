@@ -8,7 +8,6 @@ from uuid import uuid4
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
-    WorkflowNotFoundError,
     WorkflowRunFilter,
     WorkflowRunInProgressError,
     WorkflowRunStore,
@@ -179,6 +178,7 @@ def _build_retry_arguments(
         workflow_version_id=arguments.workflow_version_id,
         workflow_name=arguments.workflow_name,
         workflow_first_version_id=arguments.workflow_first_version_id,
+        workflow_version_ids=arguments.workflow_version_ids,
         up_to=arguments.up_to,
         start=RunStart(read_start_key(arguments.step_key), record.run_id),
     )
@@ -267,22 +267,13 @@ def _is_run_of_this_workflow(
 ) -> bool:
     """A run of a builder names no version, and a builder is no stored workflow, so the name
     is all there is to compare. ``_validate_the_earlier_run_is_stored`` is what refuses a run
-    of a builder to a start of a stored version."""
-    key = _build_workflow_key(arguments)
+    of a builder to a start of a stored version. A stored workflow is compared by the
+    versions it read with its first, never by its name: a handle kept across a rename names
+    the name its workflow left, which a new workflow can hold."""
     version_id = record.request.workflow_version_id
-    if key is None or version_id is None:
+    if not arguments.workflow_version_ids or version_id is None:
         return record.request.workflow_name == graph.name
-    return version_id in _list_version_ids(key)
-
-
-def _build_workflow_key(arguments: RunFromArguments) -> WorkflowKey | None:
-    if arguments.project is None or arguments.workflow_name is None:
-        return None
-    return WorkflowKey(arguments.project, arguments.workflow_name)
-
-
-def _list_version_ids(key: WorkflowKey) -> set[str]:
-    return {version.version_id for version in get_warehouse().workflows.list_versions(key)}
+    return version_id in arguments.workflow_version_ids
 
 
 def _record_the_earlier_outputs_used(store: WorkflowRunStore, run_id: str) -> None:
@@ -553,12 +544,7 @@ def _is_retry_of_this_workflow(
         return request.workflow_name == asked_name
     if request.workflow_first_version_id is not None:
         return request.workflow_first_version_id == asked_first
-    try:
-        return request.workflow_version_id in _list_version_ids(
-            WorkflowKey(arguments.project, asked_name)
-        )
-    except WorkflowNotFoundError:
-        return False
+    return request.workflow_version_id in arguments.workflow_version_ids
 
 
 @dataclass(frozen=True)
