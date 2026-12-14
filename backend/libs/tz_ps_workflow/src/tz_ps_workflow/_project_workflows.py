@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError, WorkflowWarehouse
@@ -45,7 +45,7 @@ class StoredWorkflow:
     # ``workflow`` is the builder a modeller edits before a save, so ``run`` reads this
     # snapshot instead: a run records ``version.version_id`` and must run that version.
     _version_graph: WorkflowGraph
-    _warehouse: WorkflowWarehouse
+    _warehouse: WorkflowWarehouse = field(repr=False, compare=False)
 
     def run(
         self,
