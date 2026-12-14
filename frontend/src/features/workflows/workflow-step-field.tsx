@@ -13,7 +13,11 @@ import {
 	setArgument,
 	setVariables,
 } from "@/features/workflows/form";
-import { setCallArgument, setCallInput } from "@/features/workflows/functions";
+import {
+	findPositionalNetwork,
+	setCallArgument,
+	setCallInput,
+} from "@/features/workflows/functions";
 import {
 	keyedProblems,
 	type WorkflowProblem,
@@ -476,7 +480,7 @@ export function WorkflowStepField({
 	const named = useNamedArguments(node);
 	const problemId = useId();
 	const describedBy = problems.length === 0 ? undefined : problemId;
-	const value =
+	const read =
 		node.kind === "call"
 			? isInput
 				? form === null
@@ -486,6 +490,16 @@ export function WorkflowStepField({
 			: isInput
 				? readInputValue(node, parameter)
 				: readKeyword(node, parameter.name);
+	const functionNetwork =
+		read === undefined &&
+		node.kind === "step" &&
+		isInput &&
+		parameter.type.kind === "network" &&
+		form !== null
+			? findPositionalNetwork(form, node.id)
+			: undefined;
+	const value =
+		functionNetwork === undefined ? read : { $param: functionNetwork };
 	const isNewNetwork =
 		node.kind === "step" &&
 		node.step === SAVE_STEP &&

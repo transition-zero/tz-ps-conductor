@@ -292,14 +292,17 @@ from tz_ps_http.workflow_forms import (
     build_workflow_form,
 )
 from tz_ps_http.workflow_reads import (
+    build_listed_run,
     build_workflow_list,
     build_workflow_parameter_type_page,
     build_workflow_step_page,
     build_workflow_variable_type_page,
+    read_names_by_version,
     read_stored_workflows,
 )
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
+    read_run_workflow_name,
     serialize_run_project,
 )
 
@@ -5286,7 +5289,9 @@ def _build_failure_reason(outcome: Outcome) -> str:
         "One page of the workflow runs that name the project, newest first. A run keeps the "
         "project name that it started with, so a name that the warehouse does not hold lists "
         "the runs that name it, and a run that names no project is in no list. `workflow` "
-        "keeps the runs of one workflow of that project."
+        "keeps the runs of one workflow of that project. A run of a stored workflow's version "
+        "reads under the name that workflow has now, so a renamed workflow keeps its runs; "
+        "any other run reads under the name it started with."
     ),
 )
 def list_workflow_runs(
@@ -5296,10 +5301,13 @@ def list_workflow_runs(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.WorkflowRunPage:
-    project_filter = WorkflowRunFilter(project=project, workflow_name=workflow)
+    names = read_names_by_version(project)
+    project_filter = WorkflowRunFilter(
+        project=project, workflow_name=workflow, workflow_names_by_version=names
+    )
     records = store.list(project_filter, offset=offset, limit=limit)
     return schemas.WorkflowRunPage(
-        items=[build_workflow_run_resource(record) for record in records],
+        items=[build_listed_run(record, names) for record in records],
         total=store.read_count(project_filter),
         limit=limit,
         offset=offset,
@@ -5316,14 +5324,18 @@ def list_workflow_runs(
         "A workflow that a run names comes first, newest run first, and the stored "
         "workflows that no run names follow by name. `version` is the current stored "
         "version and is null for a workflow the server stores nothing of; `latest_run` is "
-        "null for a stored workflow that no run has started."
+        "null for a stored workflow that no run has started. A run names its workflow as "
+        "`list_workflow_runs` reads it."
     ),
 )
 def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
-    latest_runs = store.list(WorkflowRunFilter(project=project, is_latest_of_each_workflow=True))
-    return schemas.WorkflowPage(
-        items=build_workflow_list(read_stored_workflows(project), latest_runs)
+    stored, names = read_stored_workflows(project)
+    latest_runs = store.list(
+        WorkflowRunFilter(
+            project=project, is_latest_of_each_workflow=True, workflow_names_by_version=names
+        )
     )
+    return schemas.WorkflowPage(items=build_workflow_list(stored, latest_runs, names))
 
 
 @router.get(
@@ -5336,7 +5348,8 @@ def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schem
 def get_workflow_run(
     run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
 ) -> schemas.WorkflowRun:
-    return build_workflow_run_resource(store.get(run_id))
+    record = store.get(run_id)
+    return build_workflow_run_resource(record, read_run_workflow_name(record))
 
 
 @router.post(
@@ -5365,7 +5378,8 @@ def cancel_workflow_run(
     handles: WorkflowRunHandlesDep,
 ) -> schemas.WorkflowRun:
     handles.get(run_id).cancel()
-    return build_workflow_run_resource(store.get(run_id))
+    record = store.get(run_id)
+    return build_workflow_run_resource(record, read_run_workflow_name(record))
 
 
 @router.get(
@@ -5620,7 +5634,7 @@ def _build_workflow_run_graph(
     catalog = build_step_catalog()
     return schemas.WorkflowRunGraph(
         id=record.run_id,
-        name=record.request.workflow_name,
+        name=read_run_workflow_name(record),
         project=serialize_run_project(record),
         code=code,
         workflow=build_workflow_form(graph, catalog),

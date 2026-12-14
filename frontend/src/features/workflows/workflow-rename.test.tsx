@@ -118,19 +118,7 @@ type Sent = {
 };
 
 function serve({
-	answer = (sent: Sent) =>
-		runs.find(
-			(run) =>
-				run.name === sent.name &&
-				run.workflow_version_id !== null &&
-				["queued", "running"].includes(run.status),
-		) === undefined
-			? renamedAs(sent.name, sent.body)
-			: problem(
-					409,
-					"/problems/workflow-run-in-progress",
-					`the workflow '${sent.name}' of the project 'Demo' has a run in progress.`,
-				),
+	answer = (sent: Sent) => renamedAs(sent.name, sent.body),
 	held = false,
 }: {
 	answer?: (sent: Sent, call: number) => StoredWorkflow | Response;
@@ -475,34 +463,6 @@ test("shows the server's refusal of a name", async () => {
 	expect(field).toHaveAttribute("aria-invalid", "true");
 });
 
-test("says a workflow with a run in progress is not renamed", async () => {
-	// Arrange
-	serve({
-		answer: () =>
-			problem(
-				409,
-				"/problems/workflow-run-in-progress",
-				"the workflow 'raise-gas' of the project 'Demo' has the run 'b2b2' in progress.",
-			),
-	});
-	await open();
-	const dialog = await openRename();
-
-	// Act
-	await renameTo(dialog, "raise-gas-price");
-
-	// Assert
-	expect(
-		await within(dialog).findByText(
-			"A run of this workflow is in progress. Wait for it to end, or cancel it, and rename again.",
-		),
-	).toBeVisible();
-	expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-});
-
 test("shows any other refusal above the field", async () => {
 	// Arrange
 	serve({
@@ -660,7 +620,7 @@ test("keeps a viewed run across a rename", async () => {
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });
 
-test("keeps a live run on the bar when its workflow's rename is refused", async () => {
+test("keeps a live run on the bar across a rename", async () => {
 	// Arrange
 	runs = [{ ...R2, status: "running", finished_at: null }, R1];
 	serve();
@@ -670,18 +630,16 @@ test("keeps a live run on the bar when its workflow's rename is refused", async 
 	).toBeVisible();
 
 	// Act
-	const dialog = await openRename();
-	await renameTo(dialog, "raise-gas-price");
+	await renameTo(await openRename(), "raise-gas-price");
+	await toast("Workflow renamed");
 
 	// Assert
 	expect(
-		await within(dialog).findByText(/A run of this workflow is in progress/),
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas-price, switch workflow",
+		}),
 	).toBeVisible();
-	expect(stored["raise-gas"]).toBeDefined();
-	expect(runs.map((run) => run.name)).toEqual([R2.name, R1.name]);
-	expect(
-		screen.getByRole("button", { name: "Cancel run", hidden: true }),
-	).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();
 });
 
 test("renames an unsaved draft in this browser only", async () => {

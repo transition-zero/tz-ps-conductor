@@ -7,6 +7,7 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { getListWorkflowParameterTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { NETWORK_TYPE } from "@/features/workflows/constants";
+import { findNodeGenerating } from "@/features/workflows/form";
 import {
 	addParameter,
 	isParameterName,
@@ -65,6 +66,7 @@ function ParameterRow({
 		}).data?.items ?? [];
 	const nameId = useId();
 	const defaultId = useId();
+	const defaultMessageId = useId();
 	const messageId = useId();
 	const [refusal, setRefusal] = useState<string>();
 	const [defaultRefusal, setDefaultRefusal] = useState<string>();
@@ -79,10 +81,13 @@ function ParameterRow({
 	useEffect(() => {
 		fields.setFieldValue("name", name);
 	}, [fields, name]);
+	// An undo or redo that changes only the type must also drop the default's refusal.
+	const stored = JSON.stringify([type, heldText]);
 	useEffect(() => {
-		fields.setFieldValue("default", heldText);
+		const [, text] = JSON.parse(stored) as [string, string];
+		fields.setFieldValue("default", text);
 		setDefaultRefusal(undefined);
-	}, [fields, heldText]);
+	}, [fields, stored]);
 	const isKnownType = types.some((each) => each.name === type);
 	const typeItems = [
 		...types.map((each) => ({ value: each.name, label: each.label })),
@@ -106,6 +111,12 @@ function ParameterRow({
 		if (holder !== undefined)
 			return setRefusal(
 				t`In the generated code, ${next} would name both this parameter and the function ${holder}.`,
+			);
+		const generator =
+			form === null ? undefined : findNodeGenerating(form, next);
+		if (generator !== undefined)
+			return setRefusal(
+				t`In the generated code, ${next} would name both this parameter and the step ${generator}.`,
 			);
 		setRefusal(undefined);
 		onRename(next);
@@ -185,8 +196,10 @@ function ParameterRow({
 					items={typeItems}
 					disabled={isReadOnly}
 					onValueChange={(next) => {
-						if (typeof next === "string" && next !== type)
-							edit((current) => setParameterType(current, fn.name, name, next));
+						if (typeof next !== "string" || next === type) return;
+						fields.setFieldValue("default", heldText);
+						setDefaultRefusal(undefined);
+						edit((current) => setParameterType(current, fn.name, name, next));
 					}}
 				>
 					<SelectTrigger aria-label={t`Type of ${name}`} className="w-36">
@@ -261,6 +274,9 @@ function ParameterRow({
 									id={defaultId}
 									aria-label={t`Default of ${name}`}
 									aria-invalid={defaultRefusal !== undefined || undefined}
+									aria-describedby={
+										defaultRefusal === undefined ? undefined : defaultMessageId
+									}
 									disabled={isReadOnly}
 									placeholder={t`No default`}
 									inputMode={
@@ -282,7 +298,9 @@ function ParameterRow({
 									onKeyDown={onEnter(commitDefault)}
 								/>
 								{defaultRefusal !== undefined && (
-									<p className="text-xs text-destructive">{defaultRefusal}</p>
+									<p id={defaultMessageId} className="text-xs text-destructive">
+										{defaultRefusal}
+									</p>
 								)}
 							</>
 						)}

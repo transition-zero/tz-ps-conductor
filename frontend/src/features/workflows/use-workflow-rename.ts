@@ -214,8 +214,6 @@ export function useWorkflowRename(target: RenameTarget) {
 					aboveField: t`Someone saved a newer version since you opened this. Rename again to rename it.`,
 				};
 			}
-			if (refusal?.type === "/problems/workflow-run-in-progress")
-				return t`A run of this workflow is in progress. Wait for it to end, or cancel it, and rename again.`;
 			if (
 				refusal?.detail !== undefined &&
 				refusal.type !== undefined &&

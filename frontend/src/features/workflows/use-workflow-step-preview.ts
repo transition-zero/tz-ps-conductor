@@ -19,6 +19,7 @@ export function useWorkflowStepPreview(path: string):
 	| {
 			key: string;
 			node: WorkflowRunNode | undefined;
+			isStopped: boolean;
 			runId: string;
 			query: UseQueryResult<StepPreview, ErrorType<Problem>>;
 	  }
@@ -39,7 +40,7 @@ export function useWorkflowStepPreview(path: string):
 					enabled: (held) =>
 						givesOutput &&
 						run !== undefined &&
-						hasOutput(run.node?.status, kind) &&
+						hasOutput(run.node?.status, kind, run.isStopped) &&
 						!isClientError(held.state.error),
 					// A step's output in a run never changes once it has ended, so it is kept.
 					staleTime: Number.POSITIVE_INFINITY,
@@ -50,5 +51,11 @@ export function useWorkflowStepPreview(path: string):
 	);
 	if (!givesOutput || run === undefined || shown === undefined)
 		return undefined;
-	return { key: run.key, node: run.node, runId: shown.id, query };
+	return {
+		key: run.key,
+		node: run.node,
+		isStopped: run.isStopped,
+		runId: shown.id,
+		query,
+	};
 }

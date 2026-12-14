@@ -56,7 +56,7 @@ export function WorkflowNodeToolbar({
 		form === null || !isUse(form, path)
 			? undefined
 			: findPathNode(form, path)?.kind;
-	const hasStepOutput = hasOutput(run?.node?.status, kind);
+	const hasStepOutput = hasOutput(run?.node?.status, kind, run?.isStopped);
 	const { start, isBusy } = useStartWorkflowRun();
 	const target = useWorkflowRunTarget(path);
 	const { key, from, isUnstored } = target;

@@ -48,7 +48,8 @@ const withoutCalls = (form: WorkflowForm): WorkflowForm => ({
 
 const insertedNewFunction = (...args: Parameters<typeof insertNewFunction>) => {
 	const added = insertNewFunction(...args);
-	if ("blockedBy" in added) throw new Error("the new function was refused");
+	if ("blockedBy" in added || "clash" in added)
+		throw new Error("the new function was refused");
 	return added;
 };
 
@@ -248,6 +249,43 @@ test("drops each call's input when the first parameter stops being a Network", (
 	expect(findNode(retyped, "top-up")).toEqual({
 		kind: "call",
 		id: "top-up",
+		function: "add-gas",
+		arguments: { mw: 20 },
+	});
+});
+
+test("leaves a call giving no argument for the parameter that becomes the Network without an input", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				name: "add-gas",
+				parameters: [
+					{ name: "constructor", type: "str", default: "x" },
+					{ name: "mw", type: "float" },
+				],
+				steps: [],
+				result: null,
+			},
+		],
+		steps: [
+			{
+				kind: "call",
+				id: "head-start",
+				function: "add-gas",
+				arguments: { mw: 20 },
+			},
+		],
+	};
+
+	// Act
+	const retyped = setParameterType(form, "add-gas", "constructor", "Network");
+
+	// Assert
+	expect(findNode(retyped, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
 		function: "add-gas",
 		arguments: { mw: 20 },
 	});
@@ -591,7 +629,7 @@ test("refuses a first call while a parameter holds the name a call imports", () 
 	});
 });
 
-test("gives a value a made function takes a name apart from the one a call imports", () => {
+test("refuses to make a function while an input holds the name its call imports", () => {
 	// Arrange
 	const form: WorkflowForm = {
 		...loadThenChange("raise-gas", { p_nom: { $var: "run_function" } }),
@@ -602,11 +640,31 @@ test("gives a value a made function takes a name apart from the one a call impor
 	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
 
 	// Assert
-	const body = made && findFunction(made.form, made.name);
-	expect(body?.parameters.map((parameter) => parameter.name)).toEqual([
-		"net",
-		"run_function_2",
-	]);
+	expect(made).toBeUndefined();
+});
+
+test("refuses a new function while an input holds the name its call imports", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...withoutCalls(TOP_UP_GAS),
+		variables: [{ name: "run_function", type: "float", default: 1 }],
+	};
+
+	// Act
+	const added = insertNewFunction(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		SIGNATURES,
+	);
+
+	// Assert
+	expect(added).toEqual({
+		clash: {
+			name: "run_function",
+			holder: { kind: "input", name: "run_function" },
+		},
+	});
 });
 
 test("makes a function of a step, its outside reads as parameters", () => {
@@ -785,6 +843,32 @@ const CHANGE: WorkflowNode = {
 	keywords: { component_type: "Generator", name: "gas", p_nom: 5 },
 };
 
+test("leaves a literal record that shares a step's id as it was when inlining a use", () => {
+	// Arrange
+	const record = { kind: "asset", id: "add-gas-change" };
+	const [held] = ADD_GAS.steps;
+	if (held?.kind !== "step") throw new Error("add-gas starts with a step");
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				steps: [{ ...held, keywords: { ...held.keywords, target: record } }],
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "head-start");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "add-gas-change-2")).toHaveProperty(
+		"keywords.target",
+		record,
+	);
+});
+
 test("gives the node after an inlined use, read by position, what the use gave", () => {
 	// Arrange
 	const form = passAfterSolve(PASS, CHANGE);
@@ -946,7 +1030,8 @@ test("keeps the step below a new function that takes nothing reading what it rea
 	);
 
 	// Assert
-	if ("blockedBy" in added) throw new Error("the new function was refused");
+	if ("blockedBy" in added || "clash" in added)
+		throw new Error("the new function was refused");
 	expect(findFunction(added.form, added.name)?.parameters).toEqual([]);
 	expect(findNode(added.form, "change")).toHaveProperty("input", {
 		$output: "head-start",
@@ -1288,6 +1373,35 @@ test("refuses to inline a use whose function gives a plain value to the result o
 	expect(inlined).toEqual({ blockedBy: "g", reason: "value" });
 });
 
+test("refuses to inline a use giving a variable to a function result that takes a field of it", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...usedForAFloat(undefined),
+		functions: [
+			TEN,
+			{
+				name: "g",
+				parameters: [],
+				steps: [
+					{
+						kind: "call",
+						id: "gc",
+						function: "ten",
+						arguments: { mw: { $var: "base" } },
+					},
+				],
+				result: { $output: "gc", attributes: ["p_nom"] },
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "gc");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "g", reason: "value" });
+});
+
 test("refuses to inline a use giving a plain value to the input of a step", () => {
 	// Arrange
 	const form = usedForAFloat({
@@ -1319,6 +1433,40 @@ test("refuses to inline a use giving a plain value to the start of a for each", 
 	// Assert
 	expect(inlined).toEqual({ blockedBy: "each", reason: "value" });
 });
+
+test.each([
+	["a plain value", 20],
+	["a variable", { $var: "base" }],
+])(
+	"refuses to inline a use giving %s to a read that takes an attribute of it",
+	(_, given) => {
+		// Arrange
+		const form = usedForAFloat({
+			kind: "step",
+			id: "after",
+			step: "workflow.change",
+			input: { $output: "load" },
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: { $output: "c", attributes: ["p_nom"] },
+			},
+		});
+		const [load, call, after] = form.steps;
+		if (call?.kind !== "call" || load === undefined || after === undefined)
+			throw new Error("the form lacks its steps");
+
+		// Act
+		const inlined = inlineCall(
+			{ ...form, steps: [load, { ...call, arguments: { mw: given } }, after] },
+			WORKFLOW_STEPS,
+			"c",
+		);
+
+		// Assert
+		expect(inlined).toEqual({ blockedBy: "after", reason: "value" });
+	},
+);
 
 test("inlines a use giving a plain value to a keyword of a step", () => {
 	// Arrange
@@ -1595,6 +1743,34 @@ test("renames a step called output inside the frame it makes a function of", () 
 	]);
 });
 
+test("renames a step called output past the name its frame's function takes", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [ADD_GAS],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			conditionNode("output-2-output", true, [{ ...CHANGE, id: "output" }]),
+		],
+	};
+
+	// Act
+	const made = makeFunction(
+		form,
+		WORKFLOW_STEPS,
+		"output-2-output",
+		SIGNATURES,
+	);
+
+	// Assert
+	const body =
+		made === undefined ? undefined : findFunction(made.form, made.name);
+	const [frame] = body?.steps ?? [];
+	expect(frame?.kind === "condition" && frame.then).toEqual([
+		{ ...CHANGE, id: "output-3" },
+	]);
+});
+
 const GIVES_FIRST: WorkflowFunction = {
 	name: "gives-first",
 	parameters: [{ name: "net", type: "Network" }],
@@ -1784,6 +1960,21 @@ const loadThenChange = (name: string, keywords: Record<string, unknown>) =>
 			},
 		],
 	}) as WorkflowForm;
+
+test("leaves a literal record that shares a step's id as it was when making a function", () => {
+	// Arrange
+	const record = { kind: "asset", id: "change" };
+	const form = loadThenChange("raise-gas", { p_nom: 5, target: record });
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	const [inner] = body?.steps ?? [];
+	expect(inner?.kind === "step" && inner.id).not.toBe("change");
+	expect(inner?.kind === "step" && inner.keywords?.target).toEqual(record);
+});
 
 test("gives the network a made function takes a name the generated module leaves free", () => {
 	// Arrange
@@ -2014,6 +2205,63 @@ test("gives a value a made function takes a name apart from a loop test's read o
 	expect(body?.parameters.map((parameter) => parameter.name)).toContain(
 		"previous_is_feasible_2",
 	);
+});
+
+test("gives a value a made function takes a name apart from a renamed loop test's read of the pass before", () => {
+	// Arrange
+	const readsSolve = (id: string): WorkflowNode => ({
+		kind: "step",
+		id,
+		step: "workflow.change",
+		input: { $output: "load" },
+		keywords: {
+			component_type: "Generator",
+			name: "gas",
+			p_nom: { $output: "previous-recorded-2", attributes: ["is_feasible"] },
+		},
+	});
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "previous-recorded-2", step: "workflow.solve" },
+			conditionNode(
+				"check",
+				true,
+				[
+					readsSolve("then-change"),
+					{
+						kind: "loop_until",
+						id: "again",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [
+							{ kind: "step", id: "recorded", step: "workflow.solve" },
+							{
+								kind: "finished_when",
+								condition: {
+									$previous: {
+										$output: "recorded",
+										attributes: ["is_feasible"],
+									},
+								},
+								value: { $output: "recorded", attributes: ["network"] },
+							},
+						],
+					},
+				],
+				[readsSolve("else-change")],
+			),
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "check", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	const names = body?.parameters.map((parameter) => parameter.name) ?? [];
+	expect(names).toContain("previous_recorded_2_is_feasible_2");
 });
 
 test("makes no function of a step that reads a value of a type no check has given", () => {

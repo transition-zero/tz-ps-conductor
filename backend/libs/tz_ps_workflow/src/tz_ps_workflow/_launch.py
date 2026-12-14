@@ -8,8 +8,8 @@ from uuid import uuid4
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
-    WorkflowChangedError,
-    WorkflowNotFoundError,
+    WorkflowRunFilter,
+    WorkflowRunInProgressError,
     WorkflowRunStore,
 )
 from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline
@@ -19,7 +19,6 @@ from tz_ps_models import (
     RecordResult,
     RequiredStep,
     StepRecord,
-    VersionId,
     WorkflowKey,
     WorkflowRunRecord,
     WorkflowRunRequest,
@@ -74,13 +73,19 @@ class RunArguments:
     from a step, which ``run_workflow_from`` checked. ``earlier_values`` are the values of
     the run that ``start`` continues, which a variable the caller leaves out takes its value
     from. ``workflow_name`` is the name the run records, the graph's when ``None``: a stored
-    version's code can hold a name the workflow has moved away from."""
+    version's code can hold a name the workflow has moved away from.
+    ``workflow_first_version_id`` is the stored workflow's first version, which keys the guard
+    of one live run for each workflow, and ``workflow_version_ids`` every version of it, read
+    with the first: a run the store held before it recorded first versions holds the
+    workflow by its version alone."""
 
     project: str
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     workflow_version_id: str | None = None
     workflow_name: str | None = None
+    workflow_first_version_id: str | None = None
+    workflow_version_ids: frozenset[str] = frozenset()
     up_to: str | None = None
     start: RunStart = RunStart(None)
     earlier_values: Mapping[str, JsonValue] = field(default_factory=dict)
@@ -89,12 +94,12 @@ class RunArguments:
 @dataclass(frozen=True)
 class RunFromArguments:
     """``project`` and ``workflow_name`` are the key of the stored workflow the caller opened,
-    and are ``None`` for a run of a builder. They are the check that the earlier run is a run
-    of that workflow, and ``project`` is also the project the run itself runs in; a run of a
-    builder runs in the project of the run it continues. The name is the name the workflow is
-    stored under, which a move leaves behind in the code of the versions it took, so it is not
-    the name the graph holds. The version is the one the new run records, and a run of a
-    builder records none, because the code that runs is the builder's."""
+    and are ``None`` for a run of a builder. ``project`` is also the project the run itself
+    runs in; a run of a builder runs in the project of the run it continues. The earlier run
+    is checked against the versions of the workflow, and against the graph's name only for a
+    builder. The version is the one the new run records, and a run of a builder records none,
+    because the code that runs is the builder's. The first version and the versions are the
+    workflow's, as ``RunArguments`` describes."""
 
     step_key: object
     values: Mapping[str, object]
@@ -103,6 +108,8 @@ class RunFromArguments:
     project: str | None = None
     workflow_name: str | None = None
     workflow_version_id: str | None = None
+    workflow_first_version_id: str | None = None
+    workflow_version_ids: frozenset[str] = frozenset()
 
 
 def run_workflow_from(
@@ -145,6 +152,8 @@ def run_workflow_from(
         solve_params,
         workflow_version_id=arguments.workflow_version_id,
         workflow_name=arguments.workflow_name,
+        workflow_first_version_id=arguments.workflow_first_version_id,
+        workflow_version_ids=arguments.workflow_version_ids,
         up_to=arguments.up_to,
         start=start,
         earlier_values=_build_earlier_values(graph, record),
@@ -167,6 +176,8 @@ def _build_retry_arguments(
         solve_params,
         workflow_version_id=arguments.workflow_version_id,
         workflow_name=arguments.workflow_name,
+        workflow_first_version_id=arguments.workflow_first_version_id,
+        workflow_version_ids=arguments.workflow_version_ids,
         up_to=arguments.up_to,
         start=RunStart(read_start_key(arguments.step_key), record.run_id),
     )
@@ -255,22 +266,13 @@ def _is_run_of_this_workflow(
 ) -> bool:
     """A run of a builder names no version, and a builder is no stored workflow, so the name
     is all there is to compare. ``_validate_the_earlier_run_is_stored`` is what refuses a run
-    of a builder to a start of a stored version."""
-    key = _build_workflow_key(arguments)
+    of a builder to a start of a stored version. A stored workflow is compared by the
+    versions it read with its first, never by its name: a handle kept across a rename names
+    the name its workflow left, which a new workflow can hold."""
     version_id = record.request.workflow_version_id
-    if key is None or version_id is None:
+    if not arguments.workflow_version_ids or version_id is None:
         return record.request.workflow_name == graph.name
-    return version_id in _list_version_ids(key)
-
-
-def _build_workflow_key(arguments: RunFromArguments) -> WorkflowKey | None:
-    if arguments.project is None or arguments.workflow_name is None:
-        return None
-    return WorkflowKey(arguments.project, arguments.workflow_name)
-
-
-def _list_version_ids(key: WorkflowKey) -> set[str]:
-    return {version.version_id for version in get_warehouse().workflows.list_versions(key)}
+    return version_id in arguments.workflow_version_ids
 
 
 def _record_the_earlier_outputs_used(store: WorkflowRunStore, run_id: str) -> None:
@@ -328,7 +330,7 @@ def run_workflow(
     if held is not None and idempotency_key is not None:
         _validate_retry_matches(held, graph, arguments, idempotency_key)
         return _build_handle(get_workflow_run_store(), held)
-    _validate_the_name_holds_the_version(project, arguments)
+    _validate_no_live_run_without_a_first_version(project, graph, arguments)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
     if up_to_step_key is not None:
         arguments.start.validate_passes_ran(up_to_step_key, "the run stops after")
@@ -344,6 +346,7 @@ def run_workflow(
         project=project,
         workflow_name=_read_workflow_name(graph, arguments),
         workflow_version_id=arguments.workflow_version_id,
+        workflow_first_version_id=arguments.workflow_first_version_id,
         code_hash=code_hash,
         values=serialize_run_values(graph, values),
         steps=steps,
@@ -377,17 +380,27 @@ def run_workflow(
     )
 
 
-def _validate_the_name_holds_the_version(project: str, arguments: RunArguments) -> None:
-    """The one-live-run guard is keyed on the name a run records, so a handle opened before a
-    rename would record a name the workflow no longer holds and start beside its live run."""
-    if arguments.workflow_name is None or arguments.workflow_version_id is None:
+def _validate_no_live_run_without_a_first_version(
+    project: str, graph: WorkflowGraph, arguments: RunArguments
+) -> None:
+    """The store's guard keys on the first version, which a run started before the store
+    recorded it does not name, so such a run that is still live is looked for here. No new
+    run is recorded without one, so a run that passes this check cannot meet one later."""
+    if arguments.workflow_first_version_id is None:
         return
-    key = WorkflowKey(project, arguments.workflow_name)
-    versions = get_warehouse().workflows.list_versions(key)
-    if all(version.version_id != arguments.workflow_version_id for version in versions):
-        raise WorkflowChangedError(
-            key, VersionId(arguments.workflow_version_id), versions[-1].version_id
-        )
+    # Keyed on the versions alone: a rename of the project since leaves such a run under the
+    # project name it recorded.
+    live = get_workflow_run_store().list(
+        WorkflowRunFilter(
+            is_live=True,
+            is_without_first_version=True,
+            workflow_version_ids=arguments.workflow_version_ids,
+        ),
+        limit=1,
+    )
+    if live:
+        key = WorkflowKey(project, _read_workflow_name(graph, arguments))
+        raise WorkflowRunInProgressError(key, live[0].run_id)
 
 
 def _build_handle(store: WorkflowRunStore, record: WorkflowRunRecord) -> WorkflowRun:
@@ -520,6 +533,23 @@ def _validate_retry_matches(
         raise IdempotencyConflictError(idempotency_key)
 
 
+def _is_retry_of_this_workflow(
+    held: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunArguments
+) -> bool:
+    """A stored workflow is the same workflow under any name a rename gave it, and another
+    one under the name it left, so a start of one compares the first version, which no
+    rename changes. A run the store held before it recorded first versions belongs to the
+    asked workflow when that workflow holds its version. A builder has only its name."""
+    request = held.request
+    asked_name = _read_workflow_name(graph, arguments)
+    asked_first = arguments.workflow_first_version_id
+    if asked_first is None or request.workflow_version_id is None:
+        return request.workflow_name == asked_name
+    if request.workflow_first_version_id is not None:
+        return request.workflow_first_version_id == asked_first
+    return request.workflow_version_id in arguments.workflow_version_ids
+
+
 @dataclass(frozen=True)
 class _ValueComparison:
     """Compares one value the first start stored with the value a retry asks for. Each
@@ -592,29 +622,6 @@ def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
 
 def _read_workflow_name(graph: WorkflowGraph, arguments: RunArguments) -> str:
     return graph.name if arguments.workflow_name is None else arguments.workflow_name
-
-
-def _is_retry_of_this_workflow(
-    held: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunArguments
-) -> bool:
-    """A rename gives a stored workflow's runs the new name, so a handle opened before it
-    asks under a name its held run no longer carries. The version the handle runs is then
-    one of the versions of the workflow under the name the run carries."""
-    held_name = held.request.workflow_name
-    if held_name == _read_workflow_name(graph, arguments):
-        return True
-    if (
-        held_name is None
-        or arguments.workflow_name is None
-        or held.request.workflow_version_id is None
-    ):
-        return False
-    try:
-        return arguments.workflow_version_id in _list_version_ids(
-            WorkflowKey(arguments.project, held_name)
-        )
-    except WorkflowNotFoundError:
-        return False
 
 
 def _build_asked_identity(arguments: RunArguments) -> tuple[object, ...]:

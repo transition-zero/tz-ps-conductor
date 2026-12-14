@@ -2,28 +2,13 @@
 
 from __future__ import annotations
 
-import dataclasses
-import logging
 import types
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import cast
 
 import pytest
-from tz_ps_datawarehouse import (
-    WorkflowChangedError,
-    WorkflowNotFoundError,
-    WorkflowRunFilter,
-    WorkflowRunInProgressError,
-    WorkflowRunStore,
-)
-from tz_ps_models import (
-    WorkflowRunRecord,
-    WorkflowRunRequest,
-    WorkflowRunStatus,
-    WorkflowSave,
-    hash_workflow_code,
-)
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError
+from tz_ps_models import WorkflowKey, WorkflowSave, WorkflowVersionInfo, hash_workflow_code
 from tz_ps_testing.workflow_runs import RUN_PROJECT
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow
 from tz_ps_workflow._generator import build_stored_module_text
@@ -194,6 +179,32 @@ def test_read_code_answers_the_text_a_version_stores(workflows: ProjectWorkflows
 _MOVED = "raise-gas-fast"
 
 
+def test_a_rename_and_a_new_workflow_under_the_name_during_the_listing_keep_each_version_s_name(
+    workflows: ProjectWorkflows, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = workflows.add(_build(), title="First")
+    warehouse = workflows.warehouse
+    list_versions = warehouse.list_versions
+    raced: list[WorkflowKey] = []
+
+    def list_versions_after_the_race(key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
+        if not raced:
+            raced.append(key)
+            workflows.rename(_NAME, to_name="cut-gas", expected_version_id=first.version.version_id)
+            workflows.add(_build(), title="New")
+        return list_versions(key)
+
+    monkeypatch.setattr(warehouse, "list_versions", list_versions_after_the_race)
+
+    # Act
+    listing = workflows.read_listing()
+
+    # Assert
+    assert listing.names_by_version[first.version.version_id] == "cut-gas"
+    assert sorted(record.key.name for record in listing.records) == ["cut-gas", _NAME]
+
+
 def test_a_rename_takes_every_version_to_the_new_name(workflows: ProjectWorkflows) -> None:
     first = workflows.add(_build(), title="First")
     second = workflows.save(
@@ -206,90 +217,6 @@ def test_a_rename_takes_every_version_to_the_new_name(workflows: ProjectWorkflow
     assert [held.title for held in workflows.list_versions(_MOVED)] == ["First", "Note"]
     with pytest.raises(WorkflowNotFoundError):
         workflows.get_record(_NAME)
-
-
-def _create_run(workflows: ProjectWorkflows, version_id: str) -> None:
-    request = WorkflowRunRequest(
-        project=workflows.project,
-        workflow_name=_NAME,
-        workflow_version_id=version_id,
-        code_hash="raise-gas",
-        values={},
-    )
-    workflows.runs.create("ran-before-the-rename", request, executor_id="executor-1")
-
-
-def test_a_rename_takes_the_runs_of_the_workflows_versions(workflows: ProjectWorkflows) -> None:
-    # Arrange
-    first = workflows.add(_build(), title="First")
-    _create_run(workflows, first.version.version_id)
-    workflows.runs.record_outcome(
-        "ran-before-the-rename", "executor-1", WorkflowRunStatus.SUCCEEDED
-    )
-
-    # Act
-    workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
-
-    # Assert
-    assert workflows.runs.get("ran-before-the-rename").request.workflow_name == _MOVED
-
-
-def test_a_rename_of_a_workflow_with_a_run_in_progress_moves_nothing(
-    workflows: ProjectWorkflows,
-) -> None:
-    # Arrange
-    first = workflows.add(_build(), title="First")
-    _create_run(workflows, first.version.version_id)
-
-    # Act
-    with pytest.raises(WorkflowRunInProgressError) as refused:
-        workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
-
-    # Assert
-    assert refused.value.run_id == "ran-before-the-rename"
-    assert workflows.get_record(_NAME).key.name == _NAME
-    assert workflows.runs.get("ran-before-the-rename").request.workflow_name == _NAME
-
-
-def test_a_stale_rename_of_a_workflow_with_a_run_in_progress_is_told_to_reload(
-    workflows: ProjectWorkflows,
-) -> None:
-    # Arrange
-    first = workflows.add(_build(), title="First")
-    workflows.save(
-        _build(with_a_note=True), title="Note", expected_version_id=first.version.version_id
-    )
-    _create_run(workflows, first.version.version_id)
-
-    # Act / Assert
-    with pytest.raises(WorkflowChangedError):
-        workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
-
-
-class _RunsThatWillNotMove:
-    def list(self, filter: WorkflowRunFilter | None = None) -> Sequence[WorkflowRunRecord]:
-        return []
-
-    def rename_workflow(
-        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
-    ) -> int:
-        raise OSError("the run store is unreachable")
-
-
-def test_a_rename_whose_runs_cannot_move_still_moves_the_workflow(
-    workflows: ProjectWorkflows, caplog: pytest.LogCaptureFixture
-) -> None:
-    # Arrange
-    first = workflows.add(_build(), title="First")
-    stuck = dataclasses.replace(workflows, runs=cast(WorkflowRunStore, _RunsThatWillNotMove()))
-
-    # Act
-    with caplog.at_level(logging.ERROR):
-        moved = stuck.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
-
-    # Assert
-    assert moved.key.name == _MOVED
-    assert "stay under that name" in caplog.text
 
 
 def test_a_rename_leaves_the_code_it_took_under_the_old_name(

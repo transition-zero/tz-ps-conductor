@@ -2005,6 +2005,47 @@ test("refuses a Solve above an If with empty branches when a call after it reads
 	expect(added).toEqual({ blockedBy: "check", reason: "follows" });
 });
 
+test("refuses a Solve above an If with empty branches when a call after it names the If's output as its network", () => {
+	// Arrange
+	const call = (given: object): WorkflowNode => ({
+		kind: "call",
+		id: "after",
+		function: "add-gas",
+		arguments: { mw: 5 },
+		...given,
+	});
+	const forms = [
+		{ input: { $output: "check" } },
+		{ arguments: { net: { $output: "check" }, mw: 5 } },
+	].map(
+		(given): WorkflowForm => ({
+			...TOP_UP_GAS,
+			steps: [
+				...TOP_UP_GAS.steps.slice(0, 1),
+				conditionNode("check", true, [], []),
+				call(given),
+			],
+		}),
+	);
+
+	// Act
+	const added = forms.map((form) =>
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.solve"),
+			buildSignatures(form, TOP_UP_GAS_SIGNATURES),
+		),
+	);
+
+	// Assert
+	expect(added).toEqual([
+		{ blockedBy: "check", reason: "follows" },
+		{ blockedBy: "check", reason: "follows" },
+	]);
+});
+
 test("inserts a Solve above an If whose branches start with calls that name their network", () => {
 	// Arrange
 	const call = (id: string): WorkflowNode => ({
