@@ -196,14 +196,16 @@ class WorkflowVersionPage(TypedDict):
 class WorkflowWrite(TypedDict):
     """``form`` is left out with ``form_omitted`` after a restore, when the answer would be
     over the response cap, and when the version does not convert to a form, which
-    ``form_reason`` explains."""
+    ``form_reason`` explains. ``title`` is left out (``title_omitted``) when the answer
+    would be over the cap without a form."""
 
     project: str
     name: str
     version_id: str
     version_number: int
     version_count: int
-    title: str
+    title: NotRequired[str]
+    title_omitted: NotRequired[bool]
     created_at: str
     form: NotRequired[dict[str, Any]]
     form_omitted: NotRequired[bool]
@@ -482,6 +484,9 @@ def _build_write_answer(cap: ResponseCap, project: str, stored: StoredWorkflow) 
     """The version is stored by now, so nothing here may turn it into an error: a form
     over the cap, or one that does not convert, is left out instead."""
     facts = _build_write_facts(project, stored.key.name, stored.version, stored.version_count)
+    if calculate_response_bytes(facts) > cap.max_bytes:
+        facts = {key: value for key, value in facts.items() if key != "title"}  # type: ignore[assignment]
+        facts["title_omitted"] = True
     form, reason = build_stored_form_or_reason(stored)
     if form is None:
         return build_result({**facts, "form_omitted": True, "form_reason": reason or ""})

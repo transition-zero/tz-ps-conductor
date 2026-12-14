@@ -702,3 +702,33 @@ def test_a_workflow_write_is_annotated_as_what_it_changes(
     assert annotations.destructive_hint is destructive
     assert annotations.idempotent_hint is idempotent
     assert tools[name].output_schema is not None
+
+
+def test_a_write_whose_title_is_over_the_cap_leaves_the_title_out_and_still_answers_the_version(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+    long_title = "t" * 2_000
+
+    # Act
+    first = _save(call_tool, stored.version.version_id)
+    capped = call_tool(
+        "save_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": first.structured_content["version_id"],
+            "form": RAISE_GAS_FORM,
+            "title": long_title,
+        },
+        max_response_bytes=500,
+    )
+
+    # Assert
+    assert not capped.is_error, _read_text(capped)
+    saved = capped.structured_content
+    assert saved["title_omitted"] is True
+    assert "title" not in saved
+    assert saved["form_omitted"] is True
+    assert saved["version_id"] == _workflows().get_record(_NAME).version.version_id

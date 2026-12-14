@@ -463,6 +463,9 @@ committed version is never turned into an error by what follows it.
   failed conversion), and the agent reads the version with `get_workflow`. A
   `restore_workflow_version` returns a `WorkflowRecord` with no graph, so it always answers
   `form_omitted: true`.
+- **`title`:** left out with `title_omitted: true` when the answer's facts alone are over
+  the cap, as a read leaves it out. The version is stored by then, so a write never turns
+  an oversize title into an error.
 
 ## Check results and refusals
 
