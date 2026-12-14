@@ -801,7 +801,12 @@ export function makeFunction(
 	if (
 		type !== undefined &&
 		type.kind !== "network" &&
-		readsPreviousIn(node, (held) => readsByPosition(held, steps))
+		readsPreviousIn(
+			node,
+			(held) =>
+				findStep(steps, held.step) === undefined ||
+				readsByPosition(held, steps),
+		)
 	)
 		return undefined;
 	const readsFlowing =

@@ -1313,3 +1313,22 @@ test("gives a value a made function takes a name the generated module leaves fre
 		gas_price_2: { $var: "gas_price" },
 	});
 });
+
+test("makes no function of an If whose first step in a branch is one the catalog does not list, after what is not a network", () => {
+	// Arrange
+	const odd: WorkflowNode = { kind: "step", id: "odd", step: "lab.odd" };
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			conditionNode("check", true, [odd], [{ ...odd, id: "other" }]),
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "check", new Map());
+
+	// Assert
+	expect(made).toBeUndefined();
+});
