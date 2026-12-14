@@ -406,9 +406,9 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         to_name: str,
     ) -> Annotated[CallToolResult, WorkflowWrite]:
         """Rename the workflow to ``to_name``, a name the project does not hold: its whole
-        history and its runs move, and a new version of ``expected_version_id`` under the
-        new name goes on top. A workflow with a run in progress, or whose stored code does
-        not read back into a form, is not renamed.
+        history moves, its runs follow it, and a new version of ``expected_version_id``
+        under the new name goes on top. A workflow whose stored code does not read back
+        into a form is not renamed.
         """
         with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
             workflows = ProjectWorkflows.get(project)

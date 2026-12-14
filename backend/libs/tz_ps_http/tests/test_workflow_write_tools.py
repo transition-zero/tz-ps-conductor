@@ -11,12 +11,11 @@ from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.app import build_app
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.mcp import tool_support
-from tz_ps_models import VersionId, WorkflowRunRequest
+from tz_ps_models import VersionId
 from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_workflow_run_store
 
 pytestmark = pytest.mark.usefixtures("registered_frameworks")
 
@@ -574,28 +573,15 @@ def test_a_write_whose_form_does_not_convert_answers_the_reason_and_the_version(
     assert saved["version_number"] == 2
 
 
-def _store_with_a_live_run() -> tuple[str, str]:
-    stored = _store()
-    request = WorkflowRunRequest(
-        project=_PROJECT,
-        workflow_name=_NAME,
-        workflow_version_id=stored.version.version_id,
-        code_hash="raise-gas",
-        values={},
-    )
-    get_workflow_run_store().create("live-run", request, executor_id="test")
-    return stored.version.version_id, "live-run"
-
-
 def test_a_refusal_of_a_write_starts_with_the_route_s_detail_and_names_what_to_act_on(
     call_tool: CallTool,
 ) -> None:
     # Arrange
-    version_id, run_id = _store_with_a_live_run()
-    renamed = _build_renamed_form("raise-gas-2")
+    version_id = _store().version.version_id
+    _store("raise-gas-2")
     route = TestClient(build_app()).put(
         f"{_WORKFLOWS}/{_NAME}",
-        json={"title": "rename", "workflow": renamed},
+        json={"title": "rename", "workflow": _build_renamed_form("raise-gas-2")},
         headers={"If-Match": f'"{version_id}"'},
     )
 
@@ -613,7 +599,7 @@ def test_a_refusal_of_a_write_starts_with_the_route_s_detail_and_names_what_to_a
     # Assert
     assert route.status_code == 409, route.text
     assert _read_refusal(result).startswith(route.json()["detail"])
-    assert run_id in _read_text(result)
+    assert "'raise-gas-2'" in _read_text(result)
 
 
 @pytest.mark.parametrize(
