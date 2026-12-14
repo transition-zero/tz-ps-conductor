@@ -117,6 +117,8 @@ export interface PickerFunctions {
 	}[];
 	// Absent inside a function, whose steps cannot add one.
 	newLabel?: string;
+	// A function's body, where the server refuses a Load.
+	isInFunction?: true;
 }
 
 export interface PickerGroup {
@@ -140,7 +142,7 @@ const FRAME_KINDS: readonly FrameKind[] = [
  * alphabetical order with the ungrouped last, apart from those it cannot. In an empty
  * workflow Load and its group come first. The callable functions and New function, found
  * by name, follow as the Functions group, then the frames, found by `frameLabels`, as
- * the Flow group.
+ * the Flow group. Inside a function a Load is `barred`, not grouped.
  */
 export function listPickerSteps(
 	steps: readonly WorkflowStepDescription[],
@@ -148,7 +150,11 @@ export function listPickerSteps(
 	isEmpty: boolean,
 	frameLabels: Readonly<Record<FrameKind, string>>,
 	functions: PickerFunctions = { callable: [] },
-): { groups: PickerGroup[]; unaddable: WorkflowStepDescription[] } {
+): {
+	groups: PickerGroup[];
+	unaddable: WorkflowStepDescription[];
+	barred: WorkflowStepDescription[];
+} {
 	const wanted = query.trim().toLowerCase();
 	const found = steps.filter(
 		(step) =>
@@ -157,8 +163,13 @@ export function listPickerSteps(
 				.toLowerCase()
 				.includes(wanted),
 	);
+	const barred = functions.isInFunction
+		? found.filter((step) => step.is_editable && step.name === LOAD_STEP)
+		: [];
 	const byGroup = new Map<string | null, WorkflowStepDescription[]>();
-	for (const step of found.filter((held) => held.is_editable))
+	for (const step of found.filter(
+		(held) => held.is_editable && !barred.includes(held),
+	))
 		byGroup.set(step.group, [...(byGroup.get(step.group) ?? []), step]);
 	const sorted = [...byGroup]
 		.map(([name, held]) => ({ name, steps: held }))
@@ -210,7 +221,11 @@ export function listPickerSteps(
 			isFlow: true,
 			entries: frames.map((frame) => ({ kind: "frame", frame })),
 		});
-	return { groups, unaddable: found.filter((step) => !step.is_editable) };
+	return {
+		groups,
+		unaddable: found.filter((step) => !step.is_editable),
+		barred,
+	};
 }
 
 /**

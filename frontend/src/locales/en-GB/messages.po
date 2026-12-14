@@ -223,7 +223,7 @@ msgstr "{0, plural, one {# more component is deleted with it.} other {# more com
 msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 
-#. placeholder {0}: unaddable.length
+#. placeholder {0}: unaddable.length + barred.length
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{0, plural, one {# more this editor cannot add} other {# more this editor cannot add}}"
 msgstr "{0, plural, one {# more this editor cannot add} other {# more this editor cannot add}}"
@@ -7379,6 +7379,10 @@ msgstr "Load into draft"
 #: src/features/series/load-series-dialog.tsx
 msgid "Load into the form"
 msgstr "Load into the form"
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "Load the network in the workflow and pass it in as a Network parameter."
+msgstr "Load the network in the workflow and pass it in as a Network parameter."
 
 #: src/features/statistics/utils.ts
 msgid "Load-weighted price"

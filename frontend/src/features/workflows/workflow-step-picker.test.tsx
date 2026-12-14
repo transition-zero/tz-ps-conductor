@@ -846,6 +846,35 @@ test("offers inside a function only the functions that do not call it", async ()
 	expect(groupOptions(await picker(), "Functions")).toEqual(["spare"]);
 });
 
+test("holds Load back inside a function, and says why", async () => {
+	// Arrange
+	await openTopUp(TOP_UP_GAS, "?function=add-gas");
+	const frame = await screen.findByRole("group", {
+		name: "add-gas mw Number → Network",
+	});
+
+	// Act
+	await userEvent.click(
+		within(frame).getByRole("button", { name: "Add a step at the end" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(await shown.findByRole("option", { name: "Solve" })).toBeVisible();
+	expect(shown.queryByRole("option", { name: "Load" })).toBeNull();
+	await userEvent.click(
+		shown.getByRole("button", { name: "1 more this editor cannot add" }),
+	);
+	expect(
+		shown.getByText(
+			"Load the network in the workflow and pass it in as a Network parameter.",
+		),
+	).toBeVisible();
+	expect(
+		shown.queryByText("This editor has no control for some of their values."),
+	).toBeNull();
+});
+
 test("offers no New function inside a function", async () => {
 	// Arrange
 	await openTopUp(TOP_UP_GAS, "?function=add-gas");

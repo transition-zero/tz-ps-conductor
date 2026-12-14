@@ -152,6 +152,25 @@ test("folds away the steps this editor cannot add", () => {
 	).not.toContain(UNADDABLE_STEP);
 });
 
+test("holds Load back inside a function", () => {
+	// Act
+	const { groups, barred } = listPickerSteps(
+		WORKFLOW_STEPS,
+		"",
+		false,
+		FRAME_LABELS,
+		{ callable: [], isInFunction: true },
+	);
+
+	// Assert
+	expect(barred.map((step) => step.name)).toEqual(["workflow.load"]);
+	expect(
+		groups
+			.flatMap((group) => group.entries)
+			.map((entry) => entry.kind === "step" && entry.step.name),
+	).not.toContain("workflow.load");
+});
+
 test("puts the Flow group after the catalog's groups, and finds its frames by label", () => {
 	// Act
 	const all = listPickerSteps(WORKFLOW_STEPS, "", false, FRAME_LABELS).groups;

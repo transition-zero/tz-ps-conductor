@@ -159,7 +159,9 @@ export function WorkflowStepPicker({
 						fn,
 						signature: describeSignature(form, fn.name, signatures),
 					})),
-		...(inside === undefined && { newLabel: t`New function` }),
+		...(inside === undefined
+			? { newLabel: t`New function` }
+			: { isInFunction: true as const }),
 	};
 	const list = (text: string) =>
 		listPickerSteps(
@@ -175,7 +177,7 @@ export function WorkflowStepPicker({
 		if (entry.kind === "function") return entry.fn.name;
 		return t`New function`;
 	};
-	const { groups, unaddable } = list(query);
+	const { groups, unaddable, barred } = list(query);
 	const entries = groups.flatMap((group) => group.entries);
 	const first = entries[0];
 	const [highlighted, setHighlighted] = useState(
@@ -290,7 +292,8 @@ export function WorkflowStepPicker({
 									<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`Loading steps…`}</p>
 								) : (
 									groups.length === 0 &&
-									unaddable.length === 0 && (
+									unaddable.length === 0 &&
+									barred.length === 0 && (
 										<p className="px-2 py-6 text-center text-sm text-foreground-faint">{t`No step matches.`}</p>
 									)
 								)}
@@ -333,20 +336,32 @@ export function WorkflowStepPicker({
 						className="h-80 px-3.5 py-6"
 					/>
 				)}
-				{unaddable.length > 0 && (
+				{unaddable.length + barred.length > 0 && (
 					<Collapsible className="border-t px-2 py-1.5">
 						<CollapsibleTrigger className="group/more flex w-full cursor-pointer items-center gap-1 rounded-md px-1 py-1 text-start text-sm text-foreground-secondary hover:text-foreground">
 							<ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open/more:rotate-90" />
-							{plural(unaddable.length, {
+							{plural(unaddable.length + barred.length, {
 								one: "# more this editor cannot add",
 								other: "# more this editor cannot add",
 							})}
 						</CollapsibleTrigger>
 						<CollapsibleContent>
-							<p className="px-1 pt-1 pb-0.5 text-xs text-foreground-faint">
-								{t`This editor has no control for some of their values.`}
-							</p>
+							{unaddable.length > 0 && (
+								<p className="px-1 pt-1 pb-0.5 text-xs text-foreground-faint">
+									{t`This editor has no control for some of their values.`}
+								</p>
+							)}
 							<ul>
+								{barred.map((step) => (
+									<li key={step.name} className="px-2 py-1 text-sm opacity-50">
+										<span className="flex h-6 items-center gap-2">
+											<WorkflowStepPickerLabel entry={{ kind: "step", step }} />
+										</span>
+										<span className="block text-xs">
+											{t`Load the network in the workflow and pass it in as a Network parameter.`}
+										</span>
+									</li>
+								))}
 								{unaddable.map((step) => (
 									<li
 										key={step.name}
