@@ -96,9 +96,9 @@ def _list_run_ids() -> set[str]:
 
 
 def _write_a_live_run(version_id: str, *, is_held: bool = True, workflow_name: str = _NAME) -> str:
-    """A queued run of the stored workflow, written as the process that starts one writes
-    it, so the scenario keeps it live for as long as it needs. Without ``is_held`` its
-    executor has no beat, as a process that stopped leaves it."""
+    """A queued run of a stored workflow's first version, written as the process that
+    starts one writes it, so the scenario keeps it live for as long as it needs. Without
+    ``is_held`` its executor has no beat, as a process that stopped leaves it."""
     run_id = uuid4().hex
     # Without a live beat, the API's take-over loop takes the run from this writer.
     if is_held:
@@ -109,6 +109,7 @@ def _write_a_live_run(version_id: str, *, is_held: bool = True, workflow_name: s
             project=_PROJECT,
             workflow_name=workflow_name,
             workflow_version_id=version_id,
+            workflow_first_version_id=version_id,
             code_hash=_CODE_HASH,
             values={},
         ),

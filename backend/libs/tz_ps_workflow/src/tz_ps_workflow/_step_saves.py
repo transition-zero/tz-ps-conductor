@@ -104,6 +104,7 @@ def record_step_save(
             step_key=authored_by.step_key,
             project=request.project,
             workflow_name=request.workflow_name,
+            workflow_version_id=request.workflow_version_id,
             network=saved,
             saved_at=datetime.now(UTC),
         )

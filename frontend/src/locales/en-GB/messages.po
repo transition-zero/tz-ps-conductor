@@ -2742,10 +2742,6 @@ msgstr "A result."
 msgid "A run of this workflow is in progress"
 msgstr "A run of this workflow is in progress"
 
-#: src/features/workflows/use-workflow-rename.ts
-msgid "A run of this workflow is in progress. Wait for it to end, or cancel it, and rename again."
-msgstr "A run of this workflow is in progress. Wait for it to end, or cancel it, and rename again."
-
 #: src/features/workflows/workflow-node-id.tsx
 msgid "A step still reads the deleted step {next}. Choose another source for it first."
 msgstr "A step still reads the deleted step {next}. Choose another source for it first."
