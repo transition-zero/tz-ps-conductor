@@ -2826,10 +2826,6 @@ msgstr "A result."
 msgid "A run of this workflow is in progress"
 msgstr "A run of this workflow is in progress"
 
-#: src/features/workflows/use-workflow-rename.ts
-msgid "A run of this workflow is in progress. Wait for it to end, or cancel it, and rename again."
-msgstr "A run of this workflow is in progress. Wait for it to end, or cancel it, and rename again."
-
 #: src/features/workflows/workflow-node-id.tsx
 msgid "A step in a function cannot be named recorded or output."
 msgstr "A step in a function cannot be named recorded or output."
@@ -6881,12 +6877,20 @@ msgid "In the generated code, {next} would name both this function and the input
 msgstr "In the generated code, {next} would name both this function and the input {input}."
 
 #: src/features/workflows/workflow-function-pane.tsx
+msgid "In the generated code, {next} would name both this function and the step {generator}."
+msgstr "In the generated code, {next} would name both this function and the step {generator}."
+
+#: src/features/workflows/workflow-function-pane.tsx
 msgid "In the generated code, {next} would name both this function and the workflow."
 msgstr "In the generated code, {next} would name both this function and the workflow."
 
 #: src/features/workflows/workflow-function-parameters.tsx
 msgid "In the generated code, {next} would name both this parameter and the function {holder}."
 msgstr "In the generated code, {next} would name both this parameter and the function {holder}."
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "In the generated code, {next} would name both this parameter and the step {generator}."
+msgstr "In the generated code, {next} would name both this parameter and the step {generator}."
 
 #: src/features/visualisation/table-settings.tsx
 msgid "In the table"

@@ -157,7 +157,10 @@ export const getListWorkflowRunsUrl = (project: string,
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export const listWorkflowRuns = async (project: string,
@@ -211,7 +214,10 @@ export type ListWorkflowRunsQueryError = ErrorType<Error>
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRuns<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -229,7 +235,10 @@ export function useListWorkflowRuns<TData = Awaited<ReturnType<typeof listWorkfl
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRuns<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -247,7 +256,10 @@ export function useListWorkflowRuns<TData = Awaited<ReturnType<typeof listWorkfl
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRuns<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -259,7 +271,10 @@ export function useListWorkflowRuns<TData = Awaited<ReturnType<typeof listWorkfl
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRuns<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -307,7 +322,10 @@ export type ListWorkflowRunsSuspenseQueryError = ErrorType<Error>
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRunsSuspense<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -319,7 +337,10 @@ export function useListWorkflowRunsSuspense<TData = Awaited<ReturnType<typeof li
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRunsSuspense<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -331,7 +352,10 @@ export function useListWorkflowRunsSuspense<TData = Awaited<ReturnType<typeof li
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRunsSuspense<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -343,7 +367,10 @@ export function useListWorkflowRunsSuspense<TData = Awaited<ReturnType<typeof li
  * One page of the workflow runs that name the project, newest first. A run keeps
  * the project name that it started with. So a name that the server holds no project
  * for, such as the old name of a renamed project, lists the runs that name it, and
- * is not a 404. A run that names no project is in no list.
+ * is not a 404. A run that names no project is in no list. A run of a version of a
+ * stored workflow reads under the name that workflow has now, in `name` and for
+ * `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+ * name it started with.
  * @summary List the workflow runs of a project.
  */
 export function useListWorkflowRunsSuspense<TData = Awaited<ReturnType<typeof listWorkflowRuns>>, TError = ErrorType<Error>>(
@@ -379,6 +406,7 @@ export const getListWorkflowsUrl = (project: string,) => {
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export const listWorkflows = async (project: string, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowPage> => {
@@ -432,6 +460,7 @@ export type ListWorkflowsQueryError = ErrorType<unknown>
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
@@ -451,6 +480,7 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
@@ -470,6 +500,7 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
@@ -483,6 +514,7 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
@@ -531,6 +563,7 @@ export type ListWorkflowsSuspenseQueryError = ErrorType<unknown>
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
@@ -544,6 +577,7 @@ export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listW
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
@@ -557,6 +591,7 @@ export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listW
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
@@ -570,6 +605,7 @@ export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listW
  * workflow is in no workflow. As for list_workflow_runs, a name that the server
  * holds no project for lists the workflows of the runs that name it, and is not a
  * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * A run names its workflow as list_workflow_runs reads it.
  * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(

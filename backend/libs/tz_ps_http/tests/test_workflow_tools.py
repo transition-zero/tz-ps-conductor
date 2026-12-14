@@ -107,6 +107,32 @@ def test_list_workflows_answers_each_stored_workflow_by_name_with_its_latest_run
     assert (page["total"], page["next_offset"]) == (2, None)
 
 
+def test_list_workflows_answers_a_renamed_workflow_with_the_run_of_its_old_name(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first = _store("before")
+    request = WorkflowRunRequest(
+        project=_PROJECT,
+        workflow_name="before",
+        workflow_version_id=first.version.version_id,
+        code_hash="before",
+        values={},
+    )
+    get_workflow_run_store().create("before-run", request, executor_id="test")
+    ProjectWorkflows.get(_PROJECT).rename(
+        "before", to_name="after", expected_version_id=VersionId(first.version.version_id)
+    )
+
+    # Act
+    page = call_tool("list_workflows", {"project": _PROJECT}).structured_content
+
+    # Assert
+    [listed] = page["workflows"]
+    assert listed["name"] == "after"
+    assert listed["latest_run"] == {"run_id": "before-run", "status": "queued"}
+
+
 def test_list_workflows_leaves_out_a_workflow_that_only_a_run_names(call_tool: CallTool) -> None:
     # Arrange
     _store()

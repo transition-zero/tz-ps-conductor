@@ -27,6 +27,7 @@ import {
 	findPlace,
 	functionBlock,
 	getBlock,
+	hasId,
 	type IdNode,
 	insertNode,
 	listFinishedWhen,
@@ -34,6 +35,7 @@ import {
 	listNodes,
 	listShown,
 	listTakenIds,
+	mapNodes,
 	type NameClash,
 	type Place,
 	readsCallByPosition,
@@ -261,7 +263,12 @@ export function insertNewFunction(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	signatures: Signatures,
-): { form: WorkflowForm; id: string; name: string } | Blocked {
+):
+	| { form: WorkflowForm; id: string; name: string }
+	| Blocked
+	| { clash: NameClash } {
+	const clash = findFrameNameClash(form, "call");
+	if (clash !== undefined) return { clash };
 	const name = suggestFunctionName(form);
 	const { type } = findFlowingAt(form, steps, place, signatures);
 	const read = nameFlowing(form, place);
@@ -387,6 +394,19 @@ export const findNetworkParameter = (
 	name: string,
 ): string | undefined => findInputParameter(findFunction(form, name));
 
+/** The network parameter the step `id` reads by position: its function's, for the first step of the function. */
+export function findPositionalNetwork(
+	form: WorkflowForm,
+	id: string,
+): string | undefined {
+	const place = findPlace(form, id);
+	return place?.block.function === undefined ||
+		place.block.owner !== null ||
+		place.index !== 0
+		? undefined
+		: findNetworkParameter(form, place.block.function);
+}
+
 // The parameters with every one that has no default before every one that has, each
 // part in its own order, as Python requires.
 const withRequiredFirst = (
@@ -423,9 +443,9 @@ function changeSignature(
 				...node.arguments,
 				[before]: node.input,
 			});
-		if (after === undefined || call.arguments?.[after] === undefined)
-			return call;
-		const { [after]: input, ...others } = call.arguments;
+		const given = call.arguments ?? {};
+		if (after === undefined || !Object.hasOwn(given, after)) return call;
+		const { [after]: input, ...others } = given;
 		return { ...withArguments(call, others), input };
 	});
 }
@@ -757,6 +777,24 @@ function findReferenceOnlyReader(
 	);
 }
 
+// The function whose result, else the last node, the innermost of those nested, reads a
+// field of what the node `id` gives: a plain value or a `$param` or `$var` carries none,
+// so no read can follow it.
+function findAttributeReader(
+	form: WorkflowForm,
+	id: string,
+): string | undefined {
+	const readsField = (read: Reference) =>
+		read.kind === "output" && read.step === id && read.attributes.length > 0;
+	return (
+		readFunctions(form).find((held) => listReads(held.result).some(readsField))
+			?.name ??
+		listNodes(form)
+			.filter((node) => listReads(node).some(readsField))
+			.at(-1)?.id
+	);
+}
+
 const LOOP_READS: ReadonlySet<Reference["kind"]> = new Set([
 	"loop_input",
 	"loop_item",
@@ -954,7 +992,7 @@ function readsPreviousOf(value: unknown, id: string): boolean {
  * what the node did: so where a value it reads can be no parameter or has no known
  * type, where it is a step the catalog lacks, where it reads by position what is not a
  * network, and where a loop's test reads it as it was a pass before, which the server
- * takes only of a step.
+ * takes only of a step, and where the workflow holds the name a call imports.
  */
 export function makeFunction(
 	form: WorkflowForm,
@@ -970,7 +1008,8 @@ export function makeFunction(
 		place === undefined ||
 		place.block.function !== undefined ||
 		(node.kind === "step" && findStep(steps, node.step) === undefined) ||
-		readsPreviousOf(form, id)
+		readsPreviousOf(form, id) ||
+		findFrameNameClash(form, "call") !== undefined
 	)
 		return undefined;
 	const inside = new Set(listIds({ ...form, steps: [node], functions: [] }));
@@ -1014,17 +1053,30 @@ export function makeFunction(
 							.map((read) => read.attributes)
 					: [],
 			);
-			const next = buildNodeId(form, inner.id, taken, inner.kind, reads, held);
+			const next = buildNodeId(
+				form,
+				inner.id,
+				taken,
+				inner.kind,
+				reads,
+				new Set([...held, python(name)]),
+			);
 			taken.add(next);
 			names.set(inner.id, next);
 		}
 	const claimed = listClaimedNames(form, steps, name);
-	for (const inner of listNodes({ ...form, steps: [node], functions: [] })) {
+	for (const inner of inners) {
 		const next = names.get(inner.id);
-		if (next === undefined) continue;
-		claimed.add(`${python(next)}_output`);
-		if (inner.kind === "loop_until" || inner.kind === "for_each")
-			claimed.add(`${python(next)}_pass`);
+		if (next !== undefined) {
+			claimed.add(`${python(next)}_output`);
+			if (inner.kind === "loop_until" || inner.kind === "for_each")
+				claimed.add(`${python(next)}_pass`);
+		}
+		if (inner.kind === "loop_until")
+			for (const read of listPreviousReads(inner.body))
+				claimed.add(
+					namePrevious({ ...read, step: names.get(read.step) ?? read.step }),
+				);
 	}
 	let parameters: WorkflowFunctionParameter[] = readsFlowing
 		? [
@@ -1070,7 +1122,7 @@ export function makeFunction(
 	const made: WorkflowFunction = {
 		name,
 		parameters,
-		steps: [renameNodeIds(body, names) as IdNode],
+		steps: renameNodeIds([body as IdNode], names),
 		result: { $output: innerId },
 	};
 	const inputName = readsFlowing ? undefined : findInputParameter(made);
@@ -1112,23 +1164,12 @@ function putParamReads(
 }
 
 function renameNodeIds(
-	value: unknown,
+	nodes: readonly WorkflowNode[],
 	names: ReadonlyMap<string, string>,
-): unknown {
-	if (Array.isArray(value))
-		return value.map((item) => renameNodeIds(item, names));
-	if (!isValueObject(value)) return value;
-	const renamed = Object.fromEntries(
-		Object.entries(value).map(([key, field]) => [
-			key,
-			renameNodeIds(field, names),
-		]),
+): WorkflowNode[] {
+	return mapNodes(nodes, (node) =>
+		hasId(node) ? { ...node, id: names.get(node.id) ?? node.id } : node,
 	);
-	return typeof value.kind === "string" &&
-		typeof value.id === "string" &&
-		names.has(value.id)
-		? { ...renamed, id: names.get(value.id) }
-		: renamed;
 }
 
 // `value` with each read of the node `id` reading `gives` instead, a field of it reading
@@ -1241,7 +1282,8 @@ function pinEntry(
  * - `loop`: a loop of the function whose body reads a parameter the call gives a read,
  *   which a loop's body cannot see from outside it.
  * - `value`: a function's result, or a field of a node that takes only a reference,
- *   which reads the call where the copy gives a plain value;
+ *   which reads the call where the copy gives a plain value; or a node that reads a
+ *   field of what the call gives where the copy gives no output;
  * - `name`: the call, whose copy would take a name the generated module already gives
  *   another, as a loop test's read of the pass before does, or a function's parameter holds;
  * - `unbound`: the call, which gives no value for a parameter that has no default.
@@ -1336,9 +1378,11 @@ export function inlineCall(
 		let renamed = putParamReads(value, values);
 		for (const [from, to] of names)
 			renamed = renameOutputReads(renamed, from, to);
-		return renameNodeIds(renamed, names);
+		return renamed;
 	};
-	const nodes = listShown(copy(held.steps) as IdNode[]);
+	const nodes = listShown(
+		renameNodeIds(copy(held.steps) as WorkflowNode[], names) as IdNode[],
+	);
 	let next: WorkflowForm | undefined = replaceNode(form, callId, nodes);
 	if (
 		entry !== undefined &&
@@ -1350,6 +1394,11 @@ export function inlineCall(
 	if (readReference(gives) === undefined) {
 		const holder = findReferenceOnlyReader(form, callId);
 		if (holder !== undefined) return { blockedBy: holder, reason: "value" };
+	}
+	if (readReference(gives)?.kind !== "output") {
+		const projector = findAttributeReader(form, callId);
+		if (projector !== undefined)
+			return { blockedBy: projector, reason: "value" };
 	}
 	const reader = block[place.index + 1];
 	const pinned = pinInlinedReader(

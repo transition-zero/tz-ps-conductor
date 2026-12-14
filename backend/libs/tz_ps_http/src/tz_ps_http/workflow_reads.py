@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from tz_ps_models import VersionId, WorkflowRecord, WorkflowRunRecord
 from tz_ps_workflow import (
@@ -110,43 +110,71 @@ def _run_and_locate_step_name_refusals[T](work: Callable[[], T]) -> T:
         ) from refusal
 
 
-def read_stored_workflows(project: str) -> dict[str, WorkflowRecord]:
-    """The stored workflows by name, or none at all for a project the warehouse does not
-    hold: a run keeps the project name it started with, so this listing answers the runs of
-    a project that is gone."""
+def read_stored_workflows(project: str) -> tuple[dict[str, WorkflowRecord], dict[str, str]]:
+    """The stored workflows by name, and the name of each of their versions, from one
+    listing; or none at all for a project the warehouse does not hold: a run keeps the
+    project name it started with, so this listing answers the runs of a project that is
+    gone."""
     try:
-        return {record.key.name: record for record in ProjectWorkflows.get(project).list()}
+        listing = ProjectWorkflows.get(project).read_listing()
+    except ProjectNotFoundError:
+        return {}, {}
+    return {record.key.name: record for record in listing.records}, listing.names_by_version
+
+
+def read_names_by_version(project: str) -> dict[str, str]:
+    """None at all for a project the warehouse does not hold, as ``read_stored_workflows``
+    answers."""
+    try:
+        return ProjectWorkflows.get(project).read_names_by_version()
     except ProjectNotFoundError:
         return {}
 
 
+def read_listed_run_name(record: WorkflowRunRecord, names: Mapping[str, str]) -> str | None:
+    version_id = record.request.workflow_version_id
+    recorded = record.request.workflow_name
+    return recorded if version_id is None else names.get(version_id, recorded)
+
+
+def build_listed_run(record: WorkflowRunRecord, names: Mapping[str, str]) -> schemas.WorkflowRun:
+    return build_workflow_run_resource(record, read_listed_run_name(record, names))
+
+
 def build_workflow_list(
-    stored: dict[str, WorkflowRecord], latest_runs: Sequence[WorkflowRunRecord]
+    stored: dict[str, WorkflowRecord],
+    latest_runs: Sequence[WorkflowRunRecord],
+    names: Mapping[str, str],
 ) -> list[schemas.Workflow]:
     """The run order first, so a client reading this listing before the server stored any
     workflow still sees its items where they were."""
-    run_by_name = {_read_run_workflow_name(run): run for run in latest_runs}
-    listed = [_build_workflow(name, stored.get(name), run) for name, run in run_by_name.items()]
+    run_by_name = {read_latest_run_name(run, names): run for run in latest_runs}
+    listed = [
+        _build_workflow(name, stored.get(name), run, names) for name, run in run_by_name.items()
+    ]
     return listed + [
-        _build_workflow(name, stored[name], None)
+        _build_workflow(name, stored[name], None, names)
         for name in sorted(stored)
         if name not in run_by_name
     ]
 
 
-def _read_run_workflow_name(latest_run: WorkflowRunRecord) -> str:
-    name = latest_run.request.workflow_name
+def read_latest_run_name(latest_run: WorkflowRunRecord, names: Mapping[str, str]) -> str:
+    name = read_listed_run_name(latest_run, names)
     assert name is not None  # the filter keeps no run that names no workflow
     return name
 
 
 def _build_workflow(
-    name: str, stored: WorkflowRecord | None, latest_run: WorkflowRunRecord | None
+    name: str,
+    stored: WorkflowRecord | None,
+    latest_run: WorkflowRunRecord | None,
+    names: Mapping[str, str],
 ) -> schemas.Workflow:
     return schemas.Workflow(
         name=name,
         version=None if stored is None else schemas.build_stored_workflow_version(stored.version),
-        latest_run=None if latest_run is None else build_workflow_run_resource(latest_run),
+        latest_run=None if latest_run is None else build_listed_run(latest_run, names),
     )
 
 

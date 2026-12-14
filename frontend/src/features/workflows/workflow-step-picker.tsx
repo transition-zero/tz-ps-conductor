@@ -199,7 +199,8 @@ export function WorkflowStepPicker({
 			let inserted:
 				| ReturnType<typeof insertStep>
 				| ReturnType<typeof insertFrame>
-				| ReturnType<typeof insertCall>;
+				| ReturnType<typeof insertCall>
+				| ReturnType<typeof insertNewFunction>;
 			if (entry.kind === "step")
 				inserted = insertStep(current, steps, place, entry.step, signatures);
 			else if (entry.kind === "frame")
@@ -221,7 +222,10 @@ export function WorkflowStepPicker({
 		if (clash !== undefined) {
 			const label = labelOf(entry);
 			const { name, holder } = clash;
-			const needs = entry.kind === "function" ? t`a call` : t`a loop`;
+			const needs =
+				entry.kind === "function" || entry.kind === "new-function"
+					? t`a call`
+					: t`a loop`;
 			let title = t`${label} cannot be added: in the generated code, ${needs} needs the name ${name}, which the workflow holds.`;
 			if (holder.kind === "input") {
 				const input = holder.name;

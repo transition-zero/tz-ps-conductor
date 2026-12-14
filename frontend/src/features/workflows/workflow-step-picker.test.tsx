@@ -21,6 +21,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -809,6 +810,27 @@ const callOf = (id: string, name: string) => ({
 	id,
 	function: name,
 	arguments: { mw: 1 },
+});
+
+test("keeps a call below a Solve added above it reading the network it read", async () => {
+	// Arrange
+	await openTopUp({ ...TOP_UP_GAS, steps: TOP_UP_GAS.steps.slice(0, 2) });
+
+	// Act
+	await addFrom("Add a step after load", "Solve");
+
+	// Assert
+	await waitFor(() =>
+		expect(findNode(topUpDraft() ?? TOP_UP_GAS, "head-start")).toHaveProperty(
+			"input",
+			{ $output: "load" },
+		),
+	);
+	expect(topUpDraft()?.steps.map((node) => "id" in node && node.id)).toEqual([
+		"load",
+		"solve",
+		"head-start",
+	]);
 });
 
 test("offers inside a function only the functions that do not call it", async () => {

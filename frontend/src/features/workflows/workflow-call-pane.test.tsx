@@ -107,6 +107,16 @@ test("opens the function from a call", async () => {
 	).toBeVisible();
 });
 
+test("shows the function's network as what a function's first step reads", async () => {
+	// Act
+	await open("add-gas-change");
+
+	// Assert
+	const shown = await pane();
+	expect(await shown.findAllByText("Net · reads net")).not.toHaveLength(0);
+	expect(shown.queryByText("Choose what it reads")).not.toBeInTheDocument();
+});
+
 test("refuses the id recorded for a step in a function", async () => {
 	// Arrange
 	await open("add-gas-change");

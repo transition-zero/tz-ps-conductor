@@ -188,6 +188,38 @@ test("refuses a parameter name a function holds", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("refuses a function name a step's output holds", async () => {
+	// Arrange
+	await open();
+	const name = await (await pane()).findByRole("textbox", { name: "Name" });
+
+	// Act
+	await replaceText(name, "load-output{Enter}");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		"In the generated code, load-output would name both this function and the step load.",
+	);
+	expect(draftForm()).toBeUndefined();
+});
+
+test("refuses a parameter name a step's output holds", async () => {
+	// Arrange
+	await open();
+	const name = await (await pane()).findByRole("textbox", {
+		name: "Name of mw",
+	});
+
+	// Act
+	await replaceText(name, "load_output{Enter}");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		"In the generated code, load_output would name both this parameter and the step load.",
+	);
+	expect(draftForm()).toBeUndefined();
+});
+
 test("shows the next function's parameter without the last one's refused default", async () => {
 	// Arrange
 	const first = TOP_UP_GAS.functions?.[0];
@@ -371,6 +403,70 @@ test("sets a parameter's default", async () => {
 			type: "float",
 			default: 5,
 		}),
+	);
+});
+
+test("describes a refused default on its box", async () => {
+	// Arrange
+	await open();
+	const box = await (await pane()).findByRole("textbox", {
+		name: "Default of mw",
+	});
+
+	// Act
+	await typeIn(box, "abc{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription("Enter a number."),
+	);
+	expect(box).toHaveAttribute("aria-invalid", "true");
+});
+
+test("drops a refused default once the parameter's type admits it", async () => {
+	// Arrange
+	await open();
+	const shown = await pane();
+	await pressOpen(await shown.findByRole("combobox", { name: "Type of mw" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Whole number" }),
+	);
+	await typeIn(
+		await shown.findByRole("textbox", { name: "Default of mw" }),
+		"1.5{Enter}",
+	);
+	expect(await shown.findByText("Enter a whole number.")).toBeVisible();
+
+	// Act
+	await pressOpen(shown.getByRole("combobox", { name: "Type of mw" }));
+	await userEvent.click(await screen.findByRole("option", { name: "Number" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(shown.queryByText("Enter a whole number.")).not.toBeInTheDocument(),
+	);
+});
+
+test("drops a refused default once an undo changes the parameter's type", async () => {
+	// Arrange
+	await open();
+	const shown = await pane();
+	await pressOpen(await shown.findByRole("combobox", { name: "Type of mw" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Whole number" }),
+	);
+	await typeIn(
+		await shown.findByRole("textbox", { name: "Default of mw" }),
+		"1.5{Enter}",
+	);
+	expect(await shown.findByText("Enter a whole number.")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(shown.queryByText("Enter a whole number.")).not.toBeInTheDocument(),
 	);
 });
 

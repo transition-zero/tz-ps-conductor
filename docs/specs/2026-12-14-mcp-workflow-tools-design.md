@@ -95,7 +95,7 @@ run tools' `_CANCELS`).
 
 | Tool | Annotation | Inputs | Answers | Refusals |
 |---|---|---|---|---|
-| `list_workflows` | READ_ONLY | `project`, `limit`, `offset` | One page of the project's stored workflows, by name: `name`, `version_id`, `version_number`, `updated_at`, and `latest_run` (`run_id`, `status`) or null. A workflow that only a run names is left out, as the editor's list leaves it out. | `project-not-found` |
+| `list_workflows` | READ_ONLY | `project`, `limit`, `offset` | One page of the project's stored workflows, by name: `name`, `version_id`, `version_number`, `updated_at`, and `latest_run` (`run_id`, `status`) or null. A run reads under the name its stored workflow has now, as on the project page, so a renamed workflow keeps its latest run. A workflow that only a run names is left out, as the editor's list leaves it out. | `project-not-found` |
 | `get_workflow` | READ_ONLY | `project`, `workflow`, `version_id?`, `with_code = false`, `nodes?` | `version_id`, `version_number`, `title`, `created_at`, `restored_from`, `copied_from`, `version_count`, and `form` or null with `unreadable_reason`; `code` only with `with_code` (Decision 12). `nodes` names node ids whose entries, with their bodies, are answered alone (see "Limits"). | `workflow-not-found`, `version-not-found` |
 | `list_workflow_versions` | READ_ONLY | `project`, `workflow`, `limit`, `offset` | One page of versions, oldest first. The HTTP route answers every version at once; the tool pages it with `build_page_within_cap`. | `workflow-not-found` |
 | `check_workflow` | READ_ONLY | `project`, `form` | `code` and `functions`, or `refusal` (`location`, `step_id`, `parameter`, `message`): exactly what `POST …/workflows:check` answers, while the answer fits the cap (see "Limits"). Writes nothing. | `project-not-found`; a form the schema refuses |
@@ -106,7 +106,7 @@ run tools' `_CANCELS`).
 |---|---|---|---|
 | `create_workflow` | CREATES | `project`, `form`, `title = "create"`, `description?` | `ProjectWorkflows.add`. The name is the form's `name`. No version guard, as an HTTP create takes none. Refused with `workflow-exists`. |
 | `save_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `form`, `title = "save"` | `ProjectWorkflows.save`. The form's `name` must be `workflow`; a form that names another is refused, pointing at `rename_workflow` (Decision 7). |
-| `rename_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `to_name` | A save of the version read under the new name (`save(…, moved_from=workflow)`), so the history and the runs move with it (Decision 7). |
+| `rename_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `to_name` | A save of the version read under the new name (`save(…, moved_from=workflow)`), so the history moves with it, and its runs follow because a run reads under the name its stored workflow has now (Decision 7). |
 | `copy_workflow` | CREATES | `project`, `workflow`, `to_name`, `version_id?`, `expected_version_id?` | `ProjectWorkflows.copy`, with the HTTP route's precondition (`_read_the_copy_precondition`, below). |
 | `restore_workflow_version` | REMOVES | `project`, `workflow`, `version_id`, `expected_version_id`, `title?` | `ProjectWorkflows.restore_version`, annotated as `restore_version` is for a network. A restore of the current version is refused (Decision 8). |
 
@@ -835,7 +835,7 @@ Each is beyond the four answers. The first option is the recommendation. Every o
      text, so hand-written code is mostly refused, and it is a write path HTTP lacks.
 7. **How a rename is written.** Reads answer 3, so it is pending owner ruling. Rung 2.
    - **A. A save that moves (`save(…, moved_from=…)`), as the HTTP API renames (drafts).**
-     It writes a version, as answer 3 asks, and moves the runs. It needs the form, so an
+     It writes a version, as answer 3 asks, and the runs follow the rename. It needs the form, so an
      unreadable workflow cannot be renamed. `save_workflow` refuses a form whose name
      differs, pointing at `rename_workflow`, so a rename is never a side effect of an edit.
    - B. `ProjectWorkflows.rename`, which writes no version and works on an unreadable
