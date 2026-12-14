@@ -1,4 +1,3 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
@@ -20,14 +19,9 @@ import {
 } from "@/features/map/draft-map";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import { MapView } from "@/features/map/map-view";
-import {
-	drawDraft,
-	drawNetwork,
-	hasCoordinates,
-	type MapFormat,
-	type Network,
-} from "@/features/map/network";
+import { hasCoordinates, type Network } from "@/features/map/network";
 import { useDraftMap } from "@/features/map/use-draft-map";
+import { useDrawnMap } from "@/features/map/use-drawn-map";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
@@ -46,7 +40,7 @@ export function MapPage({
 	selected?: string;
 	onSelect: (selected: string | undefined) => void;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	// Asked at the version the tab draws, because an earlier version can name another
 	// framework, and the framework decides which empty state to draw.
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
@@ -74,12 +68,7 @@ export function MapPage({
 	const draft = useDraftMap(project, name, version === undefined);
 	const drafted = draft.status === "drafted" ? draft.data : undefined;
 	const record = useDraftRecord(project, name, version === undefined);
-	const source =
-		version !== undefined ||
-		draft.status === "saved" ||
-		draft.status === "stale"
-			? map.data
-			: drafted?.map;
+	const { source, drawn } = useDrawnMap(map.data, draft);
 	const keys = useMemo(
 		() => (drafted === undefined ? SAVED_KEYS : mapKeys(drafted.changes)),
 		[drafted],
@@ -92,25 +81,6 @@ export function MapPage({
 				: undefined,
 		[draft.status, record],
 	);
-	const format = useMemo(
-		(): MapFormat => ({
-			count: (count) => i18n.number(count),
-			buses: (count) => t`${plural(count, { one: "# bus", other: "# buses" })}`,
-		}),
-		[i18n, t],
-	);
-	const base = drafted?.base;
-	const saved = useMemo(
-		() => (base === undefined ? null : drawNetwork(base, format)),
-		[base, format],
-	);
-	const drawn = useMemo(() => {
-		if (source === undefined) return null;
-		const network = drawNetwork(source, format);
-		return drafted !== undefined && saved !== null
-			? drawDraft(network, saved, drafted)
-			: network;
-	}, [source, format, drafted, saved]);
 	const view = `${project}/${name}/${version ?? ""}`;
 	const saveKey = draftKey(project, name);
 	const saving = useSaveVersion((state) => state.saving === saveKey);
