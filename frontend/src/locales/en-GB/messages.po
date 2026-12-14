@@ -6495,10 +6495,6 @@ msgstr "Gives"
 msgid "Gives ({n})"
 msgstr "Gives ({n})"
 
-#: src/features/workflows/workflow-step-summary.tsx
-#~ msgid "Gives {gives}"
-#~ msgstr "Gives {gives}"
-
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "global"
@@ -11106,10 +11102,6 @@ msgstr "Taken by {loop}"
 #: src/features/workflows/workflow-step-summary.tsx
 msgid "Takes"
 msgstr "Takes"
-
-#: src/features/workflows/workflow-step-summary.tsx
-#~ msgid "Takes {takes} · Gives {gives}"
-#~ msgstr "Takes {takes} · Gives {gives}"
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Taller"
