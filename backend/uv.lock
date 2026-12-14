@@ -4014,6 +4014,7 @@ calliope-registry = [
 ]
 dev = [
     { name = "calliope" },
+    { name = "duckdb" },
     { name = "httpx2" },
     { name = "import-linter" },
     { name = "ipykernel" },
@@ -4080,6 +4081,7 @@ provides-extras = ["pypsa", "pypsa-import", "calliope", "calliope-import", "git"
 calliope-registry = [{ name = "calliope", specifier = "==0.7.0" }]
 dev = [
     { name = "calliope", specifier = "==0.7.0" },
+    { name = "duckdb", specifier = ">=1.5,<2" },
     { name = "httpx2", specifier = ">=2.16" },
     { name = "import-linter", specifier = ">=2" },
     { name = "ipykernel", specifier = ">=7.3.0" },
@@ -4150,7 +4152,7 @@ requires-dist = [
     { name = "alembic", marker = "extra == 'sqlite'", specifier = ">=1.19.1" },
     { name = "asyncpg", marker = "extra == 'postgresql'", specifier = ">=0.30" },
     { name = "croniter", marker = "extra == 'postgresql'", specifier = ">=6.2.4,<8" },
-    { name = "duckdb", specifier = ">=1.1,<2" },
+    { name = "duckdb", specifier = ">=1.5,<2" },
     { name = "filelock", specifier = ">=3.13" },
     { name = "numpy", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2.12" },
@@ -4274,7 +4276,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "duckdb", specifier = ">=1.1" },
+    { name = "duckdb", specifier = ">=1.5" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]
 
@@ -4642,7 +4644,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "duckdb", specifier = ">=1.1,<2" },
+    { name = "duckdb", specifier = ">=1.5,<2" },
     { name = "numpy", specifier = ">=2" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
@@ -4676,7 +4678,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.19.1" },
-    { name = "duckdb", specifier = ">=1.1,<2" },
+    { name = "duckdb", specifier = ">=1.5,<2" },
     { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "psutil", specifier = ">=7" },
     { name = "pytest", specifier = ">=8" },
