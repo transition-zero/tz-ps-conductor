@@ -286,6 +286,15 @@ function listPreviousReads(
 	return Object.values(value).flatMap(listPreviousReads);
 }
 
+/** The id of the node the generated module gives `name`, a Python name, for its output or its pass. */
+export const findNodeGenerating = (
+	form: WorkflowForm,
+	name: string,
+): string | undefined =>
+	listNodes(form).find((node) =>
+		listGeneratedNames(node.id, node.kind).includes(name),
+	)?.id;
+
 const previousName = (step: string, attributes: readonly string[]) =>
 	[`previous_${pythonName(step)}`, ...attributes].join("_");
 

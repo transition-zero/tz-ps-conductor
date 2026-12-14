@@ -7,6 +7,7 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { getListWorkflowParameterTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { NETWORK_TYPE } from "@/features/workflows/constants";
+import { findNodeGenerating } from "@/features/workflows/form";
 import {
 	addParameter,
 	isParameterName,
@@ -107,6 +108,12 @@ function ParameterRow({
 		if (holder !== undefined)
 			return setRefusal(
 				t`In the generated code, ${next} would name both this parameter and the function ${holder}.`,
+			);
+		const generator =
+			form === null ? undefined : findNodeGenerating(form, next);
+		if (generator !== undefined)
+			return setRefusal(
+				t`In the generated code, ${next} would name both this parameter and the step ${generator}.`,
 			);
 		setRefusal(undefined);
 		onRename(next);

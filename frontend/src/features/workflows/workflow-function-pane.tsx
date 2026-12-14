@@ -6,6 +6,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import { useEffect, useId, useState } from "react";
 import {
+	findNodeGenerating,
 	functionBlock,
 	functionOf,
 	listNodes,
@@ -90,6 +91,9 @@ function FunctionName({
 			)
 		)
 			return t`In the generated code, ${next} already names the pass of a loop.`;
+		const generator = findNodeGenerating(form, next.replaceAll("-", "_"));
+		if (generator !== undefined)
+			return t`In the generated code, ${next} would name both this function and the step ${generator}.`;
 		if (readFunctions(form).some((held) => held.name === next))
 			return t`Another function is called ${next}.`;
 		const holder = readFunctions(form).find((held) =>

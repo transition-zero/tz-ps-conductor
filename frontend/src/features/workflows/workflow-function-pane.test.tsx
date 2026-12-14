@@ -188,6 +188,38 @@ test("refuses a parameter name a function holds", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("refuses a function name a step's output holds", async () => {
+	// Arrange
+	await open();
+	const name = await (await pane()).findByRole("textbox", { name: "Name" });
+
+	// Act
+	await replaceText(name, "load-output{Enter}");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		"In the generated code, load-output would name both this function and the step load.",
+	);
+	expect(draftForm()).toBeUndefined();
+});
+
+test("refuses a parameter name a step's output holds", async () => {
+	// Arrange
+	await open();
+	const name = await (await pane()).findByRole("textbox", {
+		name: "Name of mw",
+	});
+
+	// Act
+	await replaceText(name, "load_output{Enter}");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		"In the generated code, load_output would name both this parameter and the step load.",
+	);
+	expect(draftForm()).toBeUndefined();
+});
+
 test("shows the next function's parameter without the last one's refused default", async () => {
 	// Arrange
 	const first = TOP_UP_GAS.functions?.[0];
