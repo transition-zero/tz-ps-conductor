@@ -24,7 +24,7 @@ export function WorkflowStepIcon({
 				className,
 			)}
 		>
-			<Icon className="size-3.5" strokeWidth={2.25} />
+			<Icon className="size-3.5 text-background" strokeWidth={2.25} />
 		</span>
 	);
 }
