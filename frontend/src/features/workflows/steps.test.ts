@@ -1925,3 +1925,33 @@ test("pins a for each after a call to the network the call gives when a Solve go
 		start: { $output: "head-start" },
 	});
 });
+
+test("refuses a Solve above an If whose branches start with calls that read the network by position", () => {
+	// Arrange
+	const call = (id: string): WorkflowNode => ({
+		kind: "call",
+		id,
+		function: "add-gas",
+		arguments: { mw: 5 },
+	});
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			conditionNode("check", true, [call("then-add")], [call("else-add")]),
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const added = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		named("workflow.solve"),
+		signatures,
+	);
+
+	// Assert
+	expect(added).toEqual({ blockedBy: "check", reason: "reads" });
+});

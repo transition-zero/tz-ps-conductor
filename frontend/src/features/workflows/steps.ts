@@ -422,8 +422,16 @@ export interface Blocked {
 	reason: "reads" | "carries" | "branches" | "follows";
 }
 
-// Whether each step first in a block of the frame `id` that reads by position takes
-// what flows into it.
+const NETWORK: WorkflowStepValueType = { kind: "network", is_nullable: false };
+
+// Whether the call reads by position what flows in, as its function's first `Network`.
+const readsCallInput = (form: WorkflowForm, node: WorkflowCallNode) =>
+	node.input === undefined &&
+	form.functions?.find((held) => held.name === node.function)?.parameters[0]
+		?.type === NETWORK_TYPE;
+
+// Whether each step or call first in a block of the frame `id` that reads by position
+// takes what flows into it.
 function isReadKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
@@ -438,17 +446,20 @@ function isReadKept(
 	return branches.every((branch) => {
 		const block = { owner: id, branch };
 		const first = listShown(getBlock(form, block))[0];
-		if (first?.kind !== "step" || !readsByPosition(first, steps)) return true;
-		const wants = findInputParameter(findStep(steps, first.step));
+		const wants =
+			first?.kind === "step" && readsByPosition(first, steps)
+				? findInputParameter(findStep(steps, first.step))?.type
+				: first?.kind === "call" && readsCallInput(form, first)
+					? NETWORK
+					: undefined;
+		if (wants === undefined) return true;
 		const { type } = findFlowingAt(
 			form,
 			steps,
 			{ block, index: 0 },
 			signatures,
 		);
-		return (
-			wants === undefined || type === undefined || isFitting(type, wants.type)
-		);
+		return type === undefined || isFitting(type, wants);
 	});
 }
 
@@ -597,14 +608,6 @@ export function findFrameEditBreak(
 		? undefined
 		: { blockedBy: branch, reason: "condition" };
 }
-
-const NETWORK: WorkflowStepValueType = { kind: "network", is_nullable: false };
-
-// Whether the call reads by position what flows in, as its function's first `Network`.
-const readsCallInput = (form: WorkflowForm, node: WorkflowCallNode) =>
-	node.input === undefined &&
-	form.functions?.find((held) => held.name === node.function)?.parameters[0]
-		?.type === NETWORK_TYPE;
 
 /**
  * Keeps the node at `place` in `form` reading what it read once a node giving `gives`
