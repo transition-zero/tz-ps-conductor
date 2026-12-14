@@ -13,6 +13,7 @@ import {
 	NEW_PARAMETER_TYPE,
 	PARAMETER_TYPE_OF_KIND,
 	PYTHON_KEYWORDS,
+	RESERVED_IN_FUNCTION,
 	VARIABLE_NAME,
 	WORKFLOW_NAME,
 } from "@/features/workflows/constants";
@@ -746,16 +747,21 @@ export function makeFunction(
 			...parameters.filter((parameter) => parameter.name !== input.name),
 		];
 	const name = suggestFunctionName(form, id, listImportNames(steps));
-	const innerId = buildNodeId(
-		form,
-		id,
-		listTakenIds(form, functionBlock(name)),
-		node.kind,
-	);
+	const taken = listTakenIds(form, functionBlock(name));
+	const names = new Map<string, string>();
+	for (const inner of listNodes({ ...form, steps: [node], functions: [] }))
+		if (inner.id === id || RESERVED_IN_FUNCTION.includes(inner.id)) {
+			const next = buildNodeId(form, inner.id, taken, inner.kind);
+			taken.add(next);
+			names.set(inner.id, next);
+		}
+	const innerId = names.get(id) ?? id;
+	let body: unknown = mapped;
+	for (const [from, to] of names) body = renameOutputReads(body, from, to);
 	const made: WorkflowFunction = {
 		name,
 		parameters,
-		steps: [{ ...renameOutputReads(mapped, id, innerId), id: innerId }],
+		steps: [renameNodeIds(body, names) as IdNode],
 		result: { $output: innerId },
 	};
 	const inputName = readsFlowing ? undefined : findInputParameter(made);

@@ -24,6 +24,7 @@ import {
 import { buildSignatures } from "@/features/workflows/scope";
 import {
 	ADD_GAS,
+	conditionNode,
 	RAISE_GAS,
 	TOP_UP_GAS,
 	TOP_UP_GAS_SIGNATURES,
@@ -905,4 +906,31 @@ test("refuses to inline a use given a network its function's first loop cannot s
 
 	// Assert
 	expect(inlined).toEqual({ blockedBy: "use" });
+});
+
+test("renames a step called output inside the frame it makes a function of", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [ADD_GAS],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			conditionNode("check", true, [
+				{ ...CHANGE, id: "output" },
+				{ ...CHANGE, id: "after", input: { $output: "output" } },
+			]),
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "check", SIGNATURES);
+
+	// Assert
+	const body =
+		made === undefined ? undefined : findFunction(made.form, made.name);
+	const [frame] = body?.steps ?? [];
+	expect(frame?.kind === "condition" && frame.then).toEqual([
+		{ ...CHANGE, id: "output-2" },
+		{ ...CHANGE, id: "after", input: { $output: "output-2" } },
+	]);
 });
