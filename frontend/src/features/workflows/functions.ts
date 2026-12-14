@@ -1002,15 +1002,21 @@ export function inlineCall(
 			return { blockedBy: place.block.owner, reason: "last" };
 	}
 	const inputName = findInputParameter(held);
+	const givenByName = (name: string) =>
+		call.arguments !== undefined && Object.hasOwn(call.arguments, name);
+	const entry =
+		inputName === undefined
+			? undefined
+			: givenByName(inputName)
+				? call.arguments?.[inputName]
+				: call.input;
 	const values = new Map<string, WorkflowValue>();
 	for (const parameter of held.parameters) {
-		const value =
-			call.arguments !== undefined &&
-			Object.hasOwn(call.arguments, parameter.name)
-				? call.arguments[parameter.name]
-				: parameter.name === inputName
-					? (call.input ?? nameFlowing(form, place))
-					: parameter.default;
+		const value = givenByName(parameter.name)
+			? call.arguments?.[parameter.name]
+			: parameter.name === inputName
+				? (entry ?? nameFlowing(form, place))
+				: parameter.default;
 		if (value !== undefined) values.set(parameter.name, value);
 	}
 	const loop = listNodes({ ...form, steps: held.steps, functions: [] }).find(
@@ -1042,11 +1048,10 @@ export function inlineCall(
 	const nodes = listShown(copy(held.steps) as IdNode[]);
 	let next: WorkflowForm | undefined = replaceNode(form, callId, nodes);
 	if (
-		inputName !== undefined &&
-		call.input !== undefined &&
-		JSON.stringify(call.input) !== JSON.stringify(nameFlowing(form, place))
+		entry !== undefined &&
+		JSON.stringify(entry) !== JSON.stringify(nameFlowing(form, place))
 	)
-		next = pinEntry(next, steps, nodes[0], call.input);
+		next = pinEntry(next, steps, nodes[0], entry);
 	if (next === undefined) return { blockedBy: callId, reason: "entry" };
 	const gives = copy(held.result) as WorkflowValue;
 	const reader = block[place.index + 1];

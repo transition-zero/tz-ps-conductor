@@ -885,6 +885,69 @@ test("gives a copied first call the network the inlined use was given", () => {
 	});
 });
 
+test("gives a copied first step the network the inlined use was given by name", () => {
+	// Arrange
+	const form = usedOnFirst({ ...ADD_GAS, name: "other-gas" });
+	const named: WorkflowForm = {
+		...form,
+		steps: form.steps.map((node) =>
+			node.kind === "call"
+				? {
+						kind: "call",
+						id: node.id,
+						function: node.function,
+						arguments: { net: { $output: "load-a" }, mw: 5 },
+					}
+				: node,
+		),
+	};
+
+	// Act
+	const inlined = inlineCall(named, WORKFLOW_STEPS, "use");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "add-gas-change-2")).toHaveProperty("input", {
+		$output: "load-a",
+	});
+});
+
+test("refuses to inline a use given by name a network its function's first loop cannot start from", () => {
+	// Arrange
+	const form = usedOnFirst({
+		...OUTER,
+		steps: [
+			{
+				kind: "loop_until",
+				id: "outer-loop",
+				max_passes: 2,
+				on_limit: "stop",
+				body: [],
+			},
+		],
+		result: { $output: "outer-loop" },
+	});
+	const named: WorkflowForm = {
+		...form,
+		steps: form.steps.map((node) =>
+			node.kind === "call"
+				? {
+						kind: "call",
+						id: node.id,
+						function: node.function,
+						arguments: { net: { $output: "load-a" } },
+					}
+				: node,
+		),
+	};
+
+	// Act
+	const inlined = inlineCall(named, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "use", reason: "entry" });
+});
+
 test("refuses to inline a use given a network its function's first loop cannot start from", () => {
 	// Arrange
 	const form = usedOnFirst({
