@@ -1,3 +1,4 @@
+import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/workflowCallNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
@@ -7,6 +8,7 @@ import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListWorkflowStepsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { NETWORK_TYPE } from "@/features/workflows/constants";
 import {
 	buildFrameNode,
 	buildNodeId,
@@ -571,6 +573,14 @@ export function findFrameEditBreak(
 		: { blockedBy: branch, reason: "condition" };
 }
 
+const NETWORK: WorkflowStepValueType = { kind: "network", is_nullable: false };
+
+// Whether the call reads by position what flows in, as its function's first `Network`.
+const readsCallInput = (form: WorkflowForm, node: WorkflowCallNode) =>
+	node.input === undefined &&
+	form.functions?.find((held) => held.name === node.function)?.parameters[0]
+		?.type === NETWORK_TYPE;
+
 /**
  * Keeps the node at `place` in `form` reading what it read once a node giving `gives`
  * goes in above it in `next`. A step or a for each that reads by position a value it
@@ -606,6 +616,14 @@ export function keepLowerReading(
 				kept = setArgument(next, lower.id, wants.name, read, true);
 			break;
 		}
+		case "call":
+			if (
+				readsCallInput(form, lower) &&
+				!isFitting(gives, NETWORK) &&
+				read !== undefined
+			)
+				kept = updateNode(next, lower.id, (node) => ({ ...node, input: read }));
+			break;
 		case "for_each":
 			if (lower.start != null || type === undefined || isFitting(gives, type))
 				break;
@@ -741,6 +759,10 @@ function pinCopy(
 				? setArgument(form, node.id, wants.name, read, true)
 				: form;
 		}
+		case "call":
+			return readsCallInput(form, node)
+				? updateNode(form, node.id, (held) => ({ ...held, input: read }))
+				: form;
 		case "for_each":
 			return node.start == null
 				? updateNode(form, node.id, (held) => ({ ...held, start: read }))

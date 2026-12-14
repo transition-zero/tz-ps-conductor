@@ -21,6 +21,7 @@ import {
 	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
+	TOP_UP_GAS,
 	UNADDABLE_STEP,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
@@ -1755,4 +1756,37 @@ test("refuses a step before an If whose output a later step reads by name and wo
 		step: "workflow.save",
 		input: { $output: "check" },
 	});
+});
+
+// Load, then a use of add-gas that reads the loaded network by position.
+const LOAD_THEN_CALL: WorkflowForm = {
+	...TOP_UP_GAS,
+	steps: TOP_UP_GAS.steps.slice(0, 2),
+};
+
+test("keeps a call below a new Solve reading the network it read", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			LOAD_THEN_CALL,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, "head-start")).toHaveProperty("input", {
+		$output: "load",
+	});
+});
+
+test("gives a copy of a call what flows into the original", () => {
+	// Act
+	const { form, id } = inserted(
+		insertCopy(LOAD_THEN_CALL, WORKFLOW_STEPS, "head-start"),
+	);
+
+	// Assert
+	expect(findNode(form, id)).toHaveProperty("input", { $output: "load" });
 });
