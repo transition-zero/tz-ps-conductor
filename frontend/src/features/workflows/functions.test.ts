@@ -1081,6 +1081,173 @@ test("inlines a use giving a plain value to a keyword of a step", () => {
 	expect(findNode(inlined.form, "after")).toHaveProperty("keywords.p_nom", 20);
 });
 
+test("inlines a use giving a plain value to the right of a test of an If", () => {
+	// Arrange
+	const form = usedForAFloat(
+		conditionNode(
+			"check",
+			{
+				$compare: {
+					left: { $output: "load", attributes: ["p_nom"] },
+					operator: "<",
+					right: { $output: "c" },
+				},
+			},
+			[{ ...CHANGE, id: "then", input: { $output: "load" } }],
+			[{ ...CHANGE, id: "otherwise", input: { $output: "load" } }],
+		),
+	);
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "c");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "check")).toHaveProperty(
+		"condition.$compare.right",
+		20,
+	);
+});
+
+// `bounded` reads its `limit` where a loop takes a plain value as well as a reference
+// (`max_passes`, the right of a comparison) and where only a reference can stand.
+const boundedFunction = ({
+	maxPasses = { $param: "limit" },
+	left = { $pass_number: {} },
+	right = { $param: "limit" },
+}: {
+	maxPasses?: WorkflowValue;
+	left?: WorkflowValue;
+	right?: WorkflowValue;
+}): WorkflowFunction => ({
+	name: "bounded",
+	parameters: [
+		{ name: "net", type: "Network" },
+		{ name: "limit", type: "int", default: 10 },
+	],
+	steps: [
+		{
+			kind: "loop_until",
+			id: "bounded-loop",
+			max_passes: maxPasses,
+			on_limit: "stop",
+			body: [
+				{
+					kind: "finished_when",
+					condition: { $compare: { left, operator: ">=", right } },
+					value: { $loop_input: {} },
+				},
+			],
+		},
+	],
+	result: { $output: "bounded-loop" },
+});
+
+const usedBounded = (
+	fn: WorkflowFunction,
+	limit: WorkflowValue,
+): WorkflowForm => ({
+	...TOP_UP_GAS,
+	functions: [fn],
+	steps: [
+		...TOP_UP_GAS.steps.slice(0, 1),
+		{ kind: "call", id: "use", function: "bounded", arguments: { limit } },
+	],
+});
+
+test("inlines a use giving a plain value to the pass limit of a loop", () => {
+	// Arrange
+	const form = usedBounded(boundedFunction({ right: 3 }), 100);
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(inlined.form.steps[1]).toHaveProperty("max_passes", 100);
+});
+
+test("inlines a use giving a plain value to the right of a comparison", () => {
+	// Arrange
+	const form = usedBounded(boundedFunction({ maxPasses: 5 }), 100);
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(inlined.form.steps[1]).toHaveProperty(
+		"body.0.condition.$compare.right",
+		100,
+	);
+});
+
+test("refuses to inline a use giving a plain value to the left of a comparison", () => {
+	// Arrange
+	const form = usedBounded(
+		boundedFunction({ maxPasses: 5, left: { $param: "limit" }, right: 3 }),
+		100,
+	);
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "bounded-loop", reason: "value" });
+});
+
+test("refuses to inline a use giving a plain value to a member of an All", () => {
+	// Arrange
+	const form = usedBounded(boundedFunction({ maxPasses: 5 }), true);
+	const [fn] = form.functions ?? [];
+	const loop = fn?.steps[0];
+	if (fn === undefined || loop?.kind !== "loop_until")
+		throw new Error("the function is missing its loop");
+	const flagged: WorkflowForm = {
+		...form,
+		functions: [
+			{
+				...fn,
+				steps: [
+					{
+						...loop,
+						body: [
+							{
+								kind: "finished_when",
+								condition: { $all: [{ $param: "limit" }] },
+								value: { $loop_input: {} },
+							},
+						],
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(flagged, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "bounded-loop", reason: "value" });
+});
+
+test("inlines a use that leaves out a parameter its function tests in an If", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...usedToChoose(true),
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{ kind: "call", id: "use", function: "choose" },
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect("blockedBy" in inlined).toBe(false);
+});
+
 test("refuses to inline a use given by name a network its function's first loop cannot start from", () => {
 	// Arrange
 	const form = usedOnFirst({

@@ -620,38 +620,72 @@ export const findResultReader = (
 		),
 	)?.name;
 
-// The fields of a node that take a plain value, or hold nodes of their own.
+// The fields of a node that take a plain value, or hold nodes of their own: a loop's
+// `max_passes` and a stop test's `value` take one as well as a reference.
 const PLAIN_FIELDS: ReadonlySet<string> = new Set([
 	"keywords",
 	"arguments",
 	"body",
 	"then",
 	"otherwise",
+	"max_passes",
+	"value",
 ]);
 
-const readsOutput = (value: unknown, id: string) =>
-	listReads(value).some(
-		(reference) => reference.kind === "output" && reference.step === id,
+// Whether `condition` has a read `isRead` names where only a reference can stand: the
+// condition, a test in All, Any or Not, and the left of a comparison. The right of a
+// comparison takes a plain value where it is exactly the read.
+function readsInCondition(
+	condition: unknown,
+	isRead: (reference: Reference) => boolean,
+): boolean {
+	const readsAnywhere = (value: unknown) => listReads(value).some(isRead);
+	if (!isValueObject(condition) || readReference(condition) !== undefined)
+		return readsAnywhere(condition);
+	if ("$not" in condition) return readsInCondition(condition.$not, isRead);
+	for (const join of ["$all", "$any"] as const)
+		if (join in condition)
+			return Array.isArray(condition[join])
+				? condition[join].some((part) => readsInCondition(part, isRead))
+				: readsAnywhere(condition[join]);
+	if ("$compare" in condition && isValueObject(condition.$compare)) {
+		const { left, right } = condition.$compare;
+		return (
+			readsAnywhere(left) ||
+			(readReference(right) === undefined && readsAnywhere(right))
+		);
+	}
+	return readsAnywhere(condition);
+}
+
+const readsInReferenceFields = (
+	node: object,
+	isRead: (reference: Reference) => boolean,
+) =>
+	Object.entries(node).some(([key, field]) =>
+		PLAIN_FIELDS.has(key)
+			? false
+			: key === "condition"
+				? readsInCondition(field, isRead)
+				: listReads(field).some(isRead),
 	);
 
-// The fields of `nodes` and of the tests of their loops that only a reference can fill,
-// each with its node's id.
-function listReferenceFields(
+// The id of the first of `nodes`, or of a loop whose stop test, with a read `isRead` names
+// where only a reference can stand.
+const findReferenceOnlyRead = (
 	nodes: readonly IdNode[],
-): { id: string; field: unknown }[] {
-	const fields = (id: string, node: object) =>
-		Object.entries(node)
-			.filter(([key]) => !PLAIN_FIELDS.has(key))
-			.map(([, field]) => ({ id, field }));
-	return nodes.flatMap((node) => [
-		...fields(node.id, node),
-		...(node.kind === "loop_until"
-			? node.body
-					.filter((inner) => inner.kind === "finished_when")
-					.flatMap((inner) => fields(node.id, inner))
-			: []),
-	]);
-}
+	isRead: (reference: Reference) => boolean,
+): string | undefined =>
+	nodes.find(
+		(node) =>
+			readsInReferenceFields(node, isRead) ||
+			(node.kind === "loop_until" &&
+				node.body.some(
+					(inner) =>
+						inner.kind === "finished_when" &&
+						readsInReferenceFields(inner, isRead),
+				)),
+	)?.id;
 
 // The function whose result, or the node with a field other than a keyword or an
 // argument, reads what the node `id` gives; only a reference can stand there.
@@ -661,9 +695,10 @@ function findReferenceOnlyReader(
 ): string | undefined {
 	return (
 		findResultReader(form, id) ??
-		listReferenceFields(listNodes(form)).find(({ field }) =>
-			readsOutput(field, id),
-		)?.id
+		findReferenceOnlyRead(
+			listNodes(form),
+			(reference) => reference.kind === "output" && reference.step === id,
+		)
 	);
 }
 
@@ -1156,16 +1191,14 @@ export function inlineCall(
 			),
 	);
 	if (loop !== undefined) return { blockedBy: loop.id, reason: "loop" };
-	const plain = listReferenceFields(
+	const plain = findReferenceOnlyRead(
 		listNodes({ ...form, steps: held.steps, functions: [] }),
-	).find(({ field }) =>
-		listReads(field).some(
-			(read) =>
-				read.kind === "param" &&
-				readReference(values.get(read.name)) === undefined,
-		),
+		(read) =>
+			read.kind === "param" &&
+			values.has(read.name) &&
+			readReference(values.get(read.name)) === undefined,
 	);
-	if (plain !== undefined) return { blockedBy: plain.id, reason: "value" };
+	if (plain !== undefined) return { blockedBy: plain, reason: "value" };
 	const taken = listTakenIds(form, place.block);
 	const names = new Map<string, string>();
 	for (const inner of listNodes({
