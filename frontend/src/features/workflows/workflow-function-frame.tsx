@@ -34,6 +34,7 @@ export function WorkflowFunctionFrame({ name }: { name: string }) {
 	const problems = useFunctionProblems(name);
 	const { selected } = useWorkflowFunctionSelection();
 	const step = routeApi.useSearch({ select: (search) => search.step });
+	const navigate = routeApi.useNavigate();
 	const outer = useContext(WorkflowTreeStop);
 	const [focused, setFocused] = useState<string>();
 	const drawn = useDrawnPath(form);
@@ -87,7 +88,20 @@ export function WorkflowFunctionFrame({ name }: { name: string }) {
 				<div
 					role="tree"
 					aria-label={t`Steps of ${name}`}
-					onKeyDown={(event) => moveInTree(event, () => {})}
+					onKeyDown={(event) =>
+						moveInTree(
+							event,
+							() =>
+								void navigate({
+									search: (prev) => ({
+										...prev,
+										step: undefined,
+										function: undefined,
+									}),
+									replace: true,
+								}),
+						)
+					}
 					className="flex min-w-0 flex-col items-start ps-2"
 				>
 					<WorkflowBlock block={block} />

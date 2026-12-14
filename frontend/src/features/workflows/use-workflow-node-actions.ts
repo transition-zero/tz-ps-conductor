@@ -240,9 +240,9 @@ export function useWorkflowNodeActions(path: string) {
 			const held = selected === undefined ? undefined : splitPath(selected);
 			if (
 				held !== undefined &&
-				(held.id === id ||
-					held.calls.includes(id) ||
-					listOwners(form, held.id).includes(id))
+				[...held.calls, held.id].some(
+					(segment) => segment === id || listOwners(form, segment).includes(id),
+				)
 			)
 				void navigate({
 					search: (prev) => ({ ...prev, step: undefined }),

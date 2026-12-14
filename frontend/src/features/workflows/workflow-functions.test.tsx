@@ -15,6 +15,7 @@ import { FOLDS_STORAGE_KEY } from "@/features/workflows/constants";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -24,6 +25,7 @@ import {
 import { server } from "@/test/server";
 import {
 	EMPTY_WORKFLOW,
+	pressOpen,
 	RUN_ID,
 	runGraph,
 	runNodes,
@@ -207,6 +209,51 @@ test("edits an unused function's steps in its frame", async () => {
 	expect(draftForm()?.functions?.[1]?.steps.map((node) => node.kind)).toEqual([
 		"step",
 	]);
+});
+
+test("clears the selection when deleting the loop around a call whose step is selected", async () => {
+	// Arrange
+	const { router } = await open("?step=top-up/add-gas-change");
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty(
+			"step",
+			"top-up/add-gas-change",
+		),
+	);
+	await pressOpen(
+		await screen.findByRole("button", { name: "More for top-up-loop" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Delete/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).not.toHaveProperty("step"),
+	);
+	expect(
+		draftForm()?.steps.map((node) => ("id" in node ? node.id : node.kind)),
+	).toEqual(["load", "head-start"]);
+});
+
+test("clears the selection on Escape in a function's steps", async () => {
+	// Arrange
+	const { router } = await open("?function=add-gas&step=add-gas-change");
+	const item = within(await frame()).getByRole("treeitem", {
+		name: "Change step add-gas-change",
+	});
+	item.focus();
+
+	// Act
+	fireEvent.keyDown(item, { key: "Escape" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).not.toHaveProperty("function"),
+	);
+	expect(router.state.location.search).not.toHaveProperty("step");
 });
 
 test("offers no run action in a function's frame", async () => {
