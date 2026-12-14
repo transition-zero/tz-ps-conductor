@@ -28,6 +28,7 @@ import {
 	getBlock,
 	type IdNode,
 	insertNode,
+	listFinishedWhen,
 	listIds,
 	listNodes,
 	listShown,
@@ -357,6 +358,15 @@ const withoutInput = (node: WorkflowCallNode): WorkflowCallNode => {
 	return rest;
 };
 
+// The call without the first `Network` it gave, by `input` or by the name `parameter`.
+const withoutNetwork = (
+	node: WorkflowCallNode,
+	parameter: string,
+): WorkflowCallNode => {
+	const { [parameter]: _, ...others } = node.arguments ?? {};
+	return withArguments(withoutInput(node), others);
+};
+
 const findInputParameter = (held: WorkflowFunction | undefined) => {
 	const [first] = held?.parameters ?? [];
 	return first?.type === NETWORK_TYPE ? first.name : undefined;
@@ -373,8 +383,8 @@ const withRequiredFirst = (
 
 /**
  * Changes the function `name`, then keeps each call of it as the server reads it back: a
- * call drops its `input` once the parameter it gave is no longer the first `Network`, and
- * gives a new first `Network` parameter's argument as its `input`.
+ * call drops the network it gave, by `input` or by name, once that parameter is no longer
+ * the first `Network`, and gives a new first `Network` parameter's argument as its `input`.
  */
 function changeSignature(
 	form: WorkflowForm,
@@ -386,7 +396,7 @@ function changeSignature(
 	const after = findInputParameter(findFunction(changed, name));
 	if (before === after) return changed;
 	return changeCalls(changed, name, (node) => {
-		const call = before === undefined ? node : withoutInput(node);
+		const call = before === undefined ? node : withoutNetwork(node, before);
 		if (after === undefined || call.arguments?.[after] === undefined)
 			return call;
 		const { [after]: input, ...others } = call.arguments;
@@ -532,7 +542,8 @@ const BRANCHES: ReadonlySet<string> = new Set(["body", "then", "otherwise"]);
 
 /**
  * Removes a parameter and each call's value for it. `blockedBy` names the first step of
- * the function that reads it, or the function when only its result does.
+ * the function that reads it, a loop whose stop test does, or the function when only its
+ * result does.
  */
 export function removeParameter(
 	form: WorkflowForm,
@@ -545,7 +556,9 @@ export function removeParameter(
 		(node) =>
 			Object.entries(node).some(
 				([key, value]) => !BRANCHES.has(key) && readsParam(value, name),
-			),
+			) ||
+			(node.kind === "loop_until" &&
+				listFinishedWhen(node).some((test) => readsParam(test, name))),
 	);
 	if (reader !== undefined) return { blockedBy: reader.id };
 	if (readsParam(held.result, name)) return { blockedBy: fn };
@@ -644,7 +657,7 @@ const PLAIN_FIELDS: ReadonlySet<string> = new Set([
 
 // Whether `condition` has a read `isRead` names where only a reference can stand: the
 // condition, a test in All, Any or Not, and the left of a comparison. The right of a
-// comparison takes a plain value where it is exactly the read.
+// comparison takes a plain value where it is exactly the read and the left is a reference.
 function readsInCondition(
 	condition: unknown,
 	isRead: (reference: Reference) => boolean,
@@ -660,10 +673,9 @@ function readsInCondition(
 				: readsAnywhere(condition[join]);
 	if ("$compare" in condition && isValueObject(condition.$compare)) {
 		const { left, right } = condition.$compare;
-		return (
-			readsAnywhere(left) ||
-			(readReference(right) === undefined && readsAnywhere(right))
-		);
+		const takesPlainRight =
+			readReference(right) !== undefined && readReference(left) !== undefined;
+		return readsAnywhere(left) || (!takesPlainRight && readsAnywhere(right));
 	}
 	return readsAnywhere(condition);
 }
@@ -811,25 +823,55 @@ const listImportNames = (
 		),
 	]);
 
-// What each `$previous` in `value` reads, named as the generated module names it.
-function listPreviousNames(value: unknown): string[] {
-	if (Array.isArray(value)) return value.flatMap(listPreviousNames);
+// Each step a `$previous` in `value` reads.
+function listPreviousReads(
+	value: unknown,
+): Extract<Reference, { kind: "output" }>[] {
+	if (Array.isArray(value)) return value.flatMap(listPreviousReads);
 	if (!isValueObject(value)) return [];
 	if ("$previous" in value) {
 		const read = readReference(value.$previous);
-		return read?.kind === "output"
-			? [
-					[
-						`previous_${read.step.replaceAll("-", "_")}`,
-						...read.attributes,
-					].join("_"),
-				]
-			: [];
+		return read?.kind === "output" ? [read] : [];
 	}
-	return Object.values(value).flatMap(listPreviousNames);
+	return Object.values(value).flatMap(listPreviousReads);
 }
 
+// The name the generated module gives a read of a step as it was a pass before.
+const namePrevious = (read: Extract<Reference, { kind: "output" }>) =>
+	[`previous_${read.step.replaceAll("-", "_")}`, ...read.attributes].join("_");
+
+const listPreviousNames = (value: unknown): string[] =>
+	listPreviousReads(value).map(namePrevious);
+
 const python = (name: string) => name.replaceAll("-", "_");
+
+// The names a function's parameters hold, which the generated module may claim for nothing.
+const listParameterNames = (form: WorkflowForm): Set<string> =>
+	new Set(
+		readFunctions(form).flatMap((held) =>
+			held.parameters.map((parameter) => parameter.name),
+		),
+	);
+
+// Whether the node `id` of `form` would claim a name some function's parameter holds.
+function claimsParameterName(form: WorkflowForm, id: string): boolean {
+	const node = findNode(form, id);
+	if (node === undefined) return false;
+	const parameters = listParameterNames(form);
+	const isLoop = node.kind === "loop_until" || node.kind === "for_each";
+	return [
+		`${python(id)}_output`,
+		...(isLoop ? [`${python(id)}_pass`] : []),
+		...(node.kind === "loop_until" ? listPreviousNames(node.body) : []),
+		...listNodes(form).flatMap((loop) =>
+			loop.kind === "loop_until"
+				? listPreviousReads(loop.body)
+						.filter((read) => read.step === id)
+						.map(namePrevious)
+				: [],
+		),
+	].some((name) => parameters.has(name));
+}
 
 // The names a parameter cannot take, since the generated module claims them: the
 // workflow's, a function's (`added` is one about to be), a step's output and a loop's
@@ -919,8 +961,8 @@ export function makeFunction(
 		id,
 		new Set([
 			...listImportNames(steps),
-			...[...listClaimedNames(form, steps)].map((claimed) =>
-				claimed.replaceAll("_", "-"),
+			...[...listClaimedNames(form, steps), ...listParameterNames(form)].map(
+				(claimed) => claimed.replaceAll("_", "-"),
 			),
 		]),
 	);
@@ -1156,7 +1198,7 @@ function pinEntry(
  * - `value`: a function's result, or a field of a node that takes only a reference,
  *   which reads the call where the copy gives a plain value;
  * - `name`: the call, whose copy would take a name the generated module already gives
- *   another, as a loop test's read of the pass before does.
+ *   another, as a loop test's read of the pass before does, or a function's parameter holds.
  */
 export interface InlineBlocked {
 	blockedBy: string;
@@ -1283,7 +1325,8 @@ export function inlineCall(
 		const copied = findNode(result, id);
 		return (
 			copied !== undefined &&
-			findNameClash(result, id, copied.kind, id) !== undefined
+			(findNameClash(result, id, copied.kind, id) !== undefined ||
+				claimsParameterName(result, id))
 		);
 	});
 	return isClashing ? { blockedBy: callId, reason: "name" } : { form: result };

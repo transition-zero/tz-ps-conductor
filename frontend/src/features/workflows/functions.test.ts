@@ -1888,3 +1888,123 @@ test("makes no function of a step that reads a value of a type no check has give
 	// Assert
 	expect(made).toBeUndefined();
 });
+
+// `other` holds a parameter named for a name the generated module would claim.
+const withParameterNamed = (
+	form: WorkflowForm,
+	name: string,
+): WorkflowForm => ({
+	...form,
+	functions: [
+		...(form.functions ?? []),
+		{
+			name: "other",
+			parameters: [{ name, type: "float" }],
+			steps: [],
+			result: { $param: name },
+		},
+	],
+});
+
+test("refuses to inline a use whose copy would take the name a function's parameter holds", () => {
+	// Arrange
+	const form = withParameterNamed(TOP_UP_GAS, "add_gas_change_2_output");
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "head-start");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "head-start", reason: "name" });
+});
+
+test("names a made function apart from the name a function's parameter holds", () => {
+	// Arrange
+	const form = withParameterNamed(
+		{
+			...RAISE_GAS,
+			steps: [
+				...RAISE_GAS.steps.slice(0, 1),
+				{
+					kind: "step",
+					id: "rate",
+					step: "workflow.change",
+					keywords: { component_type: "Generator", name: "gas", p_nom: 5 },
+				},
+			],
+		},
+		"rate",
+	);
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "rate", new Map());
+
+	// Assert
+	expect(made?.name).toBe("rate-2");
+});
+
+test("refuses to remove a parameter only a loop's stop test reads", () => {
+	// Arrange
+	const form = usedBounded(boundedFunction({ maxPasses: 5 }), 100);
+
+	// Act
+	const removal = removeParameter(form, "bounded", "limit");
+
+	// Assert
+	expect(removal).toEqual({ blockedBy: "bounded-loop" });
+});
+
+test("refuses to remove a parameter only the value of a loop's stop test reads", () => {
+	// Arrange
+	const function_ = boundedFunction({ maxPasses: 5, right: 3 });
+	const form = usedBounded(
+		{
+			...function_,
+			steps: function_.steps.map((node) =>
+				node.kind === "loop_until"
+					? {
+							...node,
+							body: node.body.map((inner) =>
+								inner.kind === "finished_when"
+									? { ...inner, value: { $param: "limit" } }
+									: inner,
+							),
+						}
+					: node,
+			),
+		},
+		100,
+	);
+
+	// Act
+	const removal = removeParameter(form, "bounded", "limit");
+
+	// Assert
+	expect(removal).toEqual({ blockedBy: "bounded-loop" });
+});
+
+test("clears the network a call gives by name when the first parameter stops being a Network", () => {
+	// Act
+	const retyped = setParameterType(NAMED_USE, "add-gas", "net", "float");
+
+	// Assert
+	expect(findNode(retyped, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+		arguments: { mw: 10 },
+	});
+});
+
+test("refuses to inline a use giving a plain value to the right of a comparison whose left is no read", () => {
+	// Arrange
+	const form = usedBounded(
+		boundedFunction({ maxPasses: 5, left: 3, right: { $param: "limit" } }),
+		100,
+	);
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "bounded-loop", reason: "value" });
+});
