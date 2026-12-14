@@ -47,10 +47,12 @@ export function useFunctionWords(): (fn: WorkflowFunction) => FunctionWords {
 				? described
 				: referenceType(
 						readReference(fn.result),
-						findFlowingAt(form, steps, {
-							block: functionBlock(fn.name),
-							index: fn.steps.length,
-						}).scope,
+						findFlowingAt(
+							form,
+							steps,
+							{ block: functionBlock(fn.name), index: fn.steps.length },
+							signatures,
+						).scope,
 						form.variables,
 					);
 		const outputType = types?.find(

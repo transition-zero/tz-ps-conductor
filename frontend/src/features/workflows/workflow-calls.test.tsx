@@ -351,3 +351,39 @@ test("names inlining a call inside a function for the call, not one use", async 
 		screen.queryByRole("menuitem", { name: "Inline this use" }),
 	).toBeNull();
 });
+
+test("types a function whose result reads a call inside it by that call", async () => {
+	// Arrange
+	serve({
+		...TOP_UP_GAS,
+		functions: [
+			...(TOP_UP_GAS.functions ?? []),
+			{
+				name: "outer",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [
+					{
+						kind: "call",
+						id: "outer-add",
+						function: "add-gas",
+						arguments: { mw: 5 },
+					},
+				],
+				result: { $output: "outer-add" },
+			},
+		],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{ kind: "call", id: "twice", function: "outer" },
+		],
+	});
+	await open();
+
+	// Act
+	await unfold("twice");
+
+	// Assert
+	expect(
+		within(await call("outer twice")).getByText("calls outer(net) → Network"),
+	).toBeVisible();
+});
