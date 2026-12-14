@@ -696,11 +696,26 @@ const listImportNames = (
 		),
 	]);
 
+// Whether a value in `value` reads the node `id` as it was a pass before.
+function readsPreviousOf(value: unknown, id: string): boolean {
+	if (Array.isArray(value))
+		return value.some((item) => readsPreviousOf(item, id));
+	if (!isValueObject(value)) return false;
+	if ("$previous" in value) {
+		const read = readReference(value.$previous);
+		if (read?.kind === "output" && read.step === id) return true;
+	}
+	return Object.values(value).some((field) => readsPreviousOf(field, id));
+}
+
 /**
  * Turns a workflow's step or frame into a function, and puts a call of it in its place
  * under the node's id, so what read the node reads the call. Each value it read from
  * outside becomes a parameter the call gives, and a network flowing into it the first,
- * `net`; its output is the result. Undefined where a value it reads can be no parameter.
+ * `net`; its output is the result. Undefined unless the call is sure to read and give
+ * what the node did: so where a value it reads can be no parameter, where it is a step
+ * the catalog lacks, where it reads by position what is not a network, and where a
+ * loop's test reads it as it was a pass before, which the server takes only of a step.
  */
 export function makeFunction(
 	form: WorkflowForm,
@@ -714,11 +729,19 @@ export function makeFunction(
 		node === undefined ||
 		node.kind === "call" ||
 		place === undefined ||
-		place.block.function !== undefined
+		place.block.function !== undefined ||
+		(node.kind === "step" && findStep(steps, node.step) === undefined) ||
+		readsPreviousOf(form, id)
 	)
 		return undefined;
 	const inside = new Set(listIds({ ...form, steps: [node], functions: [] }));
 	const { type } = findFlowingAt(form, steps, place, signatures);
+	if (
+		type !== undefined &&
+		type.kind !== "network" &&
+		readsPreviousIn(node, (held) => readsByPosition(held, steps))
+	)
+		return undefined;
 	const readsFlowing =
 		type?.kind === "network" &&
 		(node.kind !== "step" || readsByPosition(node, steps));
@@ -904,8 +927,9 @@ function pinEntry(
 		case undefined:
 			return form;
 		case "step":
-			return findStep(steps, node.step) === undefined ||
-				readsByPosition(node, steps)
+			return node.input === undefined &&
+				(findStep(steps, node.step) === undefined ||
+					readsByPosition(node, steps))
 				? updateNode(form, node.id, (held) => ({ ...held, input }))
 				: form;
 		case "call":
@@ -933,24 +957,50 @@ function pinEntry(
 }
 
 /**
+ * Why an inline is refused, with what `blockedBy` names:
+ * - `entry`: the call, whose input cannot reach the copy's first node;
+ * - `reader`: the node after the call, which reads it by position where no value can
+ *   name the result;
+ * - `last`: the frame whose block the call ends, which would give the copy's last
+ *   output where that is not the result;
+ * - `loop`: a loop of the function whose body reads a parameter the call gives a read,
+ *   which a loop's body cannot see from outside it.
+ */
+export interface InlineBlocked {
+	blockedBy: string;
+	reason: "entry" | "reader" | "last" | "loop";
+}
+
+/**
  * Puts a copy of the function's steps in place of the call `callId`, under fresh ids,
  * each parameter read as the call gives it, else as its default; the first `Network` as
  * the call's input, else what flows in. Whatever read the call reads what the result
- * names, the node after it by name where it read by position; `blockedBy` names that
- * node where no value can name it, as for a loop, or the call where its input cannot
- * reach the copy's first node.
+ * names, the node after it by name where it read by position. Refused unless the copy
+ * is sure to read and give what the call did (`InlineBlocked`).
  */
 export function inlineCall(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	callId: string,
-): StepRemoval {
+): { form: WorkflowForm } | InlineBlocked {
 	const call = findNode(form, callId);
 	const place = findPlace(form, callId);
 	const held =
 		call?.kind === "call" ? findFunction(form, call.function) : undefined;
 	if (call?.kind !== "call" || held === undefined || place === undefined)
 		return { form };
+	const block = listShown(getBlock(form, place.block));
+	if (place.block.owner !== null && place.index === block.length - 1) {
+		const last = listShown(held.steps).at(-1);
+		const result = readReference(held.result);
+		if (
+			last === undefined ||
+			result?.kind !== "output" ||
+			result.step !== last.id ||
+			result.attributes.length > 0
+		)
+			return { blockedBy: place.block.owner, reason: "last" };
+	}
 	const inputName = findInputParameter(held);
 	const values = new Map<string, WorkflowValue>();
 	for (const parameter of held.parameters) {
@@ -963,6 +1013,15 @@ export function inlineCall(
 					: parameter.default;
 		if (value !== undefined) values.set(parameter.name, value);
 	}
+	const loop = listNodes({ ...form, steps: held.steps, functions: [] }).find(
+		(node) =>
+			(node.kind === "loop_until" || node.kind === "for_each") &&
+			listReads(node.body).some(
+				(read) =>
+					read.kind === "param" && listReads(values.get(read.name)).length > 0,
+			),
+	);
+	if (loop !== undefined) return { blockedBy: loop.id, reason: "loop" };
 	const taken = listTakenIds(form, place.block);
 	const names = new Map<string, string>();
 	for (const inner of listNodes({
@@ -988,9 +1047,9 @@ export function inlineCall(
 		JSON.stringify(call.input) !== JSON.stringify(nameFlowing(form, place))
 	)
 		next = pinEntry(next, steps, nodes[0], call.input);
-	if (next === undefined) return { blockedBy: callId };
+	if (next === undefined) return { blockedBy: callId, reason: "entry" };
 	const gives = copy(held.result) as WorkflowValue;
-	const reader = listShown(getBlock(form, place.block))[place.index + 1];
+	const reader = block[place.index + 1];
 	const pinned = pinInlinedReader(
 		next,
 		steps,
@@ -998,7 +1057,8 @@ export function inlineCall(
 		reader,
 		gives,
 	);
-	if (pinned === undefined) return { blockedBy: reader?.id ?? callId };
+	if (pinned === undefined)
+		return { blockedBy: reader?.id ?? callId, reason: "reader" };
 	return {
 		form: {
 			...pinned,

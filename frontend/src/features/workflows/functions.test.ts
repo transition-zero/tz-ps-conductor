@@ -674,7 +674,7 @@ test("refuses to inline a use a loop after it reads by position", () => {
 	const inlined = inlineCall(form, WORKFLOW_STEPS, "pass");
 
 	// Assert
-	expect(inlined).toEqual({ blockedBy: "again" });
+	expect(inlined).toEqual({ blockedBy: "again", reason: "reader" });
 });
 
 test("makes no function of a Load, whose network input no parameter takes", () => {
@@ -905,7 +905,7 @@ test("refuses to inline a use given a network its function's first loop cannot s
 	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
 
 	// Assert
-	expect(inlined).toEqual({ blockedBy: "use" });
+	expect(inlined).toEqual({ blockedBy: "use", reason: "entry" });
 });
 
 test("renames a step called output inside the frame it makes a function of", () => {
@@ -933,4 +933,179 @@ test("renames a step called output inside the frame it makes a function of", () 
 		{ ...CHANGE, id: "output-2" },
 		{ ...CHANGE, id: "after", input: { $output: "output-2" } },
 	]);
+});
+
+const GIVES_FIRST: WorkflowFunction = {
+	name: "gives-first",
+	parameters: [{ name: "net", type: "Network" }],
+	steps: [
+		{ ...CHANGE, id: "first" },
+		{ ...CHANGE, id: "second", input: { $param: "net" } },
+	],
+	result: { $output: "first" },
+};
+
+const afterLoad = (fn: WorkflowFunction, then: WorkflowNode): WorkflowForm => ({
+	...TOP_UP_GAS,
+	functions: [ADD_GAS, fn],
+	steps: [...TOP_UP_GAS.steps.slice(0, 1), then],
+});
+
+test("refuses to inline a use last in a branch or a loop's body whose function gives another step than its last", () => {
+	// Arrange
+	const use: WorkflowNode = {
+		kind: "call",
+		id: "use",
+		function: "gives-first",
+	};
+	const inBranch = afterLoad(GIVES_FIRST, conditionNode("branch", true, [use]));
+	const inLoop = afterLoad(GIVES_FIRST, {
+		kind: "loop_until",
+		id: "again",
+		max_passes: 2,
+		on_limit: "stop",
+		body: [{ ...use, input: { $loop_input: {} } }],
+	});
+
+	// Act
+	const branched = inlineCall(inBranch, WORKFLOW_STEPS, "use");
+	const looped = inlineCall(inLoop, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(branched).toEqual({ blockedBy: "branch", reason: "last" });
+	expect(looped).toEqual({ blockedBy: "again", reason: "last" });
+});
+
+test("refuses to inline a use whose function reads a parameter in a loop's body, given a value from outside it", () => {
+	// Arrange
+	const eachReadsNet: WorkflowFunction = {
+		name: "each-reads-net",
+		parameters: [{ name: "net", type: "Network" }],
+		steps: [
+			{
+				kind: "for_each",
+				id: "each",
+				items: [1, 2],
+				body: [{ ...CHANGE, id: "inner", input: { $param: "net" } }],
+			},
+		],
+		result: { $output: "each" },
+	};
+	const form = afterLoad(eachReadsNet, {
+		kind: "call",
+		id: "use",
+		function: "each-reads-net",
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "each", reason: "loop" });
+});
+
+test("keeps the explicit input of a copied first step the catalog does not list", () => {
+	// Arrange
+	const form = usedOnFirst({
+		...OUTER,
+		parameters: [
+			{ name: "net", type: "Network" },
+			{ name: "other", type: "Network" },
+		],
+		steps: [
+			{ kind: "step", id: "odd", step: "lab.odd", input: { $param: "other" } },
+		],
+		result: { $output: "odd" },
+	});
+	const given: WorkflowForm = {
+		...form,
+		steps: form.steps.map((node) =>
+			node.kind === "call"
+				? { ...node, arguments: { other: { $output: "load-b" } } }
+				: node,
+		),
+	};
+
+	// Act
+	const inlined = inlineCall(given, WORKFLOW_STEPS, "use");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "odd-2")).toHaveProperty("input", {
+		$output: "load-b",
+	});
+});
+
+test("makes no function of a step a loop's test reads through previous", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: RAISE_GAS.steps.map((node) =>
+			node.kind === "loop_until"
+				? {
+						...node,
+						body: node.body.map((inner) =>
+							inner.kind === "finished_when"
+								? {
+										...inner,
+										condition: {
+											$compare: {
+												left: { $output: "solve", attributes: ["objective"] },
+												operator: "<",
+												right: {
+													$previous: {
+														$output: "solve",
+														attributes: ["objective"],
+													},
+												},
+											},
+										},
+									}
+								: inner,
+						),
+					}
+				: node,
+		),
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "solve", new Map());
+
+	// Assert
+	expect(made).toBeUndefined();
+});
+
+test("makes no function of a step that reads by position what is not a network", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "solve", step: "workflow.solve" },
+			CHANGE,
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
+
+	// Assert
+	expect(made).toBeUndefined();
+});
+
+test("makes no function of a step the catalog does not list", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "odd", step: "lab.odd" },
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "odd", new Map());
+
+	// Assert
+	expect(made).toBeUndefined();
 });

@@ -17,6 +17,7 @@ import {
 import {
 	findFunction,
 	findResultReader,
+	type InlineBlocked,
 	inlineCall,
 	makeFunction,
 } from "@/features/workflows/functions";
@@ -138,25 +139,27 @@ export function useWorkflowNodeActions(path: string) {
 		},
 		inline: () => {
 			if (steps === undefined) return;
-			let blockedBy: string | undefined;
+			let blocked: InlineBlocked | undefined;
 			edit((current) => {
 				const inlined = inlineCall(current, steps, id);
 				if ("blockedBy" in inlined) {
-					blockedBy = inlined.blockedBy;
+					blocked = inlined;
 					return current;
 				}
 				return inlined.form;
 			});
-			if (blockedBy !== undefined) {
-				const reader = blockedBy;
+			if (blocked !== undefined) {
 				const fn = node?.kind === "call" ? node.function : id;
-				toast.add({
-					title:
-						reader === id
-							? t`${id} cannot be inlined: the first step of ${fn} would read another network.`
-							: t`${id} cannot be inlined: ${reader} after it reads it.`,
-					type: "error",
-				});
+				const reader = blocked.blockedBy;
+				const frame = blocked.blockedBy;
+				const loop = blocked.blockedBy;
+				const titles: Record<InlineBlocked["reason"], string> = {
+					entry: t`${id} cannot be inlined: the first step of ${fn} would read another network.`,
+					reader: t`${id} cannot be inlined: ${reader} after it reads it.`,
+					last: t`${id} cannot be inlined: ${frame} would give the last step of ${fn}, not what ${fn} gives.`,
+					loop: t`${id} cannot be inlined: ${loop} in ${fn} would read a value from outside the loop.`,
+				};
+				toast.add({ title: titles[blocked.reason], type: "error" });
 				return;
 			}
 			const held = selected === undefined ? undefined : splitPath(selected);

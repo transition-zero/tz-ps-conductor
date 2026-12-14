@@ -1491,6 +1491,14 @@ msgid "{id} cannot be duplicated: the first step of its copy would read what it 
 msgstr "{id} cannot be duplicated: the first step of its copy would read what it gives."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {frame} would give the last step of {fn}, not what {fn} gives."
+msgstr "{id} cannot be inlined: {frame} would give the last step of {fn}, not what {fn} gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {loop} in {fn} would read a value from outside the loop."
+msgstr "{id} cannot be inlined: {loop} in {fn} would read a value from outside the loop."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be inlined: {reader} after it reads it."
 msgstr "{id} cannot be inlined: {reader} after it reads it."
 
