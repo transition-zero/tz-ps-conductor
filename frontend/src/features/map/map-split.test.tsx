@@ -276,7 +276,7 @@ test("a column's help opens inside Full view", async () => {
 	expect(dialog).toContainElement(card as HTMLElement);
 });
 
-test("the Map's table keeps the grid's own text filter", async () => {
+test("the Map's table filters a column from its header, as the Components grid does", async () => {
 	// Arrange
 	await openSplit();
 
@@ -285,50 +285,39 @@ test("the Map's table keeps the grid's own text filter", async () => {
 
 	// Assert
 	expect(
-		await screen.findByTestId(gridTestId.headerFilterButton("bus0")),
+		await screen.findByRole("button", { name: "Filter bus0" }),
 	).toBeInTheDocument();
-	expect(screen.queryByRole("button", { name: "Filter bus0" })).toBeNull();
+	expect(
+		screen.queryByTestId(gridTestId.headerFilterButton("bus0")),
+	).toBeNull();
 });
 
 test("a column's filter opens inside Full view, where Esc closes only the filter and returns to its header", async () => {
 	// Arrange
-	// jsdom has no checkVisibility, and AG Grid's fallback, an offsetParent, is always
-	// null there, so it would take the header for hidden and return focus nowhere.
-	Object.defineProperty(HTMLElement.prototype, "checkVisibility", {
-		configurable: true,
-		value: () => true,
-	});
-	onTestFinished(() => {
-		Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
-	});
 	await openSplit();
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
 	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
-	// jsdom applies no Tailwind, and AG Grid places a popup against a positioned parent.
-	dialog.style.position = "fixed";
 	await within(dialog).findByRole("grid", { name: "Buses" });
-	const button = await screen.findByTestId(
-		gridTestId.headerFilterButton("v_nom"),
-	);
+	const button = await within(dialog).findByRole("button", {
+		name: "Filter v_nom",
+	});
 	// The panels' resize handle takes every pointerdown in jsdom, where everything
 	// measures at 0,0.
 	act(() => button.click());
-	const input = await screen.findByTestId(
-		gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
-	);
-	const hosted = dialog.contains(input);
-	act(() => input.focus());
+	const popover = await screen.findByRole("dialog", { name: "Filter v_nom" });
+	const hosted = dialog.contains(popover);
 
 	// Act
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
 	expect(hosted).toBe(true);
-	await waitFor(() => expect(input).not.toBeInTheDocument());
+	await waitFor(() => expect(popover).not.toBeInTheDocument());
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBe(dialog);
-	expect(document.activeElement?.closest(".ag-header-cell")).toHaveAttribute(
-		"col-id",
-		"v_nom",
+	await waitFor(() =>
+		expect(document.activeElement).toBe(
+			within(dialog).getByRole("button", { name: "Filter v_nom" }),
+		),
 	);
 });
 

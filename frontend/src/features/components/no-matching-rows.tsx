@@ -18,6 +18,7 @@ export function NoMatchingRows({
 	columns,
 	others,
 	total,
+	compact = false,
 	onClear,
 }: {
 	lower: string;
@@ -25,6 +26,8 @@ export function NoMatchingRows({
 	// What else narrows the rows, such as the search.
 	others: readonly string[];
 	total: number;
+	// Drops the icon, for a table too short to hold it above the button.
+	compact?: boolean;
 	onClear: () => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -50,12 +53,14 @@ export function NoMatchingRows({
 	return (
 		<Empty className="pointer-events-auto gap-3 p-4 whitespace-normal">
 			<EmptyHeader className="gap-1">
-				<EmptyMedia
-					variant="icon"
-					className="size-9 rounded-full bg-foreground/6"
-				>
-					<ListFilterIcon />
-				</EmptyMedia>
+				{!compact && (
+					<EmptyMedia
+						variant="icon"
+						className="size-9 rounded-full bg-foreground/6"
+					>
+						<ListFilterIcon />
+					</EmptyMedia>
+				)}
 				<EmptyTitle className="font-semibold">
 					{t`No ${lower} match these filters`}
 				</EmptyTitle>
