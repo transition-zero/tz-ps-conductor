@@ -657,7 +657,8 @@ At the tool boundary, through the SDK's in-memory client (`ask_mcp`), as the exi
 tests are. No committed unit test of the edit service's internals: the operations are
 tested through the tool, and the service's public method through one library test.
 
-- `libs/tz_ps_http/tests/test_workflow_tools.py`: each read and whole write; the stale
+- `libs/tz_ps_http/tests/test_workflow_tools.py` (each read) and
+  `test_workflow_write_tools.py` (each whole write): the stale
   refusal names the current version, both from the tool's own check and from a save that
   lands in between; a save of the form it read stores a version; a restore of the current
   version is refused; `@latest` is refused as a version; a copy of the current version
@@ -906,6 +907,7 @@ Rows the tools find. A rung that finds another adds it here in the same PR.
 | 6 | A tool for `list_saved_step_outputs` | Not offered; parity gap | later |
 | 7 | The form of a run whose version no project stores (`get_workflow_run_graph`) | Not offered; parity gap | later |
 | 8 | The HTTP start checks `If-Match` before `Idempotency-Key`, so a retry after a save answers 412 | Present over HTTP; the tool checks the key first | later |
+| 9 | `ProjectWorkflows.restore_version` and `copy` take no description, so a version an MCP restore or copy writes carries no `build_version_note(ctx)` | Missing; the version takes the warehouse's or the source's description | later |
 
 ## Later work
 

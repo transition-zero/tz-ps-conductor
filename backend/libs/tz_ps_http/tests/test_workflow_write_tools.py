@@ -1,0 +1,704 @@
+from __future__ import annotations
+
+import copy
+import re
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from mcp.types import CallToolResult, TextContent, Tool
+from tz_ps_http.app import build_app
+from tz_ps_http.errors import UnconvertibleGraphError
+from tz_ps_http.mcp import tool_support
+from tz_ps_models import VersionId, WorkflowRunRequest
+from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow
+from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
+
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_workflow_run_store
+
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
+CallTool = Callable[..., CallToolResult]
+
+_PROJECT = "Demo"
+_NAME = "raise-gas"
+_WORKFLOWS = f"/api/projects/{_PROJECT}/workflows"
+
+
+@pytest.fixture(autouse=True)
+def project() -> Project:
+    return Project.create(_PROJECT)
+
+
+def _workflows() -> ProjectWorkflows:
+    return ProjectWorkflows.get(_PROJECT)
+
+
+def _store(name: str = _NAME) -> StoredWorkflow:
+    return _workflows().add(build_raise_gas_workflow(name), title="First")
+
+
+def _store_twice() -> tuple[str, str]:
+    first = _store()
+    built = build_raise_gas_workflow(_NAME)
+    built.add_variable("note", str, default="")
+    second = _workflows().save(
+        built, title="Second", expected_version_id=VersionId(first.version.version_id)
+    )
+    return first.version.version_id, second.version.version_id
+
+
+def _read_text(result: CallToolResult) -> str:
+    [content] = result.content
+    assert isinstance(content, TextContent)
+    return content.text
+
+
+def _read_refusal(result: CallToolResult) -> str:
+    """The SDK puts ``Error executing tool <name>: `` before a tool error's message."""
+    assert result.is_error
+    return re.sub(r"^Error executing tool \w+: ", "", _read_text(result))
+
+
+def _count_versions(name: str = _NAME) -> int:
+    return len(_workflows().list_versions(name))
+
+
+def _build_refused_form() -> dict[str, Any]:
+    form: Any = copy.deepcopy(RAISE_GAS_FORM)
+    form["steps"][1]["keywords"]["no_such_parameter"] = 1
+    return dict(form)
+
+
+def _build_renamed_form(name: str) -> dict[str, Any]:
+    return {**RAISE_GAS_FORM, "name": name}
+
+
+def _save(call_tool: CallTool, expected: str, **arguments: Any) -> CallToolResult:
+    sent = {
+        "project": _PROJECT,
+        "workflow": _NAME,
+        "expected_version_id": expected,
+        "form": RAISE_GAS_FORM,
+        **arguments,
+    }
+    return call_tool("save_workflow", sent)
+
+
+def test_create_workflow_stores_the_first_version_and_answers_its_form(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = call_tool("create_workflow", {"project": _PROJECT, "form": RAISE_GAS_FORM})
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    created = result.structured_content
+    [stored] = _workflows().list()
+    assert created["version_id"] == stored.version.version_id
+    assert (created["name"], created["version_number"], created["version_count"]) == (_NAME, 1, 1)
+    assert created["title"] == stored.version.title == "create"
+    assert created["form"] == RAISE_GAS_FORM
+
+
+def test_create_workflow_refuses_a_name_the_project_holds(call_tool: CallTool) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    result = call_tool("create_workflow", {"project": _PROJECT, "form": RAISE_GAS_FORM})
+
+    # Assert
+    assert result.is_error
+    assert "already exists" in _read_text(result)
+    assert _count_versions() == 1
+
+
+def test_create_workflow_refuses_a_form_the_check_refuses_naming_the_step_and_parameter(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = call_tool("create_workflow", {"project": _PROJECT, "form": _build_refused_form()})
+
+    # Assert
+    text = _read_refusal(result)
+    assert text.startswith(
+        "the workflow would be refused at step 'check-gas', parameter 'no_such_parameter': "
+    )
+    assert text.endswith("; nothing was saved")
+    assert list(_workflows().list()) == []
+
+
+def test_save_workflow_stores_a_version_on_top_of_the_one_it_read(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    changed: Any = copy.deepcopy(RAISE_GAS_FORM)
+    changed["variables"][1]["default"] = 30.0
+
+    # Act
+    result = _save(call_tool, stored.version.version_id, form=changed)
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    saved = result.structured_content
+    current = _workflows().get_record(_NAME).version
+    assert saved["version_id"] == current.version_id != stored.version.version_id
+    assert (saved["version_number"], saved["version_count"], saved["title"]) == (2, 2, "save")
+    assert saved["form"] == changed
+
+
+def test_save_workflow_of_the_form_it_read_still_stores_a_version(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _save(call_tool, stored.version.version_id)
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    assert _count_versions() == 2
+
+
+def test_save_workflow_refuses_a_stale_version_naming_the_current_one(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = _save(call_tool, first)
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"workflow {_NAME!r} is at version {second}, not {first}; read it with get_workflow, "
+        f"then send expected_version_id {second}"
+    )
+    assert _count_versions() == 2
+
+
+def test_save_workflow_refuses_a_stale_version_before_it_checks_the_form(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = _save(call_tool, first, form=_build_refused_form())
+
+    # Assert
+    assert f"is at version {second}, not {first}" in _read_refusal(result)
+
+
+def test_save_workflow_refuses_a_save_that_lands_after_its_own_check(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    saved_by_the_library = ProjectWorkflows.save
+    meanwhile: list[str] = []
+
+    def save_another_first(self: ProjectWorkflows, *args: Any, **kwargs: Any) -> StoredWorkflow:
+        if not meanwhile:
+            other = saved_by_the_library(
+                self,
+                build_raise_gas_workflow(_NAME),
+                title="in the editor",
+                expected_version_id=VersionId(stored.version.version_id),
+            )
+            meanwhile.append(other.version.version_id)
+        return saved_by_the_library(self, *args, **kwargs)
+
+    monkeypatch.setattr(ProjectWorkflows, "save", save_another_first)
+
+    # Act
+    result = _save(call_tool, stored.version.version_id)
+
+    # Assert
+    assert result.is_error
+    [other] = meanwhile
+    assert f"is at version {other}, not {stored.version.version_id}" in _read_text(result)
+    assert _count_versions() == 2
+
+
+def test_save_workflow_refuses_a_form_that_names_another_workflow(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _save(call_tool, stored.version.version_id, form=_build_renamed_form("raise-gas-2"))
+
+    # Assert
+    assert result.is_error
+    assert "rename_workflow" in _read_text(result)
+    assert _count_versions() == 1
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("save_workflow", {"workflow": _NAME, "form": RAISE_GAS_FORM}),
+        ("rename_workflow", {"workflow": _NAME, "to_name": "raise-gas-2"}),
+        ("restore_workflow_version", {"workflow": _NAME, "version_id": "v1"}),
+        ("copy_workflow", {"workflow": _NAME, "to_name": "raise-gas-2"}),
+    ],
+)
+def test_a_workflow_write_refuses_latest_as_the_version_it_read(
+    call_tool: CallTool, tool: str, arguments: dict[str, Any]
+) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    result = call_tool(tool, {"project": _PROJECT, "expected_version_id": "@latest", **arguments})
+
+    # Assert
+    text = _read_refusal(result)
+    assert "expected_version_id" in text
+    assert "should match pattern" in text
+    assert _count_versions() == 1
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("restore_workflow_version", {"workflow": _NAME}),
+        ("copy_workflow", {"workflow": _NAME, "to_name": "raise-gas-2"}),
+    ],
+)
+def test_a_workflow_write_refuses_latest_as_the_version_it_takes(
+    call_tool: CallTool, tool: str, arguments: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = call_tool(
+        tool,
+        {
+            "project": _PROJECT,
+            "version_id": "@latest",
+            "expected_version_id": stored.version.version_id,
+            **arguments,
+        },
+    )
+
+    # Assert
+    assert "should match pattern" in _read_refusal(result)
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+
+
+def test_rename_workflow_moves_the_history_and_writes_a_version_under_the_new_name(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = call_tool(
+        "rename_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": stored.version.version_id,
+            "to_name": "raise-gas-2",
+        },
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    renamed = result.structured_content
+    assert [record.key.name for record in _workflows().list()] == ["raise-gas-2"]
+    assert (renamed["name"], renamed["version_number"], renamed["version_count"]) == (
+        "raise-gas-2",
+        2,
+        2,
+    )
+    assert renamed["title"] == "rename to raise-gas-2"
+    assert renamed["form"] == _build_renamed_form("raise-gas-2")
+
+
+def test_rename_workflow_refuses_a_stale_version(call_tool: CallTool) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "rename_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": first,
+            "to_name": "raise-gas-2",
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert f"is at version {second}, not {first}" in _read_text(result)
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+
+
+def test_rename_workflow_refuses_a_workflow_whose_code_does_not_read_back(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+
+    def refuse(_graph: object) -> object:
+        raise UnconvertibleGraphError("two packages announce the step 'workflow.load'")
+
+    monkeypatch.setattr("tz_ps_http.workflow_reads.build_workflow_form", refuse)
+
+    # Act
+    result = call_tool(
+        "rename_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": stored.version.version_id,
+            "to_name": "raise-gas-2",
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "two packages announce" in _read_text(result)
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+
+
+def test_copy_workflow_of_the_current_version_stores_a_new_workflow(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = call_tool(
+        "copy_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "to_name": "raise-gas-2",
+            "expected_version_id": stored.version.version_id,
+        },
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    copied = result.structured_content
+    record = _workflows().get_record("raise-gas-2")
+    assert copied["version_id"] == record.version.version_id
+    assert (copied["name"], copied["version_number"], copied["version_count"]) == (
+        "raise-gas-2",
+        1,
+        1,
+    )
+    assert record.version.copied_from is not None
+    assert record.version.copied_from.version_id == stored.version.version_id
+    assert copied["form"] == _build_renamed_form("raise-gas-2")
+
+
+def test_copy_workflow_of_the_current_version_refuses_a_head_that_moved_on(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "copy_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "to_name": "raise-gas-2",
+            "expected_version_id": first,
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert f"is at version {second}, not {first}" in _read_text(result)
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+
+
+def test_copy_workflow_of_the_current_version_requires_the_version_it_read(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    result = call_tool(
+        "copy_workflow", {"project": _PROJECT, "workflow": _NAME, "to_name": "raise-gas-2"}
+    )
+
+    # Assert
+    assert result.is_error
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+
+
+def test_copy_workflow_of_a_named_version_needs_no_guard(call_tool: CallTool) -> None:
+    # Arrange
+    first, _second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "copy_workflow",
+        {"project": _PROJECT, "workflow": _NAME, "to_name": "raise-gas-2", "version_id": first},
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    copied_from = _workflows().get_record("raise-gas-2").version.copied_from
+    assert copied_from is not None
+    assert copied_from.version_id == first
+
+
+def test_restore_workflow_version_stores_the_earlier_code_on_top(call_tool: CallTool) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "restore_workflow_version",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "version_id": first,
+            "expected_version_id": second,
+        },
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    restored = result.structured_content
+    current = _workflows().get_record(_NAME).version
+    assert restored["version_id"] == current.version_id
+    assert current.restored_from == first
+    assert (restored["version_number"], restored["version_count"]) == (3, 3)
+    assert restored["form_omitted"] is True
+    assert "form" not in restored
+
+
+def test_restore_workflow_version_refuses_the_current_version(call_tool: CallTool) -> None:
+    # Arrange
+    _first, second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "restore_workflow_version",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "version_id": second,
+            "expected_version_id": second,
+        },
+    )
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"version {second} is already the current version of {_NAME!r}; nothing to restore"
+    )
+    assert _count_versions() == 2
+
+
+def test_restore_workflow_version_refuses_a_stale_version(call_tool: CallTool) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "restore_workflow_version",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "version_id": first,
+            "expected_version_id": first,
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert f"is at version {second}, not {first}" in _read_text(result)
+    assert _count_versions() == 2
+
+
+def test_a_write_over_the_cap_omits_the_form_and_still_answers_the_version(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+    whole = _save(call_tool, stored.version.version_id).structured_content
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    result = call_tool(
+        "save_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": whole["version_id"],
+            "form": RAISE_GAS_FORM,
+        },
+        max_response_bytes=cap,
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    saved = result.structured_content
+    assert saved["form_omitted"] is True
+    assert "form" not in saved
+    assert saved["version_id"] == _workflows().get_record(_NAME).version.version_id
+    assert saved["version_number"] == 3
+
+
+def test_a_write_whose_form_does_not_convert_answers_the_reason_and_the_version(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+
+    def refuse(_graph: object) -> object:
+        raise UnconvertibleGraphError("two packages announce the step 'workflow.load'")
+
+    monkeypatch.setattr("tz_ps_http.workflow_reads.build_workflow_form", refuse)
+
+    # Act
+    result = _save(call_tool, stored.version.version_id)
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    saved = result.structured_content
+    assert saved["form_omitted"] is True
+    assert "two packages announce" in saved["form_reason"]
+    assert saved["version_number"] == 2
+
+
+def _store_with_a_live_run() -> tuple[str, str]:
+    stored = _store()
+    request = WorkflowRunRequest(
+        project=_PROJECT,
+        workflow_name=_NAME,
+        workflow_version_id=stored.version.version_id,
+        code_hash="raise-gas",
+        values={},
+    )
+    get_workflow_run_store().create("live-run", request, executor_id="test")
+    return stored.version.version_id, "live-run"
+
+
+def test_a_refusal_of_a_write_starts_with_the_route_s_detail_and_names_what_to_act_on(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    version_id, run_id = _store_with_a_live_run()
+    renamed = _build_renamed_form("raise-gas-2")
+    route = TestClient(build_app()).put(
+        f"{_WORKFLOWS}/{_NAME}",
+        json={"title": "rename", "workflow": renamed},
+        headers={"If-Match": f'"{version_id}"'},
+    )
+
+    # Act
+    result = call_tool(
+        "rename_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": version_id,
+            "to_name": "raise-gas-2",
+        },
+    )
+
+    # Assert
+    assert route.status_code == 409, route.text
+    assert _read_refusal(result).startswith(route.json()["detail"])
+    assert run_id in _read_text(result)
+
+
+@pytest.mark.parametrize(
+    ("tool", "route_path", "body"),
+    [
+        (
+            "create_workflow",
+            _WORKFLOWS,
+            {"title": "create", "workflow": RAISE_GAS_FORM},
+        ),
+        (
+            "copy_workflow",
+            f"{_WORKFLOWS}/raise-gas-2:copy",
+            {"name": _NAME, "title": "copy"},
+        ),
+    ],
+)
+def test_a_refusal_of_a_taken_name_starts_with_the_route_s_detail(
+    call_tool: CallTool, tool: str, route_path: str, body: dict[str, Any]
+) -> None:
+    # Arrange
+    _store()
+    other = _store("raise-gas-2")
+    route = TestClient(build_app()).post(
+        route_path, json=body, headers={"If-Match": f'"{other.version.version_id}"'}
+    )
+    arguments: dict[str, Any] = (
+        {"form": RAISE_GAS_FORM}
+        if tool == "create_workflow"
+        else {
+            "workflow": "raise-gas-2",
+            "to_name": _NAME,
+            "expected_version_id": other.version.version_id,
+        }
+    )
+
+    # Act
+    result = call_tool(tool, {"project": _PROJECT, **arguments})
+
+    # Assert
+    assert route.status_code == 409, route.text
+    assert _read_refusal(result).startswith(route.json()["detail"])
+
+
+def test_a_check_refusal_of_a_write_holds_what_the_route_s_refusal_places(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+    route = TestClient(build_app()).put(
+        f"{_WORKFLOWS}/{_NAME}",
+        json={"title": "save", "workflow": _build_refused_form()},
+        headers={"If-Match": f'"{stored.version.version_id}"'},
+    )
+
+    # Act
+    result = _save(call_tool, stored.version.version_id, form=_build_refused_form())
+
+    # Assert
+    assert route.status_code == 422, route.text
+    [placed] = route.json()["errors"]
+    text = _read_text(result)
+    assert result.is_error
+    assert f"step {placed['step_id']!r}" in text
+    assert f"parameter {placed['parameter']!r}" in text
+    assert placed["message"] in text
+
+
+@pytest.mark.parametrize(
+    ("name", "destructive", "idempotent"),
+    [
+        ("create_workflow", False, False),
+        ("copy_workflow", False, False),
+        ("save_workflow", True, True),
+        ("rename_workflow", True, True),
+        ("restore_workflow_version", True, False),
+    ],
+)
+def test_a_workflow_write_is_annotated_as_what_it_changes(
+    tools: dict[str, Tool], name: str, destructive: bool, idempotent: bool
+) -> None:
+    annotations = tools[name].annotations
+
+    assert annotations is not None
+    assert annotations.read_only_hint is False
+    assert annotations.destructive_hint is destructive
+    assert annotations.idempotent_hint is idempotent
+    assert tools[name].output_schema is not None

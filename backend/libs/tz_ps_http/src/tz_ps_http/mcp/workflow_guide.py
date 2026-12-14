@@ -204,6 +204,20 @@ check_workflow answers the module a save would store, or the one refusal it woul
 answer, with its `location` in the form, the `step_id` and the `parameter`. It writes
 nothing.
 
+## Saving a form
+
+create_workflow stores a new workflow from a form, under the form's `name`. save_workflow
+stores a form as a new version of a workflow, and the form keeps the workflow's `name`:
+rename_workflow renames it, and copy_workflow stores one of its versions as a new
+workflow. restore_workflow_version stores an earlier version's code on top.
+
+Every write but create_workflow, and a copy that names its `version_id`, takes
+`expected_version_id`: the `version_id` you last read. It is refused, naming the current
+version, when the workflow has moved on since, so read it again rather than write over
+another person's save. Each write that succeeds stores one version, even a save of the
+form you read; a form the check refuses saves nothing. A write answers its version and,
+when it fits, the form it stored.
+
 ## Worked forms
 
 Load a network, change it, solve it and save the solved network:

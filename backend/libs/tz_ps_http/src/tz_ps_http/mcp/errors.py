@@ -168,3 +168,40 @@ class NodeTooLargeError(McpError):
         super().__init__(
             f"the node {node!r} alone is {size} bytes, over the {cap} a response may hold"
         )
+
+
+class StaleWorkflowVersionError(McpError):
+    def __init__(self, workflow: str, expected: str, current: str) -> None:
+        super().__init__(
+            f"workflow {workflow!r} is at version {current}, not {expected}; read it with "
+            f"get_workflow, then send expected_version_id {current}"
+        )
+
+
+class FormNamesAnotherWorkflowError(McpError):
+    def __init__(self, workflow: str, named: str) -> None:
+        super().__init__(
+            f"the form names workflow {named!r}, not {workflow!r}; send the form with name "
+            f"{workflow!r}, or rename the workflow with rename_workflow"
+        )
+
+
+class CurrentVersionRestoreError(McpError):
+    def __init__(self, workflow: str, version_id: str) -> None:
+        super().__init__(
+            f"version {version_id} is already the current version of {workflow!r}; nothing "
+            "to restore"
+        )
+
+
+class WorkflowRefusedError(McpError):
+    def __init__(
+        self, location: str, detail: str, step_id: str | None, parameter: str | None
+    ) -> None:
+        if step_id is None:
+            place = location
+        elif parameter is None:
+            place = f"step {step_id!r}"
+        else:
+            place = f"step {step_id!r}, parameter {parameter!r}"
+        super().__init__(f"the workflow would be refused at {place}: {detail}; nothing was saved")
