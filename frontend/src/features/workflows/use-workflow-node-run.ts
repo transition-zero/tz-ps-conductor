@@ -28,7 +28,8 @@ export function useWorkflowNodeRun(path: string):
 		state.runId === shown?.id ? state.picked : undefined,
 	);
 	if (!drawsStatuses || form === null || nodes === undefined) return undefined;
-	const place = nodePlaceOf(placingForm(form, ran, path), nodes, path, picked);
+	const placing = placingForm(form, ran, path);
+	const place = nodePlaceOf(placing, nodes, path, picked);
 	if (place === undefined) return undefined;
 	const node = findRunNode(nodes, place.key);
 	return {
@@ -38,6 +39,6 @@ export function useWorkflowNodeRun(path: string):
 		isLive,
 		isStopped:
 			node?.status === "not_converged" &&
-			holdsStoppedLoop(form, nodes, path, place.key),
+			holdsStoppedLoop(placing, nodes, path, place.key),
 	};
 }

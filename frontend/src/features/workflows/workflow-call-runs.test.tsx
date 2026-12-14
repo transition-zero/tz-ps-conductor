@@ -282,6 +282,79 @@ test.each([
 	},
 );
 
+test.each([
+	["stop", "continue", false],
+	["continue", "stop", true],
+] as const)(
+	"keeps a call's output as the run left it when its function's loop is edited from %s to %s",
+	async (ran, edited, hasOutput) => {
+		// Arrange
+		const [change] = ADD_GAS.steps;
+		if (change === undefined) throw new Error("add-gas has no step");
+		const withLimit = (onLimit: "stop" | "continue"): WorkflowForm => ({
+			...FORM,
+			functions: [
+				{
+					...ADD_GAS,
+					steps: [
+						{
+							kind: "loop_until",
+							id: "gas-loop",
+							max_passes: 3,
+							on_limit: onLimit,
+							body: [change],
+						},
+					],
+				},
+			],
+		});
+		const stored = storedWorkflow("top-up-gas", withLimit(ran), 7);
+		server.use(
+			getGetWorkflowMockHandler(stored),
+			getListWorkflowVersionsMockHandler({ items: [stored.version] }),
+		);
+		serveRun(
+			runNodes("not_converged", [
+				{ step_key: "load", status: "succeeded" },
+				{ step_key: "head-start", status: "not_converged" },
+				{ step_key: "head-start/gas-loop", status: "not_converged" },
+			]),
+			{ ...RUN, workflow_version_id: stored.version.version_id },
+		);
+		await open("?tab=output&step=head-start");
+		if (hasOutput)
+			expect(await within(pane()).findByText("added")).toBeVisible();
+		else
+			expect(
+				await within(pane()).findByText("add-gas has no output in this run."),
+			).toBeVisible();
+
+		// Act
+		act(() =>
+			useWorkflowDrafts
+				.getState()
+				.edit("Demo", "top-up-gas", "stored", () => withLimit(edited), {
+					base: {
+						form: withLimit(ran),
+						baseVersionId: stored.version.version_id,
+					},
+				}),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(useWorkflowDrafts.getState().drafts).not.toEqual({}),
+		);
+		if (hasOutput)
+			expect(await within(pane()).findByText("added")).toBeVisible();
+		else
+			expect(
+				await within(pane()).findByText("add-gas has no output in this run."),
+			).toBeVisible();
+		expect(requested.includes("head-start")).toBe(hasOutput);
+	},
+);
+
 test("runs to a step inside a call", async () => {
 	// Arrange
 	serveRun();
