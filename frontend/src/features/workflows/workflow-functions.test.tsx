@@ -118,6 +118,17 @@ test("selects a function from the strip", async () => {
 	).toBeTruthy();
 });
 
+test("draws the function's network as the input of its first step", async () => {
+	// Act
+	await open("?function=add-gas");
+
+	// Assert
+	const step = within(await frame()).getByRole("treeitem", {
+		name: "Change step add-gas-change",
+	});
+	expect(within(step).getByRole("button", { name: /: net$/ })).toBeVisible();
+});
+
 test("adds an unused function from the strip and selects it", async () => {
 	// Arrange
 	const { router } = await open();

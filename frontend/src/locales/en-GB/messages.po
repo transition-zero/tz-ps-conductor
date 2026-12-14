@@ -2742,6 +2742,7 @@ msgid "A name is required."
 msgstr "A name is required."
 
 #: src/features/workflows/use-type-words.ts
+#: src/features/workflows/workflow-step-summary.tsx
 msgid "a network"
 msgstr "a network"
 
@@ -6495,8 +6496,8 @@ msgid "Gives ({n})"
 msgstr "Gives ({n})"
 
 #: src/features/workflows/workflow-step-summary.tsx
-msgid "Gives {gives}"
-msgstr "Gives {gives}"
+#~ msgid "Gives {gives}"
+#~ msgstr "Gives {gives}"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -11107,8 +11108,8 @@ msgid "Takes"
 msgstr "Takes"
 
 #: src/features/workflows/workflow-step-summary.tsx
-msgid "Takes {takes} · Gives {gives}"
-msgstr "Takes {takes} · Gives {gives}"
+#~ msgid "Takes {takes} · Gives {gives}"
+#~ msgstr "Takes {takes} · Gives {gives}"
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Taller"
@@ -11618,6 +11619,10 @@ msgstr "The map could not be drawn"
 #: src/features/map/map-status.tsx
 msgid "The map didn't refresh"
 msgstr "The map didn't refresh"
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "the network after {resultStep}"
+msgstr "the network after {resultStep}"
 
 #: src/features/runs/use-failure-words.ts
 msgid "The network cannot be solved as it stands."

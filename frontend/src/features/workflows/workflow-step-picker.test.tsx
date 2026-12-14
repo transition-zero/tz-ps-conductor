@@ -750,7 +750,15 @@ test("offers the workflow's functions in the picker", async () => {
 	expect(
 		shown.getByRole("option", { name: "add-gas", selected: true }),
 	).toBeVisible();
-	expect(await shown.findByText("Takes net, mw · Gives Network")).toBeVisible();
+	const takes = await shown.findByText("Takes");
+	expect(takes.nextElementSibling).toHaveTextContent("a network");
+	expect(shown.getByText("Gives").nextElementSibling).toHaveTextContent(
+		"a network",
+	);
+	expect(shown.getByText("mw").nextElementSibling).toHaveTextContent(
+		"a number",
+	);
+	expect(shown.queryByText("net")).toBeNull();
 });
 
 test("adds a call of a function", async () => {

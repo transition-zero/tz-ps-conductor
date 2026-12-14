@@ -87,8 +87,19 @@ test("shows a function's name, parameters, return and uses", async () => {
 	);
 	expect(
 		shown.getByRole("button", { name: "Choose what add-gas gives" }),
-	).toHaveTextContent("add-gas-change");
+	).toHaveTextContent("the network after add-gas-change");
 	expect(shown.getByText("head-start · top-up-loop › top-up")).toBeVisible();
+});
+
+test("offers Remove on a value parameter and not on the network", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const shown = await pane();
+	await shown.findByRole("textbox", { name: "Name of net" });
+	expect(shown.getByRole("button", { name: "Remove mw" })).toBeVisible();
+	expect(shown.queryByRole("button", { name: "Remove net" })).toBeNull();
 });
 
 test("renames a function and each call of it", async () => {

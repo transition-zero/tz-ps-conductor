@@ -10,6 +10,7 @@ import {
 	SAVE_TARGETS,
 	setArgument,
 } from "@/features/workflows/form";
+import { findNetworkParameter } from "@/features/workflows/functions";
 import type { ColumnStep } from "@/features/workflows/layout";
 import {
 	findFlowingAt,
@@ -95,6 +96,14 @@ export function WorkflowStepSentence({
 	const isOneOf = oneOf.length > 1;
 	const parts: ReactNode[] = [];
 	const place = form === null ? undefined : findPlace(form, node.id);
+	// A function's first step reads the function's network by position.
+	const functionNetwork =
+		form === null ||
+		place?.block.function === undefined ||
+		place.block.owner !== null ||
+		place.index !== 0
+			? undefined
+			: findNetworkParameter(form, place.block.function);
 	const flowing =
 		form === null || place === undefined || steps === undefined
 			? undefined
@@ -237,9 +246,15 @@ export function WorkflowStepSentence({
 			continue;
 		}
 		const isInput = index === 0 && input !== undefined;
-		const value = isInput
+		const read = isInput
 			? readInputValue(node, parameter)
 			: readKeyword(node, parameter.name);
+		const value =
+			read === undefined && isInput && parameter.type.kind === "network"
+				? functionNetwork === undefined
+					? undefined
+					: { $param: functionNetwork }
+				: read;
 		const isShown = isInput
 			? value !== undefined || parameter.type.kind !== "network"
 			: value !== undefined ||

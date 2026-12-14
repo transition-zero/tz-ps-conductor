@@ -67,6 +67,8 @@ function ParameterRow({
 	const [refusal, setRefusal] = useState<string>();
 	const [defaultRefusal, setDefaultRefusal] = useState<string>();
 	const { name, type } = parameter;
+	const isNetworkInput =
+		type === NETWORK_TYPE && fn.parameters[0]?.name === name;
 	const held = Object.hasOwn(parameter, "default")
 		? parameter.default
 		: undefined;
@@ -186,7 +188,7 @@ function ParameterRow({
 						))}
 					</SelectContent>
 				</Select>
-				{!isReadOnly && (
+				{!isReadOnly && !isNetworkInput && (
 					<Button
 						variant="ghost"
 						size="icon-sm"

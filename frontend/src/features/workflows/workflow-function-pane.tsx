@@ -23,7 +23,7 @@ import {
 	keyedProblems,
 	type WorkflowProblem,
 } from "@/features/workflows/problems";
-import { findFlowingAt } from "@/features/workflows/scope";
+import { findFlowingAt, referenceType } from "@/features/workflows/scope";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useFunctionProblems } from "@/features/workflows/use-function-problems";
 import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
@@ -210,6 +210,19 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 		signatures,
 	);
 	const result = readReference(fn.result);
+	const resultStep =
+		result?.kind === "output" && result.attributes.length === 0
+			? result.step
+			: undefined;
+	const isNetworkResult =
+		resultStep !== undefined &&
+		referenceType(result, scope, form.variables)?.kind === "network";
+	const resultWords =
+		result === undefined
+			? undefined
+			: isNetworkResult
+				? t`the network after ${resultStep}`
+				: formatReference(result);
 	const uses = listCalls(form, name).map((call) => {
 		const holder = functionOf(form, call);
 		return [
@@ -260,16 +273,13 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 					}
 					className={cn(
 						AS_SELECT,
-						result === undefined
-							? "text-foreground-faint"
-							: "font-mono text-sm",
+						result === undefined && "text-foreground-faint",
+						result !== undefined && !isNetworkResult && "font-mono text-sm",
 						isReadOnly && "opacity-50",
 					)}
 				>
 					<span className="truncate">
-						{result === undefined
-							? t`Choose what it gives`
-							: formatReference(result)}
+						{resultWords ?? t`Choose what it gives`}
 					</span>
 					{!isReadOnly && (
 						<ChevronDownIcon

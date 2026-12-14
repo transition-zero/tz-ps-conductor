@@ -56,11 +56,14 @@ function WorkflowStepSummaryFunction({
 }) {
 	const { t } = useLingui();
 	const functionWords = useFunctionWords();
+	const typeWords = useTypeWords();
 	const { fn, signature } = entry;
-	const gives = functionWords(fn).result;
-	const takes = (signature?.parameters ?? fn.parameters)
-		.map((parameter) => parameter.name)
-		.join(", ");
+	const { input, parameters, result } = functionWords(fn);
+	const row = "flex gap-3 *:first:w-24 *:first:shrink-0";
+	const gives =
+		signature === undefined || signature.output.kind === "unknown"
+			? result
+			: typeWords(signature.output);
 	const name = fn.name;
 	return (
 		<div className="grid content-start gap-3">
@@ -68,9 +71,37 @@ function WorkflowStepSummaryFunction({
 				<WorkflowStepIcon tone="info" icon={FunctionSquareIcon} />
 				<b className="text-sm">{name}</b>
 			</div>
-			<p className="text-sm text-foreground-secondary">
-				{takes === "" ? t`Gives ${gives}` : t`Takes ${takes} · Gives ${gives}`}
-			</p>
+			<dl className="grid gap-1.5 text-sm">
+				{input !== undefined && (
+					<div className={row}>
+						<dt className="text-foreground-secondary">{t`Takes`}</dt>
+						<dd>{t`a network`}</dd>
+					</div>
+				)}
+				<div className={row}>
+					<dt className="text-foreground-secondary">{t`Gives`}</dt>
+					<dd className={STEP_TONE_TEXT_CLASSES.info}>{gives}</dd>
+				</div>
+				{parameters.map((parameter) => {
+					const held = signature?.parameters.find(
+						(each) => each.name === parameter.name,
+					);
+					const words =
+						held === undefined ? parameter.type : typeWords(held.type);
+					return (
+						<div key={parameter.name} className={row}>
+							<dt className="truncate font-mono text-xs leading-5 text-foreground-secondary">
+								{parameter.name}
+							</dt>
+							<dd>
+								{held === undefined || held.is_required
+									? words
+									: t`${words}, optional`}
+							</dd>
+						</div>
+					);
+				})}
+			</dl>
 		</div>
 	);
 }

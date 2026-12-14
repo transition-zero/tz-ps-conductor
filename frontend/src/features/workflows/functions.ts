@@ -376,6 +376,12 @@ const findInputParameter = (held: WorkflowFunction | undefined) => {
 	return first?.type === NETWORK_TYPE ? first.name : undefined;
 };
 
+/** The name of a function's first parameter when it is a `Network`: the one a call gives as its `input`. */
+export const findNetworkParameter = (
+	form: WorkflowForm,
+	name: string,
+): string | undefined => findInputParameter(findFunction(form, name));
+
 // The parameters with every one that has no default before every one that has, each
 // part in its own order, as Python requires.
 const withRequiredFirst = (
