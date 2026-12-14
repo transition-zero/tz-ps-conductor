@@ -173,8 +173,8 @@ export const buildSignatures = (
 /**
  * The signature of the function `name`: as `signatures` give it while the forms of the
  * function and each it calls are the ones that check answered. Else its parameters as
- * the form types them, and an output not known. Undefined when the form holds no such function. A first `Network` is
- * the one parameter a call gives by position.
+ * the form types them, and an output not known. Undefined when the form holds no such
+ * function. A first `Network` is the one parameter a call gives by position.
  */
 export function describeSignature(
 	form: WorkflowForm,
