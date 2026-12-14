@@ -42,6 +42,7 @@ import {
 	SOLVE_PREVIEW,
 	stepPreview,
 	storedWorkflow,
+	TOP_UP_GAS,
 	workflowRun,
 } from "@/test/workflows";
 
@@ -450,6 +451,28 @@ test("points a loop to its steps", async () => {
 		within(pane()).getByRole("group", { name: "Passes of raise-loop" }),
 	).toBeVisible();
 	expect(requested).not.toContain("raise-loop");
+});
+
+test("says a step in a function's own frame gives an output only inside a call", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("top-up-gas", TOP_UP_GAS, 7)),
+	);
+	serveRun();
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Demo/workflows/top-up-gas?tab=output&step=add-gas-change",
+	});
+
+	// Assert
+	expect(
+		await within(pane()).findByText(
+			"A function's step gives an output only inside a call.",
+		),
+	).toBeVisible();
+	expect(requested).toEqual([]);
 });
 
 test("says a condition gives no output", async () => {

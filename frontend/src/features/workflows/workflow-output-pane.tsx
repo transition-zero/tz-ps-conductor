@@ -11,6 +11,7 @@ import {
 	findPathNode,
 	hasOutput,
 	hasStartedPass,
+	isUse,
 	listPathOwners,
 	nodePlaceOf,
 	placingForm,
@@ -442,6 +443,8 @@ export function WorkflowOutputPane({
 		);
 	if (node === undefined || form === null)
 		return sentence(t`Select a step to see what it gave in the run.`);
+	if (!isUse(form, selected ?? node.id))
+		return sentence(t`A function's step gives an output only inside a call.`);
 	// A run view reads its own run, so it waits on that, not on the workflow's runs.
 	if (viewing === undefined && runs === undefined && isListError)
 		return (
