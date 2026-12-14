@@ -214,6 +214,17 @@ const NETWORK_PARAMETER: WorkflowFunctionParameter = {
 	type: NETWORK_TYPE,
 };
 
+// The network parameter of a function `name` about to be added, named as the generated
+// module leaves free.
+const buildNetworkParameter = (
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	name: string,
+): WorkflowFunctionParameter => ({
+	...NETWORK_PARAMETER,
+	name: takeName(NETWORK_PARAMETER.name, listClaimedNames(form, steps, name)),
+});
+
 const buildFunction = (
 	name: string,
 	parameters: WorkflowFunctionParameter[],
@@ -252,7 +263,10 @@ export function insertNewFunction(
 	const takesNetwork = type?.kind === "network" || via !== undefined;
 	const added = withFunctions(form, [
 		...readFunctions(form),
-		buildFunction(name, takesNetwork ? [NETWORK_PARAMETER] : []),
+		buildFunction(
+			name,
+			takesNetwork ? [buildNetworkParameter(form, steps, name)] : [],
+		),
 	]);
 	const id = buildNodeId(added, name, listTakenIds(added, place.block));
 	const kept = keepLowerReading(
@@ -273,7 +287,10 @@ export function insertNewFunction(
 }
 
 /** The form with a new function that takes a network and gives it back. */
-export function addFunction(form: WorkflowForm): {
+export function addFunction(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+): {
 	form: WorkflowForm;
 	name: string;
 } {
@@ -281,7 +298,7 @@ export function addFunction(form: WorkflowForm): {
 	return {
 		form: withFunctions(form, [
 			...readFunctions(form),
-			buildFunction(name, [NETWORK_PARAMETER]),
+			buildFunction(name, [buildNetworkParameter(form, steps, name)]),
 		]),
 		name,
 	};
@@ -724,15 +741,16 @@ function typeOfRead(
 	form: WorkflowForm,
 ): string | undefined {
 	if (reference.kind === "var") {
-		const type =
-			form.variables.find((variable) => variable.name === reference.name)
-				?.type ?? NEW_PARAMETER_TYPE;
+		const type = form.variables.find(
+			(variable) => variable.name === reference.name,
+		)?.type;
 		return type === "NetworkRef" ? undefined : type;
 	}
 	if (reference.kind === "pass_number") return "int";
 	const kind = referenceType(reference, scope, form.variables)?.kind;
-	if (kind === undefined || kind === "unknown") return NEW_PARAMETER_TYPE;
-	return PARAMETER_TYPE_OF_KIND[kind];
+	return kind === undefined || kind === "unknown"
+		? undefined
+		: PARAMETER_TYPE_OF_KIND[kind];
 }
 
 // The generated module imports each step's function and the loops' by their Python
@@ -748,22 +766,46 @@ const listImportNames = (
 		),
 	]);
 
+// What each `$previous` in `value` reads, named as the generated module names it.
+function listPreviousNames(value: unknown): string[] {
+	if (Array.isArray(value)) return value.flatMap(listPreviousNames);
+	if (!isValueObject(value)) return [];
+	if ("$previous" in value) {
+		const read = readReference(value.$previous);
+		return read?.kind === "output"
+			? [
+					[
+						`previous_${read.step.replaceAll("-", "_")}`,
+						...read.attributes,
+					].join("_"),
+				]
+			: [];
+	}
+	return Object.values(value).flatMap(listPreviousNames);
+}
+
 // The names a parameter cannot take, since the generated module claims them: the
-// workflow's, a function's, a step's output and a loop's pass function, those every
-// loop's body takes, `abs` and each function a step imports.
+// workflow's, a function's (`added` is one about to be), a step's output and a loop's
+// pass function, what a loop's test reads of the pass before, those every loop's body
+// takes, `abs` and each function a step imports.
 function listClaimedNames(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
+	added?: string,
 ): Set<string> {
 	const python = (name: string) => name.replaceAll("-", "_");
 	const nodes = listNodes(form);
 	return new Set([
 		python(form.name),
 		...readFunctions(form).map((held) => python(held.name)),
+		...(added === undefined ? [] : [python(added)]),
 		...nodes.map((node) => `${python(node.id)}_output`),
 		...nodes
 			.filter((node) => node.kind === "loop_until" || node.kind === "for_each")
 			.map((node) => `${python(node.id)}_pass`),
+		...nodes.flatMap((node) =>
+			node.kind === "loop_until" ? listPreviousNames(node.body) : [],
+		),
 		...LOOP_BODY_NAMES,
 		"abs",
 		...[...listImportNames(steps)].map(python),
@@ -825,7 +867,8 @@ export function makeFunction(
 		type?.kind === "network" &&
 		(node.kind !== "step" || readsByPosition(node, steps));
 	const scope = findScope(form, steps, id, signatures) ?? { outputs: [] };
-	const claimed = listClaimedNames(form, steps);
+	const name = suggestFunctionName(form, id, listImportNames(steps));
+	const claimed = listClaimedNames(form, steps, name);
 	let parameters: WorkflowFunctionParameter[] = readsFlowing
 		? [
 				{
@@ -864,7 +907,6 @@ export function makeFunction(
 			...parameters.filter((parameter) => parameter.name === input.name),
 			...parameters.filter((parameter) => parameter.name !== input.name),
 		];
-	const name = suggestFunctionName(form, id, listImportNames(steps));
 	const taken = listTakenIds(form, functionBlock(name));
 	const names = new Map<string, string>();
 	for (const inner of listNodes({ ...form, steps: [node], functions: [] }))

@@ -5,6 +5,7 @@ import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflo
 import { expect, test } from "vitest";
 import { findNode, functionBlock, ROOT } from "@/features/workflows/form";
 import {
+	addFunction,
 	addParameter,
 	findFunction,
 	inlineCall,
@@ -1400,6 +1401,143 @@ test("makes no function of an If whose first step in a branch is one the catalog
 
 	// Act
 	const made = makeFunction(form, WORKFLOW_STEPS, "check", new Map());
+
+	// Assert
+	expect(made).toBeUndefined();
+});
+
+test("gives the network of a new function a name the generated module leaves free", () => {
+	// Arrange
+	const form: WorkflowForm = { ...withoutCalls(TOP_UP_GAS), name: "net" };
+
+	// Act
+	const added = insertedNewFunction(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		SIGNATURES,
+	);
+
+	// Assert
+	expect(findFunction(added.form, added.name)).toMatchObject({
+		parameters: [{ name: "net_2", type: "Network" }],
+		result: { $param: "net_2" },
+	});
+});
+
+test("gives the network of an added function a name the generated module leaves free", () => {
+	// Arrange
+	const form: WorkflowForm = { ...withoutCalls(TOP_UP_GAS), name: "net" };
+
+	// Act
+	const added = addFunction(form, WORKFLOW_STEPS);
+
+	// Assert
+	expect(findFunction(added.form, added.name)).toMatchObject({
+		parameters: [{ name: "net_2", type: "Network" }],
+		result: { $param: "net_2" },
+	});
+});
+
+test("gives a value a made function takes a name apart from the function's own", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "go", step: "workflow.solve" },
+			{
+				kind: "step",
+				id: "go-network",
+				step: "workflow.change",
+				input: { $output: "load" },
+				keywords: {
+					component_type: "Generator",
+					name: "gas",
+					p_nom: { $output: "go", attributes: ["network"] },
+				},
+			},
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "go-network", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	expect(made?.name).toBe("go-network");
+	expect(body?.parameters.map((parameter) => parameter.name)).toContain(
+		"go_network_2",
+	);
+});
+
+test("gives a value a made function takes a name apart from a loop test's read of the pass before", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "previous", step: "workflow.solve" },
+			{
+				kind: "step",
+				id: "change",
+				step: "workflow.change",
+				input: { $output: "load" },
+				keywords: {
+					component_type: "Generator",
+					name: "gas",
+					p_nom: { $output: "previous", attributes: ["is_feasible"] },
+				},
+			},
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{ kind: "step", id: "is-feasible", step: "workflow.solve" },
+					{
+						kind: "finished_when",
+						condition: { $previous: { $output: "is-feasible" } },
+						value: { $output: "is-feasible", attributes: ["network"] },
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	expect(body?.parameters.map((parameter) => parameter.name)).toContain(
+		"previous_is_feasible_2",
+	);
+});
+
+test("makes no function of a step that reads a value of a type no check has given", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			{
+				kind: "step",
+				id: "change",
+				step: "workflow.change",
+				input: { $output: "load" },
+				keywords: {
+					component_type: "Generator",
+					name: "gas",
+					p_nom: { $output: "head-start", attributes: ["mw"] },
+				},
+			},
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
 
 	// Assert
 	expect(made).toBeUndefined();

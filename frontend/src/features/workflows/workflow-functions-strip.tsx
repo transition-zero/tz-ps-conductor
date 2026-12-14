@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import { VALUE_CHIP_CLASS } from "@/features/workflows/constants";
@@ -8,6 +9,7 @@ import {
 	listCalls,
 	readFunctions,
 } from "@/features/workflows/functions";
+import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useFunctionProblems } from "@/features/workflows/use-function-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { useWorkflowFunctionSelection } from "@/features/workflows/use-workflow-function-selection";
@@ -53,12 +55,13 @@ export function WorkflowFunctionsStrip({ form }: { form: WorkflowForm }) {
 	const { t } = useLingui();
 	const { edit, isReadOnly } = useWorkflowEditing();
 	const { selected, select } = useWorkflowFunctionSelection();
+	const steps = useQuery(stepListQueryOptions()).data?.items ?? [];
 	const functions = readFunctions(form);
 	if (functions.length === 0) return null;
 	const add = () => {
 		let name: string | undefined;
 		edit((current) => {
-			const added = addFunction(current);
+			const added = addFunction(current, steps);
 			name = added.name;
 			return added.form;
 		});
