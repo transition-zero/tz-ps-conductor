@@ -10,7 +10,7 @@ import {
 	SAVE_TARGETS,
 	setArgument,
 } from "@/features/workflows/form";
-import { findNetworkParameter } from "@/features/workflows/functions";
+import { findPositionalNetwork } from "@/features/workflows/functions";
 import type { ColumnStep } from "@/features/workflows/layout";
 import {
 	findFlowingAt,
@@ -96,14 +96,8 @@ export function WorkflowStepSentence({
 	const isOneOf = oneOf.length > 1;
 	const parts: ReactNode[] = [];
 	const place = form === null ? undefined : findPlace(form, node.id);
-	// A function's first step reads the function's network by position.
 	const functionNetwork =
-		form === null ||
-		place?.block.function === undefined ||
-		place.block.owner !== null ||
-		place.index !== 0
-			? undefined
-			: findNetworkParameter(form, place.block.function);
+		form === null ? undefined : findPositionalNetwork(form, node.id);
 	const flowing =
 		form === null || place === undefined || steps === undefined
 			? undefined

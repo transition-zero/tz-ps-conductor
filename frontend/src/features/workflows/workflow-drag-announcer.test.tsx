@@ -1,4 +1,5 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
@@ -29,15 +30,18 @@ vi.mock("@dnd-kit/react", async (original) => {
 	};
 });
 
+const CHANGE: WorkflowNode = {
+	kind: "step",
+	id: "add-gas-change",
+	step: "workflow.change",
+};
+
 const TWO_STEPS: WorkflowForm = {
 	...TOP_UP_GAS,
 	functions: [
 		{
 			...ADD_GAS,
-			steps: [
-				{ ...ADD_GAS.steps[0], id: "add-gas-first" },
-				{ ...ADD_GAS.steps[0], id: "add-gas-change" },
-			],
+			steps: [{ ...CHANGE, id: "add-gas-first" }, CHANGE],
 		},
 	],
 };

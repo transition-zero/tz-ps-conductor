@@ -394,6 +394,19 @@ export const findNetworkParameter = (
 	name: string,
 ): string | undefined => findInputParameter(findFunction(form, name));
 
+/** The network parameter the step `id` reads by position: its function's, for the first step of the function. */
+export function findPositionalNetwork(
+	form: WorkflowForm,
+	id: string,
+): string | undefined {
+	const place = findPlace(form, id);
+	return place?.block.function === undefined ||
+		place.block.owner !== null ||
+		place.index !== 0
+		? undefined
+		: findNetworkParameter(form, place.block.function);
+}
+
 // The parameters with every one that has no default before every one that has, each
 // part in its own order, as Python requires.
 const withRequiredFirst = (
