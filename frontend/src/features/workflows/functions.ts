@@ -279,7 +279,6 @@ function changeCalls(
 	);
 }
 
-/** Renames a function and points every call of it at the new name. */
 export const renameFunction = (
 	form: WorkflowForm,
 	from: string,
@@ -457,7 +456,6 @@ export const setParameterDefault = (
 		),
 	}));
 
-// A frame's nodes, which the walk visits as nodes of their own.
 const BRANCHES: ReadonlySet<string> = new Set(["body", "then", "otherwise"]);
 
 /**

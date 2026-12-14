@@ -16,8 +16,9 @@ const GAVE_OUTPUT: ReadonlySet<NodeStatus> = new Set([
 
 /**
  * While the shown run is live, selects the use it runs, else the last that gave an
- * output, unfolding and opening the frames and calls around it and scrolling to it, until the user selects another node. The next
- * run seen live is followed again. A step the draft no longer holds is passed over.
+ * output, unfolding and opening the frames and calls around it and scrolling to it,
+ * until the user selects another node. The next run seen live is followed again. A
+ * step the draft no longer holds is passed over.
  */
 export function useWorkflowRunFollow({
 	form,
