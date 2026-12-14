@@ -153,11 +153,13 @@ export function useWorkflowNodeActions(path: string) {
 				const reader = blocked.blockedBy;
 				const frame = blocked.blockedBy;
 				const loop = blocked.blockedBy;
+				const value = blocked.blockedBy;
 				const titles: Record<InlineBlocked["reason"], string> = {
 					entry: t`${id} cannot be inlined: the first step of ${fn} would read another network.`,
 					reader: t`${id} cannot be inlined: ${reader} after it reads it.`,
 					last: t`${id} cannot be inlined: ${frame} would give the last step of ${fn}, not what ${fn} gives.`,
 					loop: t`${id} cannot be inlined: ${loop} in ${fn} would read a value from outside the loop.`,
+					value: t`${id} cannot be inlined: ${value} would read a plain value where only a reference can be read.`,
 				};
 				toast.add({ title: titles[blocked.reason], type: "error" });
 				return;

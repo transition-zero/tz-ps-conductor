@@ -601,6 +601,42 @@ export const findResultReader = (
 		),
 	)?.name;
 
+// The fields of a node that take a plain value, or hold nodes of their own.
+const PLAIN_FIELDS: ReadonlySet<string> = new Set([
+	"keywords",
+	"arguments",
+	"body",
+	"then",
+	"otherwise",
+]);
+
+const readsOutput = (value: unknown, id: string) =>
+	listReads(value).some(
+		(reference) => reference.kind === "output" && reference.step === id,
+	);
+
+// The function whose result, or the node with a field other than a keyword or an
+// argument, reads what the node `id` gives; only a reference can stand there.
+function findReferenceOnlyReader(
+	form: WorkflowForm,
+	id: string,
+): string | undefined {
+	const held = findResultReader(form, id);
+	if (held !== undefined) return held;
+	const isReferenceRead = (node: WorkflowNode) =>
+		Object.entries(node).some(
+			([key, field]) => !PLAIN_FIELDS.has(key) && readsOutput(field, id),
+		);
+	return listNodes(form).find(
+		(node) =>
+			isReferenceRead(node) ||
+			(node.kind === "loop_until" &&
+				node.body.some(
+					(inner) => inner.kind === "finished_when" && isReferenceRead(inner),
+				)),
+	)?.id;
+}
+
 const LOOP_READS: ReadonlySet<Reference["kind"]> = new Set([
 	"loop_input",
 	"loop_item",
@@ -965,10 +1001,12 @@ function pinEntry(
  *   output where that is not the result;
  * - `loop`: a loop of the function whose body reads a parameter the call gives a read,
  *   which a loop's body cannot see from outside it.
+ * - `value`: a function's result, or a field of a node that takes only a reference,
+ *   which reads the call where the copy gives a plain value.
  */
 export interface InlineBlocked {
 	blockedBy: string;
-	reason: "entry" | "reader" | "last" | "loop";
+	reason: "entry" | "reader" | "last" | "loop" | "value";
 }
 
 /**
@@ -1054,6 +1092,10 @@ export function inlineCall(
 		next = pinEntry(next, steps, nodes[0], entry);
 	if (next === undefined) return { blockedBy: callId, reason: "entry" };
 	const gives = copy(held.result) as WorkflowValue;
+	if (readReference(gives) === undefined) {
+		const holder = findReferenceOnlyReader(form, callId);
+		if (holder !== undefined) return { blockedBy: holder, reason: "value" };
+	}
 	const reader = block[place.index + 1];
 	const pinned = pinInlinedReader(
 		next,

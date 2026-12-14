@@ -1503,6 +1503,10 @@ msgid "{id} cannot be inlined: {reader} after it reads it."
 msgstr "{id} cannot be inlined: {reader} after it reads it."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {value} would read a plain value where only a reference can be read."
+msgstr "{id} cannot be inlined: {value} would read a plain value where only a reference can be read."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be inlined: the first step of {fn} would read another network."
 msgstr "{id} cannot be inlined: the first step of {fn} would read another network."
 

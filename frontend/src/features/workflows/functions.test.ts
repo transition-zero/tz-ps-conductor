@@ -912,6 +912,102 @@ test("gives a copied first step the network the inlined use was given by name", 
 	});
 });
 
+// `ten` gives the float it is given, so a use of it with `mw: 20` gives the plain 20.
+const TEN: WorkflowFunction = {
+	name: "ten",
+	parameters: [{ name: "mw", type: "float", default: 10 }],
+	steps: [],
+	result: { $param: "mw" },
+};
+
+const usedForAFloat = (reader: WorkflowNode | undefined): WorkflowForm => ({
+	...TOP_UP_GAS,
+	functions: [TEN],
+	steps: [
+		...TOP_UP_GAS.steps.slice(0, 1),
+		{ kind: "call", id: "c", function: "ten", arguments: { mw: 20 } },
+		...(reader === undefined ? [] : [reader]),
+	],
+});
+
+test("refuses to inline a use whose function gives a plain value to the result of a function", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...usedForAFloat(undefined),
+		functions: [
+			TEN,
+			{
+				name: "g",
+				parameters: [],
+				steps: [
+					{ kind: "call", id: "gc", function: "ten", arguments: { mw: 20 } },
+				],
+				result: { $output: "gc" },
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "gc");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "g", reason: "value" });
+});
+
+test("refuses to inline a use giving a plain value to the input of a step", () => {
+	// Arrange
+	const form = usedForAFloat({
+		...CHANGE,
+		id: "after",
+		input: { $output: "c" },
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "c");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "after", reason: "value" });
+});
+
+test("refuses to inline a use giving a plain value to the start of a for each", () => {
+	// Arrange
+	const form = usedForAFloat({
+		kind: "for_each",
+		id: "each",
+		start: { $output: "c" },
+		items: [1, 2],
+		body: [],
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "c");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "each", reason: "value" });
+});
+
+test("inlines a use giving a plain value to a keyword of a step", () => {
+	// Arrange
+	const form = usedForAFloat({
+		kind: "step",
+		id: "after",
+		step: "workflow.change",
+		input: { $output: "load" },
+		keywords: {
+			component_type: "Generator",
+			name: "gas",
+			p_nom: { $output: "c" },
+		},
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "c");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "after")).toHaveProperty("keywords.p_nom", 20);
+});
+
 test("refuses to inline a use given by name a network its function's first loop cannot start from", () => {
 	// Arrange
 	const form = usedOnFirst({
