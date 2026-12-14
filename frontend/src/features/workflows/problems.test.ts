@@ -209,11 +209,13 @@ describe("placeProblem inside functions", () => {
 		expect(onResult).toEqual({
 			message: "refused",
 			functionName: "add-gas",
+			field: "result",
 			source: "check",
 		});
 		expect(onParameter).toEqual({
 			message: "refused",
 			functionName: "add-gas",
+			field: "parameters",
 			parameter: "mw",
 			source: "check",
 		});

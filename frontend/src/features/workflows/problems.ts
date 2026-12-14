@@ -13,6 +13,9 @@ export interface WorkflowProblem {
 	stepId?: string;
 	// Set only for a refusal of the function itself, not of a node inside it.
 	functionName?: string;
+	// Set only with `functionName`: the field of the function its location names, such
+	// as `name`, `parameters` or `result`.
+	field?: string;
 	parameter?: string;
 	// Code points into the parameter's expression.
 	position?: number;
@@ -38,6 +41,7 @@ const readIndex = (part: string | undefined) =>
 interface Located {
 	stepId?: string;
 	functionName?: string;
+	field?: string;
 	parameter?: string;
 }
 
@@ -81,6 +85,7 @@ function readLocated(location: string, form: WorkflowForm): Located {
 					: undefined;
 			return {
 				functionName: held.name,
+				...(path[1] !== undefined && { field: path[1] }),
 				...(parameter !== undefined && { parameter }),
 			};
 		}
@@ -125,6 +130,7 @@ export function placeProblem(
 		return {
 			message: error.message,
 			functionName: located.functionName,
+			...(located.field !== undefined && { field: located.field }),
 			...(parameter !== undefined && { parameter }),
 			source,
 		};
@@ -204,6 +210,7 @@ const sameProblem = (a: WorkflowProblem, b: WorkflowProblem) =>
 	a.message === b.message &&
 	a.stepId === b.stepId &&
 	a.functionName === b.functionName &&
+	a.field === b.field &&
 	a.parameter === b.parameter &&
 	a.position === b.position &&
 	a.end === b.end;

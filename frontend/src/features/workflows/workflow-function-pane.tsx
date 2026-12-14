@@ -19,7 +19,10 @@ import {
 	renameFunction,
 	setResult,
 } from "@/features/workflows/functions";
-import { keyedProblems } from "@/features/workflows/problems";
+import {
+	keyedProblems,
+	type WorkflowProblem,
+} from "@/features/workflows/problems";
 import { findFlowingAt } from "@/features/workflows/scope";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useFunctionProblems } from "@/features/workflows/use-function-problems";
@@ -41,16 +44,21 @@ import { Label } from "@/ui/label";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
+// The fields of a function the dock marks a refusal on, rather than its heading.
+const DOCK_FIELDS: ReadonlySet<string> = new Set(["name", "result"]);
+
 const AS_SELECT =
 	"flex h-7.5 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-start text-[0.9375rem]/[1.45] outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25";
 
 function FunctionName({
 	fn,
 	form,
+	problems,
 	onRename,
 }: {
 	fn: WorkflowFunction;
 	form: WorkflowForm;
+	problems: WorkflowProblem[];
 	onRename: (next: string) => void;
 }) {
 	const { t } = useLingui();
@@ -96,6 +104,11 @@ function FunctionName({
 		edit((current) => renameFunction(current, fn.name, next));
 		select(next);
 	};
+	const messages = [
+		...(refusal === undefined ? [] : [refusal]),
+		...problems.map((problem) => problem.message),
+	];
+	const isInvalid = messages.length > 0;
 	return (
 		<div className="grid gap-1.5">
 			<Label htmlFor={id}>{t`Name`}</Label>
@@ -103,8 +116,8 @@ function FunctionName({
 				{(field) => (
 					<Input
 						id={id}
-						aria-invalid={refusal !== undefined || undefined}
-						aria-describedby={refusal === undefined ? undefined : refusalId}
+						aria-invalid={isInvalid || undefined}
+						aria-describedby={isInvalid ? refusalId : undefined}
 						disabled={isReadOnly}
 						value={field.state.value}
 						spellCheck={false}
@@ -126,11 +139,20 @@ function FunctionName({
 					/>
 				)}
 			</fields.Field>
-			{refusal !== undefined && (
-				<p id={refusalId} className="text-xs text-destructive">
-					{refusal}
+			<FieldMessages id={refusalId} messages={messages} />
+		</div>
+	);
+}
+
+function FieldMessages({ id, messages }: { id: string; messages: string[] }) {
+	if (messages.length === 0) return null;
+	return (
+		<div id={id} className="grid gap-1">
+			{[...new Set(messages)].map((message) => (
+				<p key={message} className="text-xs text-destructive">
+					{message}
 				</p>
-			)}
+			))}
 		</div>
 	);
 }
@@ -151,6 +173,14 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 			? renamed.to
 			: selected;
 	const problems = useFunctionProblems(name);
+	const resultMessagesId = useId();
+	const fieldProblems = (field: string) =>
+		problems.filter(
+			(problem) => problem.parameter === undefined && problem.field === field,
+		);
+	const resultMessages = fieldProblems("result").map(
+		(problem) => problem.message,
+	);
 	const fn = form === null ? undefined : findFunction(form, name);
 	const isGone = form !== null && fn === undefined;
 	const navigate = routeApi.useNavigate();
@@ -191,7 +221,11 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 					</span>
 				</h2>
 				{keyedProblems(
-					problems.filter((problem) => problem.parameter === undefined),
+					problems.filter(
+						(problem) =>
+							problem.parameter === undefined &&
+							!DOCK_FIELDS.has(problem.field ?? ""),
+					),
 				).map(([key, problem]) => (
 					<p key={key} className="text-xs text-destructive">
 						{problem.message}
@@ -201,6 +235,7 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 			<FunctionName
 				fn={fn}
 				form={form}
+				problems={fieldProblems("name")}
 				onRename={(next) => setRenamed({ from: fn.name, to: next })}
 			/>
 			<WorkflowFunctionParameters fn={fn} problems={problems} />
@@ -209,6 +244,8 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 				<WorkflowReferenceMenu
 					scope={scope}
 					label={t`Choose what ${name} gives`}
+					invalid={resultMessages.length > 0}
+					describedBy={resultMessages.length > 0 ? resultMessagesId : undefined}
 					onPick={(picked) =>
 						edit((current) =>
 							setResult(current, name, buildReferenceValue(picked)),
@@ -234,6 +271,7 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 						/>
 					)}
 				</WorkflowReferenceMenu>
+				<FieldMessages id={resultMessagesId} messages={resultMessages} />
 			</div>
 			{uses.length > 0 && (
 				<div className="grid gap-1.5">

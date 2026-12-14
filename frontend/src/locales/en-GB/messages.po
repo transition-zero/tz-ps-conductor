@@ -10420,6 +10420,10 @@ msgstr "Show the filter"
 msgid "Show the filter, rows filtered"
 msgstr "Show the filter, rows filtered"
 
+#: src/features/workflows/workflow-problems-pill.tsx
+msgid "Show the function"
+msgstr "Show the function"
+
 #: src/features/solve/earlier-run.tsx
 msgid "Show the latest run"
 msgstr "Show the latest run"

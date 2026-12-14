@@ -556,3 +556,46 @@ test("names the function that holds a call in Used by", async () => {
 		),
 	).toBeVisible();
 });
+
+test("marks Returns and the name for a refusal of each", async () => {
+	// Arrange
+	const onResult = "add-gas gives what it does not hold.";
+	const onName = "add-gas names a step's import.";
+	let answer = 0;
+	server.use(
+		getCheckWorkflowMockHandler(() => {
+			answer += 1;
+			return {
+				code: null,
+				refusal: {
+					message: answer === 1 ? onResult : onName,
+					location:
+						answer === 1
+							? "body.workflow.functions.0.result"
+							: "body.workflow.functions.0.name",
+					step_id: null,
+					parameter: null,
+				},
+				functions: null,
+			};
+		}),
+	);
+
+	// Act
+	await open();
+	const shown = await pane();
+	const returns = await shown.findByRole("button", {
+		name: "Choose what add-gas gives",
+	});
+	await waitFor(() => expect(returns).toHaveAccessibleDescription(onResult));
+	expect(returns).toHaveAttribute("aria-invalid", "true");
+	await replaceText(
+		shown.getByRole("textbox", { name: "Default of mw" }),
+		"5{Enter}",
+	);
+
+	// Assert
+	const name = shown.getByRole("textbox", { name: "Name" });
+	await waitFor(() => expect(name).toHaveAccessibleDescription(onName));
+	expect(name).toHaveAttribute("aria-invalid", "true");
+});

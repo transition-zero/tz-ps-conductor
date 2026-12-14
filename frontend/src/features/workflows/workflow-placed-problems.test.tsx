@@ -14,6 +14,7 @@ import {
 	pressOpen,
 	RAISE_GAS,
 	RAISE_GAS_CODE,
+	TOP_UP_GAS,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
@@ -560,4 +561,26 @@ test("marks a Save step that saves to no network", async () => {
 	expect(
 		within(save).getByRole("button", { name: "As new network" }),
 	).toHaveAttribute("aria-invalid", "true");
+});
+
+test("selects the function a refusal names from the pill", async () => {
+	// Arrange
+	refuse({
+		message: "add-gas gives what it does not hold.",
+		step_id: null,
+		parameter: null,
+		location: "body.workflow.functions.0.result",
+	});
+	const { router } = await openDraft({ ...TOP_UP_GAS, name: "raise-gas" });
+	const list = await openPillList();
+
+	// Act
+	await userEvent.click(
+		within(list).getByRole("button", { name: "Show the function" }),
+	);
+
+	// Assert
+	await expect
+		.poll(() => router.state.location.search)
+		.toHaveProperty("function", "add-gas");
 });

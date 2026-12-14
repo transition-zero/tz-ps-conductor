@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { keyedProblems } from "@/features/workflows/problems";
+import { useWorkflowFunctionSelection } from "@/features/workflows/use-workflow-function-selection";
 import { useWorkflowProblemsContext } from "@/features/workflows/use-workflow-problems-context";
 import { useWorkflowReveal } from "@/features/workflows/use-workflow-reveal";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ export function WorkflowProblemsPill() {
 	const { t } = useLingui();
 	const held = useWorkflowProblemsContext();
 	const reveal = useWorkflowReveal();
+	const { select: selectFunction } = useWorkflowFunctionSelection();
 	const [open, setOpen] = useState(false);
 	if (held === null) return null;
 	const { problems, check } = held;
@@ -85,6 +87,22 @@ export function WorkflowProblemsPill() {
 										{t`Show the step`}
 									</Button>
 								)}
+								{problem.stepId === undefined &&
+									problem.functionName !== undefined && (
+										<Button
+											variant="outline"
+											size="xs"
+											className="shrink-0"
+											onClick={() => {
+												const { functionName } = problem;
+												if (functionName === undefined) return;
+												setOpen(false);
+												selectFunction(functionName);
+											}}
+										>
+											{t`Show the function`}
+										</Button>
+									)}
 							</li>
 						))}
 					</ul>
