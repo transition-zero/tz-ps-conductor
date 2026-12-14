@@ -789,3 +789,120 @@ test("keeps the step below a new function that takes nothing reading what it rea
 		$output: "head-start",
 	});
 });
+
+const SOLVING: WorkflowFunction = {
+	name: "solving",
+	parameters: [{ name: "net", type: "Network" }],
+	steps: [{ kind: "step", id: "solving-solve", step: "workflow.solve" }],
+	result: { $output: "solving-solve" },
+};
+
+test("keeps a loop's test after the copy of the use it reads", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [ADD_GAS, SOLVING],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "call",
+						id: "attempt",
+						function: "solving",
+						input: { $loop_input: {} },
+					},
+					{
+						kind: "finished_when",
+						condition: { $output: "attempt", attributes: ["is_feasible"] },
+						value: { $output: "attempt", attributes: ["network"] },
+					},
+					{ ...CHANGE, input: { $loop_input: {} } },
+				],
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "attempt");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	const loop = findNode(inlined.form, "again");
+	expect(loop?.kind === "loop_until" && loop.body).toEqual([
+		{ kind: "step", id: "solving-solve-2", step: "workflow.solve" },
+		{
+			kind: "finished_when",
+			condition: { $output: "solving-solve-2", attributes: ["is_feasible"] },
+			value: { $output: "solving-solve-2", attributes: ["network"] },
+		},
+		{ ...CHANGE, input: { $loop_input: {} } },
+	]);
+});
+
+// Two loaded networks, then a use of `fn` given the first, which is not the one above it.
+const usedOnFirst = (fn: WorkflowFunction): WorkflowForm => ({
+	...TOP_UP_GAS,
+	variables: [
+		{ name: "a", type: "NetworkRef", framework: "pypsa" },
+		{ name: "b", type: "NetworkRef", framework: "pypsa" },
+	],
+	functions: [ADD_GAS, fn],
+	steps: [
+		{ kind: "step", id: "load-a", step: "workflow.load", input: { $var: "a" } },
+		{ kind: "step", id: "load-b", step: "workflow.load", input: { $var: "b" } },
+		{
+			kind: "call",
+			id: "use",
+			function: fn.name,
+			input: { $output: "load-a" },
+		},
+	],
+});
+
+test("gives a copied first call the network the inlined use was given", () => {
+	// Arrange
+	const form = usedOnFirst({
+		...OUTER,
+		steps: [{ kind: "call", id: "outer-add", function: "add-gas" }],
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "outer-add-2")).toEqual({
+		kind: "call",
+		id: "outer-add-2",
+		function: "add-gas",
+		input: { $output: "load-a" },
+	});
+});
+
+test("refuses to inline a use given a network its function's first loop cannot start from", () => {
+	// Arrange
+	const form = usedOnFirst({
+		...OUTER,
+		steps: [
+			{
+				kind: "loop_until",
+				id: "outer-loop",
+				max_passes: 2,
+				on_limit: "stop",
+				body: [],
+			},
+		],
+		result: { $output: "outer-loop" },
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "use" });
+});

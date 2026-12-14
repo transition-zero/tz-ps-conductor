@@ -513,6 +513,21 @@ export function takeOut(form: WorkflowForm, id: string): WorkflowForm {
 	);
 }
 
+/** Puts `nodes` in place of the node `id`; a loop's test that followed it follows the last of them. */
+export function replaceNode(
+	form: WorkflowForm,
+	id: string,
+	nodes: readonly IdNode[],
+): WorkflowForm {
+	const place = findPlace(form, id);
+	if (place === undefined) return form;
+	return changeBlock(form, place.block, (held) =>
+		held.flatMap((node): WorkflowNode[] =>
+			hasId(node) && node.id === id ? [...nodes] : [node],
+		),
+	);
+}
+
 /** Swaps a node with its neighbour in its block; unchanged at the block's ends. */
 export function moveNode(
 	form: WorkflowForm,

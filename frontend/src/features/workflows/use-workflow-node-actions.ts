@@ -150,8 +150,12 @@ export function useWorkflowNodeActions(path: string) {
 			});
 			if (blockedBy !== undefined) {
 				const reader = blockedBy;
+				const fn = node?.kind === "call" ? node.function : id;
 				toast.add({
-					title: t`${id} cannot be inlined: ${reader} after it reads it.`,
+					title:
+						reader === id
+							? t`${id} cannot be inlined: the first step of ${fn} would read another network.`
+							: t`${id} cannot be inlined: ${reader} after it reads it.`,
 					type: "error",
 				});
 				return;

@@ -315,6 +315,54 @@ test("inlines a use from a call's menu", async () => {
 	});
 });
 
+test("says why a use given another network cannot be inlined before its function's loop", async () => {
+	// Arrange
+	serve({
+		...TOP_UP_GAS,
+		functions: [
+			...(TOP_UP_GAS.functions ?? []),
+			{
+				name: "looping",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [
+					{
+						kind: "loop_until",
+						id: "looping-loop",
+						max_passes: 2,
+						on_limit: "stop",
+						body: [],
+					},
+				],
+				result: { $output: "looping-loop" },
+			},
+		],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			{
+				kind: "call",
+				id: "use",
+				function: "looping",
+				input: { $output: "load" },
+			},
+		],
+	});
+	await open();
+
+	// Act
+	await pressOpen(await screen.findByRole("button", { name: "More for use" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Inline this use" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"use cannot be inlined: the first step of looping would read another network.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
 test("names inlining a call inside a function for the call, not one use", async () => {
 	// Arrange
 	serve({

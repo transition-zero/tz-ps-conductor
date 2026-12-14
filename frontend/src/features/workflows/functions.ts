@@ -30,8 +30,8 @@ import {
 	listTakenIds,
 	type Place,
 	readsPreviousIn,
+	replaceNode,
 	type StepRemoval,
-	takeOut,
 	updateNode,
 } from "@/features/workflows/form";
 import {
@@ -875,12 +875,54 @@ function pinInlinedReader(
 	}
 }
 
+// `form` with `node`, first in a copied body, reading `input` wherever it read by
+// position the function's first `Network`; undefined where it cannot, as a loop until,
+// or an If with an empty branch, which gives on what flows in.
+function pinEntry(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	node: IdNode | undefined,
+	input: WorkflowValue,
+): WorkflowForm | undefined {
+	switch (node?.kind) {
+		case undefined:
+			return form;
+		case "step":
+			return findStep(steps, node.step) === undefined ||
+				readsByPosition(node, steps)
+				? updateNode(form, node.id, (held) => ({ ...held, input }))
+				: form;
+		case "call":
+			return node.input === undefined &&
+				findInputParameter(findFunction(form, node.function)) !== undefined
+				? updateNode(form, node.id, (held) => ({ ...held, input }))
+				: form;
+		case "for_each":
+			return node.start == null
+				? updateNode(form, node.id, (held) => ({ ...held, start: input }))
+				: form;
+		case "loop_until":
+			return undefined;
+		case "condition":
+			return [node.then, node.otherwise].reduce<WorkflowForm | undefined>(
+				(pinned, branch) => {
+					const [first] = listShown(branch);
+					return pinned === undefined || first === undefined
+						? undefined
+						: pinEntry(pinned, steps, first, input);
+				},
+				form,
+			);
+	}
+}
+
 /**
  * Puts a copy of the function's steps in place of the call `callId`, under fresh ids,
  * each parameter read as the call gives it, else as its default; the first `Network` as
  * the call's input, else what flows in. Whatever read the call reads what the result
  * names, the node after it by name where it read by position; `blockedBy` names that
- * node where no value can name it, as for a loop.
+ * node where no value can name it, as for a loop, or the call where its input cannot
+ * reach the copy's first node.
  */
 export function inlineCall(
 	form: WorkflowForm,
@@ -923,20 +965,14 @@ export function inlineCall(
 		return renameNodeIds(renamed, names);
 	};
 	const nodes = listShown(copy(held.steps) as IdNode[]);
-	const [first] = nodes;
+	let next: WorkflowForm | undefined = replaceNode(form, callId, nodes);
 	if (
 		inputName !== undefined &&
 		call.input !== undefined &&
-		first !== undefined
+		JSON.stringify(call.input) !== JSON.stringify(nameFlowing(form, place))
 	)
-		if (first.kind === "step" && first.input === undefined)
-			nodes[0] = { ...first, input: call.input };
-		else if (first.kind === "for_each" && first.start == null)
-			nodes[0] = { ...first, start: call.input };
-	let next = takeOut(form, callId);
-	nodes.forEach((node, index) => {
-		next = insertNode(next, { ...place, index: place.index + index }, node);
-	});
+		next = pinEntry(next, steps, nodes[0], call.input);
+	if (next === undefined) return { blockedBy: callId };
 	const gives = copy(held.result) as WorkflowValue;
 	const reader = listShown(getBlock(form, place.block))[place.index + 1];
 	const pinned = pinInlinedReader(
