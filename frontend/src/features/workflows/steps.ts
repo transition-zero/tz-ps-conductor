@@ -26,6 +26,7 @@ import {
 	listTakenIds,
 	type NameClash,
 	type Place,
+	readCallInput,
 	readsCallByPosition,
 	SAVE_STEP,
 	setArgument,
@@ -517,7 +518,18 @@ function isInputKept(
 	const place = findPlace(form, id);
 	if (place === undefined) return true;
 	if (node?.kind === "call") {
-		if (!readsCallByPosition(form, node)) return true;
+		if (!readsCallByPosition(form, node)) {
+			const scope = findScope(form, steps, id, signatures);
+			const type =
+				scope === undefined
+					? undefined
+					: referenceType(
+							readReference(readCallInput(form, node)),
+							scope,
+							form.variables,
+						);
+			return type === undefined || isFitting(type, NETWORK);
+		}
 		const { type } = findFlowingAt(form, steps, place, signatures);
 		return type === undefined || isFitting(type, NETWORK);
 	}
@@ -549,10 +561,14 @@ function findReadFrame(
 	const place = findPlace(form, id);
 	if (place === undefined) return undefined;
 	if (node?.kind === "call") {
-		const above = readsCallByPosition(form, node)
-			? listShown(getBlock(form, place.block))[place.index - 1]
-			: undefined;
-		return above === undefined || above.kind === "step" ? undefined : above.id;
+		const named = readReference(readCallInput(form, node));
+		const read = readsCallByPosition(form, node)
+			? listShown(getBlock(form, place.block))[place.index - 1]?.id
+			: named?.kind === "output"
+				? named.step
+				: undefined;
+		const frame = read === undefined ? undefined : findNode(form, read);
+		return frame === undefined || frame.kind === "step" ? undefined : frame.id;
 	}
 	if (node?.kind !== "step") return undefined;
 	const wants = findInputParameter(findStep(steps, node.step));
