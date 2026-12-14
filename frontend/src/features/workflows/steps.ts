@@ -505,8 +505,8 @@ function findBroken(
 	return undefined;
 }
 
-// Whether the step `id` reads, by position or by name, what it takes, or what it reads is
-// unknown.
+// Whether the step `id`, or the call `id` reading by position, reads what it takes, or what
+// it reads is unknown.
 function isInputKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
@@ -515,7 +515,13 @@ function isInputKept(
 ): boolean {
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
-	if (node?.kind !== "step" || place === undefined) return true;
+	if (place === undefined) return true;
+	if (node?.kind === "call") {
+		if (!readsCallByPosition(form, node)) return true;
+		const { type } = findFlowingAt(form, steps, place, signatures);
+		return type === undefined || isFitting(type, NETWORK);
+	}
+	if (node?.kind !== "step") return true;
 	const wants = findInputParameter(findStep(steps, node.step));
 	if (wants === undefined) return true;
 	const scope = readsByPosition(node, steps)
@@ -532,8 +538,8 @@ function isInputKept(
 	return type === undefined || isFitting(type, wants.type);
 }
 
-// The frame whose output the step `id` reads: the one above it when it reads by position,
-// else the one its input names.
+// The frame whose output the step `id` reads: the one above it when it, or a call, reads by
+// position, else the one a step's input names.
 function findReadFrame(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
@@ -541,7 +547,14 @@ function findReadFrame(
 ): string | undefined {
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
-	if (node?.kind !== "step" || place === undefined) return undefined;
+	if (place === undefined) return undefined;
+	if (node?.kind === "call") {
+		const above = readsCallByPosition(form, node)
+			? listShown(getBlock(form, place.block))[place.index - 1]
+			: undefined;
+		return above === undefined || above.kind === "step" ? undefined : above.id;
+	}
+	if (node?.kind !== "step") return undefined;
 	const wants = findInputParameter(findStep(steps, node.step));
 	const named =
 		wants === undefined

@@ -12,10 +12,12 @@ import {
 	findPlace,
 	functionBlock,
 	functionOf,
+	type Gap,
 	insertNode,
 	listIds,
 	moveNode,
 	moveTo,
+	moveToGap,
 	ROOT,
 	removeFinishedWhen,
 	removeNode,
@@ -264,6 +266,30 @@ test("refuses to remove a node a loop after it reads by position", () => {
 	expect(removal).toEqual({ blockedBy: "raise-loop" });
 });
 
+test("removes a node before an If whose branches read an earlier step by name", () => {
+	// Arrange
+	const reading = (id: string): WorkflowNode => ({
+		kind: "call",
+		id,
+		function: "add-gas",
+		arguments: { net: { $output: "load" }, mw: 1 },
+	});
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			TOP_UP_GAS.steps[0] as WorkflowNode,
+			step("change", "workflow.change"),
+			conditionNode("choose", true, [reading("a")], [reading("b")]),
+		],
+	};
+
+	// Act
+	const removal = removeNode(form, "change", () => true);
+
+	// Assert
+	expect("form" in removal).toBe(true);
+});
+
 test("renames a node and every read of it", () => {
 	// Act
 	const next = renameNode(RAISE_GAS, "solve", "run");
@@ -332,6 +358,22 @@ test("finds the place of a gap by the node above it, and no place once that node
 		undefined,
 		undefined,
 	]);
+});
+
+test("finds no place for a gap whose owner lies outside its function", () => {
+	// Arrange
+	const gap: Gap = {
+		block: { function: "add-gas", owner: "top-up-loop", branch: "body" },
+		after: null,
+	};
+	const moved = moveToGap(TOP_UP_GAS, "add-gas-change", gap);
+
+	// Act
+	const place = resolveGap(TOP_UP_GAS, gap);
+
+	// Assert
+	expect(place).toBeUndefined();
+	expect(moved).toEqual(TOP_UP_GAS);
 });
 
 test("names a new node apart from an id a read still names", () => {

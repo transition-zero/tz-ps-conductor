@@ -352,6 +352,23 @@ test("adds a parameter before those with a default", () => {
 	]);
 });
 
+test("adds a parameter under a name the workflow's own module does not take", () => {
+	// Arrange
+	const form = {
+		...withParameters({ name: "net", type: "Network" }),
+		name: "value",
+	};
+
+	// Act
+	const added = addParameter(form, "add-gas");
+
+	// Assert
+	expect(findFunction(added, "add-gas")?.parameters).toEqual([
+		{ name: "net", type: "Network" },
+		{ name: "value_2", type: "float" },
+	]);
+});
+
 test("moves a parameter given a default after the required ones", () => {
 	// Arrange
 	const form = withParameters(
@@ -1416,7 +1433,7 @@ test("refuses to inline a use giving a plain value to a member of an All", () =>
 	expect(inlined).toEqual({ blockedBy: "bounded-loop", reason: "value" });
 });
 
-test("inlines a use that leaves out a parameter its function tests in an If", () => {
+test("refuses to inline a use that leaves out a parameter its function tests in an If", () => {
 	// Arrange
 	const form: WorkflowForm = {
 		...usedToChoose(true),
@@ -1430,7 +1447,7 @@ test("inlines a use that leaves out a parameter its function tests in an If", ()
 	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
 
 	// Assert
-	expect("blockedBy" in inlined).toBe(false);
+	expect(inlined).toEqual({ blockedBy: "use", reason: "unbound" });
 });
 
 test("refuses to inline a use given by name a network its function's first loop cannot start from", () => {

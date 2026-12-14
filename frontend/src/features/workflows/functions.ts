@@ -428,7 +428,10 @@ function changeSignature(
 /** Adds a parameter under a free name before the first one with a default. */
 export const addParameter = (form: WorkflowForm, fn: string): WorkflowForm =>
 	changeSignature(form, fn, (held) => {
-		const taken = new Set(held.parameters.map((parameter) => parameter.name));
+		const taken = new Set([
+			...held.parameters.map((parameter) => parameter.name),
+			...listClaimedNames(form, []),
+		]);
 		let name = NEW_PARAMETER_NAME;
 		for (let count = 2; taken.has(name); count += 1)
 			name = `${NEW_PARAMETER_NAME}_${count}`;
@@ -966,6 +969,7 @@ export function makeFunction(
 		type !== undefined &&
 		type.kind !== "network" &&
 		readsPreviousIn(
+			form,
 			node,
 			(held) =>
 				findStep(steps, held.step) === undefined ||
@@ -1161,7 +1165,8 @@ function pinInlinedReader(
 	const isRead =
 		reader.kind === "call"
 			? readsCallByPosition(next, reader)
-			: reader.kind === "loop_until" || readsPreviousIn(reader, readsPrevious);
+			: reader.kind === "loop_until" ||
+				readsPreviousIn(next, reader, readsPrevious);
 	if (!isRead) return next;
 	if (readReference(gives) === undefined) return undefined;
 	switch (reader.kind) {
@@ -1228,11 +1233,12 @@ function pinEntry(
  * - `value`: a function's result, or a field of a node that takes only a reference,
  *   which reads the call where the copy gives a plain value;
  * - `name`: the call, whose copy would take a name the generated module already gives
- *   another, as a loop test's read of the pass before does, or a function's parameter holds.
+ *   another, as a loop test's read of the pass before does, or a function's parameter holds;
+ * - `unbound`: the call, which gives no value for a parameter that has no default.
  */
 export interface InlineBlocked {
 	blockedBy: string;
-	reason: "entry" | "reader" | "last" | "loop" | "value" | "name";
+	reason: "entry" | "reader" | "last" | "loop" | "value" | "name" | "unbound";
 }
 
 /**
@@ -1283,6 +1289,11 @@ export function inlineCall(
 				: parameter.default;
 		if (value !== undefined) values.set(parameter.name, value);
 	}
+	const unbound = held.parameters.find(
+		(parameter) =>
+			!values.has(parameter.name) && !Object.hasOwn(parameter, "default"),
+	);
+	if (unbound !== undefined) return { blockedBy: callId, reason: "unbound" };
 	const loop = listNodes({ ...form, steps: held.steps, functions: [] }).find(
 		(node) =>
 			(node.kind === "loop_until" || node.kind === "for_each") &&

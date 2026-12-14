@@ -1975,6 +1975,36 @@ test("refuses a Solve above an If whose branches start with calls that read the 
 	expect(added).toEqual({ blockedBy: "check", reason: "reads" });
 });
 
+test("refuses a Solve above an If with empty branches when a call after it reads the network by position", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			conditionNode("check", true, [], []),
+			{
+				kind: "call",
+				id: "after",
+				function: "add-gas",
+				arguments: { mw: 5 },
+			},
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const added = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		named("workflow.solve"),
+		signatures,
+	);
+
+	// Assert
+	expect(added).toEqual({ blockedBy: "check", reason: "follows" });
+});
+
 test("inserts a Solve above an If whose branches start with calls that name their network", () => {
 	// Arrange
 	const call = (id: string): WorkflowNode => ({

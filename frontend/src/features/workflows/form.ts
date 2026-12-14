@@ -657,7 +657,8 @@ export function resolveGap(form: WorkflowForm, gap: Gap): Place | undefined {
 		const frame = findNode(form, owner);
 		if (
 			frame === undefined ||
-			!listBlocks(frame).some(([held]) => held === branch)
+			!listBlocks(frame).some(([held]) => held === branch) ||
+			functionOf(form, owner) !== gap.block.function
 		)
 			return undefined;
 	}
@@ -957,18 +958,23 @@ export type StepRemoval = { form: WorkflowForm } | { blockedBy: string };
  * node of each branch, and an empty branch gives it on.
  */
 export function readsPreviousIn(
+	form: WorkflowForm,
 	node: WorkflowNode,
 	readsPrevious: (node: WorkflowStepNode) => boolean,
 ): boolean {
 	switch (node.kind) {
 		case "step":
 			return node.input === undefined && readsPrevious(node);
+		case "call":
+			return readsCallByPosition(form, node);
 		case "for_each":
 			return node.start == null;
 		case "condition":
 			return [node.then, node.otherwise].some((branch) => {
 				const [first] = branch;
-				return first === undefined || readsPreviousIn(first, readsPrevious);
+				return (
+					first === undefined || readsPreviousIn(form, first, readsPrevious)
+				);
 			});
 		default:
 			return true;
@@ -1020,7 +1026,8 @@ export function removeNode(
 				inner[next] = { ...reader, start: named };
 			else if (
 				reader.kind === "loop_until" ||
-				(reader.kind === "condition" && readsPreviousIn(reader, readsPrevious))
+				(reader.kind === "condition" &&
+					readsPreviousIn(form, reader, readsPrevious))
 			)
 				blockedBy = reader.id;
 		}
