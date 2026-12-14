@@ -1373,6 +1373,35 @@ test("refuses to inline a use whose function gives a plain value to the result o
 	expect(inlined).toEqual({ blockedBy: "g", reason: "value" });
 });
 
+test("refuses to inline a use giving a variable to a function result that takes a field of it", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...usedForAFloat(undefined),
+		functions: [
+			TEN,
+			{
+				name: "g",
+				parameters: [],
+				steps: [
+					{
+						kind: "call",
+						id: "gc",
+						function: "ten",
+						arguments: { mw: { $var: "base" } },
+					},
+				],
+				result: { $output: "gc", attributes: ["p_nom"] },
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "gc");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "g", reason: "value" });
+});
+
 test("refuses to inline a use giving a plain value to the input of a step", () => {
 	// Arrange
 	const form = usedForAFloat({

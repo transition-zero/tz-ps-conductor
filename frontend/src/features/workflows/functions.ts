@@ -764,22 +764,22 @@ function findReferenceOnlyReader(
 	);
 }
 
-// The last node, the innermost of those nested, reading a field of what the node `id`
-// gives: a plain value or a `$param` or `$var` carries none, so no read can follow it.
+// The function whose result, else the last node, the innermost of those nested, reads a
+// field of what the node `id` gives: a plain value or a `$param` or `$var` carries none,
+// so no read can follow it.
 function findAttributeReader(
 	form: WorkflowForm,
 	id: string,
 ): string | undefined {
-	return listNodes(form)
-		.filter((node) =>
-			listReads(node).some(
-				(read) =>
-					read.kind === "output" &&
-					read.step === id &&
-					read.attributes.length > 0,
-			),
-		)
-		.at(-1)?.id;
+	const readsField = (read: Reference) =>
+		read.kind === "output" && read.step === id && read.attributes.length > 0;
+	return (
+		readFunctions(form).find((held) => listReads(held.result).some(readsField))
+			?.name ??
+		listNodes(form)
+			.filter((node) => listReads(node).some(readsField))
+			.at(-1)?.id
+	);
 }
 
 const LOOP_READS: ReadonlySet<Reference["kind"]> = new Set([
