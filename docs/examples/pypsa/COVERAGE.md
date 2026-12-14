@@ -201,7 +201,7 @@ infeasible set, and `n.model.format_infeasibilities()` has no equivalent.
 ### 13. Import refuses an unnamed network
 
 PyPSA's default network name is `''`. Importing such a file (sector-coupling-single-node)
-raises a `ValidationError` that names a model field, not the file. Passing `name=` to
+raises a `SourceNameRefusedError`. Its message says to pass `name`, and passing `name=` to
 `Network.load_network_file` avoids it.
 
 ### 14. No duals for a problem with integer variables
