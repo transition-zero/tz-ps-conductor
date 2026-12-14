@@ -4681,7 +4681,9 @@ components:
         id: {type: string}
         name:
           type: [string, 'null']
-          description: The name of the workflow, as the notebook gave it.
+          description: >-
+            The name the run's stored workflow has now; for a run of no stored version, the
+            name it started with.
         project:
           type: [string, 'null']
           description: >-
@@ -5038,7 +5040,9 @@ components:
         id: {type: string}
         name:
           type: [string, 'null']
-          description: The name of the workflow, as the notebook gave it.
+          description: >-
+            The name the run's stored workflow has now; for a run of no stored version, the
+            name it started with.
         project:
           type: [string, 'null']
           description: >-
