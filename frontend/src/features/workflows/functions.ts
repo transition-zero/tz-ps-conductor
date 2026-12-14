@@ -261,7 +261,12 @@ export function insertNewFunction(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	signatures: Signatures,
-): { form: WorkflowForm; id: string; name: string } | Blocked {
+):
+	| { form: WorkflowForm; id: string; name: string }
+	| Blocked
+	| { clash: NameClash } {
+	const clash = findFrameNameClash(form, "call");
+	if (clash !== undefined) return { clash };
 	const name = suggestFunctionName(form);
 	const { type } = findFlowingAt(form, steps, place, signatures);
 	const read = nameFlowing(form, place);
@@ -954,7 +959,7 @@ function readsPreviousOf(value: unknown, id: string): boolean {
  * what the node did: so where a value it reads can be no parameter or has no known
  * type, where it is a step the catalog lacks, where it reads by position what is not a
  * network, and where a loop's test reads it as it was a pass before, which the server
- * takes only of a step.
+ * takes only of a step, and where the workflow holds the name a call imports.
  */
 export function makeFunction(
 	form: WorkflowForm,
@@ -970,7 +975,8 @@ export function makeFunction(
 		place === undefined ||
 		place.block.function !== undefined ||
 		(node.kind === "step" && findStep(steps, node.step) === undefined) ||
-		readsPreviousOf(form, id)
+		readsPreviousOf(form, id) ||
+		findFrameNameClash(form, "call") !== undefined
 	)
 		return undefined;
 	const inside = new Set(listIds({ ...form, steps: [node], functions: [] }));

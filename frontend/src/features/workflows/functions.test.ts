@@ -48,7 +48,8 @@ const withoutCalls = (form: WorkflowForm): WorkflowForm => ({
 
 const insertedNewFunction = (...args: Parameters<typeof insertNewFunction>) => {
 	const added = insertNewFunction(...args);
-	if ("blockedBy" in added) throw new Error("the new function was refused");
+	if ("blockedBy" in added || "clash" in added)
+		throw new Error("the new function was refused");
 	return added;
 };
 
@@ -591,7 +592,7 @@ test("refuses a first call while a parameter holds the name a call imports", () 
 	});
 });
 
-test("gives a value a made function takes a name apart from the one a call imports", () => {
+test("refuses to make a function while an input holds the name its call imports", () => {
 	// Arrange
 	const form: WorkflowForm = {
 		...loadThenChange("raise-gas", { p_nom: { $var: "run_function" } }),
@@ -602,11 +603,31 @@ test("gives a value a made function takes a name apart from the one a call impor
 	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
 
 	// Assert
-	const body = made && findFunction(made.form, made.name);
-	expect(body?.parameters.map((parameter) => parameter.name)).toEqual([
-		"net",
-		"run_function_2",
-	]);
+	expect(made).toBeUndefined();
+});
+
+test("refuses a new function while an input holds the name its call imports", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...withoutCalls(TOP_UP_GAS),
+		variables: [{ name: "run_function", type: "float", default: 1 }],
+	};
+
+	// Act
+	const added = insertNewFunction(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		SIGNATURES,
+	);
+
+	// Assert
+	expect(added).toEqual({
+		clash: {
+			name: "run_function",
+			holder: { kind: "input", name: "run_function" },
+		},
+	});
 });
 
 test("makes a function of a step, its outside reads as parameters", () => {
@@ -946,7 +967,8 @@ test("keeps the step below a new function that takes nothing reading what it rea
 	);
 
 	// Assert
-	if ("blockedBy" in added) throw new Error("the new function was refused");
+	if ("blockedBy" in added || "clash" in added)
+		throw new Error("the new function was refused");
 	expect(findFunction(added.form, added.name)?.parameters).toEqual([]);
 	expect(findNode(added.form, "change")).toHaveProperty("input", {
 		$output: "head-start",
