@@ -94,6 +94,7 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 | 11 | [Diagnosis of an infeasible model](#11-diagnosis-of-an-infeasible-model) | No API | 1 | By hand |
 | 12 | [Periodic operating limits as series](#12-periodic-operating-limits) | Refused | 1 | None |
 | 13 | [Import refuses an unnamed network](#13-import-refuses-an-unnamed-network) | Refused | 1 | Pass `name=` |
+| 14 | [No duals for a problem with integer variables](#14-no-duals-for-a-problem-with-integer-variables) | Not reported | 1 | None needed: the values PyPSA gives are zeros |
 
 ## The gaps
 
@@ -203,6 +204,15 @@ PyPSA's default network name is `''`. Importing such a file (sector-coupling-sin
 raises a `ValidationError` that names a model field, not the file. Passing `name=` to
 `Network.load_network_file` avoids it.
 
+### 14. No duals for a problem with integer variables
+
+HiGHS answers a dual of 0 for every row of a problem with integer variables. PyPSA stores
+those zeros, so the integer solve in uc-prices gives a `marginal_price` of 0 in every
+snapshot. Conductor stores no dual for such a problem: the results hold no
+`marginal_price`, and the run's metadata says why under `duals_not_reported`. The
+objective, dispatch and commitment match PyPSA. The relaxed solve in the same example has
+duals, and its prices match.
+
 ## What works
 
 These matched PyPSA exactly and need no change:
@@ -296,5 +306,5 @@ the EEV and VSS evaluation in stochastic-optimization.
 | tracing-infeasibilities | [trace_an_infeasible_solve](tracing-infeasibilities/trace_an_infeasible_solve.ipynb) | Same status | 11 |
 | transformer-example | [optimise_transformers_with_taps_and_phase_shifts](transformer-example/optimise_transformers_with_taps_and_phase_shifts.ipynb) | Optimisation only | 6 |
 | transport-delay | [send_flow_through_a_delayed_pipeline](transport-delay/send_flow_through_a_delayed_pipeline.ipynb) | Yes | - |
-| uc-prices | [price_a_unit_commitment_market](uc-prices/price_a_unit_commitment_market.ipynb) | Yes | - |
+| uc-prices | [price_a_unit_commitment_market](uc-prices/price_a_unit_commitment_market.ipynb) | Yes | 14 |
 | unit-commitment | [commit_generators_with_operating_limits](unit-commitment/commit_generators_with_operating_limits.ipynb) | Yes | - |
