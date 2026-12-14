@@ -161,6 +161,7 @@ from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
     SeriesItem,
     SeriesPatch,
+    SeriesSource,
     SeriesStagingSpace,
     SeriesWriteSummary,
     build_series_change,
@@ -404,37 +405,41 @@ class Project:
 
     def read_series_value_differences(
         self,
-        name: str,
-        from_version_id: VersionId,
-        to_version_id: VersionId,
+        comparison: VersionComparison,
         *,
         url_tokens: Collection[str] = (),
         attributes: Collection[str] = (),
         component_names: Collection[str] = (),
     ) -> tuple[SeriesValueDifference, ...]:
-        """Each input series two versions of the network both hold whose values differ, by
-        timestep index, which ``compare_versions`` does not read. ``url_tokens``,
-        ``attributes`` and ``component_names`` narrow it as they narrow ``read_series``:
-        the read stages every series they keep, of both versions. Raises what
-        ``read_series`` raises."""
-        before = self.read_series(
-            name,
-            version_id=from_version_id,
-            url_tokens=url_tokens,
-            attributes=attributes,
-            component_names=component_names,
-        )
+        """Each input series the two versions ``comparison`` compared both hold whose
+        values differ, by timestep index, which ``compare_versions`` does not read.
+        ``url_tokens``, ``attributes`` and ``component_names`` narrow it as they narrow
+        ``read_series``: the read stages every series they keep, of both versions. On
+        PostgreSQL a network deleted and created again under its name reuses its version
+        ids, so a read of another network than the one compared raises
+        VersionNotFoundError. A url token only one version's framework declares names no
+        series both hold. Raises what ``read_series`` raises."""
+        records = (comparison.from_record, comparison.to_record)
+        kept = _list_tokens_both_or_neither_declare(url_tokens, records)
+        if url_tokens and not kept:
+            return ()
+        reads: list[NetworkSeriesRead] = []
         try:
-            after = self.read_series(
-                name,
-                version_id=to_version_id,
-                url_tokens=url_tokens,
-                attributes=attributes,
-                component_names=component_names,
-            )
+            for record in records:
+                read = self.read_series(
+                    record.key.name,
+                    version_id=record.version.version_id,
+                    url_tokens=kept,
+                    attributes=attributes,
+                    component_names=component_names,
+                )
+                reads.append(read)
+                _validate_same_network(record, read.record)
         except BaseException:
-            before.discard()
+            for read in reads:
+                read.discard()
             raise
+        before, after = reads
         return read_series_value_differences(before, after)
 
     def restore_version(
@@ -1324,7 +1329,7 @@ class Project:
     def write_series(
         self,
         name: str,
-        content: Iterable[bytes] | SeriesPatch,
+        content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource],
         *,
         title: str,
         item: SeriesItem | None = None,
@@ -1340,7 +1345,9 @@ class Project:
         ``content`` is either the bytes of the JSON body, in as many chunks as the caller
         has, or a ``SeriesPatch`` mapping already in memory. A stream keeps every number
         out of Python, because DuckDB is what reads it; a mapping cannot, because its
-        numbers are Python floats before this call.
+        numbers are Python floats before this call. ``content`` may also be a list of
+        ``SeriesSource``s, such as ``InlineSeriesPatch``, written as one change, so a
+        series two of them name is refused.
 
         A series ``content`` does not name is carried forward. ``None`` or an empty
         sequence against a name removes that series. No ``NetworkModel`` is built on
@@ -1381,8 +1388,6 @@ class Project:
             raise VersionConflictError(key, base_version_id, current)
         staging = self._build_staging(record.framework_name, staging_id)
         try:
-            if item is not None:
-                staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
             if prepare_change is not None:
                 change = prepare_change(change)
@@ -2455,6 +2460,23 @@ class ProjectFactory:
         return self.warehouse.networks.list_summaries(
             order, search=search, limit=limit, offset=offset
         )
+
+
+def _list_tokens_both_or_neither_declare(
+    url_tokens: Collection[str], records: Sequence[NetworkRecord]
+) -> list[str]:
+    """A token neither framework declares stays, so the read refuses it as unknown."""
+    declared = [
+        {component_type.url_token for component_type in spellings.declared_types}
+        if (spellings := ComponentTypeSpellings.find_for_framework(record.framework_name))
+        else set()
+        for record in records
+    ]
+    return [
+        token
+        for token in url_tokens
+        if all(token in held for held in declared) or not any(token in held for held in declared)
+    ]
 
 
 def _validate_same_network(planned: NetworkRecord, read: NetworkRecord) -> None:

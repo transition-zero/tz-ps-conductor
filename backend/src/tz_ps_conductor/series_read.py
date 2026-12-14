@@ -260,16 +260,19 @@ class SeriesValueDifference:
 
 
 _AFTER_OBJECT = "series_after"
+_BEFORE_TABLE = "staged_before"
+_AFTER_TABLE = "staged_after"
 
 
 def read_series_value_differences(
     before: NetworkSeriesRead, after: NetworkSeriesRead
 ) -> tuple[SeriesValueDifference, ...]:
     """Each series both reads staged whose values differ, sorted by url token, attribute
-    and component, matched by timestep index and by the spelling of the type each version
-    stores. Two NaN are the same value. DuckDB compares the values where they are staged,
-    so only the numbers of a series that differs become Python floats. Both reads are
-    discarded."""
+    and component, matched by url token and timestep index. Each version's series is the
+    spelling of its type that a read of that version answers, so a change of spelling
+    alone is no difference, and no series is compared twice. Two NaN are the same value.
+    DuckDB compares the values where they are staged, so only the numbers of a series
+    that differs become Python floats. Both reads are discarded."""
     from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 
     try:
@@ -282,20 +285,20 @@ def read_series_value_differences(
                     named={_AFTER_OBJECT: after.staging.staged_parquet},
                 )
             )
+            for table, read in ((_BEFORE_TABLE, before), (_AFTER_TABLE, after)):
+                _create_staged_series_table(
+                    connection, _build_staged_rows(read.index, read.staging.spellings), table
+                )
             found = connection.execute(_build_difference_query()).fetchall()
     finally:
         before.discard()
         after.discard()
-    spellings = after.staging.spellings
     differences = []
-    for component_type, component_name, attribute, *numbers in found:
-        declared = spellings.find_declared_type(component_type)
-        if declared is None:
-            continue
+    for url_token, component_name, attribute, *numbers in found:
         changed_count, first, last, maximum, mean = numbers
         differences.append(
             SeriesValueDifference(
-                SeriesItem(declared.url_token, attribute, component_name),
+                SeriesItem(url_token, attribute, component_name),
                 changed_count,
                 first,
                 last,
@@ -321,19 +324,27 @@ def _build_difference_query() -> str:
     differs = "before.value IS DISTINCT FROM after.value"
     both_finite = "isfinite(before.value) AND isfinite(after.value)"
     return f"""
-    SELECT before.component_type, before.component_name, before.attribute,
+    SELECT held_before.url_token, held_before.component_name, held_before.attribute,
         count(*) FILTER (WHERE {differs}),
         min(before.timestep_index) FILTER (WHERE {differs}),
         max(before.timestep_index) FILTER (WHERE {differs}),
         max(abs(after.value - before.value)) FILTER (WHERE {both_finite}),
         avg(after.value - before.value) FILTER (WHERE {both_finite})
     FROM read_parquet('{SERIES_URL}') AS before
+    JOIN {_BEFORE_TABLE} AS held_before
+        ON held_before.component_type = before.component_type
+       AND held_before.component_name = before.component_name
+       AND held_before.attribute = before.attribute
+    JOIN {_AFTER_TABLE} AS held_after
+        ON held_after.url_token = held_before.url_token
+       AND held_after.component_name = held_before.component_name
+       AND held_after.attribute = held_before.attribute
     JOIN read_parquet('{build_url(_AFTER_OBJECT)}') AS after
-        ON after.component_type = before.component_type
-       AND after.component_name = before.component_name
-       AND after.attribute = before.attribute
+        ON after.component_type = held_after.component_type
+       AND after.component_name = held_after.component_name
+       AND after.attribute = held_after.attribute
        AND after.timestep_index = before.timestep_index
-    GROUP BY before.component_type, before.component_name, before.attribute
+    GROUP BY held_before.url_token, held_before.component_name, held_before.attribute
     HAVING count(*) FILTER (WHERE {differs}) > 0
     """
 
@@ -414,15 +425,17 @@ def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) ->
 _STAGED_COLUMNS = ("url_token", "component_type", "component_name", "attribute")
 
 
-def _create_staged_series_table(connection: DuckDBPyConnection, rows: list[_StagedRow]) -> None:
+def _create_staged_series_table(
+    connection: DuckDBPyConnection, rows: list[_StagedRow], table: str = _STAGED_SERIES_TABLE
+) -> None:
     """One statement: ``executemany`` inserts a row at a time, and a wide network stages
     thousands of series, which cost more to insert that way than the read they serve."""
     columns = ", ".join(f"{name} VARCHAR" for name in _STAGED_COLUMNS)
-    connection.execute(f"CREATE TABLE {_STAGED_SERIES_TABLE} ({columns})")
+    connection.execute(f"CREATE TABLE {table} ({columns})")
     if rows:
         unnested = ", ".join("unnest(?::VARCHAR[])" for _ in _STAGED_COLUMNS)
         connection.execute(
-            f"INSERT INTO {_STAGED_SERIES_TABLE} SELECT {unnested}",
+            f"INSERT INTO {table} SELECT {unnested}",
             [list(column) for column in zip(*rows, strict=True)],
         )
 

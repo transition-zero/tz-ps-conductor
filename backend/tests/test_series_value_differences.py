@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import VersionId
 
-from tz_ps_conductor import Network, Project
+from tz_ps_conductor import Network, Project, VersionNotFoundError
 from tz_ps_conductor.series_patch import SeriesItem
 
 _TIMESTEP_COUNTS = (4, 600)
 """600 is past the 512 values a stored version keeps in its document, so those series sit
 in parquet, and 4 keeps them in the document."""
+_ANOTHER_NETWORK = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 @pytest.fixture(params=_TIMESTEP_COUNTS)
@@ -48,7 +51,9 @@ def test_a_series_whose_values_changed_answers_where_and_by_how_much(
     after = project.get_network_record("baseline").version.version_id
 
     # Act
-    (difference,) = project.read_series_value_differences("baseline", before, after)
+    (difference,) = project.read_series_value_differences(
+        project.compare_versions("baseline", before, after)
+    )
 
     # Assert
     assert difference.item == SeriesItem("generators", "p_max_pu", "gas")
@@ -72,9 +77,13 @@ def test_the_selection_keeps_the_series_of_other_types_out_of_the_comparison(
     after = project.get_network_record("baseline").version.version_id
 
     # Act
-    every = project.read_series_value_differences("baseline", before, after)
+    every = project.read_series_value_differences(
+        project.compare_versions("baseline", before, after)
+    )
     kept = project.read_series_value_differences(
-        "baseline", before, after, url_tokens=["generators"], component_names=["wind"]
+        project.compare_versions("baseline", before, after),
+        url_tokens=["generators"],
+        component_names=["wind"],
     )
 
     # Assert
@@ -92,7 +101,9 @@ def test_two_nan_at_one_timestep_are_the_same_value(project: Project, count: int
     after = project.get_network_record("baseline").version.version_id
 
     # Act
-    differences = project.read_series_value_differences("baseline", before, after)
+    differences = project.read_series_value_differences(
+        project.compare_versions("baseline", before, after)
+    )
 
     # Assert
     assert [difference.item.component_name for difference in differences] == ["wind"]
@@ -106,7 +117,9 @@ def test_a_value_that_becomes_nan_is_a_change_with_no_finite_difference(
     after = project.get_network_record("baseline").version.version_id
 
     # Act
-    (difference,) = project.read_series_value_differences("baseline", before, after)
+    (difference,) = project.read_series_value_differences(
+        project.compare_versions("baseline", before, after)
+    )
 
     # Assert
     assert difference.changed_count == count
@@ -122,7 +135,26 @@ def test_a_series_only_one_version_holds_is_no_difference_of_values(
     after = project.get_network_record("baseline").version.version_id
 
     # Act
-    differences = project.read_series_value_differences("baseline", before, after)
+    differences = project.read_series_value_differences(
+        project.compare_versions("baseline", before, after)
+    )
 
     # Assert
     assert differences == ()
+
+
+def test_a_network_created_again_since_the_comparison_is_refused(
+    project: Project, count: int
+) -> None:
+    # Arrange
+    before = _write(project, {"generators": {"p_max_pu": {"gas": [0.1] * count}}})
+    after = project.get_network_record("baseline").version.version_id
+    compared = project.compare_versions("baseline", before, after)
+    created_again = replace(
+        compared,
+        from_record=compared.from_record.model_copy(update={"created_at": _ANOTHER_NETWORK}),
+    )
+
+    # Act, Assert
+    with pytest.raises(VersionNotFoundError):
+        project.read_series_value_differences(created_again)
