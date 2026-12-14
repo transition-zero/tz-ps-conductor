@@ -1955,3 +1955,33 @@ test("refuses a Solve above an If whose branches start with calls that read the 
 	// Assert
 	expect(added).toEqual({ blockedBy: "check", reason: "reads" });
 });
+
+test("inserts a Solve above an If whose branches start with calls that name their network", () => {
+	// Arrange
+	const call = (id: string): WorkflowNode => ({
+		kind: "call",
+		id,
+		function: "add-gas",
+		arguments: { net: { $output: "load" }, mw: 5 },
+	});
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			conditionNode("check", true, [call("then-add")], [call("else-add")]),
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const added = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		named("workflow.solve"),
+		signatures,
+	);
+
+	// Assert
+	expect(added).not.toHaveProperty("blockedBy");
+});

@@ -912,6 +912,33 @@ test("gives a copied first step the network the inlined use was given by name", 
 	});
 });
 
+test("gives a copied first call that names its network no input beside it", () => {
+	// Arrange
+	const form = usedOnFirst({
+		...OUTER,
+		steps: [
+			{
+				kind: "call",
+				id: "outer-add",
+				function: "add-gas",
+				arguments: { net: { $param: "net" }, mw: 5 },
+			},
+		],
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "use");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "outer-add-2")).toEqual({
+		kind: "call",
+		id: "outer-add-2",
+		function: "add-gas",
+		arguments: { net: { $output: "load-a" }, mw: 5 },
+	});
+});
+
 // `ten` gives the float it is given, so a use of it with `mw: 20` gives the plain 20.
 const TEN: WorkflowFunction = {
 	name: "ten",

@@ -845,6 +845,28 @@ test("names a call that read the removed node", () => {
 	});
 });
 
+test("leaves a call that names its network without an input when the node above goes", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: TOP_UP_GAS.steps.map((node) =>
+			node.kind === "call"
+				? {
+						...node,
+						arguments: { net: { $output: "load" }, mw: 10 },
+					}
+				: node,
+		),
+	};
+
+	// Act
+	const removal = removeNode(form, "load", () => true);
+
+	// Assert
+	if (!("form" in removal)) throw new Error("the delete was refused");
+	expect(findNode(removal.form, "head-start")).not.toHaveProperty("input");
+});
+
 test("takes a function step's id as taken", () => {
 	// Act
 	const id = buildNodeId(TOP_UP_GAS, "add-gas-change");

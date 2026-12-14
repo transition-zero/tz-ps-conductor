@@ -1,3 +1,4 @@
+import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/workflowCallNode";
 import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
@@ -44,6 +45,24 @@ export const functionBlock = (name: string): BlockRef => ({
 
 const readFunctionList = (form: WorkflowForm): readonly WorkflowFunction[] =>
 	form.functions ?? [];
+
+/**
+ * Whether the call reads by position what flows in: its function takes a `Network`
+ * first, and the call gives it by neither `input` nor its name in `arguments`.
+ */
+export function readsCallByPosition(
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): boolean {
+	const [first] =
+		readFunctionList(form).find((held) => held.name === node.function)
+			?.parameters ?? [];
+	return (
+		node.input === undefined &&
+		first?.type === NETWORK_TYPE &&
+		!Object.hasOwn(node.arguments ?? {}, first.name)
+	);
+}
 
 export function hasId(node: WorkflowNode): node is IdNode {
 	return node.kind !== "finished_when";
@@ -962,10 +981,7 @@ export function removeNode(
 			if (reader.kind === "step" && reader.input === undefined) {
 				if (readsPrevious(reader)) inner[next] = { ...reader, input: named };
 			} else if (reader.kind === "call") {
-				const [first] =
-					readFunctionList(form).find((held) => held.name === reader.function)
-						?.parameters ?? [];
-				if (reader.input === undefined && first?.type === NETWORK_TYPE)
+				if (readsCallByPosition(form, reader))
 					inner[next] = { ...reader, input: named };
 			} else if (reader.kind === "for_each" && reader.start == null)
 				inner[next] = { ...reader, start: named };

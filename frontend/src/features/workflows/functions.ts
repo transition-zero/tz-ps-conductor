@@ -31,6 +31,7 @@ import {
 	listShown,
 	listTakenIds,
 	type Place,
+	readsCallByPosition,
 	readsPreviousIn,
 	replaceNode,
 	type StepRemoval,
@@ -971,8 +972,7 @@ function pinInlinedReader(
 		(findStep(steps, node.step) === undefined || readsByPosition(node, steps));
 	const isRead =
 		reader.kind === "call"
-			? reader.input === undefined &&
-				findInputParameter(findFunction(next, reader.function)) !== undefined
+			? readsCallByPosition(next, reader)
 			: reader.kind === "loop_until" || readsPreviousIn(reader, readsPrevious);
 	if (!isRead) return next;
 	if (readReference(gives) === undefined) return undefined;
@@ -1006,8 +1006,7 @@ function pinEntry(
 				? updateNode(form, node.id, (held) => ({ ...held, input }))
 				: form;
 		case "call":
-			return node.input === undefined &&
-				findInputParameter(findFunction(form, node.function)) !== undefined
+			return readsCallByPosition(form, node)
 				? updateNode(form, node.id, (held) => ({ ...held, input }))
 				: form;
 		case "for_each":

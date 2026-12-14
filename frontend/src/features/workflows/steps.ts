@@ -1,4 +1,3 @@
-import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/workflowCallNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
@@ -27,6 +26,7 @@ import {
 	listTakenIds,
 	type NameClash,
 	type Place,
+	readsCallByPosition,
 	SAVE_STEP,
 	setArgument,
 	setFinishedWhen,
@@ -424,12 +424,6 @@ export interface Blocked {
 
 const NETWORK: WorkflowStepValueType = { kind: "network", is_nullable: false };
 
-// Whether the call reads by position what flows in, as its function's first `Network`.
-const readsCallInput = (form: WorkflowForm, node: WorkflowCallNode) =>
-	node.input === undefined &&
-	form.functions?.find((held) => held.name === node.function)?.parameters[0]
-		?.type === NETWORK_TYPE;
-
 // Whether each step or call first in a block of the frame `id` that reads by position
 // takes what flows into it.
 function isReadKept(
@@ -449,7 +443,7 @@ function isReadKept(
 		const wants =
 			first?.kind === "step" && readsByPosition(first, steps)
 				? findInputParameter(findStep(steps, first.step))?.type
-				: first?.kind === "call" && readsCallInput(form, first)
+				: first?.kind === "call" && readsCallByPosition(form, first)
 					? NETWORK
 					: undefined;
 		if (wants === undefined) return true;
@@ -647,7 +641,7 @@ export function keepLowerReading(
 		}
 		case "call":
 			if (
-				readsCallInput(form, lower) &&
+				readsCallByPosition(form, lower) &&
 				!isFitting(gives, NETWORK) &&
 				read !== undefined
 			)
@@ -795,7 +789,7 @@ function pinCopy(
 				: form;
 		}
 		case "call":
-			return readsCallInput(form, node)
+			return readsCallByPosition(form, node)
 				? updateNode(form, node.id, (held) => ({ ...held, input: read }))
 				: form;
 		case "for_each":
