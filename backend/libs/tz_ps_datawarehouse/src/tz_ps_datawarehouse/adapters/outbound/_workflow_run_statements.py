@@ -3,6 +3,7 @@ database."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Final, NamedTuple
@@ -83,13 +84,17 @@ class WorkflowRunTables(NamedTuple):
 
 class WorkflowRunStatements:
     """``serialize_time`` answers a time in the form the database's time columns take, and
-    ``build_upsert`` is the database's own ``insert``, which carries ON CONFLICT."""
+    ``build_upsert`` is the database's own ``insert``, which carries ON CONFLICT.
+    ``build_version_names`` answers the rows of a JSON object of version ids to names, bound
+    as one value, as a table with the columns ``version_id`` and ``name``: a project can hold
+    more versions than a statement takes bound values."""
 
     def __init__(
         self,
         tables: WorkflowRunTables,
         serialize_time: Callable[[datetime], object],
         build_upsert: Callable[[Table], UpsertInsert],
+        build_version_names: Callable[[str], FromClause],
     ) -> None:
         self._runs = tables.runs
         self._steps = tables.steps
@@ -97,6 +102,7 @@ class WorkflowRunStatements:
         self._saves = tables.saves
         self._serialize_time = serialize_time
         self._build_upsert = build_upsert
+        self._build_version_names = build_version_names
 
     def build_run_insert(self, run: WorkflowRunRecord, idempotency_key: str | None) -> Insert:
         return self._runs.insert().values(
@@ -148,18 +154,17 @@ class WorkflowRunStatements:
     def build_run_list_query(
         self, filter: WorkflowRunFilter | None, offset: int, limit: int | None
     ) -> Select[Any]:
-        runs = self._runs
+        listed = self._build_runs_named(filter).subquery("listed")
         return (
-            select(runs)
-            .where(*self._build_columns_naming(filter))
-            .order_by(runs.c.created_at.desc(), runs.c.run_id.desc())
+            select(listed)
+            .order_by(listed.c.created_at.desc(), listed.c.run_id.desc())
             .offset(offset)
             .limit(limit)
         )
 
     def build_run_count_query(self, filter: WorkflowRunFilter | None) -> Select[Any]:
-        runs = self._runs
-        return select(func.count()).select_from(runs).where(*self._build_columns_naming(filter))
+        listed = self._build_runs_named(filter).subquery("listed")
+        return select(func.count()).select_from(listed)
 
     def build_unowned_query(self, since: float) -> Select[Any]:
         runs = self._runs
@@ -340,29 +345,22 @@ class WorkflowRunStatements:
 
     def build_saves_query(self, filter: SavedStepOutputFilter | None) -> Select[Any]:
         saves = self._saves
-        return (
-            select(saves)
-            .where(*self._build_saves_naming(filter))
-            .order_by(saves.c.saved_at, saves.c.run_id, saves.c.step_key, saves.c.network_name)
-        )
-
-    def _build_saves_naming(
-        self, filter: SavedStepOutputFilter | None
-    ) -> list[ColumnElement[bool]]:
+        order = (saves.c.saved_at, saves.c.run_id, saves.c.step_key, saves.c.network_name)
         if filter is None:
-            return []
-        saves = self._saves
+            return select(saves).order_by(*order)
+        names = filter.workflow_names_by_version if filter.workflow_name is not None else None
+        source, workflow_name = self._build_named_source(saves, names)
         named = {
             saves.c.run_id: filter.workflow_run_id,
             saves.c.project: filter.project,
-            _build_workflow_name(saves, filter.workflow_names_by_version): filter.workflow_name,
+            workflow_name: filter.workflow_name,
         }
         # A field left None is skipped, not compared: `== None` renders as IS NULL.
         columns = [column == value for column, value in named.items() if value is not None]
         if filter.spans is not None:
             inside = (self._build_columns_inside_span(span) for span in filter.spans)
             columns.append(or_(false(), *inside))
-        return columns
+        return select(saves).select_from(source).where(*columns).order_by(*order)
 
     def _build_columns_inside_span(self, span: SavedProjectSpan) -> ColumnElement[bool]:
         saves = self._saves
@@ -409,36 +407,57 @@ class WorkflowRunStatements:
     def build_beats_delete(self, before: float) -> Delete:
         return delete(self._heartbeats).where(self._heartbeats.c.beat_at < before)
 
-    def _build_columns_naming(self, filter: WorkflowRunFilter | None) -> list[ColumnElement[bool]]:
+    def _build_runs_named(self, filter: WorkflowRunFilter | None) -> Select[Any]:
+        """The runs ``filter`` keeps, with every column of a run and no order."""
+        runs = self._runs
         if filter is None:
-            return []
+            return select(runs)
+        names = (
+            filter.workflow_names_by_version
+            if filter.workflow_name is not None or filter.is_latest_of_each_workflow
+            else None
+        )
+        source, workflow_name = self._build_named_source(runs, names)
         columns: list[ColumnElement[bool]] = []
         # A project left None is skipped, not compared: `== None` renders as IS NULL.
         if filter.project is not None:
-            columns.append(self._runs.c.project == filter.project)
-        names = filter.workflow_names_by_version
+            columns.append(runs.c.project == filter.project)
         if filter.workflow_name is not None:
-            columns.append(_build_workflow_name(self._runs, names) == filter.workflow_name)
-        if filter.is_latest_of_each_workflow:
-            columns.extend(self._build_latest_of_each_workflow(names))
-        return columns
-
-    def _build_latest_of_each_workflow(
-        self, names: Mapping[str, str] | None
-    ) -> list[ColumnElement[bool]]:
-        runs = self._runs
-        newer = runs.alias("newer")
+            columns.append(workflow_name == filter.workflow_name)
+        if not filter.is_latest_of_each_workflow:
+            return select(runs).select_from(source).where(*columns)
         # The tie on created_at falls to run_id, as the list's order does.
-        is_newer = or_(
-            newer.c.created_at > runs.c.created_at,
-            and_(newer.c.created_at == runs.c.created_at, newer.c.run_id > runs.c.run_id),
+        rank = (
+            func.row_number()
+            .over(
+                partition_by=(runs.c.project, workflow_name),
+                order_by=(runs.c.created_at.desc(), runs.c.run_id.desc()),
+            )
+            .label("latest_rank")
         )
-        newer_run_of_workflow = select(newer.c.run_id).where(
-            _build_workflow_name(newer, names) == _build_workflow_name(runs, names),
-            newer.c.project.is_not_distinct_from(runs.c.project),
-            is_newer,
+        ranked = (
+            select(runs, rank)
+            .select_from(source)
+            .where(*columns, runs.c.workflow_name.is_not(None))
+            .subquery("ranked")
         )
-        return [runs.c.workflow_name.is_not(None), ~newer_run_of_workflow.exists()]
+        return select(*(ranked.c[column.name] for column in runs.columns)).where(
+            ranked.c.latest_rank == 1
+        )
+
+    def _build_named_source(
+        self, table: Table, names: Mapping[str, str] | None
+    ) -> tuple[FromClause, ColumnElement[str | None]]:
+        """``table`` joined to ``names``, and the name a row reads under: its version's name
+        in ``names``, else the one it recorded."""
+        recorded: ColumnElement[str | None] = table.c.workflow_name
+        if not names:
+            return table, recorded
+        version_names = self._build_version_names(json.dumps(dict(names)))
+        source = table.outerjoin(
+            version_names, version_names.c.version_id == table.c.workflow_version_id
+        )
+        return source, func.coalesce(version_names.c.name, recorded)
 
     def _build_held_update(
         self, run_id: str, held_by: str | None, values: dict[str, Any]
@@ -469,13 +488,3 @@ class WorkflowRunStatements:
 
     def _build_now(self) -> object:
         return self._serialize_time(datetime.now(UTC))
-
-
-def _build_workflow_name(
-    table: FromClause, names: Mapping[str, str] | None
-) -> ColumnElement[str | None]:
-    """The name a row reads under: its version's name in ``names``, else the one it recorded."""
-    recorded: ColumnElement[str | None] = table.c.workflow_name
-    if not names:
-        return recorded
-    return case(dict(names), value=table.c.workflow_version_id, else_=recorded)

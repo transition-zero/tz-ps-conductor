@@ -986,6 +986,54 @@ def test_the_latest_run_of_each_workflow_reads_under_the_name_it_has_now(
     assert [run.run_id for run in listed] == ["late", "gone", "price"]
 
 
+# More versions than either database takes bound values in one statement, at one value each.
+_MANY_VERSIONS = {f"v{number}": "raise-gas-price" for number in range(40_000)}
+
+
+def _write_runs_of_a_workflow_with_many_versions(
+    write_row: Callable[[dict[str, Any]], None],
+) -> None:
+    write_row({**_build_workflow_row("before", "raise-gas", 0), "workflow_version_id": "v1"})
+    write_row(_build_workflow_row("notebook", "raise-gas", 1))
+    write_row(
+        {**_build_workflow_row("after", "raise-gas-price", 2), "workflow_version_id": "v39999"}
+    )
+
+
+def test_the_runs_of_a_workflow_with_more_versions_than_a_statement_binds_are_listed(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_workflow_with_many_versions(write_workflow_run_row)
+    renamed = WorkflowRunFilter(
+        project="Demo", workflow_name="raise-gas-price", workflow_names_by_version=_MANY_VERSIONS
+    )
+
+    # Act
+    listed = store.list(renamed)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["after", "before"]
+    assert store.read_count(renamed) == 2
+
+
+def test_the_latest_runs_of_workflows_with_more_versions_than_a_statement_binds_are_listed(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_workflow_with_many_versions(write_workflow_run_row)
+    latest = WorkflowRunFilter(
+        project="Demo", is_latest_of_each_workflow=True, workflow_names_by_version=_MANY_VERSIONS
+    )
+
+    # Act
+    listed = store.list(latest)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["after", "notebook"]
+    assert store.read_count(latest) == 2
+
+
 def test_a_second_run_with_one_id_is_refused_though_the_workflow_has_a_live_run(
     store: WorkflowRunStore,
 ) -> None:
@@ -1657,6 +1705,29 @@ def test_a_save_of_a_stored_version_reads_under_the_name_its_workflow_has_now(
 
     # Assert
     assert listed == {"raise-gas-price": [renamed], "raise-gas": [notebook]}
+
+
+def test_the_saves_of_a_workflow_with_more_versions_than_a_statement_binds_are_listed(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _end_run(store)
+    saved = _build_save("solve", "data-centre-160").model_copy(
+        update={"workflow_name": "raise-gas", "workflow_version_id": "v39999"}
+    )
+    store.record_saved_step_output(saved)
+
+    # Act
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(
+            project="Demo",
+            workflow_name="raise-gas-price",
+            workflow_names_by_version=_MANY_VERSIONS,
+        )
+    )
+
+    # Assert
+    assert listed == [saved]
 
 
 def test_a_recorded_save_reads_back_with_its_run_its_step_and_its_version(
