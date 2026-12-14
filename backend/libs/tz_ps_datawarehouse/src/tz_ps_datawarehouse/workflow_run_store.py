@@ -20,7 +20,8 @@ class WorkflowRunFilter(BaseModel):
     nothing, so a filter with no project keeps a run that names no project too.
     ``is_latest_of_each_workflow`` keeps only the newest run of each workflow name in each
     project, and no run that names no workflow. ``is_live`` keeps only the runs that are
-    queued or running.
+    queued or running. ``is_without_first_version`` keeps only the runs that name no first
+    version of a stored workflow.
 
     ``workflow_names_by_version`` maps each version of the stored workflows to the name its
     workflow is stored under now. A run of one of those versions reads under that name, for
@@ -35,6 +36,7 @@ class WorkflowRunFilter(BaseModel):
     workflow_name: str | None = None
     is_latest_of_each_workflow: bool = False
     is_live: bool = False
+    is_without_first_version: bool = False
     workflow_names_by_version: Mapping[str, str] | None = None
     workflow_version_ids: frozenset[str] | None = None
 

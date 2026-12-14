@@ -52,13 +52,13 @@ from tz_ps_datawarehouse.workflow_run_store import (
 logger = logging.getLogger(__name__)
 
 
-def _build_version_names(names_json: str) -> FromClause:
+def _build_version_names(names_json: str, name: str) -> FromClause:
     # Materialized, SQLite indexes the rows once; inlined, it reads the whole JSON again for
     # each run it joins.
     entries = func.json_each(literal(names_json, String)).table_valued("key", "value")
     return (
         select(entries.c.key.label("version_id"), entries.c.value.label("name"))
-        .cte("version_names")
+        .cte(name)
         .prefix_with("MATERIALIZED")
     )
 

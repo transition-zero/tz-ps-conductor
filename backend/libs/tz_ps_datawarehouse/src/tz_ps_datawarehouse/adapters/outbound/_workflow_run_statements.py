@@ -86,15 +86,16 @@ class WorkflowRunStatements:
     """``serialize_time`` answers a time in the form the database's time columns take, and
     ``build_upsert`` is the database's own ``insert``, which carries ON CONFLICT.
     ``build_version_names`` answers the rows of a JSON object of version ids to names, bound
-    as one value, as a table with the columns ``version_id`` and ``name``: a project can hold
-    more versions than a statement takes bound values."""
+    as one value, as a table of the given name with the columns ``version_id`` and ``name``:
+    a project can hold more versions than a statement takes bound values. One statement
+    holds two such tables, so each takes a name of its own."""
 
     def __init__(
         self,
         tables: WorkflowRunTables,
         serialize_time: Callable[[datetime], object],
         build_upsert: Callable[[Table], UpsertInsert],
-        build_version_names: Callable[[str], FromClause],
+        build_version_names: Callable[[str, str], FromClause],
     ) -> None:
         self._runs = tables.runs
         self._steps = tables.steps
@@ -430,6 +431,8 @@ class WorkflowRunStatements:
             columns.append(workflow_name == filter.workflow_name)
         if filter.is_live:
             columns.append(runs.c.status.in_(_LIVE_STATUSES))
+        if filter.is_without_first_version:
+            columns.append(runs.c.workflow_first_version_id.is_(None))
         if filter.workflow_version_ids is not None:
             columns.append(self._build_version_membership(runs, filter.workflow_version_ids))
         if not filter.is_latest_of_each_workflow:
@@ -461,7 +464,7 @@ class WorkflowRunStatements:
         recorded: ColumnElement[str | None] = table.c.workflow_name
         if not names:
             return table, recorded
-        version_names = self._build_version_names(json.dumps(dict(names)))
+        version_names = self._build_version_names(json.dumps(dict(names)), "version_names")
         source = table.outerjoin(
             version_names, version_names.c.version_id == table.c.workflow_version_id
         )
@@ -474,8 +477,10 @@ class WorkflowRunStatements:
         limit."""
         if not version_ids:
             return false()
-        version_names = self._build_version_names(json.dumps(dict.fromkeys(version_ids, "")))
-        return table.c.workflow_version_id.in_(select(version_names.c.version_id))
+        members = self._build_version_names(
+            json.dumps(dict.fromkeys(version_ids, "")), "version_members"
+        )
+        return table.c.workflow_version_id.in_(select(members.c.version_id))
 
     def _build_held_update(
         self, run_id: str, held_by: str | None, values: dict[str, Any]

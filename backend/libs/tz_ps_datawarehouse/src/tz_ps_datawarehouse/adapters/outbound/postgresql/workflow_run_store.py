@@ -61,13 +61,11 @@ def _serialize_time(at: datetime) -> datetime:
     return at
 
 
-def _build_version_names(names_json: str) -> FromClause:
+def _build_version_names(names_json: str, name: str) -> FromClause:
     entries = func.jsonb_each_text(cast(literal(names_json, Text), JSONB)).table_valued(
         "key", "value"
     )
-    return select(entries.c.key.label("version_id"), entries.c.value.label("name")).subquery(
-        "version_names"
-    )
+    return select(entries.c.key.label("version_id"), entries.c.value.label("name")).subquery(name)
 
 
 STATEMENTS: Final = WorkflowRunStatements(

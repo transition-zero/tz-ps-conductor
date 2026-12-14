@@ -94,13 +94,12 @@ class RunArguments:
 @dataclass(frozen=True)
 class RunFromArguments:
     """``project`` and ``workflow_name`` are the key of the stored workflow the caller opened,
-    and are ``None`` for a run of a builder. They are the check that the earlier run is a run
-    of that workflow, and ``project`` is also the project the run itself runs in; a run of a
-    builder runs in the project of the run it continues. The name is the name the workflow is
-    stored under, which a move leaves behind in the code of the versions it took, so it is not
-    the name the graph holds. The version is the one the new run records, and a run of a
-    builder records none, because the code that runs is the builder's. The first version and
-    the versions are the workflow's, as ``RunArguments`` describes."""
+    and are ``None`` for a run of a builder. ``project`` is also the project the run itself
+    runs in; a run of a builder runs in the project of the run it continues. The earlier run
+    is checked against the versions of the workflow, and against the graph's name only for a
+    builder. The version is the one the new run records, and a run of a builder records none,
+    because the code that runs is the builder's. The first version and the versions are the
+    workflow's, as ``RunArguments`` describes."""
 
     step_key: object
     values: Mapping[str, object]
@@ -392,12 +391,16 @@ def _validate_no_live_run_without_a_first_version(
     # Keyed on the versions alone: a rename of the project since leaves such a run under the
     # project name it recorded.
     live = get_workflow_run_store().list(
-        WorkflowRunFilter(is_live=True, workflow_version_ids=arguments.workflow_version_ids)
+        WorkflowRunFilter(
+            is_live=True,
+            is_without_first_version=True,
+            workflow_version_ids=arguments.workflow_version_ids,
+        ),
+        limit=1,
     )
-    for record in live:
-        if record.request.workflow_first_version_id is None:
-            key = WorkflowKey(project, _read_workflow_name(graph, arguments))
-            raise WorkflowRunInProgressError(key, record.run_id)
+    if live:
+        key = WorkflowKey(project, _read_workflow_name(graph, arguments))
+        raise WorkflowRunInProgressError(key, live[0].run_id)
 
 
 def _build_handle(store: WorkflowRunStore, record: WorkflowRunRecord) -> WorkflowRun:

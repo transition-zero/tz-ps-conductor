@@ -954,6 +954,24 @@ def test_a_filter_of_live_runs_keeps_the_queued_and_the_running_runs_and_no_ende
     assert store.read_count(live) == 2
 
 
+def test_a_filter_without_a_first_version_keeps_the_runs_that_name_none(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("legacy", "raise-gas", 0))
+    write_workflow_run_row(
+        {**_build_workflow_row("first", "raise-gas", 1), "workflow_first_version_id": "a07e11"}
+    )
+    legacy = WorkflowRunFilter(is_without_first_version=True)
+
+    # Act
+    listed = store.list(legacy)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["legacy"]
+    assert store.read_count(legacy) == 1
+
+
 _RAISE_GAS_IN_DEMO = WorkflowRunFilter(project="Demo", workflow_name="raise-gas")
 
 
@@ -1112,6 +1130,26 @@ def test_a_filter_of_versions_keeps_the_runs_of_those_versions_under_any_project
     assert [run.run_id for run in listed] == ["renamed", "demo"]
     assert store.read_count(versions) == 2
     assert store.list(WorkflowRunFilter(workflow_version_ids=frozenset())) == []
+
+
+def test_a_filter_of_names_and_versions_together_keeps_the_runs_of_both(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_renamed_workflow(write_workflow_run_row)
+    both = WorkflowRunFilter(
+        project="Demo",
+        workflow_name="raise-gas-price",
+        workflow_names_by_version=_RENAMED_IN_DEMO,
+        workflow_version_ids=frozenset({"v1", "v9"}),
+    )
+
+    # Act
+    listed = store.list(both)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["before"]
+    assert store.read_count(both) == 1
 
 
 def test_a_filter_of_more_versions_than_a_statement_binds_keeps_their_runs(
