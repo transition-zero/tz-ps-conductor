@@ -447,6 +447,29 @@ test("drops a refused default once the parameter's type admits it", async () => 
 	);
 });
 
+test("drops a refused default once an undo changes the parameter's type", async () => {
+	// Arrange
+	await open();
+	const shown = await pane();
+	await pressOpen(await shown.findByRole("combobox", { name: "Type of mw" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Whole number" }),
+	);
+	await typeIn(
+		await shown.findByRole("textbox", { name: "Default of mw" }),
+		"1.5{Enter}",
+	);
+	expect(await shown.findByText("Enter a whole number.")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(shown.queryByText("Enter a whole number.")).not.toBeInTheDocument(),
+	);
+});
+
 test("chooses what the function gives", async () => {
 	// Arrange
 	await open();

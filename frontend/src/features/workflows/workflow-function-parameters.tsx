@@ -81,10 +81,13 @@ function ParameterRow({
 	useEffect(() => {
 		fields.setFieldValue("name", name);
 	}, [fields, name]);
+	// An undo or redo that changes only the type must also drop the default's refusal.
+	const stored = JSON.stringify([type, heldText]);
 	useEffect(() => {
-		fields.setFieldValue("default", heldText);
+		const [, text] = JSON.parse(stored) as [string, string];
+		fields.setFieldValue("default", text);
 		setDefaultRefusal(undefined);
-	}, [fields, heldText]);
+	}, [fields, stored]);
 	const isKnownType = types.some((each) => each.name === type);
 	const typeItems = [
 		...types.map((each) => ({ value: each.name, label: each.label })),
