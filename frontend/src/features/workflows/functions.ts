@@ -828,6 +828,8 @@ function listPreviousNames(value: unknown): string[] {
 	return Object.values(value).flatMap(listPreviousNames);
 }
 
+const python = (name: string) => name.replaceAll("-", "_");
+
 // The names a parameter cannot take, since the generated module claims them: the
 // workflow's, a function's (`added` is one about to be), a step's output and a loop's
 // pass function, what a loop's test reads of the pass before, those every loop's body
@@ -837,7 +839,6 @@ function listClaimedNames(
 	steps: readonly WorkflowStepDescription[],
 	added?: string,
 ): Set<string> {
-	const python = (name: string) => name.replaceAll("-", "_");
 	const nodes = listNodes(form);
 	return new Set([
 		python(form.name),
@@ -912,8 +913,32 @@ export function makeFunction(
 		type?.kind === "network" &&
 		(node.kind !== "step" || readsByPosition(node, steps));
 	const scope = findScope(form, steps, id, signatures) ?? { outputs: [] };
-	const name = suggestFunctionName(form, id, listImportNames(steps));
+	const name = suggestFunctionName(
+		form,
+		id,
+		new Set([
+			...listImportNames(steps),
+			...[...listClaimedNames(form, steps)].map((claimed) =>
+				claimed.replaceAll("_", "-"),
+			),
+		]),
+	);
+	const taken = listTakenIds(form, functionBlock(name));
+	const names = new Map<string, string>();
+	for (const inner of listNodes({ ...form, steps: [node], functions: [] }))
+		if (inner.id === id || RESERVED_IN_FUNCTION.includes(inner.id)) {
+			const next = buildNodeId(form, inner.id, taken, inner.kind);
+			taken.add(next);
+			names.set(inner.id, next);
+		}
 	const claimed = listClaimedNames(form, steps, name);
+	for (const inner of listNodes({ ...form, steps: [node], functions: [] })) {
+		const next = names.get(inner.id);
+		if (next === undefined) continue;
+		claimed.add(`${python(next)}_output`);
+		if (inner.kind === "loop_until" || inner.kind === "for_each")
+			claimed.add(`${python(next)}_pass`);
+	}
 	let parameters: WorkflowFunctionParameter[] = readsFlowing
 		? [
 				{
@@ -952,14 +977,6 @@ export function makeFunction(
 			...parameters.filter((parameter) => parameter.name === input.name),
 			...parameters.filter((parameter) => parameter.name !== input.name),
 		];
-	const taken = listTakenIds(form, functionBlock(name));
-	const names = new Map<string, string>();
-	for (const inner of listNodes({ ...form, steps: [node], functions: [] }))
-		if (inner.id === id || RESERVED_IN_FUNCTION.includes(inner.id)) {
-			const next = buildNodeId(form, inner.id, taken, inner.kind);
-			taken.add(next);
-			names.set(inner.id, next);
-		}
 	const innerId = names.get(id) ?? id;
 	let body: unknown = mapped;
 	for (const [from, to] of names) body = renameOutputReads(body, from, to);

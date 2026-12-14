@@ -1645,6 +1645,28 @@ test("takes a value that is never null as a parameter", () => {
 	});
 });
 
+test("names a made function apart from a step's generated output", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...loadThenChange("raise-gas", { p_nom: 5 }),
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{
+				kind: "step",
+				id: "load-output",
+				step: "workflow.change",
+				keywords: { component_type: "Generator", name: "gas", p_nom: 5 },
+			},
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "load-output", new Map());
+
+	// Assert
+	expect(made?.name).toBe("load-output-2");
+});
+
 test("gives a value a made function takes a name the generated module leaves free", () => {
 	// Arrange
 	const form = loadThenChange("gas-price", { p_nom: { $var: "gas_price" } });
