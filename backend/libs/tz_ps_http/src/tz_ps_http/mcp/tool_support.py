@@ -391,4 +391,4 @@ def _build_series_refusal_text(failure: SeriesChangeRefusedError) -> str:
     named = failure.refused[:_NAMED_SERIES_REFUSALS]
     causes = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
     left = len(failure.refused) - len(named)
-    return f"{failure}: {causes}" + (f"; and {left} more" if left else "")
+    return f"{failure}: {causes}" + (f"; and {left:,} more" if left else "")

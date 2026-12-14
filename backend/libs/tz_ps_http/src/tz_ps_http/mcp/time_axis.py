@@ -201,12 +201,6 @@ def read_csv_labels(file: Path, column: str | int) -> list[str]:
     return labels
 
 
-def read_csv_rows(file: Path) -> list[tuple[int, list[str]]]:
-    """Each row with its number in the file, from 1, less the blank rows at its end."""
-    text = _read_csv_text(file)
-    return _parse_csv_rows(text, _parse_delimiter(text))
-
-
 def _read_csv_text(file: Path) -> str:
     path = str(file)
     if not file.is_file():
@@ -413,7 +407,7 @@ def _parse_delimiter(text: str) -> str:
 
 
 def _parse_cell(row: list[str], index: int) -> str:
-    return normalise_cell(row[index].strip()) if index < len(row) else ""
+    return _normalise_cell(row[index].strip()) if index < len(row) else ""
 
 
 def _is_header(first: str, second: str | None, below: Sequence[str], *, semicolon: bool) -> bool:
@@ -517,5 +511,5 @@ def _parse_column_labels(
     return labels
 
 
-def normalise_cell(text: str) -> str:
+def _normalise_cell(text: str) -> str:
     return text[1:] if _GUARDED.match(text) else text
