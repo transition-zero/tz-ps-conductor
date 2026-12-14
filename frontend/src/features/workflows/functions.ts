@@ -428,9 +428,9 @@ function changeSignature(
 				...node.arguments,
 				[before]: node.input,
 			});
-		if (after === undefined || call.arguments?.[after] === undefined)
-			return call;
-		const { [after]: input, ...others } = call.arguments;
+		const given = call.arguments ?? {};
+		if (after === undefined || !Object.hasOwn(given, after)) return call;
+		const { [after]: input, ...others } = given;
 		return { ...withArguments(call, others), input };
 	});
 }

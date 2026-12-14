@@ -254,6 +254,43 @@ test("drops each call's input when the first parameter stops being a Network", (
 	});
 });
 
+test("leaves a call giving no argument for the parameter that becomes the Network without an input", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				name: "add-gas",
+				parameters: [
+					{ name: "constructor", type: "str", default: "x" },
+					{ name: "mw", type: "float" },
+				],
+				steps: [],
+				result: null,
+			},
+		],
+		steps: [
+			{
+				kind: "call",
+				id: "head-start",
+				function: "add-gas",
+				arguments: { mw: 20 },
+			},
+		],
+	};
+
+	// Act
+	const retyped = setParameterType(form, "add-gas", "constructor", "Network");
+
+	// Assert
+	expect(findNode(retyped, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+		arguments: { mw: 20 },
+	});
+});
+
 test("moves a call's argument to its input when a Network comes first", () => {
 	// Arrange
 	const form = {
