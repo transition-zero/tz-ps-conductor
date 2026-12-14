@@ -829,9 +829,10 @@ function readsPreviousOf(value: unknown, id: string): boolean {
  * under the node's id, so what read the node reads the call. Each value it read from
  * outside becomes a parameter the call gives, and a network flowing into it the first,
  * `net`; its output is the result. Undefined unless the call is sure to read and give
- * what the node did: so where a value it reads can be no parameter, where it is a step
- * the catalog lacks, where it reads by position what is not a network, and where a
- * loop's test reads it as it was a pass before, which the server takes only of a step.
+ * what the node did: so where a value it reads can be no parameter or has no known
+ * type, where it is a step the catalog lacks, where it reads by position what is not a
+ * network, and where a loop's test reads it as it was a pass before, which the server
+ * takes only of a step.
  */
 export function makeFunction(
 	form: WorkflowForm,
