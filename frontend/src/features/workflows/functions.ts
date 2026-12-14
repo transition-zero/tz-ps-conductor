@@ -1040,17 +1040,30 @@ export function makeFunction(
 							.map((read) => read.attributes)
 					: [],
 			);
-			const next = buildNodeId(form, inner.id, taken, inner.kind, reads, held);
+			const next = buildNodeId(
+				form,
+				inner.id,
+				taken,
+				inner.kind,
+				reads,
+				new Set([...held, python(name)]),
+			);
 			taken.add(next);
 			names.set(inner.id, next);
 		}
 	const claimed = listClaimedNames(form, steps, name);
-	for (const inner of listNodes({ ...form, steps: [node], functions: [] })) {
+	for (const inner of inners) {
 		const next = names.get(inner.id);
-		if (next === undefined) continue;
-		claimed.add(`${python(next)}_output`);
-		if (inner.kind === "loop_until" || inner.kind === "for_each")
-			claimed.add(`${python(next)}_pass`);
+		if (next !== undefined) {
+			claimed.add(`${python(next)}_output`);
+			if (inner.kind === "loop_until" || inner.kind === "for_each")
+				claimed.add(`${python(next)}_pass`);
+		}
+		if (inner.kind === "loop_until")
+			for (const read of listPreviousReads(inner.body))
+				claimed.add(
+					namePrevious({ ...read, step: names.get(read.step) ?? read.step }),
+				);
 	}
 	let parameters: WorkflowFunctionParameter[] = readsFlowing
 		? [

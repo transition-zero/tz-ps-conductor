@@ -1743,6 +1743,34 @@ test("renames a step called output inside the frame it makes a function of", () 
 	]);
 });
 
+test("renames a step called output past the name its frame's function takes", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [ADD_GAS],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			conditionNode("output-2-output", true, [{ ...CHANGE, id: "output" }]),
+		],
+	};
+
+	// Act
+	const made = makeFunction(
+		form,
+		WORKFLOW_STEPS,
+		"output-2-output",
+		SIGNATURES,
+	);
+
+	// Assert
+	const body =
+		made === undefined ? undefined : findFunction(made.form, made.name);
+	const [frame] = body?.steps ?? [];
+	expect(frame?.kind === "condition" && frame.then).toEqual([
+		{ ...CHANGE, id: "output-3" },
+	]);
+});
+
 const GIVES_FIRST: WorkflowFunction = {
 	name: "gives-first",
 	parameters: [{ name: "net", type: "Network" }],
@@ -2177,6 +2205,63 @@ test("gives a value a made function takes a name apart from a loop test's read o
 	expect(body?.parameters.map((parameter) => parameter.name)).toContain(
 		"previous_is_feasible_2",
 	);
+});
+
+test("gives a value a made function takes a name apart from a renamed loop test's read of the pass before", () => {
+	// Arrange
+	const readsSolve = (id: string): WorkflowNode => ({
+		kind: "step",
+		id,
+		step: "workflow.change",
+		input: { $output: "load" },
+		keywords: {
+			component_type: "Generator",
+			name: "gas",
+			p_nom: { $output: "previous-recorded-2", attributes: ["is_feasible"] },
+		},
+	});
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{ kind: "step", id: "previous-recorded-2", step: "workflow.solve" },
+			conditionNode(
+				"check",
+				true,
+				[
+					readsSolve("then-change"),
+					{
+						kind: "loop_until",
+						id: "again",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [
+							{ kind: "step", id: "recorded", step: "workflow.solve" },
+							{
+								kind: "finished_when",
+								condition: {
+									$previous: {
+										$output: "recorded",
+										attributes: ["is_feasible"],
+									},
+								},
+								value: { $output: "recorded", attributes: ["network"] },
+							},
+						],
+					},
+				],
+				[readsSolve("else-change")],
+			),
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "check", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	const names = body?.parameters.map((parameter) => parameter.name) ?? [];
+	expect(names).toContain("previous_recorded_2_is_feasible_2");
 });
 
 test("makes no function of a step that reads a value of a type no check has given", () => {
