@@ -1268,3 +1268,48 @@ test("makes no function of a step the catalog does not list", () => {
 	// Assert
 	expect(made).toBeUndefined();
 });
+
+const loadThenChange = (name: string, keywords: Record<string, unknown>) =>
+	({
+		...RAISE_GAS,
+		name,
+		steps: [
+			...RAISE_GAS.steps.slice(0, 1),
+			{
+				kind: "step",
+				id: "change",
+				step: "workflow.change",
+				keywords: { component_type: "Generator", name: "gas", ...keywords },
+			},
+		],
+	}) as WorkflowForm;
+
+test("gives the network a made function takes a name the generated module leaves free", () => {
+	// Arrange
+	const form = loadThenChange("net", { p_nom: 5 });
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	expect(body?.parameters).toEqual([{ name: "net_2", type: "Network" }]);
+});
+
+test("gives a value a made function takes a name the generated module leaves free", () => {
+	// Arrange
+	const form = loadThenChange("gas-price", { p_nom: { $var: "gas_price" } });
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	expect(body?.parameters.map((parameter) => parameter.name)).toEqual([
+		"net",
+		"gas_price_2",
+	]);
+	expect(made && findNode(made.form, "change")).toHaveProperty("arguments", {
+		gas_price_2: { $var: "gas_price" },
+	});
+});

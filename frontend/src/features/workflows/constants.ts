@@ -38,6 +38,14 @@ export const LOOP_FUNCTION_NAMES: readonly string[] = [
 	"for-each",
 ];
 
+// The names the generated module gives the input, the item and the pass number of a
+// loop's body.
+export const LOOP_BODY_NAMES: readonly string[] = [
+	"loop_input",
+	"loop_item",
+	"current_pass",
+];
+
 // The parameter type a function takes for a value of each catalog kind.
 export const PARAMETER_TYPE_OF_KIND: Readonly<Record<string, string>> = {
 	network: NETWORK_TYPE,
