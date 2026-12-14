@@ -522,3 +522,37 @@ test("keeps a text default exactly, an empty one included", async () => {
 		default: "",
 	});
 });
+
+test("names the function that holds a call in Used by", async () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			...(TOP_UP_GAS.functions ?? []),
+			{
+				name: "outer",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [
+					{
+						kind: "call",
+						id: "outer-add",
+						function: "add-gas",
+						arguments: { mw: 5 },
+					},
+				],
+				result: { $output: "outer-add" },
+			},
+		],
+	};
+	server.use(getGetWorkflowMockHandler(storedWorkflow("top-up-gas", form, 2)));
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await (await pane()).findByText(
+			"head-start · top-up-loop › top-up · outer › outer-add",
+		),
+	).toBeVisible();
+});

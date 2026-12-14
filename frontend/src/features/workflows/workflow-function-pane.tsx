@@ -7,6 +7,7 @@ import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/work
 import { useEffect, useId, useState } from "react";
 import {
 	functionBlock,
+	functionOf,
 	listNodes,
 	listOwners,
 } from "@/features/workflows/form";
@@ -172,9 +173,14 @@ export function WorkflowFunctionPane({ name: selected }: { name: string }) {
 		signatures,
 	);
 	const result = readReference(fn.result);
-	const uses = listCalls(form, name).map((call) =>
-		[...listOwners(form, call).reverse(), call].join(" › "),
-	);
+	const uses = listCalls(form, name).map((call) => {
+		const holder = functionOf(form, call);
+		return [
+			...(holder === undefined ? [] : [holder]),
+			...listOwners(form, call).reverse(),
+			call,
+		].join(" › ");
+	});
 	return (
 		<div className="grid gap-4 p-4">
 			<div className="grid gap-1">
