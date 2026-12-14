@@ -199,7 +199,7 @@ export function WorkflowStepPicker({
 				| ReturnType<typeof insertFrame>
 				| ReturnType<typeof insertCall>;
 			if (entry.kind === "step")
-				inserted = insertStep(current, steps, place, entry.step);
+				inserted = insertStep(current, steps, place, entry.step, signatures);
 			else if (entry.kind === "frame")
 				inserted = insertFrame(current, steps, place, entry.frame);
 			else if (entry.kind === "function")

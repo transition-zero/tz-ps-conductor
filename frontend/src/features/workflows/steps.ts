@@ -43,6 +43,7 @@ import {
 	isLoopKeyword,
 	referenceType,
 	type Scope,
+	type Signatures,
 } from "@/features/workflows/scope";
 import { type Reference, readReference } from "@/features/workflows/values";
 
@@ -308,15 +309,25 @@ export function readsByPosition(
 
 /**
  * What a node reading by position at `place` reads, named: the node above, else the
- * loop's input at a loop body's start, else what flows into the If at a branch's start.
+ * loop's input at a loop body's start, else what flows into the If at a branch's start,
+ * else a function's first parameter at its body's start, where that is a `Network`.
  */
 export function nameFlowing(
 	form: WorkflowForm,
 	place: Place,
-): { $output: string } | { $loop_input: Record<string, never> } | undefined {
+):
+	| { $output: string }
+	| { $loop_input: Record<string, never> }
+	| { $param: string }
+	| undefined {
 	const above = listShown(getBlock(form, place.block))[place.index - 1];
 	if (above !== undefined) return { $output: above.id };
-	if (place.block.owner === null) return undefined;
+	if (place.block.owner === null) {
+		const first = form.functions?.find(
+			(held) => held.name === place.block.function,
+		)?.parameters[0];
+		return first?.type === NETWORK_TYPE ? { $param: first.name } : undefined;
+	}
 	if (findNode(form, place.block.owner)?.kind !== "condition")
 		return { $loop_input: {} };
 	const owner = findPlace(form, place.block.owner);
@@ -665,9 +676,10 @@ export function insertStep(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	step: WorkflowStepDescription,
+	signatures?: Signatures,
 ): { form: WorkflowForm; id: string } | Blocked {
 	const id = buildNodeId(form, step.name, listTakenIds(form, place.block));
-	const flowing = findFlowingAt(form, steps, place);
+	const flowing = findFlowingAt(form, steps, place, signatures);
 	const { type } = flowing;
 	const defaults = buildDefaults(form, steps, step, place, flowing);
 	const read = nameFlowing(form, place);

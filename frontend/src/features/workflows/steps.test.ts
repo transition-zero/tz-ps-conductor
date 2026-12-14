@@ -1,15 +1,18 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
 import {
 	findNode,
+	functionBlock,
 	listFinishedWhen,
 	ROOT,
 	removeNode,
 	setFrameField,
 } from "@/features/workflows/form";
+import { buildSignatures } from "@/features/workflows/scope";
 import {
 	findFrameEditBreak,
 	insertCopy,
@@ -18,6 +21,7 @@ import {
 	listPickerSteps,
 } from "@/features/workflows/steps";
 import {
+	ADD_GAS,
 	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
@@ -1789,4 +1793,94 @@ test("gives a copy of a call what flows into the original", () => {
 
 	// Assert
 	expect(findNode(form, id)).toHaveProperty("input", { $output: "load" });
+});
+
+test("keeps the first step of a function's body reading its network under a new Solve", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			TOP_UP_GAS,
+			WORKFLOW_STEPS,
+			{ block: functionBlock("add-gas"), index: 0 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, "add-gas-change")).toHaveProperty("input", {
+		$param: "net",
+	});
+});
+
+test("gives a copy of a function's first call the function's network", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			ADD_GAS,
+			{
+				name: "outer",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [{ kind: "call", id: "outer-add", function: "add-gas" }],
+				result: { $output: "outer-add" },
+			},
+		],
+	};
+
+	// Act
+	const { form: copied, id } = inserted(
+		insertCopy(form, WORKFLOW_STEPS, "outer-add"),
+	);
+
+	// Assert
+	expect(findNode(copied, id)).toHaveProperty("input", { $param: "net" });
+});
+
+test("gives a Change after a call the network the call's SolveResult holds", () => {
+	// Arrange
+	const solving: WorkflowFunction = {
+		name: "solving",
+		parameters: [{ name: "net", type: "Network" }],
+		steps: [{ kind: "step", id: "solving-solve", step: "workflow.solve" }],
+		result: { $output: "solving-solve" },
+	};
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [ADD_GAS, solving],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{ kind: "call", id: "solved", function: "solving" },
+		],
+	};
+	const signatures = buildSignatures(form, [
+		{
+			name: "solving",
+			parameters: [
+				{
+					name: "net",
+					type: { kind: "network", is_nullable: false },
+					is_required: true,
+					is_keyword_only: false,
+				},
+			],
+			output: named("workflow.solve").output,
+		},
+	]);
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.change"),
+			signatures,
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).toHaveProperty("input", {
+		$output: "solved",
+		attributes: ["network"],
+	});
 });
