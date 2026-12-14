@@ -10,6 +10,9 @@ from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.app import build_app
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.mcp import tool_support
+from tz_ps_http.mcp.workflow_guide import _FUNCTION_AND_CALL
+from tz_ps_http.workflow_forms import WorkflowForm
+from tz_ps_http.workflow_replay import build_workflow
 from tz_ps_models import VersionId, WorkflowRunRequest
 from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
@@ -38,6 +41,11 @@ def _store_twice() -> tuple[str, str]:
         built, title="Second", expected_version_id=VersionId(first.version.version_id)
     )
     return first.version.version_id, second.version.version_id
+
+
+def _store_with_function() -> None:
+    form = WorkflowForm.model_validate(_FUNCTION_AND_CALL)
+    ProjectWorkflows.get(_PROJECT).add(build_workflow(form), title="Functions")
 
 
 def _read_text(result: CallToolResult) -> str:
@@ -275,6 +283,138 @@ def test_get_workflow_refuses_a_node_whose_entry_alone_is_over_the_cap(
     assert str(cap) in _read_text(result)
 
 
+def test_get_workflow_names_fewer_nodes_when_the_nodes_together_are_over_the_cap(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store()
+    together = _get(call_tool, nodes=["load", "save"]).structured_content
+    cap = tool_support.calculate_response_bytes(together) - 1
+
+    # Act
+    result = _get(call_tool, nodes=["load", "save"], cap=cap)
+
+    # Assert
+    assert result.is_error
+    assert "fewer nodes" in _read_text(result)
+    assert "components" not in _read_text(result)
+
+
+def test_get_workflow_says_there_is_no_smaller_answer_when_the_outline_is_over_the_cap(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store()
+    whole = _get(call_tool).structured_content
+    outline = _get(call_tool, cap=tool_support.calculate_response_bytes(whole) - 1)
+    cap = tool_support.calculate_response_bytes(outline.structured_content) - 1
+
+    # Act
+    result = _get(call_tool, cap=cap)
+
+    # Assert
+    assert result.is_error
+    assert "mcp.max_response_bytes" in _read_text(result)
+    assert "components" not in _read_text(result)
+
+
+def test_the_outline_keeps_the_workflow_s_inputs_and_function_headers(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store_with_function()
+    whole = _get(call_tool, workflow="two-top-ups").structured_content
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    read = _get(call_tool, workflow="two-top-ups", cap=cap).structured_content
+
+    # Assert
+    assert read["form_omitted"] is True
+    assert read["variables"] == whole["form"]["variables"]
+    [function] = whole["form"]["functions"]
+    assert read["functions"] == [
+        {
+            "name": "top-up",
+            "parameters": function["parameters"],
+            "result": function["result"],
+        }
+    ]
+    assert "steps" not in read["functions"][0]
+
+
+def test_get_workflow_reads_a_node_inside_a_function(call_tool: CallTool) -> None:
+    # Arrange
+    _store_with_function()
+
+    # Act
+    read = _get(call_tool, workflow="two-top-ups", nodes=["top-up-change"]).structured_content
+
+    # Assert
+    [placed] = read["nodes"]
+    assert placed["place"] == "functions.0.steps.0"
+    assert placed["node"]["id"] == "top-up-change"
+
+
+def test_get_workflow_refuses_nodes_of_a_form_that_does_not_read_back(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _store()
+
+    def refuse(_graph: object) -> object:
+        raise UnconvertibleGraphError("two packages announce the step 'workflow.load'")
+
+    monkeypatch.setattr("tz_ps_http.workflow_reads.build_workflow_form", refuse)
+
+    # Act
+    result = _get(call_tool, nodes=["load"])
+
+    # Assert
+    assert result.is_error
+    assert "announce" in _read_text(result)
+
+
+def test_get_workflow_reads_the_whole_form_for_no_nodes(call_tool: CallTool) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    read = _get(call_tool, nodes=[]).structured_content
+
+    # Assert
+    assert read["form"] == RAISE_GAS_FORM
+    assert "nodes" not in read
+
+
+def test_the_version_id_description_says_to_leave_it_out_for_the_current_version(
+    tools: dict[str, Tool],
+) -> None:
+    # Act
+    description = tools["get_workflow"].input_schema["properties"]["version_id"]["description"]
+
+    # Assert
+    assert "Leave it out" in description
+
+
+def test_list_workflows_pages_by_name(call_tool: CallTool) -> None:
+    # Arrange
+    for name in ("alpha", "beta", "gamma"):
+        _store(name)
+
+    # Act
+    first = call_tool("list_workflows", {"project": _PROJECT, "limit": 2}).structured_content
+    second = call_tool(
+        "list_workflows", {"project": _PROJECT, "limit": 2, "offset": 2}
+    ).structured_content
+
+    # Assert
+    assert [listed["name"] for listed in first["workflows"]] == ["alpha", "beta"]
+    assert (first["total"], first["next_offset"]) == (3, 2)
+    assert [listed["name"] for listed in second["workflows"]] == ["gamma"]
+    assert (second["total"], second["next_offset"]) == (3, None)
+
+
 def test_list_workflow_versions_answers_a_page_oldest_first(call_tool: CallTool) -> None:
     # Arrange
     first, second = _store_twice()
@@ -332,6 +472,52 @@ def test_check_workflow_answers_what_the_check_route_answers(
     assert (route.json()["refusal"] is None) is (form is RAISE_GAS_FORM)
 
 
+def test_check_workflow_answers_the_compact_text_it_measured(call_tool: CallTool) -> None:
+    # Act
+    checked = call_tool("check_workflow", {"project": _PROJECT, "form": RAISE_GAS_FORM})
+
+    # Assert
+    assert _read_text(checked) == tool_support.serialize_response(checked.structured_content)
+
+
+def test_check_workflow_over_the_cap_drops_the_code_and_keeps_the_rest(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    whole = call_tool(
+        "check_workflow", {"project": _PROJECT, "form": RAISE_GAS_FORM}
+    ).structured_content
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    checked = call_tool(
+        "check_workflow",
+        {"project": _PROJECT, "form": RAISE_GAS_FORM},
+        max_response_bytes=cap,
+    ).structured_content
+
+    # Assert
+    assert "code" not in checked
+    assert checked["code_omitted"] is True
+    assert checked["refusal"] is None
+    assert checked["functions"] == whole["functions"]
+
+
+def test_check_workflow_names_the_cap_to_raise_when_nothing_smaller_fits(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = call_tool(
+        "check_workflow",
+        {"project": _PROJECT, "form": RAISE_GAS_FORM},
+        max_response_bytes=10,
+    )
+
+    # Assert
+    assert result.is_error
+    assert "mcp.max_response_bytes" in _read_text(result)
+
+
 def test_check_workflow_writes_nothing(call_tool: CallTool) -> None:
     # Act
     call_tool("check_workflow", {"project": _PROJECT, "form": RAISE_GAS_FORM})
@@ -355,8 +541,10 @@ def test_check_workflow_refuses_a_project_that_does_not_exist(call_tool: CallToo
 def test_a_workflow_read_is_read_only_and_publishes_its_output_shape(
     tools: dict[str, Tool], name: str
 ) -> None:
+    # Act
     tool = tools[name]
 
+    # Assert
     assert tool.annotations is not None
     assert tool.annotations.read_only_hint is True
     assert tool.output_schema is not None

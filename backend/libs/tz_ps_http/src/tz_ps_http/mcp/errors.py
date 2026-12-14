@@ -168,3 +168,28 @@ class NodeTooLargeError(McpError):
         super().__init__(
             f"the node {node!r} alone is {size} bytes, over the {cap} a response may hold"
         )
+
+
+class NodesTooLargeError(McpError):
+    def __init__(self, size: int, cap: int) -> None:
+        super().__init__(
+            f"the nodes named are {size} bytes together, over the {cap} a response may hold; "
+            "name fewer nodes, and send the same version_id to read the same version"
+        )
+
+
+class OutlineTooLargeError(McpError):
+    def __init__(self, workflow: str, size: int, cap: int) -> None:
+        super().__init__(
+            f"the outline of workflow {workflow!r} is {size} bytes, over the {cap} a response "
+            "may hold, and there is no smaller answer; read nodes by id with nodes, or raise "
+            "mcp.max_response_bytes"
+        )
+
+
+class CheckTooLargeError(McpError):
+    def __init__(self, size: int, cap: int) -> None:
+        super().__init__(
+            f"the check's answer is {size} bytes without its code, over the {cap} a response may "
+            "hold; check a smaller form, or raise mcp.max_response_bytes"
+        )

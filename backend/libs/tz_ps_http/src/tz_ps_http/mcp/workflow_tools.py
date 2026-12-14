@@ -7,12 +7,19 @@ from mcp.server import MCPServer
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_datawarehouse import WorkflowRunFilter
-from tz_ps_models import VersionId
+from tz_ps_models import VersionId, WorkflowRecord, WorkflowRunRecord
 from tz_ps_workflow import ProjectWorkflows
 
 from tz_ps_conductor.dependencies import get_workflow_run_store
 from tz_ps_http import schemas
-from tz_ps_http.mcp.errors import NodeNotInWorkflowError, NodeTooLargeError, UnreadableFormError
+from tz_ps_http.mcp.errors import (
+    CheckTooLargeError,
+    NodeNotInWorkflowError,
+    NodesTooLargeError,
+    NodeTooLargeError,
+    OutlineTooLargeError,
+    UnreadableFormError,
+)
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
     ResponseCap,
@@ -23,12 +30,7 @@ from tz_ps_http.mcp.tool_support import (
 from tz_ps_http.schemas import MAX_PAGE_LIMIT
 from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm
-from tz_ps_http.workflow_reads import (
-    build_workflow_check,
-    build_workflow_list,
-    read_stored_workflow,
-    read_stored_workflows,
-)
+from tz_ps_http.workflow_reads import build_workflow_check, read_stored_workflow
 
 _BRANCHES = ("then", "otherwise", "body")
 
@@ -73,6 +75,22 @@ class OutlinedNode(TypedDict):
     function: NotRequired[str]
 
 
+class FunctionHeader(TypedDict):
+    name: str
+    parameters: list[dict[str, Any]]
+    result: dict[str, Any]
+
+
+class WorkflowChecked(TypedDict):
+    """``code`` is left out with ``code_omitted`` when the answer would be over the
+    response cap."""
+
+    code: NotRequired[str | None]
+    code_omitted: NotRequired[bool]
+    refusal: dict[str, Any] | None
+    functions: list[dict[str, Any]] | None
+
+
 class WorkflowRead(TypedDict):
     """``form`` is null with ``unreadable_reason`` when the stored code does not read
     back, and is left out with ``form_omitted`` when ``outline`` or ``nodes`` answers in
@@ -93,6 +111,8 @@ class WorkflowRead(TypedDict):
     code: NotRequired[str]
     code_omitted: NotRequired[bool]
     form_omitted: NotRequired[bool]
+    variables: NotRequired[list[dict[str, Any]]]
+    functions: NotRequired[list[FunctionHeader]]
     outline: NotRequired[list[OutlinedNode]]
     nodes: NotRequired[list[PlacedNode]]
 
@@ -120,25 +140,33 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         while it is not null.
         """
         with raise_refusals_as_tool_errors():
-            ProjectWorkflows.get(project)
-            latest_runs = get_workflow_run_store().list(
-                WorkflowRunFilter(project=project, is_latest_of_each_workflow=True)
-            )
-            listed = build_workflow_list(read_stored_workflows(project), latest_runs)
-            workflows = [
-                _build_listed_workflow(workflow)
-                for workflow in sorted(listed, key=lambda workflow: workflow.name)
-                if workflow.version is not None
+            workflows = ProjectWorkflows.get(project)
+            latest_by_name = {
+                run.request.workflow_name: run
+                for run in get_workflow_run_store().list(
+                    WorkflowRunFilter(project=project, is_latest_of_each_workflow=True)
+                )
+            }
+            listed = [
+                _build_listed_workflow(record, latest_by_name.get(record.key.name))
+                for record in sorted(workflows.list(), key=lambda record: record.key.name)
             ]
             return cap.build_page_within_cap(
-                {"project": project}, "workflows", workflows, offset, limit
+                {"project": workflows.project}, "workflows", listed, offset, limit
             )
 
     @server.tool(annotations=READ_ONLY)
     def get_workflow(
         project: str,
         workflow: str,
-        version_id: Annotated[str, Field(pattern=STORED_VERSION_PATTERN)] | None = None,
+        version_id: Annotated[
+            str | None,
+            Field(
+                pattern=STORED_VERSION_PATTERN,
+                description="A version id from list_workflow_versions. Leave it out to read "
+                "the current version; '@latest' is not an id.",
+            ),
+        ] = None,
         with_code: bool = False,
         nodes: list[str] | None = None,
     ) -> Annotated[CallToolResult, WorkflowRead]:
@@ -149,8 +177,9 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``with_code`` adds ``code``, the Python module the version stores. When the
         answer would be over the response cap, ``code`` goes first (``code_omitted``),
         then the form, which is answered as an ``outline`` of each node's place, kind, id
-        and step or function (``form_omitted``). ``nodes`` names node ids whose entries,
-        with every node inside them, are answered alone, each with its place.
+        and step or function (``form_omitted``), with the inputs and function headers.
+        ``nodes`` names node ids whose entries, with every node inside them, are answered
+        alone, each with its place; ``with_code`` is ignored beside it.
         """
         with raise_refusals_as_tool_errors():
             read = read_stored_workflow(
@@ -160,7 +189,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
             )
             facts = _build_workflow_facts(read)
             form = None if read.workflow is None else read.workflow.model_dump(mode="json")
-            if nodes is not None:
+            if nodes:
                 return _build_node_answer(cap, facts, form, read.unreadable_reason, nodes)
             return _build_read_within_cap(cap, facts, form, read.code if with_code else None)
 
@@ -175,34 +204,57 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         straight line. ``total`` counts every version; pass ``next_offset`` back as
         ``offset`` while it is not null."""
         with raise_refusals_as_tool_errors():
-            held = ProjectWorkflows.get(project).list_versions(workflow)
+            workflows = ProjectWorkflows.get(project)
+            held = workflows.list_versions(workflow)
             versions = [
                 schemas.build_stored_workflow_version(version).model_dump(mode="json")
                 for version in held
             ]
             return cap.build_page_within_cap(
-                {"project": project, "name": workflow}, "versions", versions, offset, limit
+                {"project": workflows.project, "name": workflow},
+                "versions",
+                versions,
+                offset,
+                limit,
             )
 
     @server.tool(annotations=READ_ONLY)
-    def check_workflow(project: str, form: WorkflowForm) -> schemas.WorkflowCheck:
+    def check_workflow(
+        project: str, form: WorkflowForm
+    ) -> Annotated[CallToolResult, WorkflowChecked]:
         """Check a workflow's form without saving it: the ``code`` and ``functions`` a
         save would store, or the one ``refusal`` it would answer, with the step and
-        parameter it belongs to. Writes nothing."""
+        parameter it belongs to. Writes nothing. Over the response cap, ``code`` is left
+        out (``code_omitted``)."""
         with raise_refusals_as_tool_errors():
-            return build_workflow_check(ProjectWorkflows.get(project), form)
+            checked = build_workflow_check(ProjectWorkflows.get(project), form)
+            dumped = checked.model_dump(mode="json")
+            whole = WorkflowChecked(
+                code=dumped["code"], refusal=dumped["refusal"], functions=dumped["functions"]
+            )
+            if calculate_response_bytes(whole) <= cap.max_bytes:
+                return build_result(whole)
+            without_code = WorkflowChecked(
+                refusal=dumped["refusal"], functions=dumped["functions"], code_omitted=True
+            )
+            size = calculate_response_bytes(without_code)
+            if size > cap.max_bytes:
+                raise CheckTooLargeError(size, cap.max_bytes)
+            return build_result(without_code)
 
 
-def _build_listed_workflow(workflow: schemas.Workflow) -> ListedWorkflow:
-    version = workflow.version
-    assert version is not None  # the listing keeps stored workflows alone
-    latest = workflow.latest_run
+def _build_listed_workflow(
+    record: WorkflowRecord, latest_run: WorkflowRunRecord | None
+) -> ListedWorkflow:
+    version = record.version
     return {
-        "name": workflow.name,
+        "name": record.key.name,
         "version_id": version.version_id,
         "version_number": version.version_number,
         "updated_at": version.created_at.isoformat(),
-        "latest_run": None if latest is None else {"run_id": latest.id, "status": latest.status},
+        "latest_run": None
+        if latest_run is None
+        else {"run_id": latest_run.run_id, "status": latest_run.status},
     }
 
 
@@ -244,11 +296,17 @@ def _build_read_within_cap(
     outlined: WorkflowRead = {
         **facts,
         "form_omitted": True,
+        "variables": form["variables"],
         "outline": [_build_outlined_node(place, node) for place, node in _iterate_nodes(form)],
     }
+    if "functions" in form:
+        outlined["functions"] = [_build_function_header(function) for function in form["functions"]]
     if code is not None:
         outlined["code_omitted"] = True
-    return cap.build_result_within_cap(lambda _count: outlined, 1)
+    size = calculate_response_bytes(outlined)
+    if size > cap.max_bytes:
+        raise OutlineTooLargeError(facts["name"], size, cap.max_bytes)
+    return build_result(outlined)
 
 
 def _build_node_answer(
@@ -272,7 +330,10 @@ def _build_node_answer(
         if size > cap.max_bytes:
             raise NodeTooLargeError(placed["node"]["id"], size, cap.max_bytes)
     answer: WorkflowRead = {**facts, "form_omitted": True, "nodes": found}
-    return cap.build_result_within_cap(lambda _count: answer, 1)
+    size = calculate_response_bytes(answer)
+    if size > cap.max_bytes:
+        raise NodesTooLargeError(size, cap.max_bytes)
+    return build_result(answer)
 
 
 def _iterate_nodes(form: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -296,3 +357,11 @@ def _build_outlined_node(place: str, node: dict[str, Any]) -> OutlinedNode:
         if field in node:
             outlined[field] = node[field]
     return outlined
+
+
+def _build_function_header(function: dict[str, Any]) -> FunctionHeader:
+    return {
+        "name": function["name"],
+        "parameters": function["parameters"],
+        "result": function["result"],
+    }
