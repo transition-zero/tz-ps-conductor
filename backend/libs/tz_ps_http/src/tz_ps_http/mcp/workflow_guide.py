@@ -1,5 +1,5 @@
-"""Conductor's own text on a workflow's form, which the guide resource serves. Each worked
-form in it passes check_workflow, as ``test_mcp_reference.py`` pins."""
+"""Each worked form in the guide passes check_workflow, as ``test_mcp_reference.py``
+pins."""
 
 from __future__ import annotations
 
@@ -84,6 +84,51 @@ _LOOP_UNTIL: Final[dict[str, Any]] = {
     ],
 }
 
+_LOOP_CONTINUE: Final[dict[str, Any]] = {
+    "name": "raise-gas-to-a-limit",
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {
+            "kind": "loop_until",
+            "id": "raise-loop",
+            "max_passes": 5,
+            "on_limit": "continue",
+            "body": [
+                {
+                    "kind": "step",
+                    "id": "try-solve",
+                    "step": "workflow.solve",
+                    "keywords": {"on_infeasible": "continue"},
+                },
+                {
+                    "kind": "finished_when",
+                    "condition": {"$output": "try-solve", "attributes": ["is_feasible"]},
+                    "value": {"$output": "try-solve", "attributes": ["network"]},
+                },
+                {
+                    "kind": "step",
+                    "id": "add-gas",
+                    "step": "workflow.change",
+                    "input": {"$loop_input": {}},
+                    "keywords": {
+                        "component_type": "Generator",
+                        "name": "gas",
+                        "p_nom": {"$add": 20.0},
+                    },
+                },
+            ],
+        },
+        {
+            "kind": "step",
+            "id": "save-last",
+            "step": "workflow.save",
+            "input": {"$output": "raise-loop", "attributes": ["value"]},
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
 _FUNCTION_AND_CALL: Final[dict[str, Any]] = {
     "name": "two-top-ups",
     "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
@@ -161,11 +206,16 @@ function.
   two lists of nodes. Either list may be empty.
 - `loop_until`: `{{"kind": "loop_until", "id", "max_passes", "on_limit", "body"}}` runs its
   body again until a finished-when test in it holds. At `max_passes`, an `on_limit` of
-  `stop` ends the run as not converged, and `continue` goes on to the nodes after it.
+  `stop` ends the run as not converged, and `continue` goes on to the nodes after it. A
+  loop with `continue` gives a result wrapping `value` and `is_converged`, also when it
+  converges, so a node after it reads `{{"$output": "<loop id>", "attributes":
+  ["value"]}}`, as the worked form "A loop that goes on after its limit" does. A loop
+  with `stop` gives its `value` directly.
 - `finished_when`: `{{"kind": "finished_when", "condition", "value"}}` stands in a loop
   until's body and has no id. When `condition` holds, the loop ends and gives `value`.
 - `for_each`: `{{"kind": "for_each", "id", "start"?, "items", "body"}}` runs its body once
-  for each item of `items`, carrying a network from one pass to the next from `start`.
+  for each item of `items`, carrying a network from one pass to the next from `start`. Inside
+  its body, `{{"$loop_item": {{}}}}` reads the current item.
 
 ## Reading by position
 
@@ -227,6 +277,11 @@ Load a network, change it, solve it and save the solved network:
 Add gas until the solve is feasible, then save what the loop gives:
 
 {_write_form(_LOOP_UNTIL)}
+
+A loop that goes on after its limit, then saves the last pass's network from the loop's
+`value`:
+
+{_write_form(_LOOP_CONTINUE)}
 
 A function and two calls of it:
 

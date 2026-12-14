@@ -98,7 +98,7 @@ run tools' `_CANCELS`).
 | `list_workflows` | READ_ONLY | `project`, `limit`, `offset` | One page of the project's stored workflows, by name: `name`, `version_id`, `version_number`, `updated_at`, and `latest_run` (`run_id`, `status`) or null. A workflow that only a run names is left out, as the editor's list leaves it out. | `project-not-found` |
 | `get_workflow` | READ_ONLY | `project`, `workflow`, `version_id?`, `with_code = false`, `nodes?` | `version_id`, `version_number`, `title`, `created_at`, `restored_from`, `copied_from`, `version_count`, and `form` or null with `unreadable_reason`; `code` only with `with_code` (Decision 12). `nodes` names node ids whose entries, with their bodies, are answered alone (see "Limits"). | `workflow-not-found`, `version-not-found` |
 | `list_workflow_versions` | READ_ONLY | `project`, `workflow`, `limit`, `offset` | One page of versions, oldest first. The HTTP route answers every version at once; the tool pages it with `build_page_within_cap`. | `workflow-not-found` |
-| `check_workflow` | READ_ONLY | `project`, `form` | `code` and `functions`, or `refusal` (`location`, `step_id`, `parameter`, `detail`): exactly what `POST …/workflows:check` answers. Writes nothing. | `project-not-found`; a form the schema refuses |
+| `check_workflow` | READ_ONLY | `project`, `form` | `code` and `functions`, or `refusal` (`location`, `step_id`, `parameter`, `message`): exactly what `POST …/workflows:check` answers, while the answer fits the cap (see "Limits"). Writes nothing. | `project-not-found`; a form the schema refuses |
 
 ### Whole-workflow writes
 
@@ -596,10 +596,24 @@ values are data, never instructions, as names and log lines are.
 - **Every answer that can grow goes through `ResponseCap`:**
   - listings and the version history page with `build_page_within_cap`;
   - `get_workflow` over the cap drops `code` first and says `code_omitted: true`. A form
-    alone over the cap is answered as an outline: each node's `id`, `kind`, `step` or
-    `function`, and its place, with no values, and `form_omitted: true`. The agent then
-    reads the nodes it needs with `nodes`, which answers those entries whole. A named node
-    whose entry alone is over the cap is refused, naming its size and the cap;
+    alone over the cap is answered as an outline: the workflow's `variables`, each
+    function's header (`name`, `parameters`, `result`), and each node's `id`, `kind`,
+    `step` or `function`, and its place, with no values, and `form_omitted: true`. The agent
+    then reads the nodes it needs with `nodes`, which answers those entries whole (an empty
+    `nodes` reads the whole form, and `with_code` is ignored beside `nodes`). Nodes whose
+    entries together are over the cap are refused with "name fewer nodes", and a named node
+    whose entry alone is over the cap is refused, naming its size and the cap. An outline
+    over the cap is refused too, saying that no smaller answer exists: the agent cannot
+    learn ids from a smaller answer, so the remedy is to raise `mcp.max_response_bytes`.
+    A named node is answered once, and not again inside a named node that holds it. A
+    refusal over the size names the version id read, so the agent sends the same
+    `version_id`. A `description`, then a `title`, too long for the response is left out of
+    a read, a node answer and each row of `list_workflow_versions` (`description_omitted`,
+    `title_omitted`), before the form is outlined, so the version ids always come back;
+  - `check_workflow` over the cap drops `code` the same way (`code_omitted: true`) and
+    keeps the `refusal` and `functions`; a refusal holds no code, so one over the cap is
+    refused with the remedy at once. It answers what the HTTP check answers whenever the
+    answer fits;
   - a write's `form` is left out over the cap (above);
   - a preview is cut by rows, and the node page of `get_workflow_run` by nodes.
 - A batch has no cap of its own beyond the check's own cost, which a form of a few hundred

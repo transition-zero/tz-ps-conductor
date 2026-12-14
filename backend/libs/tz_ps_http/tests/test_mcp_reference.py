@@ -120,8 +120,8 @@ def test_each_worked_form_of_the_workflow_guide_passes_the_check(ask_mcp: Ask) -
     checked = ask_mcp(check_each_form)
 
     # Assert
-    assert len(checked) == 3
-    assert [result["refusal"] for result in checked] == [None, None, None]
+    assert len(checked) == 4
+    assert [result["refusal"] for result in checked] == [None, None, None, None]
 
 
 def test_the_guide_resource_is_the_framework_s_own_guide(ask_mcp: Ask) -> None:
