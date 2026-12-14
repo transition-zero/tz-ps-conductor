@@ -448,24 +448,57 @@ test("keeps a viewed run that a read already answered under the new name when it
 
 test("keeps a viewed run whose first read has not answered when it follows", async () => {
 	// Arrange
-	const run = workflowRun({ workflow_version_id: "raise-gas-v7" });
-	const never = new Promise<never>(() => {});
-	server.use(getGetWorkflowRunMockHandler(() => never));
-	const { router } = await open(`?run=${run.id}`);
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	let release = () => {};
+	const answered = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let isFirstRead = true;
+	server.use(
+		getGetWorkflowRunMockHandler(async () => {
+			const read = run;
+			if (isFirstRead) {
+				isFirstRead = false;
+				await answered;
+			}
+			return read;
+		}),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router, queryClient } = await open(`?run=${run.id}`);
 	await screen.findByRole("button", {
 		name: "Workflow raise-gas, switch workflow",
 	});
 
 	// Act
+	run = { ...run, name: "raise-gas-price" };
 	renamedElsewhere("raise-gas", "raise-gas-price");
-
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(
 			"/projects/Demo/workflows/raise-gas-price",
 		),
 	);
+	release();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(run.id)),
+		).toBeDefined(),
+	);
+
+	// Assert
 	expect(router.state.location.search).toEqual({ run: run.id });
+	expect(
+		queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(run.id))
+			?.name,
+	).toBe("raise-gas-price");
+	expect(
+		await screen.findByRole("status", { name: /^Viewing run/ }),
+	).toBeVisible();
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });
 
 test("forgets the old name's older runs when it follows", async () => {

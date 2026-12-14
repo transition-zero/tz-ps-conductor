@@ -71,6 +71,7 @@ export function useFollowWorkflowRename(
 			useWorkflowDrafts.getState().endHistory(project, workflow, opens);
 			useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
+			let viewed: string | undefined;
 			await navigate({
 				params: { project, workflow: renamed.to },
 				search: ({ run, ...previous }) => {
@@ -82,11 +83,10 @@ export function useFollowWorkflowRename(
 							: queryClient.getQueryData<WorkflowRun>(
 									getGetWorkflowRunQueryKey(run),
 								);
-					return renamed.isDraft ||
-						held === undefined ||
-						held.name === renamed.to
-						? { ...previous, run }
-						: previous;
+					const isKept =
+						renamed.isDraft || held === undefined || held.name === renamed.to;
+					viewed = isKept ? run : undefined;
+					return isKept ? { ...previous, run } : previous;
 				},
 				replace: true,
 				ignoreBlocker: true,
@@ -107,6 +107,15 @@ export function useFollowWorkflowRename(
 				...moved,
 			])
 				void queryClient.invalidateQueries({ queryKey, exact: true });
+			if (viewed === undefined) return;
+			const viewedKey = getGetWorkflowRunQueryKey(viewed);
+			// An invalidation joins a first read in flight, which may answer the old name.
+			if (queryClient.getQueryData(viewedKey) === undefined)
+				void queryClient
+					.cancelQueries({ queryKey: viewedKey, exact: true })
+					.then(() =>
+						queryClient.invalidateQueries({ queryKey: viewedKey, exact: true }),
+					);
 		});
 		return unsubscribe;
 	}, [project, workflow, opens, navigate, queryClient, t]);
