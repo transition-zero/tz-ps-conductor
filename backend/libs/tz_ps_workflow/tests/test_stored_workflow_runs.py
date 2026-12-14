@@ -353,6 +353,23 @@ def test_a_start_that_races_a_rename_and_a_new_workflow_under_the_name_keys_on_i
     assert recorded.workflow_first_version_id == first.version.version_id
 
 
+def test_a_live_run_that_names_no_first_version_refuses_a_run_of_its_workflow_renamed(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    started = get_finished_run(stored.run(base=base)).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    store.create("legacy", legacy, executor_id="executor-1")
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        workflows.open("cut-gas").run(base=base)
+    assert refused.value.run_id == "legacy"
+
+
 def test_a_keyed_retry_through_a_handle_kept_across_a_rename_answers_the_first_run(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:

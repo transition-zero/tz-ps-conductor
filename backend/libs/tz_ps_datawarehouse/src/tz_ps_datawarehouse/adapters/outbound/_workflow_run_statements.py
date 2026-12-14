@@ -428,6 +428,8 @@ class WorkflowRunStatements:
             columns.append(runs.c.project == filter.project)
         if filter.workflow_name is not None:
             columns.append(workflow_name == filter.workflow_name)
+        if filter.is_live:
+            columns.append(runs.c.status.in_(_LIVE_STATUSES))
         if not filter.is_latest_of_each_workflow:
             return select(runs).select_from(source).where(*columns)
         # The tie on created_at falls to run_id, as the list's order does.

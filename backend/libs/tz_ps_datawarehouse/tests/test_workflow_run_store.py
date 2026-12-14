@@ -933,6 +933,27 @@ def test_two_creates_at_one_time_for_one_stored_workflow_make_one_run(
     assert [run.run_id for run in store.list(_DEMO)] == created
 
 
+@pytest.mark.parametrize("ended", [WorkflowRunStatus.SUCCEEDED, WorkflowRunStatus.CANCELLED])
+def test_a_filter_of_live_runs_keeps_the_queued_and_the_running_runs_and_no_ended_one(
+    store: WorkflowRunStore,
+    write_workflow_run_row: Callable[[dict[str, Any]], None],
+    ended: WorkflowRunStatus,
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("queued", "raise-gas", 0))
+    running = {**_build_workflow_row("running", "raise-gas", 1), "status": "running"}
+    write_workflow_run_row(running)
+    write_workflow_run_row({**_build_workflow_row("ended", "raise-gas", 2), "status": ended.value})
+    live = WorkflowRunFilter(project="Demo", is_live=True)
+
+    # Act
+    listed = store.list(live)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["running", "queued"]
+    assert store.read_count(live) == 2
+
+
 _RAISE_GAS_IN_DEMO = WorkflowRunFilter(project="Demo", workflow_name="raise-gas")
 
 

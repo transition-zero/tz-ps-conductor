@@ -66,6 +66,7 @@ class StoredWorkflow:
         stored text with ``parse_generated_text``, which takes the generated text alone. An
         edit made to ``workflow`` since does not reach the run.
         """
+        versions = self._read_versions()
         arguments = RunArguments(
             self.key.project,
             values,
@@ -73,7 +74,8 @@ class StoredWorkflow:
             self.version.version_id,
             up_to=up_to,
             workflow_name=self.key.name,
-            workflow_first_version_id=self._read_first_version_id(),
+            workflow_first_version_id=versions[0].version_id,
+            workflow_version_ids=frozenset(version.version_id for version in versions),
         )
         return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
 
@@ -95,6 +97,7 @@ class StoredWorkflow:
         ``EarlierRunOfAnotherWorkflowError`` for a run of another project's workflow of this
         name, and ``EarlierRunNotStoredError`` for a run of a builder that no project
         stores."""
+        versions = self._read_versions()
         arguments = RunFromArguments(
             step_key,
             values,
@@ -103,17 +106,18 @@ class StoredWorkflow:
             project=self.key.project,
             workflow_name=self.key.name,
             workflow_version_id=self.version.version_id,
-            workflow_first_version_id=self._read_first_version_id(),
+            workflow_first_version_id=versions[0].version_id,
+            workflow_version_ids=frozenset(version.version_id for version in versions),
         )
         return run_workflow_from(
             self._version_graph, earlier, arguments, idempotency_key=idempotency_key
         )
 
-    def _read_first_version_id(self) -> str:
-        """The first version of the workflow that holds this version, which no rename
-        changes, so a run keys the guard of one live run for each workflow on it. Both come
-        from one version list: a rename and a new workflow under this name between two reads
-        would otherwise pair this version with the new workflow's first. Raises
+    def _read_versions(self) -> Sequence[WorkflowVersionInfo]:
+        """Every version of the workflow that holds this version. Its first, which no rename
+        changes, keys the guard of one live run for each workflow. The list holding this
+        version is the one read: a rename and a new workflow under this name between two
+        reads would otherwise pair this version with the new workflow's first. Raises
         WorkflowNotFoundError when no workflow of the project holds this version."""
         version_id = self.version.version_id
         for key in self._iterate_keys_that_may_hold_the_version():
@@ -122,7 +126,7 @@ class StoredWorkflow:
             except WorkflowNotFoundError:
                 continue
             if any(version.version_id == version_id for version in versions):
-                return versions[0].version_id
+                return versions
         raise WorkflowNotFoundError(self.key)
 
     def _iterate_keys_that_may_hold_the_version(self) -> Iterator[WorkflowKey]:

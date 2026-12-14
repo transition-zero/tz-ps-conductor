@@ -3,9 +3,9 @@
 Revision ID: 0035
 Revises: 0034
 
-A run the release before this one started names no first version, so a run of its workflow
-that starts while it is live is not refused. A save takes the version of its run where the
-store still holds the run.
+A run the release before this one started names no first version, so the index does not
+hold its workflow while it is live; a start looks for such a run itself. A save takes the
+version of its run where the store still holds the run.
 """
 
 from __future__ import annotations

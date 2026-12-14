@@ -6,7 +6,13 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowNotFoundError, WorkflowRunStore
+from tz_ps_datawarehouse import (
+    IdempotencyConflictError,
+    WorkflowNotFoundError,
+    WorkflowRunFilter,
+    WorkflowRunInProgressError,
+    WorkflowRunStore,
+)
 from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline
 from tz_ps_models import (
     NetworkKey,
@@ -70,7 +76,9 @@ class RunArguments:
     from. ``workflow_name`` is the name the run records, the graph's when ``None``: a stored
     version's code can hold a name the workflow has moved away from.
     ``workflow_first_version_id`` is the stored workflow's first version, which keys the guard
-    of one live run for each workflow."""
+    of one live run for each workflow, and ``workflow_version_ids`` every version of it, read
+    with the first: a run the store held before it recorded first versions holds the
+    workflow by its version alone."""
 
     project: str
     values: Mapping[str, object]
@@ -78,6 +86,7 @@ class RunArguments:
     workflow_version_id: str | None = None
     workflow_name: str | None = None
     workflow_first_version_id: str | None = None
+    workflow_version_ids: frozenset[str] = frozenset()
     up_to: str | None = None
     start: RunStart = RunStart(None)
     earlier_values: Mapping[str, JsonValue] = field(default_factory=dict)
@@ -91,8 +100,8 @@ class RunFromArguments:
     builder runs in the project of the run it continues. The name is the name the workflow is
     stored under, which a move leaves behind in the code of the versions it took, so it is not
     the name the graph holds. The version is the one the new run records, and a run of a
-    builder records none, because the code that runs is the builder's. The first version is
-    the workflow's, as ``RunArguments`` describes."""
+    builder records none, because the code that runs is the builder's. The first version and
+    the versions are the workflow's, as ``RunArguments`` describes."""
 
     step_key: object
     values: Mapping[str, object]
@@ -102,6 +111,7 @@ class RunFromArguments:
     workflow_name: str | None = None
     workflow_version_id: str | None = None
     workflow_first_version_id: str | None = None
+    workflow_version_ids: frozenset[str] = frozenset()
 
 
 def run_workflow_from(
@@ -145,6 +155,7 @@ def run_workflow_from(
         workflow_version_id=arguments.workflow_version_id,
         workflow_name=arguments.workflow_name,
         workflow_first_version_id=arguments.workflow_first_version_id,
+        workflow_version_ids=arguments.workflow_version_ids,
         up_to=arguments.up_to,
         start=start,
         earlier_values=_build_earlier_values(graph, record),
@@ -329,6 +340,7 @@ def run_workflow(
     if held is not None and idempotency_key is not None:
         _validate_retry_matches(held, graph, arguments, idempotency_key)
         return _build_handle(get_workflow_run_store(), held)
+    _validate_no_live_run_without_a_first_version(project, graph, arguments)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
     if up_to_step_key is not None:
         arguments.start.validate_passes_ran(up_to_step_key, "the run stops after")
@@ -376,6 +388,25 @@ def run_workflow(
     return WorkflowRun(
         run_id, store, previews, projects, lambda: contents, ended, read_takeover_seconds()
     )
+
+
+def _validate_no_live_run_without_a_first_version(
+    project: str, graph: WorkflowGraph, arguments: RunArguments
+) -> None:
+    """The store's guard keys on the first version, which a run started before the store
+    recorded it does not name, so such a run that is still live is looked for here. No new
+    run is recorded without one, so a run that passes this check cannot meet one later."""
+    if arguments.workflow_first_version_id is None:
+        return
+    live = get_workflow_run_store().list(WorkflowRunFilter(project=project, is_live=True))
+    for record in live:
+        request = record.request
+        if (
+            request.workflow_first_version_id is None
+            and request.workflow_version_id in arguments.workflow_version_ids
+        ):
+            key = WorkflowKey(project, _read_workflow_name(graph, arguments))
+            raise WorkflowRunInProgressError(key, record.run_id)
 
 
 def _build_handle(store: WorkflowRunStore, record: WorkflowRunRecord) -> WorkflowRun:
