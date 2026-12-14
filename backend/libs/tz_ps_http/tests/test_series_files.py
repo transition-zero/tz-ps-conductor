@@ -64,7 +64,10 @@ def _write_csv(call_tool: CallTool, import_folder: Path, text: str) -> CallToolR
     return _edit(
         call_tool,
         "write_series",
-        {**_NETWORK, "csv": {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}},
+        {
+            **_NETWORK,
+            "files": [{"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}],
+        },
     )
 
 
@@ -120,13 +123,13 @@ def test_write_series_reads_back_the_file_export_series_wrote(
     # Arrange
     exported = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
     shutil.copyfile(exported["path"], import_folder / "p_max_pu.csv")
-    csv = {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}
+    files = [{"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}]
 
     # Act
-    unchanged = _content(_edit(call_tool, "write_series", {**_NETWORK, "csv": csv}))
+    unchanged = _content(_edit(call_tool, "write_series", {**_NETWORK, "files": files}))
     text = (import_folder / "p_max_pu.csv").read_text(encoding="utf-8")
     (import_folder / "p_max_pu.csv").write_text(text.replace("0.2,0.6", "0.25,0.6"), "utf-8")
-    changed = _content(_edit(call_tool, "write_series", {**_NETWORK, "csv": csv}))
+    changed = _content(_edit(call_tool, "write_series", {**_NETWORK, "files": files}))
 
     # Assert
     assert unchanged["created"] is False
@@ -137,7 +140,7 @@ def test_write_series_reads_back_the_file_export_series_wrote(
     }
 
 
-def test_write_series_from_a_csv_writes_only_the_columns_that_hold_values(
+def test_write_series_from_a_file_writes_only_the_columns_that_hold_values(
     call_tool: CallTool, held_network: Project, import_folder: Path
 ) -> None:
     # Act
@@ -151,113 +154,6 @@ def test_write_series_from_a_csv_writes_only_the_columns_that_hold_values(
         "gas": [0.9, 0.8, 0.7],
         "wind": [0.5, 0.6, 0.7],
     }
-
-
-def test_write_series_from_a_csv_writes_only_the_components_it_names(
-    call_tool: CallTool, held_network: Project, import_folder: Path
-) -> None:
-    # Arrange
-    (import_folder / "p_max_pu.csv").write_text(
-        "timestep,solar,wind\nt1,1,1\nt2,1,1\nt3,1,1\n", encoding="utf-8"
-    )
-    csv = {
-        "path": "p_max_pu.csv",
-        "type": "Generator",
-        "attribute": "p_max_pu",
-        "component_names": ["wind"],
-    }
-
-    # Act
-    _content(_edit(call_tool, "write_series", {**_NETWORK, "csv": csv}))
-
-    # Assert
-    assert _read_values(call_tool, ["solar", "wind"]) == {
-        "solar": [0.1, 0.2, 0.3],
-        "wind": [1.0, 1.0, 1.0],
-    }
-
-
-@pytest.mark.parametrize(
-    ("text", "refusal"),
-    [
-        ("timestep,solar\nt1,1\nt3,1\nt2,1\n", "Row 3 holds the label 't3'"),
-        ("timestep,solar\nt1,1\nt2,1\n", "2 rows of values, and the network holds 3 timesteps"),
-        ("timestep,solar\nt1,1\nt2,high\nt3,1\n", "Row 3 holds no number in column 'solar'"),
-        ("timestep,solar\nt1,1\nt2,\nt3,1\n", "Row 3 holds no number in column 'solar'"),
-        ("timestep,solar,solar\nt1,1,1\nt2,1,1\nt3,1,1\n", "more than one column for 'solar'"),
-        ("timestep,solar\nt1,\nt2,\nt3,\n", "holds no values"),
-        ("timestep\nt1\nt2\nt3\n", "holds no values"),
-    ],
-)
-def test_write_series_refuses_a_csv_it_cannot_read_as_the_network_series(
-    call_tool: CallTool, held_network: Project, import_folder: Path, text: str, refusal: str
-) -> None:
-    # Act
-    result = _write_csv(call_tool, import_folder, text)
-
-    # Assert
-    assert result.is_error
-    assert refusal in _text(result)
-    assert len(held_network.list_versions("zonal")) == 1
-
-
-def test_write_series_refuses_a_csv_with_no_column_for_a_component_it_names(
-    call_tool: CallTool, held_network: Project, import_folder: Path
-) -> None:
-    # Arrange
-    (import_folder / "p_max_pu.csv").write_text("timestep,solar\nt1,1\nt2,1\nt3,1\n", "utf-8")
-    csv = {
-        "path": "p_max_pu.csv",
-        "type": "Generator",
-        "attribute": "p_max_pu",
-        "component_names": ["wind"],
-    }
-
-    # Act
-    result = _edit(call_tool, "write_series", {**_NETWORK, "csv": csv})
-
-    # Assert
-    assert result.is_error
-    assert "no column for 'wind'" in _text(result)
-
-
-def test_write_series_refuses_a_csv_outside_the_import_folder(
-    call_tool: CallTool, held_network: Project, tmp_path: Path
-) -> None:
-    # Arrange
-    outside = tmp_path / "outside.csv"
-    outside.write_text("timestep,solar\nt1,1\nt2,1\nt3,1\n", encoding="utf-8")
-    csv = {"path": str(outside), "type": "Generator", "attribute": "p_max_pu"}
-
-    # Act
-    result = _edit(call_tool, "write_series", {**_NETWORK, "csv": csv})
-
-    # Assert
-    assert result.is_error
-    assert "not inside the import folder" in _text(result)
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        {},
-        {
-            "series": [
-                {"type": "Generator", "attribute": "p_max_pu", "component": "gas", "values": None}
-            ],
-            "csv": {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"},
-        },
-    ],
-)
-def test_write_series_takes_exactly_one_of_series_and_a_csv(
-    call_tool: CallTool, held_network: Project, arguments: dict[str, Any]
-) -> None:
-    # Act
-    result = _edit(call_tool, "write_series", {**_NETWORK, **arguments})
-
-    # Assert
-    assert result.is_error
-    assert "Pass one of series or csv" in _text(result)
 
 
 @pytest.mark.parametrize(
@@ -333,10 +229,10 @@ def test_write_series_reads_back_a_label_that_starts_with_a_space(
     exported = _content(call_tool("export_series", {**spaced, **_P_MAX_PU}))
     text = Path(exported["path"]).read_text(encoding="utf-8").replace("0.2", "0.3")
     (import_folder / "spaced.csv").write_text(text, encoding="utf-8")
-    csv = {"path": "spaced.csv", "type": "Generator", "attribute": "p_max_pu"}
+    files = [{"path": "spaced.csv", "type": "Generator", "attribute": "p_max_pu"}]
 
     # Act
-    written = _content(_edit(call_tool, "write_series", {**spaced, "csv": csv}))
+    written = _content(_edit(call_tool, "write_series", {**spaced, "files": files}))
 
     # Assert
     assert written["created"] is True

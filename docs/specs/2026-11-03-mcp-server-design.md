@@ -286,13 +286,9 @@ The owner chose each shape on 2026-12-08.
   file, even on a disk that ignores case. A later call for the same four replaces it. The
   agent names the file to the user by the readable part, and gives the path only when
   the user asks where the file is (owner, 2026-12-09).
-- `write_series` takes `csv` in place of `series`: one attribute's series in such a file
-  in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
-  network's timestep labels in order, so a file made for another time axis writes
-  nothing. A column with no value writes nothing; a column with a value in some rows only
-  is refused. The values of the file become Python floats, as the values of `series` do.
-  A header loses a unit in square brackets only when it is the attribute's unit, so a
-  component named `solar [roof]` keeps its name.
+- `write_series` reads such a file through `files`, the CSV and Parquet input of
+  `docs/specs/2026-12-10-mcp-writes-from-files-design.md`, which drops a final unit in
+  square brackets from a header that names no component whole (owner, 2026-12-14).
 - `compare_versions` takes `series_values`: one type and attribute, and the components
   to keep if not all. `Project.read_series_value_differences` stages that selection of
   both versions and one DuckDB query joins them by url token and timestep index, each
@@ -567,9 +563,6 @@ says clients can connect once the saved settings apply.
   costs. The two caps are estimates until then.
 - A cancel of an export, and a file name of the user's own for it.
 - Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
-- A write of series from a CSV that decodes no value. `write_series` reads the file's
-  values as Python floats; `Project.write_series` takes a stream of JSON that DuckDB
-  reads, which a CSV could be turned into.
 - A comparison of series values between two versions with different timesteps, by label.
 - An export of an output series to a CSV in the export folder.
 - A copy of a curve between components.
