@@ -33,6 +33,7 @@ _REQUEST = WorkflowRunRequest(
     project="Demo",
     workflow_name="raise-gas",
     workflow_version_id="c41d07",
+    workflow_first_version_id="a07e11",
 )
 
 
