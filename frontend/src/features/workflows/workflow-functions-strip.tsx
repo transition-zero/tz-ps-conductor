@@ -56,8 +56,13 @@ export function WorkflowFunctionsStrip({ form }: { form: WorkflowForm }) {
 	const functions = readFunctions(form);
 	if (functions.length === 0) return null;
 	const add = () => {
-		edit((current) => addFunction(current).form);
-		select(addFunction(form).name);
+		let name: string | undefined;
+		edit((current) => {
+			const added = addFunction(current);
+			name = added.name;
+			return added.form;
+		});
+		if (name !== undefined) select(name);
 	};
 	return (
 		<fieldset
