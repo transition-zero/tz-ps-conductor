@@ -381,6 +381,7 @@ def check(value: float, has_component: ComponentId = HAS_GAS) -> float:
 _ANNOTATED_STEPS = """\
 from typing import Annotated
 
+from pydantic import BaseModel, ConfigDict
 from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
@@ -397,6 +398,22 @@ def weigh(value: float, weights: dict[str, complex] | None = None) -> float:
 
 @step(name="marked.pool", version=1)
 def pool(value: float, networks: dict[str, Network] | None = None) -> float:
+    return value
+
+
+@step(name="marked.gather", version=1)
+def gather(value: float, networks: list[Network]) -> float:
+    return value
+
+
+class Holder(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    net: Network
+
+
+@step(name="marked.hold", version=1)
+def hold(value: float, holder: Holder) -> float:
     return value
 """
 
@@ -458,6 +475,22 @@ def test_a_mapping_of_networks_is_unknown_and_its_step_cannot_be_edited(
     # Assert
     assert networks.type.kind is StepValueKind.UNKNOWN
     assert _find_step("marked.pool").is_editable is False
+
+
+@pytest.mark.inspects_code
+@pytest.mark.parametrize(("name", "parameter"), [("gather", "networks"), ("hold", "holder")])
+def test_a_network_held_in_a_list_or_a_model_is_unknown_and_its_step_cannot_be_edited(
+    install_step_package: Callable[..., None], name: str, parameter: str
+) -> None:
+    # Arrange
+    _install(install_step_package, "marked", _ANNOTATED_STEPS)
+
+    # Act
+    held = _find_parameter(f"marked.{name}", parameter)
+
+    # Assert
+    assert held.type.kind is StepValueKind.UNKNOWN
+    assert _find_step(f"marked.{name}").is_editable is False
 
 
 @pytest.mark.inspects_code
