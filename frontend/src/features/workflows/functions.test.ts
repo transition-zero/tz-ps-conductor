@@ -37,6 +37,12 @@ const withoutCalls = (form: WorkflowForm): WorkflowForm => ({
 	steps: form.steps.filter((node) => node.kind === "step"),
 });
 
+const insertedNewFunction = (...args: Parameters<typeof insertNewFunction>) => {
+	const added = insertNewFunction(...args);
+	if ("blockedBy" in added) throw new Error("the new function was refused");
+	return added;
+};
+
 // `outer` calls add-gas from inside its own body.
 const OUTER: WorkflowFunction = {
 	name: "outer",
@@ -353,7 +359,7 @@ test("adds a new function and its call that reads the step above", () => {
 	const form = withoutCalls(TOP_UP_GAS);
 
 	// Act
-	const added = insertNewFunction(
+	const added = insertedNewFunction(
 		form,
 		WORKFLOW_STEPS,
 		{ block: ROOT, index: 1 },
@@ -722,7 +728,7 @@ test("gives a new function after a Solve the network the Solve holds", () => {
 	};
 
 	// Act
-	const added = insertNewFunction(
+	const added = insertedNewFunction(
 		form,
 		WORKFLOW_STEPS,
 		{ block: ROOT, index: 2 },
@@ -747,7 +753,7 @@ test("gives a new function after a call the network the call gives", () => {
 	};
 
 	// Act
-	const added = insertNewFunction(
+	const added = insertedNewFunction(
 		form,
 		WORKFLOW_STEPS,
 		{ block: ROOT, index: 2 },
@@ -759,4 +765,27 @@ test("gives a new function after a call the network the call gives", () => {
 		{ name: "net", type: "Network" },
 	]);
 	expect(findNode(added.form, added.id)).not.toHaveProperty("input");
+});
+
+test("keeps the step below a new function that takes nothing reading what it read", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [...TOP_UP_GAS.steps.slice(0, 2), CHANGE],
+	};
+
+	// Act
+	const added = insertNewFunction(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		new Map(),
+	);
+
+	// Assert
+	if ("blockedBy" in added) throw new Error("the new function was refused");
+	expect(findFunction(added.form, added.name)?.parameters).toEqual([]);
+	expect(findNode(added.form, "change")).toHaveProperty("input", {
+		$output: "head-start",
+	});
 });

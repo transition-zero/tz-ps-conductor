@@ -219,14 +219,15 @@ const buildFunction = (
 /**
  * The form with a new function and a call of it at `place`. The function takes and
  * gives back the network that flows in there, or that a field of the node above holds,
- * which the call then reads, else takes nothing and gives nothing.
+ * which the call then reads, else takes nothing and gives nothing. The node below keeps
+ * reading what it read (`keepLowerReading`).
  */
 export function insertNewFunction(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	signatures: Signatures,
-): { form: WorkflowForm; id: string; name: string } {
+): { form: WorkflowForm; id: string; name: string } | Blocked {
 	const name = suggestFunctionName(form);
 	const { type } = findFlowingAt(form, steps, place, signatures);
 	const read = nameFlowing(form, place);
@@ -237,24 +238,25 @@ export function insertNewFunction(
 		!("$output" in read)
 			? undefined
 			: matchType(type, parameterType(NETWORK_PARAMETER))?.via;
+	const takesNetwork = type?.kind === "network" || via !== undefined;
 	const added = withFunctions(form, [
 		...readFunctions(form),
-		buildFunction(
-			name,
-			type?.kind === "network" || via !== undefined ? [NETWORK_PARAMETER] : [],
-		),
+		buildFunction(name, takesNetwork ? [NETWORK_PARAMETER] : []),
 	]);
 	const id = buildNodeId(added, name, listTakenIds(added, place.block));
-	return {
-		form: insertNode(added, place, {
+	const kept = keepLowerReading(
+		form,
+		insertNode(added, place, {
 			kind: "call",
 			id,
 			function: name,
 			...(via !== undefined && { input: { ...read, attributes: [via] } }),
 		}),
-		id,
-		name,
-	};
+		steps,
+		place,
+		takesNetwork ? parameterType(NETWORK_PARAMETER) : undefined,
+	);
+	return "blockedBy" in kept ? kept : { form: kept, id, name };
 }
 
 /** The form with a new function that takes a network and gives it back. */
