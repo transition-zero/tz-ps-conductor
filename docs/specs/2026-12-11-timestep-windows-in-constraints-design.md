@@ -131,7 +131,7 @@ These follow the decisions.
 - `tz_ps_files_calliope`: the refusal in `_constraint_maths.py`.
 - `tz_ps_http`: the description of `totals` in `mcp/result_tools.py`.
 - `backend/CLAUDE.md`: one line on what an older app does with a grammar addition.
-- Documentation: `backend/README.md`, and `docs/examples/pypsa/COVERAGE.md` with the
+- Documentation, in sub-issue #3448: `backend/README.md`, and `docs/examples/pypsa/COVERAGE.md` with the
   periodic-operational-limits notebook, which records monthly limits as a gap. `README.md`
   links to a wiki page for the expression language (`README.md:86-87`). The wiki is not in
   this repository, so a person must update it.

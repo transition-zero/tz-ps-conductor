@@ -1193,6 +1193,43 @@ def test_a_limit_for_each_day_reports_a_row_at_the_first_timestep_of_each_day(
 
 
 @requires_pypsa
+def test_a_limit_for_each_day_and_each_generator_reports_a_row_for_each() -> None:
+    # Arrange
+    each = ("daily_each", "sum(Generator.p, over=day) <= 16 * Generator.p_nom")
+
+    # Act
+    written = _solve_keeping_run_values(_build_two_day_network(3, each))
+
+    # Assert
+    values = _constraint_rows(written, "value", "daily_each")
+    assert _metadata(written)[OBJECTIVE] == pytest.approx(120_000.0, abs=1e-3)
+    each_day = [held for held in values if held[1] is not None and held[2] is not None]
+    assert [held[:3] for held in each_day] == [
+        ("Generator", "gas", 0),
+        ("Generator", "gas", 8),
+        ("Generator", "oil", 0),
+        ("Generator", "oil", 8),
+    ]
+    assert [held[3] for held in each_day] == pytest.approx([1600.0, 1200.0, 800.0, 0.0], abs=1e-6)
+
+
+@requires_pypsa
+def test_a_windowed_quantity_that_matches_nothing_counts_as_zero_for_each_day() -> None:
+    # Arrange
+    with_nothing = (
+        "with_nothing",
+        'sum(Generator["gas"].p, over=day)'
+        ' + sum(sum(Generator[carrier="coal"].p, over=day), over=components) <= 1600',
+    )
+
+    # Act
+    written = _solve_keeping_run_values(_build_two_day_network(3, with_nothing))
+
+    # Assert
+    assert _metadata(written)[OBJECTIVE] == pytest.approx(120_000.0, abs=1e-3)
+
+
+@requires_pypsa
 def test_a_limit_for_each_month_has_one_row_for_a_month_the_timesteps_share() -> None:
     # Arrange
     monthly = ("monthly_gas", 'sum(Generator["gas"].p, over=month) <= 3000')

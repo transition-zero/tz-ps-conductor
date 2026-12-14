@@ -5,6 +5,8 @@ from typing import Any
 
 import pytest
 from tz_ps_expressions import (
+    Call,
+    RollingWindow,
     Shape,
     build_constraint_shape,
     build_derived_shape,
@@ -111,6 +113,18 @@ def test_a_refusal_does_not_depend_on_what_was_parsed_before() -> None:
 
     # Assert
     assert raised.value.message == "Expected `,` or `]`, but found the end."
+
+
+def test_a_rolling_size_padded_with_more_zeros_than_python_reads_is_parsed() -> None:
+    # Arrange
+    text = f"sum(Generator.p, over=rolling({'0' * 5000}24)) <= 5"
+
+    # Act
+    parsed = parse_constraint(text)
+
+    # Assert
+    assert isinstance(parsed.left, Call)
+    assert parsed.left.window == RollingWindow(24)
 
 
 def test_a_rolling_size_too_long_for_python_to_read_is_refused_as_too_large() -> None:
