@@ -127,8 +127,7 @@ def check_workflow(
         "stores is refused. The move and the new version are one write, so a refused save "
         "leaves the workflow under its old name at the version you read. The move also takes "
         "the workflow's runs and their saved step outputs to the new name; a run of no stored "
-        "version keeps the name it ran under. A workflow with a run in progress is not "
-        "renamed."
+        "version keeps the name it ran under."
     ),
 )
 def save_workflow(

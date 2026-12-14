@@ -77,13 +77,3 @@ Feature: Keeping a proving workflow in a project
     And the workflow runs of "raise-gas-price" in project "Demo" hold that run
     And the workflow runs of "raise-gas" in project "Demo" hold none
     And the workflows of project "Demo" hold no "raise-gas", and "raise-gas-price" has that run as its latest
-
-  Scenario: A workflow with a run in progress keeps its name
-    Given the proving workflow of milestone 1 is stored as "raise-gas" in project "Demo"
-    And a run of the stored "raise-gas" in project "Demo" is in progress
-    When "raise-gas" in project "Demo" is saved as "raise-gas-price"
-    Then the API answers 409
-    And the problem is a "workflow-run-in-progress"
-    And the response is served as application/problem+json
-    And a read of "raise-gas" in project "Demo" answers version number 1
-    And the workflow runs of "raise-gas" in project "Demo" hold that run

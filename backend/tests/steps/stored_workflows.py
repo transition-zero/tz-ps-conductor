@@ -363,9 +363,8 @@ def _(
 _RUN_EXECUTOR = "stored-workflows"
 
 
-def _create_stored_run(
-    stored_workflow_context: StoredWorkflowContext, name: str, project: str, run_id: str
-) -> None:
+@given(parsers.parse('a run of the stored "{name}" in project "{project}" has ended'))
+def _(stored_workflow_context: StoredWorkflowContext, name: str, project: str) -> None:
     """Written to the store as the process that starts a run writes it, so the scenario
     solves nothing."""
     request = WorkflowRunRequest(
@@ -375,19 +374,10 @@ def _create_stored_run(
         code_hash="raise-gas",
         values={},
     )
-    get_workflow_run_store().create(run_id, request, executor_id=_RUN_EXECUTOR)
-    stored_workflow_context.run_id = run_id
-
-
-@given(parsers.parse('a run of the stored "{name}" in project "{project}" has ended'))
-def _(stored_workflow_context: StoredWorkflowContext, name: str, project: str) -> None:
-    _create_stored_run(stored_workflow_context, name, project, "ended-run")
-    get_workflow_run_store().record_outcome("ended-run", _RUN_EXECUTOR, WorkflowRunStatus.SUCCEEDED)
-
-
-@given(parsers.parse('a run of the stored "{name}" in project "{project}" is in progress'))
-def _(stored_workflow_context: StoredWorkflowContext, name: str, project: str) -> None:
-    _create_stored_run(stored_workflow_context, name, project, "live-run")
+    store = get_workflow_run_store()
+    store.create("ended-run", request, executor_id=_RUN_EXECUTOR)
+    store.record_outcome("ended-run", _RUN_EXECUTOR, WorkflowRunStatus.SUCCEEDED)
+    stored_workflow_context.run_id = "ended-run"
 
 
 @when(parsers.parse('"{name}" in project "{project}" is saved as "{to_name}"'))

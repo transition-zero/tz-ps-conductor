@@ -5,25 +5,13 @@ from __future__ import annotations
 import dataclasses
 import logging
 import types
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import cast
 
 import pytest
-from tz_ps_datawarehouse import (
-    WorkflowChangedError,
-    WorkflowNotFoundError,
-    WorkflowRunFilter,
-    WorkflowRunInProgressError,
-    WorkflowRunStore,
-)
-from tz_ps_models import (
-    WorkflowRunRecord,
-    WorkflowRunRequest,
-    WorkflowRunStatus,
-    WorkflowSave,
-    hash_workflow_code,
-)
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError, WorkflowRunStore
+from tz_ps_models import WorkflowRunRequest, WorkflowSave, hash_workflow_code
 from tz_ps_testing.workflow_runs import RUN_PROJECT
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow
 from tz_ps_workflow._generator import build_stored_module_text
@@ -223,9 +211,6 @@ def test_a_rename_takes_the_runs_of_the_workflows_versions(workflows: ProjectWor
     # Arrange
     first = workflows.add(_build(), title="First")
     _create_run(workflows, first.version.version_id)
-    workflows.runs.record_outcome(
-        "ran-before-the-rename", "executor-1", WorkflowRunStatus.SUCCEEDED
-    )
 
     # Act
     workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
@@ -234,42 +219,7 @@ def test_a_rename_takes_the_runs_of_the_workflows_versions(workflows: ProjectWor
     assert workflows.runs.get("ran-before-the-rename").request.workflow_name == _MOVED
 
 
-def test_a_rename_of_a_workflow_with_a_run_in_progress_moves_nothing(
-    workflows: ProjectWorkflows,
-) -> None:
-    # Arrange
-    first = workflows.add(_build(), title="First")
-    _create_run(workflows, first.version.version_id)
-
-    # Act
-    with pytest.raises(WorkflowRunInProgressError) as refused:
-        workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
-
-    # Assert
-    assert refused.value.run_id == "ran-before-the-rename"
-    assert workflows.get_record(_NAME).key.name == _NAME
-    assert workflows.runs.get("ran-before-the-rename").request.workflow_name == _NAME
-
-
-def test_a_stale_rename_of_a_workflow_with_a_run_in_progress_is_told_to_reload(
-    workflows: ProjectWorkflows,
-) -> None:
-    # Arrange
-    first = workflows.add(_build(), title="First")
-    workflows.save(
-        _build(with_a_note=True), title="Note", expected_version_id=first.version.version_id
-    )
-    _create_run(workflows, first.version.version_id)
-
-    # Act / Assert
-    with pytest.raises(WorkflowChangedError):
-        workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
-
-
 class _RunsThatWillNotMove:
-    def list(self, filter: WorkflowRunFilter | None = None) -> Sequence[WorkflowRunRecord]:
-        return []
-
     def rename_workflow(
         self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
     ) -> int:
