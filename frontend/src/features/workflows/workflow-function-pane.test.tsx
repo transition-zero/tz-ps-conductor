@@ -374,6 +374,47 @@ test("sets a parameter's default", async () => {
 	);
 });
 
+test("describes a refused default on its box", async () => {
+	// Arrange
+	await open();
+	const box = await (await pane()).findByRole("textbox", {
+		name: "Default of mw",
+	});
+
+	// Act
+	await typeIn(box, "abc{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription("Enter a number."),
+	);
+	expect(box).toHaveAttribute("aria-invalid", "true");
+});
+
+test("drops a refused default once the parameter's type admits it", async () => {
+	// Arrange
+	await open();
+	const shown = await pane();
+	await pressOpen(await shown.findByRole("combobox", { name: "Type of mw" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Whole number" }),
+	);
+	await typeIn(
+		await shown.findByRole("textbox", { name: "Default of mw" }),
+		"1.5{Enter}",
+	);
+	expect(await shown.findByText("Enter a whole number.")).toBeVisible();
+
+	// Act
+	await pressOpen(shown.getByRole("combobox", { name: "Type of mw" }));
+	await userEvent.click(await screen.findByRole("option", { name: "Number" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(shown.queryByText("Enter a whole number.")).not.toBeInTheDocument(),
+	);
+});
+
 test("chooses what the function gives", async () => {
 	// Arrange
 	await open();

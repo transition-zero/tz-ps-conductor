@@ -65,6 +65,7 @@ function ParameterRow({
 		}).data?.items ?? [];
 	const nameId = useId();
 	const defaultId = useId();
+	const defaultMessageId = useId();
 	const messageId = useId();
 	const [refusal, setRefusal] = useState<string>();
 	const [defaultRefusal, setDefaultRefusal] = useState<string>();
@@ -185,8 +186,10 @@ function ParameterRow({
 					items={typeItems}
 					disabled={isReadOnly}
 					onValueChange={(next) => {
-						if (typeof next === "string" && next !== type)
-							edit((current) => setParameterType(current, fn.name, name, next));
+						if (typeof next !== "string" || next === type) return;
+						fields.setFieldValue("default", heldText);
+						setDefaultRefusal(undefined);
+						edit((current) => setParameterType(current, fn.name, name, next));
 					}}
 				>
 					<SelectTrigger aria-label={t`Type of ${name}`} className="w-36">
@@ -261,6 +264,9 @@ function ParameterRow({
 									id={defaultId}
 									aria-label={t`Default of ${name}`}
 									aria-invalid={defaultRefusal !== undefined || undefined}
+									aria-describedby={
+										defaultRefusal === undefined ? undefined : defaultMessageId
+									}
 									disabled={isReadOnly}
 									placeholder={t`No default`}
 									inputMode={
@@ -282,7 +288,9 @@ function ParameterRow({
 									onKeyDown={onEnter(commitDefault)}
 								/>
 								{defaultRefusal !== undefined && (
-									<p className="text-xs text-destructive">{defaultRefusal}</p>
+									<p id={defaultMessageId} className="text-xs text-destructive">
+										{defaultRefusal}
+									</p>
 								)}
 							</>
 						)}
