@@ -1,5 +1,6 @@
 import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowFunctionParameter } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionParameter";
 import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
@@ -14,6 +15,7 @@ import {
 	insertNode,
 	listFinishedWhen,
 	listIds,
+	listNodes,
 	listShown,
 	type Place,
 } from "@/features/workflows/form";
@@ -129,12 +131,32 @@ export const parameterType = (
 
 export interface CheckedSignature {
 	signature: WorkflowFunctionSignature;
-	// The function's form, as JSON, in the form the check that gave `signature` answered.
+	// The function's form and each it calls, as JSON, in the form the check that gave
+	// `signature` answered (`describeReach`).
 	checked: string;
 }
 
 /** Each function's signature as the last check that answered gave it, by name. */
 export type Signatures = ReadonlyMap<string, CheckedSignature>;
+
+// The function `name` and each function it calls, directly or through another, as JSON:
+// a change to any of them can change what it gives.
+function describeReach(form: WorkflowForm, name: string): string {
+	const reached: WorkflowFunction[] = [];
+	const visit = (held: string) => {
+		const found = form.functions?.find((each) => each.name === held);
+		if (found === undefined || reached.includes(found)) return;
+		reached.push(found);
+		for (const node of listNodes({
+			...form,
+			steps: found.steps,
+			functions: [],
+		}))
+			if (node.kind === "call") visit(node.function);
+	};
+	visit(name);
+	return JSON.stringify(reached);
+}
 
 /** The signatures a check of `checked` answered, each with its function's form there. */
 export const buildSignatures = (
@@ -144,20 +166,14 @@ export const buildSignatures = (
 	new Map(
 		answered.map((signature) => [
 			signature.name,
-			{
-				signature,
-				checked: JSON.stringify(
-					checked.functions?.find((held) => held.name === signature.name) ??
-						null,
-				),
-			},
+			{ signature, checked: describeReach(checked, signature.name) },
 		]),
 	);
 
 /**
- * The signature of the function `name`: as `signatures` give it while the function's form
- * is the one that check answered. Else its parameters as the form types them, and an
- * output not known. Undefined when the form holds no such function. A first `Network` is
+ * The signature of the function `name`: as `signatures` give it while the forms of the
+ * function and each it calls are the ones that check answered. Else its parameters as
+ * the form types them, and an output not known. Undefined when the form holds no such function. A first `Network` is
  * the one parameter a call gives by position.
  */
 export function describeSignature(
@@ -168,7 +184,7 @@ export function describeSignature(
 	const held = form.functions?.find((each) => each.name === name);
 	if (held === undefined) return undefined;
 	const known = signatures.get(name);
-	if (known !== undefined && known.checked === JSON.stringify(held))
+	if (known !== undefined && known.checked === describeReach(form, name))
 		return known.signature;
 	return {
 		name,

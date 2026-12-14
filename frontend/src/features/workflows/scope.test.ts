@@ -404,6 +404,39 @@ describe("inside a function", () => {
 			scope.outputs.find((output) => output.id === "head-start")?.type,
 		).toEqual(UNKNOWN_TYPE);
 	});
+
+	test("types a function by the form once a function it calls changes", () => {
+		// Arrange
+		const outer = {
+			name: "outer",
+			parameters: [{ name: "net", type: "Network" }],
+			steps: [{ kind: "call" as const, id: "outer-add", function: "add-gas" }],
+			result: { $output: "outer-add" },
+		};
+		const form: WorkflowForm = {
+			...TOP_UP_GAS,
+			functions: [...(TOP_UP_GAS.functions ?? []), outer],
+		};
+		const checked = buildSignatures(form, [
+			...TOP_UP_GAS_SIGNATURES,
+			...TOP_UP_GAS_SIGNATURES.map((held) => ({ ...held, name: "outer" })),
+		]);
+		const changed: WorkflowForm = {
+			...form,
+			functions: (form.functions ?? []).map((held) =>
+				held.name === "add-gas" ? { ...held, result: null } : held,
+			),
+		};
+
+		// Act
+		const signature = describeSignature(changed, "outer", checked);
+
+		// Assert
+		expect(describeSignature(form, "outer", checked)?.output.kind).toBe(
+			"network",
+		);
+		expect(signature?.output.kind).toBe("unknown");
+	});
 });
 
 describe("listReferenceOffers", () => {
