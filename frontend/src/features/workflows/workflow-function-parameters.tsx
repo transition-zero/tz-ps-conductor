@@ -10,6 +10,7 @@ import { NETWORK_TYPE } from "@/features/workflows/constants";
 import {
 	addParameter,
 	isParameterName,
+	readFunctions,
 	removeParameter,
 	renameParameter,
 	setParameterDefault,
@@ -55,7 +56,7 @@ function ParameterRow({
 	onRename: (next: string) => void;
 }) {
 	const { t } = useLingui();
-	const { edit, isReadOnly } = useWorkflowEditing();
+	const { edit, form, isReadOnly } = useWorkflowEditing();
 	const types =
 		useQuery({
 			...getListWorkflowParameterTypesQueryOptions(),
@@ -95,6 +96,16 @@ function ParameterRow({
 			);
 		if (fn.parameters.some((other) => other.name === next))
 			return setRefusal(t`Another parameter is called ${next}.`);
+		const holder =
+			form === null
+				? undefined
+				: readFunctions(form).find(
+						(held) => held.name.replaceAll("-", "_") === next,
+					)?.name;
+		if (holder !== undefined)
+			return setRefusal(
+				t`In the generated code, ${next} would name both this parameter and the function ${holder}.`,
+			);
 		setRefusal(undefined);
 		onRename(next);
 		edit((current) => renameParameter(current, fn.name, name, next));
@@ -305,7 +316,7 @@ export function WorkflowFunctionParameters({
 			<span className="text-sm leading-none font-medium">{t`Parameters`}</span>
 			{fn.parameters.map((parameter) => (
 				<ParameterRow
-					key={keyOf(parameter.name)}
+					key={`${fn.name}/${keyOf(parameter.name)}`}
 					onRename={(next) => {
 						rowKeys.current.set(next, keyOf(parameter.name));
 						rowKeys.current.delete(parameter.name);

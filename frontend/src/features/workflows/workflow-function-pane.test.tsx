@@ -171,6 +171,57 @@ test("refuses a function name a parameter holds", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("refuses a parameter name a function holds", async () => {
+	// Arrange
+	await open();
+	const name = await (await pane()).findByRole("textbox", {
+		name: "Name of mw",
+	});
+
+	// Act
+	await replaceText(name, "add_gas{Enter}");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		"In the generated code, add_gas would name both this parameter and the function add-gas.",
+	);
+	expect(draftForm()).toBeUndefined();
+});
+
+test("shows the next function's parameter without the last one's refused default", async () => {
+	// Arrange
+	const first = TOP_UP_GAS.functions?.[0];
+	if (first === undefined) throw new Error("TOP_UP_GAS has a function");
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			first,
+			{ ...first, name: "other-gas", steps: [], result: { $param: "net" } },
+		],
+	};
+	server.use(getGetWorkflowMockHandler(storedWorkflow("top-up-gas", form, 2)));
+	const { router } = await open();
+	const box = await (await pane()).findByRole("textbox", {
+		name: "Default of mw",
+	});
+	await typeIn(box, "abc{Enter}");
+	expect(await screen.findByText("Enter a number.")).toBeVisible();
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project/workflows/$workflow",
+		params: { project: "Demo", workflow: "top-up-gas" },
+		search: { tab: "step", function: "other-gas" },
+	});
+
+	// Assert
+	await screen.findByRole("heading", { name: /^Function\s*other-gas$/ });
+	expect(
+		(await pane()).getByRole("textbox", { name: "Default of mw" }),
+	).toHaveValue("");
+	expect(screen.queryByText("Enter a number.")).toBeNull();
+});
+
 test("adds a parameter", async () => {
 	// Arrange
 	await open();
