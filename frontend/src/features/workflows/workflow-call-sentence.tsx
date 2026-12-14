@@ -3,6 +3,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { ReactNode } from "react";
+import { readCallInput } from "@/features/workflows/form";
 import { setCallArgument, setCallInput } from "@/features/workflows/functions";
 import type { ColumnCall } from "@/features/workflows/layout";
 import {
@@ -58,6 +59,7 @@ export function WorkflowCallSentence({
 			? undefined
 			: describeSignature(form, node.function, signatures);
 	const given = node.arguments ?? {};
+	const read = form === null ? node.input : readCallInput(form, node);
 	const raw = (name: string, value: WorkflowValue) => (
 		<span key={`raw:${name}`} className="inline-flex items-center gap-1.5">
 			<Glue>{words(name)}</Glue>
@@ -117,13 +119,13 @@ export function WorkflowCallSentence({
 		);
 	};
 	const parts: ReactNode[] = [];
-	if (input !== undefined && node.input !== undefined)
+	if (input !== undefined && read !== undefined)
 		parts.push(
 			control(
 				"input",
 				input.name,
 				input.type,
-				node.input,
+				read,
 				undefined,
 				(next) => (current) => setCallInput(current, node.id, next),
 			),

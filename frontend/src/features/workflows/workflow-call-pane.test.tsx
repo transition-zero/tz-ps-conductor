@@ -174,3 +174,54 @@ test("names a call's argument as the function's parameter renamed since the last
 	expect(sent[0]?.steps[1]).toMatchObject({ arguments: { power: 15 } });
 	expect(sent[0]?.steps[1]).not.toHaveProperty("arguments.mw");
 });
+
+// Loads a second network, then gives the first by name to the call.
+const NAMED_NETWORK: WorkflowForm = {
+	...TOP_UP_GAS,
+	variables: [
+		...TOP_UP_GAS.variables,
+		{ name: "other", type: "NetworkRef", framework: "pypsa" },
+	],
+	steps: [
+		TOP_UP_GAS.steps[0] as WorkflowForm["steps"][number],
+		{
+			kind: "step",
+			id: "load-other",
+			step: "workflow.load",
+			input: { $var: "other" },
+		},
+		{
+			kind: "call",
+			id: "head-start",
+			function: "add-gas",
+			arguments: { net: { $output: "load" }, mw: 10 },
+		},
+	],
+};
+
+test("shows the network a call gives by name, and changes it where it stands", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("top-up-gas", NAMED_NETWORK)),
+	);
+	await open("head-start");
+	const shown = await pane();
+
+	// Act
+	await userEvent.click(
+		await shown.findByRole("button", { name: "Net: load" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: /load-other/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftForm()?.steps[2]).toEqual({
+			kind: "call",
+			id: "head-start",
+			function: "add-gas",
+			arguments: { net: { $output: "load-other" }, mw: 10 },
+		}),
+	);
+});

@@ -8,6 +8,7 @@ import { type ReactNode, useId, useState } from "react";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { INPUT_STEMS } from "@/features/workflows/constants";
 import {
+	readCallInput,
 	SAVE_STEP,
 	setArgument,
 	setVariables,
@@ -471,14 +472,16 @@ export function WorkflowStepField({
 	problems: WorkflowProblem[];
 }) {
 	const { t } = useLingui();
-	const { edit, isReadOnly } = useWorkflowEditing();
+	const { edit, form, isReadOnly } = useWorkflowEditing();
 	const named = useNamedArguments(node);
 	const problemId = useId();
 	const describedBy = problems.length === 0 ? undefined : problemId;
 	const value =
 		node.kind === "call"
 			? isInput
-				? node.input
+				? form === null
+					? node.input
+					: readCallInput(form, node)
 				: node.arguments?.[parameter.name]
 			: isInput
 				? readInputValue(node, parameter)

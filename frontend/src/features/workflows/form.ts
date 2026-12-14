@@ -46,6 +46,42 @@ export const functionBlock = (name: string): BlockRef => ({
 const readFunctionList = (form: WorkflowForm): readonly WorkflowFunction[] =>
 	form.functions ?? [];
 
+// The name of the call's function's first parameter, when it is a `Network`.
+const findFirstNetworkName = (
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): string | undefined => {
+	const [first] =
+		readFunctionList(form).find((held) => held.name === node.function)
+			?.parameters ?? [];
+	return first?.type === NETWORK_TYPE ? first.name : undefined;
+};
+
+/**
+ * The name under which a call gives its function's first `Network` in `arguments`
+ * rather than by `input`.
+ */
+export function findNamedCallInput(
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): string | undefined {
+	const first = findFirstNetworkName(form, node);
+	return node.input === undefined &&
+		first !== undefined &&
+		Object.hasOwn(node.arguments ?? {}, first)
+		? first
+		: undefined;
+}
+
+/** What a call gives its function's first `Network`, by `input` or by name. */
+export function readCallInput(
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): WorkflowValue | undefined {
+	const named = findNamedCallInput(form, node);
+	return named === undefined ? node.input : node.arguments?.[named];
+}
+
 /**
  * Whether the call reads by position what flows in: its function takes a `Network`
  * first, and the call gives it by neither `input` nor its name in `arguments`.
@@ -54,13 +90,10 @@ export function readsCallByPosition(
 	form: WorkflowForm,
 	node: WorkflowCallNode,
 ): boolean {
-	const [first] =
-		readFunctionList(form).find((held) => held.name === node.function)
-			?.parameters ?? [];
 	return (
 		node.input === undefined &&
-		first?.type === NETWORK_TYPE &&
-		!Object.hasOwn(node.arguments ?? {}, first.name)
+		findFirstNetworkName(form, node) !== undefined &&
+		findNamedCallInput(form, node) === undefined
 	);
 }
 

@@ -20,6 +20,7 @@ import {
 } from "@/features/workflows/constants";
 import {
 	buildNodeId,
+	findNamedCallInput,
 	findNode,
 	findPlace,
 	functionBlock,
@@ -598,16 +599,24 @@ export const setCallArgument = (
 		);
 	});
 
-/** Sets what a call's first `Network` parameter reads; undefined reads what flows in. */
+/**
+ * Sets what a call's first `Network` parameter reads; undefined reads what flows in. A
+ * call that gives it by name keeps it there.
+ */
 export const setCallInput = (
 	form: WorkflowForm,
 	callId: string,
 	value: WorkflowValue | undefined,
-): WorkflowForm =>
-	updateNode(form, callId, (node) => {
+): WorkflowForm => {
+	const call = findNode(form, callId);
+	const named =
+		call?.kind === "call" ? findNamedCallInput(form, call) : undefined;
+	if (named !== undefined) return setCallArgument(form, callId, named, value);
+	return updateNode(form, callId, (node) => {
 		if (node.kind !== "call") return node;
 		return value === undefined ? withoutInput(node) : { ...node, input: value };
 	});
+};
 
 /** The function whose result reads what the node `id` gives. */
 export const findResultReader = (

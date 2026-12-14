@@ -3,7 +3,12 @@ import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { expect, test } from "vitest";
-import { findNode, functionBlock, ROOT } from "@/features/workflows/form";
+import {
+	findNode,
+	functionBlock,
+	ROOT,
+	readCallInput,
+} from "@/features/workflows/form";
 import {
 	addFunction,
 	addParameter,
@@ -19,6 +24,7 @@ import {
 	removeParameter,
 	renameFunction,
 	renameParameter,
+	setCallInput,
 	setParameterDefault,
 	setParameterType,
 	suggestFunctionName,
@@ -938,6 +944,59 @@ test("gives a copied first call that names its network no input beside it", () =
 		id: "outer-add-2",
 		function: "add-gas",
 		arguments: { net: { $output: "load-a" }, mw: 5 },
+	});
+});
+
+// A use of add-gas that gives its network by name, as a function's call may.
+const NAMED_USE: WorkflowForm = {
+	...TOP_UP_GAS,
+	steps: TOP_UP_GAS.steps.map((node) =>
+		node.kind === "call" && node.id === "head-start"
+			? {
+					...node,
+					arguments: { net: { $output: "load" }, mw: 10 },
+				}
+			: node,
+	),
+};
+
+test("reads the network a call gives by name", () => {
+	// Arrange
+	const call = findNode(NAMED_USE, "head-start");
+	if (call?.kind !== "call") throw new Error("the call is missing");
+
+	// Act
+	const read = readCallInput(NAMED_USE, call);
+
+	// Assert
+	expect(read).toEqual({ $output: "load" });
+});
+
+test("changes the network a call gives by name where it stands", () => {
+	// Act
+	const changed = setCallInput(NAMED_USE, "head-start", {
+		$output: "load-b",
+	});
+
+	// Assert
+	expect(findNode(changed, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+		arguments: { net: { $output: "load-b" }, mw: 10 },
+	});
+});
+
+test("clears the network a call gives by name", () => {
+	// Act
+	const cleared = setCallInput(NAMED_USE, "head-start", undefined);
+
+	// Assert
+	expect(findNode(cleared, "head-start")).toEqual({
+		kind: "call",
+		id: "head-start",
+		function: "add-gas",
+		arguments: { mw: 10 },
 	});
 });
 

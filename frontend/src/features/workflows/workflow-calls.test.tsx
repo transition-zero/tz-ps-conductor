@@ -66,6 +66,25 @@ test("draws a call folded shut", async () => {
 	).toBeNull();
 });
 
+test("draws the network a call gives by name", async () => {
+	// Arrange
+	serve({
+		...TOP_UP_GAS,
+		steps: TOP_UP_GAS.steps.map((node) =>
+			node.kind === "call"
+				? { ...node, arguments: { net: { $output: "load" }, mw: 10 } }
+				: node,
+		),
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	const head = await call("add-gas head-start");
+	expect(within(head).getByRole("button", { name: /load/ })).toBeVisible();
+});
+
 test("opens a call to show its function's steps", async () => {
 	// Arrange
 	await open();
