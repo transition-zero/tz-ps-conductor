@@ -289,7 +289,7 @@ function StepOutput({
 			</WorkflowOutputNotice>
 		</div>
 	);
-	if (!hasOutput(status, node.kind)) {
+	if (!hasOutput(status, node.kind, preview.isStopped)) {
 		const detail = preview.node?.detail;
 		switch (status) {
 			case "not_started":

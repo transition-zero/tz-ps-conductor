@@ -2,6 +2,7 @@ import type { WorkflowRunNode } from "@tz-ps-conductor/sdk/generated/model/workf
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
 import {
 	findRunNode,
+	holdsStoppedLoop,
 	nodePlaceOf,
 	placingForm,
 } from "@/features/workflows/run-keys";
@@ -18,6 +19,7 @@ export function useWorkflowNodeRun(path: string):
 			node: WorkflowRunNode | undefined;
 			step: WorkflowRunStep | undefined;
 			isLive: boolean;
+			isStopped: boolean;
 	  }
 	| undefined {
 	const { form, ran, nodes, steps, isLive, drawsStatuses, shown } =
@@ -28,10 +30,14 @@ export function useWorkflowNodeRun(path: string):
 	if (!drawsStatuses || form === null || nodes === undefined) return undefined;
 	const place = nodePlaceOf(placingForm(form, ran, path), nodes, path, picked);
 	if (place === undefined) return undefined;
+	const node = findRunNode(nodes, place.key);
 	return {
 		key: place.key,
-		node: findRunNode(nodes, place.key),
+		node,
 		step: steps.get(place.key),
 		isLive,
+		isStopped:
+			node?.status === "not_converged" &&
+			holdsStoppedLoop(form, nodes, path, place.key),
 	};
 }

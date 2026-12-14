@@ -32,6 +32,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	ADD_GAS,
 	pressOpen,
 	RUN_ID,
 	runGraph,
@@ -224,6 +225,62 @@ test("shows the output of a not-converged call", async () => {
 	expect(within(pane()).getByText("The loop ran out of passes.")).toBeVisible();
 	expect(requested).toContain("head-start");
 });
+
+test.each([
+	["stops the run", "stop", false],
+	["lets the run go on", "continue", true],
+] as const)(
+	"a call whose function's loop that %s at its pass limit",
+	async (_, onLimit, hasOutput) => {
+		// Arrange
+		const [change] = ADD_GAS.steps;
+		if (change === undefined) throw new Error("add-gas has no step");
+		const form: WorkflowForm = {
+			...FORM,
+			functions: [
+				{
+					...ADD_GAS,
+					steps: [
+						{
+							kind: "loop_until",
+							id: "gas-loop",
+							max_passes: 3,
+							on_limit: onLimit,
+							body: [change],
+						},
+					],
+				},
+			],
+		};
+		const stored = storedWorkflow("top-up-gas", form, 7);
+		server.use(
+			getGetWorkflowMockHandler(stored),
+			getListWorkflowVersionsMockHandler({ items: [stored.version] }),
+		);
+		serveRun(
+			{
+				...runNodes("not_converged", [
+					{ step_key: "load", status: "succeeded" },
+					{ step_key: "head-start", status: "not_converged" },
+					{ step_key: "head-start/gas-loop", status: "not_converged" },
+				]),
+			},
+			{ ...RUN, workflow_version_id: stored.version.version_id },
+		);
+
+		// Act
+		await open("?tab=output&step=head-start");
+
+		// Assert
+		if (hasOutput)
+			expect(await within(pane()).findByText("added")).toBeVisible();
+		else
+			expect(
+				await within(pane()).findByText("add-gas has no output in this run."),
+			).toBeVisible();
+		expect(requested.includes("head-start")).toBe(hasOutput);
+	},
+);
 
 test("runs to a step inside a call", async () => {
 	// Arrange

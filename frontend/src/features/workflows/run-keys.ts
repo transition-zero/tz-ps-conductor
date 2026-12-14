@@ -8,6 +8,7 @@ import {
 	findNode,
 	functionOf,
 	type IdNode,
+	listNodes,
 	listOwners,
 } from "@/features/workflows/form";
 
@@ -243,16 +244,58 @@ export const isRunTarget = (form: WorkflowForm, path: string) =>
 
 /**
  * Whether a node ended with an output: it succeeded, was reused, or ended infeasible,
- * or, for a call, its function's loop ended without converging.
+ * or, for a call, its function's loop ended without converging, unless that loop stops
+ * the run at its pass limit (`isStopped`), where the call gives nothing.
  */
 export const hasOutput = (
 	status: NodeStatus | undefined,
 	kind: IdNode["kind"] | undefined,
+	isStopped = false,
 ) =>
 	status === "succeeded" ||
 	status === "reused" ||
 	status === "infeasible" ||
-	(kind === "call" && status === "not_converged");
+	(kind === "call" && status === "not_converged" && !isStopped);
+
+/**
+ * Whether the call at `key`, drawn at the use `path`, holds a loop that ended at its pass
+ * limit and stops the run there, in its function or in a function that one calls.
+ */
+export function holdsStoppedLoop(
+	form: WorkflowForm,
+	nodes: WorkflowRunNodes | undefined,
+	path: string,
+	key: string,
+): boolean {
+	const call = findPathNode(form, path);
+	if (call?.kind !== "call") return false;
+	const stopping = new Set<string>();
+	const seen = new Set<string>();
+	const visit = (name: string) => {
+		const held = form.functions?.find((each) => each.name === name);
+		if (held === undefined || seen.has(name)) return;
+		seen.add(name);
+		for (const node of listNodes({
+			...form,
+			steps: held.steps,
+			functions: [],
+		})) {
+			if (node.kind === "loop_until" && node.on_limit === "stop")
+				stopping.add(node.id);
+			if (node.kind === "call") visit(node.function);
+		}
+	};
+	visit(call.function);
+	return (nodes?.nodes ?? []).some((node) => {
+		const { id, isPass } = splitStepKey(node.step_key);
+		return (
+			node.step_key.startsWith(`${key}/`) &&
+			node.status === "not_converged" &&
+			!isPass &&
+			stopping.has(id)
+		);
+	});
+}
 
 /**
  * A step key's last id and the pass of each loop around it. A key ending in a pass
