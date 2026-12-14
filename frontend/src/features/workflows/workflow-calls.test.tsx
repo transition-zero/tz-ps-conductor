@@ -491,3 +491,50 @@ test("folds the frames of a function's own frame with Collapse all", async () =>
 		await screen.findByRole("treeitem", { name: "Loop until retry-loop" }),
 	).toHaveAttribute("aria-expanded", "false");
 });
+
+test("keeps a tab stop on the folded frame around the selected step of a function's own frame", async () => {
+	// Arrange
+	serve({
+		...TOP_UP_GAS,
+		functions: [
+			...(TOP_UP_GAS.functions ?? []),
+			{
+				name: "retry",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [
+					{
+						kind: "loop_until",
+						id: "retry-loop",
+						max_passes: 3,
+						on_limit: "stop",
+						body: [
+							{
+								kind: "step",
+								id: "retry-solve",
+								step: "workflow.solve",
+							},
+						],
+					},
+				],
+				result: { $output: "retry-loop" },
+			},
+		],
+	});
+	await open("?function=retry&step=retry-solve");
+	await screen.findByRole("treeitem", { name: "Solve step retry-solve" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+
+	// Assert
+	const frame = within(
+		await screen.findByRole("tree", { name: "Steps of retry" }),
+	);
+	await waitFor(() =>
+		expect(
+			frame
+				.getAllByRole("treeitem", { hidden: true })
+				.filter((item) => item.getAttribute("tabindex") === "0"),
+		).toEqual([frame.getByRole("treeitem", { name: "Loop until retry-loop" })]),
+	);
+});

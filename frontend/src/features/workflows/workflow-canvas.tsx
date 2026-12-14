@@ -16,9 +16,9 @@ import {
 import { isUse, listPathOwners } from "@/features/workflows/run-keys";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import {
-	isFoldedIn,
 	openEntry,
 	unfoldOwners,
+	useDrawnPath,
 	useFoldScope,
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
@@ -97,11 +97,7 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 		setToFocus(undefined);
 		node.focus();
 	});
-	const folds = useWorkflowFolds((state) => state.folds);
-	const drawn = (path: string) =>
-		listPathOwners(form, path).find((owner) =>
-			isFoldedIn(folds, scope, owner.path, owner.isCall ? "call" : "frame"),
-		)?.path ?? path;
+	const drawn = useDrawnPath(form);
 	const held = [focused, selected].find(
 		(path) => path !== undefined && isUse(form, path),
 	);

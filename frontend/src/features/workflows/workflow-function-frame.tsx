@@ -10,6 +10,7 @@ import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useFunctionProblems } from "@/features/workflows/use-function-problems";
 import { useFunctionWords } from "@/features/workflows/use-function-words";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { useDrawnPath } from "@/features/workflows/use-workflow-folds";
 import { useWorkflowFunctionSelection } from "@/features/workflows/use-workflow-function-selection";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { moveInTree } from "@/features/workflows/utils";
@@ -35,12 +36,14 @@ export function WorkflowFunctionFrame({ name }: { name: string }) {
 	const step = routeApi.useSearch({ select: (search) => search.step });
 	const outer = useContext(WorkflowTreeStop);
 	const [focused, setFocused] = useState<string>();
+	const drawn = useDrawnPath(form);
 	const fn = form === null ? undefined : findFunction(form, name);
 	if (form === null || fn === undefined) return null;
 	const block = buildFunctionColumn(form, name, steps);
 	const isInFrame = (path: string | undefined): path is string =>
 		path !== undefined && functionOf(form, path.split("/")[0] ?? path) === name;
-	const stop = [focused, step].find(isInFrame) ?? block.items[0]?.path;
+	const held = [focused, step].find(isInFrame);
+	const stop = held === undefined ? block.items[0]?.path : drawn(held);
 	const { parameters, result } = functionWords(fn);
 	const heading = [
 		name,

@@ -196,6 +196,21 @@ export const useIsFolded = (
 	kind: "frame" | "call" = "frame",
 ) => useWorkflowFolds((state) => isFoldedIn(state.folds, scope, path, kind));
 
+/** Maps a path to its outermost folded or shut owner, or itself where none is: the node a tree draws for it. */
+export function useDrawnPath(
+	form: WorkflowForm | null,
+): (path: string) => string {
+	const scope = useFoldScope();
+	const folds = useWorkflowFolds((state) => state.folds);
+	return (path) =>
+		(form === null
+			? undefined
+			: listPathOwners(form, path).find((owner) =>
+					isFoldedIn(folds, scope, owner.path, owner.isCall ? "call" : "frame"),
+				)
+		)?.path ?? path;
+}
+
 /** Whether the frame at `path` is folded, or the call at `path` shut. */
 export const isFoldedIn = (
 	folds: Folds,
