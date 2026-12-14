@@ -32,6 +32,12 @@ export const NEW_PARAMETER_TYPE = "float";
 
 export const NETWORK_TYPE = "Network";
 
+// The names, with "-" for "_", of the loops a generated module imports.
+export const LOOP_FUNCTION_NAMES: readonly string[] = [
+	"loop-until",
+	"for-each",
+];
+
 // The parameter type a function takes for a value of each catalog kind.
 export const PARAMETER_TYPE_OF_KIND: Readonly<Record<string, string>> = {
 	network: NETWORK_TYPE,

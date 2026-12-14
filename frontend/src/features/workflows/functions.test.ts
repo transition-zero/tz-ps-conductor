@@ -667,3 +667,23 @@ test("refuses to inline a use a loop after it reads by position", () => {
 	// Assert
 	expect(inlined).toEqual({ blockedBy: "again" });
 });
+
+test("makes no function of a Load, whose network input no parameter takes", () => {
+	// Act
+	const made = makeFunction(RAISE_GAS, WORKFLOW_STEPS, "load", new Map());
+
+	// Assert
+	expect(made).toBeUndefined();
+});
+
+test("names a function made of a Solve apart from the solve step it imports", () => {
+	// Act
+	const made = makeFunction(RAISE_GAS, WORKFLOW_STEPS, "solve", new Map());
+
+	// Assert
+	expect(made?.name).toBe("solve-2");
+	expect(findNode(made?.form ?? RAISE_GAS, "solve")).toMatchObject({
+		kind: "call",
+		function: "solve-2",
+	});
+});

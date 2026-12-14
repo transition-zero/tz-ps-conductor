@@ -6,6 +6,7 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import {
+	LOOP_FUNCTION_NAMES,
 	NETWORK_TYPE,
 	NEW_FUNCTION_NAME,
 	NEW_PARAMETER_NAME,
@@ -117,9 +118,11 @@ export function listTakenFunctionNames(
 export function suggestFunctionName(
 	form: WorkflowForm,
 	base: string = NEW_FUNCTION_NAME,
+	avoid: ReadonlySet<string> = new Set(),
 ): string {
 	const taken = listTakenFunctionNames(form);
-	const isFree = (name: string) => isFunctionName(name) && !taken.has(name);
+	const isFree = (name: string) =>
+		isFunctionName(name) && !taken.has(name) && !avoid.has(name);
 	if (isFree(base)) return base;
 	for (let count = 2; ; count += 1) {
 		const next = `${base}-${count}`;
@@ -611,29 +614,43 @@ function nameParameter(reference: Reference, taken: ReadonlySet<string>) {
 	return name;
 }
 
+// The parameter type of what `reference` reads; undefined where no parameter can hold it,
+// as a network input, which only a Load reads, or a model.
 function typeOfRead(
 	reference: Reference,
 	scope: Scope,
 	form: WorkflowForm,
-): string {
-	if (reference.kind === "var")
-		return (
+): string | undefined {
+	if (reference.kind === "var") {
+		const type =
 			form.variables.find((variable) => variable.name === reference.name)
-				?.type ?? NEW_PARAMETER_TYPE
-		);
+				?.type ?? NEW_PARAMETER_TYPE;
+		return type === "NetworkRef" ? undefined : type;
+	}
 	if (reference.kind === "pass_number") return "int";
 	const kind = referenceType(reference, scope, form.variables)?.kind;
-	return (
-		(kind === undefined ? undefined : PARAMETER_TYPE_OF_KIND[kind]) ??
-		NEW_PARAMETER_TYPE
-	);
+	if (kind === undefined || kind === "unknown") return NEW_PARAMETER_TYPE;
+	return PARAMETER_TYPE_OF_KIND[kind];
 }
+
+// The generated module imports each step's function and the loops' by their Python
+// names, which a function's name must not take. The catalog names no step's function,
+// so the last part of its name stands in for it.
+const listImportNames = (
+	steps: readonly WorkflowStepDescription[],
+): Set<string> =>
+	new Set([
+		...LOOP_FUNCTION_NAMES,
+		...steps.map((step) =>
+			(step.name.split(".").at(-1) ?? step.name).replaceAll("_", "-"),
+		),
+	]);
 
 /**
  * Turns a workflow's step or frame into a function, and puts a call of it in its place
  * under the node's id, so what read the node reads the call. Each value it read from
  * outside becomes a parameter the call gives, and a network flowing into it the first,
- * `net`; its output is the result.
+ * `net`; its output is the result. Undefined where a value it reads can be no parameter.
  */
 export function makeFunction(
 	form: WorkflowForm,
@@ -661,6 +678,7 @@ export function makeFunction(
 		: [];
 	const given: Record<string, WorkflowValue> = {};
 	const named = new Map<string, string>();
+	let isParameterless = false;
 	const mapped = mapOutsideReads(node, inside, (reference, value) => {
 		const key = JSON.stringify(value);
 		let name = named.get(key);
@@ -670,11 +688,14 @@ export function makeFunction(
 				new Set(parameters.map((parameter) => parameter.name)),
 			);
 			named.set(key, name);
-			parameters.push({ name, type: typeOfRead(reference, scope, form) });
+			const type = typeOfRead(reference, scope, form);
+			if (type === undefined) isParameterless = true;
+			parameters.push({ name, type: type ?? NEW_PARAMETER_TYPE });
 			given[name] = value;
 		}
 		return { $param: name };
 	}) as IdNode;
+	if (isParameterless) return undefined;
 	// A step's named input is the parameter a call gives by position.
 	const input =
 		!readsFlowing && mapped.kind === "step"
@@ -685,7 +706,7 @@ export function makeFunction(
 			...parameters.filter((parameter) => parameter.name === input.name),
 			...parameters.filter((parameter) => parameter.name !== input.name),
 		];
-	const name = suggestFunctionName(form, id);
+	const name = suggestFunctionName(form, id, listImportNames(steps));
 	const innerId = buildNodeId(
 		form,
 		id,

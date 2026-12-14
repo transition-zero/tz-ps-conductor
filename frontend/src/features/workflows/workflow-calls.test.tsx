@@ -248,25 +248,44 @@ test("does not drag a step out of a function", async () => {
 	expect(screen.queryByText(/Unsaved/)).toBeNull();
 });
 
-test("makes a function from a step's menu, and selects it", async () => {
+test("makes a function from a frame's menu, and selects it", async () => {
 	// Arrange
 	const { router } = await open();
 
 	// Act
-	await pressOpen(await screen.findByRole("button", { name: "More for load" }));
+	await pressOpen(
+		await screen.findByRole("button", { name: "More for top-up-loop" }),
+	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Make a function" }),
 	);
 
 	// Assert
 	await waitFor(() =>
-		expect(router.state.location.search).toHaveProperty("function", "load"),
+		expect(router.state.location.search).toHaveProperty(
+			"function",
+			"top-up-loop",
+		),
 	);
-	expect(await call("load load")).toBeVisible();
+	expect(await call("top-up-loop top-up-loop")).toBeVisible();
 	expect(draftForm()?.functions?.map((held) => held.name)).toEqual([
 		"add-gas",
-		"load",
+		"top-up-loop",
 	]);
+});
+
+test("offers no function of a Load, whose network input no parameter takes", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pressOpen(await screen.findByRole("button", { name: "More for load" }));
+
+	// Assert
+	await screen.findByRole("menuitem", { name: /^Duplicate/ });
+	expect(
+		screen.queryByRole("menuitem", { name: "Make a function" }),
+	).toBeNull();
 });
 
 test("inlines a use from a call's menu", async () => {

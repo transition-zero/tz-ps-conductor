@@ -175,7 +175,7 @@ export function WorkflowNodeToolbar({
 						<DropdownMenuItem onClick={actions.addAfter}>
 							{t`Add a step after`}
 						</DropdownMenuItem>
-						{actions.canMakeFunction && (
+						{actions.canMakeFunction() && (
 							<DropdownMenuItem
 								disabled={!actions.hasCatalog}
 								onClick={actions.makeFunction}

@@ -113,11 +113,15 @@ export function useWorkflowNodeActions(path: string) {
 		canMoveUp: place !== undefined && place.index > 0,
 		canMoveDown: place !== undefined && place.index < shown.length - 1,
 		hasCatalog: steps !== undefined,
-		canMakeFunction:
+		// A function, so that only an open menu works out whether the node can become one.
+		canMakeFunction: () =>
 			calls.length === 0 &&
 			place?.block.function === undefined &&
 			node !== undefined &&
-			node.kind !== "call",
+			node.kind !== "call" &&
+			(form === null ||
+				steps === undefined ||
+				makeFunction(form, steps, id, signatures) !== undefined),
 		canInline:
 			form !== null &&
 			node?.kind === "call" &&
