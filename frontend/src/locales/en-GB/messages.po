@@ -1511,6 +1511,10 @@ msgid "{id} cannot be inlined: a step of {fn} would take a name the workflow's c
 msgstr "{id} cannot be inlined: a step of {fn} would take a name the workflow's code already uses."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: it gives no value for a parameter of {fn} that has no default."
+msgstr "{id} cannot be inlined: it gives no value for a parameter of {fn} that has no default."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be inlined: the first step of {fn} would read another network."
 msgstr "{id} cannot be inlined: the first step of {fn} would read another network."
 
@@ -6859,6 +6863,10 @@ msgstr "In the generated code, {next} would name both this function and the inpu
 #: src/features/workflows/workflow-function-pane.tsx
 msgid "In the generated code, {next} would name both this function and the workflow."
 msgstr "In the generated code, {next} would name both this function and the workflow."
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "In the generated code, {next} would name both this parameter and the function {holder}."
+msgstr "In the generated code, {next} would name both this parameter and the function {holder}."
 
 #: src/features/visualisation/table-settings.tsx
 msgid "In the table"
