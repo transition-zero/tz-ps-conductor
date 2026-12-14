@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
 	functionBlock,
 	listNodes,
@@ -36,6 +37,8 @@ import { cn } from "@/lib/utils";
 import { ChevronDownIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
+
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 const AS_SELECT =
 	"flex h-7.5 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-start text-[0.9375rem]/[1.45] outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25";
@@ -132,6 +135,18 @@ export function WorkflowFunctionPane({ name }: { name: string }) {
 	const signatures = useFunctionSignatures();
 	const problems = useFunctionProblems(name);
 	const fn = form === null ? undefined : findFunction(form, name);
+	const isGone = form !== null && fn === undefined;
+	const navigate = routeApi.useNavigate();
+	// A rename edits the form before it selects the new name, so clear only a name
+	// that is still selected.
+	useEffect(() => {
+		if (isGone)
+			void navigate({
+				search: (prev) =>
+					prev.function === name ? { ...prev, function: undefined } : prev,
+				replace: true,
+			});
+	}, [isGone, name, navigate]);
 	if (form === null || fn === undefined)
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>

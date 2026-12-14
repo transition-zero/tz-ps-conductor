@@ -184,6 +184,30 @@ test("offers the server's parameter types", async () => {
 	).toEqual(["Network", "Text", "Whole number", "Number", "True or false"]);
 });
 
+test("forgets the selected function once an undo removes its name", async () => {
+	// Arrange
+	const { router } = await open();
+	await replaceText(
+		await (await pane()).findByRole("textbox", { name: "Name" }),
+		"gas-top-up{Enter}",
+	);
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty(
+			"function",
+			"gas-top-up",
+		),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).not.toHaveProperty("function"),
+	);
+	expect(draftForm() ?? TOP_UP_GAS).toEqual(TOP_UP_GAS);
+});
+
 test("renames a parameter and undoes it in one step", async () => {
 	// Arrange
 	await open();
