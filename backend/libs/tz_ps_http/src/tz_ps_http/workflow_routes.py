@@ -125,9 +125,7 @@ def check_workflow(
         "takes the whole version history to the new name, the new version sits on top of "
         "it, and the old name then answers 404. A move onto a name the project already "
         "stores is refused. The move and the new version are one write, so a refused save "
-        "leaves the workflow under its old name at the version you read. The move also takes "
-        "the workflow's runs and their saved step outputs to the new name; a run of no stored "
-        "version keeps the name it ran under."
+        "leaves the workflow under its old name at the version you read."
     ),
 )
 def save_workflow(

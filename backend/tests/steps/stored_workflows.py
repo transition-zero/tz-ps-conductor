@@ -10,7 +10,6 @@ import httpx2
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import (
     TEN_YEARS_NAME,
     TEN_YEARS_TITLE,
@@ -20,7 +19,6 @@ from tz_ps_testing.workflow_runs import (
 from tz_ps_workflow import Workflow
 
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_conductor.dependencies import get_workflow_run_store
 
 
 @dataclass
@@ -32,7 +30,6 @@ class StoredWorkflowContext:
     opened_version_id: str = ""
     current_version_id: str = ""
     first_version_id: str = ""
-    run_id: str = ""
 
 
 @pytest.fixture
@@ -358,85 +355,3 @@ def _(
 
     assert answered.status_code == 200, answered.text
     assert answered.json()["code"] == _write_text(name, tmp_path, with_a_note=True)
-
-
-_RUN_EXECUTOR = "stored-workflows"
-
-
-@given(parsers.parse('a run of the stored "{name}" in project "{project}" has ended'))
-def _(stored_workflow_context: StoredWorkflowContext, name: str, project: str) -> None:
-    """Written to the store as the process that starts a run writes it, so the scenario
-    solves nothing."""
-    request = WorkflowRunRequest(
-        project=project,
-        workflow_name=name,
-        workflow_version_id=stored_workflow_context.current_version_id,
-        code_hash="raise-gas",
-        values={},
-    )
-    store = get_workflow_run_store()
-    store.create("ended-run", request, executor_id=_RUN_EXECUTOR)
-    store.record_outcome("ended-run", _RUN_EXECUTOR, WorkflowRunStatus.SUCCEEDED)
-    stored_workflow_context.run_id = "ended-run"
-
-
-@when(parsers.parse('"{name}" in project "{project}" is saved as "{to_name}"'))
-def _(
-    lifecycle_context: LifecycleContext,
-    stored_workflow_context: StoredWorkflowContext,
-    name: str,
-    project: str,
-    to_name: str,
-) -> None:
-    lifecycle_context.response = _client(lifecycle_context).put(
-        f"{_workflows_url(project)}/{name}",
-        json={
-            "title": "Raise gas by 20 MW",
-            "workflow": build_stored_form(build_raise_gas(name=to_name)),
-        },
-        headers={"If-Match": f'"{stored_workflow_context.current_version_id}"'},
-    )
-
-
-def _list_run_ids(lifecycle_context: LifecycleContext, project: str, name: str) -> list[str]:
-    answered = _client(lifecycle_context).get(
-        f"/api/projects/{project}/workflow-runs", params={"workflow": name}
-    )
-    assert answered.status_code == 200, answered.text
-    return [run["id"] for run in answered.json()["items"]]
-
-
-@then(parsers.parse('the workflow runs of "{name}" in project "{project}" hold that run'))
-def _(
-    lifecycle_context: LifecycleContext,
-    stored_workflow_context: StoredWorkflowContext,
-    name: str,
-    project: str,
-) -> None:
-    assert _list_run_ids(lifecycle_context, project, name) == [stored_workflow_context.run_id]
-
-
-@then(parsers.parse('the workflow runs of "{name}" in project "{project}" hold none'))
-def _(lifecycle_context: LifecycleContext, name: str, project: str) -> None:
-    assert _list_run_ids(lifecycle_context, project, name) == []
-
-
-@then(
-    parsers.parse(
-        'the workflows of project "{project}" hold no "{old_name}", and "{name}" has that run '
-        "as its latest"
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    stored_workflow_context: StoredWorkflowContext,
-    project: str,
-    old_name: str,
-    name: str,
-) -> None:
-    answered = _client(lifecycle_context).get(_workflows_url(project))
-    assert answered.status_code == 200, answered.text
-    by_name = {item["name"]: item for item in answered.json()["items"]}
-
-    assert old_name not in by_name
-    assert by_name[name]["latest_run"]["id"] == stored_workflow_context.run_id
