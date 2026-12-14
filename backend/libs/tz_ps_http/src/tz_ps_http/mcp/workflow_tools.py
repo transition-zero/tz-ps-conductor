@@ -32,7 +32,11 @@ from tz_ps_http.mcp.tool_support import (
 from tz_ps_http.schemas import MAX_PAGE_LIMIT
 from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm
-from tz_ps_http.workflow_reads import build_workflow_check, read_stored_workflow
+from tz_ps_http.workflow_reads import (
+    build_workflow_check,
+    read_latest_run_name,
+    read_stored_workflow,
+)
 
 _BRANCHES = ("then", "otherwise", "body")
 
@@ -180,15 +184,21 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         """
         with raise_refusals_as_tool_errors():
             workflows = ProjectWorkflows.get(project)
+            listing = workflows.read_listing()
+            names = listing.names_by_version
             latest_by_name = {
-                run.request.workflow_name: run
+                read_latest_run_name(run, names): run
                 for run in get_workflow_run_store().list(
-                    WorkflowRunFilter(project=project, is_latest_of_each_workflow=True)
+                    WorkflowRunFilter(
+                        project=project,
+                        is_latest_of_each_workflow=True,
+                        workflow_names_by_version=names,
+                    )
                 )
             }
             listed = [
                 _build_listed_workflow(record, latest_by_name.get(record.key.name))
-                for record in sorted(workflows.list(), key=lambda record: record.key.name)
+                for record in sorted(listing.records, key=lambda record: record.key.name)
             ]
             return cap.build_page_within_cap(
                 {"project": workflows.project}, "workflows", listed, offset, limit
