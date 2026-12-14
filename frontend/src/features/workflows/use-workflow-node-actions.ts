@@ -65,6 +65,9 @@ export function useWorkflowNodeActions(path: string) {
 		form === null || place === undefined
 			? []
 			: listShown(getBlock(form, place.block));
+	// An unused function's frame is drawn only while it is selected, so a change that
+	// clears the selection of a step in it selects the function.
+	const frame = calls.length === 0 ? place?.block.function : undefined;
 	const select = (next: string) => {
 		const at = joinPath(prefix, next);
 		void navigate({
@@ -169,7 +172,11 @@ export function useWorkflowNodeActions(path: string) {
 			const held = selected === undefined ? undefined : splitPath(selected);
 			if (held !== undefined && (held.id === id || held.calls.includes(id)))
 				void navigate({
-					search: (prev) => ({ ...prev, step: undefined }),
+					search: (prev) => ({
+						...prev,
+						step: undefined,
+						...(frame !== undefined && { function: frame }),
+					}),
 					replace: true,
 				});
 		},
@@ -245,7 +252,11 @@ export function useWorkflowNodeActions(path: string) {
 				)
 			)
 				void navigate({
-					search: (prev) => ({ ...prev, step: undefined }),
+					search: (prev) => ({
+						...prev,
+						step: undefined,
+						...(frame !== undefined && { function: frame }),
+					}),
 					replace: true,
 				});
 			if (next != null) stop.focus(joinPath(prefix, next));

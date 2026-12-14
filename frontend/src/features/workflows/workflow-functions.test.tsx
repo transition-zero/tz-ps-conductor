@@ -238,6 +238,50 @@ test("clears the selection when deleting the loop around a call whose step is se
 	).toEqual(["load", "head-start"]);
 });
 
+test("keeps an unused function's frame open when the selected step in it is deleted", async () => {
+	// Arrange
+	const change = (id: string) => ({
+		kind: "step" as const,
+		id,
+		step: "workflow.change",
+	});
+	serve({
+		...TOP_UP_GAS,
+		functions: [
+			...(TOP_UP_GAS.functions ?? []),
+			{
+				name: "spare",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [change("spare-a"), change("spare-b")],
+				result: null,
+			},
+		],
+	});
+	const { router } = await open("?function=spare");
+	const drawn = await frame(/^spare\b/);
+	const item = within(drawn).getByRole("treeitem", {
+		name: "Change step spare-a",
+	});
+	await userEvent.click(item);
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty("step", "spare-a"),
+	);
+
+	// Act
+	fireEvent.keyDown(item, { key: "Backspace" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).not.toHaveProperty("step"),
+	);
+	expect(router.state.location.search).toHaveProperty("function", "spare");
+	expect(
+		within(await frame(/^spare\b/)).getByRole("treeitem", {
+			name: "Change step spare-b",
+		}),
+	).toBeVisible();
+});
+
 test("clears the selection on Escape in a function's steps", async () => {
 	// Arrange
 	const { router } = await open("?function=add-gas&step=add-gas-change");
