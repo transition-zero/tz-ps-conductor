@@ -1614,20 +1614,24 @@ msgid "{label} between {from} and {to}"
 msgstr "{label} between {from} and {to}"
 
 #: src/features/workflows/workflow-step-picker.tsx
-msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which {node} holds."
-msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which {node} holds."
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which {node} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which {node} holds."
 
 #: src/features/workflows/workflow-step-picker.tsx
-msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the function {held} holds."
-msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the function {held} holds."
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the function {held} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the function {held} holds."
 
 #: src/features/workflows/workflow-step-picker.tsx
-msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
-msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the input {input} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the input {input} holds."
 
 #: src/features/workflows/workflow-step-picker.tsx
-msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the workflow holds."
-msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the workflow holds."
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the parameter {parameter} of the function {held} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the parameter {parameter} of the function {held} holds."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the workflow holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the workflow holds."
 
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot go here: {frame} would start from what it gives, and its passes give something else."
@@ -2670,6 +2674,10 @@ msgstr "3/4"
 msgid "99+"
 msgstr "99+"
 
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "a call"
+msgstr "a call"
+
 #: src/features/expressions/names-check.ts
 msgid "A Calliope constraint can't follow a reference."
 msgstr "A Calliope constraint can't follow a reference."
@@ -2709,6 +2717,10 @@ msgstr "A description cannot hold the NUL character"
 msgid "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
 msgstr "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "A function's step gives an output only inside a call."
+msgstr "A function's step gives an output only inside a call."
+
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
 msgstr "A larger draft can slow this tab. Save it soon."
@@ -2724,6 +2736,10 @@ msgstr "A line along the bottom of the card. The card grows to 3 rows."
 #: src/features/workflows/use-type-words.ts
 msgid "a list"
 msgstr "a list"
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "a loop"
+msgstr "a loop"
 
 #: src/features/forms/names.ts
 msgid "A name cannot be . or .."
@@ -6843,6 +6859,10 @@ msgstr "In the generated code, {name} would name both this step and the function
 #: src/features/workflows/workflow-node-id.tsx
 msgid "In the generated code, {name} would name both this step and the input {input}."
 msgstr "In the generated code, {name} would name both this step and the input {input}."
+
+#: src/features/workflows/workflow-node-id.tsx
+msgid "In the generated code, {name} would name both this step and the parameter {parameter} of the function {held}."
+msgstr "In the generated code, {name} would name both this step and the parameter {parameter} of the function {held}."
 
 #: src/features/workflows/workflow-node-id.tsx
 msgid "In the generated code, {name} would name both this step and the workflow."
