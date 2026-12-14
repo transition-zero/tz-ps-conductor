@@ -778,7 +778,7 @@ function takeName(base: string, taken: ReadonlySet<string>) {
 }
 
 // The parameter type of what `reference` reads; undefined where no parameter can hold it,
-// as a network input, which only a Load reads, or a model.
+// as a network input, which only a Load reads, a model, or a value that may be null.
 function typeOfRead(
 	reference: Reference,
 	scope: Scope,
@@ -791,10 +791,10 @@ function typeOfRead(
 		return type === "NetworkRef" ? undefined : type;
 	}
 	if (reference.kind === "pass_number") return "int";
-	const kind = referenceType(reference, scope, form.variables)?.kind;
-	return kind === undefined || kind === "unknown"
+	const type = referenceType(reference, scope, form.variables);
+	return type === undefined || type.is_nullable || type.kind === "unknown"
 		? undefined
-		: PARAMETER_TYPE_OF_KIND[kind];
+		: PARAMETER_TYPE_OF_KIND[type.kind];
 }
 
 // The generated module imports each step's function and the loops' by their Python

@@ -1595,6 +1595,56 @@ test("gives the network a made function takes a name the generated module leaves
 	expect(body?.parameters).toEqual([{ name: "net_2", type: "Network" }]);
 });
 
+// A change that reads an attribute of the solve above it, given its network by name.
+const changeReadingSolve = (attribute: string): WorkflowForm => ({
+	...RAISE_GAS,
+	steps: [
+		...RAISE_GAS.steps.slice(0, 1),
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		{
+			kind: "step",
+			id: "change",
+			step: "workflow.change",
+			input: { $output: "load" },
+			keywords: {
+				component_type: "Generator",
+				name: "gas",
+				p_nom: { $output: "solve", attributes: [attribute] },
+			},
+		},
+	],
+});
+
+test("makes no function of a step reading a value that may be null, which no parameter holds", () => {
+	// Act
+	const made = makeFunction(
+		changeReadingSolve("objective"),
+		WORKFLOW_STEPS,
+		"change",
+		new Map(),
+	);
+
+	// Assert
+	expect(made).toBeUndefined();
+});
+
+test("takes a value that is never null as a parameter", () => {
+	// Act
+	const made = makeFunction(
+		changeReadingSolve("is_feasible"),
+		WORKFLOW_STEPS,
+		"change",
+		new Map(),
+	);
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	expect(body?.parameters).toContainEqual({
+		name: "solve_is_feasible",
+		type: "bool",
+	});
+});
+
 test("gives a value a made function takes a name the generated module leaves free", () => {
 	// Arrange
 	const form = loadThenChange("gas-price", { p_nom: { $var: "gas_price" } });
