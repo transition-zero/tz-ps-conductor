@@ -569,16 +569,20 @@ export const setParameterDefault = (
 
 const BRANCHES: ReadonlySet<string> = new Set(["body", "then", "otherwise"]);
 
+export type ParameterRemoval =
+	| { form: WorkflowForm }
+	| { blockedBy: string; by: "node" | "result" };
+
 /**
  * Removes a parameter and each call's value for it. `blockedBy` names the first step of
- * the function that reads it, a loop whose stop test does, or the function when only its
- * result does.
+ * the function that reads it, a loop whose stop test does (`by: "node"`), or the function
+ * when only its result does (`by: "result"`).
  */
 export function removeParameter(
 	form: WorkflowForm,
 	fn: string,
 	name: string,
-): StepRemoval {
+): ParameterRemoval {
 	const held = findFunction(form, fn);
 	if (held === undefined) return { form };
 	const reader = listNodes({ ...form, steps: held.steps, functions: [] }).find(
@@ -589,8 +593,8 @@ export function removeParameter(
 			(node.kind === "loop_until" &&
 				listFinishedWhen(node).some((test) => readsParam(test, name))),
 	);
-	if (reader !== undefined) return { blockedBy: reader.id };
-	if (readsParam(held.result, name)) return { blockedBy: fn };
+	if (reader !== undefined) return { blockedBy: reader.id, by: "node" };
+	if (readsParam(held.result, name)) return { blockedBy: fn, by: "result" };
 	const dropped = changeCalls(form, fn, (node) => {
 		if (node.arguments === undefined || !Object.hasOwn(node.arguments, name))
 			return node;

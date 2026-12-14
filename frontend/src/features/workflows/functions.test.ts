@@ -185,7 +185,21 @@ test("refuses to remove a parameter a step reads", () => {
 	const removal = removeParameter(TOP_UP_GAS, "add-gas", "mw");
 
 	// Assert
-	expect(removal).toEqual({ blockedBy: "add-gas-change" });
+	expect(removal).toEqual({ blockedBy: "add-gas-change", by: "node" });
+});
+
+test("says the result reads a parameter only it reads", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [{ ...ADD_GAS, steps: [], result: { $param: "mw" } }],
+	};
+
+	// Act
+	const removal = removeParameter(form, "add-gas", "mw");
+
+	// Assert
+	expect(removal).toEqual({ blockedBy: "add-gas", by: "result" });
 });
 
 test("removes a parameter and each call's argument of it", () => {
@@ -2092,7 +2106,7 @@ test("refuses to remove a parameter only a loop's stop test reads", () => {
 	const removal = removeParameter(form, "bounded", "limit");
 
 	// Assert
-	expect(removal).toEqual({ blockedBy: "bounded-loop" });
+	expect(removal).toEqual({ blockedBy: "bounded-loop", by: "node" });
 });
 
 test("refuses to remove a parameter only the value of a loop's stop test reads", () => {
@@ -2121,7 +2135,7 @@ test("refuses to remove a parameter only the value of a loop's stop test reads",
 	const removal = removeParameter(form, "bounded", "limit");
 
 	// Assert
-	expect(removal).toEqual({ blockedBy: "bounded-loop" });
+	expect(removal).toEqual({ blockedBy: "bounded-loop", by: "node" });
 });
 
 test("clears the network a call gives by name when the first parameter stops being a Network", () => {

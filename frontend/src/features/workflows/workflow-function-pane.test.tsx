@@ -328,6 +328,31 @@ test("says which step still reads a parameter it will not remove", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("says a step still reads a parameter when it is named for the function", async () => {
+	// Arrange
+	const [step] = TOP_UP_GAS.functions?.[0]?.steps ?? [];
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: (TOP_UP_GAS.functions ?? []).map((held) => ({
+			...held,
+			steps: step === undefined ? [] : [{ ...step, id: "add-gas" }],
+			result: { $output: "add-gas" },
+		})),
+	};
+	server.use(getGetWorkflowMockHandler(storedWorkflow("top-up-gas", form, 2)));
+	await open();
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Remove mw" }),
+	);
+
+	// Assert
+	expect(
+		await (await pane()).findByText("mw cannot be removed: add-gas reads it."),
+	).toBeVisible();
+});
+
 test("sets a parameter's default", async () => {
 	// Arrange
 	await open();

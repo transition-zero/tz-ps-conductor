@@ -10,6 +10,7 @@ import { NETWORK_TYPE } from "@/features/workflows/constants";
 import {
 	addParameter,
 	isParameterName,
+	type ParameterRemoval,
 	readFunctions,
 	removeParameter,
 	renameParameter,
@@ -130,20 +131,20 @@ function ParameterRow({
 			edit((current) => setParameterDefault(current, fn.name, name, value));
 	};
 	const remove = () => {
-		let blocked: string | undefined;
+		let blocked: Extract<ParameterRemoval, { blockedBy: string }> | undefined;
 		edit((current) => {
 			const removed = removeParameter(current, fn.name, name);
 			if ("blockedBy" in removed) {
-				blocked = removed.blockedBy;
+				blocked = removed;
 				return current;
 			}
 			return removed.form;
 		});
 		if (blocked === undefined) return;
-		const reader = blocked;
+		const reader = blocked.blockedBy;
 		const owner = fn.name;
 		setRefusal(
-			reader === owner
+			blocked.by === "result"
 				? t`${name} cannot be removed: ${owner} gives it.`
 				: t`${name} cannot be removed: ${reader} reads it.`,
 		);
