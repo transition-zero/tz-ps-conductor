@@ -84,8 +84,8 @@ def build_window_text(window: Window) -> str:
 @dataclass(frozen=True)
 class Call:
     """``function(arguments, over=over)``. ``position`` is where the function's name
-    starts. ``over=`` with a window holds it in ``window`` and leaves ``over`` None, so
-    that no reader of ``over`` takes a window for a dimension."""
+    starts. ``over=`` with a window holds it in ``window`` and leaves ``over`` None, which
+    a reader of ``over`` alone takes for both dimensions, so check ``window`` first."""
 
     function: str
     arguments: tuple[Expression, ...]
