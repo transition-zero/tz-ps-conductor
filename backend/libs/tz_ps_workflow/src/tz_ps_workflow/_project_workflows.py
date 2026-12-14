@@ -139,6 +139,16 @@ class StoredWorkflow:
 
 
 @dataclass(frozen=True)
+class WorkflowListing:
+    records: Sequence[WorkflowRecord]
+    names_by_version: dict[str, str]
+
+
+# Each attempt costs one read of the listing and one of each workflow's versions.
+_LISTING_ATTEMPTS = 3
+
+
+@dataclass(frozen=True)
 class ProjectWorkflows:
     """The workflows of one project. Build one with ``ProjectWorkflows.get(project)``."""
 
@@ -154,16 +164,36 @@ class ProjectWorkflows:
     def read_names_by_version(self) -> dict[str, str]:
         """Each version of the project's stored workflows, to the name its workflow is stored
         under now. A run records the name its workflow had when it started, and a rename keeps
-        every version, so this is the name a run of one of them reads under. A workflow
-        renamed or deleted between the two reads is left out."""
+        every version, so this is the name a run of one of them reads under."""
+        return self.read_listing().names_by_version
+
+    def read_listing(self) -> WorkflowListing:
+        """The stored workflows and the name of each of their versions, as one listing. A
+        workflow's version list must hold the head the listing read, or a rename and a new
+        workflow under the old name between the two reads would give the old workflow's
+        versions no name and its runs to the new one; the whole listing is read again then. A
+        project renamed that often for ``_LISTING_ATTEMPTS`` reads answers the last read."""
+        for _ in range(_LISTING_ATTEMPTS):
+            listing, is_whole = self._read_listing_once()
+            if is_whole:
+                break
+        return listing
+
+    def _read_listing_once(self) -> tuple[WorkflowListing, bool]:
+        records = self.list()
         names: dict[str, str] = {}
-        for record in self.list():
+        is_whole = True
+        for record in records:
             try:
                 versions = self.warehouse.list_versions(record.key)
             except WorkflowNotFoundError:
+                is_whole = False
+                continue
+            if all(version.version_id != record.version.version_id for version in versions):
+                is_whole = False
                 continue
             names.update((version.version_id, record.key.name) for version in versions)
-        return names
+        return WorkflowListing(records, names), is_whole
 
     def read_name_of_version(self, version_id: str, recorded_name: str) -> str:
         """The name the workflow holding ``version_id`` is stored under now, or

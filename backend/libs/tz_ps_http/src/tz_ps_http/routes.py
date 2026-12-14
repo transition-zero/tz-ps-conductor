@@ -5308,15 +5308,13 @@ def list_workflow_runs(
     ),
 )
 def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
-    names = _read_names_by_version(project)
+    stored, names = _read_stored_workflows(project)
     latest_runs = store.list(
         WorkflowRunFilter(
             project=project, is_latest_of_each_workflow=True, workflow_names_by_version=names
         )
     )
-    return schemas.WorkflowPage(
-        items=_build_workflow_list(_read_stored_workflows(project), latest_runs, names)
-    )
+    return schemas.WorkflowPage(items=_build_workflow_list(stored, latest_runs, names))
 
 
 @router.get(
@@ -5662,14 +5660,16 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
     )
 
 
-def _read_stored_workflows(project: str) -> dict[str, WorkflowRecord]:
-    """The stored workflows by name, or none at all for a project the warehouse does not
-    hold: a run keeps the project name it started with, so this listing answers the runs of
-    a project that is gone."""
+def _read_stored_workflows(project: str) -> tuple[dict[str, WorkflowRecord], dict[str, str]]:
+    """The stored workflows by name, and the name of each of their versions, from one
+    listing; or none at all for a project the warehouse does not hold: a run keeps the
+    project name it started with, so this listing answers the runs of a project that is
+    gone."""
     try:
-        return {record.key.name: record for record in ProjectWorkflows.get(project).list()}
+        listing = ProjectWorkflows.get(project).read_listing()
     except ProjectNotFoundError:
-        return {}
+        return {}, {}
+    return {record.key.name: record for record in listing.records}, listing.names_by_version
 
 
 def _read_names_by_version(project: str) -> dict[str, str]:
