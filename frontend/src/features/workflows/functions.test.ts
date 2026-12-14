@@ -687,3 +687,24 @@ test("names a function made of a Solve apart from the solve step it imports", ()
 		function: "solve-2",
 	});
 });
+
+test("keeps a default through a retype only where the new type can hold it", () => {
+	// Arrange
+	const form = withParameters(
+		{ name: "net", type: "Network" },
+		{ name: "mw", type: "float", default: 10 },
+	);
+	const retype = (type: string) =>
+		findFunction(setParameterType(form, "add-gas", "mw", type), "add-gas")
+			?.parameters[1];
+
+	// Act
+	const shown = ["int", "bool", "str"].map(retype);
+
+	// Assert
+	expect(shown).toEqual([
+		{ name: "mw", type: "int", default: 10 },
+		{ name: "mw", type: "bool" },
+		{ name: "mw", type: "str" },
+	]);
+});

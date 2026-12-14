@@ -419,7 +419,25 @@ export function renameParameter(
 	);
 }
 
-/** Retypes a parameter; a `Network` takes no default. */
+// Whether a parameter of `type` can hold `value` as its default. A name no catalog type
+// has is an Enum's, whose values are texts.
+function isDefaultOf(type: string, value: WorkflowValue): boolean {
+	if (value === null) return type !== NETWORK_TYPE;
+	switch (type) {
+		case NETWORK_TYPE:
+			return false;
+		case "bool":
+			return typeof value === "boolean";
+		case "int":
+			return typeof value === "number" && Number.isInteger(value);
+		case "float":
+			return typeof value === "number";
+		default:
+			return typeof value === "string";
+	}
+}
+
+/** Retypes a parameter, keeping its default only where the new type can hold it. */
 export const setParameterType = (
 	form: WorkflowForm,
 	fn: string,
@@ -431,10 +449,10 @@ export const setParameterType = (
 		parameters: withRequiredFirst(
 			held.parameters.map((parameter) => {
 				if (parameter.name !== name) return parameter;
-				const { default: _, ...rest } = parameter;
-				return type === NETWORK_TYPE
-					? { ...rest, type }
-					: { ...parameter, type };
+				const { default: value, ...rest } = parameter;
+				return value !== undefined && isDefaultOf(type, value)
+					? { ...rest, type, default: value }
+					: { ...rest, type };
 			}),
 		),
 	}));
