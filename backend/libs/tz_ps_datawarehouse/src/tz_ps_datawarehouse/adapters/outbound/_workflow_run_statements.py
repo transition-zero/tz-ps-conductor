@@ -137,12 +137,16 @@ class WorkflowRunStatements:
         """The live run that the guard of one live run for each stored workflow refuses a
         second run against. It answers no row for a request that names no first version."""
         runs = self._runs
+        first_version_id = request.workflow_first_version_id
+        # `== None` renders as IS NULL, which would match every live notebook run.
+        held = (
+            false()
+            if first_version_id is None
+            else runs.c.workflow_first_version_id == first_version_id
+        )
         return (
             select(runs.c.run_id)
-            .where(
-                runs.c.workflow_first_version_id == request.workflow_first_version_id,
-                runs.c.status.in_(_LIVE_STATUSES),
-            )
+            .where(held, runs.c.status.in_(_LIVE_STATUSES))
             .order_by(runs.c.created_at, runs.c.run_id)
             .limit(1)
         )

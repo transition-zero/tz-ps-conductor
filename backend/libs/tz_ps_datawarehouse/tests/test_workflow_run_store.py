@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
     ExecutorHeartbeatStore,
@@ -23,6 +24,12 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     IDEMPOTENCY_KEY_BYTES,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
+    PostgresqlWorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+    SqliteWorkflowRunStore,
 )
 from tz_ps_models import (
     NetworkRef,
@@ -858,6 +865,46 @@ def test_a_run_of_a_stored_version_that_names_no_first_version_takes_no_guard(
 
     # Act
     _create_stored(store, "second", workflow_first_version_id=None)
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+@pytest.fixture
+def first_run_write_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuses the first write of a run row with a constraint failure, as a write that lost
+    a race to a run that has since ended would be."""
+    refused = IntegrityError("INSERT INTO workflow_runs", {}, Exception("refused"))
+    sqlite_write = SqliteWorkflowRunStore._write_the_run_row
+    postgresql_write = PostgresqlWorkflowRunStore._write_the_run_row
+    calls = []
+
+    def write_sqlite(self: SqliteWorkflowRunStore, *args: Any) -> None:
+        calls.append(args)
+        if len(calls) == 1:
+            raise refused
+        sqlite_write(self, *args)
+
+    async def write_postgresql(self: PostgresqlWorkflowRunStore, *args: Any) -> None:
+        calls.append(args)
+        if len(calls) == 1:
+            raise refused
+        await postgresql_write(self, *args)
+
+    monkeypatch.setattr(SqliteWorkflowRunStore, "_write_the_run_row", write_sqlite)
+    monkeypatch.setattr(PostgresqlWorkflowRunStore, "_write_the_run_row", write_postgresql)
+
+
+def test_a_refused_write_of_a_run_that_names_no_first_version_is_not_taken_for_a_live_run(
+    store: WorkflowRunStore,
+    write_workflow_run_row: Callable[[dict[str, Any]], None],
+    first_run_write_refused: None,
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("notebook", "raise-gas", 0))
+
+    # Act
+    _create_stored(store, "second", workflow_version_id=None, workflow_first_version_id=None)
 
     # Assert
     assert store.get("second").status is WorkflowRunStatus.QUEUED
