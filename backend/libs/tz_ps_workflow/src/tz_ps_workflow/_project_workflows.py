@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pydantic import JsonValue
@@ -36,17 +36,16 @@ from tz_ps_workflow._workflow import Workflow
 class StoredWorkflow:
     """One version of a stored workflow, with the builder that version's code reads back
     into. Change ``workflow`` and pass it to ``save`` with ``version.version_id`` as
-    ``expected_version_id``. ``first_version_id`` is the workflow's first version, which no
-    rename changes, so a run keys the guard of one live run for each workflow on it."""
+    ``expected_version_id``."""
 
     key: WorkflowKey
     workflow: Workflow
     version: WorkflowVersionInfo
     version_count: int
-    first_version_id: VersionId
     # ``workflow`` is the builder a modeller edits before a save, so ``run`` reads this
     # snapshot instead: a run records ``version.version_id`` and must run that version.
     _version_graph: WorkflowGraph
+    _warehouse: WorkflowWarehouse
 
     def run(
         self,
@@ -74,7 +73,7 @@ class StoredWorkflow:
             self.version.version_id,
             up_to=up_to,
             workflow_name=self.key.name,
-            workflow_first_version_id=self.first_version_id,
+            workflow_first_version_id=self._read_first_version_id(),
         )
         return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
 
@@ -104,11 +103,35 @@ class StoredWorkflow:
             project=self.key.project,
             workflow_name=self.key.name,
             workflow_version_id=self.version.version_id,
-            workflow_first_version_id=self.first_version_id,
+            workflow_first_version_id=self._read_first_version_id(),
         )
         return run_workflow_from(
             self._version_graph, earlier, arguments, idempotency_key=idempotency_key
         )
+
+    def _read_first_version_id(self) -> str:
+        """The first version of the workflow that holds this version, which no rename
+        changes, so a run keys the guard of one live run for each workflow on it. Both come
+        from one version list: a rename and a new workflow under this name between two reads
+        would otherwise pair this version with the new workflow's first. Raises
+        WorkflowNotFoundError when no workflow of the project holds this version."""
+        version_id = self.version.version_id
+        for key in self._iterate_keys_that_may_hold_the_version():
+            try:
+                versions = self._warehouse.list_versions(key)
+            except WorkflowNotFoundError:
+                continue
+            if any(version.version_id == version_id for version in versions):
+                return versions[0].version_id
+        raise WorkflowNotFoundError(self.key)
+
+    def _iterate_keys_that_may_hold_the_version(self) -> Iterator[WorkflowKey]:
+        """This workflow's own key first, since it holds the version unless a rename moved
+        it."""
+        yield self.key
+        for record in self._warehouse.list(self.key.project):
+            if record.key != self.key:
+                yield record.key
 
 
 @dataclass(frozen=True)
@@ -341,18 +364,13 @@ class ProjectWorkflows:
         """``version_graph`` is the graph of the version's own code, which differs from
         ``workflow``'s only after a rename: the builder carries the new name for the next
         save, and a run of this version writes the code the version stores."""
-        first_version_id = (
-            record.version.version_id
-            if record.version_count == 1
-            else self.warehouse.list_versions(record.key)[0].version_id
-        )
         return StoredWorkflow(
             record.key,
             workflow,
             record.version,
             record.version_count,
-            first_version_id,
             workflow._graph if version_graph is None else version_graph,
+            self.warehouse,
         )
 
     def _build_key(self, name: str) -> WorkflowKey:

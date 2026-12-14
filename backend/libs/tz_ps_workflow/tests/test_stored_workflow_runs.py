@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from types import ModuleType
 
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressError
-from tz_ps_models import NetworkRef, RecordResult, WorkflowRunStatus
+from tz_ps_models import (
+    NetworkRef,
+    RecordResult,
+    WorkflowKey,
+    WorkflowRunStatus,
+    WorkflowVersionInfo,
+)
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     EarlierRunNotStoredError,
@@ -316,6 +322,35 @@ def test_a_live_run_from_before_a_rename_refuses_a_run_under_the_new_name(
     with pytest.raises(WorkflowRunInProgressError) as refused:
         workflows.open("cut-gas").run(base=base)
     assert refused.value.run_id == first.run_id
+
+
+def test_a_start_that_races_a_rename_and_a_new_workflow_under_the_name_keys_on_its_own(
+    workflows: ProjectWorkflows, base: NetworkRef, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _store(workflows)
+    workflows.save(_build(), title="Second", expected_version_id=first.version.version_id)
+    warehouse = workflows.warehouse
+    list_versions = warehouse.list_versions
+    raced: list[WorkflowKey] = []
+
+    def list_versions_after_the_race(key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
+        if not raced:
+            raced.append(key)
+            current = workflows.get_record(_NAME).version.version_id
+            workflows.rename(_NAME, to_name="cut-gas", expected_version_id=current)
+            _store(workflows)
+        return list_versions(key)
+
+    monkeypatch.setattr(warehouse, "list_versions", list_versions_after_the_race)
+    opened = workflows.open(_NAME)
+
+    # Act
+    run = opened.run(base=base)
+
+    # Assert
+    recorded = get_workflow_run_store().get(run.run_id).request
+    assert recorded.workflow_first_version_id == first.version.version_id
 
 
 def test_a_keyed_retry_through_a_handle_kept_across_a_rename_answers_the_first_run(
