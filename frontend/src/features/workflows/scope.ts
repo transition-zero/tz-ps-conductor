@@ -693,7 +693,7 @@ export interface ReferenceOffer {
 	reference: Reference;
 	type: WorkflowStepValueType | undefined;
 	group: "inputs" | "parameters" | "steps" | "loop";
-	// The loop whose call takes this input's name as a keyword, which its body cannot read.
+	// The loop whose call takes this input's or parameter's name as a keyword, which its body cannot read.
 	takenBy?: string;
 }
 
@@ -724,6 +724,9 @@ export function listReferenceOffers(
 						reference: { kind: "param", name: param.name },
 						type: param.type,
 						group: "parameters",
+						takenBy: isLoopKeyword(scope, param.name)
+							? scope.loopKeywords?.[param.name]
+							: undefined,
 					}),
 				)),
 		...scope.outputs.flatMap((output): ReferenceOffer[] => [
@@ -794,7 +797,10 @@ export function isReadable(
 	isLoopTest = false,
 ): boolean {
 	if (reference.kind === "pass_number") return isLoopTest;
-	if (reference.kind === "var" && isLoopKeyword(scope, reference.name))
+	if (
+		(reference.kind === "var" || reference.kind === "param") &&
+		isLoopKeyword(scope, reference.name)
+	)
 		return false;
 	return referenceType(reference, scope, variables) !== undefined;
 }

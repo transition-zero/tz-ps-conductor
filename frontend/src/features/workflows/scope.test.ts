@@ -362,6 +362,58 @@ describe("inside a function", () => {
 		expect(offers.some((offer) => offer.reference.kind === "var")).toBe(false);
 	});
 
+	test("refuses a parameter named for a keyword of the loop its step is in", () => {
+		// Arrange
+		const form: WorkflowForm = {
+			...TOP_UP_GAS,
+			functions: [
+				{
+					name: "add-gas",
+					parameters: [
+						{ name: "net", type: "Network" },
+						{ name: "max_passes", type: "int" },
+						{ name: "mw", type: "float" },
+					],
+					steps: [
+						{
+							kind: "loop_until",
+							id: "fn-loop",
+							max_passes: 3,
+							on_limit: "stop",
+							body: [
+								{ kind: "step", id: "fn-change", step: "workflow.change" },
+							],
+						},
+					],
+					result: null,
+				},
+			],
+		};
+		const scope = findScope(form, STEPS, "fn-change", signatures);
+		if (scope === undefined) throw new Error("No fn-change");
+
+		// Act
+		const { fitting, other } = listReferenceOffers(scope, form.variables);
+
+		// Assert
+		const takenBy = Object.fromEntries(
+			[...fitting, ...other]
+				.filter((offer) => offer.group === "parameters")
+				.map((offer) => [formatReference(offer.reference), offer.takenBy]),
+		);
+		expect(takenBy).toEqual({
+			net: undefined,
+			max_passes: "fn-loop",
+			mw: undefined,
+		});
+		expect(
+			isReadable(scope, form.variables, { kind: "param", name: "max_passes" }),
+		).toBe(false);
+		expect(
+			isReadable(scope, form.variables, { kind: "param", name: "mw" }),
+		).toBe(true);
+	});
+
 	test("flows a first Network parameter into a function's first step", () => {
 		// Act
 		const { type } = findFlowingAt(
