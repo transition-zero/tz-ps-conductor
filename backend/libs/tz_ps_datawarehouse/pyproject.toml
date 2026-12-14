@@ -15,7 +15,7 @@ license = "Apache-2.0"
 # language and its SQL plan (owner, 2026-12-01), so both are on the write path and not an
 # extra.
 dependencies = [
-    "duckdb>=1.1,<2",
+    "duckdb>=1.5,<2",
     "filelock>=3.13",
     "numpy>=2",
     "pydantic>=2.12",
