@@ -3,13 +3,14 @@ database."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Final, NamedTuple
 
 from sqlalchemy import (
     ColumnElement,
     Delete,
+    FromClause,
     Insert,
     Select,
     Table,
@@ -53,7 +54,7 @@ _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNI
 LIVE_RUN_OF_A_STORED_WORKFLOW: Final = (
     "status IN ("
     + ", ".join(f"'{status}'" for status in _LIVE_STATUSES)
-    + ") AND workflow_version_id IS NOT NULL"
+    + ") AND workflow_first_version_id IS NOT NULL"
 )
 """The rows that the guard of one live run for each stored workflow covers, as the WHERE
 clause of a partial unique index. Both databases write the same text, so the index and
@@ -104,6 +105,7 @@ class WorkflowRunStatements:
             project=run.request.project,
             workflow_name=run.request.workflow_name,
             workflow_version_id=run.request.workflow_version_id,
+            workflow_first_version_id=run.request.workflow_first_version_id,
             code_hash=run.request.code_hash,
             values_json=serialize_values(run.request.values),
             steps_json=serialize_steps(run.request.steps),
@@ -127,14 +129,12 @@ class WorkflowRunStatements:
 
     def build_live_run_of_workflow_query(self, request: WorkflowRunRequest) -> Select[Any]:
         """The live run that the guard of one live run for each stored workflow refuses a
-        second run against. It answers no row for a request that names no workflow version."""
+        second run against. It answers no row for a request that names no first version."""
         runs = self._runs
         return (
             select(runs.c.run_id)
             .where(
-                runs.c.project == request.project,
-                runs.c.workflow_name == request.workflow_name,
-                runs.c.workflow_version_id.is_not(None),
+                runs.c.workflow_first_version_id == request.workflow_first_version_id,
                 runs.c.status.in_(_LIVE_STATUSES),
             )
             .order_by(runs.c.created_at, runs.c.run_id)
@@ -351,10 +351,11 @@ class WorkflowRunStatements:
     ) -> list[ColumnElement[bool]]:
         if filter is None:
             return []
+        saves = self._saves
         named = {
-            self._saves.c.run_id: filter.workflow_run_id,
-            self._saves.c.project: filter.project,
-            self._saves.c.workflow_name: filter.workflow_name,
+            saves.c.run_id: filter.workflow_run_id,
+            saves.c.project: filter.project,
+            _build_workflow_name(saves, filter.workflow_names_by_version): filter.workflow_name,
         }
         # A field left None is skipped, not compared: `== None` renders as IS NULL.
         columns = [column == value for column, value in named.items() if value is not None]
@@ -378,6 +379,7 @@ class WorkflowRunStatements:
             "step_key": saved.step_key,
             "project": saved.project,
             "workflow_name": saved.workflow_name,
+            "workflow_version_id": saved.workflow_version_id,
             "network_project": saved.network.project,
             "network_name": saved.network.name,
             "version_id": saved.network.version_id,
@@ -414,13 +416,16 @@ class WorkflowRunStatements:
         # A project left None is skipped, not compared: `== None` renders as IS NULL.
         if filter.project is not None:
             columns.append(self._runs.c.project == filter.project)
+        names = filter.workflow_names_by_version
         if filter.workflow_name is not None:
-            columns.append(self._runs.c.workflow_name == filter.workflow_name)
+            columns.append(_build_workflow_name(self._runs, names) == filter.workflow_name)
         if filter.is_latest_of_each_workflow:
-            columns.extend(self._build_latest_of_each_workflow())
+            columns.extend(self._build_latest_of_each_workflow(names))
         return columns
 
-    def _build_latest_of_each_workflow(self) -> list[ColumnElement[bool]]:
+    def _build_latest_of_each_workflow(
+        self, names: Mapping[str, str] | None
+    ) -> list[ColumnElement[bool]]:
         runs = self._runs
         newer = runs.alias("newer")
         # The tie on created_at falls to run_id, as the list's order does.
@@ -429,7 +434,7 @@ class WorkflowRunStatements:
             and_(newer.c.created_at == runs.c.created_at, newer.c.run_id > runs.c.run_id),
         )
         newer_run_of_workflow = select(newer.c.run_id).where(
-            newer.c.workflow_name == runs.c.workflow_name,
+            _build_workflow_name(newer, names) == _build_workflow_name(runs, names),
             newer.c.project.is_not_distinct_from(runs.c.project),
             is_newer,
         )
@@ -464,3 +469,13 @@ class WorkflowRunStatements:
 
     def _build_now(self) -> object:
         return self._serialize_time(datetime.now(UTC))
+
+
+def _build_workflow_name(
+    table: FromClause, names: Mapping[str, str] | None
+) -> ColumnElement[str | None]:
+    """The name a row reads under: its version's name in ``names``, else the one it recorded."""
+    recorded: ColumnElement[str | None] = table.c.workflow_name
+    if not names:
+        return recorded
+    return case(dict(names), value=table.c.workflow_version_id, else_=recorded)

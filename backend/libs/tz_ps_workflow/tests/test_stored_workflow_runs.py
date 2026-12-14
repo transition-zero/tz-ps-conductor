@@ -20,6 +20,7 @@ from tz_ps_workflow import (
     Var,
     Workflow,
     WorkflowRun,
+    list_saved_versions,
 )
 from tz_ps_workflow.steps import load, save
 
@@ -301,6 +302,51 @@ def test_a_second_run_of_a_live_stored_workflow_is_refused(
     with pytest.raises(WorkflowRunInProgressError) as refused:
         stored.run(base=base)
     assert refused.value.run_id == first.run_id
+
+
+def test_a_live_run_from_before_a_rename_refuses_a_run_under_the_new_name(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    first = stored.run(base=base)
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        workflows.open("cut-gas").run(base=base)
+    assert refused.value.run_id == first.run_id
+
+
+def test_a_keyed_retry_through_a_handle_kept_across_a_rename_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    first = get_finished_run(stored.run(base=base, idempotency_key="renamed-1"))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="renamed-1")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_renamed_workflow_keeps_the_versions_its_runs_saved(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    run = get_finished_run(stored.run(base=base))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    saved = list_saved_versions(RUN_PROJECT, "cut-gas")
+
+    # Assert
+    assert [save.workflow_run_id for save in saved] == [run.run_id]
+    assert list_saved_versions(RUN_PROJECT, _NAME) == []
 
 
 def test_two_refused_values_answer_one_error_that_holds_both(

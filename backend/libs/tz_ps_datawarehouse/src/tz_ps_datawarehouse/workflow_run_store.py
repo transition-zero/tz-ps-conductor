@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -19,13 +19,20 @@ class WorkflowRunFilter(BaseModel):
     """Each field given narrows the runs to those that match it; a field left None narrows
     nothing, so a filter with no project keeps a run that names no project too.
     ``is_latest_of_each_workflow`` keeps only the newest run of each workflow name in each
-    project, and no run that names no workflow."""
+    project, and no run that names no workflow.
+
+    ``workflow_names_by_version`` maps each version of the stored workflows to the name its
+    workflow is stored under now. A run of one of those versions reads under that name, for
+    ``workflow_name`` and ``is_latest_of_each_workflow``, in place of the name it recorded,
+    so a workflow keeps its runs across a rename. Any other run reads under the name it
+    recorded."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
     workflow_name: str | None = None
     is_latest_of_each_workflow: bool = False
+    workflow_names_by_version: Mapping[str, str] | None = None
 
 
 class SavedProjectSpan(BaseModel):
@@ -42,7 +49,9 @@ class SavedProjectSpan(BaseModel):
 class SavedStepOutputFilter(BaseModel):
     """Each field given narrows the saves to those that match it; a field left None narrows
     nothing. ``spans`` keeps the saves inside any one of them, so an empty tuple keeps none;
-    it names the project of the run, as ``project`` does, under each name a rename gave it."""
+    it names the project of the run, as ``project`` does, under each name a rename gave it.
+    ``workflow_names_by_version`` names a save's workflow as it names a run's in
+    ``WorkflowRunFilter``."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -50,6 +59,7 @@ class SavedStepOutputFilter(BaseModel):
     project: str | None = None
     workflow_name: str | None = None
     spans: tuple[SavedProjectSpan, ...] | None = None
+    workflow_names_by_version: Mapping[str, str] | None = None
 
 
 class WorkflowRunStore(Protocol):
@@ -69,9 +79,10 @@ class WorkflowRunStore(Protocol):
         holds, and NulCharacterError, writing nothing, when ``run_id``, ``executor_id`` or
         ``idempotency_key`` holds the NUL character.
 
-        A request that names a workflow version is a run of a stored workflow, and one stored
-        workflow has one live run: a second one raises WorkflowRunInProgressError, naming the
-        live run, and writes nothing. A request that names no version takes no guard.
+        A request that names a workflow's first version is a run of a stored workflow, and one
+        stored workflow has one live run, whatever name each run records: a second one raises
+        WorkflowRunInProgressError, naming the live run, and writes nothing. A request that
+        names no first version takes no guard.
 
         ``idempotency_key`` lets a client retry a start it never got an answer for without
         running twice. An implementer must guarantee:

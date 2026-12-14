@@ -68,13 +68,16 @@ class RunArguments:
     from a step, which ``run_workflow_from`` checked. ``earlier_values`` are the values of
     the run that ``start`` continues, which a variable the caller leaves out takes its value
     from. ``workflow_name`` is the name the run records, the graph's when ``None``: a stored
-    version's code can hold a name the workflow has moved away from."""
+    version's code can hold a name the workflow has moved away from.
+    ``workflow_first_version_id`` is the stored workflow's first version, which keys the guard
+    of one live run for each workflow."""
 
     project: str
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     workflow_version_id: str | None = None
     workflow_name: str | None = None
+    workflow_first_version_id: str | None = None
     up_to: str | None = None
     start: RunStart = RunStart(None)
     earlier_values: Mapping[str, JsonValue] = field(default_factory=dict)
@@ -88,7 +91,8 @@ class RunFromArguments:
     builder runs in the project of the run it continues. The name is the name the workflow is
     stored under, which a move leaves behind in the code of the versions it took, so it is not
     the name the graph holds. The version is the one the new run records, and a run of a
-    builder records none, because the code that runs is the builder's."""
+    builder records none, because the code that runs is the builder's. The first version is
+    the workflow's, as ``RunArguments`` describes."""
 
     step_key: object
     values: Mapping[str, object]
@@ -97,6 +101,7 @@ class RunFromArguments:
     project: str | None = None
     workflow_name: str | None = None
     workflow_version_id: str | None = None
+    workflow_first_version_id: str | None = None
 
 
 def run_workflow_from(
@@ -139,6 +144,7 @@ def run_workflow_from(
         solve_params,
         workflow_version_id=arguments.workflow_version_id,
         workflow_name=arguments.workflow_name,
+        workflow_first_version_id=arguments.workflow_first_version_id,
         up_to=arguments.up_to,
         start=start,
         earlier_values=_build_earlier_values(graph, record),
@@ -161,6 +167,7 @@ def _build_retry_arguments(
         solve_params,
         workflow_version_id=arguments.workflow_version_id,
         workflow_name=arguments.workflow_name,
+        workflow_first_version_id=arguments.workflow_first_version_id,
         up_to=arguments.up_to,
         start=RunStart(read_start_key(arguments.step_key), record.run_id),
     )
@@ -337,6 +344,7 @@ def run_workflow(
         project=project,
         workflow_name=_read_workflow_name(graph, arguments),
         workflow_version_id=arguments.workflow_version_id,
+        workflow_first_version_id=arguments.workflow_first_version_id,
         code_hash=code_hash,
         values=serialize_run_values(graph, values),
         steps=steps,

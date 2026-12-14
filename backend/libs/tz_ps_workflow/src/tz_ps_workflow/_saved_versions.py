@@ -7,6 +7,7 @@ from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline, l
 from tz_ps_models import NetworkAlias, NetworkKey, ProjectAlias, SavedStepOutput
 
 from tz_ps_conductor.dependencies import get_warehouse, get_workflow_run_store
+from tz_ps_workflow._project_workflows import ProjectWorkflows
 
 
 def list_saved_versions(project: str, workflow_name: str) -> list[SavedStepOutput]:
@@ -22,14 +23,18 @@ def list_saved_versions_in(
 ) -> list[SavedStepOutput]:
     """Each version that a run of the workflow saved, oldest first, with the network under
     the name it has now. A rename of the project keeps its runs' saves in the list, and a new
-    project that takes the old name gets none of them. A save stays in the list after its run
-    record is gone."""
+    project that takes the old name gets none of them. A rename of the workflow keeps the
+    saves of a run of its stored versions. A save stays in the list after its run record is
+    gone."""
     project_aliases = warehouse.projects.list_aliases()
     network_aliases = warehouse.networks.list_aliases()
     saves = store.list_saved_step_outputs(
         SavedStepOutputFilter(
             workflow_name=workflow_name,
             spans=_build_spans_of_the_project(project_aliases, network_aliases, project),
+            workflow_names_by_version=ProjectWorkflows(
+                project, warehouse.workflows
+            ).read_names_by_version(),
         )
     )
     timeline = build_rename_timeline(project_aliases, network_aliases)

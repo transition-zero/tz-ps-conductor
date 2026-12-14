@@ -72,6 +72,7 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         project=row.project,
         workflow_name=row.workflow_name,
         workflow_version_id=row.workflow_version_id,
+        workflow_first_version_id=row.workflow_first_version_id,
         code_hash=row.code_hash,
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
@@ -106,6 +107,7 @@ def build_saved_step_output(row: Row[Any]) -> SavedStepOutput:
         step_key=row.step_key,
         project=row.project,
         workflow_name=row.workflow_name,
+        workflow_version_id=row.workflow_version_id,
         network=NetworkRef(
             project=row.network_project, name=row.network_name, version_id=row.version_id
         ),
