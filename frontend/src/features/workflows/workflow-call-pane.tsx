@@ -73,7 +73,7 @@ export function WorkflowCallPane({ path }: { path: string }) {
 						className="w-fit"
 						onClick={() => select(fn.name)}
 					>
-						{t`Edit function`}
+						{actions.isReadOnly ? t`View function` : t`Edit function`}
 					</Button>
 				)}
 				{!actions.isReadOnly && (

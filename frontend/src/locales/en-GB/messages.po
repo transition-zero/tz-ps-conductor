@@ -12872,6 +12872,10 @@ msgstr "View all"
 msgid "View formula"
 msgstr "View formula"
 
+#: src/features/workflows/workflow-call-pane.tsx
+msgid "View function"
+msgstr "View function"
+
 #: src/features/solve/run-card.tsx
 msgid "View log"
 msgstr "View log"

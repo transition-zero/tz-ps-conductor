@@ -857,3 +857,30 @@ test("edits a workflow with functions", async () => {
 		mw: 15,
 	});
 });
+
+test("offers to view, not edit, a call's function in a version", async () => {
+	// Arrange
+	const v1 = storedWorkflow(
+		"raise-gas",
+		{ ...TOP_UP_GAS, name: "raise-gas" },
+		1,
+	);
+	serveVersions({ [v1.version.version_id]: v1 });
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: "# checked",
+			refusal: null,
+			functions: TOP_UP_GAS_SIGNATURES,
+		}),
+	);
+
+	// Act
+	await open(`?version=${v1.version.version_id}&tab=step&step=head-start`);
+
+	// Assert
+	const shown = within(await screen.findByRole("tabpanel"));
+	expect(
+		await shown.findByRole("button", { name: "View function" }),
+	).toBeVisible();
+	expect(shown.queryByRole("button", { name: "Edit function" })).toBeNull();
+});
