@@ -6,7 +6,7 @@ import {
 	getListWorkflowRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { ON_MAC } from "@/features/drafts/constants";
 import { findNode, listIds } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
@@ -30,6 +30,21 @@ import {
 	storedWorkflow,
 	workflowRun,
 } from "@/test/workflows";
+
+const madeFunctions = vi.hoisted(() => ({ count: 0 }));
+
+// Counts the ⋯ menu's tries at making a node a function.
+vi.mock("@/features/workflows/functions", async (original) => {
+	const actual =
+		await original<typeof import("@/features/workflows/functions")>();
+	return {
+		...actual,
+		makeFunction: (...args: Parameters<typeof actual.makeFunction>) => {
+			madeFunctions.count += 1;
+			return actual.makeFunction(...args);
+		},
+	};
+});
 
 const open = (search = "") =>
 	renderWithRouter({
@@ -363,6 +378,29 @@ test("lists the menu's shortcuts", async () => {
 					"Delete⌫",
 				],
 	);
+});
+
+test("works out whether a node can become a function only once its menu opens", async () => {
+	// Arrange
+	await open();
+	await screen.findByRole("button", { name: "More for solve" });
+	madeFunctions.count = 0;
+
+	// Act
+	await pressOpen(
+		await screen.findByRole("button", { name: "More for solve" }),
+	);
+
+	// Assert
+	await screen.findByRole("menuitem", { name: "Make a function" });
+	expect(madeFunctions.count).toBeGreaterThan(0);
+	madeFunctions.count = 0;
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	await userEvent.click(
+		await screen.findByRole("treeitem", { name: "Change step raise" }),
+	);
+	expect(madeFunctions.count).toBe(0);
 });
 
 test("adds a step after a node from its menu", async () => {

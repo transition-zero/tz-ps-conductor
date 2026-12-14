@@ -175,14 +175,7 @@ export function WorkflowNodeToolbar({
 						<DropdownMenuItem onClick={actions.addAfter}>
 							{t`Add a step after`}
 						</DropdownMenuItem>
-						{actions.canMakeFunction() && (
-							<DropdownMenuItem
-								disabled={!actions.hasCatalog}
-								onClick={actions.makeFunction}
-							>
-								{t`Make a function`}
-							</DropdownMenuItem>
-						)}
+						<WorkflowNodeToolbarMakeFunction actions={actions} />
 						{actions.canInline && (
 							<DropdownMenuItem
 								disabled={!actions.hasCatalog}
@@ -206,5 +199,24 @@ export function WorkflowNodeToolbar({
 				</DropdownMenu>
 			)}
 		</div>
+	);
+}
+
+// Rendered only while the menu is open, so only an open menu works out whether the node
+// can become a function.
+function WorkflowNodeToolbarMakeFunction({
+	actions,
+}: {
+	actions: ReturnType<typeof useWorkflowNodeActions>;
+}) {
+	const { t } = useLingui();
+	if (!actions.canMakeFunction()) return null;
+	return (
+		<DropdownMenuItem
+			disabled={!actions.hasCatalog}
+			onClick={actions.makeFunction}
+		>
+			{t`Make a function`}
+		</DropdownMenuItem>
 	);
 }
