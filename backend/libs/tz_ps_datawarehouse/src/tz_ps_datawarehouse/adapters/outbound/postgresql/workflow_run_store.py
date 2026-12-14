@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
 from typing import Final
 
-from sqlalchemy import Update
+from sqlalchemy import FromClause, Text, Update, cast, func, literal, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as build_postgresql_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -60,10 +61,18 @@ def _serialize_time(at: datetime) -> datetime:
     return at
 
 
+def _build_version_names(names_json: str, name: str) -> FromClause:
+    entries = func.jsonb_each_text(cast(literal(names_json, Text), JSONB)).table_valued(
+        "key", "value"
+    )
+    return select(entries.c.key.label("version_id"), entries.c.value.label("name")).subquery(name)
+
+
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_RUN_SAVES),
     _serialize_time,
     build_postgresql_insert,
+    _build_version_names,
 )
 
 # asyncpg takes at most 32,767 parameters in one statement, and a step row takes ten.
@@ -208,20 +217,6 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
         return RecordResult.APPLIED
-
-    async def rename_workflow(
-        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
-    ) -> int:
-        saves_move, runs_move = STATEMENTS.build_workflow_move(
-            project, from_name, to_name, version_ids
-        )
-        async with self._engine.begin() as connection:
-            await connection.execute(saves_move)
-            moved = (await connection.execute(runs_move)).rowcount
-        logger.info(
-            "moved %d runs of workflow %r in project %r to %r", moved, from_name, project, to_name
-        )
-        return moved
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         async with self._engine.connect() as connection:

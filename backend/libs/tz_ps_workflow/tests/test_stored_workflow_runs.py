@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from types import ModuleType
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import (
-    IdempotencyConflictError,
-    WorkflowChangedError,
-    WorkflowNotFoundError,
-    WorkflowRunInProgressError,
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressError
+from tz_ps_models import (
+    NetworkRef,
+    RecordResult,
+    WorkflowKey,
+    WorkflowRunStatus,
+    WorkflowVersionInfo,
 )
-from tz_ps_models import NetworkRef, RecordResult, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     EarlierRunNotStoredError,
@@ -25,6 +26,7 @@ from tz_ps_workflow import (
     Var,
     Workflow,
     WorkflowRun,
+    list_saved_versions,
 )
 from tz_ps_workflow.steps import load, save
 
@@ -121,52 +123,6 @@ def test_a_run_after_a_rename_writes_the_code_of_the_version_it_names(
         opened.version.version_id,
         opened.version.code_hash,
     )
-
-
-def test_a_keyed_retry_through_a_handle_kept_across_a_rename_answers_the_first_run(
-    workflows: ProjectWorkflows, base: NetworkRef
-) -> None:
-    # Arrange
-    stored = _store(workflows)
-    first = get_finished_run(stored.run(base=base, idempotency_key="renamed-1"))
-    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
-
-    # Act
-    retried = stored.run(base=base, idempotency_key="renamed-1")
-
-    # Assert
-    assert retried.run_id == first.run_id
-
-
-def test_a_start_through_a_handle_kept_across_a_rename_is_refused_and_records_no_run(
-    workflows: ProjectWorkflows, base: NetworkRef
-) -> None:
-    # Arrange
-    stored = _store(workflows)
-    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
-
-    # Act
-    with pytest.raises(WorkflowNotFoundError):
-        stored.run(base=base)
-
-    # Assert
-    assert get_workflow_run_store().list() == []
-
-
-def test_a_start_through_a_handle_whose_name_another_workflow_took_is_refused(
-    workflows: ProjectWorkflows, base: NetworkRef
-) -> None:
-    # Arrange
-    stored = _store(workflows)
-    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
-    _store(workflows)
-
-    # Act
-    with pytest.raises(WorkflowChangedError):
-        stored.run(base=base)
-
-    # Assert
-    assert get_workflow_run_store().list() == []
 
 
 def test_a_run_of_a_stored_workflow_records_the_version_it_runs(
@@ -352,6 +308,200 @@ def test_a_second_run_of_a_live_stored_workflow_is_refused(
     with pytest.raises(WorkflowRunInProgressError) as refused:
         stored.run(base=base)
     assert refused.value.run_id == first.run_id
+
+
+def test_a_live_run_from_before_a_rename_refuses_a_run_under_the_new_name(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    first = stored.run(base=base)
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        workflows.open("cut-gas").run(base=base)
+    assert refused.value.run_id == first.run_id
+
+
+def test_a_start_that_races_a_rename_and_a_new_workflow_under_the_name_keys_on_its_own(
+    workflows: ProjectWorkflows, base: NetworkRef, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _store(workflows)
+    workflows.save(_build(), title="Second", expected_version_id=first.version.version_id)
+    warehouse = workflows.warehouse
+    list_versions = warehouse.list_versions
+    raced: list[WorkflowKey] = []
+
+    def list_versions_after_the_race(key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
+        if not raced:
+            raced.append(key)
+            current = workflows.get_record(_NAME).version.version_id
+            workflows.rename(_NAME, to_name="cut-gas", expected_version_id=current)
+            _store(workflows)
+        return list_versions(key)
+
+    monkeypatch.setattr(warehouse, "list_versions", list_versions_after_the_race)
+    opened = workflows.open(_NAME)
+
+    # Act
+    run = opened.run(base=base)
+
+    # Assert
+    recorded = get_workflow_run_store().get(run.run_id).request
+    assert recorded.workflow_first_version_id == first.version.version_id
+
+
+def test_a_live_run_that_names_no_first_version_refuses_a_run_of_its_workflow_renamed(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    started = get_finished_run(stored.run(base=base)).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    store.create("legacy", legacy, executor_id="executor-1")
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        workflows.open("cut-gas").run(base=base)
+    assert refused.value.run_id == "legacy"
+
+
+def test_a_keyed_retry_through_a_handle_kept_across_a_rename_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    first = get_finished_run(stored.run(base=base, idempotency_key="renamed-1"))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="renamed-1")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_through_a_handle_opened_after_a_rename_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    first = get_finished_run(stored.run(base=base, idempotency_key="renamed-2"))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = workflows.open("cut-gas").run(base=base, idempotency_key="renamed-2")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_of_a_run_that_names_no_first_version_answers_it_after_a_rename(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    started = get_finished_run(stored.run(base=base)).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    first = store.create("legacy", legacy, executor_id="executor-1", idempotency_key="renamed-4")
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = workflows.open("cut-gas").run(base=base, idempotency_key="renamed-4")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_of_a_run_that_names_no_first_version_through_a_handle_kept_across_a_rename(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    started = get_finished_run(stored.run(base=base)).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    first = store.create("legacy", legacy, executor_id="executor-1", idempotency_key="renamed-5")
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="renamed-5")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_of_a_run_from_that_names_no_first_version_through_a_kept_handle(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    earlier = get_finished_run(stored.run(base=base))
+    started = get_finished_run(stored.run_from(earlier, "save")).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    first = store.create("legacy", legacy, executor_id="executor-1", idempotency_key="renamed-6")
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    retried = stored.run_from(earlier, "save", idempotency_key="renamed-6")
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_a_live_run_that_names_no_first_version_refuses_a_run_after_a_project_rename(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    store = get_workflow_run_store()
+    started = get_finished_run(stored.run(base=base)).run_id
+    legacy = store.get(started).request.model_copy(update={"workflow_first_version_id": None})
+    store.create("legacy", legacy, executor_id="executor-1")
+    Project.get(RUN_PROJECT).rename(_RENAMED_PROJECT)
+    moved = ProjectWorkflows.get(_RENAMED_PROJECT).open(_NAME)
+    moved_base = NetworkRef(project=_RENAMED_PROJECT, name=_NETWORK)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        moved.run(base=moved_base)
+    assert refused.value.run_id == "legacy"
+
+
+def test_a_keyed_retry_through_a_new_workflow_that_took_the_name_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    get_finished_run(stored.run(base=base, idempotency_key="renamed-3"))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+    replacement = _store(workflows)
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        replacement.run(base=base, idempotency_key="renamed-3")
+
+
+def test_a_renamed_workflow_keeps_the_versions_its_runs_saved(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    # Arrange
+    stored = _store(workflows)
+    run = get_finished_run(stored.run(base=base))
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=stored.version.version_id)
+
+    # Act
+    saved = list_saved_versions(RUN_PROJECT, "cut-gas")
+
+    # Assert
+    assert [save.workflow_run_id for save in saved] == [run.run_id]
+    assert list_saved_versions(RUN_PROJECT, _NAME) == []
 
 
 def test_two_refused_values_answer_one_error_that_holds_both(
@@ -895,6 +1045,21 @@ def test_a_run_from_a_step_of_a_run_of_the_workflow_that_freed_this_name_is_refu
     # Act, Assert
     with pytest.raises(EarlierRunOfAnotherWorkflowError):
         again.run_from(earlier, "save")
+
+
+def test_a_run_from_through_a_handle_kept_across_a_rename_refuses_a_run_of_the_new_workflow(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The handle still names the name its workflow left, which a new workflow now holds."""
+    # Arrange
+    stored = _store(workflows)
+    workflows.rename(_NAME, to_name=_MOVED_NAME, expected_version_id=stored.version.version_id)
+    replacement = workflows.add(_build(), title="First")
+    replacement_run = get_finished_run(replacement.run(base=base))
+
+    # Act, Assert
+    with pytest.raises(EarlierRunOfAnotherWorkflowError):
+        stored.run_from(replacement_run, "save")
 
 
 def test_a_keyed_retry_that_names_a_network_a_rename_moved_answers_the_first_run(

@@ -1,17 +1,10 @@
 from __future__ import annotations
 
-import logging
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import (
-    WorkflowChangedError,
-    WorkflowRunFilter,
-    WorkflowRunInProgressError,
-    WorkflowRunStore,
-    WorkflowWarehouse,
-)
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError, WorkflowWarehouse
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -22,7 +15,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_warehouse, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._import_parser import is_parsable_module
@@ -42,8 +35,6 @@ from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import UnknownStepError
 
-logger = logging.getLogger(__name__)
-
 
 @dataclass(frozen=True)
 class StoredWorkflow:
@@ -58,6 +49,7 @@ class StoredWorkflow:
     # ``workflow`` is the builder a modeller edits before a save, so ``run`` reads this
     # snapshot instead: a run records ``version.version_id`` and must run that version.
     _version_graph: WorkflowGraph
+    _warehouse: WorkflowWarehouse = field(repr=False, compare=False)
 
     def run(
         self,
@@ -72,14 +64,13 @@ class StoredWorkflow:
         this, so the two keep one set of rules: the store refuses a second live run of the
         workflow with ``WorkflowRunInProgressError``, every refused value comes back in one
         ``InvalidRunValuesError``, and a ``NetworkRef`` takes the network's current version
-        alone. ``idempotency_key`` makes a retried start answer the first run. A fresh start
-        through a handle opened before a rename raises ``WorkflowNotFoundError``, or
-        ``WorkflowChangedError`` once another workflow holds the name; open it again.
+        alone. ``idempotency_key`` makes a retried start answer the first run.
 
         The code the run writes is the code this version stores, because ``open`` parses the
         stored text with ``parse_generated_text``, which takes the generated text alone. An
         edit made to ``workflow`` since does not reach the run.
         """
+        versions = self._read_versions()
         arguments = RunArguments(
             self.key.project,
             values,
@@ -87,6 +78,8 @@ class StoredWorkflow:
             self.version.version_id,
             up_to=up_to,
             workflow_name=self.key.name,
+            workflow_first_version_id=versions[0].version_id,
+            workflow_version_ids=frozenset(version.version_id for version in versions),
         )
         return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
 
@@ -108,6 +101,7 @@ class StoredWorkflow:
         ``EarlierRunOfAnotherWorkflowError`` for a run of another project's workflow of this
         name, and ``EarlierRunNotStoredError`` for a run of a builder that no project
         stores."""
+        versions = self._read_versions()
         arguments = RunFromArguments(
             step_key,
             values,
@@ -116,10 +110,46 @@ class StoredWorkflow:
             project=self.key.project,
             workflow_name=self.key.name,
             workflow_version_id=self.version.version_id,
+            workflow_first_version_id=versions[0].version_id,
+            workflow_version_ids=frozenset(version.version_id for version in versions),
         )
         return run_workflow_from(
             self._version_graph, earlier, arguments, idempotency_key=idempotency_key
         )
+
+    def _read_versions(self) -> Sequence[WorkflowVersionInfo]:
+        """Every version of the workflow that holds this version. Its first, which no rename
+        changes, keys the guard of one live run for each workflow. The list holding this
+        version is the one read: a rename and a new workflow under this name between two
+        reads would otherwise pair this version with the new workflow's first. Raises
+        WorkflowNotFoundError when no workflow of the project holds this version."""
+        version_id = self.version.version_id
+        for key in self._iterate_keys_that_may_hold_the_version():
+            try:
+                versions = self._warehouse.list_versions(key)
+            except WorkflowNotFoundError:
+                continue
+            if any(version.version_id == version_id for version in versions):
+                return versions
+        raise WorkflowNotFoundError(self.key)
+
+    def _iterate_keys_that_may_hold_the_version(self) -> Iterator[WorkflowKey]:
+        """This workflow's own key first, since it holds the version unless a rename moved
+        it."""
+        yield self.key
+        for record in self._warehouse.list(self.key.project):
+            if record.key != self.key:
+                yield record.key
+
+
+@dataclass(frozen=True)
+class WorkflowListing:
+    records: Sequence[WorkflowRecord]
+    names_by_version: dict[str, str]
+
+
+# Each attempt costs one read of the listing and one of each workflow's versions.
+_LISTING_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -128,13 +158,58 @@ class ProjectWorkflows:
 
     project: str
     warehouse: WorkflowWarehouse
-    runs: WorkflowRunStore
 
     @classmethod
     def get(cls, project: str) -> ProjectWorkflows:
         """Raises ProjectNotFoundError for a project that does not exist."""
         Project.get(project)
-        return cls(project, get_warehouse().workflows, get_workflow_run_store())
+        return cls(project, get_warehouse().workflows)
+
+    def read_names_by_version(self) -> dict[str, str]:
+        """Each version of the project's stored workflows, to the name its workflow is stored
+        under now. A run records the name its workflow had when it started, and a rename keeps
+        every version, so this is the name a run of one of them reads under."""
+        return self.read_listing().names_by_version
+
+    def read_listing(self) -> WorkflowListing:
+        """The stored workflows and the name of each of their versions, as one listing. A
+        workflow's version list must hold the head the listing read, or a rename and a new
+        workflow under the old name between the two reads would give the old workflow's
+        versions no name and its runs to the new one; the whole listing is read again then. A
+        project renamed that often for ``_LISTING_ATTEMPTS`` reads answers the last read."""
+        for _ in range(_LISTING_ATTEMPTS):
+            listing, is_whole = self._read_listing_once()
+            if is_whole:
+                break
+        return listing
+
+    def _read_listing_once(self) -> tuple[WorkflowListing, bool]:
+        records = self.list()
+        names: dict[str, str] = {}
+        is_whole = True
+        for record in records:
+            try:
+                versions = self.warehouse.list_versions(record.key)
+            except WorkflowNotFoundError:
+                is_whole = False
+                continue
+            if all(version.version_id != record.version.version_id for version in versions):
+                is_whole = False
+                continue
+            names.update((version.version_id, record.key.name) for version in versions)
+        return WorkflowListing(records, names), is_whole
+
+    def read_name_of_version(self, version_id: str, recorded_name: str) -> str:
+        """The name the workflow holding ``version_id`` is stored under now, or
+        ``recorded_name`` when no stored workflow of the project holds it. The workflow under
+        ``recorded_name`` is asked first, since it holds the version unless a rename moved it."""
+        try:
+            versions = self.list_versions(recorded_name)
+        except WorkflowNotFoundError:
+            versions = ()
+        if any(version.version_id == version_id for version in versions):
+            return recorded_name
+        return self.read_names_by_version().get(version_id, recorded_name)
 
     def build_stored_code(self, workflow: Workflow) -> str:
         """The code a create of ``workflow`` would store, refused as the create would refuse
@@ -150,7 +225,7 @@ class ProjectWorkflows:
         graph = workflow._graph
         validate_stored_workflow_name(graph.name)
         record = self.warehouse.add(self._build_save(graph, title, description))
-        return _build_stored(record, workflow.copy())
+        return self._build_stored(record, workflow.copy())
 
     def save(
         self,
@@ -170,9 +245,7 @@ class ProjectWorkflows:
         ``moved_from`` is the name the workflow is stored under, where this save also moves
         it there and then: the move and the version are one write, so a refused save leaves
         the workflow under ``moved_from`` at the version the caller read. It raises
-        WorkflowAlreadyExistsError when the project holds the builder's name. The runs of the
-        workflow's versions follow it after the write, and a live run refuses the move, as
-        ``rename`` describes.
+        WorkflowAlreadyExistsError when the project holds the builder's name.
 
         Raises WorkflowChangedError when the workflow moved on, whose message tells the
         modeller to reload.
@@ -182,16 +255,12 @@ class ProjectWorkflows:
             # The builder's name is the destination of the move, so it is a name a stored
             # workflow is taking for the first time.
             validate_stored_workflow_name(graph.name)
-        if moved_from is not None and moved_from != graph.name:
-            self._validate_no_live_run(moved_from, expected_version_id)
         record = self.warehouse.save(
             self._build_save(graph, title, description),
             expected_version_id=expected_version_id,
             moved_from=moved_from,
         )
-        if moved_from is not None and moved_from != graph.name:
-            self._rename_the_runs(moved_from, graph.name)
-        return _build_stored(record, workflow.copy())
+        return self._build_stored(record, workflow.copy())
 
     def open(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> StoredWorkflow:
         """The stored workflow at ``version_id``, the current version by default.
@@ -210,7 +279,9 @@ class ProjectWorkflows:
         # The name the record is stored under, not the one in the code: a rename writes no
         # version, so the code of the versions it took still holds the old name, and a save
         # of this builder would name the workflow that name instead.
-        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)), graph)
+        return self._build_stored(
+            record, Workflow._build_around(replace(graph, name=key.name)), graph
+        )
 
     def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         """The version facts alone, which read whether or not the code still parses."""
@@ -255,13 +326,6 @@ class ProjectWorkflows:
         back would answer a builder under the old name. The save that follows the move
         writes the code of ``to_name`` as a new version on top (#1438, decision 8).
 
-        The runs of the workflow's versions, and their saved step outputs, then move to
-        ``to_name`` too; a run of no stored version keeps the name it ran under. The workflow
-        and its runs can sit in separate stores, so this is a second write: one that fails is
-        logged and leaves the runs under ``name``. A live run would make the one-live-run
-        guard refuse that write, so a workflow with one is not moved: this raises
-        WorkflowRunInProgressError. A run that starts between the two writes is not caught.
-
         Raises WorkflowAlreadyExistsError when the project holds ``to_name``,
         WorkflowChangedError when the workflow moved on, as ``save`` does, and
         ReservedNameError for a name the generated module already holds.
@@ -269,35 +333,7 @@ class ProjectWorkflows:
         key = self._build_key(name)
         moved = validate_stored_workflow_name(to_name)
         self._validate_the_new_name_is_free_in_the_module(key, moved, expected_version_id)
-        self._validate_no_live_run(name, expected_version_id)
-        record = self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
-        self._rename_the_runs(name, moved)
-        return record
-
-    def _validate_no_live_run(self, name: str, expected_version_id: VersionId) -> None:
-        # A stale caller is told to reload before it is told of a run it has not seen.
-        _validate_the_source_version(
-            self._build_key(name), self.warehouse.get(self._build_key(name)), expected_version_id
-        )
-        live = WorkflowRunFilter(project=self.project, workflow_name=name, is_live=True)
-        for run in self.runs.list(live):
-            if run.request.workflow_version_id is not None and not run.status.is_terminal:
-                raise WorkflowRunInProgressError(self._build_key(name), run.run_id)
-
-    def _rename_the_runs(self, from_name: str, to_name: str) -> None:
-        try:
-            version_ids = [
-                version.version_id
-                for version in self.warehouse.list_versions(self._build_key(to_name))
-            ]
-            self.runs.rename_workflow(self.project, from_name, to_name, version_ids)
-        except Exception:
-            logger.exception(
-                "the runs of workflow %r in project %r stay under that name after its move to %r",
-                from_name,
-                self.project,
-                to_name,
-            )
+        return self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
 
     def _validate_the_new_name_is_free_in_the_module(
         self, key: WorkflowKey, moved: str, expected_version_id: VersionId
@@ -347,7 +383,7 @@ class ProjectWorkflows:
                 project=self.project, workflow=name, version_id=source.version.version_id
             ),
         )
-        return _build_stored(record, Workflow._build_around(graph))
+        return self._build_stored(record, Workflow._build_around(graph))
 
     def _build_save(self, graph: WorkflowGraph, title: str, description: str) -> WorkflowSave:
         return WorkflowSave(
@@ -355,6 +391,24 @@ class ProjectWorkflows:
             code=_build_code(graph),
             title=title,
             description=description,
+        )
+
+    def _build_stored(
+        self,
+        record: WorkflowRecord,
+        workflow: Workflow,
+        version_graph: WorkflowGraph | None = None,
+    ) -> StoredWorkflow:
+        """``version_graph`` is the graph of the version's own code, which differs from
+        ``workflow``'s only after a rename: the builder carries the new name for the next
+        save, and a run of this version writes the code the version stores."""
+        return StoredWorkflow(
+            record.key,
+            workflow,
+            record.version,
+            record.version_count,
+            workflow._graph if version_graph is None else version_graph,
+            self.warehouse,
         )
 
     def _build_key(self, name: str) -> WorkflowKey:
@@ -396,18 +450,3 @@ def _validate_every_import_is_announced(graph: WorkflowGraph) -> None:
                 f"{STEP_ENTRY_POINT_GROUP} entry point announces, so the stored code could not "
                 "be read back"
             )
-
-
-def _build_stored(
-    record: WorkflowRecord, workflow: Workflow, version_graph: WorkflowGraph | None = None
-) -> StoredWorkflow:
-    """``version_graph`` is the graph of the version's own code, which differs from
-    ``workflow``'s only after a rename: the builder carries the new name for the next save,
-    and a run of this version writes the code the version stores."""
-    return StoredWorkflow(
-        record.key,
-        workflow,
-        record.version,
-        record.version_count,
-        workflow._graph if version_graph is None else version_graph,
-    )

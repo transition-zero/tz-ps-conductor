@@ -10,8 +10,8 @@ from tz_ps_models.types import StorableText
 
 class SavedStepOutput(BaseModel):
     """One save of a step's output to the warehouse, by the ``save`` step or by
-    ``WorkflowRun.save_step_output``. It names the workflow by the project and the name that
-    the run's own request holds, so the row outlives the run record."""
+    ``WorkflowRun.save_step_output``. It names the workflow by the project, the name and the
+    version that the run's own request holds, so the row outlives the run record."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -19,5 +19,6 @@ class SavedStepOutput(BaseModel):
     step_key: StorableText
     project: StorableText | None = None
     workflow_name: StorableText | None = None
+    workflow_version_id: StorableText | None = None
     network: NetworkRef
     saved_at: datetime

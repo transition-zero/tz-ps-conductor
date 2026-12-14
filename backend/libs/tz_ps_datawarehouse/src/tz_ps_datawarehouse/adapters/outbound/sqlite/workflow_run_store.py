@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
 from typing import Final
 
-from sqlalchemy import Connection, Update
+from sqlalchemy import Connection, FromClause, String, Update, func, literal, select
 from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
@@ -51,10 +51,23 @@ from tz_ps_datawarehouse.workflow_run_store import (
 
 logger = logging.getLogger(__name__)
 
+
+def _build_version_names(names_json: str, name: str) -> FromClause:
+    # Materialized, SQLite indexes the rows once; inlined, it reads the whole JSON again for
+    # each run it joins.
+    entries = func.json_each(literal(names_json, String)).table_valued("key", "value")
+    return (
+        select(entries.c.key.label("version_id"), entries.c.value.label("name"))
+        .cte(name)
+        .prefix_with("MATERIALIZED")
+    )
+
+
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_RUN_SAVES),
     serialize_time,
     build_sqlite_insert,
+    _build_version_names,
 )
 
 # A step row binds 10 values, and SQLite before 3.32 takes 999 in one statement.
@@ -197,20 +210,6 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
                 connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
         return RecordResult.APPLIED
-
-    def rename_workflow(
-        self, project: str, from_name: str, to_name: str, version_ids: Collection[str]
-    ) -> int:
-        saves_move, runs_move = STATEMENTS.build_workflow_move(
-            project, from_name, to_name, version_ids
-        )
-        with self._engine.begin() as connection:
-            connection.execute(saves_move)
-            moved = connection.execute(runs_move).rowcount
-        logger.info(
-            "moved %d runs of workflow %r in project %r to %r", moved, from_name, project, to_name
-        )
-        return moved
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         with self._engine.connect() as connection:

@@ -60,7 +60,7 @@ import type { WorkflowRunStatus } from './workflowRunStatus.ts';
 export interface WorkflowRun {
   id: string;
   /**
-     * The name of the workflow, as the notebook gave it.
+     * The name the run's stored workflow has now; for a run of no stored version, the name it started with.
      * @nullable
      */
   name: string | null;

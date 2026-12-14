@@ -45,7 +45,10 @@ from tz_ps_http.segments import (
 )
 from tz_ps_http.workflow_forms import WorkflowForm, build_function_signatures, build_workflow_form
 from tz_ps_http.workflow_replay import NESTED_TOO_DEEP, build_workflow
-from tz_ps_http.workflow_run_resources import build_workflow_run_resource
+from tz_ps_http.workflow_run_resources import (
+    build_workflow_run_resource,
+    read_run_workflow_name,
+)
 
 router = APIRouter()
 
@@ -127,10 +130,7 @@ def check_workflow(
         "takes the whole version history to the new name, the new version sits on top of "
         "it, and the old name then answers 404. A move onto a name the project already "
         "stores is refused. The move and the new version are one write, so a refused save "
-        "leaves the workflow under its old name at the version you read. The move also takes "
-        "the workflow's runs and their saved step outputs to the new name; a run of no stored "
-        "version keeps the name it ran under. A workflow with a run in progress is not "
-        "renamed."
+        "leaves the workflow under its old name at the version you read."
     ),
 )
 def save_workflow(
@@ -194,7 +194,8 @@ def create_workflow_run(
     asked = body or schemas.WorkflowRunCreate()
     run = _create_run(stored, asked, idempotency_key)
     response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
-    return build_workflow_run_resource(store.get(run.run_id))
+    record = store.get(run.run_id)
+    return build_workflow_run_resource(record, read_run_workflow_name(record))
 
 
 def _create_run(
