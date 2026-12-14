@@ -20,6 +20,7 @@ import {
 } from "@/features/workflows/constants";
 import {
 	buildNodeId,
+	findFrameNameClash,
 	findNameClash,
 	findNamedCallInput,
 	findNode,
@@ -33,6 +34,7 @@ import {
 	listNodes,
 	listShown,
 	listTakenIds,
+	type NameClash,
 	type Place,
 	readsCallByPosition,
 	readsPreviousIn,
@@ -176,7 +178,8 @@ export const listCallableFunctions = (
  * The form with a call of `name` at `place`, reading by position what flows in, or the
  * field of the node above that holds the `Network` the function takes first, and
  * giving no argument, so the check names each one a call must give. The node below
- * keeps reading what it read (`keepLowerReading`).
+ * keeps reading what it read (`keepLowerReading`). `clash` names what holds the name a
+ * call imports (`findFrameNameClash`).
  */
 export function insertCall(
 	form: WorkflowForm,
@@ -184,7 +187,9 @@ export function insertCall(
 	place: Place,
 	name: string,
 	signatures: Signatures,
-): { form: WorkflowForm; id: string } | Blocked {
+): { form: WorkflowForm; id: string } | Blocked | { clash: NameClash } {
+	const clash = findFrameNameClash(form, "call");
+	if (clash !== undefined) return { clash };
 	const id = buildNodeId(form, name, listTakenIds(form, place.block));
 	const signature = describeSignature(form, name, signatures);
 	const [first] = signature?.parameters ?? [];
@@ -900,7 +905,7 @@ function claimsParameterName(form: WorkflowForm, id: string): boolean {
 // The names a parameter cannot take, since the generated module claims them: the
 // workflow's, a function's (`added` is one about to be), a step's output and a loop's
 // pass function, what a loop's test reads of the pass before, those every loop's body
-// takes, `abs` and each function a step imports.
+// takes, `abs`, `run_function` and each function a step imports.
 function listClaimedNames(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
@@ -920,6 +925,7 @@ function listClaimedNames(
 		),
 		...LOOP_BODY_NAMES,
 		"abs",
+		"run_function",
 		...[...listImportNames(steps)].map(python),
 	]);
 }

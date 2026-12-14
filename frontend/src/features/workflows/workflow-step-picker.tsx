@@ -221,23 +221,24 @@ export function WorkflowStepPicker({
 		if (clash !== undefined) {
 			const label = labelOf(entry);
 			const { name, holder } = clash;
-			let title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the workflow holds.`;
+			const needs = entry.kind === "function" ? t`a call` : t`a loop`;
+			let title = t`${label} cannot be added: in the generated code, ${needs} needs the name ${name}, which the workflow holds.`;
 			if (holder.kind === "input") {
 				const input = holder.name;
-				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the input ${input} holds.`;
+				title = t`${label} cannot be added: in the generated code, ${needs} needs the name ${name}, which the input ${input} holds.`;
 			}
 			if (holder.kind === "node") {
 				const node = holder.id;
-				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which ${node} holds.`;
+				title = t`${label} cannot be added: in the generated code, ${needs} needs the name ${name}, which ${node} holds.`;
 			}
 			if (holder.kind === "function") {
 				const held = holder.name;
-				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the function ${held} holds.`;
+				title = t`${label} cannot be added: in the generated code, ${needs} needs the name ${name}, which the function ${held} holds.`;
 			}
 			if (holder.kind === "parameter") {
 				const parameter = holder.name;
 				const held = holder.function;
-				title = t`${label} cannot be added: in the generated code, a loop needs the name ${name}, which the parameter ${parameter} of the function ${held} holds.`;
+				title = t`${label} cannot be added: in the generated code, ${needs} needs the name ${name}, which the parameter ${parameter} of the function ${held} holds.`;
 			}
 			toast.add({ title, type: "error" });
 			return;

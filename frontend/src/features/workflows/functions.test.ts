@@ -481,7 +481,7 @@ test("adds a call with only its required arguments left out", () => {
 	);
 
 	// Assert
-	if ("blockedBy" in inserted) throw new Error("the call was refused");
+	if (!("form" in inserted)) throw new Error("the call was refused");
 	expect(inserted.id).toBe("add-gas");
 	expect(findNode(inserted.form, "add-gas")).toEqual({
 		kind: "call",
@@ -510,7 +510,7 @@ test("gives a call after a Solve the network the Solve holds", () => {
 	);
 
 	// Assert
-	if ("blockedBy" in inserted) throw new Error("the call was refused");
+	if (!("form" in inserted)) throw new Error("the call was refused");
 	expect(findNode(inserted.form, inserted.id)).toEqual({
 		kind: "call",
 		id: inserted.id,
@@ -548,6 +548,51 @@ test("never names a function's step recorded or output", () => {
 	// Assert
 	expect("id" in inside && inside.id).toBe("recorded-2");
 	expect("id" in outside && outside.id).toBe("recorded");
+});
+
+test("refuses a first call while a parameter holds the name a call imports", () => {
+	// Arrange
+	const form = withoutCalls(
+		withParameters(
+			{ name: "net", type: "Network" },
+			{ name: "run_function", type: "float" },
+		),
+	);
+
+	// Act
+	const inserted = insertCall(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		"add-gas",
+		SIGNATURES,
+	);
+
+	// Assert
+	expect(inserted).toEqual({
+		clash: {
+			name: "run_function",
+			holder: { kind: "parameter", name: "run_function", function: "add-gas" },
+		},
+	});
+});
+
+test("gives a value a made function takes a name apart from the one a call imports", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...loadThenChange("raise-gas", { p_nom: { $var: "run_function" } }),
+		variables: [{ name: "run_function", type: "float", default: 1 }],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "change", new Map());
+
+	// Assert
+	const body = made && findFunction(made.form, made.name);
+	expect(body?.parameters.map((parameter) => parameter.name)).toEqual([
+		"net",
+		"run_function_2",
+	]);
 });
 
 test("makes a function of a step, its outside reads as parameters", () => {
