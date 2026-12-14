@@ -82,7 +82,7 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 
 | # | Gap | Kind | Examples affected | Workaround |
 |---|---|---|---|---|
-| 2 | [Custom constraints sum over the whole horizon only](#2-custom-constraints-sum-over-the-whole-horizon-only) | Wrong answer, refused | 4 | None |
+| 2 | [Custom constraints sum over the whole horizon only](#2-custom-constraints-sum-over-the-whole-horizon-only) | Wrong answer, refused | 3 | None |
 | 3 | [No access to the optimisation model](#3-no-access-to-the-optimisation-model) | No API | 11 | Some, case by case |
 | 4 | [Investment periods, and `build_year` and `lifetime` ignored](#4-investment-periods) | No API, silent loss | 1 | None |
 | 5 | [Stochastic scenarios](#5-stochastic-scenarios) | No API | 1 | Extensive form by hand |
@@ -99,14 +99,13 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 
 ### 2. Custom constraints sum over the whole horizon only
 
-A custom constraint on a dispatch quantity (`Generator.p`, `Link.p0`, `Link.p1`,
-`StorageUnit.p_dispatch`) is the weighted sum over every snapshot
+A `sum` of a dispatch quantity (`Generator.p`, `Link.p0`, `Link.p1`,
+`StorageUnit.p_dispatch`) in a custom constraint is the weighted sum over every snapshot
 (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/_custom_constraints.py`). It
-cannot hold for each snapshot, and it cannot pick a time window.
+cannot pick a time window. A constraint with no `sum` holds for each snapshot.
 
 | Example | Upstream constraint | Conductor |
 |---|---|---|
-| power-to-gas-boiler-chp | Back-pressure and fuel-line limits for each snapshot | Without them the model solves, with no warning, to 75,351 against PyPSA's 162,254, and breaks the back-pressure limit by 7.5 MW in a snapshot. |
 | reserve-power | A new `p_reserve` variable and reserve limits for each snapshot | `p_reserve` is refused as an attribute and as a constraint quantity. 1,954 against 2,303. |
 | periodic-operational-limits | Monthly minimum and maximum CCGT energy | One annual bound is the closest the grammar allows. It does not bind: 6,825,120,818 against 6,939,903,613. |
 | line-loading-limits | A rolling two-snapshot overload budget on a line | No line flow quantity, no new variable, no window. 5,867 against 4,667. |
@@ -115,7 +114,9 @@ What works: a linear relation between capacities, with coefficients. This covers
 battery charger ratio in 3-node-cem, the CHP capacity ratio in power-to-gas-boiler-chp, the
 Store and Link sizes in replace-generator-storage-units-with-store, the shared capacities of
 the stochastic extensive form, and the flow-based domain in both fbmc examples, which has
-one snapshot. Each matches PyPSA exactly, with duals.
+one snapshot. Each matches PyPSA exactly, with duals. A limit for each snapshot also
+works: the back-pressure and fuel-line limits in power-to-gas-boiler-chp match PyPSA, at
+162,254.
 
 ### 3. No access to the optimisation model
 
@@ -125,7 +126,8 @@ raises `InvalidSolveParamsError`. Solver variables, such as `Link-n_mod`, are no
 
 | Example | Use upstream | Conductor |
 |---|---|---|
-| power-to-gas-boiler-chp, reserve-power, periodic-operational-limits, line-loading-limits | Constraints for each snapshot, new variables | Gap 2 |
+| reserve-power, periodic-operational-limits, line-loading-limits | Constraints for each snapshot, new variables | Gap 2 |
+| power-to-gas-boiler-chp | Back-pressure and fuel-line limits for each snapshot | Custom constraints match. |
 | imperfect-competition | Adds a Cournot term to the objective | Matches, because each term is one generator's own output and goes into `marginal_cost_quadratic`. A term that couples two generators has no workaround. |
 | fbmc-simple-example | Adds a net-position variable to the nodal balance | The link-and-pool formulation gives the same answer. |
 | 3-node-cem, replace-generator-storage-units-with-store | Capacity ratios | Custom constraints match. |
@@ -285,7 +287,7 @@ the EEV and VSS evaluation in stochastic-optimization.
 | negative-prices-kvl-baker | [show_negative_prices_from_a_congested_line](negative-prices-kvl-baker/show_negative_prices_from_a_congested_line.ipynb) | Yes | - |
 | periodic-operational-limits | [limit_a_generator_by_month](periodic-operational-limits/limit_a_generator_by_month.ipynb) | Baseline only | 2, 3, 12 |
 | piecewise-constraints | [price_an_electrolyser_with_piecewise_curves](piecewise-constraints/price_an_electrolyser_with_piecewise_curves.ipynb) | Yes | 10 |
-| power-to-gas-boiler-chp | [model_a_boiler_and_chp_with_a_feasible_operating_region](power-to-gas-boiler-chp/model_a_boiler_and_chp_with_a_feasible_operating_region.ipynb) | No | 2, 3 |
+| power-to-gas-boiler-chp | [model_a_boiler_and_chp_with_a_feasible_operating_region](power-to-gas-boiler-chp/model_a_boiler_and_chp_with_a_feasible_operating_region.ipynb) | Yes | 3 |
 | power-to-heat-water-tank | [store_heat_in_a_water_tank](power-to-heat-water-tank/store_heat_in_a_water_tank.ipynb) | Yes | - |
 | replace-generator-storage-units-with-store | [replace_a_storage_unit_with_a_store](replace-generator-storage-units-with-store/replace_a_storage_unit_with_a_store.ipynb) | Yes | 3 |
 | reserve-power | [dispatch_four_generators_with_a_reserve_requirement](reserve-power/dispatch_four_generators_with_a_reserve_requirement.ipynb) | Without reserve only | 2, 3 |
