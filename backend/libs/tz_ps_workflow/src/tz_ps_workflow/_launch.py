@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowNotFoundError, WorkflowRunStore
 from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline
 from tz_ps_models import (
     NetworkKey,
@@ -500,8 +500,34 @@ def _validate_retry_matches(
         for name, value in arguments.values.items()
         if name in stored_values
     )
-    if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
+    if (
+        differs
+        or not _is_retry_of_this_workflow(held, graph, arguments)
+        or _build_retry_identity(held) != _build_asked_identity(arguments)
+    ):
         raise IdempotencyConflictError(idempotency_key)
+
+
+def _is_retry_of_this_workflow(
+    held: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunArguments
+) -> bool:
+    """A stored workflow is the same workflow under any name a rename gave it, and another
+    one under the name it left, so a start of one compares the first version, which no
+    rename changes. A run the store held before it recorded first versions belongs to the
+    asked workflow when that workflow holds its version. A builder has only its name."""
+    request = held.request
+    asked_name = _read_workflow_name(graph, arguments)
+    asked_first = arguments.workflow_first_version_id
+    if asked_first is None or request.workflow_version_id is None:
+        return request.workflow_name == asked_name
+    if request.workflow_first_version_id is not None:
+        return request.workflow_first_version_id == asked_first
+    try:
+        return request.workflow_version_id in _list_version_ids(
+            WorkflowKey(arguments.project, asked_name)
+        )
+    except WorkflowNotFoundError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -566,7 +592,6 @@ def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
     request = held.request
     return (
         request.project,
-        request.workflow_name,
         request.given_variable_names,
         {name: dict(params) for name, params in request.solve_params.items()},
         request.up_to_step_key,
@@ -579,10 +604,9 @@ def _read_workflow_name(graph: WorkflowGraph, arguments: RunArguments) -> str:
     return graph.name if arguments.workflow_name is None else arguments.workflow_name
 
 
-def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tuple[object, ...]:
+def _build_asked_identity(arguments: RunArguments) -> tuple[object, ...]:
     return (
         arguments.project,
-        _read_workflow_name(graph, arguments),
         tuple(sorted(arguments.values.keys())),
         {
             name: dict(params)

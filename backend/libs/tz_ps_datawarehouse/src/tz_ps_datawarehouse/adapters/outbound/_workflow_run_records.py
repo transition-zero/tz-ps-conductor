@@ -164,10 +164,14 @@ def _build_comparable(request: WorkflowRunRequest) -> tuple[object, ...]:
     """The request in the form the store holds it, because Python compares ``True`` equal to
     ``1`` while the stored JSON keeps them apart. Each serialised part is read back and
     sorted by key, because the JSON keeps the order a caller wrote its keys in and two
-    requests that compare equal can write them in two orders."""
+    requests that compare equal can write them in two orders. A stored workflow is named by
+    its first version, which no rename changes, and a builder by its name."""
+    first_version_id = request.workflow_first_version_id
     return (
         request.project,
-        request.workflow_name,
+        ("name", request.workflow_name)
+        if first_version_id is None
+        else ("first version", first_version_id),
         request.workflow_version_id,
         request.code_hash,
         _build_sorted(serialize_values(request.values)),

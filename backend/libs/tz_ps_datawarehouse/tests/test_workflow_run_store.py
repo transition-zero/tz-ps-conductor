@@ -1327,6 +1327,32 @@ def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_
     assert retried == created
 
 
+def test_a_retry_under_a_key_after_a_rename_of_its_stored_workflow_answers_the_first_run(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    created = store.create(_RUN, _STORED, executor_id="executor-1", idempotency_key=_KEY)
+    renamed = _STORED.model_copy(update={"workflow_name": "raise-gas-price"})
+
+    # Act
+    retried = store.create("another", renamed, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
+
+
+def test_a_retry_under_a_key_of_another_stored_workflow_under_its_name_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _STORED, executor_id="executor-1", idempotency_key=_KEY)
+    replacement = _STORED.model_copy(update={"workflow_first_version_id": "b19f02"})
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create("another", replacement, executor_id="executor-1", idempotency_key=_KEY)
+
+
 _NOW = 1_800_000_000.0
 
 _TAKEOVER_SECONDS = 300.0
