@@ -501,6 +501,69 @@ test("keeps a viewed run whose first read has not answered when it follows", asy
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 });
 
+test("reads a viewed run again when its old-name answer lands while the editor moves", async () => {
+	// Arrange
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	let answerRun = () => {};
+	const runAnswered = new Promise<void>((resolve) => {
+		answerRun = resolve;
+	});
+	let openWorkflow = () => {};
+	const workflowOpened = new Promise<void>((resolve) => {
+		openWorkflow = resolve;
+	});
+	let isFirstRead = true;
+	server.use(
+		getGetWorkflowRunMockHandler(async () => {
+			const read = run;
+			if (isFirstRead) {
+				isFirstRead = false;
+				await runAnswered;
+			}
+			return read;
+		}),
+		getGetWorkflowMockHandler(async ({ params }) => {
+			if (params.name === "raise-gas-price") await workflowOpened;
+			const found = stored[params.name];
+			if (found === undefined) throw new Error(`No workflow ${params.name}`);
+			return found;
+		}),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router, queryClient } = await open(`?run=${run.id}`);
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+
+	// Act
+	const unseen = run;
+	run = { ...run, name: "raise-gas-price" };
+	renamedElsewhere("raise-gas", "raise-gas-price");
+	await waitFor(() => expect(router.state.status).toBe("pending"));
+	answerRun();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(run.id))
+				?.name,
+		).toBe(unseen.name),
+	);
+	openWorkflow();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<WorkflowRun>(getGetWorkflowRunQueryKey(run.id))
+				?.name,
+		).toBe("raise-gas-price"),
+	);
+	expect(router.state.location.search).toEqual({ run: run.id });
+	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
+});
+
 test("forgets the old name's older runs when it follows", async () => {
 	// Arrange
 	const { router, queryClient } = await open();

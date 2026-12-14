@@ -109,8 +109,9 @@ export function useFollowWorkflowRename(
 				void queryClient.invalidateQueries({ queryKey, exact: true });
 			if (viewed === undefined) return;
 			const viewedKey = getGetWorkflowRunQueryKey(viewed);
-			// An invalidation joins a first read in flight, which may answer the old name.
-			if (queryClient.getQueryData(viewedKey) === undefined)
+			// A first read sent under the old name may be in flight or have answered while
+			// the editor moved; an invalidation alone would join the one in flight.
+			if (queryClient.getQueryData<WorkflowRun>(viewedKey)?.name !== renamed.to)
 				void queryClient
 					.cancelQueries({ queryKey: viewedKey, exact: true })
 					.then(() =>
