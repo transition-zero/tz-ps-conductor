@@ -1,6 +1,7 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { expect, test } from "vitest";
 import { findNode, functionBlock, ROOT } from "@/features/workflows/form";
 import {
@@ -955,6 +956,50 @@ const usedForAFloat = (reader: WorkflowNode | undefined): WorkflowForm => ({
 		{ kind: "call", id: "c", function: "ten", arguments: { mw: 20 } },
 		...(reader === undefined ? [] : [reader]),
 	],
+});
+
+// `choose` tests its `flag` parameter in an If, which takes only a reference.
+const CHOOSE: WorkflowFunction = {
+	name: "choose",
+	parameters: [
+		{ name: "net", type: "Network" },
+		{ name: "flag", type: "bool" },
+	],
+	steps: [conditionNode("pick", { $param: "flag" }, [])],
+	result: { $param: "net" },
+};
+
+const usedToChoose = (flag: WorkflowValue): WorkflowForm => ({
+	...TOP_UP_GAS,
+	functions: [CHOOSE],
+	steps: [
+		...TOP_UP_GAS.steps.slice(0, 1),
+		{ kind: "call", id: "use", function: "choose", arguments: { flag } },
+	],
+});
+
+test("refuses to inline a use giving a plain value to a test inside its function", () => {
+	// Act
+	const inlined = inlineCall(usedToChoose(true), WORKFLOW_STEPS, "use");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "pick", reason: "value" });
+});
+
+test("inlines a use giving a reference to a test inside its function", () => {
+	// Act
+	const inlined = inlineCall(
+		usedToChoose({ $output: "load", attributes: ["flag"] }),
+		WORKFLOW_STEPS,
+		"use",
+	);
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "pick-2")).toHaveProperty("condition", {
+		$output: "load",
+		attributes: ["flag"],
+	});
 });
 
 test("refuses to inline a use whose function gives a plain value to the result of a function", () => {

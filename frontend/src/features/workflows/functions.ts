@@ -617,26 +617,37 @@ const readsOutput = (value: unknown, id: string) =>
 		(reference) => reference.kind === "output" && reference.step === id,
 	);
 
+// The fields of `nodes` and of the tests of their loops that only a reference can fill,
+// each with its node's id.
+function listReferenceFields(
+	nodes: readonly IdNode[],
+): { id: string; field: unknown }[] {
+	const fields = (id: string, node: object) =>
+		Object.entries(node)
+			.filter(([key]) => !PLAIN_FIELDS.has(key))
+			.map(([, field]) => ({ id, field }));
+	return nodes.flatMap((node) => [
+		...fields(node.id, node),
+		...(node.kind === "loop_until"
+			? node.body
+					.filter((inner) => inner.kind === "finished_when")
+					.flatMap((inner) => fields(node.id, inner))
+			: []),
+	]);
+}
+
 // The function whose result, or the node with a field other than a keyword or an
 // argument, reads what the node `id` gives; only a reference can stand there.
 function findReferenceOnlyReader(
 	form: WorkflowForm,
 	id: string,
 ): string | undefined {
-	const held = findResultReader(form, id);
-	if (held !== undefined) return held;
-	const isReferenceRead = (node: WorkflowNode) =>
-		Object.entries(node).some(
-			([key, field]) => !PLAIN_FIELDS.has(key) && readsOutput(field, id),
-		);
-	return listNodes(form).find(
-		(node) =>
-			isReferenceRead(node) ||
-			(node.kind === "loop_until" &&
-				node.body.some(
-					(inner) => inner.kind === "finished_when" && isReferenceRead(inner),
-				)),
-	)?.id;
+	return (
+		findResultReader(form, id) ??
+		listReferenceFields(listNodes(form)).find(({ field }) =>
+			readsOutput(field, id),
+		)?.id
+	);
 }
 
 const LOOP_READS: ReadonlySet<Reference["kind"]> = new Set([
@@ -1102,6 +1113,16 @@ export function inlineCall(
 			),
 	);
 	if (loop !== undefined) return { blockedBy: loop.id, reason: "loop" };
+	const plain = listReferenceFields(
+		listNodes({ ...form, steps: held.steps, functions: [] }),
+	).find(({ field }) =>
+		listReads(field).some(
+			(read) =>
+				read.kind === "param" &&
+				readReference(values.get(read.name)) === undefined,
+		),
+	);
+	if (plain !== undefined) return { blockedBy: plain.id, reason: "value" };
 	const taken = listTakenIds(form, place.block);
 	const names = new Map<string, string>();
 	for (const inner of listNodes({
