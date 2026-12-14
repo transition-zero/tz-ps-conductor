@@ -103,7 +103,8 @@ export const isParameterName = (name: string): boolean =>
 
 /**
  * The names a function cannot take, since each becomes the same Python name as one: the
- * workflow's, an input's, a loop's pass function and the other functions'.
+ * workflow's, an input's, a loop's pass function, the other functions' and any function's
+ * parameter.
  */
 export function listTakenFunctionNames(
 	form: WorkflowForm,
@@ -112,14 +113,17 @@ export function listTakenFunctionNames(
 	const loops = listNodes(form).filter(
 		(node) => node.kind === "loop_until" || node.kind === "for_each",
 	);
-	return new Set(
-		[
+	return new Set([
+		...[
 			form.name,
 			...form.variables.map((variable) => variable.name.replaceAll("_", "-")),
 			...loops.map((loop) => `${loop.id}-pass`),
 			...readFunctions(form).map((held) => held.name),
 		].filter((name) => name !== except),
-	);
+		...readFunctions(form).flatMap((held) =>
+			held.parameters.map((parameter) => parameter.name.replaceAll("_", "-")),
+		),
+	]);
 }
 
 export function suggestFunctionName(
@@ -979,9 +983,18 @@ export function makeFunction(
 	);
 	const taken = listTakenIds(form, functionBlock(name));
 	const names = new Map<string, string>();
-	for (const inner of listNodes({ ...form, steps: [node], functions: [] }))
+	const inners = listNodes({ ...form, steps: [node], functions: [] });
+	const held = listParameterNames(form);
+	for (const inner of inners)
 		if (inner.id === id || RESERVED_IN_FUNCTION.includes(inner.id)) {
-			const next = buildNodeId(form, inner.id, taken, inner.kind);
+			const reads = inners.flatMap((loop) =>
+				loop.kind === "loop_until"
+					? listPreviousReads(listFinishedWhen(loop))
+							.filter((read) => read.step === inner.id)
+							.map((read) => read.attributes)
+					: [],
+			);
+			const next = buildNodeId(form, inner.id, taken, inner.kind, reads, held);
 			taken.add(next);
 			names.set(inner.id, next);
 		}

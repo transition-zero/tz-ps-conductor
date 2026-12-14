@@ -6852,6 +6852,10 @@ msgid "In the generated code, {next} already names the pass of a loop."
 msgstr "In the generated code, {next} already names the pass of a loop."
 
 #: src/features/workflows/workflow-function-pane.tsx
+msgid "In the generated code, {next} would name both this function and a parameter of {holder}."
+msgstr "In the generated code, {next} would name both this function and a parameter of {holder}."
+
+#: src/features/workflows/workflow-function-pane.tsx
 msgid "In the generated code, {next} would name both this function and the input {input}."
 msgstr "In the generated code, {next} would name both this function and the input {input}."
 

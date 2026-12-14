@@ -130,9 +130,22 @@ test("refuses a function name the workflow, an input, a loop's pass or another f
 		"add-gas",
 		"base",
 		"gas-mw",
+		"mw",
+		"net",
 		"top-up-gas",
 		"top-up-loop-pass",
 	]);
+});
+
+test("names a new function apart from every function's parameters", () => {
+	// Arrange
+	const form = withParameters({ name: "function", type: "float" });
+
+	// Act
+	const name = suggestFunctionName(form);
+
+	// Assert
+	expect(name).toBe("function-2");
 });
 
 test("renames a parameter in the body, the result and each call", () => {
@@ -577,6 +590,29 @@ test("makes a function of a step, its outside reads as parameters", () => {
 		function: "raise-2",
 		input: { $loop_input: {} },
 		arguments: { gas_price: { $var: "gas_price" } },
+	});
+});
+
+test("gives a made function's step an id whose generated names no parameter holds", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		functions: [
+			{
+				name: "other",
+				parameters: [{ name: "raise_2_output", type: "float" }],
+				steps: [],
+				result: { $param: "raise_2_output" },
+			},
+		],
+	};
+
+	// Act
+	const made = makeFunction(form, WORKFLOW_STEPS, "raise", new Map());
+
+	// Assert
+	expect(made && findFunction(made.form, made.name)?.steps[0]).toMatchObject({
+		id: "raise-3",
 	});
 });
 

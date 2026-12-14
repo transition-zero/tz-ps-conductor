@@ -92,6 +92,13 @@ function FunctionName({
 			return t`In the generated code, ${next} already names the pass of a loop.`;
 		if (readFunctions(form).some((held) => held.name === next))
 			return t`Another function is called ${next}.`;
+		const holder = readFunctions(form).find((held) =>
+			held.parameters.some(
+				(parameter) => parameter.name.replaceAll("_", "-") === next,
+			),
+		)?.name;
+		if (holder !== undefined)
+			return t`In the generated code, ${next} would name both this function and a parameter of ${holder}.`;
 		return undefined;
 	};
 	const commit = () => {

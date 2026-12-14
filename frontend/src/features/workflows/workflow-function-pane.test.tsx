@@ -145,6 +145,21 @@ test("refuses a function name the workflow holds", async () => {
 	expect(draftForm()).toBeUndefined();
 });
 
+test("refuses a function name a parameter holds", async () => {
+	// Arrange
+	await open();
+	const name = await (await pane()).findByRole("textbox", { name: "Name" });
+
+	// Act
+	await replaceText(name, "mw{Enter}");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		"In the generated code, mw would name both this function and a parameter of add-gas.",
+	);
+	expect(draftForm()).toBeUndefined();
+});
+
 test("adds a parameter", async () => {
 	// Arrange
 	await open();
