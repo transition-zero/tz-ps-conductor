@@ -4,8 +4,14 @@ import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/stored
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import { checkWorkflow } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CHECK_PAUSE_MS } from "@/features/workflows/constants";
+
+export interface CheckedFunctions {
+	signatures: readonly WorkflowFunctionSignature[];
+	// The form, as JSON, whose check gave `signatures`.
+	form: string;
+}
 
 export interface WorkflowCheckState {
 	refusal: PlacedError | null | undefined;
@@ -14,7 +20,7 @@ export interface WorkflowCheckState {
 	// Whether `code` is the code of the form as it stands.
 	isCodeCurrent: boolean;
 	// The signatures the last check that passed gave, so a refusal does not lose them.
-	functions: readonly WorkflowFunctionSignature[] | undefined;
+	functions: CheckedFunctions | undefined;
 	// Whether `code` is the stored code of the stored form, unchanged, with no check passed.
 	isStoredCode: boolean;
 	// Whether the last check got no answer, as when the server went away.
@@ -63,11 +69,17 @@ export function useWorkflowCheck(
 	useEffect(() => {
 		if (answered != null) setPassed(answered);
 	}, [answered]);
-	const answeredFunctions = isCurrent
+	const answeredSignatures = isCurrent
 		? (check.data?.functions ?? undefined)
 		: undefined;
-	const [passedFunctions, setPassedFunctions] =
-		useState<readonly WorkflowFunctionSignature[]>();
+	const answeredFunctions = useMemo(
+		() =>
+			answeredSignatures === undefined || text === undefined
+				? undefined
+				: { signatures: answeredSignatures, form: text },
+		[answeredSignatures, text],
+	);
+	const [passedFunctions, setPassedFunctions] = useState<CheckedFunctions>();
 	useEffect(() => {
 		if (answeredFunctions !== undefined) setPassedFunctions(answeredFunctions);
 	}, [answeredFunctions]);

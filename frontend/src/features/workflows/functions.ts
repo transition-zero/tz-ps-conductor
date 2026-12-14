@@ -2,7 +2,6 @@ import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowFunctionParameter } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionParameter";
-import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import {
@@ -166,10 +165,11 @@ export function insertCall(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	name: string,
-	signatures: ReadonlyMap<string, WorkflowFunctionSignature>,
+	signatures: Signatures,
 ): { form: WorkflowForm; id: string } | Blocked {
 	const id = buildNodeId(form, name, listTakenIds(form, place.block));
-	const [first] = describeSignature(form, name, signatures)?.parameters ?? [];
+	const signature = describeSignature(form, name, signatures);
+	const [first] = signature?.parameters ?? [];
 	const { type } = findFlowingAt(form, steps, place, signatures);
 	const read = nameFlowing(form, place);
 	const via =
@@ -186,13 +186,7 @@ export function insertCall(
 		function: name,
 		...(via !== undefined && { input: { ...read, attributes: [via] } }),
 	});
-	const kept = keepLowerReading(
-		form,
-		next,
-		steps,
-		place,
-		signatures.get(name)?.output,
-	);
+	const kept = keepLowerReading(form, next, steps, place, signature?.output);
 	return "blockedBy" in kept ? kept : { form: kept, id };
 }
 

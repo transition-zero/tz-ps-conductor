@@ -127,15 +127,38 @@ export const parameterType = (
 		? NETWORK
 		: variableType({ name: parameter.name, type: parameter.type });
 
+export interface CheckedSignature {
+	signature: WorkflowFunctionSignature;
+	// The function's form, as JSON, in the form the check that gave `signature` answered.
+	checked: string;
+}
+
 /** Each function's signature as the last check that answered gave it, by name. */
-export type Signatures = ReadonlyMap<string, WorkflowFunctionSignature>;
+export type Signatures = ReadonlyMap<string, CheckedSignature>;
+
+/** The signatures a check of `checked` answered, each with its function's form there. */
+export const buildSignatures = (
+	checked: WorkflowForm,
+	answered: readonly WorkflowFunctionSignature[],
+): Signatures =>
+	new Map(
+		answered.map((signature) => [
+			signature.name,
+			{
+				signature,
+				checked: JSON.stringify(
+					checked.functions?.find((held) => held.name === signature.name) ??
+						null,
+				),
+			},
+		]),
+	);
 
 /**
- * The signature of the function `name`: as `signatures` give it while its parameters
- * are still the form's, by name and in order. Else its parameters as the form types
- * them, keeping the known type of one whose name and kind still match, and the known
- * output, else an output not known. Undefined when the form holds no such function. A
- * first `Network` is the one parameter a call gives by position.
+ * The signature of the function `name`: as `signatures` give it while the function's form
+ * is the one that check answered. Else its parameters as the form types them, and an
+ * output not known. Undefined when the form holds no such function. A first `Network` is
+ * the one parameter a call gives by position.
  */
 export function describeSignature(
 	form: WorkflowForm,
@@ -145,33 +168,20 @@ export function describeSignature(
 	const held = form.functions?.find((each) => each.name === name);
 	if (held === undefined) return undefined;
 	const known = signatures.get(name);
-	if (
-		known !== undefined &&
-		known.parameters.length === held.parameters.length &&
-		known.parameters.every(
-			(parameter, index) => parameter.name === held.parameters[index]?.name,
-		)
-	)
-		return known;
-	const typeOf = (parameter: WorkflowFunctionParameter) => {
-		const type = parameterType(parameter);
-		const same = known?.parameters.find(
-			(each) => each.name === parameter.name,
-		)?.type;
-		return same?.kind === type.kind ? same : type;
-	};
+	if (known !== undefined && known.checked === JSON.stringify(held))
+		return known.signature;
 	return {
 		name,
 		parameters: held.parameters.map((parameter, index) => ({
 			name: parameter.name,
-			type: typeOf(parameter),
+			type: parameterType(parameter),
 			is_required: !Object.hasOwn(parameter, "default"),
 			is_keyword_only: index > 0 || parameter.type !== NETWORK_TYPE,
 			...(Object.hasOwn(parameter, "default") && {
 				default: parameter.default,
 			}),
 		})),
-		output: known?.output ?? UNKNOWN_TYPE,
+		output: UNKNOWN_TYPE,
 	};
 }
 

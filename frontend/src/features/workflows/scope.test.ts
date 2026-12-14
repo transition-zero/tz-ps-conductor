@@ -10,6 +10,7 @@ import {
 	removeNode,
 } from "@/features/workflows/form";
 import {
+	buildSignatures,
 	describeSignature,
 	findFlowingAt,
 	findScope,
@@ -24,6 +25,7 @@ import {
 } from "@/features/workflows/scope";
 import { formatReference } from "@/features/workflows/values";
 import {
+	ADD_GAS,
 	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
@@ -253,9 +255,7 @@ describe("findScope", () => {
 });
 
 describe("inside a function", () => {
-	const signatures = new Map(
-		TOP_UP_GAS_SIGNATURES.map((signature) => [signature.name, signature]),
-	);
+	const signatures = buildSignatures(TOP_UP_GAS, TOP_UP_GAS_SIGNATURES);
 
 	test("reads a function's parameters from the form when its last signature is stale", () => {
 		// Arrange
@@ -279,7 +279,59 @@ describe("inside a function", () => {
 		]);
 		expect(signature?.parameters[0]?.is_keyword_only).toBe(false);
 		expect(signature?.parameters[1]?.type.kind).toBe("number");
-		expect(signature?.output.kind).toBe("network");
+		expect(signature?.output.kind).toBe("unknown");
+	});
+
+	test("types a parameter retyped since the last check by the form", () => {
+		// Arrange
+		const form = {
+			...TOP_UP_GAS,
+			functions: (TOP_UP_GAS.functions ?? []).map((held) => ({
+				...held,
+				parameters: held.parameters.map((parameter) =>
+					parameter.name === "net"
+						? { ...parameter, type: "float" }
+						: parameter,
+				),
+			})),
+		};
+
+		// Act
+		const signature = describeSignature(form, "add-gas", signatures);
+
+		// Assert
+		expect(signature?.parameters[0]?.type.kind).toBe("number");
+		expect(signature?.parameters[0]?.is_keyword_only).toBe(true);
+		expect(signature?.output.kind).toBe("unknown");
+	});
+
+	test("gives a new function no signature of a function that held its name", () => {
+		// Arrange
+		const form = {
+			...TOP_UP_GAS,
+			functions: [
+				{
+					name: "add-gas",
+					parameters: ADD_GAS.parameters,
+					steps: [],
+					result: null,
+				},
+			],
+		};
+
+		// Act
+		const signature = describeSignature(form, "add-gas", signatures);
+
+		// Assert
+		expect(signature?.output.kind).toBe("unknown");
+	});
+
+	test("keeps the checked signature of a function unchanged since that check", () => {
+		// Act
+		const signature = describeSignature(TOP_UP_GAS, "add-gas", signatures);
+
+		// Assert
+		expect(signature).toBe(TOP_UP_GAS_SIGNATURES[0]);
 	});
 
 	test("scopes a function's step to its parameters", () => {

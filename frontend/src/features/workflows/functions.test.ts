@@ -20,6 +20,7 @@ import {
 	setParameterType,
 	suggestFunctionName,
 } from "@/features/workflows/functions";
+import { buildSignatures } from "@/features/workflows/scope";
 import {
 	ADD_GAS,
 	RAISE_GAS,
@@ -28,9 +29,7 @@ import {
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
-const SIGNATURES = new Map(
-	TOP_UP_GAS_SIGNATURES.map((signature) => [signature.name, signature]),
-);
+const SIGNATURES = buildSignatures(TOP_UP_GAS, TOP_UP_GAS_SIGNATURES);
 
 const withoutCalls = (form: WorkflowForm): WorkflowForm => ({
 	...form,
