@@ -17,8 +17,8 @@ const GAVE_OUTPUT: ReadonlySet<NodeStatus> = new Set([
 /**
  * While the shown run is live, selects the use it runs, else the last that gave an
  * output, unfolding and opening the frames and calls around it and scrolling to it,
- * until the user selects another node. The next run seen live is followed again. A
- * step the draft no longer holds is passed over.
+ * until the user selects another node or a function. The next run seen live is followed
+ * again. A step the draft no longer holds is passed over.
  */
 export function useWorkflowRunFollow({
 	form,
@@ -29,6 +29,9 @@ export function useWorkflowRunFollow({
 }: WorkflowRunContextValue): void {
 	const reveal = useWorkflowReveal();
 	const step = routeApi.useSearch({ select: (search) => search.step });
+	const selectedFunction = routeApi.useSearch({
+		select: (search) => search.function,
+	});
 	const following = useRef<{
 		runId: string;
 		set: string | undefined;
@@ -36,9 +39,13 @@ export function useWorkflowRunFollow({
 	}>(undefined);
 	useEffect(() => {
 		const held = following.current;
-		if (held !== undefined && step !== undefined && step !== held.set)
+		if (
+			held !== undefined &&
+			((step !== undefined && step !== held.set) ||
+				selectedFunction !== undefined)
+		)
 			held.isStopped = true;
-	}, [step]);
+	}, [step, selectedFunction]);
 	const pick = (wanted: (status: NodeStatus) => boolean) =>
 		nodes?.nodes.filter((node) => wanted(node.status)).at(-1);
 	const node =

@@ -308,6 +308,44 @@ test("follows a live run into a call", async () => {
 	).toHaveAttribute("aria-selected", "true");
 });
 
+test("stops following a live run once a function is selected", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let nodes = runNodes("running", [{ step_key: "load", status: "running" }]);
+	server.use(
+		getListWorkflowRunsMockHandler(() =>
+			runPage({ ...RUN, status: "running", finished_at: null }),
+		),
+		getListWorkflowRunNodesMockHandler(() => nodes),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router } = await open();
+	await expect.poll(() => selected(router)).toBe("load");
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("group", { name: "Functions" })).getByRole(
+			"button",
+			{ name: "add-gas 2 uses" },
+		),
+	);
+	await waitFor(() =>
+		expect(router.state.location.search).toHaveProperty("function", "add-gas"),
+	);
+	nodes = runNodes("running", [
+		{ step_key: "load", status: "succeeded" },
+		{ step_key: "head-start", status: "running" },
+		{ step_key: "head-start/add-gas-change", status: "running" },
+	]);
+	await act(async () => {
+		await vi.advanceTimersByTimeAsync(1_000);
+	});
+
+	// Assert
+	expect(router.state.location.search).toHaveProperty("function", "add-gas");
+	expect(selected(router)).toBeUndefined();
+});
+
 test("marks each call of an edited function out of date", async () => {
 	// Arrange
 	serveRun(
