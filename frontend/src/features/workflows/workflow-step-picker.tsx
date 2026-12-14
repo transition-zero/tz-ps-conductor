@@ -201,7 +201,7 @@ export function WorkflowStepPicker({
 			if (entry.kind === "step")
 				inserted = insertStep(current, steps, place, entry.step, signatures);
 			else if (entry.kind === "frame")
-				inserted = insertFrame(current, steps, place, entry.frame);
+				inserted = insertFrame(current, steps, place, entry.frame, signatures);
 			else if (entry.kind === "function")
 				inserted = insertCall(current, steps, place, entry.fn.name, signatures);
 			else inserted = insertNewFunction(current, steps, place, signatures);

@@ -195,7 +195,15 @@ export function insertCall(
 		function: name,
 		...(via !== undefined && { input: { ...read, attributes: [via] } }),
 	});
-	const kept = keepLowerReading(form, next, steps, place, signature?.output);
+	const kept = keepLowerReading(
+		form,
+		next,
+		steps,
+		place,
+		signature?.output,
+		undefined,
+		signatures,
+	);
 	return "blockedBy" in kept ? kept : { form: kept, id };
 }
 
@@ -256,6 +264,8 @@ export function insertNewFunction(
 		steps,
 		place,
 		takesNetwork ? parameterType(NETWORK_PARAMETER) : undefined,
+		undefined,
+		signatures,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id, name };
 }

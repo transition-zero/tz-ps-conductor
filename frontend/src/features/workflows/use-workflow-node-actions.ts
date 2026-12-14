@@ -182,7 +182,7 @@ export function useWorkflowNodeActions(path: string) {
 			let copy: string | undefined;
 			let blocked: Blocked | undefined;
 			edit((current) => {
-				const copied = insertCopy(current, steps, id);
+				const copied = insertCopy(current, steps, id, signatures);
 				if (copied === undefined) return current;
 				if ("blockedBy" in copied) {
 					blocked = copied;

@@ -26,6 +26,7 @@ import {
 	EXTRA_STEPS,
 	RAISE_GAS,
 	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
 	UNADDABLE_STEP,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
@@ -1882,5 +1883,45 @@ test("gives a Change after a call the network the call's SolveResult holds", () 
 	expect(findNode(added, id)).toHaveProperty("input", {
 		$output: "solved",
 		attributes: ["network"],
+	});
+});
+
+test("pins a for each after a call to the network the call gives when a Solve goes between them", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			{
+				kind: "for_each",
+				id: "each",
+				items: [1, 2],
+				body: [
+					{
+						kind: "call",
+						id: "inner",
+						function: "add-gas",
+						arguments: { mw: 5 },
+					},
+				],
+			},
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const { form: next } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.solve"),
+			signatures,
+		),
+	);
+
+	// Assert
+	expect(findNode(next, "each")).toMatchObject({
+		start: { $output: "head-start" },
 	});
 });

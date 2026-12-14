@@ -428,6 +428,7 @@ function isReadKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): boolean {
 	const node = findNode(form, id);
 	const branches =
@@ -439,7 +440,12 @@ function isReadKept(
 		const first = listShown(getBlock(form, block))[0];
 		if (first?.kind !== "step" || !readsByPosition(first, steps)) return true;
 		const wants = findInputParameter(findStep(steps, first.step));
-		const { type } = findFlowingAt(form, steps, { block, index: 0 });
+		const { type } = findFlowingAt(
+			form,
+			steps,
+			{ block, index: 0 },
+			signatures,
+		);
 		return (
 			wants === undefined || type === undefined || isFitting(type, wants.type)
 		);
@@ -450,10 +456,11 @@ function findFrameBreak(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): Blocked["reason"] | undefined {
-	if (!isReadKept(form, steps, id)) return "reads";
-	if (!isLoopKept(form, steps, id)) return "carries";
-	if (!isIfKept(form, steps, id)) return "branches";
+	if (!isReadKept(form, steps, id, signatures)) return "reads";
+	if (!isLoopKept(form, steps, id, signatures)) return "carries";
+	if (!isIfKept(form, steps, id, signatures)) return "branches";
 	return undefined;
 }
 
@@ -466,11 +473,13 @@ function findBroken(
 	steps: readonly WorkflowStepDescription[],
 	frames: readonly string[],
 	original: (id: string) => string = (id) => id,
+	signatures?: Signatures,
 ): Blocked | undefined {
 	for (const frame of frames) {
 		const blockedBy = original(frame);
-		if (findFrameBreak(form, steps, blockedBy) !== undefined) continue;
-		const reason = findFrameBreak(next, steps, frame);
+		if (findFrameBreak(form, steps, blockedBy, signatures) !== undefined)
+			continue;
+		const reason = findFrameBreak(next, steps, frame, signatures);
 		if (reason !== undefined) return { blockedBy, reason };
 	}
 	return undefined;
@@ -482,6 +491,7 @@ function isInputKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): boolean {
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
@@ -490,10 +500,10 @@ function isInputKept(
 	if (wants === undefined) return true;
 	const scope = readsByPosition(node, steps)
 		? undefined
-		: findScope(form, steps, id);
+		: findScope(form, steps, id, signatures);
 	const type =
 		scope === undefined
-			? findFlowingAt(form, steps, place).type
+			? findFlowingAt(form, steps, place, signatures).type
 			: referenceType(
 					readReference(readInputValue(node, wants)),
 					scope,
@@ -534,6 +544,7 @@ function findFollowerBroken(
 	steps: readonly WorkflowStepDescription[],
 	around: readonly string[],
 	original: (id: string) => string,
+	signatures?: Signatures,
 ): Blocked | undefined {
 	for (const id of listIds(next)) {
 		const frame = findReadFrame(next, steps, id);
@@ -543,7 +554,10 @@ function findFollowerBroken(
 			findNode(form, original(id)) === undefined
 		)
 			continue;
-		if (isInputKept(form, steps, original(id)) && !isInputKept(next, steps, id))
+		if (
+			isInputKept(form, steps, original(id), signatures) &&
+			!isInputKept(next, steps, id, signatures)
+		)
 			return { blockedBy: original(frame), reason: "follows" };
 	}
 	return undefined;
@@ -610,9 +624,10 @@ export function keepLowerReading(
 	place: Place,
 	gives: WorkflowStepValueType | undefined,
 	original: (id: string) => string = (id) => id,
+	signatures?: Signatures,
 ): WorkflowForm | Blocked {
 	const lower = listShown(getBlock(form, place.block))[place.index];
-	const { type } = findFlowingAt(form, steps, place);
+	const { type } = findFlowingAt(form, steps, place, signatures);
 	const read = nameFlowing(form, place);
 	let kept = next;
 	switch (lower?.kind) {
@@ -657,8 +672,8 @@ export function keepLowerReading(
 		),
 	];
 	return (
-		findBroken(form, kept, steps, frames, original) ??
-		findFollowerBroken(form, kept, steps, around, original) ??
+		findBroken(form, kept, steps, frames, original, signatures) ??
+		findFollowerBroken(form, kept, steps, around, original, signatures) ??
 		kept
 	);
 }
@@ -703,6 +718,8 @@ export function insertStep(
 		steps,
 		place,
 		step.output,
+		undefined,
+		signatures,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id };
 }
@@ -742,17 +759,20 @@ export function insertFrame(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	kind: FrameKind,
+	signatures?: Signatures,
 ): { form: WorkflowForm; id: string } | Blocked | { clash: NameClash } {
 	const clash = findFrameNameClash(form, kind);
 	if (clash !== undefined) return { clash };
 	const frame = buildFrameNode(form, kind);
-	const { type } = findFlowingAt(form, steps, place);
+	const { type } = findFlowingAt(form, steps, place, signatures);
 	const kept = keepLowerReading(
 		form,
 		insertNode(form, place, frame),
 		steps,
 		place,
 		type,
+		undefined,
+		signatures,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id: frame.id };
 }
@@ -800,6 +820,7 @@ export function insertCopy(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): { form: WorkflowForm; id: string } | Blocked | undefined {
 	const place = findPlace(form, id);
 	const original = findNode(form, id);
@@ -836,6 +857,7 @@ export function insertCopy(
 		steps,
 		listReachedFrames(copy).map((frame) => frame.id),
 		(held) => originals.get(held) ?? held,
+		signatures,
 	);
 	if (broken !== undefined) return broken;
 	const kept = keepLowerReading(
@@ -843,8 +865,14 @@ export function insertCopy(
 		pinned,
 		steps,
 		at,
-		findFlowingAt(pinned, steps, { ...place, index: place.index + 2 }).type,
+		findFlowingAt(
+			pinned,
+			steps,
+			{ ...place, index: place.index + 2 },
+			signatures,
+		).type,
 		(held) => originals.get(held) ?? held,
+		signatures,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id: duplicated.id };
 }

@@ -627,19 +627,27 @@ export function isLoopKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	id: string,
+	signatures?: Signatures,
 ): boolean {
 	const loop = findNode(form, id);
 	if (loop?.kind !== "loop_until" && loop?.kind !== "for_each") return true;
 	const body = { owner: id, branch: "body" } as const;
-	const start = findFlowingAt(form, steps, { block: body, index: 0 }).type;
+	const start = findFlowingAt(
+		form,
+		steps,
+		{ block: body, index: 0 },
+		signatures,
+	).type;
 	if (start === undefined) return true;
-	const last = findFlowingAt(form, steps, {
-		block: body,
-		index: listShown(loop.body).length,
-	}).type;
+	const last = findFlowingAt(
+		form,
+		steps,
+		{ block: body, index: listShown(loop.body).length },
+		signatures,
+	).type;
 	if (last !== undefined && !isFitting(last, start)) return false;
 	if (loop.kind === "for_each") return true;
-	const scopes = findFinishedWhenScopes(form, steps, id);
+	const scopes = findFinishedWhenScopes(form, steps, id, signatures);
 	return listFinishedWhen(loop).every((test, at) => {
 		const reference = readReference(test.value);
 		if (reference === undefined) return isLiteralFitting(test.value, start);
@@ -660,15 +668,21 @@ export function isIfKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
 	id: string,
+	signatures?: Signatures,
 ): boolean {
 	const node = findNode(form, id);
 	if (node?.kind !== "condition") return true;
 	const [then, otherwise] = (["then", "otherwise"] as const).map(
 		(branch) =>
-			findFlowingAt(form, steps, {
-				block: { owner: id, branch },
-				index: listShown(getBlock(form, { owner: id, branch })).length,
-			}).type,
+			findFlowingAt(
+				form,
+				steps,
+				{
+					block: { owner: id, branch },
+					index: listShown(getBlock(form, { owner: id, branch })).length,
+				},
+				signatures,
+			).type,
 	);
 	return (
 		then === undefined || otherwise === undefined || isSameType(then, otherwise)
