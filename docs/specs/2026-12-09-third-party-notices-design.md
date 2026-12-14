@@ -35,7 +35,9 @@ file prints each text it needs once, and each entry names the id it uses.
   built from, its licence, its copyright holder and its source.
 - `unresolved`: native files that ship with no recorded licence text, by platform.
 - `appimage`: the files electron-builder's AppImage target adds after `afterPack` runs,
-  and the electron-builder version they come with.
+  and the electron-builder version they come with. Each component has its project, the
+  Ubuntu package version or commit it was built from, its licence as its authors wrote
+  it, its copyright holders, its source and, for the runtime, the code built into it.
 - `duckdb_extensions`: DuckDB's postgres extension, keyed by the extension version that
   DuckDB writes into the extension's footer, with the DuckDB version and what it includes.
 
@@ -86,7 +88,8 @@ payload, and before it signs the app, so the file is part of the signed app. It 
 - **DuckDB's postgres extension**, only when `payload/python/duckdb-extensions` holds it.
   A signed macOS build removes that folder before packaging, so its notices name no
   extension. The build fails on an extension whose version the manifest does not record.
-- **The AppImage files**, listed from the manifest when the build has the AppImage target.
+- **The AppImage files**, each with its licence, from the manifest when the build has the
+  AppImage target.
 
 ## How a version change is caught
 
