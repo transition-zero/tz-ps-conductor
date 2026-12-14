@@ -885,9 +885,11 @@ export function setArgument(
 
 export type StepRemoval = { form: WorkflowForm } | { blockedBy: string };
 
-// A condition hands what flows in to the first node of each branch, and an empty branch
-// gives it on.
-function readsPreviousIn(
+/**
+ * Whether `node` reads what flows into it. A condition hands what flows in to the first
+ * node of each branch, and an empty branch gives it on.
+ */
+export function readsPreviousIn(
 	node: WorkflowNode,
 	readsPrevious: (node: WorkflowStepNode) => boolean,
 ): boolean {

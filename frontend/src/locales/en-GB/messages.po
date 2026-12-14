@@ -1491,6 +1491,10 @@ msgid "{id} cannot be duplicated: the first step of its copy would read what it 
 msgstr "{id} cannot be duplicated: the first step of its copy would read what it gives."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {reader} after it reads it."
+msgstr "{id} cannot be inlined: {reader} after it reads it."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot move there: the stop test of {loop} reads it."
 msgstr "{id} cannot move there: the stop test of {loop} reads it."
 
@@ -6864,6 +6868,10 @@ msgstr "Infeasible · {detail}"
 #: src/features/solve/solver-log.tsx
 msgid "Info"
 msgstr "Info"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Inline this call"
+msgstr "Inline this call"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Inline this use"

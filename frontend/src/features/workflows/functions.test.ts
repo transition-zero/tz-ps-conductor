@@ -1,5 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import { expect, test } from "vitest";
 import { findNode, functionBlock, ROOT } from "@/features/workflows/form";
 import {
@@ -537,8 +538,12 @@ test("inlines a use with its arguments put in and fresh ids", () => {
 	};
 
 	// Act
-	const inlined = inlineCall(form, "head-start");
-	const looped = inlineCall(form, "top-up");
+	const inlinedRemoval = inlineCall(form, WORKFLOW_STEPS, "head-start");
+	const loopedRemoval = inlineCall(form, WORKFLOW_STEPS, "top-up");
+	if ("blockedBy" in inlinedRemoval || "blockedBy" in loopedRemoval)
+		throw new Error("the inline was refused");
+	const inlined = inlinedRemoval.form;
+	const looped = loopedRemoval.form;
 
 	// Assert
 	expect(inlined.steps.map((node) => "id" in node && node.id)).toEqual([
@@ -573,4 +578,92 @@ test("inlines a use with its arguments put in and fresh ids", () => {
 		},
 	});
 	expect(findNode(looped, "top-up")).toBeUndefined();
+});
+
+// Load, then Solve, then a use of `pass` given the solved network, then a Change.
+const passAfterSolve = (
+	fn: WorkflowFunction,
+	then: WorkflowNode,
+): WorkflowForm => ({
+	...TOP_UP_GAS,
+	functions: [ADD_GAS, fn],
+	steps: [
+		...TOP_UP_GAS.steps.slice(0, 1),
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		{
+			kind: "call",
+			id: "pass",
+			function: fn.name,
+			input: { $output: "solve", attributes: ["network"] },
+		},
+		then,
+	],
+});
+
+const PASS: WorkflowFunction = {
+	name: "pass",
+	parameters: [{ name: "net", type: "Network" }],
+	steps: [],
+	result: { $param: "net" },
+};
+
+const CHANGE: WorkflowNode = {
+	kind: "step",
+	id: "change",
+	step: "workflow.change",
+	keywords: { component_type: "Generator", name: "gas", p_nom: 5 },
+};
+
+test("gives the node after an inlined use, read by position, what the use gave", () => {
+	// Arrange
+	const form = passAfterSolve(PASS, CHANGE);
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "pass");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "change")).toHaveProperty("input", {
+		$output: "solve",
+		attributes: ["network"],
+	});
+});
+
+test("gives the node after an inlined use the step its result names, not its last", () => {
+	// Arrange
+	const twoChanges: WorkflowFunction = {
+		...PASS,
+		steps: [
+			{ ...CHANGE, id: "first" },
+			{ ...CHANGE, id: "second", input: { $param: "net" } },
+		],
+		result: { $output: "first" },
+	};
+	const form = passAfterSolve(twoChanges, CHANGE);
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "pass");
+
+	// Assert
+	if ("blockedBy" in inlined) throw new Error("the inline was refused");
+	expect(findNode(inlined.form, "change")).toHaveProperty("input", {
+		$output: "first-2",
+	});
+});
+
+test("refuses to inline a use a loop after it reads by position", () => {
+	// Arrange
+	const form = passAfterSolve(PASS, {
+		kind: "loop_until",
+		id: "again",
+		max_passes: 2,
+		on_limit: "stop",
+		body: [],
+	});
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "pass");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "again" });
 });

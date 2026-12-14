@@ -295,3 +295,40 @@ test("inlines a use from a call's menu", async () => {
 		keywords: { p_nom: { $add: 10 } },
 	});
 });
+
+test("names inlining a call inside a function for the call, not one use", async () => {
+	// Arrange
+	serve({
+		...TOP_UP_GAS,
+		functions: [
+			...(TOP_UP_GAS.functions ?? []),
+			{
+				name: "outer",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [
+					{
+						kind: "call",
+						id: "outer-add",
+						function: "add-gas",
+						arguments: { mw: 5 },
+					},
+				],
+				result: { $output: "outer-add" },
+			},
+		],
+	});
+	await open("?function=outer");
+
+	// Act
+	await pressOpen(
+		await screen.findByRole("button", { name: "More for outer-add" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Inline this call" }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("menuitem", { name: "Inline this use" }),
+	).toBeNull();
+});

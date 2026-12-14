@@ -184,8 +184,13 @@ export function WorkflowNodeToolbar({
 							</DropdownMenuItem>
 						)}
 						{actions.canInline && (
-							<DropdownMenuItem onClick={actions.inline}>
-								{t`Inline this use`}
+							<DropdownMenuItem
+								disabled={!actions.hasCatalog}
+								onClick={actions.inline}
+							>
+								{actions.isInFunction
+									? t`Inline this call`
+									: t`Inline this use`}
 							</DropdownMenuItem>
 						)}
 						<DropdownMenuSeparator />

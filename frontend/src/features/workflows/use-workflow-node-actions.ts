@@ -122,6 +122,7 @@ export function useWorkflowNodeActions(path: string) {
 			form !== null &&
 			node?.kind === "call" &&
 			findFunction(form, node.function) !== undefined,
+		isInFunction: place?.block.function !== undefined,
 		makeFunction: () => {
 			if (steps === undefined) return;
 			let name: string | undefined;
@@ -133,7 +134,24 @@ export function useWorkflowNodeActions(path: string) {
 			if (name !== undefined) selectFunction(name);
 		},
 		inline: () => {
-			edit((current) => inlineCall(current, id));
+			if (steps === undefined) return;
+			let blockedBy: string | undefined;
+			edit((current) => {
+				const inlined = inlineCall(current, steps, id);
+				if ("blockedBy" in inlined) {
+					blockedBy = inlined.blockedBy;
+					return current;
+				}
+				return inlined.form;
+			});
+			if (blockedBy !== undefined) {
+				const reader = blockedBy;
+				toast.add({
+					title: t`${id} cannot be inlined: ${reader} after it reads it.`,
+					type: "error",
+				});
+				return;
+			}
 			const held = selected === undefined ? undefined : splitPath(selected);
 			if (held !== undefined && (held.id === id || held.calls.includes(id)))
 				void navigate({

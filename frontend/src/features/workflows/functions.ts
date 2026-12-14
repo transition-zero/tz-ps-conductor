@@ -2,6 +2,7 @@ import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowFunctionParameter } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionParameter";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import {
@@ -19,6 +20,7 @@ import {
 	findNode,
 	findPlace,
 	functionBlock,
+	getBlock,
 	type IdNode,
 	insertNode,
 	listIds,
@@ -26,6 +28,7 @@ import {
 	listShown,
 	listTakenIds,
 	type Place,
+	readsPreviousIn,
 	type StepRemoval,
 	takeOut,
 	updateNode,
@@ -40,6 +43,7 @@ import {
 } from "@/features/workflows/scope";
 import {
 	type Blocked,
+	findStep,
 	keepLowerReading,
 	matchType,
 	nameFlowing,
@@ -776,19 +780,59 @@ function pointReadsAt<T>(value: T, id: string, gives: unknown): T {
 	) as T;
 }
 
+// `next` with the node at `place` reading `gives` by name, where it read by position and
+// what it would read there now is not `gives`; undefined where no value can name it.
+function pinInlinedReader(
+	next: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	place: Place,
+	reader: IdNode | undefined,
+	gives: WorkflowValue,
+): WorkflowForm | undefined {
+	if (
+		reader === undefined ||
+		JSON.stringify(nameFlowing(next, place)) === JSON.stringify(gives)
+	)
+		return next;
+	const readsPrevious = (node: WorkflowNode) =>
+		node.kind === "step" &&
+		(findStep(steps, node.step) === undefined || readsByPosition(node, steps));
+	const isRead =
+		reader.kind === "call"
+			? reader.input === undefined &&
+				findInputParameter(findFunction(next, reader.function)) !== undefined
+			: reader.kind === "loop_until" || readsPreviousIn(reader, readsPrevious);
+	if (!isRead) return next;
+	if (readReference(gives) === undefined) return undefined;
+	switch (reader.kind) {
+		case "step":
+		case "call":
+			return updateNode(next, reader.id, (node) => ({ ...node, input: gives }));
+		case "for_each":
+			return updateNode(next, reader.id, (node) => ({ ...node, start: gives }));
+		default:
+			return undefined;
+	}
+}
+
 /**
  * Puts a copy of the function's steps in place of the call `callId`, under fresh ids,
  * each parameter read as the call gives it, else as its default; the first `Network` as
  * the call's input, else what flows in. Whatever read the call reads what the result
- * names.
+ * names, the node after it by name where it read by position; `blockedBy` names that
+ * node where no value can name it, as for a loop.
  */
-export function inlineCall(form: WorkflowForm, callId: string): WorkflowForm {
+export function inlineCall(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[],
+	callId: string,
+): StepRemoval {
 	const call = findNode(form, callId);
 	const place = findPlace(form, callId);
 	const held =
 		call?.kind === "call" ? findFunction(form, call.function) : undefined;
 	if (call?.kind !== "call" || held === undefined || place === undefined)
-		return form;
+		return { form };
 	const inputName = findInputParameter(held);
 	const values = new Map<string, WorkflowValue>();
 	for (const parameter of held.parameters) {
@@ -833,16 +877,27 @@ export function inlineCall(form: WorkflowForm, callId: string): WorkflowForm {
 	nodes.forEach((node, index) => {
 		next = insertNode(next, { ...place, index: place.index + index }, node);
 	});
-	const gives = copy(held.result);
+	const gives = copy(held.result) as WorkflowValue;
+	const reader = listShown(getBlock(form, place.block))[place.index + 1];
+	const pinned = pinInlinedReader(
+		next,
+		steps,
+		{ ...place, index: place.index + nodes.length },
+		reader,
+		gives,
+	);
+	if (pinned === undefined) return { blockedBy: reader?.id ?? callId };
 	return {
-		...next,
-		steps: pointReadsAt(next.steps, callId, gives),
-		...(next.functions !== undefined && {
-			functions: next.functions.map((fn) => ({
-				...fn,
-				steps: pointReadsAt(fn.steps, callId, gives),
-				result: pointReadsAt(fn.result, callId, gives),
-			})),
-		}),
+		form: {
+			...pinned,
+			steps: pointReadsAt(pinned.steps, callId, gives),
+			...(pinned.functions !== undefined && {
+				functions: pinned.functions.map((fn) => ({
+					...fn,
+					steps: pointReadsAt(fn.steps, callId, gives),
+					result: pointReadsAt(fn.result, callId, gives),
+				})),
+			}),
+		},
 	};
 }
