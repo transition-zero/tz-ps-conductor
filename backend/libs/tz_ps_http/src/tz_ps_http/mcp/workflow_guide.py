@@ -209,12 +209,13 @@ function.
   `stop` ends the run as not converged, and `continue` goes on to the nodes after it. A
   loop with `continue` gives a result wrapping `value` and `is_converged`, also when it
   converges, so a node after it reads `{{"$output": "<loop id>", "attributes":
-  ["value"]}}`, as the last worked form below does. A loop with `stop` gives its `value`
-  directly.
+  ["value"]}}`, as the worked form "A loop that goes on after its limit" does. A loop
+  with `stop` gives its `value` directly.
 - `finished_when`: `{{"kind": "finished_when", "condition", "value"}}` stands in a loop
   until's body and has no id. When `condition` holds, the loop ends and gives `value`.
 - `for_each`: `{{"kind": "for_each", "id", "start"?, "items", "body"}}` runs its body once
-  for each item of `items`, carrying a network from one pass to the next from `start`.
+  for each item of `items`, carrying a network from one pass to the next from `start`. Inside
+  its body, `{{"$loop_item": {{}}}}` reads the current item.
 
 ## Reading by position
 

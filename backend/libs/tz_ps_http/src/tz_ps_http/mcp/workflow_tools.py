@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from mcp.server import MCPServer
 from mcp.types import CallToolResult
@@ -17,8 +17,10 @@ from tz_ps_http.mcp.errors import (
     NodeNotInWorkflowError,
     NodesTooLargeError,
     NodeTooLargeError,
-    OutlineTooLargeError,
+    ResponseTooLargeError,
     UnreadableFormError,
+    VersionTooLargeError,
+    WorkflowAnswerTooLargeError,
 )
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
@@ -81,27 +83,64 @@ class FunctionHeader(TypedDict):
     result: dict[str, Any]
 
 
+class StepField(TypedDict):
+    name: str
+    type: StepValueType
+
+
+class StepValueType(TypedDict):
+    kind: str
+    is_nullable: bool
+    allowed_values: NotRequired[list[str]]
+    items: NotRequired[list[StepValueType]]
+    fields: NotRequired[list[StepField]]
+
+
+class StepParameter(TypedDict):
+    name: str
+    type: StepValueType
+    is_required: bool
+    is_keyword_only: bool
+    default: NotRequired[Any]
+
+
+class FunctionSignature(TypedDict):
+    name: str
+    parameters: list[StepParameter]
+    output: StepValueType
+
+
+class CheckRefusal(TypedDict):
+    location: str
+    message: str
+    step_id: str | None
+    parameter: str | None
+
+
 class WorkflowChecked(TypedDict):
     """``code`` is left out with ``code_omitted`` when the answer would be over the
     response cap."""
 
     code: NotRequired[str | None]
     code_omitted: NotRequired[bool]
-    refusal: dict[str, Any] | None
-    functions: list[dict[str, Any]] | None
+    refusal: CheckRefusal | None
+    functions: list[FunctionSignature] | None
 
 
 class WorkflowRead(TypedDict):
     """``form`` is null with ``unreadable_reason`` when the stored code does not read
     back, and is left out with ``form_omitted`` when ``outline`` or ``nodes`` answers in
-    its place."""
+    its place. ``description`` and then ``title`` are left out (``description_omitted``,
+    ``title_omitted``) when the answer would otherwise be over the response cap."""
 
     project: str
     name: str
     version_id: str
     version_number: int
-    title: str
-    description: str
+    title: NotRequired[str]
+    description: NotRequired[str]
+    title_omitted: NotRequired[bool]
+    description_omitted: NotRequired[bool]
     created_at: str
     restored_from: str | None
     copied_from: CopiedFrom | None
@@ -176,10 +215,11 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
 
         ``with_code`` adds ``code``, the Python module the version stores. When the
         answer would be over the response cap, ``code`` goes first (``code_omitted``),
+        then ``description`` and ``title`` (``description_omitted``, ``title_omitted``),
         then the form, which is answered as an ``outline`` of each node's place, kind, id
         and step or function (``form_omitted``), with the inputs and function headers.
         ``nodes`` names node ids whose entries, with every node inside them, are answered
-        alone, each with its place; ``with_code`` is ignored beside it.
+        alone, each with its place and none twice; ``with_code`` is ignored beside it.
         """
         with raise_refusals_as_tool_errors():
             read = read_stored_workflow(
@@ -210,13 +250,18 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                 schemas.build_stored_workflow_version(version).model_dump(mode="json")
                 for version in held
             ]
-            return cap.build_page_within_cap(
-                {"project": workflows.project, "name": workflow},
-                "versions",
-                versions,
-                offset,
-                limit,
-            )
+            for index in range(offset, min(offset + limit, len(versions))):
+                versions[index] = _fit_version(cap, workflows.project, workflow, versions[index])
+            try:
+                return cap.build_page_within_cap(
+                    {"project": workflows.project, "name": workflow},
+                    "versions",
+                    versions,
+                    offset,
+                    limit,
+                )
+            except ResponseTooLargeError as failure:
+                raise VersionTooLargeError(workflow, failure.size, failure.cap) from failure
 
     @server.tool(annotations=READ_ONLY)
     def check_workflow(
@@ -234,6 +279,8 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
             )
             if calculate_response_bytes(whole) <= cap.max_bytes:
                 return build_result(whole)
+            if dumped["code"] is None:
+                raise CheckTooLargeError(calculate_response_bytes(whole), cap.max_bytes)
             without_code = WorkflowChecked(
                 refusal=dumped["refusal"], functions=dumped["functions"], code_omitted=True
             )
@@ -282,17 +329,56 @@ def _build_workflow_facts(read: schemas.StoredWorkflow) -> WorkflowRead:
     }
 
 
+def _build_slimmer_facts(facts: WorkflowRead) -> list[WorkflowRead]:
+    without_description = {key: value for key, value in facts.items() if key != "description"}
+    without_description["description_omitted"] = True
+    without_title = {key: value for key, value in without_description.items() if key != "title"}
+    without_title["title_omitted"] = True
+    return [facts, cast(WorkflowRead, without_description), cast(WorkflowRead, without_title)]
+
+
+def _fit_version(
+    cap: ResponseCap, project: str, workflow: str, row: dict[str, Any]
+) -> dict[str, Any]:
+    without_description = {key: value for key, value in row.items() if key != "description"}
+    without_description["description_omitted"] = True
+    without_title = {key: value for key, value in without_description.items() if key != "title"}
+    without_title["title_omitted"] = True
+    for candidate in (row, without_description, without_title):
+        page = {"project": project, "name": workflow, "versions": [candidate]}
+        if calculate_response_bytes(page) <= cap.max_bytes:
+            return candidate
+    return without_title
+
+
 def _build_read_within_cap(
     cap: ResponseCap, facts: WorkflowRead, form: dict[str, Any] | None, code: str | None
 ) -> CallToolResult:
-    whole: WorkflowRead = {**facts, "form": form}
     if code is not None:
-        with_code: WorkflowRead = {**whole, "code": code}
+        with_code: WorkflowRead = {**facts, "form": form, "code": code}
         if calculate_response_bytes(with_code) <= cap.max_bytes:
             return build_result(with_code)
-        whole["code_omitted"] = True
-    if form is None or calculate_response_bytes(whole) <= cap.max_bytes:
-        return cap.build_result_within_cap(lambda _count: whole, 1)
+    variants = _build_slimmer_facts(facts)
+    for slim in variants:
+        whole: WorkflowRead = {**slim, "form": form}
+        if code is not None:
+            whole["code_omitted"] = True
+        size = calculate_response_bytes(whole)
+        if size <= cap.max_bytes:
+            return build_result(whole)
+    if form is None:
+        raise WorkflowAnswerTooLargeError(facts["name"], size, cap.max_bytes)
+    for slim in variants:
+        outlined = _build_outlined_read(slim, form, code is not None)
+        size = calculate_response_bytes(outlined)
+        if size <= cap.max_bytes:
+            return build_result(outlined)
+    raise WorkflowAnswerTooLargeError(facts["name"], size, cap.max_bytes)
+
+
+def _build_outlined_read(
+    facts: WorkflowRead, form: dict[str, Any], code_omitted: bool
+) -> WorkflowRead:
     outlined: WorkflowRead = {
         **facts,
         "form_omitted": True,
@@ -301,12 +387,9 @@ def _build_read_within_cap(
     }
     if "functions" in form:
         outlined["functions"] = [_build_function_header(function) for function in form["functions"]]
-    if code is not None:
+    if code_omitted:
         outlined["code_omitted"] = True
-    size = calculate_response_bytes(outlined)
-    if size > cap.max_bytes:
-        raise OutlineTooLargeError(facts["name"], size, cap.max_bytes)
-    return build_result(outlined)
+    return outlined
 
 
 def _build_node_answer(
@@ -319,21 +402,34 @@ def _build_node_answer(
     if form is None:
         raise UnreadableFormError(facts["name"], unreadable_reason or "")
     by_id = {node["id"]: (place, node) for place, node in _iterate_nodes(form) if "id" in node}
-    found: list[PlacedNode] = []
-    for name in names:
-        if name not in by_id:
-            raise NodeNotInWorkflowError(facts["name"], name)
-        place, node = by_id[name]
-        found.append({"place": place, "node": node})
+    found = _find_named_nodes(facts["name"], by_id, names)
+    variants = _build_slimmer_facts(facts)
     for placed in found:
-        size = calculate_response_bytes({**facts, "form_omitted": True, "nodes": [placed]})
+        size = calculate_response_bytes({**variants[-1], "form_omitted": True, "nodes": [placed]})
         if size > cap.max_bytes:
-            raise NodeTooLargeError(placed["node"]["id"], size, cap.max_bytes)
-    answer: WorkflowRead = {**facts, "form_omitted": True, "nodes": found}
-    size = calculate_response_bytes(answer)
-    if size > cap.max_bytes:
-        raise NodesTooLargeError(size, cap.max_bytes)
-    return build_result(answer)
+            raise NodeTooLargeError(placed["node"]["id"], size, cap.max_bytes, facts["version_id"])
+    for slim in variants:
+        answer: WorkflowRead = {**slim, "form_omitted": True, "nodes": found}
+        size = calculate_response_bytes(answer)
+        if size <= cap.max_bytes:
+            return build_result(answer)
+    raise NodesTooLargeError(size, cap.max_bytes, facts["version_id"])
+
+
+def _find_named_nodes(
+    workflow: str, by_id: dict[str, tuple[str, dict[str, Any]]], names: list[str]
+) -> list[PlacedNode]:
+    placed: list[PlacedNode] = []
+    for name in dict.fromkeys(names):
+        if name not in by_id:
+            raise NodeNotInWorkflowError(workflow, name)
+        place, node = by_id[name]
+        placed.append({"place": place, "node": node})
+    return [
+        entry
+        for entry in placed
+        if not any(entry["place"].startswith(f"{other['place']}.") for other in placed)
+    ]
 
 
 def _iterate_nodes(form: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:

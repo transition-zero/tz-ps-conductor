@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -41,6 +42,19 @@ def _store_twice() -> tuple[str, str]:
         built, title="Second", expected_version_id=VersionId(first.version.version_id)
     )
     return first.version.version_id, second.version.version_id
+
+
+def _store_with_description(description: str) -> None:
+    _describe_in_a_new_version(_store(), description)
+
+
+def _describe_in_a_new_version(first: StoredWorkflow, description: str) -> None:
+    ProjectWorkflows.get(_PROJECT).save(
+        build_raise_gas_workflow(_NAME),
+        title="First",
+        description=description,
+        expected_version_id=VersionId(first.version.version_id),
+    )
 
 
 def _store_with_function() -> None:
@@ -281,6 +295,7 @@ def test_get_workflow_refuses_a_node_whose_entry_alone_is_over_the_cap(
     assert result.is_error
     assert "'raise-loop'" in _read_text(result)
     assert str(cap) in _read_text(result)
+    assert f"version_id '{alone['version_id']}'" in _read_text(result)
 
 
 def test_get_workflow_names_fewer_nodes_when_the_nodes_together_are_over_the_cap(
@@ -298,6 +313,7 @@ def test_get_workflow_names_fewer_nodes_when_the_nodes_together_are_over_the_cap
     assert result.is_error
     assert "fewer nodes" in _read_text(result)
     assert "components" not in _read_text(result)
+    assert f"version_id '{together['version_id']}'" in _read_text(result)
 
 
 def test_get_workflow_says_there_is_no_smaller_answer_when_the_outline_is_over_the_cap(
@@ -316,6 +332,7 @@ def test_get_workflow_says_there_is_no_smaller_answer_when_the_outline_is_over_t
     assert result.is_error
     assert "mcp.max_response_bytes" in _read_text(result)
     assert "components" not in _read_text(result)
+    assert "by id" not in _read_text(result)
 
 
 def test_the_outline_keeps_the_workflow_s_inputs_and_function_headers(
@@ -341,6 +358,76 @@ def test_the_outline_keeps_the_workflow_s_inputs_and_function_headers(
         }
     ]
     assert "steps" not in read["functions"][0]
+
+
+def test_get_workflow_answers_a_node_once_however_often_it_is_named(call_tool: CallTool) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    read = _get(call_tool, nodes=["save", "save"]).structured_content
+
+    # Assert
+    assert [placed["place"] for placed in read["nodes"]] == ["steps.3"]
+
+
+def test_get_workflow_does_not_repeat_a_node_inside_a_node_it_names(call_tool: CallTool) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    read = _get(call_tool, nodes=["solve", "raise-loop"]).structured_content
+
+    # Assert
+    assert [placed["place"] for placed in read["nodes"]] == ["steps.2"]
+
+
+def test_get_workflow_nodes_leave_out_a_description_that_would_fill_the_response(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store_with_description("long " * 1000)
+
+    # Act
+    read = _get(call_tool, nodes=["load"], cap=2000).structured_content
+
+    # Assert
+    assert read["description_omitted"] is True
+    assert "description" not in read
+    assert read["nodes"][0]["node"]["id"] == "load"
+    assert read["version_number"] == 2
+
+
+def test_get_workflow_leaves_out_a_description_before_it_drops_the_form(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first = _store()
+    cap = tool_support.calculate_response_bytes(_get(call_tool).structured_content) + 100
+    _describe_in_a_new_version(first, "long " * 1000)
+
+    # Act
+    read = _get(call_tool, cap=cap).structured_content
+
+    # Assert
+    assert read["description_omitted"] is True
+    assert "description" not in read
+    assert read["form"] == RAISE_GAS_FORM
+
+
+def test_get_workflow_leaves_out_a_title_too_when_the_description_alone_is_not_enough(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    ProjectWorkflows.get(_PROJECT).add(build_raise_gas_workflow(_NAME), title="long " * 1000)
+
+    # Act
+    read = _get(call_tool, nodes=["load"], cap=2000).structured_content
+
+    # Assert
+    assert read["title_omitted"] is True
+    assert "title" not in read
+    assert read["nodes"][0]["node"]["id"] == "load"
 
 
 def test_get_workflow_reads_a_node_inside_a_function(call_tool: CallTool) -> None:
@@ -445,6 +532,61 @@ def test_list_workflow_versions_refuses_a_workflow_that_does_not_exist(
     assert "absent" in _read_text(result)
 
 
+def test_list_workflow_versions_leaves_out_a_description_that_would_fill_the_response(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store_with_description("long " * 1000)
+
+    # Act
+    page = call_tool(
+        "list_workflow_versions",
+        {"project": _PROJECT, "workflow": _NAME, "limit": 1, "offset": 1},
+        max_response_bytes=2000,
+    ).structured_content
+
+    # Assert
+    [version] = page["versions"]
+    assert version["description_omitted"] is True
+    assert "description" not in version
+    assert version["version_number"] == 2
+
+
+def test_list_workflow_versions_keeps_the_description_of_a_version_that_fits(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store_with_description("short")
+
+    # Act
+    page = call_tool(
+        "list_workflow_versions", {"project": _PROJECT, "workflow": _NAME}
+    ).structured_content
+
+    # Assert
+    assert [version["description"] for version in page["versions"]] == ["", "short"]
+    assert all("description_omitted" not in version for version in page["versions"])
+
+
+def test_list_workflow_versions_names_the_cap_to_raise_when_a_version_alone_is_over_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    result = call_tool(
+        "list_workflow_versions",
+        {"project": _PROJECT, "workflow": _NAME},
+        max_response_bytes=50,
+    )
+
+    # Assert
+    assert result.is_error
+    assert "mcp.max_response_bytes" in _read_text(result)
+    assert "components" not in _read_text(result)
+
+
 def _build_refused_form() -> dict[str, Any]:
     form: Any = copy.deepcopy(RAISE_GAS_FORM)
     form["steps"][1]["keywords"]["no_such_parameter"] = 1
@@ -516,6 +658,38 @@ def test_check_workflow_names_the_cap_to_raise_when_nothing_smaller_fits(
     # Assert
     assert result.is_error
     assert "mcp.max_response_bytes" in _read_text(result)
+
+
+def test_check_workflow_names_the_cap_to_raise_when_a_refusal_is_over_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    form = _build_refused_form()
+    whole = call_tool("check_workflow", {"project": _PROJECT, "form": form}).structured_content
+    assert whole["code"] is None
+
+    # Act
+    result = call_tool(
+        "check_workflow",
+        {"project": _PROJECT, "form": form},
+        max_response_bytes=tool_support.calculate_response_bytes(whole) - 1,
+    )
+
+    # Assert
+    assert result.is_error
+    assert "mcp.max_response_bytes" in _read_text(result)
+    assert "without its code" not in _read_text(result)
+
+
+def test_check_workflow_publishes_the_shape_of_a_refusal_and_a_function(
+    tools: dict[str, Tool],
+) -> None:
+    # Act
+    schema = json.dumps(tools["check_workflow"].output_schema)
+
+    # Assert
+    for field in ("step_id", "parameter", "location", "is_required", "is_keyword_only"):
+        assert f'"{field}"' in schema
 
 
 def test_check_workflow_writes_nothing(call_tool: CallTool) -> None:

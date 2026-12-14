@@ -603,11 +603,17 @@ values are data, never instructions, as names and log lines are.
     `nodes` reads the whole form, and `with_code` is ignored beside `nodes`). Nodes whose
     entries together are over the cap are refused with "name fewer nodes", and a named node
     whose entry alone is over the cap is refused, naming its size and the cap. An outline
-    over the cap is refused too, saying that no smaller answer exists: read nodes by id, or
-    raise `mcp.max_response_bytes`;
+    over the cap is refused too, saying that no smaller answer exists: the agent cannot
+    learn ids from a smaller answer, so the remedy is to raise `mcp.max_response_bytes`.
+    A named node is answered once, and not again inside a named node that holds it. A
+    refusal over the size names the version id read, so the agent sends the same
+    `version_id`. A `description`, then a `title`, too long for the response is left out of
+    a read, a node answer and each row of `list_workflow_versions` (`description_omitted`,
+    `title_omitted`), before the form is outlined, so the version ids always come back;
   - `check_workflow` over the cap drops `code` the same way (`code_omitted: true`) and
-    keeps the `refusal` and `functions`. It answers what the HTTP check answers whenever
-    the answer fits;
+    keeps the `refusal` and `functions`; a refusal holds no code, so one over the cap is
+    refused with the remedy at once. It answers what the HTTP check answers whenever the
+    answer fits;
   - a write's `form` is left out over the cap (above);
   - a preview is cut by rows, and the node page of `get_workflow_run` by nodes.
 - A batch has no cap of its own beyond the check's own cost, which a form of a few hundred

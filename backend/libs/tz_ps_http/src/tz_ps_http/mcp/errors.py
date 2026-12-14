@@ -55,6 +55,8 @@ class StaleVersionError(McpError):
 
 class ResponseTooLargeError(McpError):
     def __init__(self, size: int, cap: int) -> None:
+        self.size = size
+        self.cap = cap
         super().__init__(
             f"the smallest answer to this call is {size} bytes, over the {cap} a response may "
             "hold; name fewer components, fields or groups"
@@ -164,32 +166,41 @@ class NodeNotInWorkflowError(McpError):
 
 
 class NodeTooLargeError(McpError):
-    def __init__(self, node: str, size: int, cap: int) -> None:
+    def __init__(self, node: str, size: int, cap: int, version_id: str) -> None:
         super().__init__(
-            f"the node {node!r} alone is {size} bytes, over the {cap} a response may hold"
+            f"the node {node!r} alone is {size} bytes, over the {cap} a response may hold; "
+            f"raise mcp.max_response_bytes, then send version_id {version_id!r} to read the "
+            "same version"
         )
 
 
 class NodesTooLargeError(McpError):
-    def __init__(self, size: int, cap: int) -> None:
+    def __init__(self, size: int, cap: int, version_id: str) -> None:
         super().__init__(
             f"the nodes named are {size} bytes together, over the {cap} a response may hold; "
-            "name fewer nodes, and send the same version_id to read the same version"
+            f"name fewer nodes, and send version_id {version_id!r} to read the same version"
         )
 
 
-class OutlineTooLargeError(McpError):
+class WorkflowAnswerTooLargeError(McpError):
     def __init__(self, workflow: str, size: int, cap: int) -> None:
         super().__init__(
-            f"the outline of workflow {workflow!r} is {size} bytes, over the {cap} a response "
-            "may hold, and there is no smaller answer; read nodes by id with nodes, or raise "
-            "mcp.max_response_bytes"
+            f"the smallest answer for workflow {workflow!r} is {size} bytes, over the {cap} a "
+            "response may hold; raise mcp.max_response_bytes"
+        )
+
+
+class VersionTooLargeError(McpError):
+    def __init__(self, workflow: str, size: int, cap: int) -> None:
+        super().__init__(
+            f"the smallest page of versions of workflow {workflow!r} is {size} bytes, over the "
+            f"{cap} a response may hold; raise mcp.max_response_bytes"
         )
 
 
 class CheckTooLargeError(McpError):
     def __init__(self, size: int, cap: int) -> None:
         super().__init__(
-            f"the check's answer is {size} bytes without its code, over the {cap} a response may "
+            f"the smallest answer to this check is {size} bytes, over the {cap} a response may "
             "hold; check a smaller form, or raise mcp.max_response_bytes"
         )
