@@ -160,6 +160,7 @@ export function useWorkflowNodeActions(path: string) {
 					last: t`${id} cannot be inlined: ${frame} would give the last step of ${fn}, not what ${fn} gives.`,
 					loop: t`${id} cannot be inlined: ${loop} in ${fn} would read a value from outside the loop.`,
 					value: t`${id} cannot be inlined: ${value} would read a plain value where only a reference can be read.`,
+					name: t`${id} cannot be inlined: a step of ${fn} would take a name the workflow's code already uses.`,
 				};
 				toast.add({ title: titles[blocked.reason], type: "error" });
 				return;

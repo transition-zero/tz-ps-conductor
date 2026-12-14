@@ -853,6 +853,54 @@ test("keeps a loop's test after the copy of the use it reads", () => {
 	]);
 });
 
+test("refuses to inline a use whose copy's loop test would take a name an input holds", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		variables: [
+			...TOP_UP_GAS.variables,
+			{ name: "previous_solving_solve_2_objective", type: "float" },
+		],
+		functions: [ADD_GAS, SOLVING],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{
+				kind: "loop_until",
+				id: "again",
+				max_passes: 3,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "call",
+						id: "attempt",
+						function: "solving",
+						input: { $loop_input: {} },
+					},
+					{
+						kind: "finished_when",
+						condition: {
+							$compare: {
+								left: { $output: "attempt", attributes: ["objective"] },
+								operator: "<",
+								right: {
+									$previous: { $output: "attempt", attributes: ["objective"] },
+								},
+							},
+						},
+						value: { $output: "attempt", attributes: ["network"] },
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const inlined = inlineCall(form, WORKFLOW_STEPS, "attempt");
+
+	// Assert
+	expect(inlined).toEqual({ blockedBy: "attempt", reason: "name" });
+});
+
 // Two loaded networks, then a use of `fn` given the first, which is not the one above it.
 const usedOnFirst = (fn: WorkflowFunction): WorkflowForm => ({
 	...TOP_UP_GAS,

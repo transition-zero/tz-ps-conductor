@@ -20,6 +20,7 @@ import {
 } from "@/features/workflows/constants";
 import {
 	buildNodeId,
+	findNameClash,
 	findNamedCallInput,
 	findNode,
 	findPlace,
@@ -1153,11 +1154,13 @@ function pinEntry(
  * - `loop`: a loop of the function whose body reads a parameter the call gives a read,
  *   which a loop's body cannot see from outside it.
  * - `value`: a function's result, or a field of a node that takes only a reference,
- *   which reads the call where the copy gives a plain value.
+ *   which reads the call where the copy gives a plain value;
+ * - `name`: the call, whose copy would take a name the generated module already gives
+ *   another, as a loop test's read of the pass before does.
  */
 export interface InlineBlocked {
 	blockedBy: string;
-	reason: "entry" | "reader" | "last" | "loop" | "value";
+	reason: "entry" | "reader" | "last" | "loop" | "value" | "name";
 }
 
 /**
@@ -1265,17 +1268,23 @@ export function inlineCall(
 	);
 	if (pinned === undefined)
 		return { blockedBy: reader?.id ?? callId, reason: "reader" };
-	return {
-		form: {
-			...pinned,
-			steps: pointReadsAt(pinned.steps, callId, gives),
-			...(pinned.functions !== undefined && {
-				functions: pinned.functions.map((fn) => ({
-					...fn,
-					steps: pointReadsAt(fn.steps, callId, gives),
-					result: pointReadsAt(fn.result, callId, gives),
-				})),
-			}),
-		},
+	const result: WorkflowForm = {
+		...pinned,
+		steps: pointReadsAt(pinned.steps, callId, gives),
+		...(pinned.functions !== undefined && {
+			functions: pinned.functions.map((fn) => ({
+				...fn,
+				steps: pointReadsAt(fn.steps, callId, gives),
+				result: pointReadsAt(fn.result, callId, gives),
+			})),
+		}),
 	};
+	const isClashing = [...names.values()].some((id) => {
+		const copied = findNode(result, id);
+		return (
+			copied !== undefined &&
+			findNameClash(result, id, copied.kind, id) !== undefined
+		);
+	});
+	return isClashing ? { blockedBy: callId, reason: "name" } : { form: result };
 }
