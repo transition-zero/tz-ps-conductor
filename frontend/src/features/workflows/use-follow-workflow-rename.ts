@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { hashKey, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import { getGetWorkflowRunQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect } from "react";
@@ -9,6 +10,7 @@ import {
 	historyKey,
 	useWorkflowDrafts,
 } from "@/features/workflows/use-workflow-drafts";
+import { olderRunsQueryKey } from "@/features/workflows/use-workflow-older-runs";
 import { useWorkflowRunStarts } from "@/features/workflows/use-workflow-run-starts";
 import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
@@ -69,15 +71,23 @@ export function useFollowWorkflowRename(
 			useWorkflowDrafts.getState().endHistory(project, workflow, opens);
 			useWorkflowSaved.getState().forgetWorkflow(project, workflow);
 			useWorkflowRunStarts.getState().forgetWorkflow(project, workflow);
-			const movedRuns = new Set(moved.map(hashKey));
 			await navigate({
 				params: { project, workflow: renamed.to },
-				search: ({ run, ...previous }) =>
-					run === undefined ||
-					renamed.isDraft ||
-					movedRuns.has(hashKey(getGetWorkflowRunQueryKey(run)))
+				search: ({ run, ...previous }) => {
+					// A run the cache has not read yet, or one a read already answered under the
+					// new name, is the workflow's; only a run that keeps the old name is not.
+					const held =
+						run === undefined
+							? undefined
+							: queryClient.getQueryData<WorkflowRun>(
+									getGetWorkflowRunQueryKey(run),
+								);
+					return renamed.isDraft ||
+						held === undefined ||
+						held.name === renamed.to
 						? { ...previous, run }
-						: previous,
+						: previous;
+				},
 				replace: true,
 				ignoreBlocker: true,
 			});
@@ -86,6 +96,10 @@ export function useFollowWorkflowRename(
 			removePath(queryClient, getGetWorkflowQueryKey(project, workflow)[0]);
 			queryClient.removeQueries({
 				queryKey: workflowRunsQueryOptions(project, workflow).queryKey,
+				exact: true,
+			});
+			queryClient.removeQueries({
+				queryKey: olderRunsQueryKey(project, workflow),
 				exact: true,
 			});
 			for (const queryKey of [

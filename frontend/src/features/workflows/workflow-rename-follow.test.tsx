@@ -26,6 +26,7 @@ import {
 	historyKey,
 	useWorkflowDrafts,
 } from "@/features/workflows/use-workflow-drafts";
+import { olderRunsQueryKey } from "@/features/workflows/use-workflow-older-runs";
 import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
 import {
@@ -415,6 +416,83 @@ test("keeps showing a viewed run while the new name's runs are read", async () =
 	expect(screen.getByRole("status", { name: /^Viewing run/ })).toBeVisible();
 	expect(screen.queryByText(/not one of this workflow's runs/)).toBeNull();
 	release();
+});
+
+test("keeps a viewed run that a read already answered under the new name when it follows", async () => {
+	// Arrange
+	let run: WorkflowRun = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	server.use(
+		getGetWorkflowRunMockHandler(() => run),
+		getGetWorkflowRunGraphMockHandler(runGraph(RAISE_GAS)),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [{ step_key: "load", status: "succeeded" }]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+	);
+	const { router, queryClient } = await open(`?run=${run.id}`);
+	await screen.findByRole("status", { name: /^Viewing run/ });
+	run = { ...run, name: "raise-gas-price" };
+	queryClient.setQueryData(getGetWorkflowRunQueryKey(run.id), run);
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).toEqual({ run: run.id });
+});
+
+test("keeps a viewed run whose first read has not answered when it follows", async () => {
+	// Arrange
+	const run = workflowRun({ workflow_version_id: "raise-gas-v7" });
+	const never = new Promise<never>(() => {});
+	server.use(getGetWorkflowRunMockHandler(() => never));
+	const { router } = await open(`?run=${run.id}`);
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	expect(router.state.location.search).toEqual({ run: run.id });
+});
+
+test("forgets the old name's older runs when it follows", async () => {
+	// Arrange
+	const { router, queryClient } = await open();
+	await screen.findByRole("button", {
+		name: "Workflow raise-gas, switch workflow",
+	});
+	queryClient.setQueryData(olderRunsQueryKey("Demo", "raise-gas"), {
+		pages: [],
+		pageParams: [],
+	});
+
+	// Act
+	renamedElsewhere("raise-gas", "raise-gas-price");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Demo/workflows/raise-gas-price",
+		),
+	);
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(olderRunsQueryKey("Demo", "raise-gas")),
+		).toBeUndefined(),
+	);
 });
 
 test("follows with its cached runs under the new name before any of them is read again", async () => {
