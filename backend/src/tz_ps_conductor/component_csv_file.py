@@ -59,9 +59,11 @@ _TOO_LARGE = "a whole number too large to keep exactly"
 
 _WHOLE = re.compile(r"[+-]?\d+", re.ASCII)
 
-_INFINITY = re.compile(r"\+?inf(inity)?", re.IGNORECASE)
+# re.ASCII on both: without it re.IGNORECASE matches the dotless ``ı`` to ``i``, which the
+# UI refuses.
+_INFINITY = re.compile(r"\+?inf(inity)?", re.IGNORECASE | re.ASCII)
 
-_NEGATIVE_INFINITY = re.compile(r"-inf(inity)?", re.IGNORECASE)
+_NEGATIVE_INFINITY = re.compile(r"-inf(inity)?", re.IGNORECASE | re.ASCII)
 
 _NON_FINITE_DEFAULTS = frozenset({"Infinity", "-Infinity", "NaN"})
 """A float whose default is one of these takes NaN and the infinities, as the UI's

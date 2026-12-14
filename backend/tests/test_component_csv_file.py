@@ -326,6 +326,16 @@ def test_a_float_takes_nan_where_its_default_is_not_finite(tmp_path: Path) -> No
     assert math.isnan(value)
 
 
+@pytest.mark.parametrize("cell", ["\u0131nf", "-\u0131nf\u0131n\u0131ty"])
+def test_a_float_refuses_a_dotless_i_spelling_of_an_infinity(tmp_path: Path, cell: str) -> None:
+    # Act
+    refused = _refuse(tmp_path, f"name,p_nom_max\ngas,{cell}\n")
+
+    # Assert
+    assert isinstance(refused, ComponentFileInvalidCellError)
+    assert refused.reason == "row 2, column 2 ('p_nom_max') holds no finite number"
+
+
 @pytest.mark.parametrize("cell", ["inf", "-Infinity", "NaN"])
 def test_a_float_refuses_nan_and_the_infinities_where_its_default_is_finite(
     tmp_path: Path, cell: str
