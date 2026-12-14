@@ -626,10 +626,13 @@ what the run store holds.
     form or `unreadable_reason` from `workflow_routes.py` (`_read`,
     `_build_form_or_reason`), and the list of stored workflows with their latest runs from
     `routes.py` (`_read_stored_workflows`, `_build_workflow_list`), where `list_workflows`
-    lives;
-  - rung 2: `tz_ps_http/workflow_writes.py` (new) takes the document refusals
-    (`_run_and_locate_document_refusals` and its parts), the copy precondition and the copy
-    under a named destination;
+    lives. It also takes the check (`build_workflow_check`) with the document refusals
+    (`run_and_locate_document_refusals` and its parts), because `check_workflow` is their
+    first consumer, and the bodies of the three catalog routes, which the resources
+    answer. `WorkflowNotFoundError` joins `_REFUSALS` in rung 1, for the reads;
+  - rung 2: `tz_ps_http/workflow_writes.py` (new) takes the copy precondition and the copy
+    under a named destination, and imports the document refusals from
+    `workflow_reads.py`;
   - rung 3: the run start (`_open_at_the_version_the_modeller_saw`, `_create_run`) joins
     `workflow_writes.py`.
 - **The edit semantics** (Decision 2 A, **pending owner ruling**): a service in

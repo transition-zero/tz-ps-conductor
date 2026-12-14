@@ -524,7 +524,7 @@ def test_a_read_whose_graph_the_form_cannot_hold_answers_the_code(
     def _refuse(_graph: object) -> object:
         raise UnconvertibleGraphError("two packages announce the step 'workflow.load'")
 
-    monkeypatch.setattr("tz_ps_http.workflow_routes.build_workflow_form", _refuse)
+    monkeypatch.setattr("tz_ps_http.workflow_reads.build_workflow_form", _refuse)
 
     answered = get(client, _WORKFLOW)
 

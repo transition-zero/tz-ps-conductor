@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
     VersionConflictError,
+    WorkflowNotFoundError,
 )
 from tz_ps_models import ComponentType, ModelsError, VersionId
 from tz_ps_ports import NetworkLoadError
@@ -95,6 +96,7 @@ _REFUSALS = (
     EmptyIdempotencyKeyError,
     RunValuesNotKeptError,
     ExportNotFoundError,
+    WorkflowNotFoundError,
 )
 
 

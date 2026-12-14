@@ -148,3 +148,23 @@ class UnknownChangeGroupError(McpError):
             f"{group!r} is not a group of changes; send a component type, or "
             f"{' or '.join(repr(other) for other in other_groups)}"
         )
+
+
+class UnreadableFormError(McpError):
+    def __init__(self, workflow: str, reason: str) -> None:
+        super().__init__(
+            f"the stored code of workflow {workflow!r} does not read back into a form, so "
+            f"no node of it can be read: {reason}"
+        )
+
+
+class NodeNotInWorkflowError(McpError):
+    def __init__(self, workflow: str, node: str) -> None:
+        super().__init__(f"workflow {workflow!r} holds no node {node!r}")
+
+
+class NodeTooLargeError(McpError):
+    def __init__(self, node: str, size: int, cap: int) -> None:
+        super().__init__(
+            f"the node {node!r} alone is {size} bytes, over the {cap} a response may hold"
+        )

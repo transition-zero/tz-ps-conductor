@@ -112,7 +112,6 @@ from tz_ps_models import (
     VersionInfo,
     View,
     ViewContent,
-    WorkflowRecord,
     WorkflowRunRecord,
     build_run_facts,
     validate_storable_text,
@@ -134,14 +133,11 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
-    ProjectWorkflows,
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     WorkflowRunHandles,
-    list_parameter_types,
     list_saved_versions_in,
-    list_variable_types,
 )
 from tz_ps_workflow.graph import (
     NodeState,
@@ -294,6 +290,13 @@ from tz_ps_http.workflow_forms import (
     build_step_catalog,
     build_step_descriptions,
     build_workflow_form,
+)
+from tz_ps_http.workflow_reads import (
+    build_workflow_list,
+    build_workflow_parameter_type_page,
+    build_workflow_step_page,
+    build_workflow_variable_type_page,
+    read_stored_workflows,
 )
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
@@ -4008,7 +4011,7 @@ def get_framework(
 def list_workflow_steps(
     response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.WorkflowStepPage | Response:
-    body = schemas.WorkflowStepPage(items=build_step_catalog().list_descriptions())
+    body = build_workflow_step_page()
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -4027,12 +4030,7 @@ def list_workflow_steps(
 def list_workflow_variable_types(
     response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.WorkflowVariableTypePage | Response:
-    body = schemas.WorkflowVariableTypePage(
-        items=[
-            schemas.WorkflowVariableType(name=held.name, label=held.label)
-            for held in list_variable_types()
-        ]
-    )
+    body = build_workflow_variable_type_page()
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -4052,12 +4050,7 @@ def list_workflow_variable_types(
 def list_workflow_parameter_types(
     response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.WorkflowVariableTypePage | Response:
-    body = schemas.WorkflowVariableTypePage(
-        items=[
-            schemas.WorkflowVariableType(name=held.name, label=held.label)
-            for held in list_parameter_types()
-        ]
-    )
+    body = build_workflow_parameter_type_page()
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -5329,7 +5322,7 @@ def list_workflow_runs(
 def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
     latest_runs = store.list(WorkflowRunFilter(project=project, is_latest_of_each_workflow=True))
     return schemas.WorkflowPage(
-        items=_build_workflow_list(_read_stored_workflows(project), latest_runs)
+        items=build_workflow_list(read_stored_workflows(project), latest_runs)
     )
 
 
@@ -5672,46 +5665,6 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
         status=loop_pass.status,
         detail=loop_pass.detail,
         item=loop_pass.item,
-    )
-
-
-def _read_stored_workflows(project: str) -> dict[str, WorkflowRecord]:
-    """The stored workflows by name, or none at all for a project the warehouse does not
-    hold: a run keeps the project name it started with, so this listing answers the runs of
-    a project that is gone."""
-    try:
-        return {record.key.name: record for record in ProjectWorkflows.get(project).list()}
-    except ProjectNotFoundError:
-        return {}
-
-
-def _build_workflow_list(
-    stored: dict[str, WorkflowRecord], latest_runs: Sequence[WorkflowRunRecord]
-) -> list[schemas.Workflow]:
-    """The run order first, so a client reading this listing before the server stored any
-    workflow still sees its items where they were."""
-    run_by_name = {_read_run_workflow_name(run): run for run in latest_runs}
-    listed = [_build_workflow(name, stored.get(name), run) for name, run in run_by_name.items()]
-    return listed + [
-        _build_workflow(name, stored[name], None)
-        for name in sorted(stored)
-        if name not in run_by_name
-    ]
-
-
-def _read_run_workflow_name(latest_run: WorkflowRunRecord) -> str:
-    name = latest_run.request.workflow_name
-    assert name is not None  # the filter keeps no run that names no workflow
-    return name
-
-
-def _build_workflow(
-    name: str, stored: WorkflowRecord | None, latest_run: WorkflowRunRecord | None
-) -> schemas.Workflow:
-    return schemas.Workflow(
-        name=name,
-        version=None if stored is None else schemas.build_stored_workflow_version(stored.version),
-        latest_run=None if latest_run is None else build_workflow_run_resource(latest_run),
     )
 
 

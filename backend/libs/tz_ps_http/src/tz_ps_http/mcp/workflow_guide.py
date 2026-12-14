@@ -1,0 +1,220 @@
+"""Conductor's own text on a workflow's form, which the guide resource serves. Each worked
+form in it passes check_workflow, as ``test_mcp_reference.py`` pins."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Final
+
+WORKFLOWS_URI: Final = "conductor://workflows"
+
+_LOAD_CHANGE_SOLVE_SAVE: Final[dict[str, Any]] = {
+    "name": "dearer-gas",
+    "variables": [
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+        {"name": "factor", "type": "float", "default": 1.5},
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {
+            "kind": "step",
+            "id": "raise-gas-cost",
+            "step": "workflow.change",
+            "keywords": {
+                "component_type": "Generator",
+                "name": "gas",
+                "marginal_cost": {"$scale": {"$var": "factor"}},
+            },
+        },
+        {"kind": "step", "id": "solve", "step": "workflow.solve"},
+        {
+            "kind": "step",
+            "id": "save",
+            "step": "workflow.save",
+            "input": {"$output": "solve", "attributes": ["network"]},
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
+_LOOP_UNTIL: Final[dict[str, Any]] = {
+    "name": "raise-gas",
+    "variables": [
+        {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
+        {"name": "step_mw", "type": "float", "default": 20.0},
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {
+            "kind": "loop_until",
+            "id": "raise-loop",
+            "max_passes": 10,
+            "on_limit": "stop",
+            "body": [
+                {
+                    "kind": "step",
+                    "id": "try-solve",
+                    "step": "workflow.solve",
+                    "keywords": {"on_infeasible": "continue"},
+                },
+                {
+                    "kind": "finished_when",
+                    "condition": {"$output": "try-solve", "attributes": ["is_feasible"]},
+                    "value": {"$output": "try-solve", "attributes": ["network"]},
+                },
+                {
+                    "kind": "step",
+                    "id": "add-gas",
+                    "step": "workflow.change",
+                    "input": {"$loop_input": {}},
+                    "keywords": {
+                        "component_type": "Generator",
+                        "name": "gas",
+                        "p_nom": {"$add": {"$var": "step_mw"}},
+                    },
+                },
+            ],
+        },
+        {
+            "kind": "step",
+            "id": "save-feasible",
+            "step": "workflow.save",
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
+_FUNCTION_AND_CALL: Final[dict[str, Any]] = {
+    "name": "two-top-ups",
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
+    "functions": [
+        {
+            "name": "top-up",
+            "parameters": [
+                {"name": "net", "type": "Network"},
+                {"name": "mw", "type": "float", "default": 10.0},
+            ],
+            "steps": [
+                {
+                    "kind": "step",
+                    "id": "top-up-change",
+                    "step": "workflow.change",
+                    "keywords": {
+                        "component_type": "Generator",
+                        "name": "gas",
+                        "p_nom": {"$add": {"$param": "mw"}},
+                    },
+                }
+            ],
+            "result": {"$output": "top-up-change", "attributes": []},
+        }
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {"kind": "call", "id": "first-top-up", "function": "top-up"},
+        {"kind": "call", "id": "second-top-up", "function": "top-up", "arguments": {"mw": 25.0}},
+        {
+            "kind": "step",
+            "id": "save",
+            "step": "workflow.save",
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
+
+def _write_form(form: dict[str, Any]) -> str:
+    return f"```json\n{json.dumps(form, indent=2)}\n```"
+
+
+WORKFLOW_GUIDE: Final = f"""# Conductor workflows
+
+A workflow is a list of nodes that a run carries out in order. get_workflow answers it as
+its form: the JSON below. The form is what a tool reads and writes; the Python module a
+version stores (get_workflow with with_code) is the same workflow, read-only.
+
+{WORKFLOWS_URI}/steps lists every step this server can run, with the type of each
+parameter and of its output. {WORKFLOWS_URI}/variable-types lists the types an input may
+take, and {WORKFLOWS_URI}/parameter-types the types a function's parameter may take.
+
+## The form
+
+- `name`: the workflow's name in its project.
+- `variables`: the workflow's inputs, each `{{"name", "type", "framework"?, "default"?}}`. An
+  input with no default comes before any input with one. A `NetworkRef` input names a
+  network and the framework it is built on.
+- `functions` (absent when there are none): each `{{"name", "parameters", "steps",
+  "result"}}`.
+- `steps`: the nodes, in the order they run.
+
+## Nodes
+
+Every node but a finished-when test has an `id`, unique across the workflow and every
+function.
+
+- `step`: `{{"kind": "step", "id", "step", "input"?, "keywords"?}}`. `step` names a step of
+  the catalogue. `input` gives its first parameter, and `keywords` the others by name.
+- `call`: `{{"kind": "call", "id", "function", "input"?, "arguments"?}}` calls a function of
+  the form. `input` gives the function's first `Network` parameter, and `arguments` the
+  others by name.
+- `condition`: `{{"kind": "condition", "id", "condition", "then", "otherwise"}}` runs one of
+  two lists of nodes. Either list may be empty.
+- `loop_until`: `{{"kind": "loop_until", "id", "max_passes", "on_limit", "body"}}` runs its
+  body again until a finished-when test in it holds. At `max_passes`, an `on_limit` of
+  `stop` ends the run as not converged, and `continue` goes on to the nodes after it.
+- `finished_when`: `{{"kind": "finished_when", "condition", "value"}}` stands in a loop
+  until's body and has no id. When `condition` holds, the loop ends and gives `value`.
+- `for_each`: `{{"kind": "for_each", "id", "start"?, "items", "body"}}` runs its body once
+  for each item of `items`, carrying a network from one pass to the next from `start`.
+
+## Reading by position
+
+A field a node leaves out reads by position: a step's first parameter, a call's network
+and a for each's `start` take the output of the node above, and the first node of a
+block takes what flows into the block. A loop until's body starts from what flows into
+the loop, and on every later pass from its last body node. A function's `result` names
+what it gives back.
+
+## Values
+
+A value is a plain JSON value, written for the parameter's type in the step catalogue, or
+one of these:
+
+- a read: `{{"$var": "<input>"}}`; `{{"$output": "<node id>", "attributes": [...]}}`, which
+  reads a field of that node's output, or the whole output with no attributes;
+  `{{"$param": "<parameter>"}}` inside a function; `{{"$loop_input": {{}}}}` and
+  `{{"$loop_item": {{}}}}` inside a loop; and in a finished-when test
+  `{{"$previous": {{"$output": ...}}}}`, the same read on the pass before, and
+  `{{"$pass_number": {{}}}}`. `$previous` wraps an `$output` read and nothing else.
+- a test: `{{"$compare": {{"left": a, "operator": "<", "right": b}}}}`, whose operator is one
+  of `<`, `<=`, `>`, `>=`, `==` and `!=`; `{{"$all": [...]}}`, `{{"$any": [...]}}` and
+  `{{"$not": test}}`.
+- arithmetic: `{{"$subtract": [a, b]}}`, `{{"$divide": [a, b]}}` and `{{"$abs": a}}`.
+- a change of a component's value: `{{"$set": v}}`, `{{"$add": v}}` and `{{"$scale": v}}`.
+
+## Functions and calls
+
+A function's steps read its parameters with `$param` and no input of the workflow. Its
+first `Network` parameter is what a call gives by `input` or by position, and a parameter
+with a default may be left out of a call's `arguments`.
+
+## Checking a form
+
+check_workflow answers the module a save would store, or the one refusal it would
+answer, with its `location` in the form, the `step_id` and the `parameter`. It writes
+nothing.
+
+## Worked forms
+
+Load a network, change it, solve it and save the solved network:
+
+{_write_form(_LOAD_CHANGE_SOLVE_SAVE)}
+
+Add gas until the solve is feasible, then save what the loop gives:
+
+{_write_form(_LOOP_UNTIL)}
+
+A function and two calls of it:
+
+{_write_form(_FUNCTION_AND_CALL)}
+"""
