@@ -1,4 +1,3 @@
-import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { useCallback, useMemo, useRef } from "react";
 import {
@@ -12,13 +11,11 @@ import {
 	filterKeeps,
 	filterSummary,
 	fitsColumn,
-	readColumnFilters,
 	withTicks,
 } from "@/features/components/column-filters";
 import { withOutputValues } from "@/features/components/shown-cell";
 import {
 	type OutputValues,
-	readOnlyNames,
 	type TypeSeries,
 	tickId,
 } from "@/features/components/utils";
@@ -40,12 +37,18 @@ export interface ColumnFiltersSource {
 	outputs: OutputValues;
 	// Each exists only while `fields` holds the field it is beside.
 	beside: BesideFilterColumns | undefined;
+	held: ColumnFilters;
+	// Settles once the page shows the filters it wrote.
+	change: (
+		next: (filters: ColumnFilters) => ColumnFilters,
+		replace?: boolean,
+	) => Promise<void>;
 }
 
 /**
- * The column filters of the Components grid, which the URL's `filter` holds. A filter on
- * a column the type does not have, or that does not fit its column, is left out of
- * `filters` and counted in `unknown`.
+ * The column filters of a component grid, held where `held` and `change` keep them. A
+ * filter on a column the type does not have, or that does not fit its column, is left
+ * out of `filters` and counted in `unknown`.
  */
 export function useColumnFilters({
 	fields,
@@ -53,14 +56,9 @@ export function useColumnFilters({
 	series,
 	outputs,
 	beside,
+	held,
+	change,
 }: ColumnFiltersSource) {
-	const navigate = useNavigate();
-	const router = useRouter();
-	const raw: unknown = useSearch({
-		strict: false,
-		select: (search: Record<string, unknown>) => search.filter,
-	});
-	const held = useMemo(() => readColumnFilters(raw) ?? NO_FILTERS, [raw]);
 	const columns = useMemo(
 		() =>
 			new Map<string, FilterColumn>([
@@ -133,29 +131,6 @@ export function useColumnFilters({
 		[filters, columns, rows],
 	);
 
-	const change = useCallback(
-		(next: (filters: ColumnFilters) => ColumnFilters, replace = false) => {
-			// Written back as text: the router would turn a typed `1e3` into `1000`.
-			const only = readOnlyNames(router.history.location.search);
-			return navigate({
-				to: ".",
-				search: ({ filter, ...rest }: Record<string, unknown>) => {
-					const kept = readColumnFilters(next(readColumnFilters(filter) ?? {}));
-					return {
-						...rest,
-						...(only.length > 0 && {
-							only: only.length === 1 ? only[0] : only,
-						}),
-						...(kept !== undefined && { filter: kept }),
-					};
-				},
-				replace,
-				resetScroll: false,
-				ignoreBlocker: true,
-			});
-		},
-		[navigate, router],
-	);
 	const without = useCallback(
 		(colId: string) => change(({ [colId]: _, ...rest }) => rest),
 		[change],

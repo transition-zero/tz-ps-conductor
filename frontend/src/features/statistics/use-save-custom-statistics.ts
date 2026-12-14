@@ -69,7 +69,7 @@ async function refresh(
  * network held when this mounted, so a background refetch cannot move the save to a
  * version the person has not seen. Only `reloadBase` moves it.
  */
-export function useSaveCustomStatistics(network: Network) {
+export function useSaveCustomStatistics(network: Network, onGone?: () => void) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const { project, name } = network;
@@ -82,6 +82,7 @@ export function useSaveCustomStatistics(network: Network) {
 	const { refusal, refuse, reload, reloading } = useStaleReload(
 		network,
 		async () => undefined,
+		onGone,
 	);
 	const write = useWriteNetworkDerivedValues({
 		request: { headers: ifMatch(base.version) },
