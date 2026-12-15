@@ -16,7 +16,8 @@ from tz_ps_models import VersionId
 from tz_ps_testing.paths import BACKEND
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow
-from tz_ps_workflow import ProjectWorkflows
+from tz_ps_workflow import ProjectWorkflows, Var, Workflow
+from tz_ps_workflow.steps import load, save
 
 from tests.steps.api_client import get, network_url, poll_until_terminal, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
@@ -96,6 +97,23 @@ def _(project: str, workflow: str) -> None:
     discover_frameworks()
     Project.create(project)
     ProjectWorkflows.get(project).add(build_raise_gas_workflow(workflow), title="create")
+
+
+@given(
+    parsers.parse(
+        'the MCP storage holds workflow "{workflow}" of "{project}" that loads and saves '
+        'network "{network}"'
+    )
+)
+def _(workflow: str, project: str, network: str) -> None:
+    discover_frameworks()
+    built = (
+        Workflow(workflow)
+        .add_network_variable(network, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_step("load", load, Var(network))
+        .add_step("save", save, as_new_version_of=Var(network))
+    )
+    ProjectWorkflows.get(project).add(built, title="create")
 
 
 @given(parsers.parse('an MCP client has read workflow "{workflow}" of "{project}"'))
@@ -404,6 +422,40 @@ def _(mcp_context: McpContext) -> None:
         return mcp_context.answer["status"] in _ENDED_IMPORTS
 
     wait_until(has_ended, "the export to end")
+
+
+@when(
+    parsers.parse(
+        'an MCP client runs workflow "{workflow}" of "{project}" on network "{network}" and '
+        "follows the run"
+    )
+)
+def _(mcp_context: McpContext, workflow: str, project: str, network: str) -> None:
+    read = _call(mcp_context, "get_workflow", {"project": project, "workflow": workflow})
+    started = _call(
+        mcp_context,
+        "run_workflow",
+        {
+            "project": project,
+            "workflow": workflow,
+            "version_id": read["version_id"],
+            "values": {network: {"project": project, "name": network}},
+        },
+    )
+
+    def has_ended() -> bool:
+        mcp_context.run = _call(
+            mcp_context, "get_workflow_run", {"run_id": started["run_id"], "wait_seconds": 50}
+        )
+        return mcp_context.run["status"] not in ("queued", "running")
+
+    wait_until(has_ended, "the workflow run to end")
+
+
+@then(parsers.parse("the MCP workflow run has succeeded with {count:d} steps"))
+def _(mcp_context: McpContext, count: int) -> None:
+    run = mcp_context.run
+    assert (run["status"], run["steps"]["counts"]) == ("succeeded", {"succeeded": count}), run
 
 
 @then(

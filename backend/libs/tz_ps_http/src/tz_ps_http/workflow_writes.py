@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from tz_ps_datawarehouse import WorkflowChangedError
 from tz_ps_models import VersionId
-from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
+from tz_ps_workflow import ProjectWorkflows, StoredWorkflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow.errors import WorkflowError
 
 from tz_ps_http import schemas
@@ -61,6 +62,44 @@ def read_the_copy_precondition(
             "version_id out of the body to copy the current version",
         )
     return if_match
+
+
+def create_run(
+    stored: StoredWorkflow, asked: schemas.WorkflowRunCreate, idempotency_key: str | None
+) -> WorkflowRun:
+    """A body that names an earlier run starts from a step of it, and the schema already
+    refuses one of ``from_run_id`` and ``from_step_key`` without the other.
+
+    ``solve_params`` goes on as ``None`` when the body leaves it out, because a run from a
+    step then reuses the earlier run's.
+    """
+    if asked.from_run_id is None or asked.from_step_key is None:
+        return stored.run(
+            solve_params=asked.solve_params,
+            idempotency_key=idempotency_key,
+            up_to=asked.up_to,
+            **asked.values,
+        )
+    return stored.run_from(
+        get_workflow_run(asked.from_run_id),
+        asked.from_step_key,
+        up_to=asked.up_to,
+        solve_params=asked.solve_params,
+        idempotency_key=idempotency_key,
+        **asked.values,
+    )
+
+
+def open_at_the_version_the_modeller_saw(
+    workflows: ProjectWorkflows, name: str, if_match: VersionId | None
+) -> StoredWorkflow:
+    """The current version, refused when ``If-Match`` names an earlier one. The run is of
+    the current version either way, so the header is a guard and never a version to run."""
+    stored = workflows.open(name)
+    current = stored.version.version_id
+    if if_match is not None and if_match != current:
+        raise WorkflowChangedError(stored.key, if_match, VersionId(current))
+    return stored
 
 
 def get_if_match(name: str, if_match: VersionId | None) -> VersionId:

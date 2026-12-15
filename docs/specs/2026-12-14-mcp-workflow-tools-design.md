@@ -88,8 +88,8 @@ Every tool takes `project` and, where it acts on one workflow, `workflow` (the w
 name), as the network tools take `project` and `network`. The form is always `form`, in
 every input and every answer. A version is always `version_id`, with `version_number`
 beside it in an answer, and the guard is always `expected_version_id`. Annotations are the
-server's own (`READ_ONLY`, `CREATES`, `REPLACES`, `REMOVES` in `tool_support.py`, and the
-run tools' `_CANCELS`).
+server's own (`READ_ONLY`, `CREATES`, `REPLACES`, `REMOVES` and `CANCELS` in
+`tool_support.py`).
 
 ### Read
 
@@ -145,7 +145,7 @@ The answer is described under "What a write answers".
 | `get_workflow_run` | READ_ONLY | `run_id`, `wait_seconds = 0` (at most 50), `with_nodes = false`, `nodes_offset = 0` | The run: `run_id`, `project`, `workflow`, `version_id`, `status`, `note`, `is_cancel_requested`, times, and a summary of its nodes: a count for each status, the keys running now, and each failed or infeasible node with its `detail`. With `with_nodes`, one page of what `GET /workflow-runs/{id}/nodes` answers (below). |
 | `list_workflow_runs` | READ_ONLY | `project`, `workflow?`, `is_in_flight = false`, `limit`, `offset` | One page of runs, newest first. |
 | `list_workflow_run_steps` | READ_ONLY | `run_id`, `limit`, `offset` | One page of `GET /workflow-runs/{id}/steps`: `step_key`, `status`, times, `detail`, `item`, `reused_from_run_id`. |
-| `cancel_workflow_run` | `_CANCELS` | `run_id` | The run, as `cancel_run` answers a solve. |
+| `cancel_workflow_run` | `CANCELS` | `run_id` | The run, as `cancel_run` answers a solve. |
 | `read_workflow_step_output` | READ_ONLY | `run_id`, `step_key` | The step's preview, as `GET /workflow-runs/{id}/preview` answers it: `value`, `is_cut`, `tables`, cut to the response cap. |
 
 That is 16 tools, beside the 31 the server has: 47. Decision 1 A would make it 24 (55).
@@ -926,7 +926,7 @@ Rows the tools find. A rung that finds another adds it here in the same PR.
 | 2 | Refusal `position` and `end` (editor row 19) | Missing; the message holds the position | later |
 | 3 | A run names `from_run_id`, `up_to` and `from_step_key` (editor rows 14 and 40) | Missing; `get_workflow_run` cannot say a run was a run from a step | later |
 | 4 | A rename that writes no version (editor row 42) | Missing over HTTP; Decision 7 B would use the library's `rename` | later |
-| 5 | A solve step's record names the solve run it started, so `get_run` reads its log | Unknown; the builder of rung 3 checks and records the answer here | 3 |
+| 5 | A solve step's record names the solve run it started, so `get_run` reads its log | The record names none. The step's output does (`SolveResult.run_id`), so `read_workflow_step_output` answers it and `get_run` reads that run's log | 4 |
 | 6 | A tool for `list_saved_step_outputs` | Not offered; parity gap | later |
 | 7 | The form of a run whose version no project stores (`get_workflow_run_graph`) | Not offered; parity gap | later |
 | 8 | The HTTP start checks `If-Match` before `Idempotency-Key`, so a retry after a save answers 412 | Present over HTTP; the tool checks the key first | later |

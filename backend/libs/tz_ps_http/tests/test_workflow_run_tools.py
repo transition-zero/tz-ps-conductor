@@ -1,0 +1,577 @@
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+import anyio
+import pytest
+import tz_ps_pypsa
+from mcp import Client
+from mcp.types import CallToolResult, TextContent, Tool
+from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support, workflow_run_tools
+from tz_ps_models import (
+    StepRecord,
+    StepStatus,
+    VersionId,
+    WorkflowRunRequest,
+)
+from tz_ps_workflow import Branch, Equal, ProjectWorkflows, StoredWorkflow, Var, Workflow
+from tz_ps_workflow.steps import load, save
+
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.capabilities import build_workflow_runs
+from tz_ps_conductor.dependencies import get_persistence, get_workflow_run_store
+
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
+CallTool = Callable[..., CallToolResult]
+
+_PROJECT = "Demo"
+_NAME = "load-base"
+_NETWORK = "base"
+_BASE = {"project": _PROJECT, "name": _NETWORK}
+_EXECUTOR = "notebook"
+_CODE_HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+
+@pytest.fixture(autouse=True)
+def project() -> Project:
+    created = Project.create(_PROJECT)
+    network = Network(name=_NETWORK, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = _PROJECT
+    network.add_component("Bus", "bus")
+    network.save(title="v1")
+    return created
+
+
+def _workflows() -> ProjectWorkflows:
+    return ProjectWorkflows.get(_PROJECT)
+
+
+def _build(name: str = _NAME) -> Workflow:
+    return (
+        Workflow(name)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_skipping() -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_variable("mode", str, default="skip")
+        .add_step("load", load, Var("base"))
+        .add_condition(
+            "if-saving",
+            Equal(Var("mode"), "save"),
+            then=Branch().add_step("save", save, as_new_version_of=Var("base")),
+            otherwise=Branch().add_step("keep", save, as_new_version_of=Var("base")),
+        )
+    )
+
+
+def _store(workflow: Workflow | None = None) -> StoredWorkflow:
+    return _workflows().add(workflow or _build(), title="First")
+
+
+def _save_again(stored: StoredWorkflow) -> str:
+    built = _build()
+    built.add_variable("note", str, default="")
+    saved = _workflows().save(
+        built, title="Second", expected_version_id=VersionId(stored.version.version_id)
+    )
+    return saved.version.version_id
+
+
+def _read_text(result: CallToolResult) -> str:
+    [content] = result.content
+    assert isinstance(content, TextContent)
+    return content.text
+
+
+def _read_refusal(result: CallToolResult) -> str:
+    """The SDK puts ``Error executing tool <name>: `` before a tool error's message."""
+    assert result.is_error, _read_text(result)
+    return re.sub(r"^Error executing tool \w+: ", "", _read_text(result))
+
+
+def _content(result: CallToolResult) -> dict[str, Any]:
+    assert not result.is_error, _read_text(result)
+    content: dict[str, Any] | None = result.structured_content
+    assert content is not None
+    return content
+
+
+def _run(call_tool: CallTool, version_id: str, **arguments: Any) -> CallToolResult:
+    sent = {
+        "project": _PROJECT,
+        "workflow": _NAME,
+        "version_id": version_id,
+        "values": {"base": dict(_BASE)},
+        **arguments,
+    }
+    return call_tool("run_workflow", sent)
+
+
+def _list_run_ids() -> set[str]:
+    return {record.run_id for record in get_workflow_run_store().list()}
+
+
+def _write_a_run(version_id: str, *, is_held: bool, workflow_name: str = _NAME) -> str:
+    """A queued run of a stored workflow's first version, written as the process that
+    starts one writes it. Without ``is_held`` its executor has no beat, as a process that
+    stopped leaves it."""
+    run_id = uuid4().hex
+    if is_held:
+        get_persistence().heartbeat_store.record_beat(_EXECUTOR, time.time())
+    get_workflow_run_store().create(
+        run_id,
+        WorkflowRunRequest(
+            project=_PROJECT,
+            workflow_name=workflow_name,
+            workflow_version_id=version_id,
+            workflow_first_version_id=version_id,
+            code_hash=_CODE_HASH,
+            values={},
+        ),
+        executor_id=_EXECUTOR,
+    )
+    return run_id
+
+
+def _record_steps(run_id: str, *steps: StepRecord) -> None:
+    store = get_workflow_run_store()
+    store.mark_running(run_id)
+    store.record_steps(run_id, steps)
+
+
+def _step(step_key: str, status: StepStatus, **fields: Any) -> StepRecord:
+    return StepRecord(step_key=step_key, status=status, started_at=datetime.now(UTC), **fields)
+
+
+def _list_entries(run: dict[str, Any]) -> list[tuple[str, str]]:
+    return [
+        (entry.get("step_key") or entry["loop_key"], entry["status"])
+        for entry in run["nodes"]["entries"]
+    ]
+
+
+def test_run_workflow_starts_the_version_and_get_workflow_run_follows_it_to_its_end(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    started = _content(_run(call_tool, stored.version.version_id))
+    ended = _content(call_until_ended("get_workflow_run", {"run_id": started["run_id"]}))
+
+    # Assert
+    assert (started["project"], started["workflow"], started["version_id"]) == (
+        _PROJECT,
+        _NAME,
+        stored.version.version_id,
+    )
+    assert ended["run_id"] == started["run_id"]
+    assert ended["status"] == "succeeded"
+    assert ended["steps"]["counts"] == {"succeeded": 2}
+    assert ended["finished_at"] is not None
+
+
+def test_run_workflow_refuses_a_version_the_head_has_passed(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    second = _save_again(stored)
+
+    # Act
+    result = _run(call_tool, first)
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"workflow {_NAME!r} is at version {second}, not {first}; read it with get_workflow, "
+        f"then send version_id {second}"
+    )
+    assert _list_run_ids() == set()
+
+
+def test_a_retry_under_the_same_key_answers_the_first_run_after_the_head_moved(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    started = _content(_run(call_tool, first, idempotency_key="retry-1"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    _save_again(stored)
+
+    # Act
+    retried = _content(_run(call_tool, first, idempotency_key="retry-1"))
+
+    # Assert
+    assert retried["run_id"] == started["run_id"]
+    assert _list_run_ids() == {started["run_id"]}
+
+
+def test_the_same_key_with_another_version_is_refused_naming_the_run_it_started(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    started = _content(_run(call_tool, first, idempotency_key="retry-1"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    second = _save_again(stored)
+
+    # Act
+    result = _run(call_tool, second, idempotency_key="retry-1")
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"idempotency key 'retry-1' started run {started['run_id']!r} of version {first}; "
+        f"send version_id {first} to answer that run, or a new key to start version {second}"
+    )
+    assert _list_run_ids() == {started["run_id"]}
+
+
+def test_run_workflow_names_each_refused_value_and_its_problem(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _run(
+        call_tool,
+        stored.version.version_id,
+        values={"base": {"project": _PROJECT, "name": "missing"}, "nope": 1},
+    )
+
+    # Assert
+    text = _read_refusal(result)
+    assert text.startswith(
+        f"the run values hold 2 problems: 'nope': the workflow {_NAME!r} has no variable "
+        "'nope'; 'base': "
+    )
+    assert "missing" in text.removeprefix("the run values hold 2 problems: ")
+    assert _list_run_ids() == set()
+
+
+def test_run_workflow_refuses_a_second_run_naming_the_live_one_and_the_tools_for_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+    live = _write_a_run(stored.version.version_id, is_held=True)
+
+    # Act
+    result = _run(call_tool, stored.version.version_id)
+
+    # Assert
+    text = _read_refusal(result)
+    assert repr(live) in text
+    assert text.endswith("get_workflow_run follows it, and cancel_workflow_run stops it.")
+    assert _list_run_ids() == {live}
+
+
+def test_run_workflow_up_to_a_step_stops_and_the_node_page_answers_the_rest_not_started(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    started = _content(_run(call_tool, stored.version.version_id, up_to="load"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+
+    # Act
+    run = _content(call_tool("get_workflow_run", {"run_id": started["run_id"], "with_nodes": True}))
+
+    # Assert
+    assert run["status"] == "stopped"
+    assert _list_entries(run) == [("load", "succeeded"), ("save", "not_started")]
+    assert run["nodes"]["next_offset"] is None
+
+
+def test_the_node_page_answers_a_node_an_if_skipped(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store(_build_skipping())
+    started = _content(_run(call_tool, stored.version.version_id))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+
+    # Act
+    run = _content(call_tool("get_workflow_run", {"run_id": started["run_id"], "with_nodes": True}))
+
+    # Assert
+    assert ("save", "skipped") in _list_entries(run)
+    assert ("keep", "succeeded") in _list_entries(run)
+
+
+def test_the_node_page_is_cut_to_the_cap_and_reads_on_from_next_offset(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    started = _content(_run(call_tool, stored.version.version_id, up_to="load"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    asked = {"run_id": started["run_id"], "with_nodes": True}
+    whole = call_tool("get_workflow_run", asked)
+    cap = len(_read_text(whole).encode()) - 1
+
+    # Act
+    first = _content(call_tool("get_workflow_run", asked, max_response_bytes=cap))
+    rest = _content(
+        call_tool(
+            "get_workflow_run",
+            {**asked, "nodes_offset": first["nodes"]["next_offset"]},
+            max_response_bytes=cap,
+        )
+    )
+
+    # Assert
+    assert _list_entries(first) == [("load", "succeeded")]
+    assert first["nodes"]["next_offset"] == 1
+    assert _list_entries(rest) == [("save", "not_started")]
+    assert rest["nodes"]["next_offset"] is None
+
+
+def test_run_workflow_refuses_a_step_key_the_workflow_does_not_hold(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _run(call_tool, stored.version.version_id, up_to="no-such-step")
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"the workflow {_NAME!r} has no step, loop or pass with the key 'no-such-step'"
+    )
+    assert _list_run_ids() == set()
+
+
+def test_get_workflow_run_refuses_a_run_the_store_does_not_hold(call_tool: CallTool) -> None:
+    # Act
+    result = call_tool("get_workflow_run", {"run_id": "no-such-run"})
+
+    # Assert
+    assert _read_refusal(result) == "no workflow run with id 'no-such-run'"
+
+
+def test_get_workflow_run_answers_each_failed_step_with_its_detail(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    _record_steps(
+        run_id,
+        _step("load", StepStatus.SUCCEEDED, finished_at=datetime.now(UTC)),
+        _step(
+            "save",
+            StepStatus.FAILED,
+            finished_at=datetime.now(UTC),
+            error_type="ValueError",
+            error_message="the network moved on",
+        ),
+    )
+
+    # Act
+    run = _content(call_tool("get_workflow_run", {"run_id": run_id}))
+
+    # Assert
+    assert run["steps"] == {
+        "counts": {"succeeded": 1, "failed": 1},
+        "running": [],
+        "failed": [{"step_key": "save", "status": "failed", "detail": "the network moved on"}],
+        "failed_total": 1,
+    }
+
+
+def test_get_workflow_run_waits_and_sends_progress_naming_the_steps_running_now(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    _record_steps(run_id, _step("raise-loop/2/solve-gas", StepStatus.RUNNING))
+    messages: list[str | None] = []
+
+    async def record(progress: float, total: float | None, message: str | None) -> None:
+        messages.append(message)
+
+    async def ask() -> CallToolResult:
+        async with Client(build_mcp_server(mcp_settings)) as client:
+            return await client.call_tool(
+                "get_workflow_run",
+                {"run_id": run_id, "wait_seconds": 1.2},
+                progress_callback=record,
+            )
+
+    # Act
+    run = _content(anyio.run(ask))
+
+    # Assert
+    assert run["status"] == "running"
+    assert run["steps"]["running"] == ["raise-loop/2/solve-gas"]
+    assert messages
+    assert set(messages) == {"running raise-loop/2/solve-gas"}
+
+
+def test_cancel_workflow_run_cancels_a_run_no_process_holds(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=False)
+
+    # Act
+    run = _content(call_tool("cancel_workflow_run", {"run_id": run_id}))
+
+    # Assert
+    assert run["run_id"] == run_id
+    assert run["status"] == "cancelled"
+    assert get_workflow_run_store().get(run_id).status == "cancelled"
+
+
+@pytest.mark.parametrize("tool", ["run_workflow", "cancel_workflow_run"])
+def test_a_run_and_a_cancel_are_refused_without_the_workflow_engine(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=False)
+    monkeypatch.setattr(workflow_run_tools, "find_workflow_engine", lambda: None)
+    arguments = {
+        "run_workflow": {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "version_id": stored.version.version_id,
+            "values": {"base": dict(_BASE)},
+        },
+        "cancel_workflow_run": {"run_id": run_id},
+    }[tool]
+
+    # Act
+    result = call_tool(tool, arguments)
+
+    # Assert
+    assert _read_refusal(result) == build_workflow_runs(False).detail
+    assert _list_run_ids() == {run_id}
+    assert get_workflow_run_store().get(run_id).status == "queued"
+
+
+def test_the_run_reads_answer_without_the_workflow_engine(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=False)
+    monkeypatch.setattr(workflow_run_tools, "find_workflow_engine", lambda: None)
+
+    # Act
+    read = call_tool("get_workflow_run", {"run_id": run_id})
+    listed = call_tool("list_workflow_runs", {"project": _PROJECT})
+
+    # Assert
+    assert _content(read)["status"] == "queued"
+    assert [run["run_id"] for run in _content(listed)["runs"]] == [run_id]
+
+
+def test_list_workflow_runs_reads_a_renamed_workflow_s_runs_under_its_new_name(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=False)
+    _workflows().save(
+        _build("load-base-2"),
+        title="rename",
+        expected_version_id=VersionId(stored.version.version_id),
+        moved_from=_NAME,
+    )
+
+    # Act
+    under_new = _content(
+        call_tool("list_workflow_runs", {"project": _PROJECT, "workflow": "load-base-2"})
+    )
+    under_old = _content(call_tool("list_workflow_runs", {"project": _PROJECT, "workflow": _NAME}))
+
+    # Assert
+    assert [(run["run_id"], run["workflow"]) for run in under_new["runs"]] == [
+        (run_id, "load-base-2")
+    ]
+    assert under_new["total"] == 1
+    assert under_old["runs"] == []
+
+
+def test_list_workflow_runs_keeps_the_runs_in_flight(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    ended = _write_a_run(stored.version.version_id, is_held=False)
+    get_workflow_run_store().record_cancel(ended, time.time())
+    live = _write_a_run(stored.version.version_id, is_held=True)
+
+    # Act
+    page = _content(call_tool("list_workflow_runs", {"project": _PROJECT, "is_in_flight": True}))
+
+    # Assert
+    assert [run["run_id"] for run in page["runs"]] == [live]
+    assert page["total"] == 1
+
+
+def test_list_workflow_run_steps_pages_the_steps_the_run_recorded(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    _record_steps(
+        run_id,
+        _step("load", StepStatus.SUCCEEDED, finished_at=datetime.now(UTC)),
+        _step("save", StepStatus.RUNNING),
+    )
+
+    # Act
+    first = _content(call_tool("list_workflow_run_steps", {"run_id": run_id, "limit": 1}))
+    rest = _content(
+        call_tool("list_workflow_run_steps", {"run_id": run_id, "limit": 1, "offset": 1})
+    )
+
+    # Assert
+    assert [(step["step_key"], step["status"]) for step in first["steps"]] == [
+        ("load", "succeeded")
+    ]
+    assert (first["total"], first["next_offset"]) == (2, 1)
+    assert [(step["step_key"], step["status"]) for step in rest["steps"]] == [("save", "running")]
+    assert rest["next_offset"] is None
+
+
+def test_list_workflow_run_steps_refuses_a_run_the_store_does_not_hold(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = call_tool("list_workflow_run_steps", {"run_id": "no-such-run"})
+
+    # Assert
+    assert _read_refusal(result) == "no workflow run with id 'no-such-run'"
+
+
+def test_run_workflow_refuses_latest_as_a_version(call_tool: CallTool) -> None:
+    # Arrange
+    _store()
+
+    # Act
+    result = _run(call_tool, "@latest")
+
+    # Assert
+    assert "String should match pattern" in _read_text(result)
+    assert _list_run_ids() == set()
+
+
+def test_the_run_tools_carry_their_annotations_and_the_reads_their_output_shape(
+    tools: dict[str, Tool],
+) -> None:
+    # Assert
+    assert tools["run_workflow"].annotations == tool_support.CREATES
+    assert tools["cancel_workflow_run"].annotations == tool_support.CANCELS
+    for name in ("get_workflow_run", "list_workflow_runs", "list_workflow_run_steps"):
+        assert tools[name].annotations == tool_support.READ_ONLY
+        assert tools[name].output_schema is not None
