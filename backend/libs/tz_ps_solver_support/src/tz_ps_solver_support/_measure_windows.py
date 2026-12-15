@@ -9,7 +9,6 @@ import duckdb
 from tz_ps_models import TimestepWindow
 from tz_ps_ports import SolveLimits
 
-from tz_ps_solver_support import process_memory
 from tz_ps_solver_support._wide_frames import (
     FramePlan,
     WideFrame,
@@ -65,9 +64,7 @@ def _read_budget_bytes(limits: SolveLimits | None) -> float:
         process_limit = limits.visible_memory_bytes
     if process_limit is None:
         return math.inf
-    return max(
-        process_limit - limits.memory_limit_bytes - process_memory.read_held_memory_bytes(), 0
-    )
+    return max(process_limit - limits.memory_limit_bytes - limits.read_held_memory_bytes(), 0)
 
 
 def _calculate_window_length(

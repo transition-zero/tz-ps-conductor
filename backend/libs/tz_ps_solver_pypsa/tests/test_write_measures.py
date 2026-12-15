@@ -33,7 +33,7 @@ from tz_ps_solver_pypsa._measures import MeasuredNetwork
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_support import open_connection, read_input_document, read_wide_frames
 from tz_ps_testing.duckdb_connections import set_connection_recorder
-from tz_ps_testing.held_memory import set_held_memory_recorder
+from tz_ps_testing.held_memory import build_held_memory_recorder
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.series_parquet import write_series_parquet
@@ -442,16 +442,20 @@ def test_a_solve_opens_one_duckdb_connection_for_its_input_and_one_for_what_it_h
 
 @requires_pypsa
 def test_a_solve_writes_its_solved_series_before_it_sizes_the_measure_windows(
-    build_committable_network: Callable[[], NetworkModel],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    build_committable_network: Callable[[], NetworkModel], tmp_path: Path
 ) -> None:
     # Arrange
     store = InMemoryObjectStore()
     request = _write_solve_handovers(store, build_committable_network(), "run-1")
     is_written: list[bool] = []
-    set_held_memory_recorder(monkeypatch, store, ObjectKey("run-1/out/series.parquet"), is_written)
-    limits = SolveLimits(64 * 1024**2, tmp_path / "spill", 1024**3)
+    limits = SolveLimits(
+        64 * 1024**2,
+        tmp_path / "spill",
+        1024**3,
+        read_held_memory_bytes=build_held_memory_recorder(
+            store, ObjectKey("run-1/out/series.parquet"), is_written
+        ),
+    )
 
     # Act
     PyPSASolver(SolverDependencies(object_store=store, limits=limits)).solve(request)

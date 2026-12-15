@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
-import pytest
 from tz_ps_models import TimestepWindow
 from tz_ps_ports import SolveLimits
 from tz_ps_solver_support import (
@@ -11,7 +10,6 @@ from tz_ps_solver_support import (
     TimestepFootprint,
     WideFrame,
     build_measure_windows,
-    process_memory,
 )
 
 _QUERY_LIMIT_BYTES = 1000
@@ -21,17 +19,14 @@ _HELD_BYTES = 5000
 _TEN_ROWS = TimestepFootprint(run_value_rows=10, series_values=0)
 
 
-@pytest.fixture(autouse=True)
-def _held_memory(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_held_bytes(monkeypatch, _HELD_BYTES)
-
-
-def _set_held_bytes(monkeypatch: pytest.MonkeyPatch, held_bytes: int) -> None:
-    monkeypatch.setattr(process_memory, "read_held_memory_bytes", lambda: held_bytes)
-
-
-def _build_limits(process_limit_bytes: int | None, visible_bytes: int | None = None) -> SolveLimits:
-    return SolveLimits(_QUERY_LIMIT_BYTES, Path("spill"), process_limit_bytes, visible_bytes)
+def _build_limits(
+    process_limit_bytes: int | None,
+    visible_bytes: int | None = None,
+    held_bytes: int = _HELD_BYTES,
+) -> SolveLimits:
+    return SolveLimits(
+        _QUERY_LIMIT_BYTES, Path("spill"), process_limit_bytes, visible_bytes, lambda: held_bytes
+    )
 
 
 def _calculate_process_limit(timesteps_in_a_window: int, footprint: TimestepFootprint) -> int:
@@ -56,11 +51,13 @@ def test_a_window_holds_the_timesteps_whose_series_values_fit_what_the_queries_l
     assert windows == [TimestepWindow(0, 4), TimestepWindow(4, 8), TimestepWindow(8, 10)]
 
 
-def test_a_window_holds_only_the_timesteps_that_fit_what_the_process_does_not_already_hold(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    limits = _build_limits(_calculate_process_limit(4, _TEN_ROWS))
-    _set_held_bytes(monkeypatch, _HELD_BYTES + int(2 * _TEN_ROWS.calculate_bytes()))
+def test_a_window_holds_only_the_timesteps_that_fit_what_the_process_does_not_already_hold() -> (
+    None
+):
+    limits = _build_limits(
+        _calculate_process_limit(4, _TEN_ROWS),
+        held_bytes=_HELD_BYTES + int(2 * _TEN_ROWS.calculate_bytes()),
+    )
 
     windows = build_measure_windows(limits, 4, _TEN_ROWS)
 

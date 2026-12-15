@@ -4531,7 +4531,6 @@ dependencies = [
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
-    { name = "tz-ps-solver-support" },
 ]
 
 [package.dev-dependencies]
@@ -4546,7 +4545,6 @@ requires-dist = [
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
-    { name = "tz-ps-solver-support", editable = "libs/tz_ps_solver_support" },
 ]
 
 [package.metadata.requires-dev]
@@ -4674,7 +4672,6 @@ dependencies = [
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-runner" },
-    { name = "tz-ps-solver-support" },
     { name = "tz-ps-workflow" },
 ]
 
@@ -4695,7 +4692,6 @@ requires-dist = [
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
-    { name = "tz-ps-solver-support", editable = "libs/tz_ps_solver_support" },
     { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
 ]
 
