@@ -100,7 +100,6 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     StepPreview,
-    StepRecord,
     StorableText,
     StoredVersionInput,
     TypeColumns,
@@ -132,21 +131,11 @@ from tz_ps_ports import (
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
-    NotGeneratedCodeError,
-    StepPackageBrokenError,
-    StoredModuleChangedError,
-    StoredModuleNotFoundError,
     WorkflowRunHandles,
     list_saved_versions_in,
 )
 from tz_ps_workflow.graph import (
-    NodeState,
-    PassState,
-    RecordingRowFinder,
     WorkflowGraph,
-    build_recording_row_finder,
-    list_node_statuses,
-    list_pass_statuses,
     read_run_code,
     read_run_graph,
 )
@@ -247,9 +236,7 @@ from tz_ps_http.errors import (
     ComponentTypeNotFoundError,
     FrameworkNotFoundError,
     PreconditionFailedError,
-    UnconvertibleGraphError,
     UnsupportedMediaTypeError,
-    WorkflowRunUnreadableError,
 )
 from tz_ps_http.framework_bodies import (
     build_component_type_description,
@@ -302,8 +289,11 @@ from tz_ps_http.workflow_reads import (
 )
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
+    build_workflow_run_step,
     read_run_workflow_name,
+    read_workflow_run_nodes,
     serialize_run_project,
+    validate_readable_run,
 )
 
 
@@ -5404,7 +5394,7 @@ def list_workflow_run_steps(
 ) -> schemas.WorkflowRunStepPage | Response:
     steps = store.list_steps(run_id)
     body = schemas.WorkflowRunStepPage(
-        items=[_build_workflow_run_step(step) for step in steps[offset : offset + limit]],
+        items=[build_workflow_run_step(step) for step in steps[offset : offset + limit]],
         total=len(steps),
         limit=limit,
         offset=offset,
@@ -5430,7 +5420,7 @@ def get_workflow_run_graph(
     run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep, object_store: ObjectStoreDep
 ) -> schemas.WorkflowRunGraph:
     record = store.get(run_id)
-    with _validate_readable_run():
+    with validate_readable_run():
         graph = read_run_graph(record, object_store)
         return _build_workflow_run_graph(record, graph, read_run_code(record, object_store))
 
@@ -5455,13 +5445,8 @@ def list_workflow_run_nodes(
     response: Response,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.WorkflowRunNodes | Response:
-    # The record before the steps: the engine writes its last steps before the run's end.
     record = store.get(run_id)
-    with _validate_readable_run():
-        graph = read_run_graph(record, object_store)
-    steps = store.list_steps(run_id)
-    find_recording_row = build_recording_row_finder(record, lambda: steps, store)
-    body = _build_workflow_run_nodes(record, graph, steps, find_recording_row)
+    body = read_workflow_run_nodes(record, lambda: store.list_steps(run_id), store, object_store)
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -5490,7 +5475,7 @@ def get_workflow_run_step_preview(
     step: StepKeyQuery,
 ) -> schemas.StepPreview:
     run = handles.get(run_id)
-    with _validate_readable_run():
+    with validate_readable_run():
         return _build_step_preview(run.get_step_preview(step))
 
 
@@ -5521,7 +5506,7 @@ def save_workflow_run_step_output(
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
     run = handles.get(run_id)
-    with _validate_readable_run():
+    with validate_readable_run():
         saved = run.save_step_output(
             body.step_key,
             as_new_version_of=_build_network_ref(body.as_new_version_of),
@@ -5611,23 +5596,6 @@ def _build_saved_step_output(saved: SavedStepOutput) -> schemas.SavedStepOutput:
     )
 
 
-_UNREADABLE_RUN_ERRORS: Final = (
-    StoredModuleNotFoundError,
-    StoredModuleChangedError,
-    NotGeneratedCodeError,
-    StepPackageBrokenError,
-    UnconvertibleGraphError,
-)
-
-
-@contextmanager
-def _validate_readable_run() -> Iterator[None]:
-    try:
-        yield
-    except _UNREADABLE_RUN_ERRORS as error:
-        raise WorkflowRunUnreadableError(str(error)) from error
-
-
 def _build_workflow_run_graph(
     record: WorkflowRunRecord, graph: WorkflowGraph, code: str
 ) -> schemas.WorkflowRunGraph:
@@ -5640,57 +5608,6 @@ def _build_workflow_run_graph(
         workflow=build_workflow_form(graph, catalog),
         step_descriptions=build_step_descriptions(graph, catalog),
         values=dict(record.request.values),
-    )
-
-
-def _build_workflow_run_nodes(
-    record: WorkflowRunRecord,
-    graph: WorkflowGraph,
-    steps: list[StepRecord],
-    find_recording_row: RecordingRowFinder | None,
-) -> schemas.WorkflowRunNodes:
-    return schemas.WorkflowRunNodes(
-        status=record.status,
-        nodes=[
-            _build_workflow_run_node(node)
-            for node in list_node_statuses(graph, steps, record.status, find_recording_row)
-        ],
-        passes=[
-            _build_workflow_run_pass(loop_pass)
-            for loop_pass in list_pass_statuses(graph, steps, record.status, find_recording_row)
-        ],
-    )
-
-
-def _build_workflow_run_node(node: NodeState) -> schemas.WorkflowRunNode:
-    return schemas.WorkflowRunNode(
-        step_key=node.step_key,
-        step_id=node.step_id,
-        passes=list(node.passes),
-        status=node.status,
-        detail=node.detail,
-    )
-
-
-def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
-    return schemas.WorkflowRunPass(
-        loop_key=loop_pass.loop_key,
-        passes=list(loop_pass.passes),
-        status=loop_pass.status,
-        detail=loop_pass.detail,
-        item=loop_pass.item,
-    )
-
-
-def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
-    return schemas.WorkflowRunStep(
-        step_key=step.step_key,
-        status=step.status,
-        started_at=step.started_at,
-        finished_at=step.finished_at,
-        detail=step.reason,
-        item=step.item,
-        reused_from_run_id=step.reused_from_run_id,
     )
 
 

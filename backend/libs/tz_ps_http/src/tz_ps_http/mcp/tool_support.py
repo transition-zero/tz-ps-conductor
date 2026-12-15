@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
     ExportNotFoundError,
     IdempotencyConflictError,
+    IdempotencyKeyTooLongError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
@@ -29,13 +30,16 @@ from tz_ps_datawarehouse import (
     WorkflowChangedError,
     WorkflowNotFoundError,
     WorkflowRunInProgressError,
+    WorkflowRunNotFoundError,
 )
 from tz_ps_models import ComponentType, ModelsError, VersionId
 from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
 from tz_ps_workflow import (
     DuplicateStepNameError,
+    InvalidRunValuesError,
     ProjectWorkflows,
+    StepKeyNotFoundError,
     StepPackageBrokenError,
     UnannouncedStepModuleError,
     UnknownStepError,
@@ -71,6 +75,9 @@ REPLACES = ToolAnnotations(
 REMOVES = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
 )
+CANCELS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+)
 
 MAX_WAIT_SECONDS = 50.0
 """Under the 60 seconds after which the MCP clients tested so far give up on a call."""
@@ -105,6 +112,7 @@ _REFUSALS = (
     RunWritingResultsError,
     IdempotencyConflictError,
     EmptyIdempotencyKeyError,
+    IdempotencyKeyTooLongError,
     RunValuesNotKeptError,
     ExportNotFoundError,
     WorkflowNotFoundError,
@@ -115,6 +123,9 @@ _REFUSALS = (
     UnknownStepError,
     StepPackageBrokenError,
     DuplicateStepNameError,
+    WorkflowRunNotFoundError,
+    InvalidRunValuesError,
+    StepKeyNotFoundError,
 )
 
 
@@ -182,26 +193,29 @@ async def read_until_ended(
     has_ended: Callable[[_Read], bool],
     ctx: Context,
     wait_seconds: float,
-    label: str,
+    label: str | Callable[[_Read], str],
 ) -> _Read:
     """What ``read`` answers once ``has_ended`` holds or ``wait_seconds`` (at most
     ``MAX_WAIT_SECONDS``) pass, with progress sent meanwhile. The work it reads carries on
     whichever comes first.
 
-    No read holds the call past its wait: a later read still running when the wait ends
-    is left, and the read before it is the answer. The first read has the whole of
+    No read or progress send holds the call past its wait: one still running when the wait
+    ends is left, and the read before it is the answer. The first read has the whole of
     ``MAX_WAIT_SECONDS``, since a call that waits for nothing still needs one answer."""
     bound = min(max(wait_seconds, 0.0), MAX_WAIT_SECONDS)
     started = time.monotonic()
+    deadline = started + bound
     current = await read_within(MAX_WAIT_SECONDS, read)
-    while True:
-        elapsed = time.monotonic() - started
-        if has_ended(current) or elapsed >= bound:
-            return current
-        await ctx.report_progress(elapsed, bound, label)
-        with anyio.move_on_after(bound - elapsed), raise_refusals_as_tool_errors():
+    with anyio.move_on_after(deadline - time.monotonic()), raise_refusals_as_tool_errors():
+        while not has_ended(current) and time.monotonic() < deadline:
+            await ctx.report_progress(
+                time.monotonic() - started,
+                bound,
+                label if isinstance(label, str) else label(current),
+            )
             await anyio.sleep(POLL_SECONDS)
             current = await anyio.to_thread.run_sync(read, abandon_on_cancel=True)
+    return current
 
 
 async def read_within(seconds: float, read: Callable[[], _Read]) -> _Read:
@@ -307,9 +321,23 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
                 )
             )
         ) from failure
+    if isinstance(failure, InvalidRunValuesError):
+        raise ToolError(_build_run_values_message(failure)) from failure
+    if isinstance(failure, WorkflowRunInProgressError):
+        raise ToolError(
+            f"{failure} get_workflow_run follows it, and cancel_workflow_run stops it."
+        ) from failure
     # str() of a KeyError quotes its message.
     if isinstance(failure, KeyError) and failure.args and isinstance(failure.args[0], str):
         message = failure.args[0]
     else:
         message = str(failure)
     raise ToolError(message) from failure
+
+
+def _build_run_values_message(failure: InvalidRunValuesError) -> str:
+    """The HTTP problem's detail holds only the count, so each value is named here, as its
+    ``errors`` member names each one."""
+    count = len(failure.failures)
+    listed = "; ".join(f"{refused.variable!r}: {refused.message}" for refused in failure.failures)
+    return f"the run values hold {count} problem{'' if count == 1 else 's'}: {listed}"

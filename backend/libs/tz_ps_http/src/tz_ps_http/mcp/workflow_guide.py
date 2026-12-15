@@ -270,6 +270,39 @@ same id. Each write that succeeds stores one version, even a save of the
 form you read; a form the check refuses saves nothing. A write answers its version and,
 when it fits, the form it stored.
 
+## Running a workflow
+
+run_workflow starts a run of a workflow's current version and answers at once; the run
+goes on in Conductor. `version_id` is the `version_id` you last read, and a start is
+refused when the workflow has moved on since. `values` gives each input by name, as
+JSON: a `NetworkRef` input as `{{"project", "name"}}`, which the run takes at the
+network's current version. An input left out takes its default. One workflow has one run
+in progress, and a second start is refused, naming the live run. With an
+`idempotency_key`, a retry of the same call answers the first run, even after the
+workflow has moved on, as long as it sends the same `version_id`.
+
+get_workflow_run reads a run, and its `wait_seconds` waits for the run's end. Its `steps`
+count the nodes the run recorded and hold each failed, infeasible or not converged node
+with its detail; `with_nodes` adds the status of every node, including a node an If
+skipped and one the run has not reached. list_workflow_run_steps lists what the run
+recorded, and list_workflow_runs finds a run whose id you do not hold.
+cancel_workflow_run stops a run before its next step.
+
+## Step keys
+
+`up_to` names the step, the pass or the loop a run stops after, by its step key; the run
+then ends `stopped`. A key is built from the form, so you can name one before any run has
+recorded it:
+
+- a node's key is its id, preceded by `<loop id>/<pass>/` for each loop around it and by
+  `<call key>/` for each call around it, as `top-up-loop/2/top-up/add-gas-change`;
+- a loop's key is its id, and a pass's key is `<loop id>/<pass>`, counting passes from 1;
+- an If adds nothing to the keys of the nodes in its branches, and has no key of its
+  own, so no run stops after an If: name the last node before it, or a node in a branch;
+- a step inside a function has a key only under a call of it.
+
+A pass number is checked against the passes the loop takes when it starts.
+
 ## Worked forms
 
 Load a network, change it, solve it and save the solved network:

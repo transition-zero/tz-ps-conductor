@@ -16,14 +16,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Response, status
 from fastapi import Body as RequestBody
-from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore
+from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import VersionId
-from tz_ps_workflow import (
-    ProjectWorkflows,
-    StoredWorkflow,
-    WorkflowRun,
-    get_workflow_run,
-)
+from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
 
 from tz_ps_http import schemas
 from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
@@ -46,7 +41,9 @@ from tz_ps_http.workflow_run_resources import (
 )
 from tz_ps_http.workflow_writes import (
     copy_under_a_named_destination,
+    create_run,
     get_if_match,
+    open_at_the_version_the_modeller_saw,
     read_the_copy_precondition,
 )
 
@@ -183,50 +180,12 @@ def create_workflow_run(
     idempotency_key: _IdempotencyKey = None,
     if_match: _IfMatch = None,
 ) -> schemas.WorkflowRun:
-    stored = _open_at_the_version_the_modeller_saw(workflows, name, if_match)
+    stored = open_at_the_version_the_modeller_saw(workflows, name, if_match)
     asked = body or schemas.WorkflowRunCreate()
-    run = _create_run(stored, asked, idempotency_key)
+    run = create_run(stored, asked, idempotency_key)
     response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
     record = store.get(run.run_id)
     return build_workflow_run_resource(record, read_run_workflow_name(record))
-
-
-def _create_run(
-    stored: StoredWorkflow, asked: schemas.WorkflowRunCreate, idempotency_key: str | None
-) -> WorkflowRun:
-    """A body that names an earlier run starts from a step of it, and the schema already
-    refuses one of ``from_run_id`` and ``from_step_key`` without the other.
-
-    ``solve_params`` goes on as ``None`` when the body leaves it out, because a run from a
-    step then reuses the earlier run's.
-    """
-    if asked.from_run_id is None or asked.from_step_key is None:
-        return stored.run(
-            solve_params=asked.solve_params,
-            idempotency_key=idempotency_key,
-            up_to=asked.up_to,
-            **asked.values,
-        )
-    return stored.run_from(
-        get_workflow_run(asked.from_run_id),
-        asked.from_step_key,
-        up_to=asked.up_to,
-        solve_params=asked.solve_params,
-        idempotency_key=idempotency_key,
-        **asked.values,
-    )
-
-
-def _open_at_the_version_the_modeller_saw(
-    workflows: ProjectWorkflows, name: str, if_match: VersionId | None
-) -> StoredWorkflow:
-    """The current version, refused when ``If-Match`` names an earlier one. The run is of
-    the current version either way, so the header is a guard and never a version to run."""
-    stored = workflows.open(name)
-    current = stored.version.version_id
-    if if_match is not None and if_match != current:
-        raise WorkflowChangedError(stored.key, if_match, VersionId(current))
-    return stored
 
 
 @router.get(

@@ -215,10 +215,12 @@ class WriteAnswerTooLargeError(McpError):
 
 
 class StaleWorkflowVersionError(McpError):
-    def __init__(self, workflow: str, expected: str, current: str) -> None:
+    def __init__(
+        self, workflow: str, expected: str, current: str, argument: str = "expected_version_id"
+    ) -> None:
         super().__init__(
             f"workflow {workflow!r} is at version {current}, not {expected}; read it with "
-            f"get_workflow, then send expected_version_id {current}"
+            f"get_workflow, then send {argument} {current}"
         )
 
 
@@ -270,3 +272,24 @@ class WorkflowRefusedError(McpError):
         else:
             place = f"step {step_id!r}, parameter {parameter!r}"
         super().__init__(f"the workflow would be refused at {place}: {detail}; nothing was saved")
+
+
+class IdempotencyKeyOfAnotherVersionError(McpError):
+    def __init__(self, idempotency_key: str, run_id: str, started: str, asked: str) -> None:
+        super().__init__(
+            f"idempotency key {idempotency_key!r} started run {run_id!r} of version {started}; "
+            f"send version_id {started} to answer that run, or a new key to start version {asked}"
+        )
+
+
+class WorkflowEngineNotInstalledError(McpError):
+    """The message is the ``workflow_runs`` capability's ``detail``."""
+
+
+class NoRoomForNodesError(McpError):
+    def __init__(self, run_id: str, cap: int) -> None:
+        super().__init__(
+            f"the state of workflow run {run_id!r} leaves no room for a node in the {cap} bytes "
+            "a response may hold; read the run without with_nodes, or raise "
+            "mcp.max_response_bytes"
+        )

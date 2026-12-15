@@ -28,7 +28,8 @@ from tz_ps_conductor.seed import SEED_ENV_VAR
 
 T = TypeVar("T")
 
-_ENDED = ("succeeded", "failed", "cancelled")
+# A workflow run also ends stopped or not converged; a solve run never does.
+_ENDED = ("succeeded", "failed", "cancelled", "stopped", "not_converged")
 _HANG_SECONDS = 600
 
 
