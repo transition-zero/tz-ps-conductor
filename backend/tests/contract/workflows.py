@@ -855,6 +855,23 @@ def test_check_places_a_bad_keyword_inside_a_loop_on_the_inner_step(
     assert (refusal["step_id"], refusal["parameter"]) == ("solve", "colour")
 
 
+@pytest.mark.parametrize("step_id", ["recorded", "output"])
+def test_check_places_a_loop_body_step_that_takes_a_folder_name_on_that_step(
+    client: TestClient, step_id: str
+) -> None:
+    # Arrange
+    form = _build_form_with_no_pass_allowed()
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = 3
+    next(node for node in loop["body"] if node.get("id") == "raise")["id"] = step_id
+
+    # Act
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    # Assert
+    assert answered.json()["refusal"]["step_id"] == step_id
+
+
 def test_a_refusal_in_a_dotted_keyword_names_that_keyword_and_not_its_prefix(
     client: TestClient,
 ) -> None:
