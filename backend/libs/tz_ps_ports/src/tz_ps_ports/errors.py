@@ -133,6 +133,15 @@ class SolveCancelledError(Exception):
     True. The run already holds its cancelled outcome."""
 
 
+class SolveStoppedError(BaseException):
+    """Raised in a solve that the stop of its process ended, or refused to start.
+
+    It is not an ``Exception``, for the reason ``WorkflowRunStoppedError`` is not: an
+    outcome recorded for the job, or an end DBOS recorded for its workflow, would stop
+    another process continuing the solve.
+    """
+
+
 class ObjectNotFoundError(Exception):
     """No object sits at the key an ``ObjectStore`` was asked to read.
 

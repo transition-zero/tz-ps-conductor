@@ -28,7 +28,9 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_ports import SolveStoppedError
 from tz_ps_runner import Runner
+from tz_ps_runner.solves_in_this_process import validate_the_solves_are_not_stopping
 
 from tests.support.solved_values import values_of
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
@@ -201,6 +203,26 @@ def test_stop_runner_releases_the_durable_runtime(
         # DBOS may be constructed only once per process, so building a second runner
         # only works if the first one's runtime was genuinely destroyed.
         assert isinstance(get_runner(), Runner)
+    finally:
+        stop_runner()
+
+
+def test_a_solve_stays_refused_after_the_stop_until_a_runner_starts_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    _configure_storage(monkeypatch, tmp_path)
+    get_runner()
+
+    # Act
+    stop_runner()
+
+    # Assert
+    with pytest.raises(SolveStoppedError):
+        validate_the_solves_are_not_stopping()
+    get_runner()
+    try:
+        validate_the_solves_are_not_stopping()
     finally:
         stop_runner()
 

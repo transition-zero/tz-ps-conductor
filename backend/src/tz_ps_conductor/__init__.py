@@ -56,6 +56,7 @@ from tz_ps_conductor.errors import (
     RefusedTimestep,
     RunValuesNotHeldError,
     SeriesNotFoundError,
+    SourceNameRefusedError,
     StorageRootInUseError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
@@ -76,7 +77,14 @@ from tz_ps_conductor.seed import (
     write_demo_project,
     write_demo_project_at_first_start,
 )
-from tz_ps_conductor.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
+from tz_ps_conductor.series_patch import (
+    InlineSeriesPatch,
+    SeriesChangeTable,
+    SeriesItem,
+    SeriesSource,
+    SeriesStagingSpace,
+    SeriesWriteSummary,
+)
 
 __version__ = get_release().version
 
@@ -89,6 +97,9 @@ __all__ = [
     "Project",
     "ProjectFactory",
     "SeriesItem",
+    "SeriesSource",
+    "SeriesChangeTable",
+    "InlineSeriesPatch",
     "SeriesWriteSummary",
     "TimestepsSliceSummary",
     "SeriesStagingSpace",
@@ -138,6 +149,7 @@ __all__ = [
     "ComponentHasReferrersError",
     "ComponentNotFoundError",
     "SeriesNotFoundError",
+    "SourceNameRefusedError",
     "StorageRootInUseError",
     "TimestepsHaveSeriesError",
     "TimestepsSliceRefusedError",

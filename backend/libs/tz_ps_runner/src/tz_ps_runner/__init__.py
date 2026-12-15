@@ -53,6 +53,10 @@ from tz_ps_runner.process_work import (
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import AttemptCompletion, Runner
 from tz_ps_runner.solve_run import SolveRun
+from tz_ps_runner.solves_in_this_process import (
+    start_solves_in_this_process,
+    stop_solves_in_this_process,
+)
 from tz_ps_runner.worker import LocalSolveWorker
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -100,4 +104,6 @@ __all__ = [
     "Runner",
     "SolveRun",
     "SolverRegistry",
+    "start_solves_in_this_process",
+    "stop_solves_in_this_process",
 ]

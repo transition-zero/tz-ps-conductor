@@ -559,7 +559,7 @@ test("the form starts from the latest run's options and keeps an edit when a new
 	expect(algorithm()).toHaveTextContent("Simplex");
 });
 
-test("the latest run's card offers View results on the version it wrote once it succeeded", async () => {
+test("the latest run's card offers View visualisations on the version it wrote once it succeeded", async () => {
 	// Arrange
 	listed = [runOn("r0", "succeeded", "id4", { output_version_id: "id5" })];
 
@@ -567,9 +567,11 @@ test("the latest run's card offers View results on the version it wrote once it 
 	await openPage();
 
 	// Assert
-	expect(runCard().getByRole("link", { name: "View results" })).toHaveAttribute(
+	expect(
+		runCard().getByRole("link", { name: "View visualisations" }),
+	).toHaveAttribute(
 		"href",
-		"/projects/gb/networks/zonal/versions/id5/components",
+		"/projects/gb/networks/zonal/versions/id5/visualisation",
 	);
 });
 

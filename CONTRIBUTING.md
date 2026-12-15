@@ -603,9 +603,9 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
   the relaunch. A Mac's first update after a dmg install downloads the whole zip, so check
   the delta on the second: without clearing the updater's cache, update that copy again
   to the next release and check the log shows a differential download, not the full zip;
-- the **Download** links in the root README name this release's installers. They name
-  one version, and a stable release deletes its release candidates, so links left on a
-  candidate stop working.
+- the **Download** links in the root README fetch this release's installers. They point
+  at `releases/latest/download/` and the fixed names `fixed_name_installers.py` uploads, so
+  never pin them to a version: a stable release deletes its release candidates.
 
 Every desktop job writes the installer, installed and Python sizes to its job summary.
 On Windows, a user who installed a nightly that has since been pruned gets one full download
