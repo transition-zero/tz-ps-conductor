@@ -42,11 +42,9 @@ export const PYTHONS: Record<string, Pin> = {
 	},
 };
 
-// The v1.0.1 release does not exist yet, so every SHA-256 below is still v1.0.0's and
-// fails the payload build; read the real digests from the release and replace them.
 const TZ_HIGHS_RELEASE =
 	"https://github.com/transition-zero/TZ-HiGHS/releases/download/v1.0.1";
-const TZ_HIGHS_VERSION = "1.0.1%2Bhighs1.16.0";
+const TZ_HIGHS_VERSION = "1.0.1%2Bhighs1.16.1";
 
 function tzHighsPins(
 	highspy: [string, string],
@@ -71,31 +69,31 @@ const TZ_HIGHS: Record<string, readonly Pin[]> = {
 	"darwin-arm64": tzHighsPins(
 		[
 			"macosx_11_0_arm64",
-			"671a502f4c1ab184d7e0f07c07db4bcdfc7aaa5579325c486f6bbf871ba96ccc",
+			"deab04f05709e25bf98285787e275583a85cc5f51e3a4360e0a5ad1494998408",
 		],
 		[
 			"macosx_11_0_arm64",
-			"ffb30839ecd94f8b8b1befb7cc65baeb9189837813022061cfec5a3834b2ef2b",
+			"f76ebf0e013acc6b2e4619d9d25bdbafe04dd4b37ee3d98b23aaea38c259e5ec",
 		],
 	),
 	"linux-x64": tzHighsPins(
 		[
 			MANYLINUX,
-			"b580f022d1ca7c5205fc3783f1e20778223c481a7631ce04ae4301d680b00c90",
+			"15f9dfa568907c69f713eb85214a947a4d7f6bd624b86e7775d7522074ea5004",
 		],
 		[
 			MANYLINUX,
-			"8638fb514987c048c8822128e7dbccc2f559db2655ce1f747314aa55624794d0",
+			"a08e43c32af28044f2aa8d41962f476867bd0c939d9cd9d06974176aa723c7b0",
 		],
 	),
 	"win32-x64": tzHighsPins(
 		[
 			"win_amd64",
-			"6dba4adc90843527f49d51a69b057b4ccbaada4835e02fb2f84f5610929fac92",
+			"eabd601b88a02af53674c906cd87f4c68c478962312c1188b9abd0448fcbbf6a",
 		],
 		[
 			"win_amd64",
-			"529e229b02fdf076c3a1c1ed61eabf516d47b429c05492d608fb3905b53c474b",
+			"866ccb80f243f7306e27553f92a554f2a463a4728ef6c75a57828fad34b28411",
 		],
 	),
 };
