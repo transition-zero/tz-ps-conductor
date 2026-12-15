@@ -696,7 +696,9 @@ def test_a_stop_in_the_test_process_passes_over_a_queue_thread_not_yet_begun(
     # Arrange
     start_durable_runtime(runtime_for(recording_work()))
     try:
-        starting = threading.Thread(target=lambda: None, name="queue-worker-starting")
+        starting = threading.Thread(
+            target=lambda *_: None, args=(runtime._dbos,), name="queue-worker-starting"
+        )
         enumerate_threads = threading.enumerate
         monkeypatch.setattr(threading, "enumerate", lambda: [*enumerate_threads(), starting])
 
@@ -706,4 +708,39 @@ def test_a_stop_in_the_test_process_passes_over_a_queue_thread_not_yet_begun(
         # Assert
         assert runtime._runtime is None
     finally:
+        stop_durable_runtime()
+
+
+class _JoinRecordingThread(threading.Thread):
+    was_joined = False
+
+    def join(self, timeout: float | None = None) -> None:
+        self.was_joined = True
+        super().join(timeout)
+
+
+def test_a_stop_in_the_test_process_passes_over_a_queue_thread_of_an_earlier_dbos(
+    runtime_for: Callable[..., DurableRuntime],
+    recording_work: Callable[[], SolveSteps],
+) -> None:
+    """A DBOS whose database was dropped leaves a queue's thread retrying it for good, and
+    a join of that thread costs every later stop in the process the whole wait."""
+    # Arrange
+    released = threading.Event()
+    left_behind = _JoinRecordingThread(
+        target=lambda *_: released.wait(_TIMEOUT_SECONDS),
+        args=(released, object()),
+        name="queue-worker-left-behind",
+        daemon=True,
+    )
+    left_behind.start()
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        # Act
+        stop_durable_runtime()
+
+        # Assert
+        assert not left_behind.was_joined
+    finally:
+        released.set()
         stop_durable_runtime()
