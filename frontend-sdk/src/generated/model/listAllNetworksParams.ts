@@ -83,6 +83,7 @@ export type ListAllNetworksParams = {
   /**
    * One project's name, or `_unassigned` for the reserved project, which keeps only
    * that project's networks. Applied before paging, so `total` counts its networks.
+   * A project that does not exist answers an empty page.
    * @minLength 1
    */
   project?: string;
