@@ -236,16 +236,6 @@ def build_saved_version(
     }
 
 
-def _get_saved_version(version_id: VersionId, history: Sequence[VersionInfo]) -> VersionInfo:
-    for info in history:
-        if info.version_id == version_id:
-            return info
-    raise ToolError(
-        f"The edit saved version {version_id}, and another write replaced it before this "
-        "answer. Read the network again with get_network before the next edit."
-    )
-
-
 def build_version_description(ctx: Context, description: str) -> str:
     return description if description.strip() else build_version_note(ctx)
 

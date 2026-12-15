@@ -81,6 +81,22 @@ Feature: Solving a PyPSA network with custom constraints
     Then the API answers 200
     And the results report the constraints [{"name": "spare", "value": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 60.0, "values": [30.0, 30.0]}]}, "slack": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 30.0, "values": [15.0, 15.0]}]}, "dual": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 0.0, "values": [0.0, 0.0]}]}, "binding": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 0.0, "values": [0.0, 0.0]}]}}]
 
+  # "g" is the cheaper generator, so it would serve all 100 MWh of the first day. Its limit of
+  # 60 binds there, at a dual of the 1 that "h" costs more. The second day needs only 40.
+  Scenario: A constraint with a row for each day reports its value, slack, dual and binding at the day's first timestep
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework with timesteps "2030-01-01 00:00, 2030-01-01 12:00, 2030-01-02 00:00, 2030-01-02 12:00"
+    And the two-generator components are added to "acme"/"baseline"
+    And the series item "loads/p_set/l" is put as [50.0, 50.0, 20.0, 20.0]
+    And the constraints of the network are replaced with [{"name": "daily", "expression": "sum(Generator[\"g\"].p, over=day) <= 60"}]
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the results report the constraints [{"name": "daily", "value": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 100.0, "values": [60.0, null, 40.0, null]}]}, "slack": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 20.0, "values": [0.0, null, 20.0, null]}]}, "dual": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": -1.0, "values": [-1.0, null, 0.0, null]}]}, "binding": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 1.0, "values": [1.0, null, 0.0, null]}]}}]
+
   # The wind farm's p_max_pu of 0 at "noon" leaves its row there no variable, so the solve
   # holds no cell for it; its cap of 20 binds at "dawn" and not at "dusk".
   Scenario: A cell a component leaves at one timestep is a gap in that timestep's place

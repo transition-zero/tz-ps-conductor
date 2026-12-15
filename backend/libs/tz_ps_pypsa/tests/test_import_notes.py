@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from tz_ps_models import NetworkFileWarning, NetworkModel, NetworkStatus
+from tz_ps_models import InvalidNetworkFileError, NetworkFileWarning, NetworkModel, NetworkStatus
 from tz_ps_pypsa.statics import import_pypsa_network
 
 _SNAPSHOTS = pd.Index(["s0", "s1", "s2"])
@@ -124,6 +124,21 @@ def test_a_value_that_is_not_finite_in_an_undeclared_column_is_counted(
         "1 value is not finite (NaN or infinite). The import kept it.",
     ) in warnings
     assert model.components[0].unmapped["custom_limit"] == float("inf")
+
+
+def test_a_refused_import_does_not_say_that_it_kept_a_value(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    generators = _build_generators({"gas": {"p_nom": float("inf")}, "solar": {"bus": 5}})
+
+    # Act
+    with pytest.raises(InvalidNetworkFileError):
+        _import(generators, caplog)
+
+    # Assert
+    found = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+    assert [warning.location for warning in found if warning is not None] == []
 
 
 def test_a_value_that_is_its_default_of_infinity_is_not_counted(

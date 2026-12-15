@@ -121,6 +121,30 @@ def test_list_networks_reads_the_record_of_the_networks_of_its_page_alone(
     assert (read, listed_whole) == (["fr"], [])
 
 
+def test_list_networks_reads_the_page_again_when_a_network_goes_before_its_record_read(
+    call_tool: Callable[..., CallToolResult], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _save_three_projects_of_one_network()
+    get_network_record = Project.get_network_record
+
+    def delete_then_get(self: Project, name: str, **options: Any) -> Any:
+        if name == "fr" and self.has_network("fr"):
+            self.delete_network("fr")
+        return get_network_record(self, name, **options)
+
+    monkeypatch.setattr(Project, "get_network_record", delete_then_get)
+
+    # Act
+    result = call_tool("list_networks", {"limit": 1, "offset": 1})
+
+    # Assert
+    assert not result.is_error, result.content
+    page = result.structured_content
+    assert [row["name"] for row in page["networks"]] == ["gb"]
+    assert (page["total"], page["next_offset"]) == (2, None)
+
+
 def test_list_networks_pages_the_networks_of_the_projects_whose_name_holds_the_text(
     call_tool: Callable[..., CallToolResult], monkeypatch: pytest.MonkeyPatch
 ) -> None:

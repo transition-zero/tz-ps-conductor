@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
+from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
-from pydantic import Field
+from pydantic import Field, with_config
 from tz_ps_models import (
     ComponentSelection,
     ComponentType,
@@ -84,6 +85,7 @@ from tz_ps_http.mcp.errors import (
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
 from tz_ps_http.mcp.input_tools import add_input_tools
+from tz_ps_http.mcp.map_tools import add_map_tools, add_map_view, build_map_view_uri
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
 from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
@@ -124,6 +126,9 @@ MAX_SERIES_SUMMARY_PAGE = 500
 whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
 _SUMMARY_READ_LIMIT = 1000
+# A network deleted or renamed between the summaries and its record read starts the page
+# again; each try that fails is another client's write, so a few are enough.
+_LISTING_ATTEMPTS = 3
 _FOLLOW_UP = (
     "The network has no components. Set its timesteps, then add components, each "
     "one in the same batch as, or before, any that requires it."
@@ -139,15 +144,16 @@ _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportS
 class McpSettings:
     """``import_folder`` is the one folder a tool reads a file from, and ``export_folder``
     the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``.
-    ``chart_view`` is the HTML of the view show_chart binds, or None for no view.
-    ``allows_deletes`` is ``mcp.allow_deletes``: delete_network is a tool only while it
-    is true."""
+    ``chart_view`` is the HTML of the view show_chart binds, and ``map_view`` of the view
+    show_map binds; None is no view. ``allows_deletes`` is ``mcp.allow_deletes``:
+    delete_network is a tool only while it is true."""
 
     import_folder: Path
     export_folder: Path
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
     chart_view: str | None = None
     allows_deletes: bool = False
+    map_view: str | None = None
 
 
 class ListedNetwork(NamedVersion):
@@ -249,6 +255,7 @@ class SeriesToWrite(TypedDict):
     scale: NotRequired[float]
 
 
+@with_config(extra="forbid")
 class SeriesFileToRead(TypedDict):
     path: str
     type: str
@@ -276,10 +283,15 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         SERVER_NAME,
         instructions=_build_instructions(settings),
         version=get_release().version,
-        extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
+        extensions=_build_extensions(settings),
     )
     cap = ResponseCap(settings.max_response_bytes)
     add_chart_tools(server, cap, has_view=settings.chart_view is not None)
+    add_map_tools(
+        server,
+        cap,
+        view_uri=None if settings.map_view is None else build_map_view_uri(settings.map_view),
+    )
     frameworks = cast(
         "type[StrEnum]",
         StrEnum("FrameworkName", {name: name for name in Framework.list_framework_names()}),
@@ -305,9 +317,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """
         factory = Project.build_default_factory()
         with raise_refusals_as_tool_errors():
-            page = _read_summary_page(factory, project, network, offset, limit)
-            listed = [_read_network_facts(factory, summary.key) for summary in page.items]
-            return cap.build_read_page_within_cap({}, "networks", listed, offset, page.total)
+            listed, total = _read_network_page(factory, project, network, offset, limit)
+            return cap.build_read_page_within_cap({}, "networks", listed, offset, total)
 
     @server.tool(annotations=READ_ONLY)
     def list_projects(
@@ -784,6 +795,16 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     return server
 
 
+def _build_extensions(settings: McpSettings) -> list[Apps]:
+    """One ``Apps`` for both views: a server takes one extension of a kind."""
+    if settings.chart_view is None and settings.map_view is None:
+        return []
+    apps = Apps() if settings.chart_view is None else build_chart_apps(settings.chart_view)
+    if settings.map_view is not None:
+        add_map_view(apps, settings.map_view)
+    return [apps]
+
+
 def _build_instructions(settings: McpSettings) -> str:
     return (
         "Read and build the projects and networks a modeller keeps in Conductor on this "
@@ -874,6 +895,11 @@ def _build_instructions(settings: McpSettings) -> str:
         "two versions, call show_chart one time for each version_id. No tool writes one "
         "chart as a file, and none gives a link to a chart in Conductor's UI; the "
         "Visualisation tab of that UI exports a chart the user makes there. "
+        "To show where a network's components are: show_map, which in a client that shows "
+        "views draws the map as Conductor's UI does, and answers what the map could not "
+        "place. Write the text that introduces the map before its call and what the map "
+        "shows after it, and tell the user each component the map leaves out. Do not "
+        "draw a map of your own. "
         f"export_network then get_export writes one version, solved or not, as a file of its "
         f"framework into {settings.export_folder}. A file_name replaces the file of that name "
         "there, and cancel_export stops an export that has not ended. export_components "
@@ -962,6 +988,27 @@ def _build_project_summary(record: ProjectRecord) -> ProjectSummary:
         "created_at": record.created_at.isoformat(),
         "network_count": record.network_count,
     }
+
+
+def _read_network_page(
+    factory: ProjectFactory,
+    project_text: str | None,
+    network_text: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[list[NetworkFacts], int]:
+    """The rows and ``total`` come from one listing: a row is never dropped while
+    ``total`` still counts it."""
+    for attempt in range(1, _LISTING_ATTEMPTS + 1):
+        page = _read_summary_page(factory, project_text, network_text, offset, limit)
+        try:
+            listed = [_read_network_facts(factory, summary.key) for summary in page.items]
+        except (NetworkNotFoundError, ProjectNotFoundError):
+            if attempt == _LISTING_ATTEMPTS:
+                raise
+            continue
+        return listed, page.total
+    raise AssertionError("unreachable")
 
 
 def _read_summary_page(

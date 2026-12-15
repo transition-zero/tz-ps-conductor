@@ -6,7 +6,7 @@ import io
 import itertools
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
@@ -209,13 +209,18 @@ def _read_csv_text(file: Path) -> str:
     try:
         with file.open(encoding="utf-8-sig", newline="") as stream:
             lines = list(itertools.islice(stream, _MAX_CSV_LINES + 1))
+            if len(lines) > _MAX_CSV_LINES and not _is_blank_to_the_end(lines[-1], stream):
+                raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has more rows.")
     except UnicodeError as failure:
         raise TimeAxisError(f"Could not read {path} as text.") from failure
     except PermissionError as failure:
         raise TimeAxisError(f"This server cannot read {path}.") from failure
-    if len(lines) > _MAX_CSV_LINES:
-        raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has more rows.")
-    return "".join(lines)
+    return "".join(lines[:_MAX_CSV_LINES])
+
+
+def _is_blank_to_the_end(line: str, stream: Iterable[str]) -> bool:
+    """Reads the rest of the stream without holding it."""
+    return not line.strip() and all(not rest.strip() for rest in stream)
 
 
 def _parse_step(span: TimeSpan) -> tuple[int, StepUnit]:

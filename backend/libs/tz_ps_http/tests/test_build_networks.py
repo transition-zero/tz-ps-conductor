@@ -222,7 +222,7 @@ def test_copy_network_saves_the_source_as_version_1_of_a_new_network(call_tool: 
 
 
 def test_a_netcdf_file_in_the_import_folder_imports_as_version_1(
-    call_tool: CallTool, import_folder: Path
+    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
 ) -> None:
     # Arrange
     discover_frameworks()
@@ -237,13 +237,7 @@ def test_a_netcdf_file_in_the_import_folder_imports_as_version_1(
             {"project": "iberia", "name": "baseline", "path": str(file), "framework": "PyPSA"},
         )
     )
-    ended = started
-    for _ in range(10):
-        ended = _content(
-            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
-        )
-        if ended["status"] not in ("queued", "running"):
-            break
+    ended = _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
 
     # Assert
     assert ended["status"] == "succeeded", ended["detail"]
@@ -342,6 +336,7 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         "read_output_series",
         "read_constraint_cells",
         "show_chart",
+        "show_map",
         "list_constraints",
         "read_input_series",
         "read_timesteps",
@@ -613,7 +608,9 @@ def test_add_components_answers_the_first_component_it_cannot_add(
     assert "finite" not in refusal
 
 
-def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folder: Path) -> None:
+def test_a_refused_import_answers_its_problems(
+    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
+) -> None:
     # Arrange
     import pandas as pd
     import pypsa
@@ -640,13 +637,7 @@ def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folde
             },
         )
     )
-    ended = started
-    for _ in range(10):
-        ended = _content(
-            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
-        )
-        if ended["status"] not in ("queued", "running"):
-            break
+    ended = _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
 
     # Assert
     assert ended["status"] == "failed"

@@ -136,6 +136,30 @@ def test_export_series_refuses_an_attribute_no_component_holds_a_series_for(
     assert not list(export_folder.rglob("*.csv"))
 
 
+@pytest.mark.parametrize("names", [[], ["solar"]])
+def test_write_series_refuses_a_file_selection_before_it_can_write_every_column(
+    call_tool: CallTool, held_network: Project, import_folder: Path, names: list[str]
+) -> None:
+    # Arrange
+    before = held_network.get_network_record("zonal").version
+    path = import_folder / "values.csv"
+    path.write_text("timestep,solar,wind\nt1,9,8\nt2,9,8\nt3,9,8\n", encoding="utf-8")
+    entry = {
+        "path": path.name,
+        "type": "Generator",
+        "attribute": "p_max_pu",
+        "component_names": names,
+    }
+
+    # Act
+    result = _edit(call_tool, "write_series", {**_NETWORK, "files": [entry]})
+
+    # Assert
+    assert result.is_error
+    assert "component_names" in _text(result)
+    assert held_network.get_network_record("zonal").version == before
+
+
 def test_write_series_reads_back_the_file_export_series_wrote(
     call_tool: CallTool, held_network: Project, import_folder: Path
 ) -> None:
