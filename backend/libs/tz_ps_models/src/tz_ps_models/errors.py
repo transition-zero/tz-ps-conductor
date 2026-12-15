@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
+    from tz_ps_models.dimensions import DimensionProblem
     from tz_ps_models.network_import import LocatedMessage
     from tz_ps_models.references import UnresolvedReference
     from tz_ps_models.run_method import MethodPrecondition
@@ -335,6 +336,22 @@ class InvalidSnapshotWeightingsError(ModelsError):
         self,
     ) -> tuple[type[InvalidSnapshotWeightingsError], tuple[tuple[WeightingProblem, ...], int]]:
         return (type(self), (self.problems, self.unlisted))
+
+
+class InvalidDimensionsError(ModelsError):
+    def __init__(self, problems: Iterable[DimensionProblem]) -> None:
+        self.problems = tuple(problems)
+        if not self.problems:
+            raise ValueError("an InvalidDimensionsError needs at least one problem")
+        listed = "; ".join(f"{problem.location}: {problem.message}" for problem in self.problems)
+        super().__init__(f"dimensions refused: {listed}")
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidDimensionsError], tuple[tuple[DimensionProblem, ...]]]:
+        return (type(self), (self.problems,))
 
 
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:

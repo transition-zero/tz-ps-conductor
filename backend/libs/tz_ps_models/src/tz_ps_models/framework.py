@@ -17,6 +17,7 @@ from tz_ps_models.component import (
     StandardType,
 )
 from tz_ps_models.constraints import ConstraintVocabulary
+from tz_ps_models.dimensions import DimensionType
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -295,6 +296,13 @@ class Framework(Protocol):
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         """The snapshot weightings a network of this framework holds. A network of a
         framework that declares none takes none."""
+        return ()
+
+    @property
+    def dimension_types(self) -> tuple[DimensionType, ...]:
+        """The dimensions a network of this framework can hold. Each name is reserved: an
+        attribute written ``family[name=key]`` is a member of ``family``, so a port family
+        must use none of these names as the word before its ``=``."""
         return ()
 
     @property

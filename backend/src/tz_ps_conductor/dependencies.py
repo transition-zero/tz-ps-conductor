@@ -69,6 +69,7 @@ from tz_ps_conductor.capabilities import (
     build_workflow_runs,
 )
 from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.durability import (
     DurableRunnerDependencies,
     start_durable_runner,
@@ -370,6 +371,10 @@ def build_read_limits(storage: StorageConfig) -> ReadLimits:
     return ReadLimits(storage.read_memory_budget_bytes, storage.duckdb_memory_limit_bytes)
 
 
+def get_dimension_limits() -> DimensionLimits:
+    return DimensionLimits(get_config(StorageConfig).max_dimension_labels)
+
+
 def get_read_budget() -> ReadBudget:
     """One per process. A value query waits here for its bytes before its storage reads, so
     a read that does not fit waits without holding a thread."""
@@ -612,6 +617,7 @@ def _build_project_factory() -> ProjectFactory:
         get_parsed_networks(),
         get_planned_reads(),
         get_read_limits(),
+        get_dimension_limits(),
     )
 
 

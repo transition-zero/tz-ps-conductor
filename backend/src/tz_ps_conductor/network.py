@@ -59,6 +59,7 @@ from tz_ps_models import (
     MethodNotApplicableError,
     MethodPrecondition,
     MethodWarning,
+    NetworkDimension,
     NetworkExport,
     NetworkFileWarning,
     NetworkModel,
@@ -423,12 +424,16 @@ class Network:
         solved. For a loaded network whose framework is not registered, it checks only
         the counts.
 
+        A member that names a dimension or a label the network does not hold is one of
+        those problems. Then the dimensions, raising InvalidDimensionsError.
+
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
         ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
         is False, and then the derived values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values(self._find_unresolved_references())
+        self._model.validate_dimensions()
         self._model.validate_snapshot_weightings()
         if constraints:
             validate_constraints(self._model)
@@ -763,6 +768,17 @@ class Network:
     @snapshot_weightings.setter
     def snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
         self._model.set_snapshot_weightings(weightings)
+
+    @property
+    def dimensions(self) -> tuple[NetworkDimension, ...]:
+        return self._model.dimensions
+
+    @dimensions.setter
+    def dimensions(self, dimensions: Iterable[NetworkDimension]) -> None:
+        """A change drops the results. Raises InvalidDimensionsError, changing nothing,
+        for a dimension the framework does not declare, a label key or name that breaks a
+        rule, or weights that do not fit the labels."""
+        self._model.set_dimensions(dimensions)
 
     @property
     def derived_values(self) -> tuple[DerivedValue, ...]:

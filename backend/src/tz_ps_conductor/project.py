@@ -54,6 +54,7 @@ from tz_ps_models import (
     ExtendedFloat,
     FloatArray,
     GroupedValues,
+    NetworkDimension,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -121,6 +122,7 @@ from tz_ps_conductor.component_edits import (
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
+    get_dimension_limits,
     get_export_executor,
     get_parsed_networks,
     get_planned_reads,
@@ -134,6 +136,7 @@ from tz_ps_conductor.derived_value_results import (
     build_stored_version_values,
     read_version_series,
 )
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DerivedValuesNotSupportedError,
@@ -204,11 +207,13 @@ class Project:
         parsed_networks: ParsedNetworks | None = None,
         planned_reads: PlannedReads[PlannedRead] | None = None,
         read_limits: ReadLimits | None = None,
+        dimension_limits: DimensionLimits | None = None,
     ) -> ProjectFactory:
         held = ParsedNetworks() if parsed_networks is None else parsed_networks
         planned = PlannedReads[PlannedRead]() if planned_reads is None else planned_reads
         limits = ReadLimits() if read_limits is None else read_limits
-        return ProjectFactory(warehouse, staging_space, held, planned, limits)
+        labels = DimensionLimits() if dimension_limits is None else dimension_limits
+        return ProjectFactory(warehouse, staging_space, held, planned, limits, labels)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
@@ -218,6 +223,7 @@ class Project:
             get_parsed_networks(),
             get_planned_reads(),
             get_read_limits(),
+            get_dimension_limits(),
         )
 
     @classmethod
@@ -1916,6 +1922,41 @@ class Project:
             expected_version_id=current,
         )
 
+    def update_dimensions(
+        self,
+        name: str,
+        dimensions: Iterable[NetworkDimension],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the dimensions of one of this project's networks, as the
+        ``Network.dimensions`` setter does, dropping the results. The dimensions already
+        held write nothing and answer the current version, even to a stale
+        ``expected_version_id``.
+
+        A stale ``expected_version_id`` raises VersionConflictError before the dimensions
+        are checked. Raises InvalidDimensionsError before anything is written, and
+        InvalidNetworkValuesError while a component holds a member of a label the new
+        dimensions leave out.
+        """
+        network = self.get_network(name)
+        current = network.version_info
+        assert current is not None
+        held = tuple(dimensions)
+        if held == network.dimensions:
+            return current
+        if expected_version_id is not None and expected_version_id != current.version_id:
+            raise VersionConflictError(
+                NetworkKey(project=self.name, name=name), expected_version_id, current.version_id
+            )
+        network.dimensions = held
+        network.validate()
+        return self.save_network(
+            network, title=title, description=description, expected_version_id=current.version_id
+        )
+
     def check_constraints(
         self, name: str, constraints: Sequence[CustomConstraint]
     ) -> ConstraintCheck:
@@ -2152,6 +2193,8 @@ class Project:
                 "own save can write it"
             )
         network.model.validate_snapshot_weightings()
+        network.model.validate_dimensions()
+        self._projects.dimension_limits.validate_label_counts(network.dimensions)
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
@@ -2347,6 +2390,7 @@ class ProjectFactory:
     parsed_networks: ParsedNetworks = field(default_factory=ParsedNetworks)
     planned_reads: PlannedReads[PlannedRead] = field(default_factory=PlannedReads)
     read_limits: ReadLimits = field(default_factory=ReadLimits)
+    dimension_limits: DimensionLimits = field(default_factory=DimensionLimits)
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)

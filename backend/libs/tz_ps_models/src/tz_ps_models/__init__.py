@@ -41,6 +41,12 @@ from tz_ps_models.derived_values import (
     build_document_with_derived_values,
     build_kept_derived_values,
 )
+from tz_ps_models.dimensions import (
+    DimensionLabel,
+    DimensionRole,
+    DimensionType,
+    NetworkDimension,
+)
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
@@ -54,6 +60,7 @@ from tz_ps_models.errors import (
     InvalidComponentSelectionError,
     InvalidConstraintsError,
     InvalidDerivedValuesError,
+    InvalidDimensionsError,
     InvalidNetworkFileError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
@@ -424,6 +431,10 @@ __all__ = [
     "ValueLookup",
     "CustomConstraint",
     "DerivedValue",
+    "DimensionLabel",
+    "DimensionRole",
+    "DimensionType",
+    "NetworkDimension",
     "DerivedValueResult",
     "DerivedValueResults",
     "ExpressionMode",
@@ -441,6 +452,7 @@ __all__ = [
     "InvalidTimestepWindowError",
     "InvalidConstraintsError",
     "InvalidDerivedValuesError",
+    "InvalidDimensionsError",
     "InvalidSnapshotWeightingsError",
     "InvalidNetworkFileError",
     "InvalidNetworkValuesError",

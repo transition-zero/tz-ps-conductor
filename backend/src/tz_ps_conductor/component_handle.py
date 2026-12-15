@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, Generic, Self, TypeVar
+from numbers import Real
+from typing import TYPE_CHECKING, Any, Generic, Self, TypeVar
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -13,6 +14,8 @@ from tz_ps_models import (
     ValueShapeError,
     get_series_fields,
 )
+from tz_ps_models.attribute_names import build_member_name
+from tz_ps_models.dimensions import find_declared_member_name
 from tz_ps_models.errors import AttributeCollisionError, ValueCountError
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
@@ -146,6 +149,57 @@ class ComponentHandle(Generic[_ComponentT_co]):
         for parameter in parameters:
             self._network.set_parameter(self._held, parameter)
 
+    def set_member(self, attribute: str, value: object, **coordinates: str) -> Self:
+        """Write the value ``attribute`` takes at one label of each dimension named, as
+        ``set_member("marginal_cost", 100.0, scenario="high")``. The attribute's own value
+        stays, and holds for every label with no member.
+
+        ``value`` is a number or a series, checked as ``set`` checks it for ``attribute``.
+        Raises ValueShapeError, changing nothing, for a value ``set`` would refuse, for no
+        label, and for a dimension or a label the network does not hold."""
+        self._validate_component_is_held()
+        with self._validate_numeric_attributes({attribute: value}):
+            name, written = self._build_member(attribute, value, coordinates)
+        if is_series_value(written):
+            parameter = Parameter(attribute=name, values=written)
+        else:
+            parameter = Parameter(
+                attribute=name, value_kind=ValueKind.CONSTANT, values=(float(written),)
+            )
+        # The component checks a series against the names its class declares, and a member
+        # name is none of them. ``_build_member`` has checked the value against the attribute.
+        self._held.set_parameter(parameter, check_capability=False)
+        self._network.model.clear_results_including(self._held)
+        return self
+
+    def _build_member(
+        self, attribute: str, value: object, coordinates: Mapping[str, str]
+    ) -> tuple[str, Any]:
+        outcome = self._build_set_outcome(self._held.model_copy(), attribute, value)
+        if isinstance(outcome, Refusal):
+            raise build_refusal_error(self._held.component_type, self._held.name, [outcome])
+        name = build_member_name(attribute, coordinates)
+        problem = self._find_member_refusal(name, outcome.value, coordinates)
+        if problem is not None:
+            failure = AttributeFailure(name if coordinates else attribute, problem)
+            raise build_value_shape_error(self._held.component_type, self._held.name, [failure])
+        return name, outcome.value
+
+    def _find_member_refusal(
+        self, name: str, value: object, coordinates: Mapping[str, str]
+    ) -> str | None:
+        if not coordinates:
+            return "needs a label, as scenario='high'"
+        if not is_series_value(value) and (isinstance(value, bool) or not isinstance(value, Real)):
+            return "takes a number or a series for a label"
+        model = self._network.model
+        if find_declared_member_name(name, model.dimension_types) is None:
+            dimensions = ", ".join(repr(dimension) for dimension in coordinates)
+            return (
+                f"names {dimensions}, and a {model.framework_name} network takes no such dimension"
+            )
+        return model.find_member_problem(name)
+
     def _validate_numeric_attributes(
         self, attributes: Mapping[str, object]
     ) -> AbstractContextManager[None]:
@@ -260,6 +314,9 @@ class ComponentHandle(Generic[_ComponentT_co]):
         return parameter
 
     def _find_clear_refusal(self, target: ComponentModel, attribute: str) -> Refusal | None:
+        if self._is_member_of_an_attribute(target, attribute):
+            target.remove_parameter(attribute)
+            return None
         if not type(target).can_hold_attribute(attribute):
             return _build_undeclared_refusal(target, attribute)
         try:
@@ -267,6 +324,10 @@ class ComponentHandle(Generic[_ComponentT_co]):
         except ValidationError as error:
             return _build_validation_refusal(attribute, error)
         return None
+
+    def _is_member_of_an_attribute(self, target: ComponentModel, attribute: str) -> bool:
+        member = find_declared_member_name(attribute, self._network.model.dimension_types)
+        return member is not None and type(target).can_hold_attribute(member.family)
 
     @staticmethod
     def _clear(target: ComponentModel, attribute: str) -> None:
