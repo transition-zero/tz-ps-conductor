@@ -14,12 +14,15 @@ from mcp import Client
 from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support, workflow_run_tools
 from tz_ps_models import (
+    PreviewTable,
+    StepPreview,
     StepRecord,
     StepStatus,
     VersionId,
     WorkflowRunRequest,
 )
 from tz_ps_workflow import Branch, Equal, ProjectWorkflows, StoredWorkflow, Var, Workflow
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow.steps import load, save, solve
 
 from tz_ps_conductor import Network, Project
@@ -806,6 +809,101 @@ def test_read_workflow_step_output_cuts_table_rows_to_the_cap_and_says_so(
     assert (_content(whole)["is_cut"], cut["is_cut"]) == (False, True)
 
 
+def _build_table(name: str, columns: int, rows: int) -> PreviewTable:
+    return PreviewTable(
+        name=name,
+        columns=tuple(f"{name}-{column}" for column in range(columns)),
+        rows=tuple(tuple(float(row + column) for column in range(columns)) for row in range(rows)),
+        row_count=rows * 3,
+    )
+
+
+def _serve_preview(monkeypatch: pytest.MonkeyPatch, tables: tuple[PreviewTable, ...]) -> None:
+    monkeypatch.setattr(
+        StepPreviews,
+        "read_preview",
+        lambda self, step_key: StepPreview(
+            step_key=step_key, value={"note": "x"}, is_cut=False, tables=tables
+        ),
+    )
+
+
+def _build_answer_of(
+    full: dict[str, Any], kept: list[dict[str, Any]], is_cut: bool
+) -> dict[str, Any]:
+    return {**full, "tables": kept, "is_cut": is_cut}
+
+
+def test_read_workflow_step_output_skips_a_table_too_wide_for_the_cap_and_keeps_the_rest(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(
+        monkeypatch,
+        (_build_table("Bus", 3, 5), _build_table("Wide", 300, 10), _build_table("Load", 3, 5)),
+    )
+    full = _content(_read_output(call_tool, run_id, "load"))
+    first, wide, last = full["tables"]
+    uncut = _build_answer_of(full, [first, last], False)
+    cap = tool_support.calculate_response_bytes(uncut)
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    assert cut == _build_answer_of(full, [first, last], True)
+    assert wide["name"] == "Wide"
+    assert (cut["tables_total"], cut["is_cut"]) == (3, True)
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_gives_the_rows_back_to_each_kept_table_in_turn(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(monkeypatch, (_build_table("Bus", 3, 10), _build_table("Load", 3, 10)))
+    full = _content(_read_output(call_tool, run_id, "load"))
+    cap = tool_support.calculate_response_bytes(full) - 1
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    kept = {table["name"]: table["rows"] for table in cut["tables"]}
+    assert {name: len(rows) for name, rows in kept.items()} == {"Bus": 10, "Load": 9}
+    assert kept["Load"] == full["tables"][1]["rows"][:9]
+    assert (cut["tables_total"], cut["is_cut"]) == (2, True)
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_cuts_thousands_of_tables_quickly(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(
+        monkeypatch,
+        tuple(_build_table(f"Generator.series-{number}", 3, 10) for number in range(4000)),
+    )
+    cap = 200_000
+
+    # Act
+    started = time.monotonic()
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+    elapsed = time.monotonic() - started
+
+    # Assert
+    assert elapsed < 5
+    assert (cut["tables_total"], cut["is_cut"]) == (4000, True)
+    assert 0 < len(cut["tables"]) <= 4000
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
 def test_read_workflow_step_output_refuses_an_output_no_table_cut_brings_under_the_cap(
     call_tool: CallTool, call_until_ended: CallTool
 ) -> None:
@@ -836,8 +934,11 @@ def test_read_workflow_step_output_refuses_a_step_the_run_did_not_reach(
 
     # Assert
     assert _read_refusal(result) == (
-        "the preview of the step 'save' is absent: the step did not run, it failed, or its "
-        "preview could not be written; its status and detail in the run's steps say why"
+        "the preview of the step 'save' is absent: the run did not reach the step, the step "
+        "failed, or its preview could not be written; the status of the run's nodes says "
+        "whether the step ran, and the step's detail, when the run recorded one, says why it "
+        "failed. get_workflow_run with with_nodes gives the status of each node, and "
+        "list_workflow_run_steps the detail of each step."
     )
 
 
@@ -855,7 +956,8 @@ def test_read_workflow_step_output_refuses_a_run_whose_outputs_were_deleted(
 
     # Assert
     assert _read_refusal(result) == (
-        "the outputs of this run were deleted a cache time after their last use"
+        "the outputs of this run were deleted a cache time after their last use; run the "
+        "workflow again to read it"
     )
 
 

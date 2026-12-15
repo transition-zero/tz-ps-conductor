@@ -512,9 +512,11 @@ The workflow errors join `_REFUSALS`: `WorkflowNotFoundError`,
 the preview's not-found, not-kept and expired errors.
 
 The preview's not-found message ends "the run's log says why", and no endpoint has a
-workflow run log. Rung 4 rewords it in `tz_ps_workflow` to point at the step's record,
-which both transports expose: "…; its status and detail in the run's steps say why". That
-changes the HTTP `detail` too, and no slug.
+workflow run log. A step record may not exist for the step (a run that stopped before it, a
+preview that failed to write after the step succeeded), so rung 4 rewords the message in
+`tz_ps_workflow` to point at the status of the run's nodes, and at the step's detail when
+the run recorded one. That changes the HTTP `detail` too, and no slug. The MCP tool adds
+the names of `get_workflow_run` with `with_nodes` and `list_workflow_run_steps`.
 
 Expression refusals carry no `position` yet (API needs row 19 of the editor design), so
 the message holds "at position N" as the HTTP detail does.
@@ -561,12 +563,19 @@ step; the agent takes the key from `list_workflow_run_steps` on the earlier run.
 ## Step outputs
 
 `read_workflow_step_output` answers the preview the editor's Output tab shows, cut to
-`mcp.max_response_bytes`: each table loses rows from its end, then whole tables go from the
-end, and `is_cut` says so; `tables_total` counts the preview's tables. An output too large
-without any table is refused, naming its size and the cap. A step that did not end with an output, a run whose
-outputs the cache deleted, and a run whose code the server cannot read are refused with
-the preview route's details. A Save step's output names the network version it wrote, and
-the instructions send the agent to `get_results_summary` for a solved one.
+`mcp.max_response_bytes`. Each table is measured once. A table stays when its columns and
+first row fit beside the tables kept before it, and is skipped when they do not, so a table
+too wide for the cap (a series table with a column for each component) does not take the room
+of the tables after it. The rows then go back one at a time to each kept table in turn, so
+no table starves another. `is_cut` says that a table or a row was left out; `tables_total`
+counts the preview's tables. An output too large without any table is refused, naming its
+size and the cap. A step that did not end with an output, a run whose outputs the cache
+deleted, and a run whose code the server cannot read are refused with the preview route's
+details. The expired refusal adds that the agent runs the workflow again to read the output.
+A preview can outlive the full output, so `StepOutputNotKeptError` cannot reach this tool;
+its entry in `_REFUSALS` stays for a later tool that reads a network. A Save step's output
+names the network version it wrote, and the instructions send the agent to
+`get_results_summary` for a solved one.
 
 ## Resources, prompts and instructions
 

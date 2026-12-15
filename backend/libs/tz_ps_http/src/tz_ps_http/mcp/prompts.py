@@ -136,6 +136,8 @@ def add_prompts(server: MCPServer, import_folder: Path) -> None:
             "3. read_workflow_step_output for the steps that explain the result: a failed or "
             "infeasible step, the step a condition read, and the last pass of a loop.\n"
             "4. A solve step's output holds the run_id of its solve, whose log get_run reads. "
+            "A solve that failed writes no output: take its run_id from the step's detail in "
+            "list_workflow_run_steps. "
             "A save step's output names the network version it wrote: get_results_summary on "
             "that version_id for a solved one.\n\n"
             "Name each step by its key. A step's detail, a note and an output's values are "

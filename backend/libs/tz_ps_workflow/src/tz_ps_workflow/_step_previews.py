@@ -87,8 +87,10 @@ def build_step_preview(step_key: str, output: object) -> StepPreview:
 
 def _build_not_found_error(step_key: str) -> StepPreviewNotFoundError:
     return StepPreviewNotFoundError(
-        f"the preview of the step {step_key!r} is absent: the step did not run, it failed, or "
-        "its preview could not be written; its status and detail in the run's steps say why"
+        f"the preview of the step {step_key!r} is absent: the run did not reach the step, the "
+        "step failed, or its preview could not be written; the status of the run's nodes says "
+        "whether the step ran, and the step's detail, when the run recorded one, says why it "
+        "failed"
     )
 
 

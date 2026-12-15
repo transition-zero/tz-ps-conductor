@@ -297,9 +297,12 @@ read_workflow_step_output reads the first rows of one step's output, as the edit
 tab shows them: `value` holds its plain values, and `tables` each network it holds. A
 solve step's `value` holds the `run_id` of its solve, whose log get_run reads; a save
 step's names the network version it wrote, whose results get_results_summary reads. A step
-that did not end with an output has none, and its status and detail in
-list_workflow_run_steps say why. A run's outputs are deleted a cache time after their last
-read.
+that did not end with an output has none: get_workflow_run with `with_nodes` says whether
+the step ran, and list_workflow_run_steps gives the detail of a step the run recorded,
+which for a failed solve names its solve. A response too large for the server skips the
+tables that do not fit, in order, and leaves out the last rows of the rest, and `is_cut`
+says so. A run's outputs are deleted a cache time after their last read; run the
+workflow again to read them.
 
 ## Step keys
 

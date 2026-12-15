@@ -233,6 +233,22 @@ def test_a_workflow_prompt_names_what_it_was_given_and_the_tools_it_takes(
     assert {name for name in listed if re.search(rf"\b{name}\b", text)} == tools_named
 
 
+def test_the_run_explanation_takes_a_failed_solve_s_run_id_from_the_step_s_detail(
+    ask_mcp: Ask,
+) -> None:
+    # Arrange
+    _write_a_workflow_run("held-run")
+
+    # Act
+    text = _render(ask_mcp, "explain_workflow_run", {"run_id": "held-run"})
+
+    # Assert
+    assert (
+        "A solve that failed writes no output: take its run_id from the step's detail in "
+        "list_workflow_run_steps."
+    ) in text
+
+
 def _render(ask_mcp: Ask, prompt: str, arguments: dict[str, str]) -> str:
     async def render(client: Client) -> str:
         [message] = (await client.get_prompt(prompt, arguments)).messages

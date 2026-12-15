@@ -245,11 +245,11 @@ def calculate_next_offset(offset: int, held: int, total: int) -> int | None:
     return following if following < total else None
 
 
-def serialize_response(page: Mapping[str, Any]) -> str:
+def serialize_response(page: Any) -> str:
     return json.dumps(page, ensure_ascii=False, separators=(",", ":"))
 
 
-def calculate_response_bytes(page: Mapping[str, Any]) -> int:
+def calculate_response_bytes(page: Any) -> int:
     return len(serialize_response(page).encode())
 
 
@@ -337,9 +337,15 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         ) from failure
     if isinstance(failure, InvalidRunValuesError):
         raise ToolError(_build_run_values_message(failure)) from failure
-    if isinstance(failure, StepOutputExpiredError | StepOutputNotKeptError):
-        # The library's message tells a Python caller to save an output, which no tool does.
-        raise ToolError(_build_problem_detail(failure)) from failure
+    if isinstance(failure, StepOutputExpiredError):
+        raise ToolError(
+            f"{_build_problem_detail(failure)}; run the workflow again to read it"
+        ) from failure
+    if isinstance(failure, StepPreviewNotFoundError):
+        raise ToolError(
+            f"{failure}. get_workflow_run with with_nodes gives the status of each node, and "
+            "list_workflow_run_steps the detail of each step."
+        ) from failure
     if isinstance(failure, WorkflowRunInProgressError):
         raise ToolError(
             f"{failure} get_workflow_run follows it, and cancel_workflow_run stops it."
