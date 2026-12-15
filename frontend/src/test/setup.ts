@@ -15,6 +15,7 @@ import { resetMapDouble } from "@/test/maplibre";
 import { server } from "@/test/server";
 import { installWebLocks, resetWebLocks } from "@/test/web-locks";
 import "@/test/zustand";
+import { forgetSummed } from "@/features/components/track-edits";
 import { forgetSettled } from "@/features/product-tips/track-settled";
 
 // AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
@@ -173,6 +174,7 @@ afterEach(async () => {
 	await new Promise((resolve) => nextTurn(resolve));
 	delete window.userpilot;
 	forgetSettled();
+	forgetSummed();
 	cleanup();
 	resetMapDouble();
 	server.resetHandlers();

@@ -35,6 +35,11 @@ const pending = new Map<
 
 const send = track as (event: Summed, properties: Properties) => void;
 
+export function forgetSummed() {
+	for (const { timer } of pending.values()) clearTimeout(timer);
+	pending.clear();
+}
+
 function flush(event: Summed) {
 	const held = pending.get(event);
 	if (held === undefined) return;
