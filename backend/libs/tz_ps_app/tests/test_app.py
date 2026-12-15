@@ -144,9 +144,14 @@ def test_the_openapi_document_is_the_api_apps_alone(built_client: TestClient) ->
         (True, False, None, None),
     ],
 )
-def test_the_chart_view_built_beside_the_frontend_reaches_an_api_that_serves_mcp(
+@pytest.mark.parametrize(
+    ("file_name", "argument"), [("mcp-chart.html", "chart_view"), ("mcp-map.html", "map_view")]
+)
+def test_a_view_built_beside_the_frontend_reaches_an_api_that_serves_mcp(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    file_name: str,
+    argument: str,
     is_built: bool,
     serves_mcp: bool,
     mcp_own_address: tuple[str, int] | None,
@@ -156,13 +161,11 @@ def test_the_chart_view_built_beside_the_frontend_reaches_an_api_that_serves_mcp
     static_dir = tmp_path / "static"
     static_dir.mkdir()
     if is_built:
-        (static_dir / "mcp-chart.html").write_text(
-            "<!doctype html><title>view</title>", encoding="utf-8"
-        )
+        (static_dir / file_name).write_text("<!doctype html><title>view</title>", encoding="utf-8")
     seen: list[str | None] = []
 
-    def capture(*, chart_view: str | None, **settings: Any) -> FastAPI:
-        seen.append(chart_view)
+    def capture(**settings: Any) -> FastAPI:
+        seen.append(settings[argument])
         return FastAPI()
 
     monkeypatch.setattr(app_module, "build_api_app", capture)

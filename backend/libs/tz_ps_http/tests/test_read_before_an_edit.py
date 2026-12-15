@@ -104,6 +104,19 @@ def test_update_constraints_keeps_a_description_unless_explicitly_cleared(
     assert _held_constraints(held_network)[1] == {**changed, "description": expected}
 
 
+def test_update_constraints_keeps_the_description_of_a_constraint_named_in_another_case(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    changed = {"name": "WIND_CAP", "expression": "sum(Generator.p_nom) <= 900"}
+
+    # Act
+    _content(_edit(call_tool, "update_constraints", {**_NETWORK, "set": [changed]}))
+
+    # Assert
+    assert _held_constraints(held_network)[1] == {**changed, "description": "W"}
+
+
 def test_update_constraints_adds_a_new_name_after_the_constraints_held(
     call_tool: CallTool, held_network: Project
 ) -> None:
