@@ -21,10 +21,13 @@ import {
 	type ReferenceContext,
 	type SelectionContext,
 	TermContext,
+	type WindowContext,
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 import {
 	endOf,
+	PERIODS,
+	ROLLING,
 	type SyntaxRefusal,
 	syntaxRefusal,
 	tokenStream,
@@ -46,6 +49,8 @@ export interface AttributeFacts {
 export interface Shape {
 	components: boolean;
 	time: boolean;
+	/** What one row over time covers, as `over=` takes it, where that is not one timestep. */
+	window?: string;
 }
 
 export type FindAttribute = (
@@ -101,7 +106,8 @@ type Node = Span &
 				left: Node;
 				right: Node;
 		  }
-		| { kind: "call"; fn: string; args: Node[]; over?: Name }
+		// `over` spans what `over=` names, and `window` holds it where it is a window.
+		| { kind: "call"; fn: string; args: Node[]; over?: Name; window?: string }
 		| {
 				kind: "quantity";
 				type: string;
@@ -177,12 +183,14 @@ export function checkConstraint(
 	}
 	const tree = new ExpressionParser(tokenStream(text)).constraint();
 	const [left, right] = tree.expression();
+	const sense = tree.sense();
 	const rules = { find, findMeasure, framework, derived: false };
 	return settle(
 		() =>
 			combine(
 				checkValue(buildExpression(left as ExpressionContext), rules),
 				checkValue(buildExpression(right as ExpressionContext), rules),
+				{ position: start(sense), end: endOf(sense) },
 			).shape,
 	);
 }
@@ -273,7 +281,7 @@ function check(node: Node, rules: Rules): Checked {
 				refuseOtherHours(left, right, "energy_and_power", node.operator);
 			}
 			return {
-				...combine(left, right),
+				...combine(left, right, node.operator),
 				hours: calculateHours(operator, left.hours, right.hours),
 			};
 		}
@@ -327,12 +335,13 @@ function checkCondition(
 					"energy_and_power_comparison",
 					node.operator,
 				);
-				return combine(left, right);
+				return combine(left, right, node.operator);
 			}
 			case "logical":
 				return combine(
 					checkTest(node.left, rules, node.operator.name),
 					checkTest(node.right, rules, node.operator.name),
+					node.operator,
 				);
 			case "not":
 				return checkTest(node.operand, rules, "not");
@@ -345,14 +354,40 @@ function checkCondition(
 	};
 }
 
-function combine(left: Checked, right: Checked): Checked {
+// `where` marks what joins the two: an operator, a sense, or a call.
+function combine(left: Checked, right: Checked, where: Span): Checked {
 	return {
 		shape: {
 			components: left.shape.components || right.shape.components,
 			time: left.shape.time || right.shape.time,
+			window: sharedWindow(left.shape, right.shape, where),
 		},
 		variable: left.variable ?? right.variable,
 	};
+}
+
+// A side over a window joins a side with no time, or one over the same window.
+function sharedWindow(
+	left: Shape,
+	right: Shape,
+	where: Span,
+): string | undefined {
+	if (left.window === right.window) {
+		return left.window;
+	}
+	if (left.window !== undefined && right.window !== undefined) {
+		throw refuse("window_and_window", where, {
+			left: left.window,
+			right: right.window,
+		});
+	}
+	const [windowed, other] =
+		left.window !== undefined ? [left, right] : [right, left];
+	const window = windowed.window ?? "";
+	if (other.time) {
+		throw refuse("window_and_timesteps", where, { window });
+	}
+	return window;
 }
 
 function checkCall(
@@ -394,9 +429,7 @@ function checkCall(
 		if (!isInGroup("collapsing", fn)) {
 			throw refuse("over_function", over, { function: fn });
 		}
-		if (over.name !== "components" && over.name !== "time") {
-			throw refuse("over", over);
-		}
+		refuseOver(over, node.window, derived);
 	}
 	const argument = check(first, rules);
 	if (argument.isCondition && !isInGroup("conditional", fn)) {
@@ -416,6 +449,12 @@ function checkCall(
 	}
 	const { shape } = argument;
 	const collapsesTime = shape.time && over?.name !== "components";
+	if (collapsesTime && shape.window !== undefined) {
+		throw refuse("window_reduced", node, {
+			window: shape.window,
+			function: fn,
+		});
+	}
 	if (
 		collapsesTime &&
 		WEIGHTED.has(fn) &&
@@ -425,9 +464,18 @@ function checkCall(
 	) {
 		throw refuse("hours", node, { function: fn });
 	}
+	if (over !== undefined && node.window !== undefined) {
+		if (!shape.time) {
+			throw refuse("window_no_time", over, { window: node.window });
+		}
+		return {
+			shape: { components: shape.components, time: true, window: node.window },
+			variable: argument.variable,
+		};
+	}
 	if (over?.name === "components") {
 		return {
-			shape: { components: false, time: shape.time },
+			shape: { components: false, time: shape.time, window: shape.window },
 			variable: argument.variable,
 			hours: argument.hours,
 		};
@@ -437,6 +485,25 @@ function checkCall(
 			? { components: shape.components, time: false }
 			: { components: false, time: false };
 	return { shape: kept, variable: argument.variable };
+}
+
+function refuseOver(
+	over: Name,
+	window: string | undefined,
+	derived: boolean,
+): void {
+	if (window === undefined) {
+		if (over.name !== "components" && over.name !== "time") {
+			throw refuse(derived ? "over_in_derived" : "over", over);
+		}
+		return;
+	}
+	if (derived) {
+		throw refuse("window_in_derived", over, { window });
+	}
+	if (over.name === ROLLING) {
+		throw refuse("rolling_not_yet", over);
+	}
 }
 
 function checkWhere(
@@ -462,7 +529,7 @@ function checkWhere(
 		}
 		first ??= checked;
 		hours = calculateHours("+", hours, checked.hours);
-		joined = combine(joined, checked);
+		joined = combine(joined, checked, node);
 	}
 	return { ...joined, hours: hours ?? conditionHours };
 }
@@ -738,13 +805,19 @@ function buildCall(
 ): Node {
 	const args: Node[] = [];
 	let over: Name | undefined;
+	let window: string | undefined;
 	for (const argument of node.argument()) {
 		const inner = argument.condition();
 		if (inner !== null) {
 			args.push(buildCondition(inner));
 		} else {
-			const dimension = argument.name() as NameContext;
-			over = nameOf(dimension);
+			const written = argument.window() as WindowContext;
+			over = {
+				name: written.name().getText(),
+				position: start(written),
+				end: endOf(written),
+			};
+			window = findWindow(written);
 		}
 	}
 	return {
@@ -752,9 +825,22 @@ function buildCall(
 		fn: resolveAlias(name.getText()),
 		args,
 		over,
+		window,
 		position: start(name),
 		end,
 	};
+}
+
+// Undefined for a dimension, and for a name that is neither, which the check refuses.
+function findWindow(node: WindowContext): string | undefined {
+	const name = node.name().getText();
+	const size = node.NUMBER();
+	if (size !== null) {
+		return name === ROLLING
+			? `${ROLLING}(${BigInt(size.getText())})`
+			: undefined;
+	}
+	return PERIODS.includes(name) ? name : undefined;
 }
 
 export function buildReference(

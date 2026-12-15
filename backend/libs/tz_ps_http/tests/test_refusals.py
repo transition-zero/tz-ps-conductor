@@ -214,6 +214,7 @@ def test_remove_components_says_a_component_is_named_twice(
     assert result.is_error
     assert "StorageUnit 'battery' is named more than once" in _text(result)
     assert "holds no" not in _text(result)
+    assert "cascade" not in _text(result)
     assert len(held_network.list_versions("zonal")) == 1
 
 

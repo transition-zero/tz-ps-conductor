@@ -8,7 +8,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import VersionId
 
-from tz_ps_conductor import Network, Project, VersionNotFoundError
+from tz_ps_conductor import Network, Project, SeriesTimestepsMismatchError, VersionNotFoundError
 from tz_ps_conductor.series_patch import SeriesItem
 
 _TIMESTEP_COUNTS = (4, 600)
@@ -158,3 +158,15 @@ def test_a_network_created_again_since_the_comparison_is_refused(
     # Act, Assert
     with pytest.raises(VersionNotFoundError):
         project.read_series_value_differences(created_again)
+
+
+def test_a_value_comparison_refuses_two_different_time_axes(project: Project) -> None:
+    # Arrange
+    before = project.get_network_record("baseline").version.version_id
+    project.slice_timesteps("baseline", ["t1"], title="keep the second timestep")
+    after = project.get_network_record("baseline").version.version_id
+    comparison = project.compare_versions("baseline", before, after)
+
+    # Act and assert
+    with pytest.raises(SeriesTimestepsMismatchError):
+        project.read_series_value_differences(comparison)

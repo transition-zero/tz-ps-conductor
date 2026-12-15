@@ -926,6 +926,25 @@ def test_a_quote_inside_a_header_of_a_semicolon_file_is_part_of_the_name(
     assert _find_held('Pipe 5"', "pipes") == [1.5, 1.5, 1.5]
 
 
+def test_a_name_that_is_one_quote_is_read_from_a_cell_of_four_in_a_semicolon_file(
+    project: Project, tmp_path: Path
+) -> None:
+    # Arrange
+    names = ('"', "gas")
+    get_warehouse().networks.add(_build_network("quotes", _TIMESTEPS, names), "create network")
+    path = _write_file(
+        tmp_path,
+        'timestep;"""";gas' + "".join(f"\n{label};1,5;2,5" for label in _TIMESTEPS),
+    )
+    source = SeriesCsvFile(path, "generators", "p_max_pu", _TIMESTEPS, frozenset(names))
+
+    # Act
+    project.write_series("quotes", [source], title="from a file")
+
+    # Assert
+    assert _find_held('"', "quotes") == [1.5, 1.5, 1.5]
+
+
 _COPY_CHUNK_BYTES = 1024 * 1024
 
 _QUOTES_PAST_A_CHUNK = 1024 * 1024

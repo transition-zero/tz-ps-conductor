@@ -398,6 +398,11 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
   Visualisation tab's chart components. A client that shows views shows the chart at the
   place of the call; any other client gets the same numbers. Its design is
   [MCP: Show a chart](2026-12-03-mcp-chart-view-design.md).
+- `show_map` answers what a map of a network holds, through
+  `Project.read_component_columns`, and names an MCP Apps view that draws the network as
+  the Map tab does. A client that shows views shows the map at the place of the call; any
+  other client gets the counts and the names of the components with no place. Its design
+  is [MCP: Show a map](2026-12-08-mcp-map-view-design.md).
 
 A response's text holds at most 60,000 bytes, and an exact read at most 3,000 numbers,
 so one fits the smallest tool-output limit of the clients measured so far (Claude Code:
@@ -624,8 +629,8 @@ says clients can connect once the saved settings apply.
 - A refusal of a series for an attribute its type does not declare. `write_series`
   accepts one, because `is_writable_outside_a_solve` answers True for an attribute the
   framework does not declare, so that a network of a framework this server does not
-  register stays writable. Whether a tool refuses one for a framework the server does
-  register waits on a decision.
+  register stays writable. The owner decided on 2026-12-09 that a tool refuses one for
+  a framework the server does register, and #3343 makes `write_series` refuse it.
 - The empty project name over the REST API, which was not tested for it.
 - A bound on the length of an export folder or file name. A project name has no length
   limit, but `get_export` and `export_series` name a folder for the whole safe name of the

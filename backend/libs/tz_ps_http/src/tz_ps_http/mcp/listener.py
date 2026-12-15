@@ -56,7 +56,7 @@ class _ListenerServer(uvicorn.Server):
         yield
 
 
-def build_mcp_settings(chart_view: str | None = None) -> McpSettings:
+def build_mcp_settings(chart_view: str | None = None, map_view: str | None = None) -> McpSettings:
     config = get_config(McpConfig)
     root = get_config(StorageConfig).resolved_root_path
     staging = root / IMPORT_STAGING_DIRECTORY
@@ -77,6 +77,7 @@ def build_mcp_settings(chart_view: str | None = None) -> McpSettings:
         export_folder=export_folder,
         max_response_bytes=config.max_response_bytes,
         chart_view=chart_view,
+        map_view=map_view,
     )
 
 
@@ -102,10 +103,12 @@ def find_mcp_own_address() -> tuple[str, int] | None:
     return config.own_host, MCP_OWN_PORT
 
 
-def build_mcp_listener(host: str, port: int, *, chart_view: str | None = None) -> uvicorn.Server:
+def build_mcp_listener(
+    host: str, port: int, *, chart_view: str | None = None, map_view: str | None = None
+) -> uvicorn.Server:
     return _ListenerServer(
         uvicorn.Config(
-            build_standalone_mcp_app(build_mcp_settings(chart_view)),
+            build_standalone_mcp_app(build_mcp_settings(chart_view, map_view)),
             host=host,
             port=port,
             log_config=None,
@@ -114,8 +117,10 @@ def build_mcp_listener(host: str, port: int, *, chart_view: str | None = None) -
     )
 
 
-async def start_mcp_listener(host: str, port: int, *, chart_view: str | None = None) -> McpListener:
-    server = build_mcp_listener(host, port, chart_view=chart_view)
+async def start_mcp_listener(
+    host: str, port: int, *, chart_view: str | None = None, map_view: str | None = None
+) -> McpListener:
+    server = build_mcp_listener(host, port, chart_view=chart_view, map_view=map_view)
     address = f"{host}:{port}"
     task = asyncio.create_task(_run_listener(server, address))
     try:
