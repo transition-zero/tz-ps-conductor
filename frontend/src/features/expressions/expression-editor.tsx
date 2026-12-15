@@ -61,10 +61,10 @@ import { useDebounced } from "@/hooks/use-debounced";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
 
-/** The network an expression is written for: its framework names what completes, and its rows the values. */
+/** The network an expression is written for: its framework names what completes, its rows the values, and its timesteps how long a rolling window lasts. */
 export type ExpressionNetwork = Pick<
 	Network,
-	"project" | "name" | "framework" | "version_id"
+	"project" | "name" | "framework" | "version_id" | "timesteps"
 >;
 
 export interface ExpressionCheck {

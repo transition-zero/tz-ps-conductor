@@ -15,13 +15,24 @@ from mcp.types import CallToolResult, TextContent, TextResourceContents, Tool
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
-from tz_ps_models import Aggregate, Framework, GroupLook, Measure, OverTime, PanelQuery, ViewPreset
+from tz_ps_models import (
+    Aggregate,
+    Framework,
+    GroupLook,
+    Measure,
+    OverTime,
+    PanelQuery,
+    ValueQuery,
+    ViewPreset,
+)
 from tz_ps_models.query_body import ValueFilter
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
 from tz_ps_conductor import Network, Project, dependencies
 from tz_ps_conductor.dependencies import get_read_limits
+from tz_ps_conductor.errors import QueryTooLargeError
 from tz_ps_conductor.read_limits import ReadBudget
+from tz_ps_conductor.value_queries import PlannedValues
 
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "aus", "network": "grid"}
@@ -96,6 +107,7 @@ def test_an_input_is_grouped_by_the_first_key(call_tool: CallTool) -> None:
     assert chart["values"]["results_run_id"] is None
     assert _find_group_values(chart["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
     assert chart["bucket_labels"] is None
+    assert chart["bucket_maxima"] is None
     assert chart["notes"] == []
 
 
@@ -175,6 +187,140 @@ def test_a_period_no_longer_than_max_points_keeps_every_timestep(call_tool: Call
     (series,) = chart["values"]["series"]
     assert series["values"] == [80.0, 120.0, 80.0]
     assert chart["bucket_labels"] == list(THREE_NODE_TIMESTEPS)
+    assert chart["bucket_maxima"] is None
+
+
+_LOAD_IN_TWO_BUCKETS = {
+    **_NETWORK,
+    "expression": "Load.p_set",
+    "chart_type": "line",
+    "over_time": "mean",
+    "max_points": 2,
+}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_bucketed_chart_answers_the_highest_timestep_of_each_bucket(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+
+    # Assert
+    (series,) = chart["values"]["series"]
+    assert series["values"] == [80.0, 100.0]
+    assert chart["bucket_maxima"] == [[80.0, 120.0]]
+
+
+@pytest.mark.usefixtures("three_node")
+def test_the_bucket_maxima_are_in_the_order_of_the_series(call_tool: CallTool) -> None:
+    # Act
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time", "bus"]}))
+
+    # Assert
+    (buses,) = chart["values"]["keys"]
+    maxima = {
+        buses["values"][series["groups"][0]]: highest
+        for series, highest in zip(chart["values"]["series"], chart["bucket_maxima"], strict=True)
+    }
+    assert maxima == {"VIC": [50.0, 80.0], "SA": [30.0, 40.0]}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_the_bucket_maxima_of_a_stacked_sum_are_of_the_whole_value(call_tool: CallTool) -> None:
+    # Arrange
+    arguments = {
+        **_LOAD_IN_TWO_BUCKETS,
+        "expression": "Load.p_set - 60",
+        "chart_type": "stacked-area",
+        "over_time": "sum",
+        "group_by": ["time"],
+    }
+
+    # Act
+    chart = _content(call_tool("show_chart", arguments))
+
+    # Assert
+    (series,) = chart["values"]["series"]
+    assert series["negative"] is not None
+    assert chart["bucket_maxima"] == [[-40.0, 0.0]]
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_bucketed_chart_reserves_a_read_for_its_maxima_too(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    limits = get_read_limits()
+    budget = _RecordedBudget(limits.budget_bytes)
+    monkeypatch.setattr(dependencies, "_read_budget", budget)
+
+    # Act
+    _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+
+    # Assert
+    assert len(budget.reserved) == 2
+
+
+@pytest.mark.usefixtures("three_node")
+def test_maxima_too_large_to_read_are_left_out_and_a_note_says_so(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    read_value_plan = Project.read_value_plan
+
+    def refuse_every_timestep(self: Project, name: str, query: ValueQuery, **named: Any) -> Any:
+        if query.time.bucket_starts is None:
+            raise QueryTooLargeError("the answer holds too many numbers")
+        return read_value_plan(self, name, query, **named)
+
+    monkeypatch.setattr(Project, "read_value_plan", refuse_every_timestep)
+
+    # Act
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+
+    # Assert
+    (series,) = chart["values"]["series"]
+    assert series["values"] == [80.0, 100.0]
+    assert chart["bucket_maxima"] is None
+    (note,) = chart["notes"]
+    assert "the answer holds too many numbers" in note
+
+
+@pytest.mark.usefixtures("three_node")
+def test_maxima_refused_during_the_read_leave_the_chart_usable(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = Project.read_planned_values
+
+    def read(self: Project, plan: PlannedValues) -> Any:
+        if plan.query.time.bucket_starts is None:
+            raise QueryTooLargeError("maxima exceed the read budget")
+        return original(self, plan)
+
+    monkeypatch.setattr(Project, "read_planned_values", read)
+    chart = _content(call_tool("show_chart", {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time"]}))
+    assert chart["bucket_maxima"] is None
+    assert chart["values"]["series"][0]["values"] == [80, 100]
+    assert "maxima exceed the read budget" in chart["notes"][0]
+
+
+def test_bucket_maxima_cover_every_group_selected_by_the_bucket_means(call_tool: CallTool) -> None:
+    built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = ["t0", "t1", "t2"]
+    built.add_component("Bus", "bus")
+    for index in range(12):
+        built.add_component("Load", f"peak-{index}", bus="bus", p_set=[4, 0, 0])
+    built.add_component("Load", "steady", bus="bus", p_set=[0, 3, 3])
+    Project.create("aus").save_network(built, title="create network")
+
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {**_LOAD_IN_TWO_BUCKETS, "group_by": ["time", "component_type", "component"]},
+        )
+    )
+    assert chart["bucket_maxima"] == [[4, 0]] * 12
 
 
 def test_a_result_is_read_from_the_version_named_not_the_current_one(
@@ -386,6 +532,86 @@ def test_the_values_are_what_the_rest_api_answers_for_the_same_query(
     # Assert
     assert answer.status_code == 200, answer.text
     assert chart["values"] == answer.json()
+
+
+_GAS_AT_SA = {
+    "component_type": "Generator",
+    "conditions": [
+        {"key": "carrier", "operator": "in", "values": ["gas"]},
+        {"key": "bus", "operator": "in", "values": ["SA"]},
+    ],
+}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_filter_keeps_only_the_components_that_meet_its_conditions(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    query = {"expression": "Generator.marginal_cost", "group_by": ["component"]}
+
+    # Act
+    every = _content(call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column"}))
+    kept = _content(
+        call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column", "filter": _GAS_AT_SA})
+    )
+
+    # Assert
+    assert set(_find_group_values(every["values"])) == {
+        "sa_gas",
+        "sa_solar",
+        "vic_gas",
+        "vic_wind",
+    }
+    assert _find_group_values(kept["values"]) == {"sa_gas": 70.0}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_filter_answers_what_the_rest_api_answers_for_the_same_filter(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    query = {
+        "expression": "Generator.marginal_cost",
+        "group_by": ["component"],
+        "filter": {**_GAS_AT_SA, "match": "any"},
+    }
+
+    # Act
+    chart = _content(call_tool("show_chart", {**_NETWORK, **query, "chart_type": "column"}))
+    answer = TestClient(build_app()).post(
+        "/api/projects/aus/networks/grid/values:query",
+        json={**query, "limits": {"component": {"count": 100}}},
+    )
+
+    # Assert
+    assert answer.status_code == 200, answer.text
+    assert chart["values"] == answer.json()
+    assert set(_find_group_values(chart["values"])) == {"sa_gas", "sa_solar", "vic_gas"}
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_filter_of_a_key_its_type_does_not_hold_is_refused_and_names_the_key(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = call_tool(
+        "show_chart",
+        {
+            **_NETWORK,
+            "expression": "Generator.marginal_cost",
+            "chart_type": "column",
+            "group_by": ["component"],
+            "filter": {
+                "component_type": "Generator",
+                "conditions": [{"key": "colour", "operator": "in", "values": ["red"]}],
+            },
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "colour" in _text(result)
 
 
 @pytest.mark.usefixtures("three_node")

@@ -32,17 +32,21 @@ _FOOTPRINT_STATUS_FIELDS = ("RssAnon:", "RssShmem:", "VmSwap:")
 
 _ceiling_bytes: int | None = None
 
+_held_bytes_at_limit = 0
+
 
 def limit_memory(limit_bytes: int) -> int | None:
     """Answers the footprint ceiling for the starting process to watch, or None on
     Windows."""
-    global _ceiling_bytes
+    global _ceiling_bytes, _held_bytes_at_limit
+    held_bytes = read_process_memory_bytes()
+    _held_bytes_at_limit = held_bytes
     ceiling = _read_counted_size() + _HARD_LIMIT_FACTOR * limit_bytes
     if sys.platform == "win32":
         _limit_with_a_job_object(ceiling)
         _ceiling_bytes = ceiling
         return None
-    footprint_ceiling = read_footprint(os.getpid()) + limit_bytes
+    footprint_ceiling = held_bytes + limit_bytes
     _limit_with_rlimit(ceiling)
     _ceiling_bytes = ceiling
     return footprint_ceiling
@@ -55,6 +59,18 @@ def is_near_the_memory_limit() -> bool:
     if _ceiling_bytes is None:
         return False
     return _read_counted_size() + _NEAR_THE_LIMIT_BYTES >= _ceiling_bytes
+
+
+def read_held_memory_bytes() -> int:
+    """What this process holds above what it held when its memory limit applied, or all of
+    it with no limit: the commit charge on Windows, and the footprint elsewhere."""
+    return read_process_memory_bytes() - _held_bytes_at_limit
+
+
+def read_process_memory_bytes() -> int:
+    if sys.platform == "win32":
+        return _read_committed_size()
+    return read_footprint(os.getpid())
 
 
 def read_footprint(pid: int) -> int:

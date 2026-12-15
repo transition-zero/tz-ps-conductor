@@ -38,7 +38,7 @@ import { renameInLists } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
-import { removePath } from "@/lib/query-client";
+import { invalidatePath, removePath } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -194,9 +194,10 @@ export function OverviewHeader({
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
 				getListNetworksQueryKey(project),
-				getListRunsQueryKey({ project, network: renamed.name }),
 			])
 				void queryClient.invalidateQueries({ queryKey });
+			// Every run names its network, so a listing of one network is not enough.
+			void invalidatePath(queryClient, getListRunsQueryKey()[0]);
 		} finally {
 			// After the navigation, so the crumb reads the name being saved until the URL
 			// carries it.

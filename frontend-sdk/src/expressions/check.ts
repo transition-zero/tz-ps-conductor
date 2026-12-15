@@ -377,17 +377,27 @@ function sharedWindow(
 	}
 	if (left.window !== undefined && right.window !== undefined) {
 		throw refuse("window_and_window", where, {
-			left: left.window,
-			right: right.window,
+			left: windowNoun(left.window),
+			right: windowNoun(right.window),
 		});
 	}
 	const [windowed, other] =
 		left.window !== undefined ? [left, right] : [right, left];
 	const window = windowed.window ?? "";
 	if (other.time) {
-		throw refuse("window_and_timesteps", where, { window });
+		throw refuse("window_and_timesteps", where, {
+			each: windowNoun(window),
+			window,
+		});
 	}
 	return window;
+}
+
+// What follows "for each" in a message.
+function windowNoun(window: string): string {
+	return PERIODS.includes(window)
+		? window
+		: messages.checks.rolling_window.replaceAll("{window}", window);
 }
 
 function checkCall(
@@ -451,7 +461,7 @@ function checkCall(
 	const collapsesTime = shape.time && over?.name !== "components";
 	if (collapsesTime && shape.window !== undefined) {
 		throw refuse("window_reduced", node, {
-			window: shape.window,
+			each: windowNoun(shape.window),
 			function: fn,
 		});
 	}
@@ -500,9 +510,6 @@ function refuseOver(
 	}
 	if (derived) {
 		throw refuse("window_in_derived", over, { window });
-	}
-	if (over.name === ROLLING) {
-		throw refuse("rolling_not_yet", over);
 	}
 }
 

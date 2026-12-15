@@ -67,7 +67,7 @@ _SHARED_GLYPH = "a glyph every framework shares"
 # By file, the one word or phrase that may stay, and why. The rest of its text is scanned.
 _ALLOWED: dict[str, dict[str, str]] = {
     "libs/tz_ps_models/src/tz_ps_models/run_values.py": {"bus": _STORED_COLUMN},
-    "libs/tz_ps_solver_support/src/tz_ps_solver_support/_output_handover.py": {
+    "libs/tz_ps_solver_support/src/tz_ps_solver_support/_run_value_parts.py": {
         "bus": _STORED_COLUMN
     },
     f"{_WAREHOUSE}/_run_values.py": {"bus": _STORED_COLUMN},

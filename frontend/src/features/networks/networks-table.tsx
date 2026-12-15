@@ -16,6 +16,7 @@ import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
 import { QuickLook } from "@/features/networks/quick-look";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
+import { readLastSolve } from "@/features/networks/utils";
 import type { UsageEvents } from "@/features/product-tips/events";
 import { trackGrid } from "@/features/product-tips/grid-usage";
 import { track } from "@/features/product-tips/track";
@@ -218,7 +219,7 @@ export function NetworksTable({
 				...fill(130),
 				valueGetter: ({ data }) => data,
 				comparator: (a: NetworkSummary, b: NetworkSummary) =>
-					words[a.status].localeCompare(words[b.status]),
+					words[readLastSolve(a)].localeCompare(words[readLastSolve(b)]),
 				cellRenderer: LastSolveCell,
 			},
 			{

@@ -6,10 +6,16 @@ import {
 	type UseQueryResult,
 	useQuery,
 } from "@tanstack/react-query";
-import { callAt } from "@tz-ps-conductor/sdk/expressions/call-at";
+import {
+	callAt,
+	rollingSizeAt,
+} from "@tz-ps-conductor/sdk/expressions/call-at";
 import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
 import { referenceAt } from "@tz-ps-conductor/sdk/expressions/reference";
-import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
+import {
+	type ExpressionMode,
+	ROLLING,
+} from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	ConstraintCheckProblem,
 	ExpressionPreview,
@@ -20,6 +26,7 @@ import {
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { Fragment, type ReactNode, useMemo } from "react";
+import { stepHours } from "@/components/chart/time";
 import { componentTypeQueryOptions } from "@/features/components/utils";
 import { ExpressionProblemsFailure } from "@/features/expressions/expression-problems";
 import { readingOf } from "@/features/expressions/reading";
@@ -52,7 +59,7 @@ export function ExpressionReference({
 }: {
 	/** Prefixes the ids of "At the cursor" and "Matches", which describe the box. */
 	id: string;
-	network: Pick<Network, "framework">;
+	network: Pick<Network, "framework" | "timesteps">;
 	mode: ExpressionMode;
 	text: string;
 	/** In UTF-16 units, as the textarea counts. */
@@ -85,6 +92,16 @@ export function ExpressionReference({
 		retry: false,
 	});
 	const call = useMemo(() => callAt(text, cursor), [text, cursor]);
+	// A window is a constraint's alone.
+	const rolling = useMemo(
+		() => (mode === "constraint" ? rollingSizeAt(text, cursor) : undefined),
+		[text, cursor, mode],
+	);
+	const { timesteps } = network;
+	const hours = useMemo(
+		() => (timesteps === undefined ? undefined : stepHours(timesteps)),
+		[timesteps],
+	);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: reference !== undefined,
@@ -149,8 +166,26 @@ export function ExpressionReference({
 
 	return (
 		<div className="flex flex-col gap-3 empty:hidden">
-			{(reading !== undefined || signature !== undefined) && (
+			{(reading !== undefined ||
+				signature !== undefined ||
+				rolling !== undefined) && (
 				<Panel id={`${id}-cursor`} label={t`At the cursor`}>
+					{rolling !== undefined && (
+						<div>
+							<p className="font-mono text-xs">
+								{ROLLING}({rolling})
+							</p>
+							<p className="text-muted-foreground">
+								{hours === undefined
+									? plural(rolling, {
+											one: "# timestep.",
+											other: "# timesteps.",
+										})
+									: t`${plural(rolling, { one: "# timestep", other: "# timesteps" })} (${plural(Math.round(rolling * hours * 100) / 100, { one: "# hour", other: "# hours" })}).`}{" "}
+								{t`A window starts at each timestep, and one that the last timestep cuts short has no row.`}
+							</p>
+						</div>
+					)}
 					{call !== undefined && signature !== undefined && (
 						<div>
 							<p className="font-mono text-xs">

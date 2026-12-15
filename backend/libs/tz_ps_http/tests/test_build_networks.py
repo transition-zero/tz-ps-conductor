@@ -219,7 +219,7 @@ def test_copy_network_saves_the_source_as_version_1_of_a_new_network(call_tool: 
 
 
 def test_a_netcdf_file_in_the_import_folder_imports_as_version_1(
-    call_tool: CallTool, import_folder: Path
+    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
 ) -> None:
     # Arrange
     discover_frameworks()
@@ -234,13 +234,7 @@ def test_a_netcdf_file_in_the_import_folder_imports_as_version_1(
             {"project": "iberia", "name": "baseline", "path": str(file), "framework": "PyPSA"},
         )
     )
-    ended = started
-    for _ in range(10):
-        ended = _content(
-            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
-        )
-        if ended["status"] not in ("queued", "running"):
-            break
+    ended = _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
 
     # Assert
     assert ended["status"] == "succeeded", ended["detail"]
@@ -573,7 +567,9 @@ def test_add_components_answers_the_first_component_it_cannot_add(
     assert "finite" not in refusal
 
 
-def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folder: Path) -> None:
+def test_a_refused_import_answers_its_problems(
+    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
+) -> None:
     # Arrange
     import pandas as pd
     import pypsa
@@ -600,13 +596,7 @@ def test_a_refused_import_answers_its_problems(call_tool: CallTool, import_folde
             },
         )
     )
-    ended = started
-    for _ in range(10):
-        ended = _content(
-            call_tool("get_import", {"import_id": started["import_id"], "wait_seconds": 30})
-        )
-        if ended["status"] not in ("queued", "running"):
-            break
+    ended = _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
 
     # Assert
     assert ended["status"] == "failed"
@@ -623,6 +613,31 @@ def _import_file(call_tool: CallTool, call_until_ended: CallTool, path: str) -> 
         )
     )
     return _content(call_until_ended("get_import", {"import_id": started["import_id"]}))
+
+
+def test_the_import_of_a_solved_file_keeps_its_results(
+    call_tool: CallTool, call_until_ended: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    import pandas as pd
+    import pypsa
+
+    discover_frameworks()
+    _content(call_tool("create_project", {"name": "iberia"}))
+    network = pypsa.Network(name="solved")
+    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="h")))
+    network.add("Bus", "b0")
+    network.add("Generator", "gas", bus="b0", p_nom=50.0)
+    network.generators_t["p"] = pd.DataFrame({"gas": [10.0, 20.0, 30.0]}, index=network.snapshots)
+    network.export_to_netcdf(import_folder / "solved.nc")
+
+    # Act
+    ended = _import_file(call_tool, call_until_ended, "solved.nc")
+
+    # Assert
+    assert ended["status"] == "succeeded", ended["detail"]
+    assert ended["warnings"] == []
+    assert Project.get("iberia").has_results("imported")
 
 
 def test_the_import_of_values_that_are_not_finite_keeps_them_and_counts_them(

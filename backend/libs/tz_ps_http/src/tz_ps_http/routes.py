@@ -93,14 +93,12 @@ from tz_ps_models import (
     ProjectRecord,
     ReferenceStrength,
     Run,
-    RunInput,
     SavedStepOutput,
     SeriesAggregate,
     SeriesIndex,
     StepPreview,
     StepRecord,
     StorableText,
-    StoredVersionInput,
     TypeColumns,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -128,7 +126,7 @@ from tz_ps_ports import (
     ObjectStore,
     SeekableBinaryStream,
 )
-from tz_ps_runner import Runner
+from tz_ps_runner import Runner, RunNetworkNames
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
@@ -285,6 +283,7 @@ from tz_ps_http.results import (
 from tz_ps_http.segments import (
     WorkflowNameSegment,
     parse_if_match,
+    parse_project_query,
     parse_project_segment,
     parse_version_query,
 )
@@ -467,6 +466,7 @@ DescriptionsQuery = Annotated[bool, Query()]
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
 VersionDescriptionQuery = Annotated[StorableText | None, Query()]
 SearchQuery = Annotated[StorableText, Query()]
+ProjectQuery = Annotated[str | None, Depends(parse_project_query)]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -690,8 +690,8 @@ _NETWORK_ORDERS = {
     tags=["networks"],
     description=(
         "List every project's networks in `sort` order, ties by project then name, only "
-        "those whose name holds `search` in any case. A summary carries no time axis, "
-        "metadata or constraints."
+        "those in `project` when it is given, and only those whose name holds `search` in "
+        "any case. A summary carries no time axis, metadata or constraints."
     ),
 )
 def list_all_networks(
@@ -701,18 +701,21 @@ def list_all_networks(
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
     search: SearchQuery = "",
+    project: ProjectQuery = None,
 ) -> schemas.NetworkSummaryPage:
     page = projects.list_network_summaries(
-        _NETWORK_ORDERS[sort], search=search.strip(), limit=limit, offset=offset
+        _NETWORK_ORDERS[sort],
+        project=project,
+        search=search.strip(),
+        limit=limit,
+        offset=offset,
     )
-    unfinished = {
-        key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
-        for key, status in runner.read_unfinished_run_statuses(page.items).items()
+    latest = {
+        key: _RUN_STATUS_BY_JOB_STATUS[status]
+        for key, status in runner.read_latest_run_statuses(page.items).items()
     }
     return schemas.NetworkSummaryPage(
-        items=[
-            _build_network_summary(summary, unfinished.get(summary.key)) for summary in page.items
-        ],
+        items=[_build_network_summary(summary, latest.get(summary.key)) for summary in page.items],
         total=page.total,
         limit=limit,
         offset=offset,
@@ -2399,14 +2402,8 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-_UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
-    JobStatus.SUBMITTED: schemas.UnfinishedRunStatus.QUEUED,
-    JobStatus.RUNNING: schemas.UnfinishedRunStatus.RUNNING,
-}
-
-
 def _build_network_summary(
-    summary: NetworkSummary, unfinished_run_status: schemas.UnfinishedRunStatus | None
+    summary: NetworkSummary, latest_run_status: schemas.RunStatus | None
 ) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
         project=serialize_project_name(summary.key.project),
@@ -2416,7 +2413,7 @@ def _build_network_summary(
         updated_at=summary.updated_at,
         version_id=summary.version_id,
         status=summary.status,
-        unfinished_run_status=unfinished_run_status,
+        latest_run_status=latest_run_status,
         component_counts=_count_components_by_url_token(
             summary.framework_name, summary.component_counts
         ),
@@ -4848,7 +4845,7 @@ def create_run(
     )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     view = runner.get_run_view(submitted.run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_run_resource(view.run, view.latest_attempt, runner.read_run_network_names())
 
 
 @router.get(
@@ -4859,7 +4856,9 @@ def create_run(
     tags=["runs"],
     description=(
         "One page of the runs, newest first. `project` keeps one project's runs, and "
-        "`network` beside it one network's; `network` without `project` is refused."
+        "`network` beside it one network's; `network` without `project` is refused. A "
+        "run names its network under the names that network holds now, so a rename "
+        "since the run was submitted answers the new names."
     ),
 )
 def list_runs(
@@ -4871,8 +4870,9 @@ def list_runs(
 ) -> schemas.RunPage:
     run_filter = _build_run_filter(project, network)
     views = runner.list_runs(run_filter, offset=offset, limit=limit)
+    names = runner.read_run_network_names()
     return schemas.RunPage(
-        items=[_build_run_resource(view.run, view.latest_attempt) for view in views],
+        items=[_build_run_resource(view.run, view.latest_attempt, names) for view in views],
         total=runner.read_run_count(run_filter),
         limit=limit,
         offset=offset,
@@ -4904,7 +4904,7 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_run_resource(view.run, view.latest_attempt, runner.read_run_network_names())
 
 
 @router.post(
@@ -4925,7 +4925,7 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
 def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     runner.cancel(run_id)
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_run_resource(view.run, view.latest_attempt, runner.read_run_network_names())
 
 
 @router.get(
@@ -5141,13 +5141,13 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
+def _build_run_resource(run: Run, attempt: Job, names: RunNetworkNames) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
-        network=_build_run_network(run.input),
+        network=_build_run_network(run, names),
         output_version_id=run.output_version_id,
         submitted_at=run.created_at,
         started_at=attempt.started_at,
@@ -5161,10 +5161,10 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
     )
 
 
-def _build_run_network(input: RunInput) -> NetworkRef | None:
-    if not isinstance(input, StoredVersionInput):
+def _build_run_network(run: Run, names: RunNetworkNames) -> NetworkRef | None:
+    network = names.find_current_reference(run)
+    if network is None:
         return None
-    network = input.network
     return network.model_copy(update={"project": serialize_project_name(network.project)})
 
 

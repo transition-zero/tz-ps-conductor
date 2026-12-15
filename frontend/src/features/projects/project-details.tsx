@@ -10,6 +10,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useId, useState } from "react";
 import { LastSolve } from "@/features/networks/last-solve";
+import {
+	isLastSolveOnTheVersion,
+	readLastSolve,
+} from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRenameProject } from "@/features/projects/use-rename-project";
@@ -61,7 +65,7 @@ export function ProjectDetails({
 	const [saving, setSaving] = useState(false);
 	const neverSolved =
 		lastUpdated === null ||
-		(lastUpdated?.unfinished_run_status ?? lastUpdated?.status) === "not_run";
+		(lastUpdated !== undefined && readLastSolve(lastUpdated) === "not_run");
 
 	return (
 		<Drawer
@@ -157,7 +161,7 @@ export function ProjectDetails({
 									lastUpdated && (
 										<>
 											<LastSolve network={lastUpdated} />
-											{lastUpdated.status !== "not_run" &&
+											{isLastSolveOnTheVersion(lastUpdated) &&
 												t({
 													context: "Last solve, after its status",
 													message: ` · ${relative(lastUpdated.updated_at)}`,

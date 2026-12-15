@@ -123,6 +123,14 @@ def test_two_stored_spellings_of_one_type_answer_one_series(
     assert answered == {"loads": {"p_set": {"north": expected}}}
 
 
+def test_a_comparison_uses_each_versions_selected_type_spelling(tmp_path: Path) -> None:
+    before = _build_read(_OTHER_CASE, tmp_path)
+    after = _build_read(_OTHER_CASE + _DECLARED, tmp_path)
+    (difference,) = read_series_value_differences(before, after)
+    assert difference.changed_count == 2
+    assert difference.mean_difference == -6
+
+
 def test_one_stored_spelling_of_each_type_answers_each_series(tmp_path: Path) -> None:
     # Arrange
     read = _build_read([*_DECLARED, *_GENERATOR], tmp_path)
