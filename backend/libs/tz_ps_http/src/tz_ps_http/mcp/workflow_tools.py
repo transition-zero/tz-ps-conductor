@@ -8,7 +8,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
-from tz_ps_datawarehouse import WorkflowRunFilter
+from tz_ps_datawarehouse import WorkflowAlreadyExistsError, WorkflowNotFoundError, WorkflowRunFilter
 from tz_ps_models import (
     StorableText,
     VersionId,
@@ -17,18 +17,23 @@ from tz_ps_models import (
     WorkflowVersionInfo,
 )
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
+from tz_ps_workflow.errors import WorkflowError
 
 from tz_ps_conductor.dependencies import get_workflow_run_store
 from tz_ps_http import schemas
 from tz_ps_http.errors import InvalidWorkflowError, UnreadableWorkflowError
 from tz_ps_http.mcp.errors import (
     CheckTooLargeError,
+    CopyVersionsDisagreeError,
     CurrentVersionRestoreError,
     FormNamesAnotherWorkflowError,
     NodeNotInWorkflowError,
     NodesTooLargeError,
     NodeTooLargeError,
+    RenameToOwnNameError,
     ResponseTooLargeError,
+    StaleWorkflowVersionError,
+    UnguardedCurrentCopyError,
     UnreadableFormError,
     VersionTooLargeError,
     WorkflowAnswerTooLargeError,
@@ -51,7 +56,6 @@ from tz_ps_http.schemas import MAX_PAGE_LIMIT
 from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm
 from tz_ps_http.workflow_reads import (
-    build_form_or_reason,
     build_stored_form_or_reason,
     build_workflow_check,
     read_latest_run_name,
@@ -62,6 +66,7 @@ from tz_ps_http.workflow_replay import build_workflow
 from tz_ps_http.workflow_writes import copy_under_a_named_destination, read_the_copy_precondition
 
 _BRANCHES = ("then", "otherwise", "body")
+_ELLIPSIS = "…"
 
 _StoredVersionId = Annotated[str, Field(pattern=STORED_VERSION_PATTERN)]
 
@@ -198,7 +203,8 @@ class WorkflowWrite(TypedDict):
     """``form`` is left out with ``form_omitted`` after a restore, when the answer would be
     over the response cap, and when the version does not convert to a form, which
     ``form_reason`` explains. ``title`` is left out (``title_omitted``) when the answer
-    would be over the cap without a form."""
+    would be over the cap without a form, and then ``form_reason`` is cut short, or left
+    out."""
 
     project: str
     name: str
@@ -413,19 +419,21 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
             workflows = ProjectWorkflows.get(project)
             current = validate_current_workflow_version(workflows, workflow, expected_version_id)
-            form, reason = build_form_or_reason(workflows, workflow, current)
-            if form is None:
-                raise UnreadableWorkflowError(workflow, reason or "")
-            renamed = form.model_copy(update={"name": to_name})
-            stored = run_and_locate_document_refusals(
-                lambda: workflows.save(
-                    build_workflow(renamed),
-                    title=f"rename to {to_name}",
-                    description=build_version_note(ctx),
-                    expected_version_id=current,
-                    moved_from=workflow,
+            if to_name == workflow:
+                raise RenameToOwnNameError(workflow)
+            read = _open_with_a_form(workflows, workflow, current)
+            with _raise_a_moved_head_over_a_taken_name(workflows, workflow, current):
+                # The parsed code, not its form: the form writes an Enum given to a parameter
+                # that also takes a str as the bare value, so the step would receive the str.
+                stored = run_and_locate_document_refusals(
+                    lambda: workflows.save(
+                        read.workflow.copy(name=to_name),
+                        title=f"rename to {to_name}",
+                        description=build_version_note(ctx),
+                        expected_version_id=current,
+                        moved_from=workflow,
+                    )
                 )
-            )
         return _build_write_answer(cap, project, stored)
 
     @server.tool(annotations=CREATES)
@@ -440,10 +448,12 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         """Store a version of the workflow as the first version of a new workflow named
         ``to_name``. ``version_id`` names the version to copy; without it the copy takes
         the current version, and ``expected_version_id``, the version_id you last read, is
-        required and must still be current. The copy takes the source version's title
-        unless ``title`` is given.
+        required and must still be current. With ``version_id``, leave
+        ``expected_version_id`` out or send the same id. The copy takes the source
+        version's title unless ``title`` is given.
         """
         with raise_refusals_as_tool_errors():
+            _validate_the_copy_guard(version_id, expected_version_id)
             body = schemas.StoredWorkflowCopy(name=to_name, version_id=version_id, title=title)
             stored = copy_under_a_named_destination(
                 ProjectWorkflows.get(project),
@@ -474,7 +484,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                 workflow, VersionId(version_id), expected_version_id=current, title=title
             )
         facts = _build_write_facts(project, record.key.name, record.version, record.version_count)
-        return build_result({**facts, "form_omitted": True})
+        return _build_capped_write_answer(cap, facts, None, None)
 
 
 @contextmanager
@@ -487,20 +497,94 @@ def _raise_check_refusals_as_unsaved() -> Iterator[None]:
         ) from refusal
 
 
-def _build_write_answer(cap: ResponseCap, project: str, stored: StoredWorkflow) -> CallToolResult:
-    """The version is stored by now, so nothing here may turn it into an error: a form
-    over the cap, or one that does not convert, is left out instead."""
-    facts = _build_write_facts(project, stored.key.name, stored.version, stored.version_count)
-    if calculate_response_bytes(facts) > cap.max_bytes:
-        facts = {key: value for key, value in facts.items() if key != "title"}  # type: ignore[assignment]
-        facts["title_omitted"] = True
+def _open_with_a_form(
+    workflows: ProjectWorkflows, name: str, version_id: VersionId
+) -> StoredWorkflow:
+    try:
+        stored = workflows.open(name, version_id=version_id)
+    except WorkflowError as unreadable:
+        raise UnreadableWorkflowError(name, str(unreadable)) from unreadable
     form, reason = build_stored_form_or_reason(stored)
     if form is None:
-        return build_result({**facts, "form_omitted": True, "form_reason": reason or ""})
-    whole: WorkflowWrite = {**facts, "form": form.model_dump(mode="json")}
-    if calculate_response_bytes(whole) <= cap.max_bytes:
-        return build_result(whole)
-    return build_result({**facts, "form_omitted": True})
+        raise UnreadableWorkflowError(name, reason or "")
+    return stored
+
+
+@contextmanager
+def _raise_a_moved_head_over_a_taken_name(
+    workflows: ProjectWorkflows, name: str, expected: VersionId
+) -> Iterator[None]:
+    """The warehouse refuses a taken destination before it compares the source's head, so
+    a head that moved after the tool's own check would otherwise be reported as the name
+    alone, and the client would retry the stale version under another name."""
+    try:
+        yield
+    except WorkflowAlreadyExistsError as taken:
+        try:
+            head = workflows.get_record(name).version.version_id
+        except WorkflowNotFoundError:
+            raise taken from None
+        if head != expected:
+            raise StaleWorkflowVersionError(name, str(expected), str(head)) from taken
+        raise
+
+
+def _validate_the_copy_guard(version_id: str | None, expected: str | None) -> None:
+    """Checked before ``read_the_copy_precondition``, whose refusals speak of If-Match."""
+    if version_id is None and expected is None:
+        raise UnguardedCurrentCopyError
+    if version_id is not None and expected is not None and expected != version_id:
+        raise CopyVersionsDisagreeError(version_id, expected)
+
+
+def _build_write_answer(cap: ResponseCap, project: str, stored: StoredWorkflow) -> CallToolResult:
+    form, reason = build_stored_form_or_reason(stored)
+    facts = _build_write_facts(project, stored.key.name, stored.version, stored.version_count)
+    return _build_capped_write_answer(cap, facts, form, reason)
+
+
+def _build_capped_write_answer(
+    cap: ResponseCap, facts: WorkflowWrite, form: WorkflowForm | None, reason: str | None
+) -> CallToolResult:
+    """The version is stored by now, so nothing here may turn it into an error. The form,
+    then the title, then ``form_reason`` give way to the cap; the version facts never do."""
+    answer: dict[str, Any] = dict(facts)
+    for answer in _iterate_write_answers(facts, form, reason, cap.max_bytes):
+        if calculate_response_bytes(answer) <= cap.max_bytes:
+            break
+    return build_result(answer)
+
+
+def _iterate_write_answers(
+    facts: WorkflowWrite, form: WorkflowForm | None, reason: str | None, max_bytes: int
+) -> Iterator[dict[str, Any]]:
+    """Each answer slimmer than the one before."""
+    if form is not None:
+        yield {**facts, "form": form.model_dump(mode="json")}
+    omitted: dict[str, Any] = {**facts, "form_omitted": True}
+    if reason is not None:
+        omitted["form_reason"] = reason
+    yield omitted
+    untitled = {key: value for key, value in omitted.items() if key != "title"}
+    untitled["title_omitted"] = True
+    yield untitled
+    if reason is None:
+        return
+    shorter = _build_answer_with_a_shorter_reason(untitled, max_bytes)
+    if shorter is not None:
+        yield shorter
+    yield {key: value for key, value in untitled.items() if key != "form_reason"}
+
+
+def _build_answer_with_a_shorter_reason(
+    answer: dict[str, Any], max_bytes: int
+) -> dict[str, Any] | None:
+    """Cutting a byte of the reason cuts at least a byte of the JSON, so the answer fits."""
+    reason = answer["form_reason"].encode()
+    kept = len(reason) - (calculate_response_bytes(answer) - max_bytes) - len(_ELLIPSIS.encode())
+    if kept <= 0:
+        return None
+    return {**answer, "form_reason": reason[:kept].decode(errors="ignore") + _ELLIPSIS}
 
 
 def _build_write_facts(

@@ -160,11 +160,10 @@ def validate_current_version(owner: Project, network: str, expected: str) -> Ver
 def validate_current_workflow_version(
     workflows: ProjectWorkflows, workflow: str, expected: str
 ) -> VersionId:
-    """``validate_current_version`` for a stored workflow."""
     current = workflows.get_record(workflow).version.version_id
     if VersionId(expected) != current:
         raise StaleWorkflowVersionError(workflow, expected, str(current))
-    return VersionId(current)
+    return current
 
 
 def as_version_id(version_id: str | None) -> VersionId | None:
@@ -300,7 +299,7 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         raise ToolError(
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))
         ) from failure
-    if isinstance(failure, WorkflowChangedError) and failure.expected != VersionId.LATEST:
+    if isinstance(failure, WorkflowChangedError):
         raise ToolError(
             str(
                 StaleWorkflowVersionError(

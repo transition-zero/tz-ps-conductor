@@ -230,6 +230,27 @@ class CurrentVersionRestoreError(McpError):
         )
 
 
+class RenameToOwnNameError(McpError):
+    def __init__(self, workflow: str) -> None:
+        super().__init__(f"the workflow is already named {workflow!r}")
+
+
+class UnguardedCurrentCopyError(McpError):
+    def __init__(self) -> None:
+        super().__init__(
+            "copy_workflow of the current version requires expected_version_id (the "
+            "version_id you last read); leave version_id unset to copy the current version"
+        )
+
+
+class CopyVersionsDisagreeError(McpError):
+    def __init__(self, version_id: str, expected: str) -> None:
+        super().__init__(
+            f"the copy takes version {version_id} and expected_version_id is {expected}; with "
+            "version_id, leave expected_version_id out or send the same id"
+        )
+
+
 class WorkflowRefusedError(McpError):
     def __init__(
         self, location: str, detail: str, step_id: str | None, parameter: str | None

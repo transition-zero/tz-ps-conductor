@@ -264,7 +264,9 @@ workflow. restore_workflow_version stores an earlier version's code on top.
 Every write but create_workflow, and a copy that names its `version_id`, takes
 `expected_version_id`: the `version_id` you last read. It is refused, naming the current
 version, when the workflow has moved on since, so read it again rather than write over
-another person's save. Each write that succeeds stores one version, even a save of the
+another person's save. copy_workflow of the current version requires
+`expected_version_id`; with `version_id`, leave `expected_version_id` out or send the
+same id. Each write that succeeds stores one version, even a save of the
 form you read; a form the check refuses saves nothing. A write answers its version and,
 when it fits, the form it stored.
 

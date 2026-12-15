@@ -12,8 +12,10 @@ from tz_ps_http.app import build_app
 from tz_ps_http.errors import UnconvertibleGraphError
 from tz_ps_http.mcp import tool_support
 from tz_ps_models import VersionId
+from tz_ps_testing import workflow_steps
 from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow
-from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
+from tz_ps_testing.workflow_steps import Fuel
+from tz_ps_workflow import Output, ProjectWorkflows, StoredWorkflow, Var, Workflow
 
 from tz_ps_conductor import Project
 
@@ -190,35 +192,51 @@ def test_save_workflow_refuses_a_stale_version_before_it_checks_the_form(
     assert f"is at version {second}, not {first}" in _read_refusal(result)
 
 
-def test_save_workflow_refuses_a_save_that_lands_after_its_own_check(
-    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("tool", "arguments", "method"),
+    [
+        ("save_workflow", {"form": RAISE_GAS_FORM}, "save"),
+        ("rename_workflow", {"to_name": "raise-gas-2"}, "save"),
+        ("restore_workflow_version", {"version_id": "first"}, "restore_version"),
+    ],
+)
+def test_a_workflow_write_refuses_a_write_that_lands_after_its_own_check(
+    call_tool: CallTool,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+    method: str,
 ) -> None:
     # Arrange
-    stored = _store()
+    first, second = _store_twice()
     saved_by_the_library = ProjectWorkflows.save
+    written_by_the_library = getattr(ProjectWorkflows, method)
     meanwhile: list[str] = []
 
-    def save_another_first(self: ProjectWorkflows, *args: Any, **kwargs: Any) -> StoredWorkflow:
+    def save_another_first(self: ProjectWorkflows, *args: Any, **kwargs: Any) -> object:
         if not meanwhile:
             other = saved_by_the_library(
                 self,
                 build_raise_gas_workflow(_NAME),
                 title="in the editor",
-                expected_version_id=VersionId(stored.version.version_id),
+                expected_version_id=VersionId(second),
             )
             meanwhile.append(other.version.version_id)
-        return saved_by_the_library(self, *args, **kwargs)
+        return written_by_the_library(self, *args, **kwargs)
 
-    monkeypatch.setattr(ProjectWorkflows, "save", save_another_first)
+    monkeypatch.setattr(ProjectWorkflows, method, save_another_first)
+    sent = {key: first if value == "first" else value for key, value in arguments.items()}
 
     # Act
-    result = _save(call_tool, stored.version.version_id)
+    result = call_tool(
+        tool, {"project": _PROJECT, "workflow": _NAME, "expected_version_id": second, **sent}
+    )
 
     # Assert
-    assert result.is_error
     [other] = meanwhile
-    assert f"is at version {other}, not {stored.version.version_id}" in _read_text(result)
-    assert _count_versions() == 2
+    assert f"is at version {other}, not {second}" in _read_refusal(result)
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+    assert _count_versions() == 3
 
 
 def test_save_workflow_refuses_a_form_that_names_another_workflow(call_tool: CallTool) -> None:
@@ -367,6 +385,88 @@ def test_rename_workflow_refuses_a_workflow_whose_code_does_not_read_back(
     assert [record.key.name for record in _workflows().list()] == [_NAME]
 
 
+def _rename(call_tool: CallTool, expected: str, to_name: str = "raise-gas-2") -> CallToolResult:
+    return call_tool(
+        "rename_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": expected,
+            "to_name": to_name,
+        },
+    )
+
+
+def test_rename_workflow_keeps_an_argument_the_form_would_write_as_another_value(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    built = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", workflow_steps.load, Var("base"))
+        .add_step("describe", workflow_steps.set_description, Output("load"), Fuel.GAS)
+    )
+    stored = _workflows().add(built, title="First")
+
+    # Act
+    result = _rename(call_tool, stored.version.version_id)
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    assert "description=Fuel.GAS" in _workflows().read_code("raise-gas-2")
+
+
+def test_rename_workflow_refuses_its_own_name_before_it_reads_the_form(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+
+    def refuse(_graph: object) -> object:
+        raise UnconvertibleGraphError("two packages announce the step 'workflow.load'")
+
+    monkeypatch.setattr("tz_ps_http.workflow_reads.build_workflow_form", refuse)
+
+    # Act
+    result = _rename(call_tool, stored.version.version_id, to_name=_NAME)
+
+    # Assert
+    assert _read_refusal(result) == f"the workflow is already named {_NAME!r}"
+    assert _count_versions() == 1
+
+
+def test_rename_workflow_onto_a_taken_name_answers_a_head_that_moved_since_its_check(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    _store("raise-gas-2")
+    saved_by_the_library = ProjectWorkflows.save
+    meanwhile: list[str] = []
+
+    def save_another_first(self: ProjectWorkflows, *args: Any, **kwargs: Any) -> StoredWorkflow:
+        if not meanwhile:
+            other = saved_by_the_library(
+                self,
+                build_raise_gas_workflow(_NAME),
+                title="in the editor",
+                expected_version_id=VersionId(stored.version.version_id),
+            )
+            meanwhile.append(other.version.version_id)
+        return saved_by_the_library(self, *args, **kwargs)
+
+    monkeypatch.setattr(ProjectWorkflows, "save", save_another_first)
+
+    # Act
+    result = _rename(call_tool, stored.version.version_id)
+
+    # Assert
+    [other] = meanwhile
+    assert f"is at version {other}, not {stored.version.version_id}" in _read_refusal(result)
+    assert _count_versions() == 2
+
+
 def test_copy_workflow_of_the_current_version_stores_a_new_workflow(call_tool: CallTool) -> None:
     # Arrange
     stored = _store()
@@ -432,7 +532,35 @@ def test_copy_workflow_of_the_current_version_requires_the_version_it_read(
     )
 
     # Assert
-    assert result.is_error
+    assert _read_refusal(result) == (
+        "copy_workflow of the current version requires expected_version_id (the version_id "
+        "you last read); leave version_id unset to copy the current version"
+    )
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+
+
+def test_copy_workflow_of_a_named_version_refuses_another_version_it_read(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "copy_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "to_name": "raise-gas-2",
+            "version_id": first,
+            "expected_version_id": second,
+        },
+    )
+
+    # Assert
+    text = _read_refusal(result)
+    assert "with version_id, leave expected_version_id out or send the same id" in text
+    assert "If-Match" not in text
     assert [record.key.name for record in _workflows().list()] == [_NAME]
 
 
@@ -716,5 +844,63 @@ def test_a_write_whose_title_is_over_the_cap_leaves_the_title_out_and_still_answ
     saved = capped.structured_content
     assert saved["title_omitted"] is True
     assert "title" not in saved
+    assert saved["form_omitted"] is True
+    assert saved["version_id"] == _workflows().get_record(_NAME).version.version_id
+
+
+def test_a_restore_whose_title_is_over_the_cap_leaves_the_title_out_and_still_answers_the_version(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first, second = _store_twice()
+
+    # Act
+    result = call_tool(
+        "restore_workflow_version",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "version_id": first,
+            "expected_version_id": second,
+            "title": "t" * 2_000,
+        },
+        max_response_bytes=500,
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    restored = result.structured_content
+    assert tool_support.calculate_response_bytes(restored) <= 500
+    assert restored["title_omitted"] is True
+    assert restored["version_id"] == _workflows().get_record(_NAME).version.version_id
+
+
+def test_a_write_whose_form_reason_is_over_the_cap_still_answers_the_version_within_it(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+
+    def refuse(_graph: object) -> object:
+        raise UnconvertibleGraphError("r" * 2_000)
+
+    monkeypatch.setattr("tz_ps_http.workflow_reads.build_workflow_form", refuse)
+
+    # Act
+    result = call_tool(
+        "save_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "expected_version_id": stored.version.version_id,
+            "form": RAISE_GAS_FORM,
+        },
+        max_response_bytes=500,
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    saved = result.structured_content
+    assert tool_support.calculate_response_bytes(saved) <= 500
     assert saved["form_omitted"] is True
     assert saved["version_id"] == _workflows().get_record(_NAME).version.version_id

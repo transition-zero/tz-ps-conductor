@@ -106,7 +106,7 @@ run tools' `_CANCELS`).
 |---|---|---|---|
 | `create_workflow` | CREATES | `project`, `form`, `title = "create"`, `description?` | `ProjectWorkflows.add`. The name is the form's `name`. No version guard, as an HTTP create takes none. Refused with `workflow-exists`. |
 | `save_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `form`, `title = "save"` | `ProjectWorkflows.save`. The form's `name` must be `workflow`; a form that names another is refused, pointing at `rename_workflow` (Decision 7). |
-| `rename_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `to_name` | A save of the version read under the new name (`save(…, moved_from=workflow)`), so the history moves with it, and its runs follow because a run reads under the name its stored workflow has now (Decision 7). |
+| `rename_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `to_name` | A save of the version read under the new name (`save(…, moved_from=workflow)`), so the history moves with it, and its runs follow because a run reads under the name its stored workflow has now (Decision 7). It saves the parsed code, not the form, which may not hold every argument exactly; the form need only read back. Its own name is refused. |
 | `copy_workflow` | CREATES | `project`, `workflow`, `to_name`, `version_id?`, `expected_version_id?` | `ProjectWorkflows.copy`, with the HTTP route's precondition (`_read_the_copy_precondition`, below). |
 | `restore_workflow_version` | REMOVES | `project`, `workflow`, `version_id`, `expected_version_id`, `title?` | `ProjectWorkflows.restore_version`, annotated as `restore_version` is for a network. A restore of the current version is refused (Decision 8). |
 
