@@ -34,6 +34,7 @@ from tz_ps_http.mcp.tool_support import (
     MAX_FOLLOW_UP_SECONDS,
     MAX_WAIT_SECONDS,
     POLL_SECONDS,
+    REPLACES,
     as_version_id,
     get_declared_type,
     raise_refusals_as_tool_errors,
@@ -75,7 +76,7 @@ class SeriesFile(TypedDict):
 
 
 def add_export_tools(server: MCPServer, export_folder: Path) -> None:
-    @server.tool(annotations=_WRITES_A_FILE)
+    @server.tool(annotations=REPLACES)
     def export_series(
         project: str,
         network: str,
