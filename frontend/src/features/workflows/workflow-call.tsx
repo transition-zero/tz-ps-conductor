@@ -17,6 +17,7 @@ import { useWorkflowNodeStatus } from "@/features/workflows/use-workflow-node-st
 import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowCallSentence } from "@/features/workflows/workflow-call-sentence";
+import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
 import { WorkflowNodeStatus } from "@/features/workflows/workflow-node-status";
 import { WorkflowNodeToolbar } from "@/features/workflows/workflow-node-toolbar";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
@@ -72,9 +73,6 @@ export function WorkflowCall({ item }: { item: ColumnCall }) {
 			<WorkflowStepIcon tone="info" icon={FunctionSquareIcon} />
 			<b className="text-sm">{node.function}</b>
 			<WorkflowCallSentence item={item} problemsId={problemsId} />
-			<span className="ms-0.5 font-mono text-xs text-foreground-faint">
-				{node.id}
-			</span>
 			<WorkflowNodeStatus path={path} />
 		</>
 	);
@@ -186,5 +184,17 @@ export function WorkflowCall({ item }: { item: ColumnCall }) {
 				</fieldset>
 			)}
 		</div>
+	);
+}
+
+/** The call's id in the gutter, level with its header when open or framed, else with its pill. */
+export function WorkflowCallGutter({ item }: { item: ColumnCall }) {
+	const isShut = useIsFolded(useFoldScope(), item.path, "call");
+	const isFramed = item.body === undefined || !isShut;
+	return (
+		<WorkflowNodeIdGutter
+			id={item.id}
+			className={isFramed ? "mt-2.25 h-7" : "h-8.5"}
+		/>
 	);
 }

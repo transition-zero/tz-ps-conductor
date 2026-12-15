@@ -123,7 +123,7 @@ test("follows a rename made in another window", async () => {
 	// Arrange
 	const { router } = await open("?tab=code&step=solve");
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 
 	// Act
@@ -138,7 +138,7 @@ test("follows a rename made in another window", async () => {
 	expect(router.state.location.search).toEqual({ tab: "code", step: "solve" });
 	expect(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas-price, switch workflow",
+			name: "Workflow raise-gas-price, switch network or workflow",
 		}),
 	).toBeVisible();
 });
@@ -147,7 +147,7 @@ test("forgets the old name's workflow and reads the project's workflows again wh
 	// Arrange
 	const { router, queryClient } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	await queryClient.fetchQuery(getListWorkflowsQueryOptions("Demo"));
 
@@ -174,7 +174,7 @@ test("forgets a rename once it has followed it", async () => {
 	// Arrange
 	const { router } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 
 	// Act
@@ -202,11 +202,11 @@ test("opens a workflow that took the name it followed a rename from afresh", asy
 	// Arrange
 	const { router } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	renamedElsewhere("raise-gas", "raise-gas-price");
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas-price, switch workflow",
+		name: "Workflow raise-gas-price, switch network or workflow",
 	});
 	act(() => useWorkflowPasses.getState().showOutput("load", true));
 	stored["raise-gas"] = storedWorkflow("raise-gas", RAISE_GAS, 1);
@@ -221,7 +221,7 @@ test("opens a workflow that took the name it followed a rename from afresh", asy
 
 	// Assert
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	expect(useWorkflowPasses.getState().openOutputs).toEqual({});
 });
@@ -230,7 +230,7 @@ test("stays on another workflow", async () => {
 	// Arrange
 	const { router } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 
 	// Act
@@ -253,7 +253,7 @@ test("reads a renamed workflow's runs again on another workflow", async () => {
 	});
 	const { queryClient } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	queryClient.setQueryData(getGetWorkflowRunQueryKey(ran.id), ran);
 	const oldList = workflowRunsQueryOptions("Demo", "retire-coal").queryKey;
@@ -280,7 +280,7 @@ test("forgets the old name's save state when it follows", async () => {
 	// Arrange
 	const { router } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	act(() =>
 		useWorkflowSaved
@@ -471,7 +471,7 @@ test("keeps a viewed run whose first read has not answered when it follows", asy
 	);
 	const { router, queryClient } = await open(`?run=${run.id}`);
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 
 	// Act
@@ -536,7 +536,7 @@ test("reads a viewed run again when its old-name answer lands while the editor m
 	);
 	const { router, queryClient } = await open(`?run=${run.id}`);
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 
 	// Act
@@ -568,7 +568,7 @@ test("forgets the old name's older runs when it follows", async () => {
 	// Arrange
 	const { router, queryClient } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	queryClient.setQueryData(olderRunsQueryKey("Demo", "raise-gas"), {
 		pages: [],
@@ -693,7 +693,7 @@ test("stays with changes not yet written, and says the workflow was renamed", as
 	refuseLocalStorageWrites("conductor:workflow-drafts");
 	const { router } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	act(() =>
 		useWorkflowDrafts
@@ -734,7 +734,7 @@ test.each(["kept", "refused"] as const)(
 		// Arrange
 		const { router } = await open();
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas, switch workflow",
+			name: "Workflow raise-gas, switch network or workflow",
 		});
 
 		// Act
@@ -764,7 +764,7 @@ test("ends the old name's undo history when it follows", async () => {
 	// Arrange
 	const { router } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	act(() => {
 		useWorkflowDrafts
@@ -821,7 +821,7 @@ test("follows a second rename heard before it has followed the first", async () 
 	);
 	const { router } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	isHeld = true;
 	renamedElsewhere("raise-gas", "raise-gas-price");
@@ -988,7 +988,7 @@ test("leaves a notebook run of the old name under that name when it follows", as
 	const notebook = workflowRun({ workflow_version_id: null });
 	const { router, queryClient } = await open();
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	queryClient.setQueryData(getGetWorkflowRunQueryKey(notebook.id), notebook);
 
@@ -1045,7 +1045,7 @@ test("leaves the runs of a stored workflow alone when an unsaved draft of its na
 	});
 	const { router, queryClient } = await open("?draft=true");
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas, switch workflow",
+		name: "Workflow raise-gas, switch network or workflow",
 	});
 	queryClient.setQueryData(getGetWorkflowRunQueryKey(ran.id), ran);
 

@@ -88,16 +88,32 @@ test("moves a step up and down from its menu", async () => {
 	await open();
 
 	// Act
-	await choose("save", /^Move up/);
+	await choose("raise-loop", /^Move up/);
 
 	// Assert
-	expect(rootIds()).toEqual(["load", "save", "raise-loop"]);
+	expect(rootIds()).toEqual(["raise-loop", "load", "save"]);
 	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
-	await choose("save", /^Move down/);
+	await choose("raise-loop", /^Move down/);
 	expect(rootIds()).toEqual(["load", "raise-loop", "save"]);
 });
 
-test("disables Move up at the top of a block and Move down at its foot", async () => {
+test("disables Move up at the top of the workflow and Move down at its foot", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pressOpen(await screen.findByRole("button", { name: "More for load" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: /^Move up/ }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByRole("menuitem", { name: /^Move down/ }),
+	).not.toHaveAttribute("aria-disabled");
+});
+
+test("enables Move up and Move down at a block's ends, where they leave the block", async () => {
 	// Arrange
 	await open();
 
@@ -109,10 +125,26 @@ test("disables Move up at the top of a block and Move down at its foot", async (
 	// Assert
 	expect(
 		await screen.findByRole("menuitem", { name: /^Move up/ }),
-	).toHaveAttribute("aria-disabled", "true");
-	expect(
-		screen.getByRole("menuitem", { name: /^Move down/ }),
 	).not.toHaveAttribute("aria-disabled");
+	await userEvent.keyboard("{Escape}");
+	await pressOpen(
+		await screen.findByRole("button", { name: "More for raise" }),
+	);
+	expect(
+		await screen.findByRole("menuitem", { name: /^Move down/ }),
+	).not.toHaveAttribute("aria-disabled");
+});
+
+test("moves a step from its menu into the loop above it", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await choose("save", /^Move up/);
+
+	// Assert
+	expect(rootIds()).toEqual(["load", "raise-loop"]);
+	expect(ids()).toEqual(["load", "raise-loop", "solve", "raise", "save"]);
 });
 
 test("duplicates a step after itself and selects the copy", async () => {
@@ -360,15 +392,17 @@ test.each([
 test("moves, duplicates and deletes with the keys on the focused step", async () => {
 	// Arrange
 	await open();
-	const save = await screen.findByRole("treeitem", { name: "Save step save" });
-	save.focus();
+	const loop = await screen.findByRole("treeitem", {
+		name: "Loop until raise-loop",
+	});
+	loop.focus();
 
 	// Act
-	fireEvent.keyDown(save, { key: "ArrowUp", altKey: true });
+	fireEvent.keyDown(loop, { key: "ArrowUp", altKey: true });
 
 	// Assert
-	expect(rootIds()).toEqual(["load", "save", "raise-loop"]);
-	const moved = screen.getByRole("treeitem", { name: "Save step save" });
+	expect(rootIds()).toEqual(["raise-loop", "load", "save"]);
+	const moved = screen.getByRole("treeitem", { name: "Loop until raise-loop" });
 	fireEvent.keyDown(moved, { key: "ArrowDown", altKey: true });
 	expect(rootIds()).toEqual(["load", "raise-loop", "save"]);
 	fireEvent.keyDown(screen.getByRole("treeitem", { name: "Save step save" }), {
@@ -552,9 +586,10 @@ test("takes a drop at the first place of a block", async () => {
 	const solve = within(loop).getByRole("treeitem", {
 		name: "Solve step solve",
 	});
+	const block = solve.parentElement?.parentElement;
 	expect(
-		solve.parentElement?.firstElementChild?.getAttribute("data-slot"),
-	).toBe("workflow-add-gap");
+		block?.firstElementChild?.querySelector("[data-slot=workflow-add-gap]"),
+	).not.toBeNull();
 });
 
 test("offers no menu in a workflow the server cannot read", async () => {
@@ -723,4 +758,132 @@ test("runs to the focused step with ⇧↵, and not from a value's field", async
 
 	// Assert
 	await waitFor(() => expect(sent).toEqual([{ up_to: "load" }]));
+});
+
+const item = (id: string) =>
+	screen.findByRole("treeitem", { name: new RegExp(` ${id}$`) });
+
+async function press(id: string, key: "ArrowUp" | "ArrowDown") {
+	const node = await item(id);
+	node.focus();
+	fireEvent.keyDown(node, { key, altKey: true });
+}
+
+test("moves a step into the end of the loop above it and out again with the keys", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await press("save", "ArrowUp");
+
+	// Assert
+	expect(rootIds()).toEqual(["load", "raise-loop"]);
+	expect(ids()).toEqual(["load", "raise-loop", "solve", "raise", "save"]);
+	await waitFor(async () => expect(await item("save")).toHaveFocus());
+	expect(screen.getByText("save was moved.")).toBeInTheDocument();
+	await press("save", "ArrowDown");
+	expect(rootIds()).toEqual(["load", "raise-loop", "save"]);
+});
+
+test("moves a step into the start of the loop below it and out again with the keys", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await press("load", "ArrowDown");
+
+	// Assert
+	expect(ids()).toEqual(["raise-loop", "load", "solve", "raise", "save"]);
+	await waitFor(async () => expect(await item("load")).toHaveFocus());
+	await press("load", "ArrowUp");
+	expect(rootIds()).toEqual(["load", "raise-loop", "save"]);
+});
+
+test("refuses a key move out of a loop whose stop test reads the step, as a drop there is", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await press("solve", "ArrowUp");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"solve cannot move there: the stop test of raise-loop reads it.",
+		),
+	).toBeVisible();
+	expect(screen.getByText("solve was put back.")).toBeInTheDocument();
+	expect(draftForm()).toBeUndefined();
+	expect(await item("solve")).toHaveFocus();
+});
+
+const IF_FORM: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		conditionNode(
+			"if-cheap",
+			{ $compare: { left: { $var: "gas_price" }, operator: "<", right: 50 } },
+			[{ kind: "step", id: "a", step: "workflow.solve" }],
+			[{ kind: "step", id: "b", step: "workflow.solve" }],
+		),
+		{
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_version_of: { $var: "base" } },
+		},
+	],
+};
+
+const branchesOf = (id: string) => {
+	const node = findNode(draftForm() ?? IF_FORM, id);
+	if (node?.kind !== "condition") throw new Error(`${id} is no If`);
+	const of = (nodes: WorkflowForm["steps"]) =>
+		nodes.map((held) => ("id" in held ? held.id : held.kind));
+	return [of(node.then), of(node.otherwise)];
+};
+
+test("moves a step up through an If's Otherwise, then its Then, then out", async () => {
+	// Arrange
+	serve(IF_FORM);
+	await open();
+
+	// Act
+	await press("save", "ArrowUp");
+
+	// Assert
+	expect(branchesOf("if-cheap")).toEqual([["a"], ["b", "save"]]);
+	await press("save", "ArrowUp");
+	expect(branchesOf("if-cheap")).toEqual([["a"], ["save", "b"]]);
+	await press("save", "ArrowUp");
+	expect(branchesOf("if-cheap")).toEqual([["a", "save"], ["b"]]);
+	await press("save", "ArrowUp");
+	await press("save", "ArrowUp");
+	expect(branchesOf("if-cheap")).toEqual([["a"], ["b"]]);
+	expect(rootIds()).toEqual(["load", "save", "if-cheap"]);
+});
+
+test("moves a step down into an If's Then, across to its Otherwise, then out", async () => {
+	// Arrange
+	serve(IF_FORM);
+	await open();
+
+	// Act
+	await press("load", "ArrowDown");
+
+	// Assert
+	expect(branchesOf("if-cheap")).toEqual([["load", "a"], ["b"]]);
+	await press("load", "ArrowDown");
+	await press("load", "ArrowDown");
+	expect(branchesOf("if-cheap")).toEqual([["a"], ["load", "b"]]);
+	await press("load", "ArrowDown");
+	await press("load", "ArrowDown");
+	expect(branchesOf("if-cheap")).toEqual([["a"], ["b"]]);
+	expect(rootIds()).toEqual(["if-cheap", "load", "save"]);
 });
