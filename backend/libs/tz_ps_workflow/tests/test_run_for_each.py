@@ -10,6 +10,7 @@ from tz_ps_models import StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
 from tz_ps_workflow import (
     Branch,
+    FunctionBody,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -318,6 +319,86 @@ def test_a_pass_with_an_infeasible_step_has_the_row_infeasible_and_its_pass_stat
         PassState("count", (2,), NodeStatus.INFEASIBLE, "the supply 3.0 is below the load 5.0", 2),
         PassState("count", (3,), NodeStatus.SUCCEEDED, item=3),
     ]
+
+
+def test_a_pass_whose_call_holds_an_infeasible_step_has_the_call_and_the_row_infeasible(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    supply = (
+        FunctionBody()
+        .add_parameter("value", float)
+        .add_step("solve", steps.try_supply, Var("value"))
+        .add_step("raise", steps.add, Var("value"), 1)
+        .set_result(Output("raise"))
+    )
+    workflow = (
+        Workflow("lists")
+        .add_variable("start", float)
+        .add_function("supply", supply)
+        .add_step("amounts", steps.list_amounts, Var("start"), amounts=[1, 2])
+        .add_for_each(
+            "count",
+            start=Var("start"),
+            items=Output("amounts"),
+            body=LoopBody().add_call("supply-call", "supply", value=LoopInput()),
+        )
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=4.0))
+
+    # Assert
+    rows = {record.step_key: record for record in run.list_step_statuses()}
+    detail = "the supply 4.0 is below the load 5.0"
+    assert (rows["count/1/supply-call"].status, rows["count/1/supply-call"].detail) == (
+        StepStatus.INFEASIBLE,
+        detail,
+    )
+    assert (rows["count/1"].status, rows["count/1"].detail) == (StepStatus.INFEASIBLE, detail)
+    assert rows["count/2/supply-call"].status is StepStatus.SUCCEEDED
+    assert run.list_pass_statuses() == [
+        PassState("count", (1,), NodeStatus.INFEASIBLE, detail, 1),
+        PassState("count", (2,), NodeStatus.SUCCEEDED, item=2),
+    ]
+    nodes = {state.step_key: state.status for state in run.list_node_statuses()}
+    assert nodes["count/2/supply-call"] is NodeStatus.SUCCEEDED
+
+
+def test_a_run_up_to_an_infeasible_call_shows_the_condition_that_ends_its_function_as_run(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    supply = (
+        FunctionBody()
+        .add_parameter("value", float)
+        .add_step("solve", steps.try_supply, Var("value"))
+        .add_condition(
+            "check",
+            Var("value") > 0.0,
+            then=Branch(),
+            otherwise=Branch().add_step("retry", steps.try_supply, Var("value")),
+        )
+        .set_result(Var("value"))
+    )
+    workflow = (
+        Workflow("supplies")
+        .add_variable("start", float)
+        .add_function("supply", supply)
+        .add_call("supply-call", "supply", value=Var("start"))
+        .add_step("after", steps.add, Output("supply-call"), 1)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=4.0, up_to="supply-call"))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.STOPPED
+    nodes = {state.step_key: state.status for state in run.list_node_statuses()}
+    assert nodes["supply-call"] is NodeStatus.INFEASIBLE
+    assert nodes["supply-call/check"] is NodeStatus.SUCCEEDED
+    assert nodes["supply-call/retry"] is NodeStatus.SKIPPED
+    assert nodes["after"] is NodeStatus.NOT_STARTED
 
 
 def test_a_loop_over_a_list_inside_another_keys_each_pass_with_the_pass_of_each_loop(

@@ -18,7 +18,9 @@ import {
 } from "@/test/workflows";
 
 const refuse = (refusal: PlacedError) =>
-	server.use(getCheckWorkflowMockHandler({ code: null, refusal }));
+	server.use(
+		getCheckWorkflowMockHandler({ code: null, refusal, functions: null }),
+	);
 
 const AMOUNT: PlacedError = {
 	message: "Amount needs a number.",
@@ -535,7 +537,11 @@ test("lists a refusal whose step is gone under the pill", async () => {
 test("marks a Save step that saves to no network", async () => {
 	// Arrange
 	server.use(
-		getCheckWorkflowMockHandler({ code: RAISE_GAS_CODE, refusal: null }),
+		getCheckWorkflowMockHandler({
+			code: RAISE_GAS_CODE,
+			refusal: null,
+			functions: [],
+		}),
 		getListNetworksMockHandler({ items: DEMO_NETWORKS }),
 	);
 	await openDraft();

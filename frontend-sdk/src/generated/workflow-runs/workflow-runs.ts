@@ -1519,7 +1519,7 @@ export const getGetWorkflowRunStepPreviewUrl = (id: string,
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export const getWorkflowRunStepPreview = async (id: string,
@@ -1573,7 +1573,7 @@ export type GetWorkflowRunStepPreviewQueryError = ErrorType<Error>
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
@@ -1591,7 +1591,7 @@ export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof g
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
@@ -1609,7 +1609,7 @@ export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof g
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
@@ -1621,7 +1621,7 @@ export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof g
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
@@ -1669,7 +1669,7 @@ export type GetWorkflowRunStepPreviewSuspenseQueryError = ErrorType<Error>
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
@@ -1681,7 +1681,7 @@ export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
@@ -1693,7 +1693,7 @@ export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
@@ -1705,7 +1705,7 @@ export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<
  * The first rows of the output of one step of the run. Every step that ended
  * with an output has a preview, a step that the engine recomputes on a replay
  * included. The step key goes in the query, because it holds a `/` for each loop
- * around the step. A read keeps the run's outputs another cache time.
+ * and each call around the step. A read keeps the run's outputs another cache time.
  * @summary Read the first rows of the output of one step of a workflow run.
  */
 export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(

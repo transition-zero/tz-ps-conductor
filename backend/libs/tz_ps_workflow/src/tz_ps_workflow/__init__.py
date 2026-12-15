@@ -8,6 +8,8 @@ from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._engine import run_in_a_thread
 from tz_ps_workflow._for_each import for_each
 from tz_ps_workflow._frameworks import OfFramework
+from tz_ps_workflow._function_calls import run_function
+from tz_ps_workflow._functions import FunctionBody
 from tz_ps_workflow._launch import WorkflowRunHandles, get_workflow_run
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loop_until import loop_until
@@ -21,16 +23,22 @@ from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._step_saves import SAVE_TITLE
 from tz_ps_workflow._step_types import (
+    FunctionSignature,
     StepField,
     StepParameter,
     StepValueKind,
     StepValueType,
     is_utf8,
 )
-from tz_ps_workflow._types import VariableTypeDescription, list_variable_types
+from tz_ps_workflow._types import (
+    VariableTypeDescription,
+    list_parameter_types,
+    list_variable_types,
+)
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
     ConditionDivisionByZeroError,
+    DuplicateFunctionError,
     DuplicateStepError,
     DuplicateStepNameError,
     DuplicateStopConditionError,
@@ -51,6 +59,7 @@ from tz_ps_workflow.errors import (
     MalformedNameError,
     MissingAnnotationError,
     MissingArgumentError,
+    MissingFunctionResultError,
     MissingStopConditionError,
     NetworkNotInOutputError,
     NotAStepError,
@@ -58,6 +67,7 @@ from tz_ps_workflow.errors import (
     NotOneNumberError,
     PassReadOutsideLoopTestError,
     PreviousNotRecordedError,
+    RecursiveFunctionError,
     ReservedNameError,
     RunValueFailure,
     StepKeyNotFoundError,
@@ -77,6 +87,7 @@ from tz_ps_workflow.errors import (
     UnimportableStepError,
     UnknownArgumentError,
     UnknownFrameworkError,
+    UnknownFunctionError,
     UnknownOutputAttributeError,
     UnknownStepError,
     UnreadableOutputError,
@@ -113,6 +124,7 @@ __all__ = [
     "EmptyLoopItemsError",
     "Equal",
     "Finished",
+    "FunctionBody",
     "FrameworkMismatchError",
     "InvalidExpressionError",
     "InvalidPassLimitError",
@@ -157,6 +169,7 @@ __all__ = [
     "StepOutsideRunError",
     "StepPackageBrokenError",
     "StepParameter",
+    "FunctionSignature",
     "StepPreviewNotFoundError",
     "StepValueKind",
     "StepValueType",
@@ -190,13 +203,19 @@ __all__ = [
     "WorkflowRun",
     "WorkflowRunHandles",
     "for_each",
+    "run_function",
     "get_workflow_run",
     "is_utf8",
     "list_saved_versions",
     "list_saved_versions_in",
     "list_steps",
     "list_variable_types",
+    "list_parameter_types",
     "loop_until",
     "run_in_a_thread",
     "step",
+    "DuplicateFunctionError",
+    "UnknownFunctionError",
+    "RecursiveFunctionError",
+    "MissingFunctionResultError",
 ]

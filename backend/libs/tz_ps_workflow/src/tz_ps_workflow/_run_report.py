@@ -132,6 +132,11 @@ class RunReport:
             fields = {"status": end.status, "finished_at": _build_now(), "detail": end.detail}
             self._set_step(self._steps[pass_row_key].model_copy(update=fields))
 
+    def record_call_ended(self, call_key: str) -> None:
+        """The call's row takes the status and detail its steps give, as a pass's row does,
+        so an infeasible step inside the call reaches the pass that holds the call."""
+        self.record_pass_ended(call_key, StepStatus.SUCCEEDED)
+
     def _list_steps_in_pass(self, pass_row_key: str) -> list[StepRecord]:
         return [step for key, step in self._steps.items() if is_step_key_in_pass(key, pass_row_key)]
 

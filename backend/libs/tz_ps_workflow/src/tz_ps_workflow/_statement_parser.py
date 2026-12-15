@@ -8,10 +8,22 @@ from typing import Final, cast
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._condition_parser import parse_condition
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._import_parser import FINISHED, FOR_EACH, LOOP_UNTIL, ImportedName
+from tz_ps_workflow._import_parser import (
+    FINISHED,
+    FOR_EACH,
+    LOOP_UNTIL,
+    RUN_FUNCTION,
+    ImportedName,
+)
 from tz_ps_workflow._loops import OnLimit
-from tz_ps_workflow._names import build_output_name, build_pass_name, find_output_step_id
+from tz_ps_workflow._names import (
+    build_output_name,
+    build_pass_name,
+    find_output_step_id,
+    parse_python_name,
+)
 from tz_ps_workflow._parsed import (
+    ParsedCall,
     ParsedCondition,
     ParsedForEach,
     ParsedLoop,
@@ -24,7 +36,7 @@ from tz_ps_workflow._source import NESTED_TOO_DEEP, Source, is_nested_too_deep
 from tz_ps_workflow._step_definition import find_step_definition
 from tz_ps_workflow._value_parser import parse_value
 
-_LOOPS: Final = (LOOP_UNTIL, FOR_EACH)
+_LOOPS: Final = (LOOP_UNTIL, FOR_EACH, RUN_FUNCTION)
 
 
 @dataclass
@@ -54,6 +66,9 @@ class PassNames:
     def get_loop(self, pass_name: str) -> ImportedName:
         return self.named[pass_name]
 
+    def is_pass(self, function_name: str) -> bool:
+        return function_name in self.named
+
 
 @dataclass(frozen=True)
 class BlockContext:
@@ -82,8 +97,12 @@ def parse_statement(statement: ast.stmt, context: BlockContext) -> ParsedStateme
     return parse_call(call, context)
 
 
-def parse_call(node: ast.Call, context: BlockContext) -> ParsedStep | ParsedLoop | ParsedForEach:
+def parse_call(
+    node: ast.Call, context: BlockContext
+) -> ParsedStep | ParsedLoop | ParsedForEach | ParsedCall:
     called = _get_called(node, context.names)
+    if called == RUN_FUNCTION:
+        return _parse_function_call(node, context)
     if called == LOOP_UNTIL:
         return _parse_loop_call(node, context)
     if called == FOR_EACH:
@@ -159,7 +178,8 @@ def _get_called(node: ast.Call, names: FunctionNames) -> ImportedName:
     if called is None or not (called in _LOOPS or find_step_definition(called.value)):
         quote = names.build_code_quote(node.func)
         raise names.build_refusal(
-            node, f"{quote} is not a step that the module imports, loop_until or for_each"
+            node,
+            f"{quote} is not a step that the module imports, loop_until, for_each or run_function",
         )
     return called
 
@@ -191,6 +211,27 @@ def _parse_keyword(keyword: ast.keyword, names: FunctionNames) -> tuple[str, obj
     if not (isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)):
         raise names.build_refusal(keyword, "a step's id= is a str")
     return name, keyword.value.value
+
+
+def _parse_function_call(node: ast.Call, context: BlockContext) -> ParsedCall:
+    """``run_function(<function>, <input>, <name>=<value>, ..., id=...)``: the function comes
+    first, and the input, when the call gives one, by position after it."""
+    names = context.names
+    _validate_step_keywords(node, names)
+    call_id = _parse_loop_id(node, names)
+    named = node.args[0] if node.args else node
+    if not isinstance(named, ast.Name) or named.id not in context.passes.defined:
+        raise names.build_refusal(
+            named, f"the call {call_id!r} names a function that the module defines first"
+        )
+    if len(node.args) > 2:
+        raise names.build_refusal(
+            node.args[2], f"the call {call_id!r} passes its input alone by position"
+        )
+    call_input = parse_value(node.args[1], names) if len(node.args) == 2 else None
+    keywords = [_parse_keyword(keyword, names) for keyword in node.keywords]
+    arguments = tuple((name, value) for name, value in keywords if name != "id")
+    return ParsedCall(node, call_id, parse_python_name(named.id), call_input, arguments)
 
 
 def _parse_loop_call(node: ast.Call, context: BlockContext) -> ParsedLoop:

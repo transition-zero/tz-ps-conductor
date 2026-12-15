@@ -153,7 +153,7 @@ test("shows an old version's code in the Code tab", async () => {
 	server.use(
 		getCheckWorkflowMockHandler(async ({ request }) => {
 			checks.push(await request.json());
-			return { code: "# checked", refusal: null };
+			return { code: "# checked", refusal: null, functions: [] };
 		}),
 	);
 
@@ -817,4 +817,33 @@ test("draws a network the step reads from nowhere as an empty field", async () =
 	await banner();
 	expect(await screen.findByRole("textbox", { name: "Net" })).toHaveValue("");
 	expect(screen.queryByText("Choose what it reads")).toBeNull();
+});
+
+test("opens a workflow with functions read-only, and says they are edited in code", async () => {
+	// Arrange
+	const withFunctions: WorkflowForm = {
+		...RAISE_GAS,
+		functions: [
+			{
+				name: "add-gas",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [],
+				result: { $param: "net" },
+			},
+		],
+	};
+	serveVersions({}, storedWorkflow("raise-gas", withFunctions, 2));
+
+	// Act
+	await open("");
+
+	// Assert
+	const solve = await pill("Solve step solve");
+	expect(
+		await screen.findByText("Functions are edited in code for now."),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: /^Add a step/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /Add input/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();
+	expect(within(solve).queryAllByRole("combobox")).toHaveLength(0);
 });

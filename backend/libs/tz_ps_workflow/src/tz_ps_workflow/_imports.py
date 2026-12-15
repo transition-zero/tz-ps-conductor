@@ -19,7 +19,9 @@ from tz_ps_workflow._conditions import (
     iterate_condition_parts,
 )
 from tz_ps_workflow._frameworks import OfFramework
+from tz_ps_workflow._functions import RUN_FUNCTION_NAME
 from tz_ps_workflow._graph import (
+    CallStep,
     ForEachStep,
     LoopStep,
     Step,
@@ -27,8 +29,8 @@ from tz_ps_workflow._graph import (
     Variable,
     WorkflowGraph,
     has_loop_pass_read,
+    iterate_graph_steps,
     iterate_step_values,
-    iterate_steps,
 )
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import OnLimit
@@ -74,7 +76,11 @@ def iterate_imported_names_by_step(graph: WorkflowGraph) -> Iterator[tuple[str |
     for variable in graph.variables:
         for module, name in _iterate_variable_imports(variable):
             yield None, module, name
-    for step in iterate_steps(graph.steps):
+    for function in graph.functions:
+        for parameter in function.parameters:
+            for module, name in _iterate_variable_imports(parameter):
+                yield None, module, name
+    for step in iterate_graph_steps(graph):
         for module, name in _iterate_step_imports(step):
             yield step.step_id, module, name
     yield from _iterate_loop_imports(graph)
@@ -99,6 +105,8 @@ def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
         yield from _iterate_loop_step_imports(step)
     elif isinstance(step, ForEachStep):
         yield _WORKFLOW_MODULE, _FOR_EACH_NAME
+    elif isinstance(step, CallStep):
+        yield _WORKFLOW_MODULE, RUN_FUNCTION_NAME
     for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
 
@@ -121,11 +129,14 @@ def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[
             yield function.__module__, function.__name__
 
 
-def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str, str]]:
+def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str | None, str, str]]:
     loop_types = build_loop_types(graph)
     for loop_id, annotation in (*loop_types.passed.items(), *loop_types.items.items()):
         for module, name in iterate_annotation_imports(annotation):
             yield loop_id, module, name
+    for annotation in loop_types.results.values():
+        for module, name in iterate_annotation_imports(annotation):
+            yield None, module, name
 
 
 def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:

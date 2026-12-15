@@ -9,16 +9,23 @@ from pydantic import JsonValue
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
+    CallStep,
     ForEachStep,
+    FunctionDefinition,
     Loop,
+    LoopStep,
     Step,
     WorkflowGraph,
-    iterate_loops_in_pass,
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
 from tz_ps_workflow._recording_runs import RecordingRowFinder
-from tz_ps_workflow._step_keys import build_pass_key, build_pass_row_key, build_step_key_in_pass
+from tz_ps_workflow._step_keys import (
+    build_call_key_prefix,
+    build_pass_key,
+    build_pass_row_key,
+    build_step_key_in_pass,
+)
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,7 @@ def list_pass_statuses(
         {state.step_key: state for state in node_states},
         {record.step_key: record for record in records},
         find_recording_row,
+        {function.name: function for function in graph.functions},
     )
     return list(walk.iterate_pass_states(graph.steps, ""))
 
@@ -83,17 +91,27 @@ class _PassWalk:
     states: Mapping[str, NodeState]
     rows: Mapping[str, StepRecord]
     find_recording_row: RecordingRowFinder | None
+    functions: Mapping[str, FunctionDefinition]
 
     def iterate_pass_states(self, steps: Iterable[Step], pass_key: str) -> Iterator[PassState]:
-        for loop in iterate_loops_in_pass(steps):
-            loop_state = self.states[build_step_key_in_pass(pass_key, loop.step_id)]
-            for number in self._iterate_pass_numbers(loop, loop_state):
-                rows = self._read_pass_rows(loop_state.step_key, number)
-                if rows.is_absent and isinstance(loop, ForEachStep):
-                    continue
-                yield _build_pass_state(loop_state, number, rows)
-                inner_pass_key = build_pass_key(loop_state.step_key, number)
-                yield from self.iterate_pass_states(loop.steps, inner_pass_key)
+        """In the order of the graph, so the passes of a loop inside a call come at the call."""
+        for step in iterate_steps_in_pass(steps):
+            if isinstance(step, CallStep):
+                call_key = build_step_key_in_pass(pass_key, step.step_id)
+                function = self.functions[step.function_name]
+                yield from self.iterate_pass_states(function.steps, build_call_key_prefix(call_key))
+            elif isinstance(step, LoopStep | ForEachStep):
+                yield from self._iterate_loop_pass_states(step, pass_key)
+
+    def _iterate_loop_pass_states(self, loop: Loop, pass_key: str) -> Iterator[PassState]:
+        loop_state = self.states[build_step_key_in_pass(pass_key, loop.step_id)]
+        for number in self._iterate_pass_numbers(loop, loop_state):
+            rows = self._read_pass_rows(loop_state.step_key, number)
+            if rows.is_absent and isinstance(loop, ForEachStep):
+                continue
+            yield _build_pass_state(loop_state, number, rows)
+            inner_pass_key = build_pass_key(loop_state.step_key, number)
+            yield from self.iterate_pass_states(loop.steps, inner_pass_key)
 
     def _iterate_numbers_of_pass_rows(self, loop_state: NodeState) -> Iterator[int]:
         for number in itertools.count(1):

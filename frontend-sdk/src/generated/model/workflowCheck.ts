@@ -53,10 +53,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { PlacedError } from './placedError.ts';
+import type { WorkflowFunctionSignature } from './workflowFunctionSignature.ts';
 
 /**
  * Exactly one of `code` and `refusal` is null: the builder stops at the first
- * refusal, so a document it refuses has no code.
+ * refusal, so a document it refuses has no code. `functions` is null exactly when
+ * `code` is.
  */
 export interface WorkflowCheck {
   /**
@@ -65,4 +67,6 @@ export interface WorkflowCheck {
      */
   code: string | null;
   refusal: PlacedError | null;
+  /** The signature of each function of the workflow, in the form's stored order, which puts each function after every function it calls. */
+  functions: WorkflowFunctionSignature[] | null;
 }

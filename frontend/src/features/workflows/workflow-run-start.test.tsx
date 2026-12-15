@@ -1063,6 +1063,7 @@ test("runs while the check refuses, through the save's refusal", async () => {
 	server.use(
 		getCheckWorkflowMockHandler({
 			code: null,
+			functions: null,
 			refusal: {
 				message: "Name a network.",
 				step_id: "load",

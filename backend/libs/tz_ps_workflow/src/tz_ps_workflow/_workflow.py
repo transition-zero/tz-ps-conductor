@@ -12,6 +12,8 @@ from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._launch import RunArguments, RunFromArguments, run_workflow, run_workflow_from
 from tz_ps_workflow._module_parser import build_comment_warning, parse_module_text
 from tz_ps_workflow._run import WorkflowRun
+from tz_ps_workflow._step_types import FunctionSignature, build_function_signature
+from tz_ps_workflow._validation import build_loop_types
 from tz_ps_workflow._workflow_builder import WorkflowBuilder
 
 
@@ -25,6 +27,15 @@ class Workflow(WorkflowBuilder):
         if parsed.comments:
             warnings.warn(build_comment_warning(parsed.comments), UserWarning, stacklevel=2)
         return cls._build_around(parsed.graph)
+
+    def list_function_signatures(self) -> list[FunctionSignature]:
+        """In the order of the graph, with the type of each result as the checks work it
+        out."""
+        results = build_loop_types(self._graph).results
+        return [
+            build_function_signature(function, results[function.name])
+            for function in self._graph.functions
+        ]
 
     def write(self, path: str | os.PathLike[str]) -> Workflow:
         target = Path(path)

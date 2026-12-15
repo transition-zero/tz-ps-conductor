@@ -139,6 +139,7 @@ from tz_ps_workflow import (
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     WorkflowRunHandles,
+    list_parameter_types,
     list_saved_versions_in,
     list_variable_types,
 )
@@ -4038,6 +4039,31 @@ def list_workflow_variable_types(
 
 
 @router.get(
+    "/workflow-parameter-types",
+    operation_id="list_workflow_parameter_types",
+    response_model=schemas.WorkflowVariableTypePage,
+    responses=_NOT_MODIFIED,
+    tags=["registry"],
+    description=(
+        "Every type an editor offers for a parameter of a workflow's function. The label is "
+        "what a modeller reads, and `name` is the type the stored form carries. A function "
+        "takes a loaded network, so `Network` takes the place of `NetworkRef`."
+    ),
+)
+def list_workflow_parameter_types(
+    response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.WorkflowVariableTypePage | Response:
+    body = schemas.WorkflowVariableTypePage(
+        items=[
+            schemas.WorkflowVariableType(name=held.name, label=held.label)
+            for held in list_parameter_types()
+        ]
+    )
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
     "/capabilities",
     operation_id="get_capabilities",
     response_model=schemas.Capabilities,
@@ -5454,7 +5480,8 @@ def list_workflow_run_nodes(
     description=(
         "The first rows of the output of one step of the run. Every step that ended with an "
         "output has a preview, a step that the engine recomputes on a replay included. The "
-        "step key goes in the query, because it holds a `/` for each loop around the step. A "
+        "step key goes in the query, because it holds a `/` for each loop and each call around "
+        "the step. A "
         "step that did not end with an output answers 404 (`step-preview-not-found`), and a "
         "run whose outputs the cache has deleted answers 410 (`step-output-expired`); a "
         "retry cannot bring either back. A read keeps the run's outputs another cache time. A "

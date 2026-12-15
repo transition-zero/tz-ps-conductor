@@ -13,8 +13,8 @@ from tz_ps_workflow._graph import (
     LoopStep,
     Step,
     WorkflowGraph,
+    iterate_graph_steps,
     iterate_loops,
-    iterate_steps,
 )
 from tz_ps_workflow._imports import iterate_imported_names_by_step
 from tz_ps_workflow._names import (
@@ -35,6 +35,9 @@ _LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
     LoopStep: ("loop_until", frozenset({"start", "max_passes", "on_limit", "id"})),
     ForEachStep: ("for_each", frozenset({"start", "items", "id"})),
 }
+
+
+_BODY_NAMES: Final = (LOOP_INPUT_NAME, LOOP_ITEM_NAME, CURRENT_PASS_NAME)
 
 
 class _Claim(NamedTuple):
@@ -61,6 +64,11 @@ def validate_module_names(graph: WorkflowGraph, previous: WorkflowGraph | None =
     for loop in iterate_loops(graph.steps):
         with locate_refusal(loop.step_id):
             _validate_loop_keywords(graph, loop)
+    for function in graph.functions:
+        for loop in iterate_loops(function.steps):
+            with locate_refusal(loop.step_id):
+                _validate_loop_keywords(function.build_graph(), loop)
+    _validate_parameter_names(graph)
 
 
 def _build_clash(
@@ -83,7 +91,7 @@ def _iterate_claims(graph: WorkflowGraph) -> Iterator[_Claim]:
         yield _Claim(name, f"{name!r} imported from {module!r}", step_id)
     for name, owner in _iterate_workflow_names(graph):
         yield _Claim(name, owner, None)
-    for step in iterate_steps(graph.steps):
+    for step in iterate_graph_steps(graph):
         for name, owner in _iterate_step_names(step):
             yield _Claim(name, owner, step.step_id)
     abs_step_id = _find_abs_step_id(graph)
@@ -92,7 +100,7 @@ def _iterate_claims(graph: WorkflowGraph) -> Iterator[_Claim]:
 
 
 def _find_abs_step_id(graph: WorkflowGraph) -> str | None:
-    for step in iterate_steps(graph.steps):
+    for step in iterate_graph_steps(graph):
         if any(isinstance(part, Absolute) for part in _iterate_step_condition_parts(step)):
             return step.step_id
     return None
@@ -102,6 +110,8 @@ def _iterate_workflow_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     yield build_python_name(graph.name), f"the workflow {graph.name!r}"
     for variable in graph.variables:
         yield variable.name, f"the variable {variable.name!r}"
+    for function in graph.functions:
+        yield build_python_name(function.name), f"the function {function.name!r}"
 
 
 def _iterate_step_names(step: Step) -> Iterator[tuple[str, str]]:
@@ -129,6 +139,29 @@ def _iterate_step_condition_parts(step: Step) -> Iterator[object]:
     elif isinstance(step, LoopStep):
         for check in step.finish_checks:
             yield from iterate_condition_parts(check.condition)
+
+
+def _validate_parameter_names(graph: WorkflowGraph) -> None:
+    """A parameter is a name inside its function, so it would hide a module name that the
+    function's code reads, and a first parameter named ``loop_input`` reads as a pass."""
+    if not graph.functions:
+        return
+    variables = {variable.name for variable in graph.variables}
+    taken = {
+        claim.name: claim.owner
+        for claim in _iterate_claims(graph)
+        if claim.name not in variables or claim.step_id is not None
+    }
+    for name in _BODY_NAMES:
+        taken.setdefault(name, "a name the body of a loop takes")
+    for function in graph.functions:
+        for parameter in function.parameters:
+            owner = taken.get(parameter.name)
+            if owner is not None:
+                raise ReservedNameError(
+                    f"the parameter {parameter.name!r} of the function {function.name!r} would "
+                    f"take a name in the generated module that {owner} holds"
+                )
 
 
 def _validate_loop_keywords(graph: WorkflowGraph, loop: Loop) -> None:

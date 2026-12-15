@@ -4,7 +4,10 @@ import types
 from collections.abc import Iterator
 from typing import Final, Union, get_args, get_origin
 
-from tz_ps_workflow._modules import find_public_module, is_importable
+from tz_ps_workflow._import_parser import is_workflow_class
+from tz_ps_workflow._modules import find_public_module
+from tz_ps_workflow._registry import discover_step_modules
+from tz_ps_workflow._step_definition import is_step_module
 from tz_ps_workflow._types import build_type_text
 from tz_ps_workflow.errors import UnsupportedLoopTypeError
 
@@ -15,12 +18,13 @@ _LONGEST_LOOP_TYPE: Final = 83
 
 
 def validate_writable_type(annotation: object, place: str) -> None:
-    """The generated module can name a class it can import, ``None``, and generics and unions
-    of these, such as ``tuple[str, ...]`` or ``Network | None``."""
+    """The generated module can name ``None``, a built-in class, a class of a step module, a
+    class that the parser gives by name, and generics and unions of these, such as
+    ``tuple[str, ...]`` or ``Network | None``. The parser refuses any other import."""
     if not _is_writable(annotation):
         raise UnsupportedLoopTypeError(
-            f"{place} names {build_type_text(annotation)} in its pass function, and the "
-            "generated module cannot name that type"
+            f"{place} names {build_type_text(annotation)}, and the generated module cannot "
+            "name that type"
         )
     length = len(build_annotation_code(annotation))
     if length > _LONGEST_LOOP_TYPE:
@@ -48,6 +52,8 @@ def iterate_annotation_imports(annotation: object) -> Iterator[tuple[str, str]]:
     for argument in get_args(annotation):
         yield from iterate_annotation_imports(argument)
     origin = get_origin(annotation)
+    if origin in _UNION_ORIGINS:
+        return
     if origin is not None:
         yield from iterate_annotation_imports(origin)
     elif isinstance(annotation, type) and annotation is not type(None):
@@ -64,4 +70,14 @@ def _is_writable(annotation: object) -> bool:
         return False
     if origin is not None:
         return all(_is_writable(argument) for argument in get_args(annotation))
-    return isinstance(annotation, type) and is_importable(annotation)
+    return isinstance(annotation, type) and _is_readable_class(annotation)
+
+
+def _is_readable_class(value: type) -> bool:
+    """Judged at the module that ``iterate_annotation_imports`` imports the class from."""
+    module = find_public_module(value)
+    if module is None or value.__module__ == "__main__":
+        return False
+    if module == "builtins" or module in discover_step_modules():
+        return True
+    return is_step_module(module) or is_workflow_class(value)

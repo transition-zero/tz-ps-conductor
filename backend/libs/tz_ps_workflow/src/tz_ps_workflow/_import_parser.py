@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Final
 
-from tz_ps_models import NetworkRef
+from tz_ps_models import NetworkRef, VersionId
 
 from tz_ps_conductor import Network
 from tz_ps_workflow import three_valued
@@ -36,12 +36,16 @@ LOOP_PASS: Final = ImportedName("tz_ps_workflow", "LoopPass", LoopPass)
 # The parser reads a loop call by its name alone, so it needs no object.
 LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
 FOR_EACH: Final = ImportedName("tz_ps_workflow", "for_each", None)
+RUN_FUNCTION: Final = ImportedName("tz_ps_workflow", "run_function", None)
 
 # Each name that the generator imports from a module that is not a step module.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     "typing": {"Annotated": ImportedName("typing", "Annotated", Annotated)},
     "tz_ps_conductor": {"Network": ImportedName("tz_ps_conductor", "Network", Network)},
-    "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
+    "tz_ps_models": {
+        "NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef),
+        "VersionId": ImportedName("tz_ps_models", "VersionId", VersionId),
+    },
     "tz_ps_workflow": {
         "Finished": FINISHED,
         "LoopPass": LOOP_PASS,
@@ -51,12 +55,23 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
         "OnLimit": ImportedName("tz_ps_workflow", "OnLimit", OnLimit),
         "for_each": FOR_EACH,
         "loop_until": LOOP_UNTIL,
+        "run_function": RUN_FUNCTION,
     },
     three_valued.__name__: {
         function.__name__: ImportedName(three_valued.__name__, function.__name__, function)
         for function in THREE_VALUED_FUNCTIONS.values()
     },
 }
+
+
+def is_parsable_module(module: str, announced: frozenset[str]) -> bool:
+    return module in announced or module in _WORKFLOW_NAMES
+
+
+def is_workflow_class(value: type) -> bool:
+    return any(
+        imported.value is value for names in _WORKFLOW_NAMES.values() for imported in names.values()
+    )
 
 
 @dataclass(frozen=True)
@@ -98,7 +113,7 @@ class _ImportCheck:
             raise self.source.build_refusal(
                 statement, "a generated module names each module in full"
             )
-        if module not in self.announced and module not in _WORKFLOW_NAMES:
+        if not is_parsable_module(module, self.announced):
             raise self.source.build_unannounced_module_refusal(
                 statement,
                 f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "

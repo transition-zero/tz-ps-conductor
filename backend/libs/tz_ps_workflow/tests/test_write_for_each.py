@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import runpy
 import subprocess
 import types
@@ -8,9 +9,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from tz_ps_testing.workflow_steps import set_carrier
+from tz_ps_testing.workflow_steps import list_amounts, read_objective, set_carrier
 from tz_ps_workflow import Branch, LoopBody, LoopInput, LoopItem, Output, Var, Workflow
-from tz_ps_workflow.steps import Add, load, save, update_component
+from tz_ps_workflow.steps import Add, load, save, solve, update_component
 
 _RunRuff = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -266,6 +267,84 @@ def test_a_loop_over_a_list_inside_loop_until_and_the_reverse_import_both_loops(
     assert ast.unparse(_read_function(second, "years_pass").args) == (
         "loop_input: Network, loop_item: int, is_done: bool"
     )
+
+
+def test_a_loop_whose_start_may_be_none_writes_code_that_reads_back(tmp_path: Path) -> None:
+    # Arrange
+    workflow = (
+        Workflow("carries")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve)
+        .add_step("amounts", list_amounts, Output("solve").network, amounts=[1.0, 2.0])
+        .add_for_each(
+            "amounts-loop",
+            items=Output("amounts"),
+            start=Output("solve").objective,
+            body=LoopBody().add_step("carry", read_objective, LoopInput(), amount=LoopItem()),
+        )
+    )
+    first, second = tmp_path / "first" / "carries.py", tmp_path / "second" / "carries.py"
+    first.parent.mkdir()
+    second.parent.mkdir()
+    workflow.write(first)
+
+    # Act
+    Workflow.load_module(first).write(second)
+
+    # Assert
+    assert second.read_text(encoding="utf-8") == first.read_text(encoding="utf-8")
+
+
+_REEXPORTING_STEPS = """\
+from tz_ps_workflow import Recovery, step
+
+from tag_steps.models import Tag
+
+
+@step(name="tags.list_tags", version=1, recovery=Recovery.RECOMPUTE)
+def list_tags(value: float) -> tuple[Tag, ...]:
+    return (Tag("a"), Tag("b"))
+
+
+@step(name="tags.count_tag", version=1)
+def count_tag(value: float, tag: Tag) -> float:
+    return value + len(tag)
+"""
+
+
+def test_a_loop_over_a_class_that_a_step_package_re_exports_writes_code_that_reads_back(
+    tmp_path: Path, install_step_package: Callable[..., None]
+) -> None:
+    # Arrange
+    modules = {
+        "tag_steps.models": "class Tag(str): ...\n",
+        "tag_steps.__init__": _REEXPORTING_STEPS,
+    }
+    install_step_package("tag-steps", modules, {"tags": "tag_steps"})
+    tags = importlib.import_module("tag_steps")
+    workflow = (
+        Workflow("tagged")
+        .add_variable("start", float)
+        .add_step("tags", tags.list_tags, Var("start"))
+        .add_for_each(
+            "each-tag",
+            start=Var("start"),
+            items=Output("tags"),
+            body=LoopBody().add_step("count", tags.count_tag, LoopInput(), LoopItem()),
+        )
+    )
+    first, second = tmp_path / "first" / "tagged.py", tmp_path / "second" / "tagged.py"
+    first.parent.mkdir()
+    second.parent.mkdir()
+    workflow.write(first)
+
+    # Act
+    Workflow.load_module(first).write(second)
+
+    # Assert
+    assert "from tag_steps import Tag, count_tag, list_tags\n" in first.read_text(encoding="utf-8")
+    assert second.read_text(encoding="utf-8") == first.read_text(encoding="utf-8")
 
 
 def _validate_ruff_checks(folder: Path, run_ruff: _RunRuff) -> None:

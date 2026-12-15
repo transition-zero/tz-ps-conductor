@@ -600,3 +600,34 @@ def test_the_variable_types_answer_304_to_their_own_etag(in_process_client: Test
 
     # Assert
     assert again.status_code == 304
+
+
+_PARAMETER_TYPES_URL = "/api/workflow-parameter-types"
+
+
+def test_the_parameter_types_are_listed_with_their_labels(in_process_client: TestClient) -> None:
+    # Act
+    response = in_process_client.get(_PARAMETER_TYPES_URL)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert [(item["name"], item["label"]) for item in response.json()["items"]] == [
+        ("Network", "Network"),
+        ("str", "Text"),
+        ("int", "Whole number"),
+        ("float", "Number"),
+        ("bool", "True or false"),
+    ]
+
+
+def test_the_parameter_types_answer_304_to_their_own_etag(in_process_client: TestClient) -> None:
+    # Arrange
+    served = in_process_client.get(_PARAMETER_TYPES_URL)
+
+    # Act
+    again = in_process_client.get(
+        _PARAMETER_TYPES_URL, headers={"If-None-Match": served.headers["ETag"]}
+    )
+
+    # Assert
+    assert again.status_code == 304

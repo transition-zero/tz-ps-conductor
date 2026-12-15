@@ -92,7 +92,7 @@ export function WorkflowStepPane({
 		form === null || selected === undefined
 			? undefined
 			: findNode(form, selected);
-	if (node === undefined)
+	if (node === undefined || node.kind === "call")
 		return (
 			<p className="p-4 text-sm text-muted-foreground">{t`Select a step.`}</p>
 		);

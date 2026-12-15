@@ -18,6 +18,8 @@ from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._import_parser import is_parsable_module
+from tz_ps_workflow._imports import iterate_imported_names
 from tz_ps_workflow._launch import (
     RunArguments,
     RunFromArguments,
@@ -28,8 +30,10 @@ from tz_ps_workflow._launch import (
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import validate_stored_workflow_name
+from tz_ps_workflow._registry import STEP_ENTRY_POINT_GROUP, discover_step_modules
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow import Workflow
+from tz_ps_workflow.errors import UnknownStepError
 
 
 @dataclass(frozen=True)
@@ -414,6 +418,7 @@ class ProjectWorkflows:
 def _build_code(graph: WorkflowGraph) -> str:
     validate_module_names(graph)
     _validate_every_step_is_installed(graph)
+    _validate_every_import_is_announced(graph)
     code = build_stored_module_text(graph)
     # The generator nests a block per condition, and Python reads at most 100 levels.
     compile(code, "<workflow>", "exec")
@@ -431,3 +436,17 @@ def _validate_every_step_is_installed(graph: WorkflowGraph) -> None:
     """``open`` parses the stored text, and the parser refuses an import no entry point
     announces, so a version stored with such a step could never be read back."""
     build_required_steps(graph)
+
+
+def _validate_every_import_is_announced(graph: WorkflowGraph) -> None:
+    """The builder takes a class of any module that holds a step, so that a workflow can be
+    built before its package is installed, but the parser reads an import from an announced
+    module alone."""
+    announced = discover_step_modules()
+    for module, name in iterate_imported_names(graph):
+        if not is_parsable_module(module, announced):
+            raise UnknownStepError(
+                f"the module imports {name!r} from {module!r}, which no "
+                f"{STEP_ENTRY_POINT_GROUP} entry point announces, so the stored code could not "
+                "be read back"
+            )

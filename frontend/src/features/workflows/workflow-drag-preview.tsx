@@ -18,7 +18,7 @@ export function WorkflowDragPreview({ id }: { id: string }) {
 	const { form } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const node = form === null ? undefined : findNode(form, id);
-	if (node === undefined) return null;
+	if (node === undefined || node.kind === "call") return null;
 	const labels = {
 		loop_until: t`Loop until`,
 		for_each: t`For each`,

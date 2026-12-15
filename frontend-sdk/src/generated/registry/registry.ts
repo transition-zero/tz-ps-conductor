@@ -575,6 +575,222 @@ export function useListWorkflowVariableTypesSuspense<TData = Awaited<ReturnType<
 
 
 
+export const getListWorkflowParameterTypesUrl = () => {
+
+
+
+
+  return `/workflow-parameter-types`
+}
+
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export const listWorkflowParameterTypes = async ( options?: Parameters<typeof customFetch>[1]): Promise<WorkflowVariableTypePage> => {
+
+  return customFetch<WorkflowVariableTypePage>(getListWorkflowParameterTypesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWorkflowParameterTypesQueryKey = () => {
+    return [
+    `/workflow-parameter-types`
+    ] as const;
+    }
+
+
+export const getListWorkflowParameterTypesQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowParameterTypesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowParameterTypes>>> = ({ signal }) => listWorkflowParameterTypes({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWorkflowParameterTypesQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowParameterTypes>>>
+export type ListWorkflowParameterTypesQueryError = ErrorType<void>
+
+
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypes<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowParameterTypes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowParameterTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypes<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowParameterTypes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowParameterTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypes<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypes<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowParameterTypesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowParameterTypesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowParameterTypesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowParameterTypes>>> = ({ signal }) => listWorkflowParameterTypes({ signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListWorkflowParameterTypesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowParameterTypes>>>
+export type ListWorkflowParameterTypesSuspenseQueryError = ErrorType<void>
+
+
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every type an editor offers for a parameter of a workflow's function. The label
+ * is what a modeller reads, and `name` is the type the stored form carries. A
+ * function takes a loaded network, so `Network` takes the place of `NetworkRef`. An
+ * Enum that a step package defines is a parameter type as well, and carries its own
+ * name, so it is not in this list.
+ * @summary The types a parameter of a workflow function holds, each with its label.
+ */
+export function useListWorkflowParameterTypesSuspense<TData = Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowParameterTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowParameterTypesSuspenseQueryOptions(options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getListFrameworksUrl = () => {
 
 

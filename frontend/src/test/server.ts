@@ -203,7 +203,11 @@ export const server = setupServer(
 	),
 	getListWorkflowStepsMockHandler({ items: WORKFLOW_STEPS }),
 	getListWorkflowVariableTypesMockHandler({ items: WORKFLOW_VARIABLE_TYPES }),
-	getCheckWorkflowMockHandler({ code: RAISE_GAS_CODE, refusal: null }),
+	getCheckWorkflowMockHandler({
+		code: RAISE_GAS_CODE,
+		refusal: null,
+		functions: [],
+	}),
 	getListWorkflowVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
 	getListFrameworkStartingViewsMockHandler({ items: [] }),

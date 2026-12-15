@@ -299,6 +299,23 @@ def test_add_for_each_refuses_a_step_id_that_the_workflow_holds(
         _add_years(_start_workflow(year_steps), body)
 
 
+@pytest.mark.parametrize("step_id", ["recorded", "output"])
+def test_a_body_step_of_a_loop_over_a_list_may_not_take_a_name_a_pass_keeps_its_objects_under(
+    year_steps: types.ModuleType, step_id: str
+) -> None:
+    # Arrange
+    body = LoopBody().add_step(step_id, year_steps.slice_year, LoopInput(), year=LoopItem())
+    workflow = _start_workflow(year_steps)
+
+    # Act
+    with pytest.raises(ReservedNameError) as refusal:
+        _add_years(workflow, body)
+    workflow.add_step(step_id, year_steps.slice_year, Output("load"), year=2030)
+
+    # Assert
+    assert refusal.value.step_id == step_id
+
+
 @pytest.mark.parametrize("name", ["loop_item", "loop_input"])
 def test_a_loop_over_a_list_reserves_the_names_of_its_pass_function(
     year_steps: types.ModuleType, name: str

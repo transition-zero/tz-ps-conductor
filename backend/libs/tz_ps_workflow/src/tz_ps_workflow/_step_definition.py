@@ -59,9 +59,9 @@ def is_step_enum(value_type: object) -> bool:
 def is_step_class(value_type: type) -> bool:
     """A step module is any module that holds a top-level step, announced by an entry point
     or not, so that a workflow can be built before its package is installed."""
-    return is_importable(value_type) and _is_step_module(value_type.__module__)
+    return is_importable(value_type) and is_step_module(value_type.__module__)
 
 
-def _is_step_module(name: str) -> bool:
+def is_step_module(name: str) -> bool:
     attributes = vars(sys.modules[name]).values()
     return any(is_step_defined_in(value, name) for value in attributes)

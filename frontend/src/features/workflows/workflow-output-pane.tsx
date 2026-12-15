@@ -57,6 +57,7 @@ const TINTS: Record<WorkflowNodeStatusLabel["dot"], string> = {
 function useNodeLabel(node: IdNode): string {
 	const { labels } = useFrameWords();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
+	if (node.kind === "call") return node.function;
 	if (node.kind !== "step") return labels[node.kind];
 	const step = findStep(steps, node.step);
 	return step === undefined ? node.step : stepLabel(step);

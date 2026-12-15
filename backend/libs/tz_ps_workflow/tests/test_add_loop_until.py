@@ -294,6 +294,49 @@ def test_a_loop_reserves_the_names_that_its_module_holds(variable: str) -> None:
         _add_loop(workflow, _build_body())
 
 
+@pytest.mark.parametrize("step_id", ["recorded", "output"])
+def test_a_loop_body_step_may_not_take_a_name_a_pass_keeps_its_objects_under(step_id: str) -> None:
+    # Arrange
+    body = LoopBody().add_step(
+        step_id, update_component, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+    )
+    body.set_finished_when(Var("step_mw") > 1.0, value=LoopInput())
+
+    # Act
+    with pytest.raises(ReservedNameError) as refusal:
+        _add_loop(_start_workflow(), body)
+    _start_workflow().add_step(
+        step_id, update_component, Output("load"), "Generator", "gas", p_nom=Add(Var("step_mw"))
+    )
+
+    # Assert
+    assert refusal.value.step_id == step_id
+
+
+def test_a_step_in_a_branch_of_a_loop_body_may_not_take_a_name_a_pass_keeps_its_objects_under() -> (
+    None
+):
+    # Arrange
+    then = Branch().add_step(
+        "recorded", update_component, Output("load"), "Generator", "gas", p_nom=Add(Var("step_mw"))
+    )
+    otherwise = Branch().add_step(
+        "keep", update_component, Output("load"), "Generator", "gas", p_nom=Add(Var("step_mw"))
+    )
+    body = (
+        LoopBody()
+        .add_condition("choose", Var("step_mw") > 1.0, then=then, otherwise=otherwise)
+        .set_finished_when(Var("step_mw") > 1.0, value=LoopInput())
+    )
+
+    # Act
+    with pytest.raises(ReservedNameError) as refusal:
+        _add_loop(_start_workflow(), body)
+
+    # Assert
+    assert refusal.value.step_id == "recorded"
+
+
 @pytest.mark.parametrize("variable", ["start", "max_passes", "on_limit", "id"])
 def test_a_variable_that_a_body_reads_must_not_take_a_keyword_of_loop_until(
     variable: str,

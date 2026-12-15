@@ -10,19 +10,20 @@ from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepStatus
 
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     ForEachStep,
-    Loop,
     LoopStep,
     Step,
     StepCall,
     WorkflowGraph,
-    iterate_steps,
+    iterate_graph_steps,
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._recording_runs import RecordingRuns, read_pass_count
 from tz_ps_workflow._step_definition import is_recorded_step
 from tz_ps_workflow._step_keys import (
+    build_call_key_prefix,
     build_pass_key,
     build_pass_row_key,
     find_pass_number,
@@ -180,7 +181,7 @@ def load_run_start(
 
 
 def _build_order(graph: WorkflowGraph) -> dict[str, int]:
-    return {step.step_id: place for place, step in enumerate(iterate_steps(graph.steps))}
+    return {step.step_id: place for place, step in enumerate(iterate_graph_steps(graph))}
 
 
 def _is_same_item(earlier: JsonValue, item: JsonValue) -> bool:
@@ -203,36 +204,55 @@ def _is_before(row_key: str, start_key: str, order: Mapping[str, int]) -> bool:
 
 def _iterate_passes(step_key: str) -> Iterator[tuple[str, int]]:
     """Each loop that ``step_key`` names a pass of, with that pass number, the outermost
-    loop first."""
-    pass_key = ""
+    loop first. A part after an id is a pass when it is a number, and otherwise a step of the
+    call's function: no step id starts with a digit."""
     parts = parse_step_key(step_key)
-    for step_id, pass_part in zip(parts[::2], [*parts[1::2], None], strict=False):
-        if pass_part is None:
-            return
-        loop_key = pass_key + step_id
-        yield loop_key, int(pass_part)
-        pass_key = build_pass_key(loop_key, int(pass_part))
+    prefix = ""
+    index = 0
+    while index + 1 < len(parts):
+        key = prefix + parts[index]
+        following = parts[index + 1]
+        if not is_pass_number(following):
+            prefix = build_call_key_prefix(key)
+            index += 1
+            continue
+        yield key, int(following)
+        prefix = build_pass_key(key, int(following))
+        index += 2
 
 
 def _iterate_needed_keys(graph: WorkflowGraph, step_key: str) -> Iterator[str]:
-    """Each row before the start whose output the run reads: each RECORD step and each loop
-    before the start in each block that holds it, and each pass before the start's pass in each
-    loop around it. A step in a condition is left out. It yields, so a start key that names a
-    pass far past the end of its loop builds no key after the first one that is absent."""
+    """Each row before the start whose output the run reads: each RECORD step, each call and
+    each loop before the start in each block that holds it, and each pass before the start's
+    pass in each loop around it. A step in a condition is left out. It yields, so a start key
+    that names a pass far past the end of its loop builds no key after the first one that is
+    absent."""
     parts = parse_step_key(step_key)
     steps: Sequence[Step] = graph.steps
-    pass_key = ""
-    for step_id, pass_part in zip(parts[::2], [*parts[1::2], None], strict=False):
+    prefix = ""
+    index = 0
+    while index < len(parts):
+        step_id = parts[index]
         for step in _iterate_steps_before(steps, step_id):
-            yield pass_key + step.step_id
-        if pass_part is None:
+            yield prefix + step.step_id
+        if index + 1 == len(parts):
             return
-        loop = _get_loop(steps, step_id)
-        loop_key = pass_key + step_id
-        for number in range(1, int(pass_part)):
-            yield build_pass_row_key(loop_key, number)
-        pass_key = build_pass_key(loop_key, int(pass_part))
-        steps = loop.steps
+        holder = _get_step(steps, step_id)
+        key = prefix + step_id
+        if isinstance(holder, CallStep):
+            function = graph.find_function(holder.function_name)
+            assert function is not None
+            prefix = build_call_key_prefix(key)
+            steps = function.steps
+            index += 1
+            continue
+        assert isinstance(holder, LoopStep | ForEachStep)
+        pass_number = int(parts[index + 1])
+        for number in range(1, pass_number):
+            yield build_pass_row_key(key, number)
+        prefix = build_pass_key(key, pass_number)
+        steps = holder.steps
+        index += 2
 
 
 def _iterate_steps_before(steps: Sequence[Step], step_id: str) -> Iterator[Step]:
@@ -251,8 +271,6 @@ def _has_recorded_output(step: Step) -> bool:
     return not isinstance(step, ConditionStep)
 
 
-def _get_loop(steps: Sequence[Step], loop_id: str) -> Loop:
-    """``validate_start_key`` checked that a key with a pass names a loop."""
-    found = next(step for step in iterate_steps_in_pass(steps) if step.step_id == loop_id)
-    assert isinstance(found, LoopStep | ForEachStep)
-    return found
+def _get_step(steps: Sequence[Step], step_id: str) -> Step:
+    """``validate_start_key`` checked that a key with more parts names a loop or a call."""
+    return next(step for step in iterate_steps_in_pass(steps) if step.step_id == step_id)

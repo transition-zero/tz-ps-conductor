@@ -16,6 +16,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_conductor import Network
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._expressions import OneNumberOver
+from tz_ps_workflow._graph import FunctionDefinition, Variable
 from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow._types import get_annotations
 from tz_ps_workflow._values import build_written_fields
@@ -70,6 +71,15 @@ class StepParameter:
 
 
 @dataclass(frozen=True)
+class FunctionSignature:
+    """Each parameter but a ``Network`` first is keyword only, as a call passes it."""
+
+    name: str
+    parameters: tuple[StepParameter, ...]
+    output: StepValueType
+
+
+@dataclass(frozen=True)
 class StepSignature:
     parameters: tuple[StepParameter, ...]
     output: StepValueType
@@ -109,6 +119,34 @@ def build_step_signature(function: Callable[..., object]) -> StepSignature:
     # from a step package can raise anything.
     except Exception:
         return _UNREADABLE
+
+
+def build_function_signature(
+    function: FunctionDefinition, result_type: object
+) -> FunctionSignature:
+    budget = _TypeBudget()
+    parameters = tuple(
+        _build_function_parameter(parameter, index == 0, budget)
+        for index, parameter in enumerate(function.parameters)
+    )
+    return FunctionSignature(function.name, parameters, _build_guarded_type(result_type, budget))
+
+
+def _build_function_parameter(
+    parameter: Variable, is_first: bool, budget: _TypeBudget
+) -> StepParameter:
+    is_readable, default = (
+        _read_default(parameter.default) if parameter.has_default else (True, None)
+    )
+    keeps_default = parameter.has_default and is_readable
+    return StepParameter(
+        name=parameter.name,
+        type=_build_guarded_type(parameter.value_type, budget),
+        is_required=not parameter.has_default,
+        is_keyword_only=not (is_first and parameter.value_type is Network),
+        has_default=keeps_default,
+        default=default if keeps_default else None,
+    )
 
 
 def _build_signature(function: Callable[..., object]) -> StepSignature:

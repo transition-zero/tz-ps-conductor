@@ -16,6 +16,7 @@ from tz_ps_testing.workflow_steps import (
 from tz_ps_workflow import (
     Branch,
     FrameworkMismatchError,
+    FunctionBody,
     LoopBody,
     LoopInput,
     MalformedNameError,
@@ -31,6 +32,8 @@ from tz_ps_workflow import (
     Workflow,
 )
 from tz_ps_workflow.steps import save, solve
+
+from tz_ps_conductor import Network
 
 _PAIRED_STEPS = """\
 from tz_ps_conductor import Network
@@ -517,3 +520,28 @@ def test_a_condition_refuses_a_branch_that_gives_a_network_of_no_declared_framew
         workflow.add_condition(
             "pick-net", Var("is_other"), then=branches[then], otherwise=branches[otherwise]
         )
+
+
+def test_a_call_gives_the_framework_of_the_network_its_function_returns(
+    paired_steps: types.ModuleType,
+) -> None:
+    # Arrange
+    second = (
+        FunctionBody()
+        .add_parameter("first", Network)
+        .add_parameter("second", Network)
+        .set_result(Var("second"))
+    )
+    workflow = (
+        Workflow("pick")
+        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("other", framework="calliope")
+        .add_function("pick-second", second)
+        .add_step("load", load, Var("base"))
+        .add_step("load-other", load, Var("other"))
+        .add_call("pick", "pick-second", first=Output("load"), second=Output("load-other"))
+    )
+
+    # Act / Assert
+    with pytest.raises(FrameworkMismatchError, match="'keep'.*'calliope'.*'pypsa'"):
+        workflow.add_step("keep", paired_steps.keep_first, Output("pick"), Output("load"))

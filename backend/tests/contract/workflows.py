@@ -3,6 +3,7 @@ headers each route answers."""
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from typing import Any
@@ -854,6 +855,23 @@ def test_check_places_a_bad_keyword_inside_a_loop_on_the_inner_step(
     assert (refusal["step_id"], refusal["parameter"]) == ("solve", "colour")
 
 
+@pytest.mark.parametrize("step_id", ["recorded", "output"])
+def test_check_places_a_loop_body_step_that_takes_a_folder_name_on_that_step(
+    client: TestClient, step_id: str
+) -> None:
+    # Arrange
+    form = _build_form_with_no_pass_allowed()
+    loop = next(node for node in form["steps"] if node["id"] == "raise-loop")
+    loop["max_passes"] = 3
+    next(node for node in loop["body"] if node.get("id") == "raise")["id"] = step_id
+
+    # Act
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+
+    # Assert
+    assert answered.json()["refusal"]["step_id"] == step_id
+
+
 def test_a_refusal_in_a_dotted_keyword_names_that_keyword_and_not_its_prefix(
     client: TestClient,
 ) -> None:
@@ -1635,3 +1653,317 @@ def modes(net: Network) -> tuple[mode, ...]:
     assert refusal["step_id"] == "introduce"
     assert saved.status_code == 422, saved.text
     assert saved.json()["errors"] == [refusal]
+
+
+_FUNCTION_NAME = "top-up-gas"
+
+_ADD_GAS: Mapping[str, Any] = {
+    "name": "add-gas",
+    "parameters": [
+        {"name": "net", "type": "Network"},
+        {"name": "mw", "type": "float", "default": 10},
+    ],
+    "steps": [
+        {
+            "kind": "step",
+            "id": "add-gas-change",
+            "step": "workflow.change",
+            "keywords": {
+                "component_type": "Generator",
+                "name": "gas",
+                "p_nom": {"$add": {"$param": "mw"}},
+            },
+        }
+    ],
+    "result": {"$output": "add-gas-change", "attributes": []},
+}
+
+_FUNCTION_FORM: Mapping[str, Any] = {
+    "name": _FUNCTION_NAME,
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
+    "functions": [_ADD_GAS],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {"kind": "call", "id": "head-start", "function": "add-gas", "arguments": {"mw": 20.0}},
+        {
+            "kind": "step",
+            "id": "save",
+            "step": "workflow.save",
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
+
+
+def _build_function_form(**changes: Any) -> dict[str, Any]:
+    return copy.deepcopy({**_FUNCTION_FORM, **changes})
+
+
+def _check(client: TestClient, form: Mapping[str, Any]) -> Any:
+    answered = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    assert answered.status_code == 200, answered.text
+    return answered.json()
+
+
+def test_a_saved_form_with_functions_reads_back_unchanged(client: TestClient) -> None:
+    # Arrange
+    sent = _build_function_form()
+    created = post(client, _WORKFLOWS, {"title": "First", "workflow": sent})
+    assert created.status_code == 201, created.text
+
+    # Act
+    answered = get(client, f"{_WORKFLOWS}/{_FUNCTION_NAME}")
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["workflow"] == sent
+
+
+def test_check_gives_the_code_of_a_workflow_with_a_function(client: TestClient) -> None:
+    # Act
+    body = _check(client, _build_function_form())
+
+    # Assert
+    assert body["refusal"] is None
+    assert "def add_gas(" in body["code"]
+    assert "run_function(add_gas," in body["code"]
+
+
+def test_check_places_a_refusal_inside_a_function_on_its_step(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["functions"][0]["steps"][0]["keywords"]["component_type"] = 7
+
+    # Act
+    refusal = _check(client, form)["refusal"]
+
+    # Assert
+    assert refusal["step_id"] == "add-gas-change"
+    assert refusal["location"].startswith("body.workflow.functions.0")
+
+
+def test_check_places_a_bad_argument_on_the_call(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["steps"][1]["arguments"] = {"mw": "ten"}
+
+    # Act
+    refusal = _check(client, form)["refusal"]
+
+    # Assert
+    assert (refusal["step_id"], refusal["parameter"]) == ("head-start", "mw")
+
+
+def test_a_function_named_as_its_workflow_is_refused_at_its_name(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["functions"][0]["name"] = _FUNCTION_NAME
+    form["steps"][1]["function"] = _FUNCTION_NAME
+
+    # Act
+    answered = post(client, _WORKFLOWS, {"title": "Clash", "workflow": form})
+
+    # Assert
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    assert body["errors"][0]["location"] == "body.workflow.functions.0.name"
+
+
+def test_a_form_without_functions_answers_without_the_field(client: TestClient) -> None:
+    # Arrange
+    _create(client)
+
+    # Act
+    answered = get(client, _WORKFLOW)
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert "functions" not in answered.json()["workflow"]
+
+
+def test_check_answers_each_function_signature(client: TestClient) -> None:
+    # Act
+    body = _check(client, _build_function_form())
+
+    # Assert
+    assert body["functions"] == [
+        {
+            "name": "add-gas",
+            "parameters": [
+                {
+                    "name": "net",
+                    "type": {"kind": "network", "is_nullable": False},
+                    "is_required": True,
+                    "is_keyword_only": False,
+                },
+                {
+                    "name": "mw",
+                    "type": {"kind": "number", "is_nullable": False},
+                    "is_required": False,
+                    "is_keyword_only": True,
+                    "default": 10.0,
+                },
+            ],
+            "output": {"kind": "network", "is_nullable": False},
+        }
+    ]
+
+
+def test_a_refused_check_answers_no_signatures(client: TestClient) -> None:
+    # Arrange
+    form = _build_function_form()
+    form["steps"][1]["arguments"] = {"mw": "ten"}
+
+    # Act
+    body = _check(client, form)
+
+    # Assert
+    assert body["refusal"] is not None
+    assert body["functions"] is None
+
+
+def test_a_saved_function_whose_result_may_be_none_reads_back_unchanged(
+    client: TestClient,
+) -> None:
+    # Arrange
+    sent = _build_function_form(
+        functions=[
+            {
+                "name": "solve-objective",
+                "parameters": [{"name": "net", "type": "Network"}],
+                "steps": [{"kind": "step", "id": "solve-it", "step": "workflow.solve"}],
+                "result": {"$output": "solve-it", "attributes": ["objective"]},
+            }
+        ],
+        steps=[
+            {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+            {"kind": "call", "id": "head-solve", "function": "solve-objective"},
+        ],
+    )
+    assert _check(client, sent)["refusal"] is None
+    created = post(client, _WORKFLOWS, {"title": "Objective", "workflow": sent})
+    assert created.status_code == 201, created.text
+
+    # Act
+    answered = get(client, f"{_WORKFLOWS}/{_FUNCTION_NAME}")
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["workflow"] == sent
+
+
+def test_a_saved_function_that_answers_the_version_it_saved_reads_back_unchanged(
+    client: TestClient,
+) -> None:
+    # Arrange
+    sent = _build_function_form(
+        functions=[
+            {
+                "name": "save-once",
+                "parameters": [{"name": "net", "type": "Network"}],
+                "steps": [
+                    {"kind": "step", "id": "ref", "step": "testing.build_network_ref"},
+                    {
+                        "kind": "step",
+                        "id": "write",
+                        "step": "workflow.save",
+                        "input": {"$param": "net"},
+                        "keywords": {"as_new_version_of": {"$output": "ref", "attributes": []}},
+                    },
+                ],
+                "result": {"$output": "write", "attributes": ["version_id"]},
+            }
+        ],
+        steps=[
+            {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+            {"kind": "call", "id": "head-save", "function": "save-once"},
+        ],
+    )
+    assert _check(client, sent)["refusal"] is None
+    created = post(client, _WORKFLOWS, {"title": "Saves", "workflow": sent})
+    assert created.status_code == 201, created.text
+
+    # Act
+    answered = get(client, f"{_WORKFLOWS}/{_FUNCTION_NAME}")
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["workflow"] == sent
+
+
+_LABEL_HELPERS = """
+from tz_ps_workflow import step
+
+from vendor_helpers.models import Label
+
+
+@step(name="helpers.keep", version=1)
+def keep_label(label: Label) -> Label:
+    return label
+"""
+
+_LABEL_STEPS = """
+from tz_ps_workflow import Recovery, step
+
+from vendor_helpers import Label
+
+
+@step(name="labels.first", version=1, recovery=Recovery.RECOMPUTE)
+def build_label(value: float) -> Label:
+    return Label("a")
+
+
+@step(name="labels.next", version=1, recovery=Recovery.RECOMPUTE)
+def build_next_label(label: Label) -> Label:
+    return label
+"""
+
+
+def test_a_loop_over_a_class_only_an_unannounced_module_gives_is_refused_by_check_and_save(
+    client: TestClient, install_step_package: InstallStepPackage
+) -> None:
+    # Arrange
+    install_step_package(
+        "vendor-helpers",
+        {
+            "vendor_helpers.models": "class Label(str): ...\n",
+            "vendor_helpers.__init__": _LABEL_HELPERS,
+        },
+        {},
+    )
+    install_step_package("label-steps", {"label_steps": _LABEL_STEPS}, {"labels": "label_steps"})
+    form = {
+        "name": "labelled",
+        "variables": [{"name": "start", "type": "float"}],
+        "steps": [
+            {"kind": "step", "id": "first", "step": "labels.first", "input": {"$var": "start"}},
+            {
+                "kind": "loop_until",
+                "id": "relabel",
+                "max_passes": 2,
+                "on_limit": "stop",
+                "body": [
+                    {"kind": "step", "id": "next", "step": "labels.next"},
+                    {
+                        "kind": "finished_when",
+                        "condition": {
+                            "$compare": {"left": {"$pass_number": {}}, "operator": ">", "right": 1}
+                        },
+                        "value": {"$output": "next", "attributes": []},
+                    },
+                ],
+            },
+        ],
+    }
+
+    # Act
+    checked = post(client, f"{_WORKFLOWS}:check", {"workflow": form})
+    created = post(client, _WORKFLOWS, {"title": "Labels", "workflow": form})
+
+    # Assert
+    assert checked.status_code == 422, checked.text
+    assert checked.json()["type"].endswith("/step-not-available")
+    assert "'vendor_helpers'" in checked.json()["detail"]
+    assert created.status_code == 422, created.text
+    assert get(client, f"{_WORKFLOWS}/labelled").status_code == 404

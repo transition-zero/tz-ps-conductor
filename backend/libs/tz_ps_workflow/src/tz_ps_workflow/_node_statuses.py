@@ -8,19 +8,22 @@ from typing import Final
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     Loop,
     LoopStep,
     Step,
     StepCall,
     WorkflowGraph,
-    iterate_loops_in_pass,
+    iterate_steps_in_pass,
 )
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._recording_runs import RecordingRowFinder, read_pass_count
 from tz_ps_workflow._step_keys import (
+    build_call_key_prefix,
     build_pass_key,
     build_pass_row_key,
     build_step_key_in_pass,
@@ -41,6 +44,11 @@ class NodeStatus(StrEnum):
     STOPPED = "stopped"
     REUSED = "reused"
     SKIPPED = "skipped"
+
+
+_FINISHED_CALL_STATUSES: Final = frozenset(
+    {NodeStatus.SUCCEEDED, NodeStatus.INFEASIBLE, NodeStatus.NOT_CONVERGED}
+)
 
 
 @dataclass(frozen=True)
@@ -71,17 +79,22 @@ def list_node_statuses(
     what the records show. Each pass writes a row of its own, but a run from before those rows
     shows no pass that ran no step. A run that reuses a loop whole writes no row of its passes,
     so ``find_recording_row`` gives their count. Without it such a loop shows one pass."""
-    walk = _Walk({record.step_key: record for record in step_records}, find_recording_row)
+    functions = {function.name: function for function in graph.functions}
+    walk = _Walk(
+        {record.step_key: record for record in step_records}, find_recording_row, functions
+    )
     top = _TOP.build_gone_past_place() if run_status is WorkflowRunStatus.SUCCEEDED else _TOP
     return list(walk.iterate_block(graph.steps, top))
 
 
 @dataclass(frozen=True)
 class _Place:
-    """Where a block of steps runs."""
+    """Where a block of steps runs. ``prefix`` goes in front of each step id: the key of the
+    pass, or of the call, that runs the block."""
 
     loop_key: str
     passes: tuple[int, ...]
+    prefix: str
     is_skipped: bool
     has_run_gone_past: bool
     is_reused: bool
@@ -93,11 +106,14 @@ class _Place:
         return NodeStatus.SKIPPED if self.is_skipped else NodeStatus.NOT_STARTED
 
     def build_step_key(self, step_id: str) -> str:
-        pass_key = build_pass_key(self.loop_key, self.passes[-1]) if self.passes else ""
-        return build_step_key_in_pass(pass_key, step_id)
+        return build_step_key_in_pass(self.prefix, step_id)
 
     def build_pass_place(self, loop_key: str, pass_number: int) -> _Place:
-        return replace(self, loop_key=loop_key, passes=(*self.passes, pass_number))
+        prefix = build_pass_key(loop_key, pass_number)
+        return replace(self, loop_key=loop_key, passes=(*self.passes, pass_number), prefix=prefix)
+
+    def build_call_place(self, call_key: str) -> _Place:
+        return replace(self, prefix=build_call_key_prefix(call_key))
 
     def build_skipped_place(self) -> _Place:
         return replace(self, is_skipped=True)
@@ -110,7 +126,7 @@ class _Place:
 
 
 _TOP: Final = _Place(
-    loop_key="", passes=(), is_skipped=False, has_run_gone_past=False, is_reused=False
+    loop_key="", passes=(), prefix="", is_skipped=False, has_run_gone_past=False, is_reused=False
 )
 
 
@@ -128,10 +144,14 @@ class _Path:
 
 class _Walk:
     def __init__(
-        self, records: Mapping[str, StepRecord], find_recording_row: RecordingRowFinder | None
+        self,
+        records: Mapping[str, StepRecord],
+        find_recording_row: RecordingRowFinder | None,
+        functions: Mapping[str, FunctionDefinition],
     ) -> None:
         self._records = records
         self._find_recording_row = find_recording_row
+        self._functions = functions
 
     def iterate_block(self, steps: Sequence[Step], place: _Place) -> Iterator[NodeState]:
         for step, step_place in zip(steps, self._list_step_places(steps, place), strict=True):
@@ -150,10 +170,28 @@ class _Walk:
         match step:
             case StepCall():
                 yield self._build_state(step.step_id, place, place.unrecorded_status)
+            case CallStep():
+                yield from self._iterate_call(step, place)
             case LoopStep() | ForEachStep():
                 yield from self._iterate_loop(step, place)
             case ConditionStep():
                 yield from self._iterate_condition(step, place)
+
+    def _iterate_call(self, call: CallStep, place: _Place) -> Iterator[NodeState]:
+        """The call's own row, then each step of its function at its key in this call. A reused
+        call ran no step, and a call that ended with an output went past each of its steps,
+        unless a loop of its function stopped the run."""
+        call_state = self._build_state(call.step_id, place, place.unrecorded_status)
+        yield call_state
+        call_place = place.build_call_place(call_state.step_key)
+        steps = self._functions[call.function_name].steps
+        if call_state.status is NodeStatus.REUSED:
+            call_place = call_place.build_reused_place()
+        elif call_state.status in _FINISHED_CALL_STATUSES and not self._holds_stopped_run(
+            steps, call_place
+        ):
+            call_place = call_place.build_gone_past_place()
+        yield from self.iterate_block(steps, call_place)
 
     def _iterate_loop(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)
@@ -207,8 +245,19 @@ class _Walk:
         yield from self.iterate_block(after, finished.build_skipped_place())
 
     def _holds_stopped_loop(self, loop: Loop, place: _Place) -> bool:
-        inner_loops = iterate_loops_in_pass(loop.steps)
-        return any(self._has_stopped_run(inner, place) for inner in inner_loops)
+        return self._holds_stopped_run(loop.steps, place)
+
+    def _holds_stopped_run(self, steps: Iterable[Step], place: _Place) -> bool:
+        """A loop of a call's function stops the run from inside the call."""
+        for step in iterate_steps_in_pass(steps):
+            if isinstance(step, LoopStep | ForEachStep) and self._has_stopped_run(step, place):
+                return True
+            if isinstance(step, CallStep) and self._holds_stopped_run(
+                self._functions[step.function_name].steps,
+                place.build_call_place(place.build_step_key(step.step_id)),
+            ):
+                return True
+        return False
 
     def _has_stopped_run(self, loop: Loop, place: _Place) -> bool:
         """At its pass limit only a ``STOP`` loop stops the run, but every loop passes on the

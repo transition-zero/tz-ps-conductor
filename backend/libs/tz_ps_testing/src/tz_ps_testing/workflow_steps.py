@@ -20,6 +20,16 @@ class Fuel(StrEnum):
     COAL = "coal"
 
 
+class Stage(Enum):
+    DRAFT = "draft"
+    FINAL = "final"
+
+
+class Dispatch(StrEnum):
+    GAS = "gas"
+    OIL = "oil"
+
+
 class Retirement(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -79,6 +89,22 @@ def find_component_id(net: Network, component_type: str, name: str) -> Component
 @step(name="testing.get_fuel", version=1, recovery=Recovery.RECOMPUTE)
 def get_fuel(net: Network, generator: str) -> Fuel:
     return Fuel(str(getattr(net.find_component("Generator", generator), "carrier", None)))
+
+
+@step(name="testing.get_stage", version=1, recovery=Recovery.RECOMPUTE)
+def get_stage(net: Network, generator: str) -> Stage:
+    return Stage.FINAL
+
+
+@step(name="testing.get_fuel_or_dispatch", version=1, recovery=Recovery.RECOMPUTE)
+def get_fuel_or_dispatch(net: Network, generator: str) -> Fuel | Dispatch:
+    """Both members take the text ``gas``, so a form cannot say which one it means."""
+    return Fuel.GAS
+
+
+@step(name="testing.carry_objective", version=1, recovery=Recovery.RECOMPUTE)
+def read_objective(objective: float | None, amount: float) -> float | None:
+    return objective
 
 
 @step(name="testing.is_converged", version=1, recovery=Recovery.RECOMPUTE)

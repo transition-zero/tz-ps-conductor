@@ -55,7 +55,7 @@
 import type { NodeStatus } from './nodeStatus.ts';
 
 export interface WorkflowRunNode {
-  /** The key of the node in this pass, as `raise-loop/2/solve`. A step or a loop that started has an entry with this key in the steps of the run. */
+  /** The key of the node in this pass, as `raise-loop/2/solve`, or in this call, as `top-up-loop/1/top-up/add-gas-change`. A step or a loop that started has an entry with this key in the steps of the run. */
   step_key: string;
   step_id: string;
   /** The pass of each loop around the node, the outer loop first. */

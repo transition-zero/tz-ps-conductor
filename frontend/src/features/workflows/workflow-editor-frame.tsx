@@ -16,7 +16,7 @@ import {
 	DOCK_WIDTH_DEFAULT,
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
-import { findNode } from "@/features/workflows/form";
+import { findNode, holdsFunctions } from "@/features/workflows/form";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useFollowWorkflowRename } from "@/features/workflows/use-follow-workflow-rename";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
@@ -49,6 +49,7 @@ import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
 import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
+import { WorkflowFunctionsBanner } from "@/features/workflows/workflow-functions-banner";
 import { WorkflowLeaveDialog } from "@/features/workflows/workflow-leave-dialog";
 import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-version-banner";
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
@@ -307,6 +308,9 @@ function EditorBody({
 					/>
 					{opens === "stored" && !isReadOnly && (
 						<WorkflowNewerVersionBanner project={project} workflow={workflow} />
+					)}
+					{!isReadOnly && form != null && holdsFunctions(form) && (
+						<WorkflowFunctionsBanner />
 					)}
 					{view.kind === "version" && <WorkflowVersionBanner view={view} />}
 					{view.kind === "run" && <WorkflowRunBanner view={view} />}

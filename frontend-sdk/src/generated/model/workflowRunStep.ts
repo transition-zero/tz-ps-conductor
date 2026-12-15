@@ -56,7 +56,7 @@ import type { StepStatus } from './stepStatus.ts';
 import type { WorkflowRunStepItem } from './workflowRunStepItem.ts';
 
 /**
- * One step, one loop, or one pass of a loop, that the run started. A step in a loop has one entry for each pass, and its key holds the loop key and the pass number before the step id, as `raise-loop/2/solve`. The entry of the pass itself has the key `raise-loop/2`. Passes count from 1.
+ * One step, one loop, or one pass of a loop, that the run started. A step in a loop has one entry for each pass, and its key holds the loop key and the pass number before the step id, as `raise-loop/2/solve`. The entry of the pass itself has the key `raise-loop/2`. Passes count from 1. A step of a function has the key of its call in front of its id, with no pass number, as `top-up-loop/1/top-up/add-gas-change`, and the call has an entry of its own.
  */
 export interface WorkflowRunStep {
   step_key: string;

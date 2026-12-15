@@ -283,7 +283,7 @@ test("shows the run's code in the Code tab", async () => {
 	server.use(
 		getCheckWorkflowMockHandler(async ({ request }) => {
 			checks.push(await request.json());
-			return { code: "# checked", refusal: null };
+			return { code: "# checked", refusal: null, functions: [] };
 		}),
 	);
 

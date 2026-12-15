@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+import tz_ps_pypsa
 from pydantic import JsonValue
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import NetworkRef, VersionId, WorkflowRunRequest
@@ -17,6 +18,7 @@ from tz_ps_testing.workflow_runs import (
     TEN_YEARS_FORM,
     build_raise_gas_workflow,
     build_ten_years_workflow,
+    save_proving_network,
     write_run_code,
 )
 from tz_ps_testing.workflow_steps import (
@@ -27,7 +29,7 @@ from tz_ps_testing.workflow_steps import (
 )
 from tz_ps_workflow import Branch, Output, Var, Workflow, list_steps
 
-from tests.steps.api_lifecycle import LifecycleContext, _body
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
 from tests.steps.workflow_run_reads import (
     WorkflowRunReadsContext,
@@ -37,6 +39,8 @@ from tests.steps.workflow_run_reads import (
     _read_rows,
     create_workflow_run,
 )
+from tests.steps.workflow_runs_over_http import start_run_over_http, wait_for_the_run_to_end
+from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_object_store
 
 _RAISE_GAS_VALUES: Final[dict[str, JsonValue]] = {
@@ -48,6 +52,67 @@ _RAISE_GAS_VALUES: Final[dict[str, JsonValue]] = {
 _TEN_YEARS_VALUES: Final[dict[str, JsonValue]] = {
     "base": {"project": "Demo", "name": "seville-ten-years", "version_id": "4b7e20"},
     "load_growth": 1.05,
+}
+
+_TOP_UP_NAME: Final = "top-up-gas"
+
+# The proving network's gas starts below its peak load, so the loop solves, finds the solve
+# infeasible and calls the function again until it is not.
+_TOP_UP_FORM: Final[dict[str, Any]] = {
+    "name": _TOP_UP_NAME,
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
+    "functions": [
+        {
+            "name": "add-gas",
+            "parameters": [
+                {"name": "net", "type": "Network"},
+                {"name": "mw", "type": "float", "default": 10.0},
+            ],
+            "steps": [
+                {
+                    "kind": "step",
+                    "id": "add-gas-change",
+                    "step": "workflow.change",
+                    "keywords": {
+                        "component_type": "Generator",
+                        "name": "gas",
+                        "p_nom": {"$add": {"$param": "mw"}},
+                    },
+                }
+            ],
+            "result": {"$output": "add-gas-change", "attributes": []},
+        }
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {"kind": "call", "id": "head-start", "function": "add-gas"},
+        {
+            "kind": "loop_until",
+            "id": "top-up-loop",
+            "max_passes": 10,
+            "on_limit": "stop",
+            "body": [
+                {
+                    "kind": "step",
+                    "id": "top-up-solve",
+                    "step": "workflow.solve",
+                    "keywords": {"on_infeasible": "continue"},
+                },
+                {
+                    "kind": "finished_when",
+                    "condition": {"$output": "top-up-solve", "attributes": ["is_feasible"]},
+                    "value": {"$output": "top-up-solve", "attributes": ["network"]},
+                },
+                {
+                    "kind": "call",
+                    "id": "top-up",
+                    "function": "add-gas",
+                    "input": {"$loop_input": {}},
+                    "arguments": {"mw": 20.0},
+                },
+            ],
+        },
+    ],
 }
 
 _FOREIGN_CODE: Final = """\
@@ -237,6 +302,46 @@ def _(
     _store_run(workflow_run_reads_context, workflow_run_graph_context, stored)
 
 
+@given(
+    parsers.parse(
+        'the proving network "{network}" in project "{project}", whose gas the top-up workflow '
+        "tops up"
+    )
+)
+def _(network: str, project: str) -> None:
+    Project.create(project)
+    save_proving_network(network, tz_ps_pypsa.FRAMEWORK_NAME)
+
+
+@given(
+    parsers.parse('the top-up workflow, whose function adds gas, is stored in project "{project}"')
+)
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    answered = _client(lifecycle_context).post(
+        f"/api/projects/{project}/workflows",
+        json={"title": "Top up the gas", "workflow": _TOP_UP_FORM},
+    )
+    assert answered.status_code == 201, answered.text
+
+
+@when(
+    parsers.parse(
+        'the top-up workflow runs through the HTTP API on "{network}" to its end as workflow '
+        'run "{label}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    network: str,
+    label: str,
+) -> None:
+    started = start_run_over_http(lifecycle_context, network, project="Demo", workflow=_TOP_UP_NAME)
+    ended = wait_for_the_run_to_end(lifecycle_context, started["id"])
+    assert ended["status"] == "succeeded", ended
+    workflow_run_reads_context.run_ids[label] = started["id"]
+
+
 @when(parsers.parse('the graph of workflow run "{label}" is read'))
 def _(
     lifecycle_context: LifecycleContext,
@@ -289,6 +394,12 @@ def _(
 def _(lifecycle_context: LifecycleContext) -> None:
     workflow = _body(lifecycle_context)["workflow"]
     assert workflow == RAISE_GAS_FORM, workflow
+
+
+@then("the graph holds the JSON form of the top-up workflow")
+def _(lifecycle_context: LifecycleContext) -> None:
+    workflow = _body(lifecycle_context)["workflow"]
+    assert workflow == _TOP_UP_FORM, workflow
 
 
 @then("the graph holds the JSON form of the ten-years workflow")

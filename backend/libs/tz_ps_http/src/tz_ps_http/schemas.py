@@ -79,7 +79,11 @@ from tz_ps_conductor.capabilities import CapabilityReason
 from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
 from tz_ps_conductor.release import ReleaseChannel
 from tz_ps_http.segments import STORED_VERSION_PATTERN
-from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
+from tz_ps_http.workflow_forms import (
+    WorkflowForm,
+    WorkflowFunctionSignature,
+    WorkflowStepDescription,
+)
 
 PROBLEM_JSON = "application/problem+json"
 MAX_PAGE_LIMIT = 200
@@ -1337,11 +1341,13 @@ class WorkflowCheckRequest(BaseModel):
 
 
 class WorkflowCheck(BaseModel):
-    """Exactly one of `code` and `refusal` is null."""
+    """Exactly one of `code` and `refusal` is null, and `functions` is null exactly when
+    `code` is."""
 
     code: str | None
     """The module text a save would store."""
     refusal: PlacedError | None
+    functions: list[WorkflowFunctionSignature] | None
 
 
 class StoredWorkflowRestore(BaseModel):
@@ -1829,7 +1835,8 @@ def _validate_step_key(step_key: str) -> str:
 
 
 StepKey = Annotated[str, Field(min_length=1), AfterValidator(_validate_step_key)]
-"""One step of a run, as `<loop key>/<pass>/` for each loop around it and then the step id."""
+"""One step of a run, as `<loop key>/<pass>/` for each loop around it and `<call key>/` for
+each call, and then the step id."""
 
 
 class NetworkReference(BaseModel):
