@@ -298,14 +298,16 @@ export function WorkflowFramePane({
 				</p>
 			))}
 			{fields}
-			<Button
-				variant="outline"
-				className="w-fit text-destructive"
-				disabled={!actions.hasCatalog}
-				onClick={actions.remove}
-			>
-				{deletes[node.kind]}
-			</Button>
+			{!actions.isReadOnly && (
+				<Button
+					variant="outline"
+					className="w-fit text-destructive"
+					disabled={!actions.hasCatalog}
+					onClick={actions.remove}
+				>
+					{deletes[node.kind]}
+				</Button>
+			)}
 		</div>
 	);
 }

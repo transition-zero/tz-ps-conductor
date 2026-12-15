@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OnLimit } from "@tz-ps-conductor/sdk/generated/model/onLimit";
 import { VALUE_CHIP_CLASS } from "@/features/workflows/constants";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { cn } from "@/lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
@@ -21,10 +22,15 @@ export function WorkflowFrameLimit({
 	className?: string;
 }) {
 	const { t } = useLingui();
+	const { isReadOnly } = useWorkflowEditing();
 	const words: Record<OnLimit, string> = {
 		stop: t`stop`,
 		continue: t`carry on`,
 	};
+	if (isReadOnly)
+		return (
+			<span className={cn(VALUE_CHIP_CLASS, className)}>{words[value]}</span>
+		);
 	return (
 		<Select
 			value={value}

@@ -40,7 +40,7 @@ export function WorkflowChanges({
 	problemsId: string;
 }) {
 	const { t } = useLingui();
-	const { form, edit } = useWorkflowEditing();
+	const { form, edit, isReadOnly } = useWorkflowEditing();
 	const words = useChangeWords();
 	const problemWith = useAttributeProblem();
 	const problems = useStepProblems(node.id);
@@ -63,7 +63,9 @@ export function WorkflowChanges({
 		<>
 			{changes.map(([name, value]) => {
 				const change = readChangeOf(value);
-				const operation = (
+				const operation = isReadOnly ? (
+					<span className={VALUE_CHIP_CLASS}>{words[change.operation]}</span>
+				) : (
 					<Select
 						value={change.operation}
 						onValueChange={(next) => {
@@ -91,7 +93,9 @@ export function WorkflowChanges({
 						</SelectContent>
 					</Select>
 				);
-				const attribute = (
+				const attribute = isReadOnly ? (
+					<span className={cn(VALUE_CHIP_CLASS, "font-mono")}>{name}</span>
+				) : (
 					<WorkflowPicker
 						label={t`Attribute of the change of ${name}`}
 						placeholder={t`Find an attribute`}
@@ -179,35 +183,42 @@ export function WorkflowChanges({
 								{operand}
 							</>
 						)}
-						<button
-							type="button"
-							aria-label={t`Remove the change of ${name}`}
-							onClick={() => write(name, undefined)}
-							className="grid size-4 place-items-center rounded-sm text-foreground-faint opacity-0 group-focus-within/change:opacity-100 group-hover/change:opacity-100 hover:text-foreground focus-visible:opacity-100"
-						>
-							<XIcon aria-hidden className="size-3" />
-						</button>
+						{!isReadOnly && (
+							<button
+								type="button"
+								aria-label={t`Remove the change of ${name}`}
+								onClick={() => write(name, undefined)}
+								className="grid size-4 place-items-center rounded-sm text-foreground-faint opacity-0 group-focus-within/change:opacity-100 group-hover/change:opacity-100 hover:text-foreground focus-visible:opacity-100"
+							>
+								<XIcon aria-hidden className="size-3" />
+							</button>
+						)}
 					</span>
 				);
 			})}
-			<button
-				type="button"
-				aria-label={t`Change another value`}
-				onClick={() =>
-					edit((current) =>
-						setArgument(
-							current,
-							node.id,
-							nextAttribute(taken, attributes),
-							{ $set: null },
-							false,
-						),
-					)
-				}
-				className={cn(VALUE_CHIP_CLASS, "border-dashed text-foreground-faint")}
-			>
-				<PlusIcon aria-hidden className="size-3" />
-			</button>
+			{!isReadOnly && (
+				<button
+					type="button"
+					aria-label={t`Change another value`}
+					onClick={() =>
+						edit((current) =>
+							setArgument(
+								current,
+								node.id,
+								nextAttribute(taken, attributes),
+								{ $set: null },
+								false,
+							),
+						)
+					}
+					className={cn(
+						VALUE_CHIP_CLASS,
+						"border-dashed text-foreground-faint",
+					)}
+				>
+					<PlusIcon aria-hidden className="size-3" />
+				</button>
+			)}
 		</>
 	);
 }

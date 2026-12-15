@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
-import { workflowsAvailable } from "@/features/workflows/utils";
+import {
+	storedWorkflowQueryOptions,
+	workflowsAvailable,
+} from "@/features/workflows/utils";
 
 export type ShownWorkflow =
 	| { form: WorkflowForm; stored?: StoredWorkflow }
@@ -32,7 +34,7 @@ export function useShownWorkflow(
 		useQuery(getGetCapabilitiesQueryOptions()).data,
 	);
 	const stored = useQuery({
-		...getGetWorkflowQueryOptions(project, workflow),
+		...storedWorkflowQueryOptions(project, workflow),
 		staleTime: "static",
 		enabled: opens === "stored" && isAvailable,
 	}).data;

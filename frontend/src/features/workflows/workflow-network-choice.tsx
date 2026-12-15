@@ -42,7 +42,8 @@ export function WorkflowNetworkChoice({
 	// Read here, not in `refusal`, so the query tracks both before the list first opens.
 	const { data, isError } = useQuery(getListNetworksQueryOptions(project));
 	const networks = data?.items;
-	const variables = useWorkflowEditing().form?.variables ?? [];
+	const { form, isReadOnly } = useWorkflowEditing();
+	const variables = form?.variables ?? [];
 	const refusal = (name: string) => {
 		if (networks === undefined)
 			return isError
@@ -52,6 +53,7 @@ export function WorkflowNetworkChoice({
 			? t`${name} already exists`
 			: undefined;
 	};
+	if (isReadOnly) return <span className={className}>{children}</span>;
 	return (
 		<WorkflowPicker
 			id={id}

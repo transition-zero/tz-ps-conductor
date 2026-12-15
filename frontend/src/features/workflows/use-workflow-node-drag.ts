@@ -33,6 +33,7 @@ export function useWorkflowNodeDrag(id: string) {
 	const { ref, handleRef, isDragSource } = useDraggable({
 		id,
 		sensors: NODE_SENSORS,
+		disabled: actions.isReadOnly,
 	});
 	useDragDropMonitor({
 		onDragEnd: ({ operation: { source, target }, canceled }) => {

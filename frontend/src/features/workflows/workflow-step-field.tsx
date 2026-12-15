@@ -471,7 +471,7 @@ export function WorkflowStepField({
 	problems: WorkflowProblem[];
 }) {
 	const { t } = useLingui();
-	const { edit, form } = useWorkflowEditing();
+	const { edit, form, isReadOnly } = useWorkflowEditing();
 	const named = useNamedArguments(node);
 	const problemId = useId();
 	const describedBy = problems.length === 0 ? undefined : problemId;
@@ -506,7 +506,8 @@ export function WorkflowStepField({
 		onChange(buildReferenceValue(next));
 	if (
 		!isNewNetwork &&
-		(reference !== undefined || parameter.type.kind === "network")
+		(reference !== undefined ||
+			(parameter.type.kind === "network" && !isReadOnly))
 	)
 		return (
 			<div className="grid gap-1.5">
@@ -546,6 +547,20 @@ export function WorkflowStepField({
 				)}
 				<WorkflowStepFieldProblems id={problemId} problems={problems} />
 			</div>
+		);
+	if (isReadOnly)
+		return (
+			<WorkflowStepFieldBox
+				label={label}
+				control={(id) => {
+					const shown = formatValue(value);
+					return shown.includes("\n") ? (
+						<Textarea id={id} readOnly value={shown} />
+					) : (
+						<Input id={id} readOnly value={shown} placeholder={placeholder} />
+					);
+				}}
+			/>
 		);
 	return (
 		<WorkflowStepFieldBox

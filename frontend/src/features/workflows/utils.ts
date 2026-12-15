@@ -1,9 +1,15 @@
 import { t } from "@lingui/core/macro";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import {
+	getGetWorkflowQueryOptions,
+	getWorkflow,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
@@ -26,6 +32,53 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, slots]) =>
 		slots.draft === undefined ? [] : [name],
 	);
+
+let clock = 0;
+const begun = new WeakMap<object, number>();
+const landed = new WeakMap<object, number>();
+
+/**
+ * Sends `request` and marks its answer with when it began, so the cache can tell a
+ * stored workflow read or written before the one it holds landed.
+ */
+export async function inOrder<T extends object>(
+	request: () => Promise<T>,
+): Promise<T> {
+	const start = ++clock;
+	const answer = await request();
+	begun.set(answer, start);
+	return answer;
+}
+
+/**
+ * The current version of a stored workflow. A write that began before the version the
+ * cache holds landed may be older: it is kept out when the held version's number is
+ * higher. Any later write is taken whatever its number or time, since a workflow
+ * renamed or made again starts another history. Answers not sent through `inOrder`
+ * are always taken.
+ */
+export const storedWorkflowQueryOptions = (project: string, name: string) =>
+	getGetWorkflowQueryOptions(project, name, undefined, {
+		query: {
+			queryFn: ({ signal }) =>
+				inOrder(() => getWorkflow(project, name, undefined, { signal })),
+			// Runs on a `select`'s result too, so a read of this query selects nothing.
+			structuralSharing: (held: unknown, next: unknown) => {
+				const kept = held as StoredWorkflow | undefined;
+				const written = next as StoredWorkflow;
+				if (
+					kept !== undefined &&
+					(begun.get(written) ?? Number.POSITIVE_INFINITY) <
+						(landed.get(kept) ?? 0) &&
+					kept.version.version_number > written.version.version_number
+				)
+					return kept;
+				const shared = replaceEqualDeep(kept, written);
+				landed.set(shared, ++clock);
+				return shared;
+			},
+		},
+	});
 
 /** Scrolls the node `id` into view; false when it is not drawn. */
 export function scrollToNode(id: string): boolean {

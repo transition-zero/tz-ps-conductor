@@ -55,7 +55,7 @@ export function WorkflowStepSentence({
 }) {
 	const { t } = useLingui();
 	const { node, step } = item;
-	const { form, edit } = useWorkflowEditing();
+	const { form, edit, isReadOnly } = useWorkflowEditing();
 	const named = useNamedArguments(node);
 	const problems = useStepProblems(node.id);
 	const [pickedTarget, setPickedTarget] = useState<string>();
@@ -183,34 +183,38 @@ export function WorkflowStepSentence({
 				shown(
 					given,
 					readKeyword(node, given.name) ?? undefined,
-					<Select
-						value={given.name}
-						onValueChange={(next) => {
-							if (next === null || next === given.name) return;
-							setPickedTarget(next);
-							edit((current) =>
-								oneOf.reduce(
-									(form, held) =>
-										setArgument(form, node.id, held.name, undefined, false),
-									current,
-								),
-							);
-						}}
-					>
-						<SelectTrigger
-							aria-label={t`Save as`}
-							className="data-[size=default]:h-auto gap-1 border-transparent bg-transparent px-0 text-xs text-foreground-faint"
+					isReadOnly ? (
+						<Glue>{words(given.name)}</Glue>
+					) : (
+						<Select
+							value={given.name}
+							onValueChange={(next) => {
+								if (next === null || next === given.name) return;
+								setPickedTarget(next);
+								edit((current) =>
+									oneOf.reduce(
+										(form, held) =>
+											setArgument(form, node.id, held.name, undefined, false),
+										current,
+									),
+								);
+							}}
 						>
-							{words(given.name)}
-						</SelectTrigger>
-						<SelectContent alignItemWithTrigger={false} align="start">
-							{oneOf.map((held) => (
-								<SelectItem key={held.name} value={held.name}>
-									{words(held.name)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>,
+							<SelectTrigger
+								aria-label={t`Save as`}
+								className="data-[size=default]:h-auto gap-1 border-transparent bg-transparent px-0 text-xs text-foreground-faint"
+							>
+								{words(given.name)}
+							</SelectTrigger>
+							<SelectContent alignItemWithTrigger={false} align="start">
+								{oneOf.map((held) => (
+									<SelectItem key={held.name} value={held.name}>
+										{words(held.name)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					),
 					false,
 					"save-target",
 				),

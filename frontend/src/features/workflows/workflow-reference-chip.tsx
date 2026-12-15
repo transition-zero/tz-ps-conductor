@@ -39,19 +39,36 @@ export function WorkflowReferenceChip({
 	isLoopTest?: boolean;
 }) {
 	const { t } = useLingui();
-	const variables = useWorkflowEditing().form?.variables ?? [];
+	const { form, isReadOnly } = useWorkflowEditing();
+	const variables = form?.variables ?? [];
 	const written = formatReference(reference);
 	const isGone = !isReadable(scope, variables, reference, isLoopTest);
+	const name = isGone
+		? t`${label}: needs a source; ${written} is gone`
+		: t`${label}: ${written}`;
+	const chipClass = cn(
+		VALUE_CHIP_CLASS,
+		"font-mono text-brand",
+		isGone && "border-dashed border-destructive text-destructive",
+		invalid && PROBLEM_CHIP_CLASS,
+		className,
+	);
+	if (isReadOnly)
+		return (
+			<span className={chipClass}>
+				<span aria-hidden>
+					{written}
+					{isGone && <span className="font-sans">{t`· needs a source`}</span>}
+				</span>
+				<span className="sr-only">{name}</span>
+			</span>
+		);
 	return (
 		<WorkflowReferenceMenu
 			id={id}
 			scope={scope}
 			wants={wants}
-			label={
-				isGone
-					? t`${label}: needs a source; ${written} is gone`
-					: t`${label}: ${written}`
-			}
+			label={name}
 			onPick={onPick}
 			onClear={onClear}
 			clearLabel={clearLabel}
@@ -59,13 +76,7 @@ export function WorkflowReferenceChip({
 			invalid={invalid}
 			describedBy={describedBy}
 			isLoopTest={isLoopTest}
-			className={cn(
-				VALUE_CHIP_CLASS,
-				"font-mono text-brand",
-				isGone && "border-dashed border-destructive text-destructive",
-				invalid && PROBLEM_CHIP_CLASS,
-				className,
-			)}
+			className={chipClass}
 		>
 			{written}
 			{isGone && <span className="font-sans">{t`· needs a source`}</span>}

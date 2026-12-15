@@ -15,9 +15,11 @@ import {
 	FRAME_FIELD_CLASS,
 	VALUE_CHIP_CLASS,
 } from "@/features/workflows/constants";
-import type { Scope } from "@/features/workflows/scope";
+import { readsGone, type Scope } from "@/features/workflows/scope";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { formatValue } from "@/features/workflows/values";
 import { WorkflowConditionTest } from "@/features/workflows/workflow-condition-test";
+import { WorkflowValueChip } from "@/features/workflows/workflow-value-chip";
 import { cn } from "@/lib/utils";
 import { PlusIcon, XIcon } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
@@ -64,8 +66,18 @@ export function WorkflowConditionControl({
 		document.getElementById(`${chooserId}-${focusedPart}`)?.focus();
 		setFocusedPart(undefined);
 	}, [chooserId, focusedPart]);
+	const { form, isReadOnly } = useWorkflowEditing();
 	const condition = readCondition(value);
 	const named = lowerFirst(label);
+	if (isReadOnly)
+		return (
+			<WorkflowValueChip
+				value={value ?? undefined}
+				tone="condition"
+				isGone={readsGone(value, scope, form?.variables ?? [], isLoopTest)}
+				className={variant === "field" ? "min-h-7.5 text-sm" : undefined}
+			/>
+		);
 	const shared = { scope, isLoopTest, invalid, describedBy };
 	let body: ReactNode;
 	if (condition.kind === "other")

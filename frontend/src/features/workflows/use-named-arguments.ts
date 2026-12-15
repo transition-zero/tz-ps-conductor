@@ -45,11 +45,14 @@ useWorkflowDrafts.subscribe(({ drafts }, previous) => {
 export function useNamedArguments(node: WorkflowStepNode): ReadonlySet<string> {
 	const project = routeApi.useParams({ select: (params) => params.project });
 	const workflow = routeApi.useParams({ select: (params) => params.workflow });
-	const { slot, baseVersionId } = useWorkflowEditing();
+	const { slot, baseVersionId, isReadOnly } = useWorkflowEditing();
 	const slotKey = historyKey(project, workflow, slot);
 	const nodeKey = JSON.stringify([baseVersionId ?? null, node.id]);
-	const held = useNamed.getState().held[slotKey]?.[nodeKey] ?? new Set();
 	const explicit = Object.keys(node.keywords ?? {});
+	// An earlier version's node is not the edited one, so it holds nothing for it.
+	if (isReadOnly)
+		return node.input === undefined ? new Set(explicit) : NONE_HELD;
+	const held = useNamed.getState().held[slotKey]?.[nodeKey] ?? new Set();
 	if (node.input !== undefined) {
 		if (held.size > 0)
 			useNamed.setState((state) => ({

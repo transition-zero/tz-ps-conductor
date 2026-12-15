@@ -12,6 +12,7 @@ export function useWorkflowNodeShortcuts(
 ): (event: KeyboardEvent) => boolean {
 	const actions = useWorkflowNodeActions(id);
 	return (event) => {
+		if (actions.isReadOnly) return false;
 		const isMod = ON_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey;
 		const isPlain = !event.altKey && !event.metaKey && !event.ctrlKey;
 		let act: (() => void) | undefined;

@@ -86,7 +86,8 @@ export function WorkflowFrameHeader({
 }) {
 	const { t, i18n } = useLingui();
 	const { node } = item;
-	const { form, edit } = useWorkflowEditing();
+	const { form, edit, isReadOnly } = useWorkflowEditing();
+	const isEditable = form !== null && !isReadOnly;
 	const editFrame = useWorkflowFrameEdit();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const variables = form?.variables ?? [];
@@ -118,7 +119,7 @@ export function WorkflowFrameHeader({
 			readsGone(value, testScopes[index] ?? scope, variables, true);
 		const conditionOf = (index: number, value: WorkflowValue | undefined) => {
 			const n = i18n.number(index + 1);
-			return form === null ? (
+			return !isEditable ? (
 				<>
 					<Slot
 						value={value}
@@ -148,7 +149,7 @@ export function WorkflowFrameHeader({
 		};
 		const givesOf = (index: number, value: WorkflowValue | undefined) => {
 			const n = i18n.number(index + 1);
-			return form === null ? (
+			return !isEditable ? (
 				<Slot value={value} isGone={isGoneInTest(value, index)} />
 			) : (
 				<WorkflowFrameReference
@@ -176,7 +177,7 @@ export function WorkflowFrameHeader({
 		detail = (
 			<>
 				<Glue>{t`at most`}</Glue>
-				{form === null ? (
+				{!isEditable ? (
 					<Slot
 						value={node.max_passes ?? undefined}
 						isGone={isGone(node.max_passes)}
@@ -200,7 +201,7 @@ export function WorkflowFrameHeader({
 							})
 						: t`passes, then`}
 				</Glue>
-				{form === null ? (
+				{!isEditable ? (
 					<WorkflowValueChip
 						value={node.on_limit === "stop" ? t`stop` : t`carry on`}
 					/>
@@ -227,7 +228,7 @@ export function WorkflowFrameHeader({
 					{conditionOf(index, test.condition ?? undefined)}
 					<Glue>{t`· gives`}</Glue>
 					{givesOf(index, test.value)}
-					{form !== null && (
+					{isEditable && (
 						<button
 							type="button"
 							aria-label={t`Remove this test from ${node.id}`}
@@ -250,7 +251,7 @@ export function WorkflowFrameHeader({
 			<>
 				<WorkflowValueChip value={t`item`} tone="code" />
 				<Glue>{t`in`}</Glue>
-				{form === null ? (
+				{!isEditable ? (
 					<Slot value={node.items ?? undefined} isGone={isGone(node.items)} />
 				) : (
 					<WorkflowFrameReference
@@ -267,7 +268,7 @@ export function WorkflowFrameHeader({
 			detail = (
 				<>
 					<Glue>{t`starting from`}</Glue>
-					{form === null ? (
+					{!isEditable ? (
 						<Slot value={node.start} isGone={isGone(node.start)} />
 					) : (
 						<>
@@ -290,28 +291,27 @@ export function WorkflowFrameHeader({
 				</>
 			);
 	} else {
-		lead =
-			form === null ? (
-				<Slot
-					value={node.condition ?? undefined}
-					tone="condition"
-					isGone={isGone(node.condition)}
-				/>
-			) : (
-				<WorkflowConditionControl
-					value={node.condition}
-					scope={scope}
-					label={t`Condition of ${node.id}`}
-					isLoopTest={false}
-					variant="chip"
-					onChange={(next) =>
-						edit(
-							(current) => setFrameField(current, node.id, "condition", next),
-							`${node.id}:condition`,
-						)
-					}
-				/>
-			);
+		lead = !isEditable ? (
+			<Slot
+				value={node.condition ?? undefined}
+				tone="condition"
+				isGone={isGone(node.condition)}
+			/>
+		) : (
+			<WorkflowConditionControl
+				value={node.condition}
+				scope={scope}
+				label={t`Condition of ${node.id}`}
+				isLoopTest={false}
+				variant="chip"
+				onChange={(next) =>
+					edit(
+						(current) => setFrameField(current, node.id, "condition", next),
+						`${node.id}:condition`,
+					)
+				}
+			/>
+		);
 	}
 	return (
 		<div ref={handleRef} className="group/header flex items-start gap-3 py-2">

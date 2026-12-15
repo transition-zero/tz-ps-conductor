@@ -11,7 +11,6 @@ import { getListWorkflowsQueryKey } from "@tz-ps-conductor/sdk/generated/workflo
 import {
 	createWorkflow,
 	getGetWorkflowQueryKey,
-	getGetWorkflowQueryOptions,
 	getListWorkflowVersionsQueryKey,
 	getSaveWorkflowMutationKey,
 	saveWorkflow,
@@ -29,6 +28,10 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
+import {
+	inOrder,
+	storedWorkflowQueryOptions,
+} from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -77,13 +80,13 @@ export function useSaveWorkflow(): {
 			const stored = queryClient.getQueryData<StoredWorkflow>(
 				getGetWorkflowQueryKey(project, workflow),
 			);
-			const saved =
+			const saved = await inOrder(() =>
 				opens === "draft" || stored === undefined
-					? await createWorkflow(project, {
+					? createWorkflow(project, {
 							title: sending.form.name,
 							workflow: sending.form,
 						})
-					: await saveWorkflow(
+					: saveWorkflow(
 							project,
 							workflow,
 							{
@@ -96,16 +99,12 @@ export function useSaveWorkflow(): {
 									"If-Match": `"${sending.baseVersionId ?? stored.version.version_id}"`,
 								},
 							},
-						);
+						),
+			);
 			return { saved, sending };
 		},
 		// The server holds the save whatever happens here: nothing below may fail it.
 		onSuccess: async ({ saved, sending }) => {
-			// A read started before the save could land after it and show the older version.
-			await queryClient.cancelQueries({
-				queryKey: getGetWorkflowQueryKey(project, workflow),
-				exact: true,
-			});
 			queryClient.setQueryData(
 				getGetWorkflowQueryKey(project, workflow),
 				saved,
@@ -123,9 +122,10 @@ export function useSaveWorkflow(): {
 			const pending = router.state.status === "pending";
 			// Saved is said only in the editor the save came from, which forgets it on leaving.
 			if (matchRoute({ to, params, pending }))
-				useWorkflowSaved
-					.getState()
-					.setNumber(project, workflow, saved.version.version_number);
+				useWorkflowSaved.getState().setSaved(project, workflow, {
+					id: saved.version.version_id,
+					number: saved.version.version_number,
+				});
 			// The draft's editor stays until the edits made meanwhile are moved, so none can
 			// land in the stored slot first and leave the draft unmoved. Recorded wherever the
 			// user is, so an editor reopened on the draft while they move follows it too.
@@ -152,10 +152,15 @@ export function useSaveWorkflow(): {
 						queryKey: getGetWorkflowQueryKey(project, workflow),
 						exact: true,
 					});
-					const read = await queryClient.fetchQuery({
-						...getGetWorkflowQueryOptions(project, workflow),
+					const fetched = await queryClient.fetchQuery({
+						...storedWorkflowQueryOptions(project, workflow),
 						staleTime: 0,
 					});
+					// The cache keeps a newer version written while this was read over its answer.
+					const read =
+						queryClient.getQueryData<StoredWorkflow>(
+							getGetWorkflowQueryKey(project, workflow),
+						) ?? fetched;
 					if (sending.baseVersionId !== undefined)
 						useWorkflowSaved
 							.getState()

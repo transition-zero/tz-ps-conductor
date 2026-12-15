@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
@@ -14,9 +15,10 @@ import {
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowHistoryShortcuts } from "@/features/workflows/use-workflow-history-shortcuts";
 import {
-	savedNumberOf,
+	savedOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { WorkflowCollapseAll } from "@/features/workflows/workflow-collapse-all";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
 import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
@@ -63,16 +65,20 @@ export function WorkflowBar({
 	workflow,
 	opens,
 	form,
+	isReadOnly = false,
 }: {
 	project: string;
 	workflow: string;
 	opens: DraftSlot;
 	form: WorkflowForm | null | undefined;
+	// An earlier version is shown: the draft's count stays, its controls go.
+	isReadOnly?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const [asking, setAsking] = useState(false);
+	if (asking && isReadOnly) setAsking(false);
 	const draft = useWorkflowDrafts((state) =>
 		workflowDraftOf(state.drafts, project, workflow, opens),
 	);
@@ -95,25 +101,31 @@ export function WorkflowBar({
 	useWorkflowHistoryShortcuts({
 		undo,
 		redo,
-		canUndo: canUndo && !isSaving,
-		canRedo: canRedo && !isSaving,
+		canUndo: canUndo && !isSaving && !isReadOnly,
+		canRedo: canRedo && !isSaving && !isReadOnly,
 	});
 	const edits = Math.max(draft?.edits ?? 0, 0);
 	const unsaved = draft !== undefined && (opens === "draft" || edits > 0);
-	const canSave = unsaved && !isSaving;
+	const canSave = unsaved && !isSaving && !isReadOnly;
 	useSaveShortcut(
 		save,
 		() => true,
 		() => canSave,
 	);
-	const savedNumber = useWorkflowSaved((state) =>
-		savedNumberOf(state.numbers, project, workflow),
+	const head = useQuery({
+		...storedWorkflowQueryOptions(project, workflow),
+		staleTime: "static",
+		enabled: opens === "stored",
+	}).data?.version.version_id;
+	const saved = useWorkflowSaved((state) =>
+		savedOf(state.saved, project, workflow),
 	);
 	useEffect(() => {
 		if (unsaved) useWorkflowSaved.getState().forget(project, workflow);
 	}, [unsaved, project, workflow]);
 	const saveShortcut = ON_MAC ? t`⌘S` : t`Ctrl+S`;
 	const discard = async () => {
+		if (isReadOnly) return;
 		try {
 			await useWorkflowDrafts.getState().discard(project, workflow, opens);
 		} catch {
@@ -146,13 +158,13 @@ export function WorkflowBar({
 							})}`}
 				</span>
 			)}
-			{!unsaved && savedNumber !== undefined && (
+			{!unsaved && saved !== undefined && saved.id === head && (
 				<span className="flex items-center gap-2 text-sm text-foreground-secondary">
-					<Badge variant="secondary">{t`v${i18n.number(savedNumber)}`}</Badge>
+					<Badge variant="secondary">{t`v${i18n.number(saved.number)}`}</Badge>
 					<span>{t`Saved`}</span>
 				</span>
 			)}
-			{canUndo && (
+			{canUndo && !isReadOnly && (
 				<WorkflowBarHistoryButton
 					label={t`Undo`}
 					shortcut={ON_MAC ? t`⌘Z` : t`Ctrl+Z`}
@@ -161,7 +173,7 @@ export function WorkflowBar({
 					disabled={isSaving}
 				/>
 			)}
-			{canRedo && (
+			{canRedo && !isReadOnly && (
 				<WorkflowBarHistoryButton
 					label={t`Redo`}
 					shortcut={ON_MAC ? t`⇧⌘Z` : t`Ctrl+Shift+Z`}
@@ -170,7 +182,7 @@ export function WorkflowBar({
 					disabled={isSaving}
 				/>
 			)}
-			{unsaved && (
+			{unsaved && !isReadOnly && (
 				<Button
 					variant="ghost"
 					disabled={isSaving}
@@ -184,23 +196,31 @@ export function WorkflowBar({
 			)}
 			<div className="ms-auto flex items-center gap-2">
 				{form != null && <WorkflowCollapseAll form={form} />}
-				<WorkflowProblemsPill />
-				<Tooltip>
-					<TooltipTrigger
-						render={
-							<Button variant="outline" disabled={!canSave} onClick={save} />
-						}
-					>
-						{isSaving ? t`Saving…` : t`Save version`}
-					</TooltipTrigger>
-					<TooltipContent side="bottom">
-						{t`Save version`}
-						<Kbd>{saveShortcut}</Kbd>
-					</TooltipContent>
-				</Tooltip>
+				{!isReadOnly && (
+					<>
+						<WorkflowProblemsPill />
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="outline"
+										disabled={!canSave}
+										onClick={save}
+									/>
+								}
+							>
+								{isSaving ? t`Saving…` : t`Save version`}
+							</TooltipTrigger>
+							<TooltipContent side="bottom">
+								{t`Save version`}
+								<Kbd>{saveShortcut}</Kbd>
+							</TooltipContent>
+						</Tooltip>
+					</>
+				)}
 			</div>
 			<WorkflowDiscardDialog
-				open={asking}
+				open={asking && !isReadOnly}
 				onOpenChange={setAsking}
 				name={workflow}
 				edits={edits}

@@ -3,12 +3,17 @@ import type { PlaceableError } from "@/features/workflows/problems";
 
 type Handover = "moving" | "moved";
 
+interface SavedVersion {
+	id: string;
+	number: number;
+}
+
 const savedKey = (project: string, name: string) =>
 	JSON.stringify([project, name]);
 
 /**
- * What the editor's saves answered, in memory only: the number of the version each
- * workflow was last saved as, so the bar says Saved until the editor is left;
+ * What the editor's saves answered, in memory only: the version each workflow was last
+ * saved as, so the bar says Saved until the editor is left;
  * the errors a refused save gave, by `historyKey`, with the revision of the draft they
  * answer; the newer version a save refused as stale read, with the version its
  * edits were on; and each create of a draft, `moving` until `markSaved` has moved the
@@ -16,11 +21,11 @@ const savedKey = (project: string, name: string) =>
  * workflow.
  */
 export const useWorkflowSaved = create<{
-	numbers: Record<string, number>;
+	saved: Record<string, SavedVersion>;
 	refused: Record<string, { revision: number; errors: PlaceableError[] }>;
 	newer: Record<string, { base: string; read: string }>;
 	handovers: Record<string, Handover>;
-	setNumber: (project: string, name: string, number: number) => void;
+	setSaved: (project: string, name: string, version: SavedVersion) => void;
 	settle: (key: string) => void;
 	setNewer: (project: string, name: string, base: string, read: string) => void;
 	forget: (project: string, name: string) => void;
@@ -28,13 +33,13 @@ export const useWorkflowSaved = create<{
 	handOver: (project: string, name: string, phase: Handover) => void;
 	endHandover: (project: string, name: string) => void;
 }>((set) => ({
-	numbers: {},
+	saved: {},
 	refused: {},
 	newer: {},
 	handovers: {},
-	setNumber: (project, name, number) =>
-		set(({ numbers }) => ({
-			numbers: { ...numbers, [savedKey(project, name)]: number },
+	setSaved: (project, name, version) =>
+		set(({ saved }) => ({
+			saved: { ...saved, [savedKey(project, name)]: version },
 		})),
 	settle: (key) =>
 		set(({ refused }) => {
@@ -46,9 +51,9 @@ export const useWorkflowSaved = create<{
 			newer: { ...newer, [savedKey(project, name)]: { base, read } },
 		})),
 	forget: (project, name) =>
-		set(({ numbers }) => {
-			const { [savedKey(project, name)]: _, ...rest } = numbers;
-			return { numbers: rest };
+		set(({ saved }) => {
+			const { [savedKey(project, name)]: _, ...rest } = saved;
+			return { saved: rest };
 		}),
 	handOver: (project, name, phase) =>
 		set(({ handovers }) => {
@@ -72,13 +77,13 @@ export const handoverOf = (
 	return Object.hasOwn(handovers, key) ? handovers[key] : undefined;
 };
 
-export const savedNumberOf = (
-	numbers: Record<string, number>,
+export const savedOf = (
+	saved: Record<string, SavedVersion>,
 	project: string,
 	name: string,
-): number | undefined => {
+): SavedVersion | undefined => {
 	const key = savedKey(project, name);
-	return Object.hasOwn(numbers, key) ? numbers[key] : undefined;
+	return Object.hasOwn(saved, key) ? saved[key] : undefined;
 };
 
 export const newerOf = (

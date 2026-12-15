@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { getRouteApi } from "@tanstack/react-router";
 import { useId } from "react";
 import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import type { ColumnFrame } from "@/features/workflows/layout";
@@ -7,6 +6,7 @@ import { keyedProblems } from "@/features/workflows/problems";
 import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import {
+	useFoldScope,
 	useIsFolded,
 	useWorkflowFolds,
 } from "@/features/workflows/use-workflow-folds";
@@ -17,8 +17,6 @@ import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowFrameHeader } from "@/features/workflows/workflow-frame-header";
 import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
 import { cn } from "@/lib/utils";
-
-const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 /** A loop or a condition: its header, then its blocks inside a card on a rail of their own. */
 export function WorkflowFrame({ item }: { item: ColumnFrame }) {
@@ -32,10 +30,10 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	const problemsId = useId();
 	const shortcuts = useWorkflowNodeShortcuts(node.id);
 	const drag = useWorkflowNodeDrag(node.id);
-	const { project, workflow } = routeApi.useParams();
-	const isFolded = useIsFolded(project, workflow, node.id);
+	const scope = useFoldScope();
+	const isFolded = useIsFolded(scope, node.id);
 	const fold = (next: boolean) =>
-		useWorkflowFolds.getState().setFolded(project, workflow, [node.id], next);
+		useWorkflowFolds.getState().setFolded(scope, [node.id], next);
 	return (
 		<div
 			ref={drag.ref}

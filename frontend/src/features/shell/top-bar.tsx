@@ -10,6 +10,7 @@ import {
 	ProjectCrumb,
 	VersionBadge,
 	WorkflowCrumb,
+	WorkflowVersionBadge,
 } from "@/features/shell/crumbs";
 import { HelpMenu } from "@/features/shell/help-menu";
 import { buttonVariants } from "@/ui/button";
@@ -49,7 +50,10 @@ export function TopBar() {
 					/>
 				)}
 				{project !== undefined && workflow !== undefined && (
-					<WorkflowCrumb project={project} name={workflow} />
+					<>
+						<WorkflowCrumb project={project} name={workflow} />
+						<WorkflowVersionBadge project={project} name={workflow} />
+					</>
 				)}
 				{project !== undefined && name !== undefined && (
 					<>

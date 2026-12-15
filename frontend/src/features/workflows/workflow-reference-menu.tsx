@@ -45,7 +45,8 @@ export function WorkflowReferenceMenu({
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
-	const variables = useWorkflowEditing().form?.variables ?? [];
+	const { form, isReadOnly } = useWorkflowEditing();
+	const variables = form?.variables ?? [];
 	const [showsAll, setShowsAll] = useState(false);
 	const { fitting, other } = listReferenceOffers(scope, variables, wants, {
 		isLoopTest,
@@ -83,6 +84,7 @@ export function WorkflowReferenceMenu({
 	const group = (name: ReferenceOffer["group"]) =>
 		offers.filter((offer) => offer.group === name).map(itemOf);
 	const hidden = other.length;
+	if (isReadOnly) return <span className={className}>{children}</span>;
 	return (
 		<WorkflowPicker
 			id={id}

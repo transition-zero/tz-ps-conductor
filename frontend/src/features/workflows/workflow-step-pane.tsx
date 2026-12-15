@@ -147,7 +147,7 @@ export function WorkflowStepPane({
 		Object.entries(keywords)
 			.filter(([name]) => names(name))
 			.map(([name, value]) => field(name, value));
-	const deleteButton = (
+	const deleteButton = !actions.isReadOnly && (
 		<Button
 			variant="outline"
 			className="w-fit text-destructive"
@@ -185,12 +185,16 @@ export function WorkflowStepPane({
 			)}
 			{step.parameters.map((parameter) =>
 				parameter.type.kind === "attribute_changes" ? (
-					<WorkflowChangeFields
-						key={`${node.id}:${parameter.name}`}
-						node={node}
-						declared={declared}
-						scope={scope}
-					/>
+					actions.isReadOnly ? (
+						raw((name) => !declared.has(name))
+					) : (
+						<WorkflowChangeFields
+							key={`${node.id}:${parameter.name}`}
+							node={node}
+							declared={declared}
+							scope={scope}
+						/>
+					)
 				) : (
 					<WorkflowStepField
 						key={`${node.id}:${parameter.name}`}
