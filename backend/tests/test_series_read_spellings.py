@@ -35,8 +35,8 @@ from tz_ps_ports import StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.series_patch import SeriesChangeStaging
-from tz_ps_conductor.series_read import NetworkSeriesRead
+from tz_ps_conductor.series_patch import SeriesChangeStaging, SeriesItem
+from tz_ps_conductor.series_read import NetworkSeriesRead, read_series_value_differences
 
 _WHEN = datetime(2026, 11, 30, tzinfo=UTC)
 _TIMESTEPS = ("2026-01-01T00:00:00", "2026-01-01T01:00:00")
@@ -227,3 +227,38 @@ def test_a_summary_page_past_the_last_series_still_counts_them(tmp_path: Path) -
 
     # Assert
     assert (page.total, page.series) == (2, ())
+
+
+def test_a_series_each_version_spells_another_way_is_compared_as_one_series(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    before = _build_read(_DECLARED, tmp_path)
+    after = _build_read(
+        [("load", "north", "p_set", 0, 1.0), ("load", "north", "p_set", 1, 3.0)], tmp_path
+    )
+
+    # Act
+    differences = read_series_value_differences(before, after)
+
+    # Assert
+    assert [(found.item, found.changed_count) for found in differences] == [
+        (SeriesItem("loads", "p_set", "north"), 1)
+    ]
+
+
+def test_a_version_that_stores_two_spellings_compares_the_spelling_a_read_answers(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    before = _build_read(_DECLARED + _OTHER_CASE, tmp_path)
+    after = _build_read(
+        [*_DECLARED, ("load", "north", "p_set", 0, 9.0), ("load", "north", "p_set", 1, 9.0)],
+        tmp_path,
+    )
+
+    # Act
+    differences = read_series_value_differences(before, after)
+
+    # Assert: the declared spelling holds the same values in both, as a read answers it.
+    assert differences == ()
