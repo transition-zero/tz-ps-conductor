@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import Annotated, Any, NotRequired, TypedDict
 
@@ -135,10 +136,19 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             history = owner.list_versions(network)
-            kept = history if solved is None else owner.list_versions(network, solved=solved)
-            versions = [_build_listed_version(info, history) for info in reversed(kept)]
+            counts = Counter(info.version_number for info in history)
+            kept = [
+                info
+                for info in reversed(history)
+                if solved is None or (info.authoring_run_id is not None) is solved
+            ]
             return cap.build_page_within_cap(
-                {"project": owner.name, "name": network}, "versions", versions, offset, limit
+                {"project": owner.name, "name": network},
+                "versions",
+                kept,
+                offset,
+                limit,
+                build_row=lambda info: _build_listed_version(info, counts[info.version_number] > 1),
             )
 
     @server.tool(annotations=READ_ONLY)
@@ -210,11 +220,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         return build_saved_version(owner, network, saved, before)
 
 
-def _build_listed_version(info: VersionInfo, history: Sequence[VersionInfo]) -> ListedVersion:
+def _build_listed_version(info: VersionInfo, is_number_shared: bool) -> ListedVersion:
     return {
         "version_id": str(info.version_id),
         "version_number": info.version_number,
-        "version_number_is_shared": is_version_number_shared(info, history),
+        "version_number_is_shared": is_number_shared,
         "title": info.title,
         "description": info.description,
         "created_at": info.created_at.isoformat(),
@@ -245,8 +255,12 @@ def _build_difference_facts(
         by_change = counts.setdefault(change["group"], {})
         by_change[change["change"]] = by_change.get(change["change"], 0) + 1
     return {
-        "from_version": _build_listed_version(before.version, history),
-        "to_version": _build_listed_version(after.version, history),
+        "from_version": _build_listed_version(
+            before.version, is_version_number_shared(before.version, history)
+        ),
+        "to_version": _build_listed_version(
+            after.version, is_version_number_shared(after.version, history)
+        ),
         "description_changed": comparison.has_changed_description,
         "timesteps_changed": comparison.has_changed_timesteps,
         "from_timestep_count": len(before.timesteps),
