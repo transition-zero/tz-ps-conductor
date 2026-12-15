@@ -208,24 +208,19 @@ function DesktopSteps({
 		// Returned, so it stays pending until the re-read view lands.
 		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
 	});
-	const finish = () => {
-		if (finished.current) return false;
-		finished.current = true;
-		trackFinish(view);
-		return true;
-	};
 	const apply = useMutation({
 		mutationKey: WELCOME_APPLY,
 		mutationFn: async () => {
-			// Turning usage data off stops Userpilot, so its events go before apply.
-			if (view.usageData === false && finish()) {
-				await new Promise((resolve) => setTimeout(resolve, SEND_MS));
+			// Sent before apply: a restart replaces the page, and turning usage data off
+			// stops Userpilot, before apply returns.
+			if (!finished.current) {
+				finished.current = true;
+				trackFinish(view);
+				if (view.usageData === false) {
+					await new Promise((resolve) => setTimeout(resolve, SEND_MS));
+				}
 			}
-			const result = await welcome
-				.apply()
-				.catch((): WelcomeApply => ({ outcome: "failed" }));
-			if (CLOSING.has(result.outcome)) finish();
-			return result;
+			return welcome.apply().catch((): WelcomeApply => ({ outcome: "failed" }));
 		},
 		networkMode: LOCAL,
 		onSuccess: (result) => {
