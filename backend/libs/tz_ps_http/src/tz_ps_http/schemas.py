@@ -1278,6 +1278,19 @@ class WorkflowPage(BaseModel):
     items: list[Workflow]
 
 
+class WorkflowStepPage(BaseModel):
+    items: list[WorkflowStepDescription]
+
+
+class WorkflowVariableType(BaseModel):
+    name: str
+    label: str
+
+
+class WorkflowVariableTypePage(BaseModel):
+    items: list[WorkflowVariableType]
+
+
 class StoredWorkflow(BaseModel):
     """A stored workflow read at one version.
 

@@ -2,16 +2,24 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
+import inspect
 import logging
 import threading
 import types
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Final
 
 from tz_ps_models import RequiredStep
 
 from tz_ps_workflow._step_definition import Recovery, find_step_definition, is_step_defined_in
+from tz_ps_workflow._step_types import (
+    StepParameter,
+    StepSignature,
+    StepValueType,
+    build_step_signature,
+)
 from tz_ps_workflow.errors import DuplicateStepNameError, StepPackageBrokenError, UnknownStepError
 
 STEP_ENTRY_POINT_GROUP: Final = "tz_ps_workflow.steps"
@@ -32,6 +40,25 @@ class StepDescription:
     package: str
     module: str
     function_name: str
+    function: Callable[..., object] = field(compare=False, repr=False)
+
+    # Read on first ask, not at build: a solve child reads the registry under a hard memory
+    # limit and never asks.
+    @cached_property
+    def signature(self) -> StepSignature:
+        return build_step_signature(self.function)
+
+    @property
+    def parameters(self) -> tuple[StepParameter, ...]:
+        return self.signature.parameters
+
+    @property
+    def output(self) -> StepValueType:
+        return self.signature.output
+
+    @property
+    def is_editable(self) -> bool:
+        return self.signature.is_editable
 
 
 @dataclass(frozen=True)
@@ -109,6 +136,11 @@ class StepRegistry:
                 f"{STEP_ENTRY_POINT_GROUP} entry point announces; a run uses only the steps "
                 "of an installed package that announces them"
             )
+        if not self.has_step(module, function.__name__):
+            raise UnknownStepError(
+                f"the step {function.__name__!r} of the module {module!r} is not one that the "
+                "package registers, so a run cannot use it"
+            )
         self._validate_one_package_names(function)
 
     def _validate_one_package_names(self, function: Callable[..., object]) -> None:
@@ -174,11 +206,12 @@ def _build_registry(announcements: tuple[_Announcement, ...]) -> StepRegistry:
         package = announcement.package
         try:
             module = importlib.import_module(announcement.module)
+            module_steps = list(_iterate_steps_of(module, package))
         except Exception as error:
             logger.exception("skipping the step module %r of %r", announcement.module, package)
             broken.append(_BrokenModule(package, announcement.module, _build_cause(error)))
             continue
-        steps.extend(_iterate_steps_of(module, package))
+        steps.extend(module_steps)
     return StepRegistry(tuple(steps), tuple(broken))
 
 
@@ -195,23 +228,58 @@ def _list_entry_points_once_per_module() -> list[importlib.metadata.EntryPoint]:
 
 
 def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDescription]:
-    for function_name, value in vars(module).items():
-        definition = find_step_definition(value)
-        # An alias, such as add_one_v0 = add_one, is the same step under a second name.
-        is_own_name = function_name == getattr(value, "__name__", None)
-        if definition is not None and is_own_name and is_step_defined_in(value, module.__name__):
-            yield StepDescription(
-                name=definition.name,
-                version=definition.version,
-                recovery=definition.recovery,
-                label=definition.label,
-                group=definition.group,
-                description=definition.description,
-                package=package,
-                module=module.__name__,
-                function_name=function_name,
+    for function_name, value in list(vars(module).items()):
+        try:
+            description = _find_step_description(module, package, function_name, value)
+        except Exception:
+            logger.warning(
+                "skipping the member %r of the module %r of %r, which cannot be read",
+                function_name,
+                module.__name__,
+                package,
+                exc_info=True,
             )
+            continue
+        if description is not None:
+            yield description
+
+
+def _find_step_description(
+    module: types.ModuleType, package: str, function_name: str, value: object
+) -> StepDescription | None:
+    if not inspect.isfunction(value):
+        return None
+    definition = find_step_definition(value)
+    # An alias, such as add_one_v0 = add_one, is the same step under a second name.
+    is_own_name = function_name == value.__name__
+    if definition is None or not is_own_name or not is_step_defined_in(value, module.__name__):
+        return None
+    if type(definition.name) is not str or type(definition.version) is not int:
+        logger.warning(
+            "skipping the step %r of %r, whose name %r is not a str or whose version %r "
+            "is not an int",
+            function_name,
+            package,
+            definition.name,
+            definition.version,
+        )
+        return None
+    return StepDescription(
+        name=definition.name,
+        version=definition.version,
+        recovery=definition.recovery,
+        label=definition.label,
+        group=definition.group,
+        description=definition.description,
+        package=package,
+        module=module.__name__,
+        function_name=function_name,
+        function=value,
+    )
 
 
 def _build_cause(error: Exception) -> str:
-    return f"{type(error).__name__}: {error}"
+    try:
+        return f"{type(error).__name__}: {error}"
+    except Exception:
+        return type(error).__name__

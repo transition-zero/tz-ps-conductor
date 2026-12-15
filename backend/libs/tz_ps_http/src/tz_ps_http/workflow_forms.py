@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import logging
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Annotated, Any, Final, Literal, assert_never
+from typing import Annotated, Any, Final, Literal, assert_never, cast
 
 from pydantic import MISSING, BaseModel, Field, JsonValue
 from tz_ps_workflow import (
@@ -16,8 +17,13 @@ from tz_ps_workflow import (
     PassNumber,
     Previous,
     StepDescription,
+    StepField,
+    StepParameter,
+    StepValueKind,
+    StepValueType,
     UnknownArgumentError,
     Var,
+    is_utf8,
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
@@ -45,6 +51,11 @@ from tz_ps_http.errors import UnconvertibleGraphError
 
 _CHANGE_KEYS: Final[Mapping[type, str]] = {Set: "$set", Add: "$add", Scale: "$scale"}
 _FINISH_CHECK_PLACE: Final = "a finished-when test"
+
+logger = logging.getLogger(__name__)
+
+# Dedupes the log only, per process; tests reset it.
+_logged_left_out: set[tuple[str, str]] = set()
 
 
 class WorkflowVariable(BaseModel):
@@ -108,16 +119,42 @@ class WorkflowForm(BaseModel):
     steps: list[WorkflowNode]
 
 
+class WorkflowStepValueType(BaseModel):
+    kind: StepValueKind
+    is_nullable: bool
+    allowed_values: list[str] | MISSING = MISSING
+    items: list[WorkflowStepValueType] | MISSING = MISSING
+    fields: list[WorkflowStepField] | MISSING = MISSING
+
+
+class WorkflowStepField(BaseModel):
+    name: str
+    type: WorkflowStepValueType
+
+
+class WorkflowStepParameter(BaseModel):
+    name: str
+    type: WorkflowStepValueType
+    is_required: bool
+    is_keyword_only: bool
+    default: JsonValue | MISSING = MISSING
+
+
 class WorkflowStepDescription(BaseModel):
+    name: str
     version: int
     label: str | None
     group: str | None
     description: str | None
+    package: str
+    is_editable: bool
+    parameters: list[WorkflowStepParameter]
+    output: WorkflowStepValueType
 
 
-def build_workflow_form(graph: WorkflowGraph) -> WorkflowForm:
+def build_workflow_form(graph: WorkflowGraph, catalog: StepCatalog | None = None) -> WorkflowForm:
     """Raises ``UnconvertibleGraphError`` for a part of the graph that the form cannot hold."""
-    node_builder = _NodeBuilder(_build_step_catalog())
+    node_builder = _NodeBuilder(build_step_catalog() if catalog is None else catalog)
     return WorkflowForm(
         name=graph.name,
         variables=[_build_variable(variable) for variable in graph.variables],
@@ -125,20 +162,26 @@ def build_workflow_form(graph: WorkflowGraph) -> WorkflowForm:
     )
 
 
-def build_step_descriptions(graph: WorkflowGraph) -> dict[str, WorkflowStepDescription]:
+def build_step_descriptions(
+    graph: WorkflowGraph, catalog: StepCatalog | None = None
+) -> dict[str, WorkflowStepDescription]:
     """The description of each step that the graph calls, by step name, as this server
     installs it."""
-    catalog = _build_step_catalog()
-    steps = (catalog.get_step(call) for call in list_step_calls(graph))
-    return {step.name: _build_step_description(step) for step in steps}
+    held = build_step_catalog() if catalog is None else catalog
+    steps = (held.get_step(call) for call in list_step_calls(graph))
+    return {step.name: step for step in steps}
 
 
 @dataclass(frozen=True)
-class _StepCatalog:
-    steps: Mapping[tuple[str, str], StepDescription]
+class StepCatalog:
+    """A step whose name two packages announce, or that cannot be described, is not here."""
 
-    def get_step(self, call: StepCall) -> StepDescription:
-        """A step whose name two packages announce is not usable, so it is not here."""
+    steps: Mapping[tuple[str, str], WorkflowStepDescription]
+
+    def list_descriptions(self) -> list[WorkflowStepDescription]:
+        return list(self.steps.values())
+
+    def get_step(self, call: StepCall) -> WorkflowStepDescription:
         function = call.function
         found = self.steps.get((function.__module__, function.__name__))
         if found is None:
@@ -149,13 +192,20 @@ class _StepCatalog:
         return found
 
 
-def _build_step_catalog() -> _StepCatalog:
-    return _StepCatalog({(step.module, step.function_name): step for step in list_steps()})
+def build_step_catalog() -> StepCatalog:
+    described = ((step, _as_step_description(step)) for step in list_steps())
+    return StepCatalog(
+        {
+            (step.module, step.function_name): description
+            for step, description in described
+            if description is not None
+        }
+    )
 
 
 @dataclass(frozen=True)
 class _NodeBuilder:
-    catalog: _StepCatalog
+    catalog: StepCatalog
 
     def build_block(
         self, block: Iterable[Step | FinishCheck], first_input: object
@@ -281,10 +331,75 @@ def _build_variable(variable: Variable) -> WorkflowVariable:
     )
 
 
+def _as_step_description(step: StepDescription) -> WorkflowStepDescription | None:
+    # A step package can hold anything, and one step must not fail the catalog or a run graph.
+    try:
+        description = _build_step_description(step)
+        description.model_dump_json()
+    except Exception:
+        if (step.module, step.function_name) not in _logged_left_out:
+            _logged_left_out.add((step.module, step.function_name))
+            logger.exception(
+                "leaving out the step %r of %r, which cannot be described",
+                step.name,
+                step.package,
+            )
+        return None
+    return description
+
+
 def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
     return WorkflowStepDescription(
-        version=step.version, label=step.label, group=step.group, description=step.description
+        name=step.name,
+        version=step.version,
+        label=_as_utf8_text(step.label),
+        group=_as_utf8_text(step.group),
+        description=_as_utf8_text(step.description),
+        package=step.package,
+        is_editable=step.is_editable,
+        parameters=[_build_step_parameter(held) for held in step.parameters],
+        output=_build_step_value_type(step.output),
     )
+
+
+def _as_utf8_text(text: str | None) -> str | None:
+    return text if text is None or is_utf8(text) else None
+
+
+def _build_step_parameter(parameter: StepParameter) -> WorkflowStepParameter:
+    return WorkflowStepParameter(
+        name=parameter.name,
+        type=_build_step_value_type(parameter.type),
+        is_required=parameter.is_required,
+        is_keyword_only=parameter.is_keyword_only,
+        default=cast(JsonValue, parameter.default) if parameter.has_default else MISSING,
+    )
+
+
+def _build_step_value_type(value_type: StepValueType) -> WorkflowStepValueType:
+    return WorkflowStepValueType(
+        kind=value_type.kind,
+        is_nullable=value_type.is_nullable,
+        allowed_values=_build_or_missing(value_type.allowed_values, list),
+        items=_build_or_missing(value_type.items, _build_step_value_types),
+        fields=_build_or_missing(value_type.fields, _build_step_fields),
+    )
+
+
+def _build_step_value_types(items: tuple[StepValueType, ...]) -> list[WorkflowStepValueType]:
+    return [_build_step_value_type(held) for held in items]
+
+
+def _build_step_fields(fields: tuple[StepField, ...]) -> list[WorkflowStepField]:
+    return [
+        WorkflowStepField(name=held.name, type=_build_step_value_type(held.type)) for held in fields
+    ]
+
+
+def _build_or_missing[Held, Built](
+    held: Held | None, build: Callable[[Held], Built]
+) -> Built | MISSING:
+    return MISSING if held is None else build(held)
 
 
 def _build_form_value(value: object, place: str) -> JsonValue:
