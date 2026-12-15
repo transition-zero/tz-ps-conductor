@@ -8,7 +8,6 @@ import {
 	findNode,
 	insertNode,
 	listIds,
-	moveNode,
 	moveTo,
 	ROOT,
 	removeNode,
@@ -111,26 +110,6 @@ test("keeps a loop's test after the node it followed when a node is added after 
 	expect(
 		loopOf(next).body.map((node) => ("id" in node ? node.id : node.kind)),
 	).toEqual(["solve", "finished_when", "new", "raise"]);
-});
-
-test("moves a node up and down within its block, and not past its ends", () => {
-	// Act
-	const up = moveNode(RAISE_GAS, "save", -1);
-	const down = moveNode(up, "load", 1);
-	const top = moveNode(down, "save", -1);
-	const foot = moveNode(down, "raise-loop", 1);
-
-	// Assert
-	expect(listIds(up)).toEqual(["load", "save", "raise-loop", "solve", "raise"]);
-	expect(listIds(down)).toEqual([
-		"save",
-		"load",
-		"raise-loop",
-		"solve",
-		"raise",
-	]);
-	expect(top).toEqual(down);
-	expect(foot).toEqual(down);
 });
 
 test("moves a node into a loop body and out of it", () => {
@@ -283,7 +262,6 @@ test("keeps a loop's test after the node it followed when that node is dragged d
 
 	// Assert
 	expect(bodyOf(dragged)).toEqual(["b", "a", "finished_when", "c"]);
-	expect(dragged).toEqual(moveNode(form, "a", 1));
 });
 
 test("keeps a loop's test in its place when the node it followed is dragged out", () => {

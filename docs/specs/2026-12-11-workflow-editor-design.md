@@ -442,6 +442,9 @@ names, values, code and server sentences are placeholders.
     loads.
   - A drop on either gap beside the node's own place changes nothing. The dragged node
     dims to 40% under the overlay, which has no drop animation.
+  - Move up and Move down, and ⌥↑ and ⌥↓, cross a block's edges, one gap at a time in
+    the order the canvas draws the gaps, with Then before Otherwise. Each goes through the
+    drop's path, its refusals and its announcement.
   - Drag announcements are in Lingui; dnd-kit's own read out the gap's JSON id.
   - A frame's toolbar sits at the end of its header, after its id, and shows on the
     header's hover, the frame's focus, its selection or an open menu. The fold chevron

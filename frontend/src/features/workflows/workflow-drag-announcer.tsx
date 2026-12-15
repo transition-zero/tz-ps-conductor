@@ -1,18 +1,24 @@
 import { useDragDropMonitor } from "@dnd-kit/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect } from "react";
 import { type Gap, moveToGap } from "@/features/workflows/form";
 import { findStopTestBreak } from "@/features/workflows/scope";
 import { stepListQueryOptions } from "@/features/workflows/steps";
+import { useWorkflowAnnouncer } from "@/features/workflows/use-workflow-announcer";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 
-/** Says aloud which node a drag picked up, and whether its drop moved it or put it back. */
+/**
+ * Says aloud which node a drag picked up, whether its drop moved it or put it back, and
+ * what a move key did.
+ */
 export function WorkflowDragAnnouncer() {
 	const { t } = useLingui();
 	const { form } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
-	const [said, setSaid] = useState("");
+	const said = useWorkflowAnnouncer((state) => state.said);
+	const setSaid = useWorkflowAnnouncer((state) => state.say);
+	useEffect(() => () => useWorkflowAnnouncer.getState().say(""), []);
 	useDragDropMonitor({
 		onDragStart: ({ operation: { source } }) => {
 			if (source) setSaid(t`Picked up ${String(source.id)}.`);

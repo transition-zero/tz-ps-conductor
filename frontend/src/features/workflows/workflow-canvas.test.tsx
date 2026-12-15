@@ -750,19 +750,6 @@ test("holds one tab stop and moves through the steps with the arrow keys", async
 	expect(stops()).toEqual([await pill("Loop until raise-loop")]);
 });
 
-test("leaves focus where it is on a move key at a block's first node", async () => {
-	// Arrange
-	await open();
-	const solve = await pill("Solve step solve");
-	act(() => solve.focus());
-
-	// Act
-	await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
-
-	// Assert
-	expect(solve).toHaveFocus();
-});
-
 test("keeps a tab stop on the folded frame around the selected step", async () => {
 	// Arrange
 	await open("?step=raise");

@@ -1432,10 +1432,12 @@ msgstr "{id} cannot be duplicated: the first step of its copy would read what it
 msgid "{id} cannot move there: the stop test of {loop} reads it."
 msgstr "{id} cannot move there: the stop test of {loop} reads it."
 
+#: src/features/workflows/use-workflow-node-actions.ts
 #: src/features/workflows/workflow-drag-announcer.tsx
 msgid "{id} was moved."
 msgstr "{id} was moved."
 
+#: src/features/workflows/use-workflow-node-actions.ts
 #: src/features/workflows/workflow-drag-announcer.tsx
 msgid "{id} was put back."
 msgstr "{id} was put back."
