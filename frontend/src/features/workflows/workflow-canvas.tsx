@@ -9,6 +9,7 @@ import { stepListQueryOptions } from "@/features/workflows/steps";
 import { WorkflowTreeStop } from "@/features/workflows/use-workflow-selection";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowInputs } from "@/features/workflows/workflow-inputs";
+import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
 import { ScrollArea } from "@/ui/scroll-area";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -44,10 +45,14 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 			onClick={clear}
 		>
 			<div className="flex min-h-full min-w-fit flex-col items-start p-6">
-				<WorkflowInputs variables={form.variables} />
+				<div className="flex">
+					<WorkflowNodeIdGutter />
+					<WorkflowInputs variables={form.variables} />
+				</div>
 				{column.length === 0 ? (
 					<div className="flex items-center gap-4">
-						<span aria-hidden className="ms-4 block h-10 w-0.5 bg-brand/40" />
+						<WorkflowNodeIdGutter />
+						<span aria-hidden className="block h-10 w-0.5 bg-brand/40" />
 						<span className="text-sm text-foreground-faint">{t`Add the first step.`}</span>
 					</div>
 				) : (

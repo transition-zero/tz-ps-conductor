@@ -3,6 +3,7 @@ import type { ColumnFrame } from "@/features/workflows/layout";
 import { useWorkflowSelection } from "@/features/workflows/use-workflow-selection";
 import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowFrameHeader } from "@/features/workflows/workflow-frame-header";
+import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
 import { cn } from "@/lib/utils";
 
 /** A loop or a condition: its header, then its blocks inside a card on a rail of their own. */
@@ -38,8 +39,11 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 					<div className="flex flex-wrap items-start gap-6">
 						{item.blocks.map((block) => (
 							<div key={block.ref.branch} className="grid min-w-60 gap-1">
-								<span className="text-xs font-semibold tracking-wider text-foreground-faint uppercase">
-									{block.ref.branch === "then" ? t`Then` : t`Otherwise`}
+								<span className="flex">
+									<WorkflowNodeIdGutter />
+									<span className="text-xs font-semibold tracking-wider text-foreground-faint uppercase">
+										{block.ref.branch === "then" ? t`Then` : t`Otherwise`}
+									</span>
 								</span>
 								<WorkflowBlock items={block.items} />
 							</div>
