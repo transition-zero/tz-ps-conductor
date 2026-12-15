@@ -31,6 +31,7 @@ import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import { useWorkflowRunTarget } from "@/features/workflows/use-workflow-run-target";
 import { useWorkflowStepPreview } from "@/features/workflows/use-workflow-step-preview";
+import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import { WorkflowOutputNotice } from "@/features/workflows/workflow-output-notice";
 import { WorkflowOutputTables } from "@/features/workflows/workflow-output-tables";
 import { WorkflowOutputValue } from "@/features/workflows/workflow-output-value";
@@ -106,6 +107,11 @@ function NodeHead({
 	const { t, i18n } = useLingui();
 	const number = (held: number) => i18n.number(held, { useGrouping: false });
 	const { ran, nodes, shown, isLive, stale } = useWorkflowRunContext();
+	const viewing = routeApi.useSearch({ select: (search) => search.run });
+	const viewedRun =
+		viewing !== undefined && shown?.id === viewing
+			? shortId(shown.id)
+			: undefined;
 	const picked = useWorkflowPasses((state) =>
 		state.runId === shown?.id ? state.picked : undefined,
 	);
@@ -157,9 +163,13 @@ function NodeHead({
 							partly={status.dot === "warning"}
 							variant={status.variant}
 						/>
-						{pass === undefined
-							? status.words
-							: t`${status.words} · pass ${pass}`}
+						{viewedRun === undefined
+							? pass === undefined
+								? status.words
+								: t`${status.words} · pass ${pass}`
+							: pass === undefined
+								? t`${status.words} · run ${viewedRun}`
+								: t`${status.words} · pass ${pass} of run ${viewedRun}`}
 					</Badge>
 				)
 			)}
@@ -392,8 +402,17 @@ export function WorkflowOutputPane({
 	const opens = routeApi.useRouteContext({
 		select: (context) => context.opens,
 	});
-	const { form, runs } = useWorkflowRunContext();
+	const viewing = routeApi.useSearch({ select: (search) => search.run });
+	const { form, runs, shown, isListError, refetchList } =
+		useWorkflowRunContext();
 	const { start, isBusy } = useStartWorkflowRun();
+	const view = useWorkflowView();
+	const isGraphPending =
+		view.kind === "run" &&
+		view.graph === undefined &&
+		view.unreadable === undefined &&
+		!view.isNotFound &&
+		!view.isError;
 	const node =
 		selected === undefined || form === null
 			? undefined
@@ -412,9 +431,25 @@ export function WorkflowOutputPane({
 				</Button>
 			</div>
 		);
+	if (isGraphPending)
+		return (
+			<div className="p-4">
+				<Skeletons />
+			</div>
+		);
 	if (node === undefined || form === null)
 		return sentence(t`Select a step to see what it gave in the run.`);
-	if (runs === undefined)
+	// A run view reads its own run, so it waits on that, not on the workflow's runs.
+	if (viewing === undefined && runs === undefined && isListError)
+		return (
+			<div className="grid justify-items-start gap-3 p-4">
+				<p className="text-sm">{t`Could not load the runs. Try again.`}</p>
+				<Button variant="outline" size="sm" onClick={refetchList}>
+					{t`Try again`}
+				</Button>
+			</div>
+		);
+	if (viewing === undefined ? runs === undefined : shown === undefined)
 		return (
 			<div className="p-4">
 				<Skeletons />

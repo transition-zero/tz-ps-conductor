@@ -30,7 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 /**
  * A node's hover toolbar: Run to here and Run from here, a step's Output, then its ⋯
- * menu, which moves, duplicates and deletes it.
+ * menu, which moves, duplicates and deletes it, and which a viewed run leaves out.
  */
 export function WorkflowNodeToolbar({
 	id,
@@ -41,21 +41,22 @@ export function WorkflowNodeToolbar({
 }) {
 	const { t } = useLingui();
 	const actions = useWorkflowNodeActions(id);
-	const { isLive, form, shown } = useWorkflowRunContext();
+	const { live, form, shown, drawsStatuses } = useWorkflowRunContext();
 	const run = useWorkflowNodeRun(id);
 	const isOutputShown = useWorkflowOutputShown(id);
 	const showOutput = useWorkflowPasses((state) => state.showOutput);
 	const hasStepOutput = hasOutput(run?.node?.status);
 	const { start, isBusy } = useStartWorkflowRun();
 	const target = useWorkflowRunTarget(id);
-	const { key, from } = target;
+	const { key, from, isUnstored } = target;
 	const keys = {
 		up: ON_MAC ? t`⌥↑` : t`Alt+↑`,
 		down: ON_MAC ? t`⌥↓` : t`Alt+↓`,
 		duplicate: ON_MAC ? t`⌘D` : t`Ctrl+D`,
 		remove: t`⌫`,
 	};
-	if (actions.isReadOnly) return null;
+	// A run viewed read-only still runs from its steps, but moves none.
+	if (actions.isReadOnly && !drawsStatuses) return null;
 	const shortcut = (key: string) => (
 		<DropdownMenuShortcut className="tracking-normal">
 			<Kbd>{key}</Kbd>
@@ -69,7 +70,7 @@ export function WorkflowNodeToolbar({
 				className,
 			)}
 		>
-			{key !== undefined && !isLive && (
+			{key !== undefined && live === undefined && (
 				<>
 					<Button
 						variant="ghost"
@@ -80,17 +81,26 @@ export function WorkflowNodeToolbar({
 						<PlayIcon />
 						{t`Run to here`}
 					</Button>
-					<Button
-						variant="ghost"
-						size="xs"
-						disabled={isBusy || from === undefined}
-						onClick={() => {
-							if (from !== undefined) start({ from });
-						}}
-					>
-						<ArrowRightToLineIcon />
-						{t`Run from here`}
-					</Button>
+					<Tooltip disabled={!isUnstored}>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="xs"
+									disabled={isBusy || from === undefined}
+									focusableWhenDisabled={isUnstored}
+									className="aria-disabled:opacity-50"
+									onClick={() => {
+										if (from !== undefined) start({ from });
+									}}
+								/>
+							}
+						>
+							<ArrowRightToLineIcon />
+							{t`Run from here`}
+						</TooltipTrigger>
+						<TooltipContent>{t`This run was not made from a saved version, so it cannot be run from.`}</TooltipContent>
+					</Tooltip>
 				</>
 			)}
 			{shown !== undefined &&
@@ -118,54 +128,56 @@ export function WorkflowNodeToolbar({
 						<TooltipContent>{t`No output in this run`}</TooltipContent>
 					</Tooltip>
 				)}
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							aria-label={t`More for ${id}`}
-						/>
-					}
-				>
-					<EllipsisIcon />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="w-52">
-					<DropdownMenuItem
-						disabled={!actions.canMoveUp}
-						onClick={actions.moveUp}
+			{!actions.isReadOnly && (
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label={t`More for ${id}`}
+							/>
+						}
 					>
-						{t`Move up`}
-						{shortcut(keys.up)}
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						disabled={!actions.canMoveDown}
-						onClick={actions.moveDown}
-					>
-						{t`Move down`}
-						{shortcut(keys.down)}
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						disabled={!actions.hasCatalog}
-						onClick={actions.duplicate}
-					>
-						{t`Duplicate`}
-						{shortcut(keys.duplicate)}
-					</DropdownMenuItem>
-					<DropdownMenuItem onClick={actions.addAfter}>
-						{t`Add a step after`}
-					</DropdownMenuItem>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						variant="destructive"
-						disabled={!actions.hasCatalog}
-						onClick={actions.remove}
-					>
-						{t`Delete`}
-						{shortcut(keys.remove)}
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
+						<EllipsisIcon />
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="start" className="w-52">
+						<DropdownMenuItem
+							disabled={!actions.canMoveUp}
+							onClick={actions.moveUp}
+						>
+							{t`Move up`}
+							{shortcut(keys.up)}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							disabled={!actions.canMoveDown}
+							onClick={actions.moveDown}
+						>
+							{t`Move down`}
+							{shortcut(keys.down)}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							disabled={!actions.hasCatalog}
+							onClick={actions.duplicate}
+						>
+							{t`Duplicate`}
+							{shortcut(keys.duplicate)}
+						</DropdownMenuItem>
+						<DropdownMenuItem onClick={actions.addAfter}>
+							{t`Add a step after`}
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem
+							variant="destructive"
+							disabled={!actions.hasCatalog}
+							onClick={actions.remove}
+						>
+							{t`Delete`}
+							{shortcut(keys.remove)}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			)}
 		</div>
 	);
 }

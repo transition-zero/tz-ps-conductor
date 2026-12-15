@@ -4,7 +4,7 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useMatchRoute, useRouter } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
@@ -16,11 +16,13 @@ import {
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useCallback } from "react";
 import { hasDefault } from "@/features/workflows/form";
+import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useRaiseNewerVersion } from "@/features/workflows/use-raise-newer-version";
 import {
 	saveMutationKey,
 	useSaveWorkflow,
 } from "@/features/workflows/use-save-workflow";
+import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import {
 	useWorkflowDrafts,
 	workflowDraftOf,
@@ -31,6 +33,10 @@ import {
 	useWorkflowRunStarts,
 } from "@/features/workflows/use-workflow-run-starts";
 import { readRunsAfterStart } from "@/features/workflows/use-workflow-runs";
+import {
+	newerOf,
+	useWorkflowSaved,
+} from "@/features/workflows/use-workflow-saved";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { isClientError, problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -48,8 +54,13 @@ const STALE = "/problems/precondition-failed";
 const INVALID_VALUES = "/problems/invalid-workflow-values";
 const VALUE_LOCATION = "body.values.";
 
-// The save before a start said why it was refused, so the start says nothing more.
-class SaveRefused extends Error {}
+// The save before a start said why it was refused, so the start says nothing more, but
+// for a stale one, whose newer-version banner a run view does not show.
+class SaveRefused extends Error {
+	constructor(readonly isStale: boolean) {
+		super("The draft was not saved.");
+	}
+}
 
 class StartRefused extends Error {
 	constructor(
@@ -70,7 +81,8 @@ export const savesFirst = (
  * The one place a run of the editor's workflow starts. It saves the draft first when it
  * holds edits or was never saved, then starts the run under `If-Match` of that version,
  * and tells a refusal apart by its problem `type`. A start that needs inputs asks for
- * them first through the values dialog.
+ * them first through the values dialog. A start from a viewed run goes back to editing
+ * once it is answered, while that run is still shown, so the new run shows on the canvas.
  */
 export function useStartWorkflowRun(): {
 	start: (request: RunRequest) => void;
@@ -84,17 +96,45 @@ export function useStartWorkflowRun(): {
 		select: (context) => context.opens,
 	});
 	const queryClient = useQueryClient();
-	const { form } = useWorkflowRunContext();
+	const navigate = routeApi.useNavigate();
+	const matchRoute = useMatchRoute();
+	const router = useRouter();
+	const viewedRunId = routeApi.useSearch({ select: (search) => search.run });
+	// The draft's form, also while a run's or an earlier version's is shown.
+	const form =
+		useShownWorkflow(project, workflow, useEditedSlot(project, workflow, opens))
+			?.form ?? null;
 	const { saveAsync } = useSaveWorkflow();
 	const raiseNewer = useRaiseNewerVersion(project, workflow);
 	const mutationKey = startRunMutationKey(project, workflow);
 	const isStarting = useIsMutating({ mutationKey }) > 0;
 	const isSaving =
 		useIsMutating({ mutationKey: saveMutationKey(project, workflow) }) > 0;
+	// In a run view, which run is live is unknown until the list is read, and a start is refused over one.
+	const {
+		runs,
+		isListPending: listPending,
+		isListError,
+	} = useWorkflowRunContext();
+	const isListPending =
+		viewedRunId !== undefined &&
+		runs === undefined &&
+		(listPending || isListError);
 	const edits = useWorkflowDrafts(
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.edits,
 	);
 	const isSavedFirst = savesFirst(opens, edits);
+	// Whether the editor still shows `viewedRun`, or editing when it is undefined, counting
+	// a navigation in flight as already landed. An earlier version is not editing.
+	const isShowing = (viewedRun: string | undefined) =>
+		matchRoute({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project, workflow },
+			pending: router.state.status === "pending" || undefined,
+		}) !== false &&
+		router.latestLocation.search.run === viewedRun &&
+		(viewedRun !== undefined ||
+			router.latestLocation.search.version === undefined);
 	const refuse = (description: string, isSaved: boolean, isAnswered: boolean) =>
 		toast.add({
 			title: t`Could not start the run`,
@@ -107,7 +147,12 @@ export function useStartWorkflowRun(): {
 		});
 	const mutation = useMutation({
 		mutationKey,
-		mutationFn: async (request: RunRequest): Promise<WorkflowRun> => {
+		mutationFn: async ({
+			viewedRun: _,
+			...request
+		}: RunRequest & {
+			viewedRun: string | undefined;
+		}): Promise<WorkflowRun> => {
 			const draft = workflowDraftOf(
 				useWorkflowDrafts.getState().drafts,
 				project,
@@ -115,12 +160,18 @@ export function useStartWorkflowRun(): {
 				opens,
 			);
 			const isSaved = savesFirst(opens, draft?.edits);
+			const newer = () =>
+				newerOf(useWorkflowSaved.getState().newer, project, workflow);
+			const before = newer();
 			const version = isSaved
 				? await saveAsync()
 				: queryClient.getQueryData<StoredWorkflow>(
 						storedWorkflowQueryOptions(project, workflow).queryKey,
 					);
-			if (version === undefined) throw new SaveRefused();
+			if (version === undefined) {
+				const after = newer();
+				throw new SaveRefused(after !== undefined && after !== before);
+			}
 			const body: WorkflowRunCreate = {
 				...(request.values !== undefined && { values: request.values }),
 				...(request.upTo !== undefined && { up_to: request.upTo }),
@@ -146,11 +197,22 @@ export function useStartWorkflowRun(): {
 				throw new StartRefused(error, isSaved);
 			}
 		},
-		onSuccess: (run) => {
+		onSuccess: (run, { viewedRun }) => {
 			useWorkflowRunStarts.getState().closeAsking(project, workflow);
+			if (viewedRun !== undefined && isShowing(viewedRun))
+				void navigate({ search: (prev) => ({ ...prev, run: undefined }) });
 			void readRunsAfterStart(queryClient, project, workflow, run);
 		},
-		onError: async (error, request) => {
+		onError: async (error, { viewedRun, ...request }) => {
+			const leavesView = viewedRun !== undefined;
+			const sayStale = () =>
+				toast.add({
+					title: t`Could not start the run`,
+					description: t`This workflow changed since you opened it. Go back to editing to choose what to do with your changes.`,
+					type: "error",
+				});
+			if (error instanceof SaveRefused && error.isStale && leavesView)
+				sayStale();
 			if (!(error instanceof StartRefused)) return;
 			const { cause, isSaved } = error;
 			const problem = problemOf(cause);
@@ -184,6 +246,16 @@ export function useStartWorkflowRun(): {
 							staleTime: "static",
 						})
 						.catch(() => undefined);
+				// The dialog would ask over a run other than the one it starts from.
+				if (!isShowing(viewedRun)) {
+					useWorkflowRunStarts.getState().closeAsking(project, workflow);
+					refuse(
+						typeof problem.detail === "string" ? problem.detail : t`Try again.`,
+						isSaved,
+						true,
+					);
+					return;
+				}
 				useWorkflowRunStarts
 					.getState()
 					.ask(
@@ -206,7 +278,10 @@ export function useStartWorkflowRun(): {
 				);
 				const isRaised = await raiseNewer(base?.baseVersionId);
 				// The banner offers what to do with edits; with none, the editor shows the newer version.
-				if (isRaised && (base?.edits ?? 0) > 0) return;
+				if (isRaised && (base?.edits ?? 0) > 0) {
+					if (leavesView) sayStale();
+					return;
+				}
 			}
 			// A server error or no answer may have come after the server recorded the run.
 			const isAnswered = isClientError(cause);
@@ -232,7 +307,8 @@ export function useStartWorkflowRun(): {
 				}) > 0 ||
 				queryClient.isMutating({
 					mutationKey: startRunMutationKey(project, workflow),
-				}) > 0
+				}) > 0 ||
+				isListPending
 			)
 				return;
 			const missing =
@@ -245,14 +321,14 @@ export function useStartWorkflowRun(): {
 					.ask(project, workflow, { ...request, askValues: true });
 				return;
 			}
-			mutate(request);
+			mutate({ ...request, viewedRun: viewedRunId });
 		},
-		[form, project, workflow, mutate, queryClient],
+		[form, project, workflow, mutate, queryClient, viewedRunId, isListPending],
 	);
 	return {
 		start,
 		isStarting,
-		isBusy: isStarting || isSaving,
+		isBusy: isStarting || isSaving || isListPending,
 		savesFirst: isSavedFirst,
 	};
 }

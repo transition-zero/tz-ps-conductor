@@ -9,24 +9,38 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { ChevronDownIcon, PlayIcon } from "@/ui/icons";
+import { ArrowRightToLineIcon, ChevronDownIcon, PlayIcon } from "@/ui/icons";
 
-/** Run ▾: Save and run, with the other ways to run in its menu. */
-export function WorkflowRunButton() {
+/**
+ * Run ▾: Save and run, with the other ways to run in its menu. Given `runFrom`, its first
+ * part runs from that step instead; ⌘↵ stays Save and run.
+ */
+export function WorkflowRunButton({
+	runFrom,
+}: {
+	runFrom?: { id: string; from: { runId: string; stepKey: string } };
+}) {
 	const { t } = useLingui();
 	const { start, isStarting, isBusy: isDisabled } = useStartWorkflowRun();
 	const run = useCallback(() => start({}), [start]);
+	const stepId = runFrom?.id;
 	const canRun = useCallback(() => !isDisabled, [isDisabled]);
 	useWorkflowRunShortcut(run, canRun);
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
 				disabled={isDisabled}
-				onClick={run}
+				onClick={
+					runFrom === undefined ? run : () => start({ from: runFrom.from })
+				}
 				className="rounded-e-none bg-clip-border"
 			>
-				<PlayIcon />
-				{isStarting ? t`Starting…` : t`Run`}
+				{runFrom === undefined ? <PlayIcon /> : <ArrowRightToLineIcon />}
+				{isStarting
+					? t`Starting…`
+					: runFrom === undefined
+						? t`Run`
+						: t`Run from ${stepId}`}
 			</Button>
 			<DropdownMenu>
 				<DropdownMenuTrigger

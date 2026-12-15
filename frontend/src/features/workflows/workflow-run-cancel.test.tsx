@@ -2,6 +2,8 @@ import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowR
 import type { WorkflowRunStatus } from "@tz-ps-conductor/sdk/generated/model/workflowRunStatus";
 import {
 	getCancelWorkflowRunMockHandler,
+	getGetWorkflowRunGraphMockHandler,
+	getGetWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
@@ -20,6 +22,7 @@ import { server } from "@/test/server";
 import {
 	RAISE_GAS,
 	RUN_ID,
+	runGraph,
 	runNodes,
 	runPage,
 	storedWorkflow,
@@ -142,6 +145,31 @@ test("says Cancelling until the run stops", async () => {
 	// Assert
 	expect(await screen.findByRole("button", { name: "Run" })).toBeVisible();
 	expect(await screen.findByText("raise-gas: Cancelled")).toBeVisible();
+});
+
+test("disables Cancel run in a run view once the cancel is accepted", async () => {
+	// Arrange
+	serveCancels();
+	server.use(
+		getGetWorkflowRunMockHandler(() => held),
+		getGetWorkflowRunGraphMockHandler(() =>
+			runGraph(RAISE_GAS, { id: held.id }),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: `/projects/Demo/workflows/raise-gas?run=${held.id}`,
+	});
+	await screen.findByRole("status", { name: /^Viewing run/ });
+
+	// Act
+	await userEvent.click(await cancelButton());
+	await userEvent.click(
+		within(await dialog()).getByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(await cancelButton()).toBeDisabled();
 });
 
 test("keeps running on Keep running", async () => {

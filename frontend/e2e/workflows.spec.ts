@@ -647,3 +647,114 @@ test("runs a workflow and reads what Solve gave", async ({ page, request }) => {
 	await expect(card.getByText("Yes")).toBeVisible();
 	await expect(output.getByText(/^\d+ rows?$|^First /)).toBeVisible();
 });
+
+test("views an earlier run and runs from its step", async ({
+	page,
+	request,
+}) => {
+	test.setTimeout(240_000);
+	// Arrange
+	const project = `rerun-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const posted = async (path: string, data: object, headers = {}) => {
+		const answer = await request.post(path, { data, headers });
+		await expect(answer).toBeOK();
+		return answer.json();
+	};
+	await posted("/api/projects", { name: project });
+	await posted(`/api/projects/${project}/networks`, {
+		name: "grid",
+		framework: "PyPSA",
+		timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
+	});
+	const create = (type: string, name: string, body: object) => ({
+		op: "create",
+		type,
+		name,
+		body,
+	});
+	await posted(`/api/projects/${project}/networks/grid/components:batch`, {
+		operations: [
+			create("carriers", "gas", { co2_emissions: 0.2 }),
+			create("buses", "north", { x: 10, y: 54 }),
+			create("generators", "gas-north", {
+				bus: "north",
+				carrier: "gas",
+				p_nom: 300,
+				marginal_cost: 50,
+			}),
+			create("loads", "demand", { bus: "north", p_set: 100 }),
+		],
+		title: "Seed",
+	});
+	const stored = await posted(`/api/projects/${project}/workflows`, {
+		title: "rerun-demo",
+		workflow: {
+			name: "rerun-demo",
+			variables: [
+				{
+					name: "base",
+					type: "NetworkRef",
+					framework: "pypsa",
+					default: { project, name: "grid" },
+				},
+			],
+			steps: [
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+			],
+		},
+	});
+	const runOnce = async () => {
+		const run = await posted(
+			`/api/projects/${project}/workflows/rerun-demo/runs`,
+			{},
+			{ "If-Match": `"${stored.version.version_id}"` },
+		);
+		await expect
+			.poll(
+				async () =>
+					(await (await request.get(`/api/workflow-runs/${run.id}`)).json())
+						.status,
+				{ timeout: 60_000 },
+			)
+			.toBe("succeeded");
+		return run.id as string;
+	};
+	const older = await runOnce();
+	await runOnce();
+	await page.goto(`/projects/${project}/workflows/rerun-demo?tab=runs`);
+	const runs = page.getByRole("list", { name: "Earlier runs" });
+
+	// Act
+	await runs
+		.getByRole("link", { name: new RegExp(`^${older.slice(0, 8)}`) })
+		.click();
+	await expect(
+		page.getByRole("status", { name: `Viewing run ${older.slice(0, 8)}` }),
+	).toBeVisible();
+	const solve = page.getByRole("treeitem", {
+		name: /^Solve step solve, Succeeded/,
+	});
+	await solve.hover();
+	await solve.getByRole("button", { name: "Run from here" }).click();
+
+	// Assert
+	await expect(page.getByRole("status", { name: /^Viewing run/ })).toHaveCount(
+		0,
+	);
+	await expect(
+		page.getByRole("treeitem", {
+			name: `Load step load, Reused from run ${older.slice(0, 8)}`,
+		}),
+	).toBeVisible({ timeout: 60_000 });
+	await expect(
+		page.getByRole("treeitem", { name: /^Solve step solve, Succeeded/ }),
+	).toBeVisible({ timeout: 60_000 });
+	await page.getByRole("tab", { name: "Runs" }).click();
+	await expect(runs.getByRole("link")).toHaveCount(3);
+});

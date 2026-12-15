@@ -7,11 +7,15 @@ import {
 	cancelWorkflowRun,
 	getCancelWorkflowRunMutationKey,
 	getListWorkflowRunNodesQueryKey,
+	getListWorkflowRunStepsQueryKey,
 	getListWorkflowRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useRef } from "react";
-import { workflowRunsQueryOptions } from "@/features/workflows/use-workflow-runs";
+import {
+	workflowRunQueryOptions,
+	workflowRunsQueryOptions,
+} from "@/features/workflows/use-workflow-runs";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { WorkflowLiveRunStatus } from "@/features/workflows/workflow-live-run-status";
 import { problemOf } from "@/lib/errors";
@@ -67,6 +71,10 @@ export function WorkflowCancelRunDialog({
 						),
 					},
 			);
+			queryClient.setQueryData<WorkflowRun>(
+				workflowRunQueryOptions(cancelled.id).queryKey,
+				(held) => held && cancelled,
+			);
 			onOpenChange(false);
 		},
 		onError: (error) => {
@@ -85,6 +93,17 @@ export function WorkflowCancelRunDialog({
 				queryClient.invalidateQueries({
 					queryKey: getListWorkflowRunNodesQueryKey(run.id),
 				}),
+				// An answer that the run has ended stops its polls before they see the end.
+				queryClient
+					.cancelQueries({
+						queryKey: getListWorkflowRunStepsQueryKey(run.id),
+						exact: true,
+					})
+					.then(() =>
+						queryClient.invalidateQueries({
+							queryKey: getListWorkflowRunStepsQueryKey(run.id),
+						}),
+					),
 			]),
 	});
 	return (

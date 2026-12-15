@@ -14,6 +14,7 @@ import {
 } from "@/ui/dropdown-menu";
 import { ArrowRightToLineIcon, ListIcon, PlayIcon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
@@ -23,6 +24,7 @@ interface Action {
 	label: string;
 	aside?: ReactNode;
 	disabled?: boolean;
+	reason?: string;
 	onClick: () => void;
 }
 
@@ -41,7 +43,7 @@ export function WorkflowRunActions({
 	const selected = routeApi.useSearch({ select: (search) => search.step });
 	const { form } = useWorkflowRunContext();
 	const { start } = useStartWorkflowRun();
-	const { key, from, fromRunId } = useWorkflowRunTarget(selected);
+	const { key, from, fromRunId, isUnstored } = useWorkflowRunTarget(selected);
 	const runFrom = fromRunId === undefined ? undefined : shortId(fromRunId);
 	const kbd = (text: string) =>
 		as === "menu" ? (
@@ -88,6 +90,9 @@ export function WorkflowRunActions({
 							</span>
 						),
 						disabled: from === undefined,
+						reason: isUnstored
+							? t`This run was not made from a saved version, so it cannot be run from.`
+							: undefined,
 						onClick: () => {
 							if (from !== undefined) start({ from });
 						},
@@ -107,17 +112,24 @@ export function WorkflowRunActions({
 	return (
 		<div className="grid rounded-xl border p-1">
 			{actions.map((action) => (
-				<Button
-					key={action.key}
-					variant="ghost"
-					disabled={disabled || action.disabled}
-					onClick={action.onClick}
-					className="h-auto min-h-9 justify-start px-3 py-1.5 text-start font-normal whitespace-normal"
-				>
-					{action.icon}
-					{action.label}
-					{action.aside}
-				</Button>
+				<Tooltip key={action.key} disabled={action.reason === undefined}>
+					<TooltipTrigger
+						render={
+							<Button
+								variant="ghost"
+								disabled={disabled || action.disabled}
+								focusableWhenDisabled={action.reason !== undefined}
+								onClick={action.onClick}
+								className="h-auto min-h-9 justify-start px-3 py-1.5 text-start font-normal whitespace-normal aria-disabled:opacity-50"
+							/>
+						}
+					>
+						{action.icon}
+						{action.label}
+						{action.aside}
+					</TooltipTrigger>
+					<TooltipContent>{action.reason}</TooltipContent>
+				</Tooltip>
 			))}
 		</div>
 	);

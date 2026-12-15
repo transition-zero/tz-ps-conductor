@@ -30,7 +30,7 @@ export interface WorkflowCheckState {
 export function useWorkflowCheck(
 	project: string,
 	form: WorkflowForm | null,
-	stored?: StoredWorkflow,
+	stored?: Pick<StoredWorkflow, "code" | "workflow">,
 ): WorkflowCheckState {
 	const text = form === null ? undefined : JSON.stringify(form);
 	const seedCode = stored?.code;

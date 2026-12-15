@@ -5,16 +5,22 @@ import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 
 type Folds = Record<string, string[]>;
 
-// `version` names an earlier version viewed read-only, whose folds are its own.
+// `version` names an earlier version and `run` a run, each viewed read-only, whose
+// folds are its own.
 export interface FoldScope {
 	project: string;
 	name: string;
 	version?: string;
+	run?: string;
 }
 
-const foldsKey = ({ project, name, version }: FoldScope) =>
+const foldsKey = ({ project, name, version, run }: FoldScope) =>
 	JSON.stringify(
-		version === undefined ? [project, name] : [project, name, version],
+		run !== undefined
+			? [project, name, "run", run]
+			: version === undefined
+				? [project, name]
+				: [project, name, version],
 	);
 
 const isFoldsKey = (key: string) => {
@@ -41,7 +47,7 @@ function readStored(): Folds {
 	}
 }
 
-// An earlier version's folds last only the page.
+// An earlier version's or a run's folds last only the page.
 function writeStored(folds: Folds): boolean {
 	try {
 		const kept = Object.fromEntries(
@@ -85,7 +91,7 @@ export const useWorkflowFolds = create<WorkflowFolds>()((set) => {
 				changed.every((id, index) => id === held[index])
 			)
 				return state;
-			if (scope.version !== undefined)
+			if (scope.version !== undefined || scope.run !== undefined)
 				return { folds: { ...state.folds, [key]: changed } };
 			// Another tab may have stored other workflows' folds since this one read them.
 			const stored = Object.entries(readStored()).filter(
@@ -122,9 +128,10 @@ const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 export function useFoldScope(): FoldScope {
 	const { project, workflow } = routeApi.useParams();
 	const view = useWorkflowView();
-	return view.kind === "version"
-		? { project, name: workflow, version: view.versionId }
-		: { project, name: workflow };
+	if (view.kind === "version")
+		return { project, name: workflow, version: view.versionId };
+	if (view.kind === "run") return { project, name: workflow, run: view.runId };
+	return { project, name: workflow };
 }
 
 export const useIsFolded = (scope: FoldScope, id: string) =>

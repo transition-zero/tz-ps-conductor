@@ -20,6 +20,7 @@ import { findNode } from "@/features/workflows/form";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
+import { useViewedForm } from "@/features/workflows/use-viewed-form";
 import {
 	useWorkflowCheck,
 	type WorkflowCheckState,
@@ -52,7 +53,10 @@ import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
+import { WorkflowRunBanner } from "@/features/workflows/workflow-run-banner";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
+import { WorkflowRunSteps } from "@/features/workflows/workflow-run-steps";
+import { WorkflowRunUnread } from "@/features/workflows/workflow-run-unread";
 import { WorkflowRunsTab } from "@/features/workflows/workflow-runs-tab";
 import { WorkflowStepPane } from "@/features/workflows/workflow-step-pane";
 import { WorkflowVersionBanner } from "@/features/workflows/workflow-version-banner";
@@ -64,6 +68,8 @@ import {
 } from "@/ui/resizable";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
+const NO_STALE: ReadonlyMap<string, string> = new Map();
 
 export function WorkflowEditorFrame() {
 	const { t } = useLingui();
@@ -129,15 +135,18 @@ function EditorBody({
 	const navigate = routeApi.useNavigate();
 	const step = routeApi.useSearch({ select: (search) => search.step });
 	const version = routeApi.useSearch({ select: (search) => search.version });
+	const run = routeApi.useSearch({ select: (search) => search.run });
 	const view = useWorkflowView();
 	const isReadOnly = view.kind !== "editing";
+	const viewedForm = useViewedForm(view);
 	const saved = useWorkflowDockWidth((state) => state.width);
 	const dock = useRef<PanelImperativeHandle | null>(null);
 	const slot = useEditedSlot(project, workflow, opens);
 	const shown = useShownWorkflow(project, workflow, slot);
 	const form = shown?.form;
 	const viewed = view.kind === "version" ? view.stored : undefined;
-	const shownForm = isReadOnly ? viewed?.workflow : form;
+	const graph = view.kind === "run" ? view.graph : undefined;
+	const shownForm = isReadOnly ? viewedForm : form;
 	// The code may still be an older form's, which holds a step the form no longer does.
 	const marked =
 		step === undefined ||
@@ -147,12 +156,13 @@ function EditorBody({
 			? step
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
-	// A version's code is stored, so no check runs for it.
+	const viewedStored = viewed ?? graph;
+	// A version's or a run's code is stored, so no check runs for it.
 	const viewedCheck: WorkflowCheckState = {
 		refusal: null,
-		code: viewed?.code,
+		code: viewedStored?.code,
 		isCodeCurrent: true,
-		isStoredCode: viewed !== undefined,
+		isStoredCode: viewedStored !== undefined,
 		hasFailed: false,
 		isChecking: false,
 		retry: () => {},
@@ -160,15 +170,20 @@ function EditorBody({
 	const current = shown?.stored?.version.version_id;
 	const isIgnoredVersion =
 		version !== undefined &&
-		!isReadOnly &&
-		(opens === "draft" || current !== undefined);
+		(view.kind === "run" ||
+			(!isReadOnly && (opens === "draft" || current !== undefined)));
+	const isIgnoredRun = run !== undefined && opens === "draft";
 	useEffect(() => {
-		if (isIgnoredVersion)
+		if (isIgnoredVersion || isIgnoredRun)
 			void navigate({
-				search: (prev) => ({ ...prev, version: undefined }),
+				search: (prev) => ({
+					...prev,
+					...(isIgnoredVersion && { version: undefined }),
+					...(isIgnoredRun && { run: undefined }),
+				}),
 				replace: true,
 			});
-	}, [isIgnoredVersion, navigate]);
+	}, [isIgnoredVersion, isIgnoredRun, navigate]);
 	const { saveProblems } = useSaveWorkflow();
 	const leaving = useWorkflowLeaveGuard(project, workflow, opens);
 	const problems = useWorkflowProblems(
@@ -180,25 +195,42 @@ function EditorBody({
 		(state) =>
 			(workflowDraftOf(state.drafts, project, workflow, slot)?.edits ?? 0) > 0,
 	);
-	const runs = useWorkflowRuns(project, workflow, opens === "stored");
+	const runs = useWorkflowRuns(
+		project,
+		workflow,
+		opens === "stored",
+		view.kind === "run" ? view.runId : undefined,
+	);
 	useWorkflowRunEnded(workflow, runs);
+	const isRunView = view.kind === "run";
 	const { ran, stale } = useWorkflowStaleSteps(
 		project,
 		workflow,
 		isReadOnly ? null : (form ?? null),
-		runs.shown,
+		isRunView ? undefined : runs.shown,
 	);
 	const runContext = useMemo(
-		() => ({
-			...runs,
-			form: form ?? null,
-			ran,
-			drawsStatuses: !isReadOnly,
-			stale,
-		}),
-		[runs, form, ran, isReadOnly, stale],
+		() =>
+			isRunView
+				? {
+						...runs,
+						form: viewedForm,
+						ran: viewedForm,
+						drawsStatuses: true,
+						stale: NO_STALE,
+					}
+				: {
+						...runs,
+						form: form ?? null,
+						ran,
+						drawsStatuses: !isReadOnly,
+						stale,
+					},
+		[runs, form, ran, isReadOnly, stale, isRunView, viewedForm],
 	);
-	useWorkflowRunFollow(runContext);
+	useWorkflowRunFollow(
+		isRunView ? { ...runContext, drawsStatuses: false } : runContext,
+	);
 	const shownRunId = runs.shown?.id;
 	useEffect(() => {
 		useWorkflowPasses.getState().showRun(shownRunId);
@@ -240,12 +272,15 @@ function EditorBody({
 						workflow={workflow}
 						opens={opens}
 						form={shownForm}
+						draftForm={form}
 						isReadOnly={isReadOnly}
+						viewedRun={view.kind === "run" ? { step: marked } : undefined}
 					/>
 					{opens === "stored" && !isReadOnly && (
 						<WorkflowNewerVersionBanner project={project} workflow={workflow} />
 					)}
 					{view.kind === "version" && <WorkflowVersionBanner view={view} />}
+					{view.kind === "run" && <WorkflowRunBanner view={view} />}
 					<ResizablePanelGroup
 						orientation="horizontal"
 						className="min-h-0 flex-1"
@@ -262,7 +297,13 @@ function EditorBody({
 							minSize={DESIGNER_WIDTH_MIN}
 							className="min-w-0 bg-background"
 						>
-							{view.kind === "version" ? (
+							{view.kind === "run" ? (
+								view.run === undefined || viewedForm === null ? (
+									<WorkflowRunUnread view={view} />
+								) : (
+									<WorkflowCanvas form={viewedForm} />
+								)
+							) : view.kind === "version" ? (
 								viewed === undefined ? (
 									<WorkflowVersionUnread view={view} />
 								) : viewed.workflow === null ? (
@@ -292,27 +333,46 @@ function EditorBody({
 						>
 							<WorkflowDock
 								defaultTab={
-									(isReadOnly ? viewed?.workflow : shown?.form) === null
+									view.kind !== "run" &&
+									(view.kind === "version" ? viewed?.workflow : shown?.form) ===
+										null
 										? "code"
 										: "output"
 								}
 								output={
-									<WorkflowOutputPane
-										selected={marked}
-										isReadOnly={isReadOnly}
-									/>
+									view.kind === "run" && view.unreadable !== undefined ? (
+										<WorkflowRunSteps detail={view.unreadable} />
+									) : (
+										<WorkflowOutputPane
+											selected={marked}
+											isReadOnly={view.kind === "version"}
+										/>
+									)
 								}
-								runs={<WorkflowRunsTab isReadOnly={isReadOnly} />}
+								runs={
+									<WorkflowRunsTab showsActions={view.kind !== "version"} />
+								}
 								step={
 									<WorkflowStepPane
-										form={(isReadOnly ? viewed?.workflow : shown?.form) ?? null}
+										form={(isReadOnly ? viewedForm : shown?.form) ?? null}
 										selected={step}
 									/>
 								}
 								code={
-									view.kind === "version" &&
-									viewed === undefined &&
-									(view.isError || view.isNotFound) ? (
+									view.kind === "run" && view.unreadable !== undefined ? (
+										<div className="grid gap-1 p-4 text-sm">
+											<p className="font-medium">{t`The run's code cannot be read.`}</p>
+											<p className="text-foreground-secondary">
+												{view.unreadable}
+											</p>
+										</div>
+									) : view.kind === "run" &&
+										graph === undefined &&
+										(view.isError || view.isNotFound) ? (
+										<WorkflowRunUnread view={view} />
+									) : view.kind === "version" &&
+										viewed === undefined &&
+										(view.isError || view.isNotFound) ? (
 										<WorkflowVersionUnread view={view} />
 									) : (
 										<WorkflowCodePane

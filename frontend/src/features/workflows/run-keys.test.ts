@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import {
 	isRunTarget,
 	listLoopPasses,
+	splitStepKey,
 	stepKeyOf,
 } from "@/features/workflows/run-keys";
 import { conditionNode, RAISE_GAS } from "@/test/workflows";
@@ -119,4 +120,32 @@ test("has no key for a condition", () => {
 	expect(isRunTarget(BRANCHED, "years")).toBe(true);
 	expect(isRunTarget(RAISE_GAS, "raise-loop")).toBe(true);
 	expect(isRunTarget(RAISE_GAS, "gone")).toBe(false);
+});
+
+test("splits a step key into its id and passes", () => {
+	// Act
+	const keys = ["load", "raise-loop/2/solve", "years/3/inner/2/solve"].map(
+		splitStepKey,
+	);
+
+	// Assert
+	expect(keys).toEqual([
+		{ id: "load", passes: [], isPass: false },
+		{ id: "solve", passes: [2], isPass: false },
+		{ id: "solve", passes: [3, 2], isPass: false },
+	]);
+});
+
+test("tells a pass's own key apart", () => {
+	// Act
+	const keys = ["raise-loop", "raise-loop/2", "years/3/inner/2"].map(
+		splitStepKey,
+	);
+
+	// Assert
+	expect(keys).toEqual([
+		{ id: "raise-loop", passes: [], isPass: false },
+		{ id: "raise-loop", passes: [2], isPass: true },
+		{ id: "inner", passes: [3, 2], isPass: true },
+	]);
 });

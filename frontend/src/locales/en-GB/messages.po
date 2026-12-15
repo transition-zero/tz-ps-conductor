@@ -13,6 +13,10 @@ msgctxt "Last solve, after its status"
 msgid " · {0}"
 msgstr " · {0}"
 
+#: src/features/workflows/workflow-run-banner.tsx
+msgid " · version {version}"
+msgstr " · version {version}"
+
 #: src/features/workflows/workflow-output-value.tsx
 msgid "—"
 msgstr "—"
@@ -425,6 +429,16 @@ msgstr "{0} · copy"
 #: src/features/workflows/workflow-output-pane.tsx
 msgid "{0} · pass {pass}"
 msgstr "{0} · pass {pass}"
+
+#. placeholder {0}: status.words
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{0} · pass {pass} of run {viewedRun}"
+msgstr "{0} · pass {pass} of run {viewedRun}"
+
+#. placeholder {0}: status.words
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "{0} · run {viewedRun}"
+msgstr "{0} · run {viewedRun}"
 
 #. placeholder {0}: i18n.number(statistics.nan)
 #. placeholder {1}: i18n.number(statistics.infinite)
@@ -4564,6 +4578,11 @@ msgstr "Could not load the networks. Try again."
 msgid "Could not load the output."
 msgstr "Could not load the output."
 
+#: src/features/workflows/workflow-output-pane.tsx
+#: src/features/workflows/workflow-runs-tab.tsx
+msgid "Could not load the runs. Try again."
+msgstr "Could not load the runs. Try again."
+
 #: src/features/shell/crumbs.tsx
 msgid "Could not load the versions."
 msgstr "Could not load the versions."
@@ -4582,6 +4601,10 @@ msgstr "Could not load the workflows"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not load this network. Try again."
 msgstr "Could not load this network. Try again."
+
+#: src/features/workflows/workflow-run-unread.tsx
+msgid "Could not load this run."
+msgstr "Could not load this run."
 
 #: src/features/home/home-section.tsx
 msgid "Could not load this section"
@@ -5578,6 +5601,10 @@ msgstr "Each timestep takes the source network's value at its start."
 #: src/features/solve/solver-log.tsx
 msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
+
+#: src/features/workflows/workflow-runs-list.tsx
+msgid "Earlier runs"
+msgstr "Earlier runs"
 
 #: src/features/shell/crumbs.tsx
 msgid "Earlier version"
@@ -8763,6 +8790,7 @@ msgid "pass"
 msgstr "pass"
 
 #: src/features/workflows/workflow-pass-circles.tsx
+#: src/features/workflows/workflow-run-steps.tsx
 msgid "Pass"
 msgstr "Pass"
 
@@ -9559,6 +9587,10 @@ msgstr "Run fact"
 msgid "Run from {key}"
 msgstr "Run from {key}"
 
+#: src/features/workflows/workflow-run-button.tsx
+msgid "Run from {stepId}"
+msgstr "Run from {stepId}"
+
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Run from here"
 msgstr "Run from here"
@@ -10175,6 +10207,10 @@ msgstr "Show in table"
 msgid "Show Name (required)"
 msgstr "Show Name (required)"
 
+#: src/features/workflows/workflow-runs-list.tsx
+msgid "Show older runs"
+msgstr "Show older runs"
+
 #: src/features/map/show-on-map.tsx
 msgid "Show on map"
 msgstr "Show on map"
@@ -10581,6 +10617,10 @@ msgstr "Start-up opex"
 msgid "Started"
 msgstr "Started"
 
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Started {time}"
+msgstr "Started {time}"
+
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "starting from"
 msgstr "starting from"
@@ -10605,6 +10645,7 @@ msgid "Statistics"
 msgstr "Statistics"
 
 #: src/features/networks/import-queue.tsx
+#: src/features/workflows/workflow-run-steps.tsx
 msgid "Status"
 msgstr "Status"
 
@@ -10614,6 +10655,7 @@ msgstr "Stay"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/workflows/workflow-dock.tsx
+#: src/features/workflows/workflow-run-steps.tsx
 msgid "Step"
 msgstr "Step"
 
@@ -10624,6 +10666,10 @@ msgstr "Step id"
 #: src/features/workflows/workflow-reference-menu.tsx
 msgid "Steps above"
 msgstr "Steps above"
+
+#: src/features/workflows/workflow-run-steps.tsx
+msgid "Steps of the run"
+msgstr "Steps of the run"
 
 #: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
@@ -10762,6 +10808,10 @@ msgstr "Strikethrough"
 #: src/features/solve/run-timeline.tsx
 msgid "Submitted"
 msgstr "Submitted"
+
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Submitted {time}"
+msgstr "Submitted {time}"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
@@ -11429,6 +11479,10 @@ msgstr "The run failed"
 msgid "The run failed on every attempt it was allowed."
 msgstr "The run failed on every attempt it was allowed."
 
+#: src/features/workflows/workflow-editor-frame.tsx
+msgid "The run's code cannot be read."
+msgstr "The run's code cannot be read."
+
 #: src/features/series/import-sheet-dialog.tsx
 msgid "The save renamed or removed components this import writes to. Check the columns, then import again."
 msgstr "The save renamed or removed components this import writes to. Check the columns, then import again."
@@ -11812,9 +11866,22 @@ msgstr "This row cannot be ticked"
 msgid "This row takes no paste."
 msgstr "This row takes no paste."
 
+#: src/features/workflows/workflow-run-unread.tsx
+msgid "This run cannot be shown as steps."
+msgstr "This run cannot be shown as steps."
+
 #: src/features/visualisation/metric-card.tsx
 msgid "This run did not record {shownLabel}"
 msgstr "This run did not record {shownLabel}"
+
+#: src/features/workflows/workflow-run-unread.tsx
+msgid "This run is not one of this workflow's runs."
+msgstr "This run is not one of this workflow's runs."
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "This run was not made from a saved version, so it cannot be run from."
+msgstr "This run was not made from a saved version, so it cannot be run from."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
@@ -11871,6 +11938,10 @@ msgstr "This workflow cannot be shown as steps."
 #: src/features/workflows/workflow-newer-version-banner.tsx
 msgid "This workflow changed since you opened it."
 msgstr "This workflow changed since you opened it."
+
+#: src/features/workflows/use-start-workflow-run.ts
+msgid "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
+msgstr "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
 
 #: src/features/workflows/workflow-output-pane.tsx
 msgid "This workflow has not run yet."
@@ -12140,6 +12211,8 @@ msgstr "Try a different name."
 #: src/features/workflows/workflow-output-pane.tsx
 #: src/features/workflows/workflow-problems-pill.tsx
 #: src/features/workflows/workflow-restore-dialog.tsx
+#: src/features/workflows/workflow-run-unread.tsx
+#: src/features/workflows/workflow-runs-tab.tsx
 #: src/features/workflows/workflow-version-unread.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -12402,6 +12475,7 @@ msgstr "V…"
 #: src/features/solve/run-outcome.tsx
 #: src/features/workflows/workflow-bar.tsx
 #: src/features/workflows/workflow-cancel-run-dialog.tsx
+#: src/features/workflows/workflow-runs-list.tsx
 msgid "v{0}"
 msgstr "v{0}"
 
@@ -12589,9 +12663,21 @@ msgstr "View: {name}"
 msgid "viewing"
 msgstr "viewing"
 
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Viewing a run"
+msgstr "Viewing a run"
+
 #: src/features/workflows/workflow-version-banner.tsx
 msgid "Viewing an earlier version"
 msgstr "Viewing an earlier version"
+
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Viewing run <0>{id}</0>"
+msgstr "Viewing run <0>{id}</0>"
+
+#: src/features/workflows/workflow-run-banner.tsx
+msgid "Viewing run…"
+msgstr "Viewing run…"
 
 #: src/features/workflows/workflow-version-banner.tsx
 msgid "Viewing version {number}"

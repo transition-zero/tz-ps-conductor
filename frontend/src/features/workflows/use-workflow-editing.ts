@@ -4,6 +4,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import { useCallback } from "react";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
+import { useViewedForm } from "@/features/workflows/use-viewed-form";
 import {
 	type DraftSlot,
 	useWorkflowDrafts,
@@ -24,7 +25,7 @@ export interface WorkflowEditing {
 	slot: DraftSlot;
 	// The stored version the edits build on; none for a workflow never saved.
 	baseVersionId?: string;
-	// An earlier version is shown: `form` is its form, and `edit` changes nothing.
+	// An earlier version or a run is shown: `form` is its form, and `edit` changes nothing.
 	isReadOnly: boolean;
 }
 
@@ -64,8 +65,9 @@ export function useWorkflowEditing(): WorkflowEditing {
 		[project, workflow, slot, stored],
 	);
 	const isReadOnly = view.kind !== "editing";
+	const viewedForm = useViewedForm(view);
 	return {
-		form: isReadOnly ? (view.stored?.workflow ?? null) : shownForm,
+		form: isReadOnly ? viewedForm : shownForm,
 		edit: isReadOnly ? readOnlyEdit : edit,
 		slot,
 		baseVersionId: slot === "stored" ? baseVersionId : undefined,

@@ -14,6 +14,10 @@ export type WorkflowRunContextValue = WorkflowRuns & {
 
 export const WorkflowRunContext = createContext<WorkflowRunContextValue>({
 	runs: undefined,
+	total: undefined,
+	isListPending: false,
+	isListError: false,
+	refetchList: () => {},
 	shown: undefined,
 	live: undefined,
 	nodes: undefined,

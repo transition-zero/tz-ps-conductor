@@ -886,6 +886,37 @@ export function setVariables(
 	return { ...form, variables: change(form.variables) };
 }
 
+/**
+ * The form with each input's default replaced by the value a run started with. A network's
+ * pinned version is left out, as a default names none.
+ */
+export function withRunValues(
+	form: WorkflowForm,
+	values: Readonly<Record<string, unknown>>,
+): WorkflowForm {
+	return setVariables(form, (variables) =>
+		variables.map((variable) => {
+			if (!Object.hasOwn(values, variable.name)) return variable;
+			const value = values[variable.name];
+			if (
+				variable.type === "NetworkRef" &&
+				typeof value === "object" &&
+				value !== null &&
+				"project" in value &&
+				"name" in value
+			)
+				return {
+					...variable,
+					default: {
+						project: value.project,
+						name: value.name,
+					} as WorkflowValue,
+				};
+			return { ...variable, default: value as WorkflowValue };
+		}),
+	);
+}
+
 /** An explicit `default: null` is a default of None, not a missing default. */
 export const hasDefault = (variable: WorkflowVariable) =>
 	Object.hasOwn(variable, "default");
