@@ -467,6 +467,38 @@ export const conditionNode = (
 	otherwise,
 });
 
+export const afterLoad = (...nodes: WorkflowNode[]): WorkflowForm => ({
+	...RAISE_GAS,
+	steps: [RAISE_GAS.steps[0] as WorkflowNode, ...nodes],
+});
+
+export const SOLVE_STEP: WorkflowNode = {
+	kind: "step",
+	id: "solve",
+	step: "workflow.solve",
+};
+
+export const YEARS_STEP: WorkflowNode = {
+	kind: "step",
+	id: "years",
+	step: "workflow.list_years",
+	input: { $output: "load" },
+};
+
+export const SOLVE_CHECK = conditionNode(
+	"check",
+	{ $output: "solve", attributes: ["is_feasible"] },
+	[],
+);
+
+export const EACH_YEAR: WorkflowNode = {
+	kind: "for_each",
+	id: "each",
+	items: { $output: "years" },
+	start: { $output: "solve", attributes: ["network"] },
+	body: [],
+};
+
 export const EMPTY_WORKFLOW = (name: string): WorkflowForm => ({
 	name,
 	variables: [],

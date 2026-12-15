@@ -176,6 +176,12 @@ test("shows an old version's code in the Code tab", async () => {
 	});
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 	expect(checks).toEqual([{ workflow: RAISE_GAS }]);
+	expect(
+		queryClient
+			.getQueryCache()
+			.findAll({ queryKey: ["workflow-check"] })
+			.filter((query) => query.queryKey[2] === undefined),
+	).toHaveLength(0);
 });
 
 test("hides the draft controls and Save version while a version is viewed", async () => {

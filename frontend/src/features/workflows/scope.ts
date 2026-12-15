@@ -811,3 +811,48 @@ export function findIfTestBreak(
 			isIfTestBroken(form, steps, id) === false,
 	);
 }
+
+// Whether the for each `id`'s `field` reads, however deep, what it cannot; undefined
+// where `id` is no for each.
+function isForEachReadBroken(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+	field: "items" | "start",
+): boolean | undefined {
+	const node = findNode(form, id);
+	if (node?.kind !== "for_each") return undefined;
+	const scope = findScope(form, steps, id);
+	return scope === undefined || readsGone(node[field], scope, form.variables);
+}
+
+/** A frame whose stop test, condition, items or start reads what it no longer can. */
+export type ReadBreak = {
+	blockedBy: string;
+	reason: "tests" | "condition" | "items" | "start";
+};
+
+/**
+ * What a move or a delete leaves reading what it no longer can, where in `form` it
+ * could: the first loop's stop test (`findStopTestBreak`), then the first If's
+ * condition (`findIfTestBreak`), then the first for each's items, then its start.
+ */
+export function findReadBreak(
+	form: WorkflowForm,
+	next: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+): ReadBreak | undefined {
+	const loop = findStopTestBreak(form, next, steps);
+	if (loop !== undefined) return { blockedBy: loop, reason: "tests" };
+	const branch = findIfTestBreak(form, next, steps);
+	if (branch !== undefined) return { blockedBy: branch, reason: "condition" };
+	for (const reason of ["items", "start"] as const) {
+		const each = listIds(next).find(
+			(id) =>
+				isForEachReadBroken(next, steps, id, reason) === true &&
+				isForEachReadBroken(form, steps, id, reason) === false,
+		);
+		if (each !== undefined) return { blockedBy: each, reason };
+	}
+	return undefined;
+}
