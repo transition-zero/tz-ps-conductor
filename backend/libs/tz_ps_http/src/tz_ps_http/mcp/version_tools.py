@@ -9,10 +9,10 @@ from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import UnknownAttributeError, UnknownComponentTypeError, VersionId, VersionInfo
+from tz_ps_models.series_table import SeriesValueDifference
 
 from tz_ps_conductor import Project, SeriesTimestepsMismatchError
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.series_read import SeriesValueDifference
 from tz_ps_conductor.version_comparison import (
     FieldChange,
     VersionComparison,
@@ -172,10 +172,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
 
         ``series_values`` compares the values of one ``type`` and ``attribute``, for the
         ``components`` it names or all. A series whose values differ is in ``series`` as
-        ``changed_values``: how many timesteps changed, the first and the last, and the
-        largest and the mean of the second value less the first, over every timestep
-        both hold. No value is answered: read_input_series reads them. Two versions with
-        different timesteps are refused.
+        ``changed_values``: how many timesteps changed, the first and the last, the
+        largest absolute difference, and the mean of the second value less the first.
+        Both read only the timesteps where both values are finite. No value is
+        answered: read_input_series reads them. Two versions with different timesteps
+        are refused.
 
         ``counts`` holds every group that differs, whatever the page. ``group`` keeps one
         group. Pass ``next_offset`` back as ``offset`` while it is not null.

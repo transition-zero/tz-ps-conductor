@@ -288,6 +288,17 @@ def test_export_series_leaves_no_staged_series_when_it_cannot_write_its_folder(
     assert not list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
 
 
+def test_export_series_checks_the_destination_before_staging_a_read(
+    call_tool: CallTool, held_network: Project, export_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (export_folder / "iberia").touch()
+    reads = []
+    monkeypatch.setattr(Project, "read_series_csv", lambda *args, **kwargs: reads.append(args))
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU})
+    assert result.is_error
+    assert reads == []
+
+
 def test_write_series_reads_back_a_label_that_starts_with_a_space(
     call_tool: CallTool, held_network: Project, import_folder: Path
 ) -> None:

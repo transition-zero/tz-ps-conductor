@@ -98,6 +98,7 @@ from tz_ps_models.query_answers import (
     parse_stored_grouped_values,
     serialize_grouped_values_for_storage,
 )
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 from tz_ps_models.snapshot_weightings import (
     VersionSnapshotWeightings,
     build_full_snapshot_weightings,
@@ -165,7 +166,6 @@ from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     SeriesPatch,
     SeriesSource,
     SeriesStagingSpace,
@@ -174,7 +174,6 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import (
     NetworkSeriesRead,
-    SeriesValueDifference,
     build_selection,
     read_series_value_differences,
 )
@@ -312,12 +311,12 @@ class Project:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         """Deletes every version. Runs that solved it keep their records, and their
         results are no longer readable. Refused with VersionConflictError when the current
         version is not ``expected_version_id``, or was not written by
         ``expected_import_id``."""
-        self._warehouse.networks.delete(
+        return self._warehouse.networks.delete(
             NetworkKey(project=self.name, name=name),
             expected_version_id=expected_version_id,
             expected_import_id=expected_import_id,
@@ -563,7 +562,9 @@ class Project:
         """
         applied = self._run_component_edits(name, edits, constraints)
         if not applied.is_changed:
-            return self._build_edit_outcome(applied, applied.read_version_id)
+            info = applied.network.version_info
+            assert info is not None
+            return self._build_edit_outcome(applied, info)
         with locate_the_edits(applied.read_version_id, applied.written_by):
             self._validate_the_read_version_is_current(
                 name, applied, constraints, expected_version_id
@@ -576,7 +577,7 @@ class Project:
                     applied, constraints, expected_version_id
                 ),
             )
-        return self._build_edit_outcome(applied, VersionId(info.version_id))
+        return self._build_edit_outcome(applied, info)
 
     def _build_edits_guard(
         self,
@@ -760,10 +761,10 @@ class Project:
         return network
 
     def _build_edit_outcome(
-        self, applied: EditedNetwork, version_id: VersionId
+        self, applied: EditedNetwork, version: VersionInfo
     ) -> ComponentEditOutcome:
         return ComponentEditOutcome(
-            version_id=version_id,
+            version=version,
             components=applied.components,
             removed=applied.removed,
             warnings=applied.warnings,
