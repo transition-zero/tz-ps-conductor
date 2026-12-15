@@ -70,6 +70,7 @@ from tz_ps_models.errors import (
     SeriesLengthMismatchError,
     SolveParamFailure,
     StructuredTimestepsError,
+    TimestepGapsWarning,
     UndeclarableFigureError,
     UndeclaredComponentWarning,
     UnknownAttributeError,
@@ -77,6 +78,7 @@ from tz_ps_models.errors import (
     UnknownFrameworkError,
     UnknownMethodError,
     UnpinnedNetworkError,
+    UnscaledInvestmentWarning,
     UnsupportedFrameworkWarning,
     ValueCountError,
     ValueShapeError,
@@ -285,7 +287,12 @@ from tz_ps_models.series_table import (
     SolvedSeriesFile,
     TimestepWindow,
 )
-from tz_ps_models.snapshot_weightings import PartYearInvestment
+from tz_ps_models.snapshot_weightings import (
+    PartYearInvestment,
+    TimestepGaps,
+    UnscaledInvestment,
+    find_gaps,
+)
 from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionChoice,
@@ -466,6 +473,8 @@ __all__ = [
     "UnknownAttributeError",
     "UnknownComponentTypeError",
     "PartYearInvestmentWarning",
+    "TimestepGapsWarning",
+    "UnscaledInvestmentWarning",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
     "ConstraintCheckError",
@@ -638,4 +647,7 @@ __all__ = [
     "list_unresolved_references",
     "NegativeCapacity",
     "PartYearInvestment",
+    "TimestepGaps",
+    "UnscaledInvestment",
+    "find_gaps",
 ]
