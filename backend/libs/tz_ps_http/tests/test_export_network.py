@@ -438,6 +438,33 @@ def test_a_later_export_under_one_file_name_replaces_the_earlier_file(
     assert list(export_folder.rglob("*.*")) == [Path(later["path"])]
 
 
+def test_an_export_whose_object_is_gone_refuses_an_earlier_export_s_file_of_its_name(
+    call_tool: CallTool,
+    call_until_ended: CallTool,
+    save_solved_network: Callable[..., str],
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+    unsolved = str(Project.get("aus").list_versions("grid")[0].version_id)
+    first = _content(
+        call_tool("export_network", {**_GRID, "version_id": solved, "file_name": "handover"})
+    )
+    earlier = _content(call_until_ended("get_export", {"export_id": first["export_id"]}))
+    second = _content(
+        call_tool("export_network", {**_GRID, "version_id": unsolved, "file_name": "handover"})
+    )
+    _wait_until_the_store_ends(second["export_id"])
+    export_tools._build_network_exports().discard_file(second["export_id"])
+
+    # Act
+    result = call_tool("get_export", {"export_id": second["export_id"]})
+
+    # Assert
+    assert result.is_error
+    assert "export the version again" in _text(result)
+    assert Path(earlier["path"]).exists()
+
+
 def test_the_part_file_holds_the_path_until_the_export_s_object_is_deleted(
     save_solved_network: Callable[..., str],
     export_folder: Path,
