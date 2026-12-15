@@ -282,11 +282,11 @@ in progress, and a second start is refused, naming the live run. With an
 workflow has moved on, as long as it sends the same `version_id`.
 
 get_workflow_run reads a run, and its `wait_seconds` waits for the run's end. Its `steps`
-count what the run recorded and hold each failed or infeasible step with its detail;
-`with_nodes` adds the status of every node, including a node an If skipped and one the
-run has not reached. list_workflow_run_steps lists what the run recorded, and
-list_workflow_runs finds a run whose id you do not hold. cancel_workflow_run stops a run
-before its next step.
+count the nodes the run recorded and hold each failed, infeasible or not converged node
+with its detail; `with_nodes` adds the status of every node, including a node an If
+skipped and one the run has not reached. list_workflow_run_steps lists what the run
+recorded, and list_workflow_runs finds a run whose id you do not hold.
+cancel_workflow_run stops a run before its next step.
 
 A run from a step starts from a step of an ended run of the same workflow, and reuses what
 that run recorded before the step: send `from_run_id` and `from_step_key` together, with the

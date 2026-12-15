@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
     ExportNotFoundError,
     IdempotencyConflictError,
+    IdempotencyKeyTooLongError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
@@ -120,6 +121,7 @@ _REFUSALS = (
     RunWritingResultsError,
     IdempotencyConflictError,
     EmptyIdempotencyKeyError,
+    IdempotencyKeyTooLongError,
     RunValuesNotKeptError,
     ExportNotFoundError,
     WorkflowNotFoundError,
@@ -214,22 +216,23 @@ async def read_until_ended(
     ``MAX_WAIT_SECONDS``) pass, with progress sent meanwhile. The work it reads carries on
     whichever comes first.
 
-    No read holds the call past its wait: a later read still running when the wait ends
-    is left, and the read before it is the answer. The first read has the whole of
+    No read or progress send holds the call past its wait: one still running when the wait
+    ends is left, and the read before it is the answer. The first read has the whole of
     ``MAX_WAIT_SECONDS``, since a call that waits for nothing still needs one answer."""
     bound = min(max(wait_seconds, 0.0), MAX_WAIT_SECONDS)
     started = time.monotonic()
+    deadline = started + bound
     current = await read_within(MAX_WAIT_SECONDS, read)
-    while True:
-        elapsed = time.monotonic() - started
-        if has_ended(current) or elapsed >= bound:
-            return current
-        await ctx.report_progress(
-            elapsed, bound, label if isinstance(label, str) else label(current)
-        )
-        with anyio.move_on_after(bound - elapsed), raise_refusals_as_tool_errors():
+    with anyio.move_on_after(deadline - time.monotonic()), raise_refusals_as_tool_errors():
+        while not has_ended(current) and time.monotonic() < deadline:
+            await ctx.report_progress(
+                time.monotonic() - started,
+                bound,
+                label if isinstance(label, str) else label(current),
+            )
             await anyio.sleep(POLL_SECONDS)
             current = await anyio.to_thread.run_sync(read, abandon_on_cancel=True)
+    return current
 
 
 async def read_within(seconds: float, read: Callable[[], _Read]) -> _Read:
