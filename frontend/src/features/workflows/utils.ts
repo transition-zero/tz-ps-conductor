@@ -27,10 +27,13 @@ export const unversionedDraftNames = (drafts: Drafts, project: string) =>
 		slots.draft === undefined ? [] : [name],
 	);
 
-export function scrollToNode(id: string) {
-	document
-		.querySelector(`[data-workflow-node="${CSS.escape(id)}"]`)
-		?.scrollIntoView({ block: "nearest", inline: "nearest" });
+/** Scrolls the node `id` into view; false when it is not drawn. */
+export function scrollToNode(id: string): boolean {
+	const node = document.querySelector(
+		`[data-workflow-node="${CSS.escape(id)}"]`,
+	);
+	node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	return node !== null;
 }
 
 // A pending or failed read counts as available; only the server's own no withholds them.

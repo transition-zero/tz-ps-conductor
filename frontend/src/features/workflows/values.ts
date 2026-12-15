@@ -62,6 +62,21 @@ export function listReads(value: unknown): Reference[] {
 	return isValueObject(value) ? Object.values(value).flatMap(listReads) : [];
 }
 
+/** The value with every `$output` of `from` pointed at `to`. */
+export function renameOutputReads<T>(value: T, from: string, to: string): T {
+	if (Array.isArray(value))
+		return value.map((item) => renameOutputReads(item, from, to)) as T;
+	if (!isValueObject(value)) return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, field]) => [
+			key,
+			key === "$output" && field === from
+				? to
+				: renameOutputReads(field, from, to),
+		]),
+	) as T;
+}
+
 export function buildReferenceValue(reference: Reference): WorkflowValue {
 	switch (reference.kind) {
 		case "var":

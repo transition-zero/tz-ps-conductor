@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
@@ -16,6 +17,7 @@ import {
 	savedNumberOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { WorkflowCollapseAll } from "@/features/workflows/workflow-collapse-all";
 import { WorkflowDiscardDialog } from "@/features/workflows/workflow-discard-dialog";
 import { WorkflowProblemsPill } from "@/features/workflows/workflow-problems-pill";
 import { Badge } from "@/ui/badge";
@@ -60,10 +62,12 @@ export function WorkflowBar({
 	project,
 	workflow,
 	opens,
+	form,
 }: {
 	project: string;
 	workflow: string;
 	opens: DraftSlot;
+	form: WorkflowForm | null | undefined;
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
@@ -179,6 +183,7 @@ export function WorkflowBar({
 				</Button>
 			)}
 			<div className="ms-auto flex items-center gap-2">
+				{form != null && <WorkflowCollapseAll form={form} />}
 				<WorkflowProblemsPill />
 				<Tooltip>
 					<TooltipTrigger

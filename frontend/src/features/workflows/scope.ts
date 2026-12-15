@@ -1,8 +1,18 @@
+import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import {
+	findNode,
+	getBlock,
+	insertNode,
+	listFinishedWhen,
+	listIds,
+	listShown,
+	type Place,
+} from "@/features/workflows/form";
 import { findStep } from "@/features/workflows/steps";
 import {
 	listReads,
@@ -30,6 +40,28 @@ export const UNKNOWN_TYPE: WorkflowStepValueType = Object.freeze({
 });
 
 const BOOLEAN: WorkflowStepValueType = { kind: "boolean", is_nullable: false };
+
+/**
+ * The `LoopResult[T]` a loop that carries on at its limit gives. The catalog names no
+ * model's class, so only this mark tells it from a model of the same fields, and the
+ * server takes it for nothing but a `LoopResult` of the same `T`.
+ */
+interface LoopResultType extends WorkflowStepValueType {
+	isLoopResult: true;
+}
+
+const isLoopResult = (type: WorkflowStepValueType) =>
+	(type as Partial<LoopResultType>).isLoopResult === true;
+
+const buildLoopResult = (value: WorkflowStepValueType): LoopResultType => ({
+	kind: "model",
+	is_nullable: false,
+	fields: [
+		{ name: "value", type: value },
+		{ name: "is_converged", type: BOOLEAN },
+	],
+	isLoopResult: true,
+});
 
 const VARIABLE_KINDS: Record<string, WorkflowStepValueType["kind"]> = {
 	NetworkRef: "network_ref",
@@ -71,10 +103,19 @@ const SCALAR_KINDS = new Set([
  */
 export type Wants = WorkflowStepValueType | "scalar" | "operand";
 
+const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
+	type?.fields?.find((field) => field.name === name)?.type;
+
 const isSameShape = (
 	a: WorkflowStepValueType,
 	b: WorkflowStepValueType,
 ): boolean => {
+	if (isLoopResult(a) || isLoopResult(b))
+		return (
+			isLoopResult(a) &&
+			isLoopResult(b) &&
+			isSameType(fieldOf(a, "value") ?? UNKNOWN_TYPE, fieldOf(b, "value"))
+		);
 	if (a.kind === "enum" && a.allowed_values && b.allowed_values)
 		return (
 			a.allowed_values.length === b.allowed_values.length &&
@@ -103,7 +144,8 @@ const isSameType = (
  * rules: an unknown type fits anything and takes anything, a value that may be null fits
  * only where null is wanted, and a boolean or whole number fits a number, except where
  * both may be null. List items and a choice's values must match; a model fits a model of
- * any fields, which the server tells apart by class.
+ * any fields, which the server tells apart by class, but a loop result only a loop
+ * result of the same type.
  */
 export function isFitting(
 	type: WorkflowStepValueType | undefined,
@@ -125,10 +167,8 @@ export function isFitting(
 	return kinds.includes(type.kind) && isSameShape(type, wants);
 }
 
-const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
-	type?.fields?.find((field) => field.name === name)?.type;
-
-function referenceType(
+/** The type a reference reads where `scope` says; undefined where it cannot read it. */
+export function referenceType(
 	reference: Reference | undefined,
 	scope: Scope,
 	variables: readonly WorkflowVariable[],
@@ -159,7 +199,12 @@ function referenceType(
 function walkScopes(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[] | undefined,
-	visit: (node: WorkflowNode, scope: Scope, owner: string | null) => void,
+	visit: (
+		node: WorkflowNode,
+		scope: Scope,
+		owner: string | null,
+		flowing: WorkflowStepValueType | undefined,
+	) => void,
 ) {
 	const block = (
 		nodes: readonly WorkflowNode[],
@@ -170,7 +215,7 @@ function walkScopes(
 		let scope = start;
 		let flowing = given;
 		for (const node of nodes) {
-			visit(node, scope, owner);
+			visit(node, scope, owner, flowing);
 			if (node.kind === "finished_when") continue;
 			let gives: WorkflowStepValueType | undefined;
 			switch (node.kind) {
@@ -181,16 +226,7 @@ function walkScopes(
 					const loopInput = flowing ?? UNKNOWN_TYPE;
 					block(node.body, { outputs: [], loopInput }, loopInput, node.id);
 					gives =
-						node.on_limit === "stop"
-							? loopInput
-							: {
-									kind: "model",
-									is_nullable: false,
-									fields: [
-										{ name: "value", type: loopInput },
-										{ name: "is_converged", type: BOOLEAN },
-									],
-								};
+						node.on_limit === "stop" ? loopInput : buildLoopResult(loopInput);
 					break;
 				}
 				case "for_each": {
@@ -248,6 +284,34 @@ export function findScope(
 	return found;
 }
 
+// No node id takes a control character, so the probe never meets one.
+const PROBE = "\u0000probe";
+
+/**
+ * The type that flows into a node put at `place`, and the id of the node above it in
+ * its block. At a loop body's start the loop input flows in; at the workflow's, nothing.
+ */
+export function findFlowingAt(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	place: Place,
+): { type: WorkflowStepValueType | undefined; above: string | undefined } {
+	const probed = insertNode(form, place, {
+		kind: "step",
+		id: PROBE,
+		step: PROBE,
+	});
+	let type: WorkflowStepValueType | undefined;
+	walkScopes(probed, steps, (node, _, __, flowing) => {
+		if (node.kind !== "finished_when" && node.id === PROBE) type = flowing;
+	});
+	const above =
+		place.index > 0
+			? listShown(getBlock(form, place.block))[place.index - 1]?.id
+			: undefined;
+	return { type, above };
+}
+
 /** The scope each finished-when test of the loop `id` reads in, in the order of its body. */
 export function findFinishedWhenScopes(
 	form: WorkflowForm,
@@ -259,6 +323,88 @@ export function findFinishedWhenScopes(
 		if (node.kind === "finished_when" && owner === id) found.push(scope);
 	});
 	return found;
+}
+
+// As the server's strict check takes a value written as it is: a whole number fills a
+// number, and a bool fills neither. A value of any other shape is left to the server.
+function isLiteralFitting(
+	value: unknown,
+	type: WorkflowStepValueType,
+): boolean {
+	if (type.kind === "unknown") return true;
+	if (value === null) return type.is_nullable;
+	switch (typeof value) {
+		case "boolean":
+			return type.kind === "boolean";
+		case "number":
+			return (
+				type.kind === "number" ||
+				(type.kind === "integer" && Number.isInteger(value))
+			);
+		case "string":
+			return type.kind === "enum"
+				? (type.allowed_values?.includes(value) ?? true)
+				: type.kind === "string";
+		default:
+			return true;
+	}
+}
+
+/**
+ * Whether what a pass of the loop `id` gives on, its body's last output and each stop
+ * value, fits what flows into the loop, as the server's check requires of a loop and,
+ * for its last output, of a for each.
+ */
+export function isLoopKept(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): boolean {
+	const loop = findNode(form, id);
+	if (loop?.kind !== "loop_until" && loop?.kind !== "for_each") return true;
+	const body = { owner: id, branch: "body" } as const;
+	const start = findFlowingAt(form, steps, { block: body, index: 0 }).type;
+	if (start === undefined) return true;
+	const last = findFlowingAt(form, steps, {
+		block: body,
+		index: listShown(loop.body).length,
+	}).type;
+	if (last !== undefined && !isFitting(last, start)) return false;
+	if (loop.kind === "for_each") return true;
+	const scopes = findFinishedWhenScopes(form, steps, id);
+	return listFinishedWhen(loop).every((test, at) => {
+		const reference = readReference(test.value);
+		if (reference === undefined) return isLiteralFitting(test.value, start);
+		const scope = scopes[at];
+		const type =
+			scope === undefined
+				? undefined
+				: referenceType(reference, scope, form.variables);
+		return type === undefined || isFitting(type, start);
+	});
+}
+
+/**
+ * Whether both branches of the If `id` give one type, as the server's check requires. An
+ * empty branch gives what flows into the If.
+ */
+export function isIfKept(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): boolean {
+	const node = findNode(form, id);
+	if (node?.kind !== "condition") return true;
+	const [then, otherwise] = (["then", "otherwise"] as const).map(
+		(branch) =>
+			findFlowingAt(form, steps, {
+				block: { owner: id, branch },
+				index: listShown(getBlock(form, { owner: id, branch })).length,
+			}).type,
+	);
+	return (
+		then === undefined || otherwise === undefined || isSameType(then, otherwise)
+	);
 }
 
 export interface ReferenceOffer {
@@ -356,4 +502,45 @@ export function readsGone(
 			? !isLoopTest
 			: !isReadable(scope, variables, reference),
 	);
+}
+
+// Which finished-when tests of the loop `id` read, however deep, what they cannot.
+function listStopTestBreaks(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): Map<WorkflowFinishedWhenNode, boolean> {
+	const loop = findNode(form, id);
+	if (loop?.kind !== "loop_until") return new Map();
+	const scopes = findFinishedWhenScopes(form, steps, id);
+	return new Map(
+		listFinishedWhen(loop).map((test, at) => {
+			const scope = scopes[at];
+			return [
+				test,
+				scope === undefined ||
+					[test.condition, test.value].some((value) =>
+						readsGone(value, scope, form.variables, true),
+					),
+			];
+		}),
+	);
+}
+
+/**
+ * The loop with a finished-when test that reads, in `next`, a step or input it cannot,
+ * where in `form` it could: as a move or a delete leaves it, since neither edits a test.
+ * A test is matched by identity, so `next` must hold the same test objects as `form`.
+ */
+export function findStopTestBreak(
+	form: WorkflowForm,
+	next: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+): string | undefined {
+	return listIds(next).find((id) => {
+		const was = listStopTestBreaks(form, steps, id);
+		return [...listStopTestBreaks(next, steps, id)].some(
+			([test, isBroken]) => isBroken && was.get(test) === false,
+		);
+	});
 }

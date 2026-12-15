@@ -9,11 +9,15 @@ import {
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
-/** The node of the canvas's tree that holds its one tab stop. */
+/**
+ * The node of the canvas's tree that holds its one tab stop, and a way to focus a node
+ * once the canvas has drawn it.
+ */
 export const WorkflowTreeStop = createContext<{
 	id: string | undefined;
 	move: (id: string) => void;
-}>({ id: undefined, move: () => {} });
+	focus: (id: string) => void;
+}>({ id: undefined, move: () => {}, focus: () => {} });
 
 /**
  * Whether a node is the one `?step` names, the handlers that select it, and its place

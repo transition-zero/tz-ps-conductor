@@ -1,0 +1,580 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { delay, HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import {
+	findNode,
+	insertNode,
+	listIds,
+	ROOT,
+	removeNode,
+} from "@/features/workflows/form";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+import {
+	conditionNode,
+	EXTRA_STEPS,
+	RAISE_GAS,
+	storedWorkflow,
+	UNADDABLE_STEP,
+	WORKFLOW_STEPS,
+} from "@/test/workflows";
+
+const open = () =>
+	renderWithRouter({ initialLocation: "/projects/Demo/workflows/raise-gas" });
+
+const serve = (form: WorkflowForm | null) =>
+	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", form)));
+
+const draftForm = () =>
+	useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored?.form;
+
+const draftIds = () => {
+	const form = draftForm();
+	return form === undefined ? [] : listIds(form);
+};
+
+const picker = async () => within(await screen.findByRole("dialog"));
+
+async function addFrom(gap: string, step: string) {
+	await userEvent.click(await screen.findByRole("button", { name: gap }));
+	await userEvent.click(
+		await (await picker()).findByRole("option", { name: step }),
+	);
+}
+
+beforeEach(() => {
+	serve(RAISE_GAS);
+});
+
+test("adds a step at the end from the (+)", async () => {
+	// Arrange
+	const { router } = await open();
+
+	// Act
+	await addFrom("Add a step at the end", "Calculate");
+
+	// Assert
+	expect(
+		await screen.findByRole("treeitem", { name: "Calculate step calculate" }),
+	).toBeVisible();
+	expect(draftIds().at(-1)).toBe("calculate");
+	expect(screen.getByText("Unsaved · 1 change")).toBeVisible();
+	expect(router.state.location.search).toMatchObject({ step: "calculate" });
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("adds a step between two steps", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await addFrom("Add a step after load", "Change");
+
+	// Assert
+	expect(draftIds()).toEqual([
+		"load",
+		"change",
+		"raise-loop",
+		"solve",
+		"raise",
+		"save",
+	]);
+});
+
+test("adds the first step of an empty workflow", async () => {
+	// Arrange
+	serve({ ...RAISE_GAS, steps: [] });
+	await open();
+	expect(await screen.findByText("Add the first step.")).toBeVisible();
+
+	// Act
+	await addFrom("Add the first step", "Load");
+
+	// Assert
+	const load = await screen.findByRole("treeitem", { name: "Load step load" });
+	expect(within(load).getByText("base")).toBeVisible();
+});
+
+test("adds a step at the end of a loop body, after its test", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end of raise-loop", "Calculate");
+
+	// Assert
+	const loop = findNode(draftForm() ?? RAISE_GAS, "raise-loop");
+	expect(
+		loop?.kind === "loop_until" &&
+			loop.body.map((node) => ("id" in node ? node.id : node.kind)),
+	).toEqual(["solve", "finished_when", "raise", "calculate"]);
+});
+
+test("adds a step to each branch of an If", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			{ kind: "step", id: "load", step: "workflow.load" },
+			conditionNode("check", true, []),
+		],
+	});
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end of check's Then", "Solve");
+	await addFrom("Add a step at the end of check's Otherwise", "Calculate");
+
+	// Assert
+	expect(draftForm()?.steps[1]).toEqual(
+		conditionNode(
+			"check",
+			true,
+			[{ kind: "step", id: "solve", step: "workflow.solve" }],
+			[{ kind: "step", id: "calculate", step: "workflow.calculate" }],
+		),
+	);
+});
+
+test("describes the highlighted step", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+
+	// Assert
+	expect(shown.getByRole("option", { name: "Solve", selected: true }));
+	expect(shown.getByText("tz-ps-workflow · v1")).toBeVisible();
+	expect(
+		shown.getByText(/Solves the network and gives the solved network/),
+	).toBeVisible();
+	expect(shown.getByText("Takes")).toBeVisible();
+	expect(shown.getByText("Gives")).toBeVisible();
+	expect(shown.getByText("on_infeasible")).toBeVisible();
+});
+
+const shownGroups = (shown: Awaited<ReturnType<typeof picker>>) =>
+	shown.getAllByRole("group").map((group) => [
+		document.getElementById(group.getAttribute("aria-labelledby") ?? "")
+			?.textContent,
+		within(group)
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	]);
+
+test("lists the steps by group, with the ungrouped last under Other", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, ...EXTRA_STEPS.slice(0, 1)],
+		}),
+	);
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(shownGroups(shown)).toEqual([
+		["Calculate", ["Calculate"]],
+		["Model", ["Change", "Solve"]],
+		["Storage", ["Load", "Save"]],
+		["Other", ["Capped"]],
+	]);
+});
+
+test("puts Load first, highlighted, in an empty workflow", async () => {
+	// Arrange
+	serve({ ...RAISE_GAS, steps: [] });
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add the first step" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(shownGroups(shown)[0]).toEqual(["Storage", ["Load", "Save"]]);
+	expect(
+		shown.getByRole("option", { name: "Load", selected: true }),
+	).toBeVisible();
+});
+
+test("finds a step by what is typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+
+	// Act
+	await userEvent.keyboard("calc");
+
+	// Assert
+	expect(
+		shown.getAllByRole("option").map((option) => option.textContent),
+	).toEqual(["Calculate"]);
+	await userEvent.clear(shown.getByRole("combobox"));
+	await userEvent.keyboard("storage");
+	expect(shownGroups(shown)).toEqual([["Storage", ["Load", "Save"]]]);
+	await userEvent.clear(shown.getByRole("combobox"));
+	await userEvent.keyboard("workflow.sol");
+	expect(
+		shown.getAllByRole("option").map((option) => option.textContent),
+	).toEqual(["Solve"]);
+	await userEvent.clear(shown.getByRole("combobox"));
+	await userEvent.keyboard("zzz");
+	expect(shown.getByText("No step matches.")).toBeVisible();
+});
+
+test("folds away the steps this editor cannot add, and gives the reason once", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, UNADDABLE_STEP],
+		}),
+	);
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+	expect(shown.queryByRole("option", { name: "Opaque" })).toBeNull();
+
+	// Act
+	await userEvent.click(
+		shown.getByRole("button", { name: "1 more this editor cannot add" }),
+	);
+
+	// Assert
+	expect(
+		shown.getByText("This editor has no control for some of their values."),
+	).toBeVisible();
+	expect(shown.queryByRole("option", { name: "Opaque" })).toBeNull();
+	expect(
+		within(shown.getByRole("list")).getByRole("listitem"),
+	).toHaveTextContent("Opaque");
+});
+
+test("opens the folded-away steps with Enter, and adds nothing", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler({
+			items: [...WORKFLOW_STEPS, UNADDABLE_STEP],
+		}),
+	);
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+	const more = await shown.findByRole("button", {
+		name: "1 more this editor cannot add",
+	});
+	more.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await shown.findByText(
+			"This editor has no control for some of their values.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+	expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+test("says the steps are loading while the catalog loads", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowStepsMockHandler(async () => {
+			await delay("infinite");
+			return { items: WORKFLOW_STEPS };
+		}),
+	);
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+
+	// Assert
+	const shown = await picker();
+	expect(await shown.findByText("Loading steps…")).toBeVisible();
+	expect(shown.queryByText("No step matches.")).toBeNull();
+});
+
+test("offers Try again, from the keyboard, when the catalog cannot be read", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListWorkflowStepsMockHandler(() => {
+			if (failing) {
+				throw HttpResponse.json(
+					{ status: 500, detail: "The registry is down." },
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}
+			return { items: WORKFLOW_STEPS };
+		}),
+	);
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	const shown = await picker();
+	const retry = await shown.findByRole("button", { name: "Try again" });
+	failing = false;
+	retry.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await shown.findAllByRole("option")).not.toHaveLength(0);
+	expect(shown.queryByText("Could not read the steps.")).toBeNull();
+	expect(shown.queryByText("No step matches.")).toBeNull();
+});
+
+test("says why a step cannot go before a loop whose first step would not take it", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await addFrom("Add a step after load", "Calculate");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Calculate cannot go here: the first step of raise-loop would read what it gives.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("says why a step cannot go before an If whose branches would then give different types", async () => {
+	// Arrange
+	serve({
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowForm["steps"][number],
+			conditionNode("check", true, [
+				{
+					kind: "step",
+					id: "reload",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+			]),
+		],
+	});
+	await open();
+
+	// Act
+	await addFrom("Add a step after load", "Solve");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Solve cannot go here: the branches of check would give different types.",
+		),
+	).toBeVisible();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("names a second Calculate calculate-2", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await addFrom("Add a step at the end", "Calculate");
+	await addFrom("Add a step at the end", "Calculate");
+
+	// Assert
+	expect(draftIds().slice(-2)).toEqual(["calculate", "calculate-2"]);
+});
+
+test("closes on Escape and adds nothing", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step at the end" }),
+	);
+	await picker();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+	expect(draftForm()).toBeUndefined();
+});
+
+test("offers no (+) in a workflow the server cannot read", async () => {
+	// Arrange
+	serve(null);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await screen.findByText("This workflow cannot be shown as steps."),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: /^Add a step/ })).toBeNull();
+});
+
+// Another tab's edit, as the drafts store takes it.
+const editElsewhere = (change: (form: WorkflowForm) => WorkflowForm) =>
+	useWorkflowDrafts.getState().edit("Demo", "raise-gas", "stored", change, {
+		base: { form: RAISE_GAS, baseVersionId: "raise-gas-v1" },
+	});
+
+test("adds after the node its picker opened after, though a step went in before it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step after load" }),
+	);
+	await picker();
+	act(() =>
+		editElsewhere((form) =>
+			insertNode(
+				form,
+				{ block: ROOT, index: 0 },
+				{ kind: "step", id: "first", step: "workflow.load" },
+			),
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		await (await picker()).findByRole("option", { name: "Change" }),
+	);
+
+	// Assert
+	expect(draftIds()).toEqual([
+		"first",
+		"load",
+		"change",
+		"raise-loop",
+		"solve",
+		"raise",
+		"save",
+	]);
+});
+
+test("adds nothing and closes when the frame its picker opened in is gone", async () => {
+	// Arrange
+	const { router } = await open();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Add a step at the end of raise-loop",
+		}),
+	);
+	const option = await (await picker()).findByRole("option", {
+		name: "Calculate",
+	});
+	window.addEventListener(
+		"click",
+		() =>
+			editElsewhere((form) => {
+				const removal = removeNode(form, "raise-loop", () => true);
+				return "form" in removal ? removal.form : form;
+			}),
+		{ capture: true, once: true },
+	);
+
+	// Act
+	await userEvent.click(option);
+
+	// Assert
+	expect(draftIds()).toEqual(["load", "save"]);
+	expect(router.state.location.search).not.toHaveProperty("step");
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+});
+
+test("keeps its search when a step goes in below its gap", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add a step after load" }),
+	);
+	await userEvent.type((await picker()).getByLabelText("Find a step"), "calc");
+
+	// Act
+	act(() =>
+		editElsewhere((form) =>
+			insertNode(
+				form,
+				{ block: ROOT, index: 1 },
+				{ kind: "step", id: "middle", step: "workflow.load" },
+			),
+		),
+	);
+
+	// Assert
+	expect((await picker()).getByLabelText("Find a step")).toHaveValue("calc");
+});
+
+test("stays closed when the frame its picker opened in comes back", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Add a step at the end of raise-loop",
+		}),
+	);
+	await picker();
+	act(() =>
+		editElsewhere((form) => {
+			const removal = removeNode(form, "raise-loop", () => true);
+			return "form" in removal ? removal.form : form;
+		}),
+	);
+	await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+
+	// Act
+	act(() =>
+		editElsewhere((form) =>
+			insertNode(
+				form,
+				{ block: ROOT, index: 1 },
+				RAISE_GAS.steps[1] as Parameters<typeof insertNode>[2],
+			),
+		),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Add a step at the end of raise-loop",
+		}),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).toBeNull();
+});

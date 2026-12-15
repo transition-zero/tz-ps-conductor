@@ -1,15 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
-import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { type ReactNode, useId } from "react";
 import {
 	findNode,
 	type IdNode,
 	listFinishedWhen,
-	removeStep,
 } from "@/features/workflows/form";
 import {
 	keyedProblems,
@@ -19,14 +16,14 @@ import { findScope } from "@/features/workflows/scope";
 import {
 	findInputParameter,
 	findStep,
-	readKeyword,
 	stepLabel,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
-import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 import { formatValue, readReference } from "@/features/workflows/values";
 import { WorkflowChangeFields } from "@/features/workflows/workflow-change-fields";
+import { WorkflowNodeId } from "@/features/workflows/workflow-node-id";
 import {
 	WorkflowStepField,
 	WorkflowStepFieldProblems,
@@ -35,9 +32,6 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
-import { toast } from "@/ui/toast";
-
-const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 function Field({
 	label,
@@ -95,9 +89,8 @@ export function WorkflowStepPane({
 }) {
 	const { t, i18n } = useLingui();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
-	const { edit } = useWorkflowEditing();
-	const navigate = routeApi.useNavigate();
 	const problems = useStepProblems(selected ?? "");
+	const actions = useWorkflowNodeActions(selected ?? "");
 	const node: IdNode | undefined =
 		form === null || selected === undefined
 			? undefined
@@ -132,12 +125,7 @@ export function WorkflowStepPane({
 	);
 	const heading = (label: string) => (
 		<>
-			<h2 className="flex items-baseline gap-2 text-base font-semibold">
-				{label}
-				<span className="font-mono text-sm font-normal text-foreground-faint">
-					{node.id}
-				</span>
-			</h2>
+			<WorkflowNodeId key={node.id} id={node.id} label={label} />
 			{keyedProblems(headed).map(([key, problem]) => (
 				<p key={key} className="text-xs text-destructive">
 					{problem.message}
@@ -216,37 +204,8 @@ export function WorkflowStepPane({
 		<Button
 			variant="outline"
 			className="w-fit text-destructive"
-			disabled={steps === undefined}
-			onClick={() => {
-				// A step the catalog lacks may read the previous result, so it is pointed
-				// at the deleted step rather than left to read the one before it.
-				const readsPrevious = (held: WorkflowStepNode) => {
-					const described = findStep(steps, held.step);
-					if (described === undefined) return true;
-					const first = findInputParameter(described);
-					return (
-						first !== undefined && readKeyword(held, first.name) === undefined
-					);
-				};
-				let removal: ReturnType<typeof removeStep> | undefined;
-				edit((current) => {
-					removal = removeStep(current, node.id, readsPrevious);
-					return "form" in removal ? removal.form : current;
-				});
-				if (removal === undefined) return;
-				if ("blockedBy" in removal) {
-					const { blockedBy } = removal;
-					toast.add({
-						title: t`${node.id} cannot be deleted: ${blockedBy} after it reads it.`,
-						type: "error",
-					});
-					return;
-				}
-				void navigate({
-					search: (prev) => ({ ...prev, step: undefined }),
-					replace: true,
-				});
-			}}
+			disabled={!actions.hasCatalog}
+			onClick={actions.remove}
 		>
 			{t`Delete step`}
 		</Button>

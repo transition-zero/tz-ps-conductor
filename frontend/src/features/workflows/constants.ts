@@ -18,6 +18,9 @@ import {
 
 export const WORKFLOW_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
+// What the server's `validate_step_id` takes.
+export const STEP_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
 // Python's lower-case keywords: a workflow's name, with "_" for "-", names its function.
 export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
 	"and",
@@ -119,6 +122,16 @@ export const STEP_TONE_CLASSES: Record<StepTone, string> = {
 	faint: "bg-foreground-faint",
 };
 
+export const STEP_TONE_TEXT_CLASSES: Record<StepTone, string> = {
+	store: "text-type-store",
+	link: "text-type-link",
+	"storage-unit": "text-type-storage-unit",
+	generator: "text-type-generator",
+	brand: "text-brand",
+	node: "text-type-node",
+	faint: "text-foreground-faint",
+};
+
 // Parameters whose value says what it is, so the sentence leaves their name out.
 export const HIDDEN_LABELS: ReadonlySet<string> = new Set([
 	"component_type",
@@ -169,3 +182,11 @@ export const CHANGE_OPERATIONS: readonly ChangeOperation[] = [
 
 // A Python identifier in snake case: what the backend takes for an input's name.
 export const VARIABLE_NAME = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+
+export const FOLDS_STORAGE_KEY = "conductor.workflow-folds";
+
+// The dashboard tabs' distance, so a click still selects.
+export const DRAG_DISTANCE = 5;
+
+// The canvas's one description of how a node moves, which each node is described by.
+export const DRAG_HELP_ID = "workflow-drag-help";
