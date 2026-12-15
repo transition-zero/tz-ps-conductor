@@ -270,7 +270,22 @@ its history. Each edit batch is one version, and one that changes nothing writes
   removal would otherwise answer that the network holds no such component. It answers
   each component it took out, once, and a warning for
   each advisory reference the removal leaves naming nothing.
-- `slice_timesteps` writes as `POST …/timesteps:slice` does. `update_constraints` changes
+- `slice_timesteps` writes as `POST …/timesteps:slice` does, and both answer the same
+  three warnings (#3252, #3192). Decision 10 of the snapshot weightings design gave the
+  first. The second says that investment costs are charged in full while the slice
+  changed the hours the timesteps stand for: PyPSA charges a `capital_cost` in full
+  whatever those hours are, so a year cut to a week weighs a year of investment against a
+  week of operating cost. It needs a component whose capacity the solve chooses holding
+  that cost, which a framework declares with `unscaled_cost_attribute` and
+  `is_extendable`. A component that holds `part_year_cost_attribute` does not count,
+  because PyPSA charges its `overnight_cost` instead and scales it by those hours, and
+  PyPSA chooses no capacity for a component that is not `active`. The third says that
+  `keep` leaves a gap, and counts the places: a limit that links one timestep to the next
+  then links two that were not next to each other. A cut at the start or the end of the
+  axis leaves no gap.
+  `TimestepsSliceSummary` holds one field for each warning (owner, 2026-12-08), and the
+  REST types are `part-year-investment`, `unscaled-investment` and `timestep-gaps`.
+  `update_constraints` changes
   the constraints by name and writes the list that results as `PUT …/constraints` does;
   "The reads before an edit" below says how.
 - `copy_component_values` copies the attributes it names from one component onto others,
@@ -473,6 +488,15 @@ investment period.
   as the REST import does. When an import is refused, the instructions and the import
   prompt have the client tell the user each problem, offer a change to the file, and
   write no file until the user answers. After an import, they tell the user each warning.
+  That refusal's text stays as it is (owner, 2026-12-08, #3181).
+- An import says what it kept that is not finite (#3253). The PyPSA reader gives one
+  warning for each type and attribute that holds a value that is not finite, with the
+  count, and keeps each value. The warning reaches the UI's import too. An import that
+  the reader refuses gives no such warning, because it keeps nothing. An import keeps
+  the results of a solve that a file holds (#3334), so it gives no warning of them. A
+  value the framework's models accept, such as an unknown `control`, is kept and not
+  named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an import
+  leaves out only what the framework's models refuse.
 - `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
   makes an axis other than hourly, the instructions send it to the framework guide for
   what that does and what the user must set before a solve.
@@ -623,9 +647,6 @@ says clients can connect once the saved settings apply.
 - A `list_networks` that reads only its page. It reads every network's record before it
   takes one page, because the warehouse's paged `list_summaries` holds no description and
   filters on the network name only.
-- A warning for a `keep` of `slice_timesteps` that leaves gaps, in the tool and in
-  `POST …/timesteps:slice` alike: storage and ramp limits then link timesteps that are
-  not next to each other.
 - In the UI, telling a standard type from a network's own LineType in the type picker,
   and showing which standard types the lines use. Both change what the design draws, so
   the epic decides them first.

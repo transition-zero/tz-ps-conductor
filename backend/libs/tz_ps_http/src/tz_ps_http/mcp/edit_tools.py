@@ -268,11 +268,11 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
-        found = sliced.part_year_investment
+        found = (sliced.part_year_investment, sliced.unscaled_investment, sliced.gaps)
         return {
             **build_saved_version(owner.name, network, sliced.version.version_id, before),
             "warnings": [
-                *([] if found is None else [found.message]),
+                *(warning.message for warning in found if warning is not None),
                 *(f"`{held.name}`: {held.message}" for held in sliced.constraint_warnings),
             ],
         }

@@ -721,9 +721,11 @@ test("the dialog's Solve opens the Solve page once the run starts", async () => 
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(
-		await screen.findByRole("region", { name: "Solver" }),
-	).toBeInTheDocument();
+	// The pending page's panel can give way to the loaded page's between a find and
+	// its assertion, so each attempt queries the page as it stands.
+	await waitFor(() =>
+		expect(screen.getByRole("region", { name: "Solver" })).toBeInTheDocument(),
+	);
 	expect(at.state.location.pathname).toBe(`${NETWORK}/solve`);
 });
 
@@ -1195,8 +1197,11 @@ test("a run answered already failed is solved again under a new key", async () =
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	await screen.findByRole("button", { name: "Failed" });
+	// The failure's toast is a dialog too.
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		expect(
+			screen.queryByRole("dialog", { name: "Solve zonal?" }),
+		).not.toBeInTheDocument(),
 	);
 
 	// Act
