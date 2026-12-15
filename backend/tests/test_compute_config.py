@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.duckdb_limits import DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
+from tz_ps_runner.memory_limit import read_held_memory_bytes
 
 from tz_ps_conductor.compute_config import SPILL_DIRECTORY, ComputeConfig
 from tz_ps_conductor.dependencies import ENV_VAR, get_config
@@ -371,3 +372,16 @@ def test_the_solve_limits_carry_the_visible_memory(tmp_path: Path, unlimited: bo
     limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
 
     assert limits.build_limits(tmp_path).visible_memory_bytes == _A_32_GIB_MACHINE
+
+
+def test_every_solve_limit_reads_what_the_process_holds_under_its_memory_limit(
+    tmp_path: Path,
+) -> None:
+    """The process that applies the limit counts from where it applied, so the budget of a
+    part must read that process, not the whole footprint."""
+    limits = ComputeConfig().calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+
+    assert limits.build_limits_in(tmp_path).read_held_memory_bytes is read_held_memory_bytes
+    assert (
+        limits.build_measures_limits_in(tmp_path).read_held_memory_bytes is read_held_memory_bytes
+    )

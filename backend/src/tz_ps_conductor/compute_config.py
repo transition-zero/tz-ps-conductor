@@ -13,6 +13,7 @@ from typing import ClassVar
 from pydantic import ConfigDict, Field, StrictBool, model_validator
 from tz_ps_models import Config
 from tz_ps_ports import SolveLimits
+from tz_ps_runner.memory_limit import read_held_memory_bytes
 
 from tz_ps_conductor.errors import InvalidConfigError
 
@@ -68,6 +69,7 @@ class MemoryLimits:
             spill_directory,
             self.solve_memory_limit_bytes,
             self.visible_memory_bytes,
+            read_held_memory_bytes,
         )
 
     def build_measures_limits_in(self, spill_directory: Path) -> SolveLimits:
@@ -76,6 +78,7 @@ class MemoryLimits:
             spill_directory,
             self.measures_memory_limit_bytes,
             self.visible_memory_bytes,
+            read_held_memory_bytes,
         )
 
 

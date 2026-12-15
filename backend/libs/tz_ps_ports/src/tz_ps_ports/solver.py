@@ -13,6 +13,11 @@ from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 
 
+def _read_nothing_held() -> int:
+    """The held memory of a process no limit applies to."""
+    return 0
+
+
 @dataclass(frozen=True)
 class SolveLimits:
     """How much memory a solve may use on this machine, and where it puts what does not
@@ -32,6 +37,11 @@ class SolveLimits:
     visible_memory_bytes: int | None = None
     """The memory of the machine, or of its container. A solver with no limit compares its
     size estimate with it."""
+
+    read_held_memory_bytes: Callable[[], int] = field(default=_read_nothing_held)
+    """What the process holds already, above what it held when its limit applied. A solver
+    that works in parts takes it off the budget of each part. The process that applies the
+    limit owns the reader, so a process with no limit answers nothing held."""
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0

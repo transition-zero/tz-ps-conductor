@@ -209,7 +209,7 @@ def test_opex_with_no_cost_type_reported_has_no_timestep_values() -> None:
     contributions = _build_contributions(pypsa.Network(), "opex", statistic)
 
     # Assert
-    assert _build_timestep_rows("opex", pd.CategoricalDtype(["opex"]), contributions).empty
+    assert _build_timestep_rows("opex", contributions, 0).empty
 
 
 def test_opex_asks_pypsa_once_for_each_weighting() -> None:
