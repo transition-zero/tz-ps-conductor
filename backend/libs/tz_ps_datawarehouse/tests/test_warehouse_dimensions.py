@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
     TimestepsChange,
+    VersionNotFoundError,
 )
 from tz_ps_models import (
     ComponentModel,
@@ -232,10 +233,12 @@ class TestAStoredNetworkWithDimensions:
         # Arrange
         earlier = warehouse.get_record(KEY).version
         warehouse.update(KEY, _build_network(count, _build_scenarios(0.25, 0.75)), "reweigh")
-        if not keeps_every_version:
-            return
 
         # Act
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                warehouse.get_document(KEY, version_id=earlier.version_id)
+            return
         read = warehouse.get_document(KEY, version_id=earlier.version_id)
 
         # Assert

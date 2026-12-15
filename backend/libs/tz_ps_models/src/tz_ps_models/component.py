@@ -1351,7 +1351,10 @@ class ComponentType(NamedModel):
             found = memo[attribute]
         except KeyError:
             found = self.find_parameter_type(attribute)
-            if len(memo) < MEMOISED_NAME_LIMIT:
+            # Whether a name in brackets is a member depends on the framework registry,
+            # which this memo is not keyed on, so a miss for one is asked again.
+            is_settled = found is not None or "[" not in attribute
+            if is_settled and len(memo) < MEMOISED_NAME_LIMIT:
                 memo[attribute] = found
         return found is not None and found.is_output_field
 

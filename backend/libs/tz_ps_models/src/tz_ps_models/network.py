@@ -873,6 +873,23 @@ class NetworkModel(NamedModel):
         framework = self._find_framework()
         return () if framework is None else framework.dimension_types
 
+    def validate_members(self) -> None:
+        """Raises InvalidNetworkValuesError for each member that names a dimension or a
+        label this network does not hold. ``validate_values`` makes this check among its
+        others; this is for a caller that makes no other."""
+        declared = self.dimension_types
+        if not declared:
+            return
+        problems = [
+            problem
+            for component in self._components.values()
+            for parameter in component.parameters
+            if "[" in parameter.attribute
+            for problem in self._list_member_problems(component.component_key, parameter, declared)
+        ]
+        if problems:
+            raise InvalidNetworkValuesError(problems)
+
     def validate_dimensions(self) -> None:
         """Raises InvalidDimensionsError for a held dimension that breaks a rule. A stored
         network loads whatever it holds, so a save makes this check."""

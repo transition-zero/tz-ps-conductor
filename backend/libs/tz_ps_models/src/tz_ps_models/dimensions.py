@@ -236,7 +236,10 @@ def _list_weight_problems(dimension: NetworkDimension) -> list[DimensionProblem]
     each = _list_each_weight_problems(f"{where}.{WEIGHT}", weights)
     if each:
         return [*problems, *each]
-    total = math.fsum(weights)
+    try:
+        total = math.fsum(weights)
+    except OverflowError:
+        total = math.inf
     if abs(total - 1.0) > _WEIGHT_SUM_TOLERANCE:
         problems.append(
             DimensionProblem(

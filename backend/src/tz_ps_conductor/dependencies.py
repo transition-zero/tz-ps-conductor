@@ -119,6 +119,7 @@ _object_store: ObjectStore | None = None
 _parsed_networks: ParsedNetworks | None = None
 _planned_reads: PlannedReads[PlannedRead] | None = None
 _read_limits: ReadLimits | None = None
+_dimension_limits: DimensionLimits | None = None
 _read_budget: ReadBudget | None = None
 _measures_retry_token: str | None = None
 _root_lock: RootLock | None = None
@@ -372,7 +373,15 @@ def build_read_limits(storage: StorageConfig) -> ReadLimits:
 
 
 def get_dimension_limits() -> DimensionLimits:
-    return DimensionLimits(get_config(StorageConfig).max_dimension_labels)
+    global _dimension_limits
+    with _lock:
+        if _dimension_limits is None:
+            _dimension_limits = build_dimension_limits(get_config(StorageConfig))
+        return _dimension_limits
+
+
+def build_dimension_limits(storage: StorageConfig) -> DimensionLimits:
+    return DimensionLimits(storage.max_dimension_labels)
 
 
 def get_read_budget() -> ReadBudget:
@@ -453,7 +462,7 @@ def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
     global _parsed_networks, _planned_reads, _read_limits, _read_budget
-    global _measures_retry_token
+    global _measures_retry_token, _dimension_limits
     global _workflow_engine, _workflow_engine_discovered
     with _lock:
         try:
@@ -471,6 +480,7 @@ def clear_dependencies() -> None:
                 _parsed_networks = None
                 _planned_reads = None
                 _read_limits = None
+                _dimension_limits = None
                 _read_budget = None
                 _measures_retry_token = None
                 _workflow_engine = None

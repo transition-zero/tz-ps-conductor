@@ -2114,6 +2114,7 @@ class Project:
         ``parent_version_id`` is still current, and it never raises VersionConflictError. A
         replay of ``authored_by`` answers the version it saved."""
         network.validate()
+        self._validate_changed_label_counts(network, name, parent_version_id)
         return self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             StepSave(network.model, authored_by),
@@ -2127,6 +2128,7 @@ class Project:
         """Leaves ``network`` as it was. A replay of ``authored_by`` answers the version it
         saved; any other holder of ``name`` raises NetworkAlreadyExistsError."""
         network.validate()
+        self._projects.dimension_limits.validate_label_counts(network.dimensions)
         copied = network.model.model_copy()
         copied.project_name = self.name
         copied.name = name
@@ -2195,7 +2197,8 @@ class Project:
             )
         network.model.validate_snapshot_weightings()
         network.model.validate_dimensions()
-        self._validate_changed_label_counts(network, parent_version_id)
+        network.model.validate_members()
+        self._validate_changed_label_counts(network, network.name, parent_version_id)
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
@@ -2223,7 +2226,7 @@ class Project:
         return info
 
     def _validate_changed_label_counts(
-        self, network: Network, parent_version_id: VersionId | None
+        self, network: Network, name: str, parent_version_id: VersionId | None
     ) -> None:
         """The limit refuses a change of the dimensions only: a network stored above a
         limit lowered since must still save an edit that leaves its dimensions alone."""
@@ -2231,11 +2234,11 @@ class Project:
         try:
             limits.validate_label_counts(network.dimensions)
         except InvalidDimensionsError:
-            if not self._holds_dimensions(network, parent_version_id):
+            if not self._holds_dimensions(network, name, parent_version_id):
                 raise
 
-    def _holds_dimensions(self, network: Network, version_id: VersionId | None) -> bool:
-        key = NetworkKey(project=self.name, name=network.name)
+    def _holds_dimensions(self, network: Network, name: str, version_id: VersionId | None) -> bool:
+        key = NetworkKey(project=self.name, name=name)
         if version_id is None or not self._warehouse.networks.exists(key):
             return False
         stored = self._warehouse.networks.get_document(key, version_id=version_id).document

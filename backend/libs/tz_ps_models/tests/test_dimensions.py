@@ -281,6 +281,16 @@ class TestTheDimensionRules:
             ("scenario.data.weight[0]", "each weight must be a finite number")
         ]
 
+    def test_weights_whose_sum_overflows_are_refused(self) -> None:
+        _register(_SCENARIO)
+
+        with pytest.raises(InvalidDimensionsError) as refused:
+            _build_network().set_dimensions([_build_scenarios((1e308, 1e308))])
+
+        assert _list_problems(refused) == [
+            ("scenario.data.weight", "the weights must sum to 1, and they sum to inf")
+        ]
+
     def test_a_count_of_weights_that_is_not_the_count_of_labels_is_refused(self) -> None:
         _register(_SCENARIO)
 
@@ -530,6 +540,22 @@ class TestWhatAMemberNameReadsAs:
         _register(_SCENARIO)
 
         assert _GENERATOR.find_parameter_type("flow[carriers=Power,scenario=high]") is None
+
+    def test_a_member_asked_about_before_its_framework_registers_is_an_output_after(
+        self,
+    ) -> None:
+        # Arrange
+        # A new tuple, so the copy answers from no name an earlier test asked about.
+        generator = _GENERATOR.model_copy(
+            update={"parameter_types": (*_GENERATOR.parameter_types,)}
+        )
+        assert not generator.is_output_attribute("p[scenario=high]")
+
+        # Act
+        _register(_SCENARIO)
+
+        # Assert
+        assert generator.is_output_attribute("p[scenario=high]")
 
     def test_a_type_whose_framework_is_not_registered_reads_no_member(self) -> None:
         assert _GENERATOR.find_parameter_type("marginal_cost[scenario=high]") is None
