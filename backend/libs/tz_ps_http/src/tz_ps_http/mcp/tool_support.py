@@ -50,7 +50,7 @@ from tz_ps_http.mcp.errors import (
     StorageTooSlowError,
     TooManyValuesError,
 )
-from tz_ps_http.mcp.usage_recorder import ToolCallRecord, UsageRecorder
+from tz_ps_http.mcp.usage_recorder import ToolCallTimer, UsageRecorder
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CREATES = ToolAnnotations(
@@ -134,14 +134,23 @@ class RefusalServer(MCPServer):
         """``MCPServer.list_tools`` is a coroutine, so this is the one way to read the
         registry from the synchronous build. The SDK names a tool for its function where
         ``name`` is None."""
-        super().add_tool(fn, name, title, description, annotations, icons, meta, structured_output)
+        super().add_tool(
+            fn,
+            name=name,
+            title=title,
+            description=description,
+            annotations=annotations,
+            icons=icons,
+            meta=meta,
+            structured_output=structured_output,
+        )
         self.tool_names.add(name or fn.__name__)
 
     @override
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
-        record = ToolCallRecord(self.usage_recorder, name, context)
+        record = ToolCallTimer(self.usage_recorder, name, context)
         try:
             answered = await self._run_tool_with_readable_refusals(name, arguments, context)
         except Exception as failure:

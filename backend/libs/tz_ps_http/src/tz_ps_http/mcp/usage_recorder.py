@@ -50,7 +50,7 @@ class ToolCall:
     size_bytes: int
 
 
-class ToolCallRecord:
+class ToolCallTimer:
     """One call being timed. A record is written once, from whichever branch the call
     takes. Nothing here may change what the call answers, so every fault is caught and
     logged, and a call with no recorder does no work at all."""

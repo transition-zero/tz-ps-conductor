@@ -7,22 +7,29 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from enum import StrEnum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, override
 
 import anyio
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
 from mcp.server import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.types import CallToolResult, InputRequiredResult, Tool
 from pydantic import ValidationError
 from starlette.testclient import TestClient
 from tz_ps_http.mcp import MCP_PATH, McpConfig, McpSettings, build_mcp_server
+from tz_ps_http.mcp import config as config_module
 from tz_ps_http.mcp.config import (
     USAGE_API_KEY_ENV_VAR,
     USAGE_EVENTS_ENV_VAR,
+    find_switched_usage_events,
     find_usage_api_key,
+)
+from tz_ps_http.mcp.errors import (
+    ResponseTooLargeError,
+    StaleVersionError,
+    StorageTooSlowError,
 )
 from tz_ps_http.mcp.listener import build_standalone_mcp_app, build_usage_sender
 from tz_ps_http.mcp.usage_events import (
@@ -31,18 +38,21 @@ from tz_ps_http.mcp.usage_events import (
     McpClient,
     SessionStarted,
     SizeBucket,
+    build_error_kind,
     build_size_bucket,
     build_tool_called_model,
     normalise_client,
 )
 from tz_ps_http.mcp.usage_recorder import (
-    ToolCallRecord,
+    ToolCallTimer,
     UsageRecorder,
     calculate_failure_bytes,
 )
 from tz_ps_http.mcp.usage_sender import (
     API_VERSION,
+    POST_TIMEOUT_SECONDS,
     REQUESTS_EACH_MINUTE,
+    STOP_TIMEOUT_SECONDS,
     WINDOW_SECONDS,
     SendingWindow,
     UsageEndpoint,
@@ -51,7 +61,13 @@ from tz_ps_http.mcp.usage_sender import (
     write_usage_event,
 )
 
-from tz_ps_conductor import Network, Project
+from tz_ps_conductor import (
+    ComponentNotFoundError,
+    Network,
+    Project,
+    ProjectNotFoundError,
+    SeriesNotFoundError,
+)
 
 MARKER = "zzmarkerzz"
 """A string no name, no path and no message of this server holds by itself."""
@@ -61,6 +77,7 @@ _POLL_SECONDS = 0.01
 _BLOCKED_POST_SECONDS = 60.0
 _ENTERED_SECONDS = 10.0
 _WORKER_NAME = "mcp-usage-events"
+_MORE_CAUSES_THAN_THE_LIMIT = 12
 _ENDPOINT = UsageEndpoint(url="https://analytex.example", api_key="key", user_id="server")
 
 
@@ -87,6 +104,13 @@ class _CapturedPosts:
             assert time.monotonic() < deadline, f"only {len(self.bodies)} of {count} were sent"
             time.sleep(_POLL_SECONDS)
         return self.bodies
+
+
+@pytest.fixture(autouse=True)
+def usage_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A shell that holds either variable would otherwise decide what these tests read."""
+    monkeypatch.delenv(USAGE_EVENTS_ENV_VAR, raising=False)
+    monkeypatch.delenv(USAGE_API_KEY_ENV_VAR, raising=False)
 
 
 @pytest.fixture
@@ -619,7 +643,7 @@ def test_the_track_url_holds_one_slash() -> None:
 def test_a_stop_does_not_wait_for_a_full_queue_and_a_stalled_request(
     posts: _CapturedPosts,
 ) -> None:
-    """A blocking put of the sentinel would wait for a request that may never answer, and
+    """A stop that waited for the backlog would wait for a request that may never answer, and
     the server's shutdown would wait with it."""
     # Arrange
     blocked = threading.Event()
@@ -939,11 +963,23 @@ def test_the_sender_holds_the_endpoint_the_config_names(monkeypatch: pytest.Monk
     )
 
 
-@pytest.mark.parametrize("url", ["http://analytex.example", "ftp://analytex.example", "analytex"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://analytex.example",
+        "ftp://analytex.example",
+        "analytex",
+        "https://[broken",
+        "https:///v1",
+        "https://analytex.example?query=1",
+        "https://analytex.example#part",
+    ],
+)
 def test_an_endpoint_that_is_not_https_turns_the_events_off(
     monkeypatch: pytest.MonkeyPatch, url: str
 ) -> None:
-    """A plain request would put the API key on the wire."""
+    """A plain request would put the API key on the wire, and a value urlsplit refuses would
+    raise where nothing catches it and leave the server with no MCP at all."""
     # Arrange
     monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, "s3cret")
 
@@ -964,6 +1000,8 @@ def test_the_app_starts_and_stops_the_worker_around_its_own_run(
 
     before = count_workers()
     app = build_standalone_mcp_app(usage_settings)
+    # Without this the test passes when the worker starts during construction instead.
+    assert count_workers() == before
 
     # Act
     with TestClient(app) as client:
@@ -1061,7 +1099,7 @@ def test_a_recorder_fault_logs_no_tool_name_and_no_refusal(
     sender = UsageSender(_ENDPOINT)
     settings = replace(mcp_settings, usage_sender=sender)
     server = build_mcp_server(settings)
-    record = ToolCallRecord(UsageRecorder(sender, server.tool_names), f"{MARKER}_tool", None)
+    record = ToolCallTimer(UsageRecorder(sender, server.tool_names), f"{MARKER}_tool", None)
 
     # Act
     with caplog.at_level("WARNING"):
@@ -1079,3 +1117,177 @@ def test_a_recorder_fault_logs_no_tool_name_and_no_refusal(
 
 def _raise_a_fault(failure: BaseException) -> ErrorKind:
     raise RuntimeError("the recorder itself broke")
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (ProjectNotFoundError("p"), ErrorKind.NOT_FOUND),
+        (ComponentNotFoundError("c"), ErrorKind.NOT_FOUND),
+        (SeriesNotFoundError("s"), ErrorKind.NOT_FOUND),
+        (StaleVersionError("n", "1", "2"), ErrorKind.STALE_VERSION),
+        (ResponseTooLargeError(2_000, 1_000), ErrorKind.TOO_LARGE),
+        (StorageTooSlowError(5.0), ErrorKind.TOO_SLOW),
+        (ValueError("a refusal of no named class"), ErrorKind.REFUSED),
+    ],
+)
+def test_each_error_kind_is_read_from_the_cause_the_sdk_wraps(
+    raised: Exception, expected: ErrorKind
+) -> None:
+    """The SDK wraps a tool's own refusal in a second ToolError, so the kind is read from
+    the chain, not from the exception the server catches."""
+    # Arrange
+    try:
+        try:
+            try:
+                raise raised
+            except Exception as cause:
+                raise ToolError("Error executing tool x") from cause
+        except ToolError as inner:
+            raise ToolError("Error executing tool x") from inner
+    except ToolError as wrapped:
+        # Act / Assert
+        assert build_error_kind(wrapped) is expected
+
+
+def test_a_crash_is_unexpected_and_a_refusal_of_no_named_class_is_refused() -> None:
+    # Act / Assert
+    assert build_error_kind(UnexpectedToolError("x")) is ErrorKind.UNEXPECTED
+    assert build_error_kind(RuntimeError("x")) is ErrorKind.UNEXPECTED
+    assert build_error_kind(ToolError("x")) is ErrorKind.REFUSED
+
+
+def test_a_cause_chain_longer_than_the_limit_still_answers() -> None:
+    """A chain that points at itself would otherwise never end."""
+    # Arrange
+    deepest = ProjectNotFoundError("p")
+    failure: BaseException = deepest
+    for _ in range(_MORE_CAUSES_THAN_THE_LIMIT):
+        failure = ToolError("Error executing tool x").with_traceback(None)
+        failure.__cause__ = deepest
+        deepest = failure  # type: ignore[assignment]
+
+    # Act / Assert
+    assert build_error_kind(failure) is ErrorKind.REFUSED
+
+
+def test_a_refusal_over_a_kilobyte_is_bucketed_by_its_own_text(
+    call_tracked_tool: Callable[..., CallToolResult], posts: _CapturedPosts
+) -> None:
+    """A size of zero for every refusal would read as under_1k whatever the client got."""
+    # Act
+    answered = call_tracked_tool("get_network", {"project": "a" * 2_000, "network": "n"})
+
+    # Assert
+    assert answered.is_error
+    metadata = posts.wait_for(1)[0]["metadata"]
+    assert metadata["error_kind"] == "not_found"
+    assert metadata["size"] == "under_10k"
+
+
+def test_a_switch_the_server_cannot_read_warns_once_for_the_process(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every read of the mcp section validates it again, so one mistake would otherwise log
+    for each read."""
+    # Arrange
+    monkeypatch.setenv(USAGE_EVENTS_ENV_VAR, f"{MARKER}-not-a-word")
+    _clear_the_logged_warnings()
+
+    # Act
+    with caplog.at_level("WARNING"):
+        for _ in range(3):
+            find_switched_usage_events()
+
+    # Assert
+    assert caplog.text.count(USAGE_EVENTS_ENV_VAR) == 1
+
+
+def test_the_warning_for_a_refused_key_holds_no_part_of_the_key(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, f"{MARKER}\nkey")
+    _clear_the_logged_warnings()
+
+    # Act
+    with caplog.at_level("WARNING"):
+        assert find_usage_api_key() is None
+
+    # Assert
+    assert MARKER not in caplog.text
+    assert USAGE_API_KEY_ENV_VAR in caplog.text
+
+
+def _clear_the_logged_warnings() -> None:
+    """The warnings are written once for the process, so a test that reads one clears the
+    set another test may have filled."""
+    config_module._LOGGED_WARNINGS.clear()
+
+
+class _BlockingWindow(SendingWindow):
+    """Holds the worker between the queue and the request, where a stop can land."""
+
+    def __init__(self) -> None:
+        super().__init__(REQUESTS_EACH_MINUTE)
+        self.entered = threading.Event()
+        self.released = threading.Event()
+
+    @override
+    def has_room(self) -> bool:
+        self.entered.set()
+        self.released.wait(_BLOCKED_POST_SECONDS)
+        return super().has_room()
+
+
+def test_an_event_taken_off_the_queue_is_not_sent_after_a_stop(posts: _CapturedPosts) -> None:
+    """The worker holds the event while the stop runs, so without a second check the send
+    begins after the server said it had shut down."""
+    # Arrange
+    window = _BlockingWindow()
+    sender = UsageSender(_ENDPOINT, posts.write, window=window)
+    sender.start()
+    sender.submit("mcp_tool_called", {"tool": "list_projects"})
+    assert window.entered.wait(_ENTERED_SECONDS)
+
+    # Act
+    sender.stop()
+    window.released.set()
+    assert sender.has_handled_every_event(_WAIT_SECONDS)
+
+    # Assert
+    assert posts.bodies == []
+
+
+def test_the_stop_logs_the_events_it_dropped(caplog: pytest.LogCaptureFixture) -> None:
+    """The count reaches the log only when the worker takes a later event, so a last burst
+    would otherwise go unreported."""
+    # Arrange
+    blocked = threading.Event()
+    entered = threading.Event()
+
+    def never_answer(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+        entered.set()
+        blocked.wait(_BLOCKED_POST_SECONDS)
+
+    sender = UsageSender(_ENDPOINT, never_answer, queue_size=4)
+    sender.start()
+    sender.submit("mcp_tool_called", {"tool": "list_projects"})
+    assert entered.wait(_ENTERED_SECONDS)
+    for index in range(3):
+        sender.submit("mcp_tool_called", {"tool": str(index)})
+
+    # Act
+    try:
+        with caplog.at_level("WARNING"):
+            sender.stop()
+    finally:
+        blocked.set()
+
+    # Assert
+    assert "3 usage events were dropped" in caplog.text
+
+
+def test_the_stop_waits_longer_than_one_request_may_take() -> None:
+    """A shorter join would let the one request in flight outlive the stop."""
+    assert STOP_TIMEOUT_SECONDS > POST_TIMEOUT_SECONDS

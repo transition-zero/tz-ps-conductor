@@ -72,10 +72,11 @@ two `None` arguments are the client's info and the client's capabilities. So:
   probe over the stateless app confirmed it: `client_params` was `None` while the client
   had sent `clientInfo` in its `initialize`.
 
-**Decision 1. A tool call reads the client's name from the HTTP `User-Agent` header, and
-falls back to `client_params` where the transport carries it.** The in-process client and
-the standard input transport carry `client_params`; the stateless HTTP transport carries
-the header. Both forms are matched against fixed markers, so the value that leaves the
+**Decision 1. A tool call reads the client's name from `client_params` where the transport
+carries it, and from the HTTP `User-Agent` header where it does not.** The declared name is
+the client's own statement of what it is, so it wins over a header any library may set. The
+in-process client and the standard input transport carry `client_params`; the stateless HTTP
+transport carries the header alone. Both forms are matched against fixed markers, so the value that leaves the
 process is always one of the four closed values.
 
 A client on the 2026-07-28 protocol sends no `initialize` at all, so it sends no
@@ -260,3 +261,15 @@ Every number this change gives is a count across all MCP users together.
 - The desktop app holds the user's `productTips` choice (`desktop/src/preferences.ts`) and
   the backend cannot read it. Somebody must say whether that choice governs these events.
   Until they do, the switch is off by default and no release sets the API key.
+- **The MCP SDK's own log records still hold a tool name and the text of a refusal.** The
+  SDK logs a refusal at INFO and a crash with its chained traceback at ERROR, and
+  `tz_ps_conductor.telemetry` sends a log record on where the exporter is on. This is the
+  SDK's logging, not the usage code's, and it was there before these events. The work that
+  first touches the server's log policy owns the fix.
+- **The sending window counts one process, while Userpilot's limit counts one token.** Two
+  deployments that share a token can each admit 600 requests in the same minute, and
+  Userpilot answers 429 to the rest. A deployment that shares a token must set its own
+  budget; nothing here coordinates one.
+- **No test forces the interleaving that `has_handled_every_event` guards against.** The
+  check of the queue and the signal now happen under one lock, and a test for the race it
+  closes would have to stop the worker between two statements.

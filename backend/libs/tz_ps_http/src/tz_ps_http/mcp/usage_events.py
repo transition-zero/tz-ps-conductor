@@ -20,7 +20,13 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
 )
 
-from tz_ps_conductor import NetworkNotFoundError, ProjectNotFoundError, VersionNotFoundError
+from tz_ps_conductor import (
+    ComponentNotFoundError,
+    NetworkNotFoundError,
+    ProjectNotFoundError,
+    SeriesNotFoundError,
+    VersionNotFoundError,
+)
 from tz_ps_http.mcp.errors import (
     ConstraintNotFoundError,
     ConstraintRowsNotFoundError,
@@ -89,6 +95,8 @@ _KIND_BY_CLASSES: tuple[tuple[ErrorKind, tuple[type[BaseException], ...]], ...] 
             ProjectNotFoundError,
             NetworkNotFoundError,
             VersionNotFoundError,
+            ComponentNotFoundError,
+            SeriesNotFoundError,
             ImportNotFoundError,
             ExportNotFoundError,
             RunNotFoundError,

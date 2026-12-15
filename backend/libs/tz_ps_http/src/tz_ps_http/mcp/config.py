@@ -167,8 +167,7 @@ def find_usage_api_key() -> str | None:
     raw = os.environ.get(USAGE_API_KEY_ENV_VAR, "")
     if not raw.strip():
         return None
-    # The raw value, not the trimmed one: a strip would take a trailing newline off a key
-    # that must be refused for holding it.
+    # Spaces only: a newline must stay, so that a key holding one is refused.
     if not _HEADER_VALUE.fullmatch(raw.strip(" ")):
         # Never the value: a refused header puts it in the text of the failure it raises.
         _log_once(f"{USAGE_API_KEY_ENV_VAR} holds a character a header cannot carry")

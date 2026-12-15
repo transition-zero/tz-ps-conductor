@@ -21,11 +21,10 @@ error and HTTP resource rules other packages, or the contract, can break.
   its version from what the edits did: the multipart form writes series in the same version,
   and a cascade delete titles the version with the count of dependents the change removed.
   Neither applies an edit of its own.
-- **A usage event, and every line the usage code logs, carries no tool argument, no tool
+- **A usage event, and every line `mcp/usage_*.py` logs, carries no tool argument, no tool
   result, no tool name the registry has not confirmed and no text of an exception.** A
   project name, a network name, a component name and a file path are all arguments, and each
-  one names a user's own work. The marker canary in `test_usage_events.py` guards the
-  payload; nothing guards a new log line. The design is
+  one names a user's own work. The design is
   `docs/specs/2026-12-15-mcp-usage-events-design.md`.
 - **An edit route that still reads a network reads it with
   `Project.get_network_without_series_values`, never `get_network`,** so it loads no series

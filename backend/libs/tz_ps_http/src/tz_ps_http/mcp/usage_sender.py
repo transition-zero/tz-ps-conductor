@@ -31,7 +31,8 @@ cannot be batched under it."""
 WINDOW_SECONDS = 60.0
 QUEUE_SIZE = 1_000
 POST_TIMEOUT_SECONDS = 3.0
-STOP_TIMEOUT_SECONDS = 2.0
+STOP_TIMEOUT_SECONDS = POST_TIMEOUT_SECONDS + 1.0
+"""Longer than the request, so the stop waits out the one request that can be in flight."""
 _DROP_LOG_SECONDS = 60.0
 
 _clock = time.monotonic
@@ -147,7 +148,10 @@ class UsageSender:
             self._is_stopped = True
             worker = self._worker
             self._discard_the_queue()
-            self._add_with_room_made(None)
+            self._queue.put_nowait(None)
+            dropped, self._dropped = self._dropped, 0
+        if dropped:
+            logger.warning("%s usage events were dropped, the last of them by the stop", dropped)
         if worker is not None:
             worker.join(STOP_TIMEOUT_SECONDS)
 
@@ -185,15 +189,24 @@ class UsageSender:
                 self._write_within_the_limit(body)
             finally:
                 self._queue.task_done()
-                if self._queue.empty():
-                    self._handled.set()
+                with self._lock:
+                    if self._queue.empty():
+                        self._handled.set()
 
     def _write_within_the_limit(self, body: Mapping[str, Any]) -> None:
+        # Outside the lock: only the worker reads the window, and a stop must never wait
+        # for it.
         if not self._window.has_room():
             with self._lock:
                 self._dropped += 1
             return
-        self._window.record_send()
+        with self._lock:
+            if self._is_stopped:
+                # A stop that came while this event waited: the join is bounded, so a send
+                # begun now could outlive the server.
+                self._dropped += 1
+                return
+            self._window.record_send()
         try:
             self._write(self._endpoint, body)
         except Exception as failure:
@@ -214,7 +227,16 @@ class UsageSender:
 
 
 def is_secure_endpoint(url: str) -> bool:
-    return urllib.parse.urlsplit(url).scheme == "https"
+    """False for every value the sender cannot post to, including one urlsplit refuses: a
+    raised ValueError here would leave the server with no MCP at all."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    if parsed.scheme != "https" or not parsed.netloc:
+        return False
+    # A query or a fragment would come before the appended track path.
+    return not parsed.query and not parsed.fragment
 
 
 class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
