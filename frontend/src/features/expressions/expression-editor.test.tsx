@@ -231,6 +231,26 @@ function offered() {
 		);
 }
 
+test("the help links to the expression language's page in a new tab", async () => {
+	// Arrange
+	renderEditor();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "About Expression" }),
+	);
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "The expression language (opens in a new tab)",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
+});
+
 test.each([
 	["Ctrl+Space", "{Control>} {/Control}"],
 	["Alt+Space", "{Alt>} {/Alt}"],
@@ -475,6 +495,35 @@ test("in a derived expression a type's dot offers every number it holds, results
 			"marginal_price | Marginal price | result",
 		]),
 	);
+});
+
+test("after over= a constraint offers the dimensions and the calendar windows", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p, over=" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await waitFor(() =>
+		expect(offered()).toEqual(["components", "time", "day", "month"]),
+	);
+});
+
+test("after over= a derived expression offers the dimensions and no window", async () => {
+	// Arrange
+	const { box } = renderEditor({
+		initial: "sum(Generator.p, over=",
+		mode: "derived",
+	});
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await waitFor(() => expect(offered()).toEqual(["components", "time"]));
 });
 
 const checkRequests: unknown[] = [];

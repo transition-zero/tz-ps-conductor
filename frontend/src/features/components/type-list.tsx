@@ -41,12 +41,7 @@ export function TypeList({
 	const all = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const record = useDraftRecord(project, name, version === null);
-	const edits = typeCounts(
-		record && {
-			baseVersion: record.baseVersion,
-			entries: [...record.entries, ...(record.constraints ?? [])],
-		},
-	);
+	const edits = typeCounts(record);
 	const added = new Set(
 		record?.entries
 			.filter((entry) => entry.op === "create")

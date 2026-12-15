@@ -58,7 +58,7 @@ export function FloatingField({
 			)}
 		</>
 	);
-	// Coloured while the control has focus, not while `end`'s ⓘ does. Disabled, the
+	// Coloured while the control has focus, not while the ⓘ does. Disabled, the
 	// text fades rather than the label: a faded notch lets the outline show through.
 	const start = cn(
 		NOTCH,

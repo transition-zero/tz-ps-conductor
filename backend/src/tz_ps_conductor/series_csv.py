@@ -5,7 +5,7 @@ unchanged. DuckDB writes the values as text, so none becomes a Python float."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -115,7 +115,7 @@ class WideSeriesCsv:
     def version_id(self) -> VersionId:
         return self.read.version_id
 
-    def iterate_csv(self) -> Iterator[bytes]:
+    def iterate_csv(self) -> Generator[bytes]:
         """The whole file, one block of rows to a chunk. The first query runs before the
         first chunk is yielded, so taking that chunk is what surfaces a failing query."""
         try:

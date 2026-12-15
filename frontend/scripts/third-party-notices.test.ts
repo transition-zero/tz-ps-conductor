@@ -8,8 +8,10 @@ import {
 	type Notice,
 	readFontNotice,
 	readLicenceTexts,
+	readRecordedPackages,
 	renderNotices,
 	toNotice,
+	withRecordedText,
 } from "./third-party-notices.ts";
 
 const packageWith = (
@@ -47,13 +49,31 @@ describe("renderNotices", () => {
 			"No licence file found for left-pad",
 		);
 	});
+});
 
-	test("lists a package recorded without a licence file as unresolved", () => {
-		const rendered = renderNotices([
-			notice({ name: "react-remove-scroll-bar", texts: [] }),
-		]);
+describe("withRecordedText", () => {
+	const recorded = readRecordedPackages();
 
-		expect(rendered).toMatch(/Unresolved[\s\S]*Name: react-remove-scroll-bar/);
+	test("gives a package without a licence file the text recorded for its version", () => {
+		const given = withRecordedText(
+			notice({ name: "react-remove-scroll-bar", version: "2.3.8", texts: [] }),
+			recorded,
+		);
+
+		expect(given.texts[0]).toMatch(
+			/^\[MIT, recorded from package\.json of react-remove-scroll-bar 2\.3\.8[^\n]*\]\nMIT License\n\nCopyright \(c\) Anton Korzunov <thekashey@gmail\.com>\n/,
+		);
+	});
+
+	test("leaves a package whose version has no recorded text without one", () => {
+		const given = withRecordedText(
+			notice({ name: "react-remove-scroll-bar", version: "2.4.0", texts: [] }),
+			recorded,
+		);
+
+		expect(() => renderNotices([given])).toThrow(
+			"No licence file found for react-remove-scroll-bar 2.4.0",
+		);
 	});
 });
 

@@ -8,6 +8,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import type { ReactNode } from "react";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { FieldHelp } from "@/features/forms/field-help";
 import {
 	OverviewList,
@@ -142,7 +143,13 @@ export function CustomStatisticsSummary({
 							)
 						}
 						help={
-							<FieldHelp label={statistic.name}>
+							<FieldHelp
+								label={statistic.name}
+								link={{
+									href: EXPRESSION_LANGUAGE_URL,
+									text: t`The expression language`,
+								}}
+							>
 								<code className="font-mono text-xs whitespace-pre-wrap">
 									{statistic.expression}
 								</code>

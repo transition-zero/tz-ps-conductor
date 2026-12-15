@@ -115,6 +115,7 @@ main {
 	flex: none;
 	width: 150px;
 	color: var(--muted-foreground);
+	text-wrap: pretty;
 }
 
 fieldset {
@@ -131,6 +132,10 @@ legend {
 
 .hint {
 	margin: 4px 0 0 160px;
+	color: var(--muted-foreground);
+}
+
+.row > .beside {
 	color: var(--muted-foreground);
 }
 

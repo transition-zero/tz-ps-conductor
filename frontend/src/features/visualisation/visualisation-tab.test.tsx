@@ -271,7 +271,12 @@ const NO_MEASURES: Capabilities = {
 		formats: [],
 	},
 	workflow_runs: { is_available: true, reason: "configured", detail: "" },
-	mcp_server: { is_available: false, reason: "configured", detail: "" },
+	mcp_server: {
+		is_available: false,
+		reason: "configured",
+		detail: "",
+		allows_deletes: false,
+	},
 };
 
 const EMISSIONS =
@@ -1930,7 +1935,7 @@ test("a Customise change in full view shows on the card in the list", async () =
 		name: "Generators · Installed capacity by carrier",
 	});
 	await userEvent.click(
-		within(dialog).getByRole("button", { name: /^Customise/ }),
+		within(dialog).getByRole("button", { name: /^Customise/, expanded: false }),
 	);
 	const popover = await screen.findByRole("complementary", {
 		name: "Customise",
@@ -5130,7 +5135,10 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 	});
 	expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
 	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
-	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
+	// The top bar's, ahead of the card header's toggle.
+	await userEvent.click(
+		screen.getAllByRole("button", { name: "Customise" }).at(0) as HTMLElement,
+	);
 	expect(
 		await screen.findByRole("complementary", { name: "Customise" }),
 	).toBeVisible();
@@ -6343,8 +6351,9 @@ test("a table's grid filters in full view open over the editor, narrow its rows 
 			{ column: "attribute:Generator.p_nom", operator: "=", values: ["20"] },
 		],
 	});
+	// The save makes the grid draw its header again, so the button is gone for a moment.
 	await userEvent.click(
-		within(grid).getByTestId(
+		await within(grid).findByTestId(
 			gridTestId.headerFilterButton("attribute:Generator.p_nom"),
 		),
 	);

@@ -26,6 +26,7 @@ import { clusterIndex } from "@/features/map/draw-zoom";
 import { MapPage } from "@/features/map/map-page";
 import type { MapData } from "@/features/map/map-reads";
 import { drawNetwork } from "@/features/map/network";
+import { useMapLayout } from "@/features/map/use-map-layout";
 import { PYPSA } from "@/test/components";
 import {
 	type DrawnFeature,
@@ -461,7 +462,7 @@ test("several buses without coordinates are counted in the plural", async () => 
 	expect(await screen.findByText("2 buses not shown")).toBeVisible();
 });
 
-test("a network without buses says so instead of drawing a map", async () => {
+test("a network without buses draws the map with its table open", async () => {
 	// Arrange
 	serveMap(networkMap({}));
 
@@ -469,8 +470,11 @@ test("a network without buses says so instead of drawing a map", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
 	// Assert
-	expect(await screen.findByText("This network has no buses")).toBeVisible();
-	expect(screen.queryByTestId("map")).toBeNull();
+	expect(await screen.findByTestId("map")).toBeInTheDocument();
+	expect(
+		await screen.findByRole("region", { name: "Component table" }),
+	).toBeVisible();
+	useMapLayout.setState({ split: false });
 });
 
 test("a network whose buses all lack coordinates says so instead of drawing a map", async () => {

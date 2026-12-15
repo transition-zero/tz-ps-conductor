@@ -54,6 +54,7 @@ from tz_ps_models import (
     ExtendedFloat,
     FloatArray,
     GroupedValues,
+    InvalidConstraintsError,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -77,11 +78,16 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TimestepGaps,
+    TimestepGapsWarning,
     TimestepWindow,
     UnresolvedReference,
+    UnscaledInvestment,
+    UnscaledInvestmentWarning,
     ValueQuery,
     VersionId,
     VersionInfo,
+    find_gaps,
     parse_network_no_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
@@ -92,6 +98,7 @@ from tz_ps_models.query_answers import (
     parse_stored_grouped_values,
     serialize_grouped_values_for_storage,
 )
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 from tz_ps_models.snapshot_weightings import (
     VersionSnapshotWeightings,
     build_full_snapshot_weightings,
@@ -140,11 +147,13 @@ from tz_ps_conductor.errors import (
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
+    SeriesTimestepsMismatchError,
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
     build_constraint_check,
+    list_constraint_problems,
     list_derived_value_problems,
     validate_constraints,
     validate_derived_values,
@@ -157,13 +166,17 @@ from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     SeriesPatch,
+    SeriesSource,
     SeriesStagingSpace,
     SeriesWriteSummary,
     build_series_change,
 )
-from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
+from tz_ps_conductor.series_read import (
+    NetworkSeriesRead,
+    build_selection,
+    read_series_value_differences,
+)
 from tz_ps_conductor.timestep_slices import build_kept_indices
 from tz_ps_conductor.value_queries import (
     PlannedRead,
@@ -298,12 +311,12 @@ class Project:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         """Deletes every version. Runs that solved it keep their records, and their
         results are no longer readable. Refused with VersionConflictError when the current
         version is not ``expected_version_id``, or was not written by
         ``expected_import_id``."""
-        self._warehouse.networks.delete(
+        return self._warehouse.networks.delete(
             NetworkKey(project=self.name, name=name),
             expected_version_id=expected_version_id,
             expected_import_id=expected_import_id,
@@ -389,6 +402,48 @@ class Project:
         before = self._warehouse.networks.get_document(key, version_id=from_version_id)
         after = self._warehouse.networks.get_document(key, version_id=to_version_id)
         return build_version_comparison(before, after)
+
+    def read_series_value_differences(
+        self,
+        comparison: VersionComparison,
+        *,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> tuple[SeriesValueDifference, ...]:
+        """Each input series the two versions ``comparison`` compared both hold whose
+        values differ, by timestep index, which ``compare_versions`` does not read.
+        ``url_tokens``, ``attributes`` and ``component_names`` narrow it as they narrow
+        ``read_series``: the read stages every series they keep, of both versions. On
+        PostgreSQL a network deleted and created again under its name reuses its version
+        ids, so a read of another network than the one compared raises
+        VersionNotFoundError. A url token only one version's framework declares names no
+        series both hold. Raises SeriesTimestepsMismatchError when the versions hold
+        different timesteps, and what ``read_series`` raises."""
+        if comparison.has_changed_timesteps:
+            raise SeriesTimestepsMismatchError("the two versions hold different timesteps")
+        records = (comparison.from_record, comparison.to_record)
+        kept = _list_tokens_both_or_neither_declare(url_tokens, records)
+        if url_tokens and not kept:
+            return ()
+        reads: list[NetworkSeriesRead] = []
+        try:
+            for record in records:
+                read = self.read_series(
+                    record.key.name,
+                    version_id=record.version.version_id,
+                    url_tokens=kept,
+                    attributes=attributes,
+                    component_names=component_names,
+                )
+                reads.append(read)
+                _validate_same_network(record, read.record)
+        except BaseException:
+            for read in reads:
+                read.discard()
+            raise
+        before, after = reads
+        return read_series_value_differences(before, after)
 
     def restore_version(
         self,
@@ -507,7 +562,9 @@ class Project:
         """
         applied = self._run_component_edits(name, edits, constraints)
         if not applied.is_changed:
-            return self._build_edit_outcome(applied, applied.read_version_id)
+            info = applied.network.version_info
+            assert info is not None
+            return self._build_edit_outcome(applied, info)
         with locate_the_edits(applied.read_version_id, applied.written_by):
             self._validate_the_read_version_is_current(
                 name, applied, constraints, expected_version_id
@@ -520,7 +577,7 @@ class Project:
                     applied, constraints, expected_version_id
                 ),
             )
-        return self._build_edit_outcome(applied, VersionId(info.version_id))
+        return self._build_edit_outcome(applied, info)
 
     def _build_edits_guard(
         self,
@@ -704,10 +761,10 @@ class Project:
         return network
 
     def _build_edit_outcome(
-        self, applied: EditedNetwork, version_id: VersionId
+        self, applied: EditedNetwork, version: VersionInfo
     ) -> ComponentEditOutcome:
         return ComponentEditOutcome(
-            version_id=version_id,
+            version=version,
             components=applied.components,
             removed=applied.removed,
             warnings=applied.warnings,
@@ -1277,7 +1334,7 @@ class Project:
     def write_series(
         self,
         name: str,
-        content: Iterable[bytes] | SeriesPatch,
+        content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource],
         *,
         title: str,
         item: SeriesItem | None = None,
@@ -1293,7 +1350,9 @@ class Project:
         ``content`` is either the bytes of the JSON body, in as many chunks as the caller
         has, or a ``SeriesPatch`` mapping already in memory. A stream keeps every number
         out of Python, because DuckDB is what reads it; a mapping cannot, because its
-        numbers are Python floats before this call.
+        numbers are Python floats before this call. ``content`` may also be a list of
+        ``SeriesSource``s, such as ``InlineSeriesPatch``, written as one change, so a
+        series two of them name is refused.
 
         A series ``content`` does not name is carried forward. ``None`` or an empty
         sequence against a name removes that series. No ``NetworkModel`` is built on
@@ -1334,8 +1393,6 @@ class Project:
             raise VersionConflictError(key, base_version_id, current)
         staging = self._build_staging(record.framework_name, staging_id)
         try:
-            if item is not None:
-                staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
             if prepare_change is not None:
                 change = prepare_change(change)
@@ -1776,8 +1833,8 @@ class Project:
         number. A stale ``expected_version_id`` raises VersionConflictError before that
         check, so a client re-reads before it is told about series it may not see.
         Raises TimestepsHaveSeriesError while the network holds an input series,
-        InvalidSnapshotWeightingsError before anything is written, and otherwise what
-        ``save_network`` raises.
+        InvalidSnapshotWeightingsError, or InvalidConstraintsError for a constraint the new
+        axis breaks, before anything is written, and otherwise what ``save_network`` raises.
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
@@ -1796,10 +1853,16 @@ class Project:
             raise VersionConflictError(index.record.key, expected_version_id, current)
         if index.series:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
+        # Not pinned to ``current``: a warehouse that keeps one version answers a pinned
+        # read of a replaced version as a version it never held, not as a conflict.
         network = self.get_network(name)
+        read = network.version_info
+        if read is not None and read.version_id != current:
+            raise VersionConflictError(index.record.key, current, read.version_id)
         network.timesteps = timesteps
         if snapshot_weightings is not None:
             network.snapshot_weightings = snapshot_weightings
+        validate_constraints(network.model)
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
         return self.save_network(
@@ -1969,26 +2032,42 @@ class Project:
         VersionConflictError rather than cutting the wrong positions.
 
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
-        the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
+        the axis, a repeated or out-of-order label, or an empty ``keep``, and
+        InvalidConstraintsError for a constraint the sliced axis breaks. A constraint's
+        warnings on the sliced axis, such as a calendar period it cuts, are answered as
+        ``constraint_warnings``. Warns
         PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
-        in the sliced network, worked out from the parent before the write and reading no
-        series, and answers it as ``part_year_investment``.
+        in the sliced network, UnscaledInvestmentWarning when
+        ``NetworkModel.find_unscaled_investment`` finds one there, and TimestepGapsWarning
+        when ``keep`` leaves a gap. Each is worked out from the parent before the write,
+        reading no series, and answered in the summary.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            held = self._find_sliced_part_year_investment(record, range(len(record.timesteps)))
+            held, _, held_warnings = self._build_slice_warnings(
+                record, range(len(record.timesteps)), refuses_errors=False
+            )
             if held is not None:
                 warnings.warn(held.message, PartYearInvestmentWarning, stacklevel=2)
-            return TimestepsSliceSummary(record.version, part_year_investment=held)
+            return TimestepsSliceSummary(
+                record.version, part_year_investment=held, constraint_warnings=held_warnings
+            )
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        found = self._find_sliced_part_year_investment(record, kept)
-        # Before the write, so a warning filter that raises it writes nothing rather than
+        found, unscaled, constraint_warnings = self._build_slice_warnings(
+            record, kept, refuses_errors=True
+        )
+        gaps = find_gaps(kept)
+        # Before the write, so a warning filter that raises one writes nothing rather than
         # failing after the version is saved.
         if found is not None:
             warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        if unscaled is not None:
+            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
+        if gaps is not None:
+            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
         sliced = self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             TimestepsChange(kept),
@@ -1996,14 +2075,45 @@ class Project:
             description=description,
             expected_version_id=current,
         )
-        return TimestepsSliceSummary(sliced, part_year_investment=found)
+        return TimestepsSliceSummary(
+            sliced,
+            part_year_investment=found,
+            unscaled_investment=unscaled,
+            gaps=gaps,
+            constraint_warnings=constraint_warnings,
+        )
 
-    def _find_sliced_part_year_investment(
-        self, record: NetworkRecord, kept: Sequence[int]
-    ) -> PartYearInvestment | None:
+    def _build_slice_warnings(
+        self, record: NetworkRecord, kept: Sequence[int], *, refuses_errors: bool
+    ) -> tuple[PartYearInvestment | None, UnscaledInvestment | None, tuple[ConstraintProblem, ...]]:
+        """What the sliced network holds that a solve may not expect, from one read of the
+        stored document, and none where nothing needs it. Raises InvalidConstraintsError
+        where ``refuses_errors`` and the sliced network breaks a constraint."""
         framework = get_framework_or_fallback(record.framework_name)
-        if framework.money_weighting_name is None or framework.part_year_cost_attribute is None:
-            return None
+        reads_investment = (
+            framework.money_weighting_name is not None
+            and framework.part_year_cost_attribute is not None
+        )
+        reads_unscaled = framework.unscaled_cost_attribute is not None
+        if not reads_investment and not reads_unscaled and not record.constraints:
+            return None, None, ()
+        parent, sliced = self._build_sliced_models(record, kept)
+        problems = list_constraint_problems(sliced, sliced.constraints)
+        errors = [found for found in problems if found.severity is ProblemSeverity.ERROR]
+        if errors and refuses_errors:
+            raise InvalidConstraintsError(errors)
+        return (
+            sliced.find_part_year_investment() if reads_investment else None,
+            sliced.find_unscaled_investment(parent.calculate_money_hours())
+            if reads_unscaled
+            else None,
+            tuple(found for found in problems if found.severity is ProblemSeverity.WARNING),
+        )
+
+    def _build_sliced_models(
+        self, record: NetworkRecord, kept: Sequence[int]
+    ) -> tuple[NetworkModel, NetworkModel]:
+        """The stored network, then that network cut to ``kept``."""
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
         )
@@ -2016,7 +2126,7 @@ class Project:
                 ),
             }
         )
-        return sliced.find_part_year_investment()
+        return parent, sliced
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
@@ -2334,6 +2444,9 @@ def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> No
 class TimestepsSliceSummary:
     version: VersionInfo
     part_year_investment: PartYearInvestment | None
+    unscaled_investment: UnscaledInvestment | None = None
+    gaps: TimestepGaps | None = None
+    constraint_warnings: tuple[ConstraintProblem, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2391,6 +2504,23 @@ class ProjectFactory:
         return self.warehouse.networks.list_summaries(
             order, project=project, search=search, limit=limit, offset=offset
         )
+
+
+def _list_tokens_both_or_neither_declare(
+    url_tokens: Collection[str], records: Sequence[NetworkRecord]
+) -> list[str]:
+    """A token neither framework declares stays, so the read refuses it as unknown."""
+    declared = [
+        {component_type.url_token for component_type in spellings.declared_types}
+        if (spellings := ComponentTypeSpellings.find_for_framework(record.framework_name))
+        else set()
+        for record in records
+    ]
+    return [
+        token
+        for token in url_tokens
+        if all(token in held for held in declared) or not any(token in held for held in declared)
+    ]
 
 
 def _validate_same_network(planned: NetworkRecord, read: NetworkRecord) -> None:

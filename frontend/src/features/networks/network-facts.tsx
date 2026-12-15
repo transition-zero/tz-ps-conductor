@@ -11,7 +11,10 @@ import type {
 import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { DraftEditsBadge } from "@/features/components/draft-edits-badge";
+import { typeCounts } from "@/features/drafts/draft";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
 import { EditWeightingsDialog } from "@/features/networks/edit-weightings-dialog";
@@ -186,6 +189,9 @@ function ComponentRows({
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
 	const counts = network.component_counts ?? {};
+	const edits = typeCounts(
+		useDraftRecord(project, name, version === undefined),
+	);
 	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 	const links = tabLinks(project, name, version ?? null);
 	const [expanded, setExpanded] = useState(false);
@@ -231,7 +237,14 @@ function ComponentRows({
 						<Row
 							icon={<ComponentGlyph glyph={glyph} />}
 							label={typeLabel(token)}
-							value={i18n.number(count)}
+							value={
+								<>
+									{edits.has(token) && (
+										<DraftEditsBadge count={edits.get(token) ?? 0} />
+									)}
+									{i18n.number(count)}
+								</>
+							}
 							link={
 								linked
 									? componentTypeLink(project, name, version ?? null, token)

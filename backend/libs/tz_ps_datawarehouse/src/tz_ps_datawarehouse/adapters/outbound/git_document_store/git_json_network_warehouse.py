@@ -2670,20 +2670,21 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
-        self._write_after_any_pending_rename(
+    ) -> int:
+        count = self._write_after_any_pending_rename(
             lambda: self._delete_unless_a_rename_is_pending(
                 key, expected_version_id, expected_import_id
             )
         )
         logger.info("deleted network %r (project %r)", key.name, key.project)
+        return count
 
     def _delete_unless_a_rename_is_pending(
         self,
         key: NetworkKey,
         expected_version_id: VersionId | None,
         expected_import_id: str | None,
-    ) -> None:
+    ) -> int:
         # Held across the whole of this, the same lock a write holds across its own
         # ref move and mirror publish: without it, a write racing an in-flight
         # delete could move current between this reading which refs to remove and
@@ -2732,6 +2733,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             # After the refs, which are the network: a delete that failed above leaves a
             # network that still shows them.
             discard_views(build_network_record_path_from_segments(self._root, project, name))
+            return len(version_refs)
 
     def rename(
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None

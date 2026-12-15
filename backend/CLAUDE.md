@@ -78,6 +78,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
+| `make release-sbom VERSION=X.Y.Z` | Write the CycloneDX SBOM of the wheel `make release` built to `build/release/sbom/`, from `uv.lock` and the frontend's lock. |
 | `make release-metadata-check` | Check with twine that the metadata of the wheel and sdist `make release` built is what PyPI accepts. twine does not render a Markdown README. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it with MCP on, and check `/` is the frontend, `/api/projects` and `/api/version` answer, and `/api/mcp` answers initialize. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
@@ -591,6 +592,9 @@ section keeps only what none of them states.
   by file, so a partition split over several files reads the same on both backends and in
   an older app. `_series_files.py` holds the split, and a partition written before it is
   read as it stands and split at its first series save.
+- **An addition to the expression grammar needs no migration** (owner, 2026-12-11, #3445).
+  An older app refuses a stored expression it cannot parse or check, so it can neither save nor
+  solve that network, and its import of an exported file removes the constraint and logs it.
 
 ### Runs & durability
 

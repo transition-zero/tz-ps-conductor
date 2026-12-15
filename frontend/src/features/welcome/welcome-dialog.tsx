@@ -659,8 +659,11 @@ function DataStep({
 						className="mt-1"
 					/>
 					<div className="flex flex-col gap-0.5">
-						<label htmlFor="welcome-usage-data" className="font-medium">
-							{t`Share usage data with TransitionZero`}
+						<label
+							htmlFor="welcome-usage-data"
+							className="font-medium text-pretty"
+						>
+							{t`Share usage data with TransitionZero and our analytics provider`}
 						</label>
 						<p id="welcome-usage-data-hint" className="text-muted-foreground">
 							{t`Help us improve Conductor, and see the occasional tip or survey.`}
