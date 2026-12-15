@@ -260,7 +260,12 @@ test("sets a for each's start from the Step tab, and clears it", async () => {
 	);
 
 	// Assert
-	expect(draftNode<WorkflowForEachNode>("each")).not.toHaveProperty("start");
+	expect(
+		await step.findByRole("button", {
+			name: "Choose what starting from reads",
+		}),
+	).toHaveTextContent("What flows in");
+	expect(draftNode<WorkflowForEachNode>("each")?.start).toBeUndefined();
 });
 
 test("lists a value that is not a list in a for each's items, disabled", async () => {
