@@ -311,7 +311,9 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                 for version in held
             ]
             for index in range(offset, min(offset + limit, len(versions))):
-                versions[index] = _fit_version(cap, workflows.project, workflow, versions[index])
+                versions[index] = _build_version_within_cap(
+                    cap, workflows.project, workflow, versions[index]
+                )
             try:
                 return cap.build_page_within_cap(
                     {"project": workflows.project, "name": workflow},
@@ -648,7 +650,7 @@ def _build_slimmer_facts(facts: WorkflowRead) -> list[WorkflowRead]:
     return [facts, cast(WorkflowRead, without_description), cast(WorkflowRead, without_title)]
 
 
-def _fit_version(
+def _build_version_within_cap(
     cap: ResponseCap, project: str, workflow: str, row: dict[str, Any]
 ) -> dict[str, Any]:
     without_description = {key: value for key, value in row.items() if key != "description"}
