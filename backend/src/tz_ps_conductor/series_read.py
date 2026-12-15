@@ -19,11 +19,11 @@ from tz_ps_models import (
     TimestepWindow,
     VersionId,
 )
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     open_limited_connection,
 )
 
@@ -240,24 +240,6 @@ class NetworkSeriesRead:
 
     def discard(self) -> None:
         self.staging.discard()
-
-
-@dataclass(frozen=True)
-class SeriesValueDifference:
-    """One series two versions both hold, with a value that differs at one timestep or
-    more. Each index counts from the start of the window the two reads share."""
-
-    item: SeriesItem
-    changed_count: int
-    first_changed_index: int
-    last_changed_index: int
-    max_absolute_difference: float | None
-    """The largest absolute difference over timesteps with two finite values, or None
-    when no timestep holds two."""
-
-    mean_difference: float | None
-    """The mean of the second version's value less the first's over timesteps with two
-    finite values, or None when no timestep holds two."""
 
 
 _AFTER_OBJECT = "series_after"

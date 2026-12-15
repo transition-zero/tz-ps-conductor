@@ -183,7 +183,7 @@ def build_saved_version(
     one: a warehouse that keeps one version lists only a newer version once another write
     lands after this one."""
     with raise_refusals_as_tool_errors():
-        history = owner.list_versions(network)
+        history = list_history_after_write(owner, network, saved)
     if not isinstance(saved, VersionInfo):
         saved = _get_saved_version(saved, history)
     return {
@@ -192,6 +192,19 @@ def build_saved_version(
         **build_named_version(saved, history),
         "created": saved.version_id != before,
     }
+
+
+def list_history_after_write(
+    owner: Project, network: str, saved: VersionInfo | VersionId
+) -> Sequence[VersionInfo]:
+    """The write has landed, so a network renamed or deleted before this read answers the
+    saved version alone, and does not report the write as failed."""
+    try:
+        return owner.list_versions(network)
+    except (NetworkNotFoundError, ProjectNotFoundError):
+        if isinstance(saved, VersionInfo):
+            return (saved,)
+        raise
 
 
 def _get_saved_version(version_id: VersionId, history: Sequence[VersionInfo]) -> VersionInfo:
@@ -338,13 +351,20 @@ class ResponseCap:
         listed = rows[offset : offset + limit]
         if build_row is not None:
             listed = [build_row(row) for row in listed]
+        return self.build_read_page_within_cap(facts, key, listed, offset, len(rows))
+
+    def build_read_page_within_cap(
+        self, facts: Mapping[str, Any], key: str, listed: Sequence[Any], offset: int, total: int
+    ) -> CallToolResult:
+        """As ``build_page_within_cap``, for a caller whose source took the page:
+        ``listed`` is the rows from ``offset`` of ``total``."""
 
         def build_page(count: int) -> dict[str, Any]:
             return {
                 **facts,
-                "total": len(rows),
+                "total": total,
                 "offset": offset,
-                "next_offset": calculate_next_offset(offset, min(count, len(listed)), len(rows)),
+                "next_offset": calculate_next_offset(offset, min(count, len(listed)), total),
                 key: listed[:count],
             }
 

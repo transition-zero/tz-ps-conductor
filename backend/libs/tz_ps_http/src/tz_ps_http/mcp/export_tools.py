@@ -7,6 +7,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -140,8 +141,8 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
                 version_id=record.version.version_id,
             )
             try:
-                with part.open("xb") as target:
-                    for chunk in written.iterate_csv():
+                with part.open("xb") as target, closing(written.iterate_csv()) as chunks:
+                    for chunk in chunks:
                         target.write(chunk)
                 part.replace(file)
             except BaseException:

@@ -170,7 +170,7 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version, before)
 
     @server.tool(annotations=REPLACES)
     def update_components(
@@ -204,7 +204,7 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version, before)
 
     @server.tool(annotations=REMOVES)
     def remove_components(
@@ -250,7 +250,7 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
                 expected_version_id=before,
             )
         return {
-            **build_saved_version(owner, network, outcome.version_id, before),
+            **build_saved_version(owner, network, outcome.version, before),
             "removed": [
                 {
                     "type": spellings.get_declared_type(gone.component_type).url_token,
@@ -384,7 +384,7 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
                     title=title,
                     description=build_version_description(ctx, description),
                     expected_version_id=before,
-                ).version_id
+                ).version
             else:
                 applied = owner.build_components_change_from_edits(
                     network, edits, defers_held_series=True
