@@ -37,7 +37,9 @@ export function RestoreVersion({
 	});
 	return (
 		<>
-			{access === "reader" && <TakeOverButton project={project} name={name} />}
+			{access === "reader" && (
+				<TakeOverButton project={project} name={name} from="restore_bar" />
+			)}
 			<Button
 				disabled={access === "reader" || access === "pending"}
 				onClick={() =>

@@ -19,6 +19,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -755,4 +756,20 @@ test("nothing is notified for a cancelled solve", async () => {
 	// Assert
 	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
 	expect(show).not.toHaveBeenCalled();
+});
+
+test("opening the tray sends activity_tray_opened with how many are in progress", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await showTray(
+		aRun({ id: "run-1" }),
+		aRun({ id: "run-2", status: "queued", started_at: null }),
+		aRun({ id: "run-3", status: "failed", finished_at: minutesAgo(1) }),
+	);
+
+	// Act
+	await openTray("Activity: 2 running, 1 failed");
+
+	// Assert
+	expect(track.mock.calls).toEqual([["activity_tray_opened", { running: 2 }]]);
 });

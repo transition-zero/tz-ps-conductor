@@ -146,6 +146,19 @@ export const fromGridSort = <T extends string>(
 			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
 	);
 
+export type DataGridUsage =
+	| { event: "sorted"; direction: "asc" | "desc" | "none" }
+	| {
+			event: "filtered";
+			kind: "search" | "values" | "number";
+			// The quick filter, if set, and the grid's own column filters.
+			filters: number;
+			shown: number;
+			cleared: boolean;
+	  }
+	| { event: "resized" }
+	| { event: "moved" };
+
 export interface DataGridProps<TRow> {
 	"aria-label": string;
 	className?: string;
@@ -204,6 +217,9 @@ export interface DataGridProps<TRow> {
 	// Columns move only with it.
 	onColumnOrderChange?: (colIds: string[]) => void;
 	onSortChange?: (sort: DataGridSort | null) => void;
+	// Each sort, filter, column drag and column resize a person makes. A filter is told
+	// once the rows it leaves show, and each change of the quick filter is a filter.
+	onUsage?: (usage: DataGridUsage) => void;
 	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
 	// Shown when filters leave none of the rows, in place of the grid's own message.
@@ -397,6 +413,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	pinnedBottomRows,
 	onColumnOrderChange,
+	onUsage,
 	noRows,
 	noMatch,
 	foot,
@@ -975,6 +992,7 @@ export function DataGrid<TRow>({
 	// The grid filters on the text of the last keystroke the browser has painted, and
 	// leaves out the ones in between, so typing stays quick over many rows.
 	const filterText = useDeferredValue(quickFilter);
+	const quickSeen = useRef(quickFilter ?? "");
 
 	if (rows.length === 0 && empty !== undefined) {
 		return <>{empty}</>;
@@ -1115,12 +1133,13 @@ export function DataGrid<TRow>({
 				// A header dragged out of the grid would otherwise hide its column for good.
 				suppressDragLeaveHidesColumns
 				onColumnMoved={
-					onColumnOrderChange &&
-					(({ api, finished }) => {
-						if (finished)
-							onColumnOrderChange(
-								api.getAllGridColumns().map((column) => column.getColId()),
-							);
+					(onColumnOrderChange || onUsage) &&
+					(({ api, finished, source }) => {
+						if (!finished) return;
+						onColumnOrderChange?.(
+							api.getAllGridColumns().map((column) => column.getColId()),
+						);
+						if (source === "uiColumnMoved") onUsage?.({ event: "moved" });
 					})
 				}
 				pinnedBottomRowData={pinnedBottomRows}
@@ -1158,14 +1177,31 @@ export function DataGrid<TRow>({
 							api.isColumnFilterPresent(),
 					);
 					onQuickFiltered?.(quickFiltered(api));
+					const quick = api.getGridOption("quickFilterText") ?? "";
+					if (quick !== quickSeen.current) {
+						quickSeen.current = quick;
+						onUsage?.(filtered(api, "search", uncounted, !quick));
+					}
 					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
 				onFilterChanged={(event) => {
 					range.clear();
-					if (event.source === "columnFilter")
-						onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+					if (event.source !== "columnFilter") return;
+					onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+					const colId = event.columns.at(-1)?.getColId();
+					onUsage?.(
+						filtered(
+							event.api,
+							colId !== undefined && leafOf(colId)?.filter === "number"
+								? "number"
+								: "values",
+							uncounted,
+							colId === undefined ||
+								event.api.getColumnFilterModel(colId) === null,
+						),
+					);
 				}}
 				onCellFocused={range.focusMoved}
 				onDisplayedColumnsChanged={({ api }) => {
@@ -1181,8 +1217,10 @@ export function DataGrid<TRow>({
 						restoreSiblings(api);
 						revealed.current = undefined;
 					}
-					if (finished && source === "uiColumnResized")
+					if (finished && source === "uiColumnResized") {
 						keepWidths(columns ?? []);
+						onUsage?.({ event: "resized" });
+					}
 					if (finished && source === "autosizeColumns") {
 						keepWidths(columns ?? []);
 						fillColumns(api);
@@ -1258,19 +1296,24 @@ export function DataGrid<TRow>({
 					})
 				}
 				onSortChanged={
-					controlled || onSelectionChange || cellRange
+					controlled || onSelectionChange || cellRange || onUsage
 						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
 								range.clear();
 								if (onSelectionChange && selected === undefined)
 									api.deselectAll();
-								if (!controlled || source !== "uiColumnSorted") return;
+								if (source !== "uiColumnSorted") return;
 								const sorted = changed?.find((column) => column.getSort());
 								const direction = sorted?.getSort();
-								onSortChange?.(
+								const next =
 									sorted && (direction === "asc" || direction === "desc")
 										? { colId: sorted.getColId(), direction }
-										: null,
-								);
+										: null;
+								onUsage?.({
+									event: "sorted",
+									direction: next?.direction ?? "none",
+								});
+								if (!controlled) return;
+								onSortChange?.(next);
 								api.applyColumnState({
 									state: sortColId
 										? [{ colId: sortColId, sort: sortDirection }]
@@ -1542,6 +1585,23 @@ function quickFiltered<TRow>(
 			kept.add(id);
 	});
 	return kept;
+}
+
+function filtered<TRow>(
+	api: GridApi<TRow>,
+	kind: "search" | "values" | "number",
+	uncounted: ((row: TRow) => boolean) | undefined,
+	cleared: boolean,
+): DataGridUsage {
+	return {
+		event: "filtered",
+		kind,
+		filters:
+			Object.keys(api.getFilterModel()).length +
+			(api.isQuickFilterPresent() ? 1 : 0),
+		shown: shownCount(api, uncounted),
+		cleared,
+	};
 }
 
 function shownCount<TRow>(

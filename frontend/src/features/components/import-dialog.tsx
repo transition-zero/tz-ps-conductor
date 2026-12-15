@@ -29,6 +29,7 @@ import {
 	readComponentFile,
 	reasonId,
 } from "@/features/components/import-plan";
+import { trackImported, trackUndone } from "@/features/components/track-edits";
 import type {
 	EditScope,
 	ImportLeft,
@@ -490,6 +491,7 @@ function ImportDialogContent({
 							undos.delete(id);
 							toast.close(id);
 							live.undo();
+							trackUndone("undo_import");
 						},
 					},
 					onClose: () => {
@@ -511,6 +513,7 @@ function ImportDialogContent({
 		};
 		undo = editing.importRows(writes, creates, (refused) => {
 			taken = refused;
+			trackImported(editing.type, writes, creates, refused);
 			report();
 		});
 		returned = true;

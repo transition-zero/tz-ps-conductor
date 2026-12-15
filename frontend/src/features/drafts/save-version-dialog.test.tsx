@@ -5492,6 +5492,7 @@ test("a save refused as stale sends one version_save_refused listing each kind i
 	await settle();
 	expect(track.mock.calls).toEqual([
 		["version_save_refused", { what: "components,series", reason: "stale" }],
+		["changes_moved", { outcome: "cancelled", renamed: 0, dropped: 0 }],
 	]);
 });
 
@@ -5680,6 +5681,9 @@ test("Save and solve sends version_saved, then run_started with saved_first yes"
 	expect(track).toHaveBeenLastCalledWith("run_started", {
 		framework: "pypsa",
 		saved_first: "yes",
+		method: expect.any(String),
+		first_run: "yes",
+		network_size: "under_1k",
 	});
 });
 
@@ -5696,7 +5700,16 @@ test("Save and solve over a save the server finds unchanged sends run_started wi
 	await waitFor(() => expect(solves).toHaveLength(1));
 	await settle();
 	expect(track.mock.calls).toEqual([
-		["run_started", { framework: "pypsa", saved_first: "no" }],
+		[
+			"run_started",
+			{
+				framework: "pypsa",
+				saved_first: "no",
+				method: expect.any(String),
+				first_run: "yes",
+				network_size: "under_1k",
+			},
+		],
 	]);
 });
 
@@ -5752,7 +5765,20 @@ test("a retry whose first solve was lost sends run_started once, with the first 
 	);
 	await settle();
 	expect(track.mock.calls.filter(([event]) => event === "run_started")).toEqual(
-		[["run_started", { framework: "pypsa", saved_first: "yes" }]],
+		[
+			[
+				"run_started",
+				{
+					framework: "pypsa",
+					saved_first: "yes",
+					method: "optimize",
+					first_run: "yes",
+					solver: "highs",
+					advanced_changed: 0,
+					network_size: "under_1k",
+				},
+			],
+		],
 	);
 });
 
@@ -5880,12 +5906,14 @@ test("a refusal whose type list cannot be read sends the kinds the save held", a
 	// Assert
 	await dialog.findByText("p_max_pu must be at most 1.");
 	await settle();
-	expect(track.mock.calls).toEqual([
+	expect(track.mock.calls.filter(([event]) => event !== "error_shown")).toEqual(
 		[
-			"version_save_refused",
-			{ what: "components,series", reason: "invalid-component-attributes" },
+			[
+				"version_save_refused",
+				{ what: "components,series", reason: "invalid-component-attributes" },
+			],
 		],
-	]);
+	);
 });
 
 test("a refusal whose dialog is closed before the cold type list answers is still sent, by the kind the list places", async () => {
@@ -6098,10 +6126,12 @@ test("an invalid-uploaded-series refusal names series though the type list canno
 	// Assert
 	await dialog.findByText("One series is invalid.");
 	await settle();
-	expect(track.mock.calls).toEqual([
+	expect(track.mock.calls.filter(([event]) => event !== "error_shown")).toEqual(
 		[
-			"version_save_refused",
-			{ what: "series", reason: "invalid-uploaded-series" },
+			[
+				"version_save_refused",
+				{ what: "series", reason: "invalid-uploaded-series" },
+			],
 		],
-	]);
+	);
 });

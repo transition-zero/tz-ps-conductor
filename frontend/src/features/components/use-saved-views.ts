@@ -6,6 +6,8 @@ import {
 	persist,
 	type StorageValue,
 } from "zustand/middleware";
+import type { UsageGrid } from "@/features/product-tips/grid-usage";
+import { track } from "@/features/product-tips/track";
 import { toast } from "@/ui/toast";
 
 export interface SavedView {
@@ -204,6 +206,7 @@ export function saveView(
 	name: string,
 	columns: Iterable<string>,
 	replacing?: SavedView,
+	grid?: UsageGrid,
 ): SavedView | undefined {
 	const key = keyOf(framework, type);
 	const views = fresh(key);
@@ -216,7 +219,11 @@ export function saveView(
 			? [...views, view]
 			: views.map((each) => (each === other ? view : each)),
 	);
-	if (saved) toast.add({ title: t`Saved view ${name}` });
+	if (saved) {
+		toast.add({ title: t`Saved view ${name}` });
+		if (grid !== undefined)
+			track("saved_view_changed", { grid, action: "saved" });
+	}
 	return undefined;
 }
 
@@ -251,6 +258,7 @@ export function renameView(
 	from: SavedView,
 	to: string,
 	replacing?: SavedView,
+	grid?: UsageGrid,
 ): SavedView | undefined {
 	const key = keyOf(framework, type);
 	const views = fresh(key);
@@ -267,12 +275,14 @@ export function renameView(
 		(each) => each !== source && sameName(each.name, to),
 	);
 	if (other !== undefined && !sameView(other, replacing)) return other;
-	write(
+	const renamed = write(
 		key,
 		views.flatMap((each) =>
 			each === other ? [] : each === source ? [{ ...each, name: to }] : [each],
 		),
 	);
+	if (renamed && grid !== undefined)
+		track("saved_view_changed", { grid, action: "renamed" });
 	return undefined;
 }
 
@@ -281,7 +291,12 @@ export function renameView(
  * back before the view that followed it, or after the one before it, while its name is
  * free.
  */
-export function deleteView(framework: string, type: string, shown: SavedView) {
+export function deleteView(
+	framework: string,
+	type: string,
+	shown: SavedView,
+	grid?: UsageGrid,
+) {
 	const key = keyOf(framework, type);
 	const views = fresh(key);
 	const index = views.findIndex((each) => sameView(each, shown));
@@ -299,6 +314,8 @@ export function deleteView(framework: string, type: string, shown: SavedView) {
 		views.filter((each) => each !== view),
 	);
 	if (!deleted) return;
+	if (grid !== undefined)
+		track("saved_view_changed", { grid, action: "deleted" });
 	const before = views[index - 1]?.name;
 	const after = views[index + 1]?.name;
 	const id: string = toast.add({
@@ -322,7 +339,13 @@ export function deleteView(framework: string, type: string, shown: SavedView) {
 				const next = at(after);
 				const place =
 					next >= 0 ? next : at(before) >= 0 ? at(before) + 1 : now.length;
-				write(key, [...now.slice(0, place), view, ...now.slice(place)]);
+				const undone = write(key, [
+					...now.slice(0, place),
+					view,
+					...now.slice(place),
+				]);
+				if (undone && grid !== undefined)
+					track("saved_view_changed", { grid, action: "delete_undone" });
 			},
 		},
 	});

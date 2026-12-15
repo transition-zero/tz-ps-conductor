@@ -47,6 +47,7 @@ import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import { track } from "@/features/product-tips/track";
 import { shortId } from "@/features/runs/utils";
 import {
@@ -76,6 +77,7 @@ import { SeriesValueEditingContext } from "@/features/series/use-series-value-ed
 import { useSeriesValues } from "@/features/series/use-series-values";
 import {
 	type SeriesWrites,
+	type TypedVia,
 	useSeriesWrites,
 } from "@/features/series/use-series-writes";
 import { seriesTable } from "@/features/series/utils";
@@ -465,7 +467,12 @@ export function SeriesPanel({
 									: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
 						</p>
 						{reads ? (
-							<TakeOverButton project={project} name={network} size="sm" />
+							<TakeOverButton
+								project={project}
+								name={network}
+								from="series_panel"
+								size="sm"
+							/>
 						) : (
 							<Button
 								variant="outline"
@@ -579,7 +586,8 @@ export function SeriesPanel({
 							removeBound === undefined ? null : removeBound.createId,
 							labels === undefined ? undefined : axisFingerprint(labels),
 						);
-						if (outcome === "changed")
+						if (outcome === "stored") track("series_removed", { count: 1 });
+						else if (outcome === "changed")
 							toast.add({
 								title: t`The series was not removed: the draft changed while it waited.`,
 								type: "error",
@@ -978,7 +986,10 @@ export function SeriesPanelValues({
 	// editor or a dialog keeps from its opening.
 	const editing = useMemo(() => {
 		if (writes === undefined) return undefined;
-		const write = (typed: Readonly<Record<string, string>>) => {
+		const write = (
+			typed: Readonly<Record<string, string>>,
+			via: TypedVia = "cell",
+		) => {
 			const changed: Record<string, string> = {};
 			const unless: Record<string, { text: string; under: string }> = {};
 			for (const [id, text] of Object.entries(typed)) {
@@ -994,7 +1005,7 @@ export function SeriesPanelValues({
 					};
 				}
 			}
-			return writes.write(changed, unless);
+			return writes.write(changed, unless, via);
 		};
 		const steps = (range: CellRange) =>
 			range.colIds.includes(VALUE) ? range.rowIds : [];
@@ -1143,6 +1154,7 @@ export function SeriesPanelValues({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<SeriesValueEditingContext value={editing}>
 				<DataGrid<SeriesValueRow>
+					onUsage={trackGrid("series")}
 					ref={ref}
 					aria-label={t`Values of ${field.name}`}
 					look="sheet"
@@ -1172,6 +1184,7 @@ export function SeriesPanelValues({
 								Object.fromEntries(
 									taken.map(({ rowId, text }) => [rowId, unguardFormula(text)]),
 								),
+								"paste",
 							);
 							if (dropped > 0)
 								toast.add({

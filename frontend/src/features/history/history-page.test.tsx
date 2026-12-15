@@ -1650,7 +1650,9 @@ test("a pair shown sends versions_compared once", async () => {
 	await act(async () => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
-	expect(compared(track)).toHaveLength(1);
+	expect(compared(track)).toEqual([
+		["versions_compared", { pair: "two_versions" }],
+	]);
 });
 
 test("picking a pair again sends versions_compared again", async () => {
@@ -2198,6 +2200,27 @@ test("picking the draft sets Base to the draft's base and Compare to the draft",
 		readout("Base").getByRole("link", { name: "Open zonal v7" }),
 	).toBeVisible();
 	expect(screen.getByText("Compare Draft with v7")).toBeVisible();
+});
+
+test("picking the draft sends versions_compared once, as the draft against its base from the draft row", async () => {
+	// Arrange
+	const track = startUserpilot();
+	withNumbers();
+	seedDraft();
+	await renderWithRouter({ initialLocation: HISTORY });
+	await expectPair("v6", "v7");
+
+	// Act
+	await userEvent.click(await draftButton());
+
+	// Assert
+	await waitFor(() => expect(compared(track)).toHaveLength(2));
+	expect(compared(track)[1]).toEqual([
+		"versions_compared",
+		{ pair: "draft_vs_base", from: "draft_row" },
+	]);
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
+	expect(compared(track)).toHaveLength(2);
 });
 
 test("the picked draft draws its B token in place of its bar, joined to Base by the accent line", async () => {

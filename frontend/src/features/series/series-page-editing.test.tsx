@@ -29,6 +29,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
@@ -232,6 +233,38 @@ test("a paste across two components is one Undo step", async () => {
 		generators: { p_max_pu: { G2: { "2": "0.9" } } },
 	});
 	await waitFor(() => expect(cell(0, "G3")).toHaveTextContent("0.1"));
+});
+
+const seriesEdits = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "series_edited");
+
+test("a typed cell, then a paste, send one series_edited each, the cell's at once as the paste begins", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	await open();
+	await typeInto(user, 2, "G2", "0.9");
+	await user.click(cell(0, "G2"));
+
+	// Act
+	await user.paste("0.11\t0.21\n0.12\t0.22");
+
+	// Assert
+	expect(await storedCells()).toEqual({
+		generators: {
+			p_max_pu: {
+				G2: { "0": "0.11", "1": "0.12", "2": "0.9" },
+				G3: { "0": "0.21", "1": "0.22" },
+			},
+		},
+	});
+	const edit = { component_type: "generators", attribute: "p_max_pu" };
+	await waitFor(() =>
+		expect(seriesEdits(track)).toEqual([
+			["series_edited", { via: "cell", ...edit, cells: 1 }],
+			["series_edited", { via: "paste", ...edit, cells: 4 }],
+		]),
+	);
 });
 
 test("Clear sets each selected column to its own static value", async () => {

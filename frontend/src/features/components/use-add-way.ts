@@ -4,6 +4,7 @@ import {
 	persist,
 	type StateStorage,
 } from "zustand/middleware";
+import { track } from "@/features/product-tips/track";
 
 // A browser that refuses a write (a full quota) still keeps the way in memory.
 const bestEffort: StateStorage = {
@@ -43,18 +44,28 @@ export const useAddWay = create<{
 	begin: (way: AddWay) => () => void;
 }>()(
 	persist(
-		(set, get) => ({
-			way: "row",
-			begun: 0,
-			setWay: (way) => set(({ begun }) => ({ way, begun: begun + 1 })),
-			begin: (way) => {
-				const begun = get().begun + 1;
-				set({ begun });
-				return () => {
-					if (get().begun === begun) set({ way });
-				};
-			},
-		}),
+		(set, get) => {
+			const switchTo = (way: AddWay) => {
+				if (get().way !== way) track("add_method_switched", { method: way });
+			};
+			return {
+				way: "row",
+				begun: 0,
+				setWay: (way) => {
+					switchTo(way);
+					set(({ begun }) => ({ way, begun: begun + 1 }));
+				},
+				begin: (way) => {
+					const begun = get().begun + 1;
+					set({ begun });
+					return () => {
+						if (get().begun !== begun) return;
+						switchTo(way);
+						set({ way });
+					};
+				},
+			};
+		},
 		{
 			name: "conductor:add-way",
 			storage: createJSONStorage(() => bestEffort),

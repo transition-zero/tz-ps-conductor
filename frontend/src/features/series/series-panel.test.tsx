@@ -19,7 +19,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
@@ -49,7 +49,7 @@ import {
 import { server } from "@/test/server";
 import { wholeText } from "@/test/text";
 import { startUserpilot } from "@/test/usage-events";
-import { holdElsewhere } from "@/test/web-locks";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -2461,6 +2461,57 @@ test("a reader's series held on another version says so, and offers Take over, n
 	).toBeVisible();
 	expect(shown.getByRole("button", { name: "Take over" })).toBeVisible();
 	expect(shown.queryByRole("button", { name: "Move changes…" })).toBeNull();
+});
+
+// Another tab that holds the network's lock, and answers a Take over by letting go.
+function writerElsewhere() {
+	const key = "gb/zonal";
+	let letGo = () => {};
+	void anotherTab()
+		.locks.request(
+			`conductor.draft/${key}`,
+			() =>
+				new Promise<void>((resolve) => {
+					letGo = resolve;
+				}),
+		)
+		.catch(() => undefined);
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.onmessage = ({ data }) => {
+		if (data?.kind !== "release" || data.key !== key) return;
+		channel.postMessage({ kind: "releasing", key, id: data.id });
+		channel.postMessage({ kind: "released", key, id: data.id });
+		letGo();
+	};
+	onTestFinished(() => channel.close());
+}
+
+test("Take over in the panel sends draft_taken_over from the series panel", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const track = startUserpilot();
+	countReads();
+	storeDraft({
+		...DRAFT_ONLY,
+		baseVersion: "v6",
+		seriesBaseVersion: "v6",
+		seriesBaseAxis: axisFingerprint(LABELS),
+	});
+	writerElsewhere();
+	await open();
+	await screen.findByText("Editing in another tab");
+	await user.click(chip("Z1 gas"));
+	const shown = within(await screen.findByRole("region", { name: "Z1 gas" }));
+
+	// Act
+	await user.click(await shown.findByRole("button", { name: "Take over" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			track.mock.calls.filter(([event]) => event === "draft_taken_over"),
+		).toEqual([["draft_taken_over", { from: "series_panel" }]]),
+	);
 });
 
 test("a save whose new version cannot be read ends the panel's wait", async () => {

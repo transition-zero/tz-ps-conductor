@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, type RefObject, useId } from "react";
+import { type ReactNode, type RefObject, useId, useRef } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
 import type { MapKind } from "@/features/map/constants";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { LayersIcon } from "@/ui/icons";
@@ -31,6 +32,13 @@ export function ShowOnMap({
 		<ComponentGlyph glyph={name} className="size-3" />
 	);
 	const store = <StoreGlyph className="size-3" />;
+	// Sent as the menu closes, for the last layer changed: Userpilot drops an event sent
+	// while another of its name waits. Reset names no one layer.
+	const changed = useRef<{ kind: MapKind; shown: boolean } | null>(null);
+	const change = (next: ReadonlySet<MapKind>, kind: MapKind | null) => {
+		changed.current = kind === null ? null : { kind, shown: !next.has(kind) };
+		onHiddenChange(next);
+	};
 	const rows: [MapKind, string, ReactNode][] = [
 		["buses", typeLabel("buses"), glyph("node")],
 		["lines", typeLabel("lines"), glyph("line")],
@@ -43,7 +51,17 @@ export function ShowOnMap({
 		["names", t`Bus names`, glyph("node")],
 	];
 	return (
-		<Popover>
+		<Popover
+			onOpenChange={(open) => {
+				const last = changed.current;
+				changed.current = null;
+				if (open || last === null) return;
+				track("map_layers_changed", {
+					layer: last.kind === "names" ? "bus_names" : last.kind,
+					shown: last.shown ? "yes" : "no",
+				});
+			}}
+		>
 			<PopoverTrigger
 				render={
 					<TooltipButton
@@ -72,7 +90,7 @@ export function ShowOnMap({
 							variant="ghost"
 							size="xs"
 							className="text-muted-foreground"
-							onClick={() => onHiddenChange(new Set())}
+							onClick={() => change(new Set(), null)}
 						>
 							{t`Reset`}
 						</Button>
@@ -95,7 +113,7 @@ export function ShowOnMap({
 										const next = new Set(hidden);
 										if (shown) next.delete(kind);
 										else next.add(kind);
-										onHiddenChange(next);
+										change(next, kind);
 									}}
 								/>
 								{icon}
@@ -107,12 +125,13 @@ export function ShowOnMap({
 								aria-label={t`Only ${label}`}
 								className="text-muted-foreground opacity-0 group-hover/kind:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 								onClick={() =>
-									onHiddenChange(
+									change(
 										new Set(
 											rows
 												.map(([other]) => other)
 												.filter((other) => other !== kind),
 										),
+										kind,
 									)
 								}
 							>

@@ -47,6 +47,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere, withoutWebLocks } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
@@ -1485,6 +1486,73 @@ test("a rename onto a name the new version uses can keep the old name and the ot
 			entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1800 })],
 		}),
 	);
+});
+
+async function openOnTakenName() {
+	current = "v8";
+	storeDraft([
+		update(
+			"Z1 gas",
+			{ name: "Z2 wind", p_nom: 2000 },
+			{ name: "Z1 gas", p_nom: 1800 },
+		),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to move" }),
+	);
+	return { dialog, changes };
+}
+
+const moves = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "changes_moved");
+
+test("Move sends changes_moved with what was renamed and dropped", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { dialog, changes } = await openOnTakenName();
+	await userEvent.click(changes.getByRole("button", { name: "Drop Z1 gas" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
+	expect(moves(track)).toEqual([
+		["changes_moved", { outcome: "moved", renamed: 0, dropped: 1 }],
+	]);
+});
+
+test("Cancel sends changes_moved as cancelled, with the choices made", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { dialog, changes } = await openOnTakenName();
+	await userEvent.click(changes.getByRole("button", { name: "Drop Z1 gas" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(moves(track)).toEqual([
+		["changes_moved", { outcome: "cancelled", renamed: 0, dropped: 1 }],
+	]);
+});
+
+test("Escape sends changes_moved as cancelled", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openOnTakenName();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(moves(track)).toEqual([
+		["changes_moved", { outcome: "cancelled", renamed: 0, dropped: 0 }],
+	]);
 });
 
 // Another tab's draft: Z1 gas raised as here, and Z2 wind's p_nom too.
@@ -4282,6 +4350,7 @@ test("a rename onto a taken name can take the next free name, and the references
 
 test("a created row onto a taken name can take the next free name, and the references to it follow", async () => {
 	// Arrange
+	const track = startUserpilot();
 	current = "v8";
 	serve({
 		rows: {
@@ -4317,6 +4386,9 @@ test("a created row onto a taken name can take the next free name, and the refer
 			],
 		}),
 	);
+	expect(moves(track)).toEqual([
+		["changes_moved", { outcome: "moved", renamed: 1, dropped: 0 }],
+	]);
 });
 
 // The draft renames south to west, then north to south; v8 holds west, and points Z2

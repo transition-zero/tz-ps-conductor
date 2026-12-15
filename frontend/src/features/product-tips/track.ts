@@ -7,6 +7,13 @@ import {
 } from "./events";
 
 const TOKEN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+// Scenario Builder reports to the same Userpilot application, and it already sends
+// some of the same names, such as `project_created`.
+export const EVENT_PREFIX = "cd_";
+
+/** The value, or nothing when a token property would refuse it and so drop the event. */
+export const tokenOrNothing = (value: string): string | undefined =>
+	TOKEN.test(value) ? value : undefined;
 
 type Rest<E extends UsageEventName> = UsageEvents[E] extends undefined
 	? []
@@ -85,10 +92,11 @@ export function track<E extends UsageEventName>(
 			}
 			return;
 		}
+		const name = `${EVENT_PREFIX}${event}`;
 		if (properties === undefined) {
-			userpilot.track(event);
+			userpilot.track(name);
 		} else {
-			userpilot.track(event, checked.payload);
+			userpilot.track(name, checked.payload);
 		}
 	} catch {}
 }

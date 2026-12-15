@@ -50,6 +50,7 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { invalidCells } from "@/features/drafts/utils";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import {
 	cellText,
 	reverts,
@@ -72,6 +73,8 @@ import {
 	type BadCell,
 	SeriesProblems,
 } from "@/features/series/series-problems";
+import { useSeriesEditTracking } from "@/features/series/use-series-edit-tracking";
+import type { TypedVia } from "@/features/series/use-series-writes";
 import { i18n } from "@/i18n";
 import { type CsvTable, parseCsv } from "@/lib/csv";
 import { shownNumber } from "@/lib/format-number";
@@ -171,6 +174,7 @@ interface Editing {
 	write: (
 		typed: Readonly<Typed>,
 		frozen?: Frozen,
+		via?: TypedVia,
 	) => { count: number; landed: Promise<SeriesPageOutcome> };
 	set: (range: CellRange, text: string, frozen: Frozen) => void;
 	revert: (ids: Readonly<Record<string, readonly string[]>>) => void;
@@ -350,6 +354,7 @@ export function SeriesPageValues({
 	});
 	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
 
+	const tracked = useSeriesEditTracking();
 	const editing = useMemo((): Editing | undefined => {
 		if (!editable) return undefined;
 		const byKey = (key: string) =>
@@ -501,6 +506,7 @@ export function SeriesPageValues({
 		const write = (
 			typed: Readonly<Typed>,
 			frozen = freeze(Object.keys(typed)),
+			via: TypedVia = "cell",
 		) => {
 			let settle: (outcome: SeriesPageOutcome) => void = () => {};
 			const landed = new Promise<SeriesPageOutcome>((resolve) => {
@@ -613,6 +619,10 @@ export function SeriesPageValues({
 					settle,
 				},
 			);
+			void landed.then((outcome) => {
+				if (outcome === "stored")
+					tracked({ via, component_type: type, attribute, cells: count });
+			});
 			return { count, landed };
 		};
 		return {
@@ -679,6 +689,7 @@ export function SeriesPageValues({
 		labels,
 		t,
 		shown,
+		tracked,
 	]);
 
 	// The selected components a range write takes: those holding a series, or a static
@@ -966,7 +977,7 @@ export function SeriesPageValues({
 			});
 		if (changed === 0) told();
 		else
-			void into.write(typed).landed.then((outcome) => {
+			void into.write(typed, undefined, "paste").landed.then((outcome) => {
 				if (outcome === "stored") told();
 			});
 		return true;
@@ -1000,6 +1011,7 @@ export function SeriesPageValues({
 			<SeriesPageValuesContext value={editing}>
 				<SeriesPageHoveredContext value={bucket}>
 					<DataGrid<ValueRow>
+						onUsage={trackGrid("series")}
 						ref={ref}
 						aria-label={t`Values`}
 						look="sheet"
@@ -1081,7 +1093,11 @@ export function SeriesPageValues({
 									typed[key] = into;
 									into[cell.rowId] = unguardFormula(cell.text);
 								}
-								const { count, landed } = editing.write(typed);
+								const { count, landed } = editing.write(
+									typed,
+									undefined,
+									"paste",
+								);
 								void landed.then((outcome) => {
 									if (outcome !== "stored" || (dropped === 0 && onStatic === 0))
 										return;
