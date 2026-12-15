@@ -12,7 +12,7 @@ from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.mcp import McpSettings, build_mcp_server
-from tz_ps_models import VersionId
+from tz_ps_models import AuthoringStep, VersionId
 from tz_ps_testing.paths import BACKEND
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow
@@ -40,6 +40,7 @@ class McpContext:
     read_version_id: str = ""
     run: dict[str, Any] = field(default_factory=dict)
     progress: list[float] = field(default_factory=list)
+    earlier_run_id: str = ""
 
 
 @pytest.fixture
@@ -450,6 +451,67 @@ def _(mcp_context: McpContext, workflow: str, project: str, network: str) -> Non
         return mcp_context.run["status"] not in ("queued", "running")
 
     wait_until(has_ended, "the workflow run to end")
+
+
+@when(
+    parsers.parse(
+        'an MCP client runs workflow "{workflow}" of "{project}" again from step "{step_key}" '
+        "and follows the run"
+    )
+)
+def _(mcp_context: McpContext, workflow: str, project: str, step_key: str) -> None:
+    mcp_context.earlier_run_id = mcp_context.run["run_id"]
+    read = _call(mcp_context, "get_workflow", {"project": project, "workflow": workflow})
+    started = _call(
+        mcp_context,
+        "run_workflow",
+        {
+            "project": project,
+            "workflow": workflow,
+            "version_id": read["version_id"],
+            "from_run_id": mcp_context.earlier_run_id,
+            "from_step_key": step_key,
+        },
+    )
+
+    def has_ended() -> bool:
+        mcp_context.run = _call(
+            mcp_context, "get_workflow_run", {"run_id": started["run_id"], "wait_seconds": 50}
+        )
+        return mcp_context.run["status"] not in ("queued", "running")
+
+    wait_until(has_ended, "the workflow run to end")
+
+
+@then(
+    parsers.parse(
+        'the MCP workflow run has succeeded, reusing step "{step_key}" of the run before it'
+    )
+)
+def _(mcp_context: McpContext, step_key: str) -> None:
+    assert mcp_context.run["status"] == "succeeded", mcp_context.run
+    page = _call(mcp_context, "list_workflow_run_steps", {"run_id": mcp_context.run["run_id"]})
+    reused = {row["step_key"]: row["reused_from_run_id"] for row in page["steps"]}
+    assert reused[step_key] == mcp_context.earlier_run_id, reused
+
+
+@then(
+    parsers.parse(
+        'the MCP output of step "{step_key}" names the version of network "{network}" of '
+        '"{project}" that the run wrote'
+    )
+)
+def _(mcp_context: McpContext, step_key: str, network: str, project: str) -> None:
+    run_id = mcp_context.run["run_id"]
+    output = _call(
+        mcp_context, "read_workflow_step_output", {"run_id": run_id, "step_key": step_key}
+    )
+    named = output["value"]
+    record = Project.get(project).get_network_record(
+        network, version_id=VersionId(named["version_id"])
+    )
+    assert (named["project"], named["name"]) == (project, network)
+    assert record.version.authoring_step == AuthoringStep(workflow_run_id=run_id, step_key=step_key)
 
 
 @then(parsers.parse("the MCP workflow run has succeeded with {count:d} steps"))

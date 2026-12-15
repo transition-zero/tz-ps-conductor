@@ -288,11 +288,24 @@ run has not reached. list_workflow_run_steps lists what the run recorded, and
 list_workflow_runs finds a run whose id you do not hold. cancel_workflow_run stops a run
 before its next step.
 
+A run from a step starts from a step of an ended run of the same workflow, and reuses what
+that run recorded before the step: send `from_run_id` and `from_step_key` together, with the
+key from list_workflow_run_steps on that run. An input left out takes that run's value.
+`solve_params` left out takes that run's, and `{{}}` clears them.
+
+read_workflow_step_output reads the first rows of one step's output, as the editor's Output
+tab shows them: `value` holds its plain values, and `tables` each network it holds. A
+solve step's `value` holds the `run_id` of its solve, whose log get_run reads; a save
+step's names the network version it wrote, whose results get_results_summary reads. A step
+that did not end with an output has none, and its status and detail in
+list_workflow_run_steps say why. A run's outputs are deleted a cache time after their last
+read.
+
 ## Step keys
 
 `up_to` names the step, the pass or the loop a run stops after, by its step key; the run
-then ends `stopped`. A key is built from the form, so you can name one before any run has
-recorded it:
+then ends `stopped`. `from_step_key` and read_workflow_step_output take a key too. A key
+is built from the form, so you can name one before any run has recorded it:
 
 - a node's key is its id, preceded by `<loop id>/<pass>/` for each loop around it and by
   `<call key>/` for each call around it, as `top-up-loop/2/top-up/add-gas-change`;

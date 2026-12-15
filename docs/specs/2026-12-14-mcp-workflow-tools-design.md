@@ -146,7 +146,7 @@ The answer is described under "What a write answers".
 | `list_workflow_runs` | READ_ONLY | `project`, `workflow?`, `is_in_flight = false`, `limit`, `offset` | One page of runs, newest first. |
 | `list_workflow_run_steps` | READ_ONLY | `run_id`, `limit`, `offset` | One page of `GET /workflow-runs/{id}/steps`: `step_key`, `status`, times, `detail`, `item`, `reused_from_run_id`. |
 | `cancel_workflow_run` | `CANCELS` | `run_id` | The run, as `cancel_run` answers a solve. |
-| `read_workflow_step_output` | READ_ONLY | `run_id`, `step_key` | The step's preview, as `GET /workflow-runs/{id}/preview` answers it: `value`, `is_cut`, `tables`, cut to the response cap. |
+| `read_workflow_step_output` | READ_ONLY | `run_id`, `step_key` | The step's preview, as `GET /workflow-runs/{id}/preview` answers it: `value`, `is_cut`, `tables`, cut to the response cap, with `run_id`, `step_key` and `tables_total`. |
 
 That is 16 tools, beside the 31 the server has: 47. Decision 1 A would make it 24 (55).
 
@@ -507,7 +507,7 @@ not the 412's `detail`.
 The workflow errors join `_REFUSALS`: `WorkflowNotFoundError`,
 `WorkflowAlreadyExistsError`, `WorkflowChangedError`, `WorkflowRunInProgressError`,
 `WorkflowRunNotFoundError`, `InvalidRunValuesError`, `IdempotencyConflictError`,
-`StepKeyNotFoundError`, the four `Earlier…` errors, `InvalidWorkflowError`,
+`StepKeyNotFoundError`, the four `Earlier…` errors, `LoopItemChangedError`, `InvalidWorkflowError`,
 `UnreadableWorkflowError`, `WorkflowRunUnreadableError`, the step-not-available errors and
 the preview's not-found, not-kept and expired errors.
 
@@ -561,8 +561,9 @@ step; the agent takes the key from `list_workflow_run_steps` on the earlier run.
 ## Step outputs
 
 `read_workflow_step_output` answers the preview the editor's Output tab shows, cut to
-`mcp.max_response_bytes` with `ResponseCap.build_result_within_cap`, which drops table rows
-first and says so with `is_cut`. A step that did not end with an output, a run whose
+`mcp.max_response_bytes`: each table loses rows from its end, then whole tables go from the
+end, and `is_cut` says so; `tables_total` counts the preview's tables. An output too large
+without any table is refused, naming its size and the cap. A step that did not end with an output, a run whose
 outputs the cache deleted, and a run whose code the server cannot read are refused with
 the preview route's details. A Save step's output names the network version it wrote, and
 the instructions send the agent to `get_results_summary` for a solved one.
@@ -926,7 +927,7 @@ Rows the tools find. A rung that finds another adds it here in the same PR.
 | 2 | Refusal `position` and `end` (editor row 19) | Missing; the message holds the position | later |
 | 3 | A run names `from_run_id`, `up_to` and `from_step_key` (editor rows 14 and 40) | Missing; `get_workflow_run` cannot say a run was a run from a step | later |
 | 4 | A rename that writes no version (editor row 42) | Missing over HTTP; Decision 7 B would use the library's `rename` | later |
-| 5 | A solve step's record names the solve run it started, so `get_run` reads its log | The record names none. The step's output does (`SolveResult.run_id`), so `read_workflow_step_output` answers it and `get_run` reads that run's log | 4 |
+| 5 | A solve step's record names the solve run it started, so `get_run` reads its log | The record names none. The step's output does (`SolveResult.run_id`): `read_workflow_step_output` answers it in `value`, and `get_run` reads that run's log. Answered | 4 |
 | 6 | A tool for `list_saved_step_outputs` | Not offered; parity gap | later |
 | 7 | The form of a run whose version no project stores (`get_workflow_run_graph`) | Not offered; parity gap | later |
 | 8 | The HTTP start checks `If-Match` before `Idempotency-Key`, so a retry after a save answers 412 | Present over HTTP; the tool checks the key first | later |

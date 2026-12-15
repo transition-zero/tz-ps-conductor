@@ -293,3 +293,11 @@ class NoRoomForNodesError(McpError):
             "a response may hold; read the run without with_nodes, or raise "
             "mcp.max_response_bytes"
         )
+
+
+class StepOutputTooLargeError(McpError):
+    def __init__(self, step_key: str, size: int, cap: int) -> None:
+        super().__init__(
+            f"the output of step {step_key!r} is {size} bytes without its tables, over the "
+            f"{cap} a response may hold; raise mcp.max_response_bytes"
+        )

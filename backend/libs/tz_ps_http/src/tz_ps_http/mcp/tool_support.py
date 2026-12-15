@@ -41,9 +41,13 @@ from tz_ps_workflow import (
     EarlierRunNotStoredError,
     EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
+    LoopItemChangedError,
     ProjectWorkflows,
     StepKeyNotFoundError,
+    StepOutputExpiredError,
+    StepOutputNotKeptError,
     StepPackageBrokenError,
+    StepPreviewNotFoundError,
     UnannouncedStepModuleError,
     UnknownStepError,
 )
@@ -67,6 +71,7 @@ from tz_ps_http.mcp.errors import (
     StorageTooSlowError,
     TooManyValuesError,
 )
+from tz_ps_http.problems import find_problem
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CREATES = ToolAnnotations(
@@ -132,6 +137,10 @@ _REFUSALS = (
     EarlierRunNotStoredError,
     EarlierRunOfAnotherWorkflowError,
     EarlierOutputNotFoundError,
+    LoopItemChangedError,
+    StepPreviewNotFoundError,
+    StepOutputNotKeptError,
+    StepOutputExpiredError,
 )
 
 
@@ -328,6 +337,9 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         ) from failure
     if isinstance(failure, InvalidRunValuesError):
         raise ToolError(_build_run_values_message(failure)) from failure
+    if isinstance(failure, StepOutputExpiredError | StepOutputNotKeptError):
+        # The library's message tells a Python caller to save an output, which no tool does.
+        raise ToolError(_build_problem_detail(failure)) from failure
     if isinstance(failure, WorkflowRunInProgressError):
         raise ToolError(
             f"{failure} get_workflow_run follows it, and cancel_workflow_run stops it."
@@ -338,6 +350,11 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
     else:
         message = str(failure)
     raise ToolError(message) from failure
+
+
+def _build_problem_detail(failure: Exception) -> str:
+    problem = find_problem(failure)
+    return str(failure) if problem is None else problem.detail(failure)
 
 
 def _build_run_values_message(failure: InvalidRunValuesError) -> str:

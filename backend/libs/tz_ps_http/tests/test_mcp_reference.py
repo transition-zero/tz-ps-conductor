@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 from mcp import Client, MCPError
 from mcp.types import TextContent, TextResourceContents
 from tz_ps_http.app import build_app
-from tz_ps_models import Framework, FrameworkGuide
+from tz_ps_models import Framework, FrameworkGuide, WorkflowRunRequest
 from tz_ps_runner import Runner
 
 from tz_ps_conductor import Network, Project
-from tz_ps_conductor.dependencies import get_runner
+from tz_ps_conductor.dependencies import get_runner, get_workflow_run_store
 
 Ask = Callable[[Callable[[Client], Awaitable[Any]]], Any]
 
@@ -175,7 +175,62 @@ def test_the_prompts_are_listed_with_their_arguments(ask_mcp: Ask) -> None:
         "build_network_from_csvs": [("files", True), ("framework", True), ("project", False)],
         "explain_solve": [("project", True), ("network", True), ("version_id", False)],
         "import_network_file_prompt": [("file", True), ("framework", True), ("project", True)],
+        "build_workflow": [("project", True), ("goal", True)],
+        "explain_workflow_run": [("run_id", True)],
     }
+
+
+@pytest.mark.parametrize(
+    ("prompt", "arguments", "given", "tools_named"),
+    [
+        (
+            "build_workflow",
+            {"project": "Demo", "goal": "raise gas until the solve is feasible"},
+            ["'Demo'", "raise gas until the solve is feasible"],
+            {
+                "list_workflows",
+                "check_workflow",
+                "create_workflow",
+                "run_workflow",
+                "get_workflow_run",
+                "read_workflow_step_output",
+            },
+        ),
+        (
+            "explain_workflow_run",
+            {"run_id": "held-run"},
+            ["'held-run'"],
+            {
+                "get_workflow_run",
+                "list_workflow_run_steps",
+                "read_workflow_step_output",
+                "get_run",
+                "get_results_summary",
+            },
+        ),
+    ],
+)
+def test_a_workflow_prompt_names_what_it_was_given_and_the_tools_it_takes(
+    ask_mcp: Ask,
+    prompt: str,
+    arguments: dict[str, str],
+    given: list[str],
+    tools_named: set[str],
+) -> None:
+    # Arrange
+    _write_a_workflow_run("held-run")
+
+    async def list_tool_names(client: Client) -> list[str]:
+        return [tool.name for tool in (await client.list_tools()).tools]
+
+    listed = ask_mcp(list_tool_names)
+
+    # Act
+    text = _render(ask_mcp, prompt, arguments)
+
+    # Assert
+    assert [argument for argument in given if argument not in text] == []
+    assert {name for name in listed if re.search(rf"\b{name}\b", text)} == tools_named
 
 
 def _render(ask_mcp: Ask, prompt: str, arguments: dict[str, str]) -> str:
@@ -185,6 +240,14 @@ def _render(ask_mcp: Ask, prompt: str, arguments: dict[str, str]) -> str:
         return message.content.text
 
     return str(ask_mcp(render))
+
+
+def _write_a_workflow_run(run_id: str) -> None:
+    get_workflow_run_store().create(
+        run_id,
+        WorkflowRunRequest(project="Demo", workflow_name="any", code_hash="0" * 64, values={}),
+        executor_id="notebook",
+    )
 
 
 def _save_empty_network(project: str, network: str, framework: str) -> None:
@@ -295,6 +358,7 @@ def test_a_prompt_about_a_network_on_another_framework_holds_nothing_of_pypsa(
             "framework 'Nonesuch'",
         ),
         ("explain_solve", {"project": "Nowhere", "network": "zonal"}, "Nowhere"),
+        ("explain_workflow_run", {"run_id": "no-such-run"}, "'no-such-run'"),
     ],
 )
 def test_a_prompt_about_an_unknown_framework_or_network_is_refused_naming_it(
@@ -366,7 +430,12 @@ def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: As
         )
 
     instructions, templates, resources = ask_mcp(read)
-    prompt = _render(ask_mcp, "build_network_from_csvs", {"files": "a.csv", "framework": "PyPSA"})
+    _write_a_workflow_run("held-run")
+    prompts = [
+        _render(ask_mcp, "build_network_from_csvs", {"files": "a.csv", "framework": "PyPSA"}),
+        _render(ask_mcp, "build_workflow", {"project": "Demo", "goal": "solve"}),
+        _render(ask_mcp, "explain_workflow_run", {"run_id": "held-run"}),
+    ]
     served = [
         re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(template)) + "$")
         for template in templates
@@ -375,7 +444,7 @@ def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: As
     # Act
     named = {
         uri.rstrip(".,;:")
-        for text in (instructions, prompt)
+        for text in (instructions, *prompts)
         for uri in re.findall(r"conductor://[^\s]+", text)
     }
 
