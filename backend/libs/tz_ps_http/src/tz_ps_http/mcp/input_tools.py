@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
 from collections.abc import Sequence
 from typing import Annotated, TypedDict
 
@@ -18,6 +17,7 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.version_comparison import WeightingSummary, build_weighting_summary
 from tz_ps_http.mcp.result_tools import MAX_NAMED_ROWS, MAX_TIMESTEP_PAGE
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
@@ -28,8 +28,6 @@ from tz_ps_http.mcp.tool_support import (
     raise_refusals_as_tool_errors,
 )
 from tz_ps_http.schemas import MAX_PAGE_LIMIT
-
-_COUNTED_VALUES = 5
 
 
 class HeldConstraint(TypedDict):
@@ -67,9 +65,12 @@ class CountedValue(TypedDict):
     count: int
 
 
-class Weighting(TypedDict):
+class WeightingCounts(TypedDict):
     counts: list[CountedValue]
     other_count: int
+
+
+class Weighting(WeightingCounts):
     values: list[float] | None
 
 
@@ -258,12 +259,18 @@ def _read_model_without_components(
     ).results_model
 
 
-def _build_weighting(held: Sequence[float], offset: int, count: int) -> Weighting:
-    counted = Counter(held).most_common()
+def build_weighting_counts(summary: WeightingSummary) -> WeightingCounts:
     return {
         "counts": [
-            {"value": value, "count": timesteps} for value, timesteps in counted[:_COUNTED_VALUES]
+            {"value": counted.value, "count": counted.snapshots} for counted in summary.values
         ],
-        "other_count": sum(timesteps for _, timesteps in counted[_COUNTED_VALUES:]),
-        "values": None if len(counted) <= 1 else list(held[offset : offset + count]),
+        "other_count": summary.other_snapshots,
+    }
+
+
+def _build_weighting(held: Sequence[float], offset: int, count: int) -> Weighting:
+    summary = build_weighting_summary(held)
+    return {
+        **build_weighting_counts(summary),
+        "values": None if len(summary.values) <= 1 else list(held[offset : offset + count]),
     }

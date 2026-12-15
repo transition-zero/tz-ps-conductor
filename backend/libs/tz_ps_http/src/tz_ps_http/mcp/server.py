@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
+from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
-from pydantic import Field
+from pydantic import Field, with_config
 from tz_ps_models import (
     ComponentSelection,
     ComponentType,
@@ -78,6 +79,7 @@ from tz_ps_http.mcp.errors import (
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
 from tz_ps_http.mcp.input_tools import add_input_tools
+from tz_ps_http.mcp.map_tools import add_map_tools, add_map_view, build_map_view_uri
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
 from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
@@ -128,14 +130,15 @@ _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportS
 class McpSettings:
     """``import_folder`` is the one folder a tool reads a file from, and ``export_folder``
     the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``.
-    ``chart_view`` is the HTML of the view show_chart binds, or None for no view.
-    ``allows_deletes`` is ``mcp.allow_deletes``: delete_network is a tool only while it
-    is true."""
+    ``chart_view`` is the HTML of the view show_chart binds, and ``map_view`` of the view
+    show_map binds; None is no view. ``allows_deletes`` is ``mcp.allow_deletes``:
+    delete_network is a tool only while it is true."""
 
     import_folder: Path
     export_folder: Path
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
     chart_view: str | None = None
+    map_view: str | None = None
     allows_deletes: bool = False
 
 
@@ -238,6 +241,7 @@ class SeriesToWrite(TypedDict):
     scale: NotRequired[float]
 
 
+@with_config(extra="forbid")
 class SeriesFileToRead(TypedDict):
     path: str
     type: str
@@ -261,10 +265,15 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     server = RefusalServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
-        extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
+        extensions=_build_extensions(settings),
     )
     cap = ResponseCap(settings.max_response_bytes)
     add_chart_tools(server, cap, has_view=settings.chart_view is not None)
+    add_map_tools(
+        server,
+        cap,
+        view_uri=None if settings.map_view is None else build_map_view_uri(settings.map_view),
+    )
     frameworks = cast(
         "type[StrEnum]",
         StrEnum("FrameworkName", {name: name for name in Framework.list_framework_names()}),
@@ -770,6 +779,16 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     return server
 
 
+def _build_extensions(settings: McpSettings) -> list[Apps]:
+    """One ``Apps`` for both views: a server takes one extension of a kind."""
+    if settings.chart_view is None and settings.map_view is None:
+        return []
+    apps = Apps() if settings.chart_view is None else build_chart_apps(settings.chart_view)
+    if settings.map_view is not None:
+        add_map_view(apps, settings.map_view)
+    return [apps]
+
+
 def _build_instructions(settings: McpSettings) -> str:
     return (
         "Read and build the projects and networks a modeller keeps in Conductor on this "
@@ -854,6 +873,11 @@ def _build_instructions(settings: McpSettings) -> str:
         "two versions, call show_chart one time for each version_id. No tool writes one "
         "chart as a file, and none gives a link to a chart in Conductor's UI; the "
         "Visualisation tab of that UI exports a chart the user makes there. "
+        "To show where a network's components are: show_map, which in a client that shows "
+        "views draws the map as Conductor's UI does, and answers what the map could not "
+        "place. Write the text that introduces the map before its call and what the map "
+        "shows after it, and tell the user each component the map leaves out. Do not "
+        "draw a map of your own. "
         f"export_results then get_export writes a solved version into {settings.export_folder}. "
         "When an import is refused, tell the user each problem get_import answers. When a "
         "change to the file would let it import, offer the change and say what the network "
