@@ -53,6 +53,30 @@ describe("draft history", () => {
 		expect(history.past).toEqual([form("a")]);
 	});
 
+	test("drops the undo step when a burst of edits ends on its starting form", () => {
+		// Act
+		const [draft, history] = edits(["b", "a"], "name", (index) =>
+			index === 0 ? 0 : 100,
+		);
+
+		// Assert
+		expect(draft).toEqual({ form: form("a"), edits: 0 });
+		expect(history.past).toEqual([]);
+	});
+
+	test("typing on after a burst returned to its start is a new undo step", () => {
+		// Act
+		const [draft, history] = edits(
+			["b", "a", "c"],
+			"name",
+			(index) => index * 100,
+		);
+
+		// Assert
+		expect(draft).toEqual({ form: form("c"), edits: 1 });
+		expect(history.past).toEqual([form("a")]);
+	});
+
 	test.each([
 		["after 1.5 s", "name", "name", 1500],
 		["under another key", "name", "other", 10],
