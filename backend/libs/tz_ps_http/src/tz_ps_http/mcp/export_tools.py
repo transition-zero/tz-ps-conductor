@@ -6,6 +6,8 @@ import re
 import shutil
 import time
 import uuid
+from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -81,7 +83,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         network: str,
         component_type: str,
         attribute: str,
-        component_names: list[str] | None = None,
+        component_names: Annotated[list[str], Field(min_length=1)] | None = None,
         version_id: str | None = None,
     ) -> SeriesFile:
         """Write one input ``attribute``'s series of one ``component_type`` as a CSV file
@@ -93,7 +95,8 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
         attribute; a component named that holds none has an empty column.
         ``version_id`` omitted reads the current version. The server names the file for
         the network, its version number, the type and the attribute, then an id, in a
-        folder for its project, and a later call for the same four replaces the file.
+        folder for its project. A later call replaces the file only when it reads the
+        same version and asks for the same components.
         Name the file to the user by the network, version, type and attribute; give the
         ``path`` only when the user asks where the file is. write_series reads such a
         file from the import folder. export_results writes a whole solved network
@@ -119,10 +122,12 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
             )
             if not names:
                 raise NoSeriesToExportError(network, declared.name, attribute)
+            digest = _build_export_digest(
+                owner.name, network, record.version.version_id, component_names
+            )
             name = (
                 f"{_build_safe_name(network)}-v{record.version.version_number}-"
-                f"{declared.url_token}-{_build_safe_name(attribute)}-"
-                f"{_build_network_digest(owner.name, network)}.csv"
+                f"{declared.url_token}-{_build_safe_name(attribute)}-{digest}.csv"
             )
             file = export_folder / _build_safe_name(owner.name) / name
             file.parent.mkdir(exist_ok=True)
@@ -136,8 +141,8 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
                 version_id=record.version.version_id,
             )
             try:
-                with part.open("xb") as target:
-                    for chunk in written.iterate_csv():
+                with part.open("xb") as target, closing(written.iterate_csv()) as chunks:
+                    for chunk in chunks:
                         target.write(chunk)
                 part.replace(file)
             except BaseException:
@@ -284,10 +289,14 @@ def _write_export_file(
     return file
 
 
-def _build_network_digest(project: str, network: str) -> str:
-    """Two networks never share a file: ``_build_safe_name`` gives ``a:b`` and ``a_b`` one
-    name, and a disk that ignores case gives ``Coast`` and ``coast`` one file."""
-    identity = json.dumps([project, network]).encode("utf-8")
+def _build_export_digest(
+    project: str, network: str, version_id: str, component_names: Sequence[str] | None
+) -> str:
+    """Two exports of different values never share a file: ``_build_safe_name`` gives
+    ``a:b`` and ``a_b`` one name, a disk that ignores case gives ``Coast`` and ``coast``
+    one file, and two versions saved on one parent hold one number."""
+    names = None if component_names is None else list(component_names)
+    identity = json.dumps([project, network, version_id, names]).encode("utf-8")
     return hashlib.sha256(identity).hexdigest()[:8]
 
 

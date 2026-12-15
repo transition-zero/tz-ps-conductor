@@ -50,6 +50,8 @@ from tz_ps_pypsa.run_warnings import build_run_warnings
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 from tz_ps_pypsa.starting_views import read_starting_views
 
+_EXTENDABLE_SWITCHES = ("p_nom_extendable", "s_nom_extendable", "e_nom_extendable")
+
 
 class PyPSAFramework(Framework):
     @property
@@ -122,6 +124,15 @@ class PyPSAFramework(Framework):
     @property
     def part_year_cost_attribute(self) -> str | None:
         return "overnight_cost"
+
+    @property
+    def unscaled_cost_attribute(self) -> str | None:
+        return "capital_cost"
+
+    def is_extendable(self, component: ComponentModel) -> bool:
+        if getattr(component, "active", None) is False:
+            return False
+        return any(getattr(component, switch, None) is True for switch in _EXTENDABLE_SWITCHES)
 
     @property
     def has_curve_start_rule(self) -> bool:
