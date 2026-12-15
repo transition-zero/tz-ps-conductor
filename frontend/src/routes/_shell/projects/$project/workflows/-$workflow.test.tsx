@@ -1,5 +1,6 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
+	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -23,6 +24,7 @@ import {
 	screen,
 	userEvent,
 	waitFor,
+	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
 import { holdElsewhere } from "@/test/web-locks";
@@ -83,6 +85,12 @@ const version = (name: string) => ({
 const storedWorkflow = (name: string) =>
 	storedWorkflowOf(name, EMPTY_WORKFLOW(name));
 
+const listed = (name: string) => ({
+	name,
+	version: version(name),
+	latest_run: null,
+});
+
 const draftWorkflow = (project: string, name: string) =>
 	useWorkflowDrafts
 		.getState()
@@ -132,7 +140,7 @@ test("opens a new draft with Unsaved on the bar and no workspace tabs", async ()
 	expect(await screen.findByText("Unsaved")).toBeVisible();
 	expect(
 		screen.getByRole("button", {
-			name: "Workflow sweep-carbon-price, switch workflow",
+			name: "Workflow sweep-carbon-price, switch network or workflow",
 		}),
 	).toBeVisible();
 	expect(screen.queryByRole("navigation", { name: "Workspace" })).toBeNull();
@@ -257,7 +265,7 @@ test("opens a stored workflow", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas, switch workflow",
+			name: "Workflow raise-gas, switch network or workflow",
 		}),
 	).toBeVisible();
 	expect(screen.queryByText("Unsaved")).toBeNull();
@@ -343,7 +351,7 @@ test("answers not found for a workflow deleted while another was open", async ()
 		params: { project: "Demo", workflow: "retire-coal" },
 	});
 	await screen.findByRole("button", {
-		name: "Workflow retire-coal, switch workflow",
+		name: "Workflow retire-coal, switch network or workflow",
 	});
 	server.use(
 		getGetWorkflowMockHandler(({ params }) => {
@@ -542,7 +550,7 @@ test("reads a workflow afresh on Try again after a failed read on returning to i
 		params: { project: "Demo", workflow: "retire-coal" },
 	});
 	await screen.findByRole("button", {
-		name: "Workflow retire-coal, switch workflow",
+		name: "Workflow retire-coal, switch network or workflow",
 	});
 	failing = true;
 	await router.navigate({
@@ -684,7 +692,7 @@ test("lists a stored workflow and an unsaved draft of its name as two entries in
 	// Act
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas, switch workflow",
+			name: "Workflow raise-gas, switch network or workflow",
 		}),
 	);
 
@@ -715,7 +723,7 @@ test("lists the drafts in the crumb switcher when the workflows cannot be read",
 	// Act
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas, switch workflow",
+			name: "Workflow raise-gas, switch network or workflow",
 		}),
 	);
 
@@ -737,50 +745,87 @@ test("says the workflows could not be read beside a search no draft matches", as
 	await open("raise-gas", "?draft=true");
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas, switch workflow",
+			name: "Workflow raise-gas, switch network or workflow",
 		}),
 	);
 
 	// Act
 	await userEvent.type(
-		await screen.findByRole("searchbox", { name: "Search workflows" }),
+		await screen.findByRole("searchbox", {
+			name: "Search networks and workflows",
+		}),
 		"sweep",
 	);
 
 	// Assert
-	expect(await screen.findByText("No workflows match “sweep”")).toBeVisible();
+	expect(
+		await screen.findByText("No networks or workflows match “sweep”"),
+	).toBeVisible();
 	expect(screen.getByText("Could not load the workflows")).toBeVisible();
 });
 
-test.each([
-	["none", () => ({ items: [] }), "No workflows yet"],
-	[
-		"a failed read",
-		() => {
+test("the crumb switcher keeps the networks beside a failed workflows read", async () => {
+	// Arrange
+	server.use(
+		getListWorkflowsMockHandler(() => {
 			throw problem(500, "The store is down.");
-		},
-		"Could not load the workflows",
-	],
-])(
-	"says so in the crumb switcher with %s to list",
-	async (_, answer, message) => {
-		// Arrange
-		server.use(getListWorkflowsMockHandler(answer));
-		serveStored("raise-gas");
-		await open("raise-gas");
+		}),
+		getListNetworksMockHandler({
+			items: [getGetNetworkResponseMock({ project: "Demo", name: "zonal" })],
+		}),
+	);
+	serveStored("raise-gas");
+	await open("raise-gas");
 
-		// Act
-		await userEvent.click(
-			await screen.findByRole("button", {
-				name: "Workflow raise-gas, switch workflow",
-			}),
-		);
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas, switch network or workflow",
+		}),
+	);
 
-		// Assert
-		expect(await screen.findByText(message)).toBeVisible();
-		expect(screen.queryByText(/No workflows match/)).toBeNull();
-	},
-);
+	// Assert
+	expect(await screen.findByText("Could not load the workflows")).toBeVisible();
+	expect(screen.getByRole("menuitem", { name: "zonal" })).toBeVisible();
+	expect(screen.queryByText(/match/)).toBeNull();
+});
+
+test("the workflow crumb lists the networks with the workflows", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler({
+			items: [getGetNetworkResponseMock({ project: "Demo", name: "zonal" })],
+		}),
+		getListWorkflowsMockHandler({
+			items: [listed("raise-gas"), listed("retire-coal")],
+		}),
+	);
+	serveStored("raise-gas");
+	await open("raise-gas");
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Workflow raise-gas, switch network or workflow",
+		}),
+	);
+	const menu = within(await screen.findByRole("menu"));
+	await menu.findByRole("menuitem", { name: "retire-coal" });
+
+	// Assert
+	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
+		[
+			"zonal",
+			"raise-gas",
+			"retire-coal",
+			"All networks and workflows in this project",
+			"New workflow",
+		],
+	);
+
+	expect(menu.getByRole("menuitem", { name: "zonal" })).toHaveAttribute(
+		"href",
+		"/projects/Demo/networks/zonal",
+	);
+});
 
 test("offers no New workflow in the crumb switcher where workflows are unavailable", async () => {
 	// Arrange
@@ -799,7 +844,7 @@ test("offers no New workflow in the crumb switcher where workflows are unavailab
 	// Act
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas, switch workflow",
+			name: "Workflow raise-gas, switch network or workflow",
 		}),
 	);
 

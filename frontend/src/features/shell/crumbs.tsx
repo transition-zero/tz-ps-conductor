@@ -58,6 +58,7 @@ import {
 	CheckIcon,
 	ChevronDownIcon,
 	CopyIcon,
+	CustomNetwork,
 	FolderOpenIcon,
 	FoldersIcon,
 	HistoryIcon,
@@ -65,6 +66,7 @@ import {
 	type LucideIcon,
 	PlusIcon,
 	SearchIcon,
+	WorkflowIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -88,6 +90,7 @@ function Switcher({
 	footer,
 	title,
 	container,
+	wide = false,
 }: {
 	id?: string;
 	trigger: ReactNode;
@@ -104,6 +107,7 @@ function Switcher({
 	children?: ReactNode;
 	footer: FooterItem[];
 	container?: RefObject<HTMLElement | null>;
+	wide?: boolean;
 }) {
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
@@ -124,7 +128,7 @@ function Switcher({
 				<DropdownMenuContent
 					variant="elevated"
 					container={container}
-					className="flex w-80 flex-col"
+					className={cn("flex w-80 flex-col", wide && "w-88")}
 				>
 					{search !== undefined && (
 						<div className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-background px-3">
@@ -309,47 +313,136 @@ export function ProjectCrumb({
 	);
 }
 
-function NetworkList({
+// The place the crumb stands on, marked with a check among the project's items.
+type Here =
+	| { kind: "network"; name: string; savingTo?: string }
+	| { kind: "workflow"; name: string; opensDraft: boolean };
+
+function ProjectItems({
 	project,
-	name,
-	savingTo,
+	here,
+	available,
 	query,
 }: {
 	project: string;
-	name: string;
-	savingTo?: string;
+	here: Here;
+	available: boolean;
 	query: string;
 }) {
 	const { t } = useLingui();
 	const place = useCurrentPlace();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const { data } = useQuery(
+	const networks = useQuery(
 		getListNetworksQueryOptions(project, {
 			query: { refetchInterval: pollListsWhileMcpServed(capabilities) },
 		}),
+	).data;
+	const workflows = useQuery(
+		getListWorkflowsQueryOptions(project, { query: { enabled: available } }),
 	);
-	if (data === undefined) return null;
+	const drafts = useWorkflowDrafts((state) => state.drafts);
+	const failed = available && workflows.isError && workflows.data === undefined;
+	const workflowsRead = available && (workflows.data !== undefined || failed);
+	if (networks === undefined && !workflowsRead) return null;
 	// The list holds the old name until the rename writes the new one in.
-	const current = data.items.some((network) => network.name === name)
-		? name
-		: savingTo;
-	const listed = data.items.filter((network) => matches(network.name, query));
-	if (listed.length === 0) {
-		return <NoMatch>{t`No networks match “${query.trim()}”`}</NoMatch>;
-	}
+	const currentNetwork =
+		here.kind !== "network"
+			? undefined
+			: networks?.items.some((network) => network.name === here.name)
+				? here.name
+				: here.savingTo;
+	const listedNetworks = (networks?.items ?? []).filter((network) =>
+		matches(network.name, query),
+	);
+	const listedWorkflows = workflowsRead
+		? [
+				...unversionedDraftNames(drafts, project).map((name) => ({
+					name,
+					draft: true,
+				})),
+				...storedWorkflowNames(workflows.data?.items ?? []).map((name) => ({
+					name,
+					draft: false,
+				})),
+			].filter((each) => matches(each.name, query))
+		: [];
+	const searched = query.trim();
 	return (
 		<>
-			{listed.map((network) => (
+			{listedNetworks.length + listedWorkflows.length === 0 &&
+				searched !== "" && (
+					<NoMatch>
+						{available
+							? t`No networks or workflows match “${searched}”`
+							: t`No networks match “${searched}”`}
+					</NoMatch>
+				)}
+			{listedNetworks.map((network) => (
 				<DropdownMenuItem
-					key={network.name}
+					key={`network/${network.name}`}
 					render={<Link {...placeLink(project, network.name, null, place)} />}
 				>
+					{available && <CustomNetwork />}
 					<span className="min-w-0 flex-1 truncate">{network.name}</span>
-					{network.name === current && <CheckIcon />}
+					{network.name === currentNetwork && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
+			{listedWorkflows.map((each) => (
+				<DropdownMenuItem
+					key={`workflow/${each.draft}/${each.name}`}
+					render={
+						<Link
+							to="/projects/$project/workflows/$workflow"
+							params={{ project, workflow: each.name }}
+							search={each.draft ? { draft: true } : {}}
+						/>
+					}
+				>
+					<WorkflowIcon />
+					<span className="min-w-0 flex-1 truncate">{each.name}</span>
+					{each.draft && (
+						<span className="text-xs text-muted-foreground">{t`Unsaved`}</span>
+					)}
+					{here.kind === "workflow" &&
+						each.name === here.name &&
+						each.draft === here.opensDraft && <CheckIcon />}
+				</DropdownMenuItem>
+			))}
+			{failed && <NoMatch>{t`Could not load the workflows`}</NoMatch>}
 		</>
 	);
+}
+
+// Both crumbs list the project's networks and, where the server runs them, its workflows.
+function useProjectItemsWords(project: string) {
+	const { t } = useLingui();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const available = workflowsAvailable(capabilities.data);
+	return {
+		available,
+		search: available ? t`Search networks and workflows` : t`Search networks`,
+		footer: available
+			? [
+					{
+						label: t`All networks and workflows in this project`,
+						Icon: FolderOpenIcon,
+						link: <Link to="/projects/$project" params={{ project }} />,
+					},
+					{
+						label: t`New workflow`,
+						Icon: PlusIcon,
+						link: null,
+						onSelect: () => useNewWorkflow.getState().open(project),
+					},
+				]
+			: [
+					{
+						label: t`All networks in this project`,
+						Icon: FolderOpenIcon,
+						link: <Link to="/projects/$project" params={{ project }} />,
+					},
+				],
+	};
 }
 
 export function NetworkCrumb({
@@ -367,6 +460,7 @@ export function NetworkCrumb({
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
 	const savingTo = useNameBeingSaved(project, inUrl);
+	const words = useProjectItemsWords(project);
 	const name = savingTo ?? inUrl;
 	if (quiet)
 		return (
@@ -382,7 +476,11 @@ export function NetworkCrumb({
 	return (
 		<>
 			<Switcher
-				label={t`Network ${name}, switch network`}
+				label={
+					words.available
+						? t`Network ${name}, switch network or workflow`
+						: t`Network ${name}, switch network`
+				}
 				title={name}
 				container={container}
 				className="max-w-90"
@@ -392,82 +490,19 @@ export function NetworkCrumb({
 						<ChevronDownIcon className="size-4 shrink-0" />
 					</>
 				}
-				search={t`Search networks`}
+				search={words.search}
 				query={{ value: query, onValueChange: setQuery }}
-				footer={[
-					{
-						label: t`All networks in this project`,
-						Icon: FolderOpenIcon,
-						link: <Link to="/projects/$project" params={{ project }} />,
-					},
-				]}
+				footer={words.footer}
+				wide
 			>
-				<NetworkList
+				<ProjectItems
 					project={project}
-					name={inUrl}
-					savingTo={savingTo}
+					here={{ kind: "network", name: inUrl, savingTo }}
+					available={words.available}
 					query={query}
 				/>
 			</Switcher>
 			<Slash />
-		</>
-	);
-}
-
-function WorkflowList({
-	project,
-	name,
-	opensDraft,
-	query,
-}: {
-	project: string;
-	name: string;
-	opensDraft: boolean;
-	query: string;
-}) {
-	const { t } = useLingui();
-	const { data, isError } = useQuery(getListWorkflowsQueryOptions(project));
-	const drafts = useWorkflowDrafts((state) => state.drafts);
-	const failed = isError && data === undefined;
-	if (data === undefined && !failed) return null;
-	const listed = [
-		...unversionedDraftNames(drafts, project).map((each) => ({
-			name: each,
-			draft: true,
-		})),
-		...storedWorkflowNames(data?.items ?? []).map((each) => ({
-			name: each,
-			draft: false,
-		})),
-	].filter((each) => matches(each.name, query));
-	const searched = query.trim();
-	return (
-		<>
-			{listed.length === 0 &&
-				(searched !== "" ? (
-					<NoMatch>{t`No workflows match “${searched}”`}</NoMatch>
-				) : (
-					!failed && <NoMatch>{t`No workflows yet`}</NoMatch>
-				))}
-			{listed.map((each) => (
-				<DropdownMenuItem
-					key={`${each.draft}/${each.name}`}
-					render={
-						<Link
-							to="/projects/$project/workflows/$workflow"
-							params={{ project, workflow: each.name }}
-							search={each.draft ? { draft: true } : {}}
-						/>
-					}
-				>
-					<span className="min-w-0 flex-1 truncate">{each.name}</span>
-					{each.draft && (
-						<span className="text-xs text-muted-foreground">{t`Unsaved`}</span>
-					)}
-					{each.name === name && each.draft === opensDraft && <CheckIcon />}
-				</DropdownMenuItem>
-			))}
-			{failed && <NoMatch>{t`Could not load the workflows`}</NoMatch>}
 		</>
 	);
 }
@@ -481,15 +516,14 @@ export function WorkflowCrumb({
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const words = useProjectItemsWords(project);
 	const opens = useMatch({
 		from: "/_shell/projects/$project/workflows/$workflow",
 		shouldThrow: false,
 	})?.context.opens;
-	const available = workflowsAvailable(capabilities.data);
 	return (
 		<Switcher
-			label={t`Workflow ${name}, switch workflow`}
+			label={t`Workflow ${name}, switch network or workflow`}
 			title={name}
 			className="max-w-90"
 			trigger={
@@ -498,25 +532,15 @@ export function WorkflowCrumb({
 					<ChevronDownIcon className="size-4 shrink-0" />
 				</>
 			}
-			search={t`Search workflows`}
+			search={words.search}
 			query={{ value: query, onValueChange: setQuery }}
-			footer={
-				available
-					? [
-							{
-								label: t`New workflow`,
-								Icon: PlusIcon,
-								link: null,
-								onSelect: () => useNewWorkflow.getState().open(project),
-							},
-						]
-					: []
-			}
+			footer={words.footer}
+			wide
 		>
-			<WorkflowList
+			<ProjectItems
 				project={project}
-				name={name}
-				opensDraft={opens === "draft"}
+				here={{ kind: "workflow", name, opensDraft: opens === "draft" }}
+				available={words.available}
 				query={query}
 			/>
 		</Switcher>
