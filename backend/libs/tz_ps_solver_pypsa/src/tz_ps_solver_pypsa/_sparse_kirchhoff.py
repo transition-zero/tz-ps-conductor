@@ -40,7 +40,12 @@ def add_kirchhoff_voltage_constraints(
     """Takes PyPSA's parameter names, which it replaces."""
     network, snapshots = n, sns
     model = network.model
-    if not SPARSE_KIRCHHOFF.get() or network._multi_invest or _optimised_phase_shifts(model).size:
+    if (
+        not SPARSE_KIRCHHOFF.get()
+        or network._multi_invest
+        or network.has_scenarios
+        or _optimised_phase_shifts(model).size
+    ):
         _pypsa_builder(n, sns, cycle_basis_method)
         return
     network.calculate_dependent_values()

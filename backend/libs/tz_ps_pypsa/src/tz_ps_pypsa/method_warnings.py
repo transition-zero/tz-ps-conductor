@@ -6,6 +6,7 @@ from typing import Final
 from tz_ps_models import ComponentModel, MethodWarning, NetworkModel, RunMethod, ValueKind
 
 from tz_ps_pypsa.methods import OPTIMIZE
+from tz_ps_pypsa.stochastic_scenarios import list_stochastic_method_warnings
 
 DISPATCH_FIXED: Final = MethodWarning(
     type="dispatch_fixed",
@@ -18,9 +19,10 @@ _SET_POINT_HOLDERS: Final = ("Generator", "StorageUnit", "Store", "Link", "Proce
 
 
 def list_method_warnings(method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
-    if method.name == OPTIMIZE and _holds_a_set_point(model):
-        return [DISPATCH_FIXED]
-    return []
+    if method.name != OPTIMIZE:
+        return []
+    warnings = [DISPATCH_FIXED] if _holds_a_set_point(model) else []
+    return [*warnings, *list_stochastic_method_warnings(model)]
 
 
 def _holds_a_set_point(model: NetworkModel) -> bool:

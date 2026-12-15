@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network, set_series
 from tz_ps_models import NetworkModel
 from tz_ps_ports import NetworkHandover, SolveLimits
-from tz_ps_solver_support import WideFrame, open_connection, read_input_document, read_wide_frames
+from tz_ps_solver_support import open_connection, read_input_document, read_wide_frames
 
 if TYPE_CHECKING:
     import pypsa
@@ -29,10 +29,5 @@ def read_input_handover(handover: NetworkHandover, limits: SolveLimits | None) -
     document = read_input_document(handover)
     network = build_pypsa_network(document.model)
     with open_connection(handover, limits) as connection:
-        for wide in read_wide_frames(connection, document.timesteps):
-            _add_series(network, wide)
+        set_series(network, document.model, read_wide_frames(connection, document.timesteps))
     return InputNetwork(document.model, network)
-
-
-def _add_series(network: pypsa.Network, wide: WideFrame) -> None:
-    network.components[wide.component_type].dynamic[wide.attribute] = wide.frame

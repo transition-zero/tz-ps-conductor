@@ -18,6 +18,11 @@ from tz_ps_models import (
     Parameter,
 )
 from tz_ps_models.parameter import ValueKind
+from tz_ps_pypsa.stochastic_scenarios import (
+    SCENARIO,
+    build_scenario_member_name,
+    find_stochastic_scenarios,
+)
 from tz_ps_solver_support import (
     SolvedFrame,
     SolvedNetwork,
@@ -40,6 +45,7 @@ class SolveMeasurements:
 
 
 _NO_DUALS = "The problem holds integer variables, and such a problem has no duals."
+_GLOBAL_CONSTRAINT_DUAL = "mu"
 
 
 @dataclass(frozen=True)
@@ -62,10 +68,21 @@ def build_solved_network(
     the inputs ``fixed`` changed."""
     declared_types = build_component_types_by_name(model)
     fixed = fixed or FixedInputs()
+    scenarios = _build_scenario_keys(model)
     return SolvedNetwork(
-        document=_build_output_document(model, solved, declared_types, outcome, fixed),
-        frames=(*_build_solved_frames(declared_types, solved, outcome.has_duals), *fixed.frames),
+        document=_build_output_document(model, solved, declared_types, outcome, fixed, scenarios),
+        frames=(
+            *_build_solved_frames(declared_types, solved, outcome.has_duals, scenarios),
+            *fixed.frames,
+        ),
     )
+
+
+def _build_scenario_keys(model: NetworkModel) -> Mapping[str, str]:
+    """Each label's key by the name pypsa knows its scenario under, and nothing for a
+    network that holds no stochastic scenarios."""
+    scenarios = find_stochastic_scenarios(model)
+    return {} if scenarios is None else {label.name: label.key for label in scenarios.labels}
 
 
 def _build_output_document(
@@ -74,6 +91,7 @@ def _build_output_document(
     declared_types: Mapping[str, ComponentType],
     outcome: SolveMeasurements,
     fixed: FixedInputs,
+    scenarios: Mapping[str, str],
 ) -> dict[str, Any]:
     return build_output_document(
         framework_name=model.framework_name,
@@ -91,7 +109,7 @@ def _build_output_document(
                 SolvedParameter(component.component_type, component.name, parameter)
                 for component in model.components
                 for parameter in _build_whole_horizon_outputs(
-                    declared_types, solved, component, outcome.has_duals
+                    declared_types, solved, component, outcome.has_duals, scenarios
                 )
             ),
             fixed.parameters,
@@ -112,12 +130,29 @@ def _build_whole_horizon_outputs(
     solved: pypsa.Network,
     component: ComponentModel,
     has_duals: bool,
+    scenarios: Mapping[str, str],
 ) -> tuple[Parameter, ...]:
-    """About 7,500 of them for a large network, so they stay values."""
+    """About 7,500 of them for a large network, so they stay values. A network with
+    stochastic scenarios gets a member for each scenario and no plain value."""
     static = solved.components[component.component_type].static
+    declared = declared_types[component.component_type]
+    if scenarios:
+        return tuple(
+            Parameter(
+                attribute=build_scenario_member_name(attribute, key),
+                value_kind=ValueKind.CONSTANT,
+                values=(value,),
+            )
+            for attribute in list_output_attributes(declared, static.columns)
+            # pypsa assigns no dual of a GlobalConstraint to a network with scenarios, so
+            # its ``mu`` holds the default and not a result.
+            if attribute != _GLOBAL_CONSTRAINT_DUAL and (has_duals or not _is_dual(attribute))
+            for scenario, key in scenarios.items()
+            if (scenario, component.name) in static.index
+            and (value := _as_number(static.at[(scenario, component.name), attribute])) is not None
+        )
     if component.name not in static.index:
         return ()
-    declared = declared_types[component.component_type]
     return tuple(
         Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(value,))
         for attribute in list_output_attributes(declared, static.columns)
@@ -137,14 +172,26 @@ def list_output_attributes(component_type: ComponentType, attributes: Iterable[A
 
 
 def _build_solved_frames(
-    declared_types: Mapping[str, ComponentType], solved: pypsa.Network, has_duals: bool
+    declared_types: Mapping[str, ComponentType],
+    solved: pypsa.Network,
+    has_duals: bool,
+    scenarios: Mapping[str, str],
 ) -> Iterator[SolvedFrame]:
     for name in sorted(declared_types):
         dynamic = solved.components[name].dynamic
         for attribute in list_output_attributes(declared_types[name], dynamic):
             frame = dynamic[attribute]
-            if not frame.empty and (has_duals or not _is_dual(attribute)):
+            if frame.empty or not (has_duals or not _is_dual(attribute)):
+                continue
+            if not scenarios:
                 yield SolvedFrame(name, attribute, frame)
+                continue
+            for scenario, key in scenarios.items():
+                yield SolvedFrame(
+                    name,
+                    build_scenario_member_name(attribute, key),
+                    frame.xs(scenario, axis=1, level=SCENARIO),
+                )
 
 
 def _is_dual(attribute: str) -> bool:

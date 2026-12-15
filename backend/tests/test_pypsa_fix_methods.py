@@ -14,6 +14,7 @@ from tz_ps_models import (
     NetworkStatus,
     Run,
 )
+from tz_ps_pypsa.stochastic_scenarios import NO_STOCHASTIC_SCENARIOS
 from tz_ps_runner import JobStatus, SolveRun
 
 from tests.support.solved_values import values_of
@@ -160,7 +161,7 @@ def test_the_fix_methods_are_listed_needing_results_writing_inputs_and_not_offer
     assert list(methods) == ["optimize", "pf", FIX_CAPACITIES, FIX_DISPATCH]
     for name in (FIX_CAPACITIES, FIX_DISPATCH):
         method = methods[name]
-        assert method.preconditions == (HAS_RESULTS,)
+        assert method.preconditions == (NO_STOCHASTIC_SCENARIOS, HAS_RESULTS)
         assert method.writes is MethodWrites.INPUTS
         assert method.has_objective is False
         assert method.options.options == ()

@@ -234,8 +234,8 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             SolveOptionType.BOOLEAN,
             "Whether each Kirchhoff voltage law row is built from the branches of its own "
             "cycle only. The rows are the same, and a meshed AC network takes much less "
-            "memory to build. A model with investment periods or an optimised phase shift "
-            "is built as before.",
+            "memory to build. A model with investment periods, stochastic scenarios or an "
+            "optimised phase shift is built as before.",
             default=True,
         ),
         _build_flag(

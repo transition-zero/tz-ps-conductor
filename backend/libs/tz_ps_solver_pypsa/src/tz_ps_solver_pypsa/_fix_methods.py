@@ -37,6 +37,7 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_pypsa._input_handover import read_input_handover
+from tz_ps_solver_pypsa._stochastic_scenarios import validate_no_stochastic_scenarios
 from tz_ps_solver_pypsa.statics import FixedInputs, build_component_types_by_name
 
 if TYPE_CHECKING:
@@ -94,6 +95,7 @@ def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
     over the parent version."""
     write_fix_log(request, (request.method,))
     read = read_input_handover(request.input_handover, limits)
+    validate_no_stochastic_scenarios(read.model)
     fixed = update_with_fixes(read.model, read.network, (request.method,), is_solved_here=False)
     solved = SolvedNetwork(
         document=build_output_document(

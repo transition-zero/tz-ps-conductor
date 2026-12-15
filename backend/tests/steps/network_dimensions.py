@@ -21,6 +21,7 @@ from tz_ps_conductor.project import Project
 _ERRORS: dict[str, type[Exception]] = {
     "InvalidDimensionsError": models_errors.InvalidDimensionsError,
     "InvalidNetworkValuesError": models_errors.InvalidNetworkValuesError,
+    "MethodNotApplicableError": models_errors.MethodNotApplicableError,
     "SeriesChangeRefusedError": warehouse_errors.SeriesChangeRefusedError,
     "ValueCountError": models_errors.ValueCountError,
     "ValueShapeError": models_errors.ValueShapeError,

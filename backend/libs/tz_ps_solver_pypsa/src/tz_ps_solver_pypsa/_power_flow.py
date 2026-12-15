@@ -33,6 +33,7 @@ from tz_ps_solver_support import (
 from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._measures import build_measure_values, list_measure_names
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
+from tz_ps_solver_pypsa._stochastic_scenarios import validate_no_stochastic_scenarios
 from tz_ps_solver_pypsa.statics import build_component_types_by_name, list_output_attributes
 
 if TYPE_CHECKING:
@@ -64,6 +65,7 @@ def solve_power_flow(
         [LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=f"Running pf({listed})")]
     )
     read = read_input_handover(request.input_handover, limits)
+    validate_no_stochastic_scenarios(read.model)
     declared_types = build_component_types_by_name(read.model)
     # PyPSA's power flow assigns a new frame to each output it writes, so a frame that is
     # not the one held before is one it wrote; any other is an earlier run's result.

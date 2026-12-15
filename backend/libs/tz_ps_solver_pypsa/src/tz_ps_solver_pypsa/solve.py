@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import MeasuresRequest, SolveError, SolveLimits, SolveRequest, SolverLog
-from tz_ps_pypsa.solve_options import HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
+from tz_ps_pypsa.run_warnings import STOCHASTIC_SHADOW_PRICES_NOT_REPORTED
+from tz_ps_pypsa.solve_options import ASSIGN_ALL_DUALS, HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
 from tz_ps_solver_support import write_output_handover, write_run_values
 
 from tz_ps_solver_pypsa._constraint_values import build_constraint_values
@@ -42,6 +43,12 @@ from tz_ps_solver_pypsa._optimize_call import (
 from tz_ps_solver_pypsa._size_estimate import build_memory_warning
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa._sparse_kirchhoff import SPARSE_KIRCHHOFF as SPARSE_KIRCHHOFF_CHOSEN
+from tz_ps_solver_pypsa._stochastic_scenarios import (
+    SHADOW_PRICES_NOT_REPORTED,
+    has_stochastic_scenarios,
+    validate_measures_of_stochastic_scenarios,
+    validate_optimize_of_stochastic_scenarios,
+)
 from tz_ps_solver_pypsa.statics import FixedInputs, SolveMeasurements, build_solved_network
 
 if TYPE_CHECKING:
@@ -69,12 +76,19 @@ def solve_handover(
     highs_algorithms: Collection[str],
 ) -> None:
     read = read_input_handover(request.input_handover, limits)
+    validate_optimize_of_stochastic_scenarios(read.model, list_ticked_fixes(request.params))
+    is_stochastic = has_stochastic_scenarios(read.model)
     compiled = compile_constraints(read.model, read.model.constraints)
     added: list[AddedConstraint] = []
     arguments = build_optimize_arguments(
         request.params,
         default_algorithm=find_default_algorithm(read.network, highs_algorithms),
     )
+    # PyPSA raises when it is asked for every dual of a network that holds scenarios and a
+    # GlobalConstraint. It still assigns the bus prices when it is not asked.
+    leaves_shadow_prices_out = is_stochastic and not read.network.global_constraints.empty
+    if leaves_shadow_prices_out:
+        arguments[ASSIGN_ALL_DUALS] = False
     request.log.write(
         [
             LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=text)
@@ -112,14 +126,21 @@ def solve_handover(
         seconds,
         {
             **build_constraint_metadata(read.network, added),
-            **build_global_constraint_metadata(read.network),
+            # A GlobalConstraint of a network with scenarios is a row for each scenario,
+            # and the metadata holds one value for a constraint.
+            **({} if is_stochastic else build_global_constraint_metadata(read.network)),
+            **(
+                {STOCHASTIC_SHADOW_PRICES_NOT_REPORTED: SHADOW_PRICES_NOT_REPORTED}
+                if leaves_shadow_prices_out
+                else {}
+            ),
         },
         objective_constant=float(read.network.objective_constant or 0.0),
         has_duals=has_duals(read.network.model),
     )
     constraint_values = (
         build_constraint_values(read.network, added)
-        if request.output_handover.run_values is not None
+        if request.output_handover.run_values is not None and not is_stochastic
         else None
     )
     added.clear()
@@ -153,6 +174,7 @@ def _update_with_ticked_fixes(request: SolveRequest, read: InputNetwork) -> Fixe
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
     read = read_input_handover(request.handover, limits)
+    validate_measures_of_stochastic_scenarios(read.model)
     write_run_values(
         request.handover,
         build_measure_values(read.network, request.measures),
