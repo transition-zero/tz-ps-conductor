@@ -25,11 +25,21 @@ from tz_ps_datawarehouse import (
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
     VersionConflictError,
+    WorkflowAlreadyExistsError,
+    WorkflowChangedError,
     WorkflowNotFoundError,
+    WorkflowRunInProgressError,
 )
 from tz_ps_models import ComponentType, ModelsError, VersionId
 from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
+from tz_ps_workflow import (
+    DuplicateStepNameError,
+    ProjectWorkflows,
+    StepPackageBrokenError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
+)
 
 from tz_ps_conductor import (
     ConductorError,
@@ -46,6 +56,7 @@ from tz_ps_http.mcp.errors import (
     McpError,
     ResponseTooLargeError,
     StaleVersionError,
+    StaleWorkflowVersionError,
     StorageTooSlowError,
     TooManyValuesError,
 )
@@ -97,6 +108,13 @@ _REFUSALS = (
     RunValuesNotKeptError,
     ExportNotFoundError,
     WorkflowNotFoundError,
+    WorkflowAlreadyExistsError,
+    WorkflowChangedError,
+    WorkflowRunInProgressError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
+    StepPackageBrokenError,
+    DuplicateStepNameError,
 )
 
 
@@ -136,6 +154,15 @@ def validate_current_version(owner: Project, network: str, expected: str) -> Ver
     current = owner.get_network_record(network).version.version_id
     if VersionId(expected) != current:
         raise StaleVersionError(network, expected, str(current))
+    return current
+
+
+def validate_current_workflow_version(
+    workflows: ProjectWorkflows, workflow: str, expected: str
+) -> VersionId:
+    current = workflows.get_record(workflow).version.version_id
+    if VersionId(expected) != current:
+        raise StaleWorkflowVersionError(workflow, expected, str(current))
     return current
 
 
@@ -271,6 +298,14 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
     if isinstance(failure, VersionConflictError) and failure.expected_import_id is None:
         raise ToolError(
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))
+        ) from failure
+    if isinstance(failure, WorkflowChangedError):
+        raise ToolError(
+            str(
+                StaleWorkflowVersionError(
+                    failure.key.name, str(failure.expected), str(failure.found)
+                )
+            )
         ) from failure
     # str() of a KeyError quotes its message.
     if isinstance(failure, KeyError) and failure.args and isinstance(failure.args[0], str):

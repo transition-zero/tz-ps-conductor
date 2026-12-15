@@ -3,7 +3,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 
 from tz_ps_models import VersionId, WorkflowRecord, WorkflowRunRecord
-from tz_ps_workflow import ProjectWorkflows, list_parameter_types, list_variable_types
+from tz_ps_workflow import (
+    ProjectWorkflows,
+    StoredWorkflow,
+    list_parameter_types,
+    list_variable_types,
+)
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
 
 from tz_ps_conductor import ProjectNotFoundError
@@ -44,10 +49,17 @@ def build_form_or_reason(
     read: decision 11 of #1438."""
     try:
         stored = workflows.open(name, version_id=version_id)
+    except WorkflowError as unreadable:
+        return None, str(unreadable)
+    return build_stored_form_or_reason(stored)
+
+
+def build_stored_form_or_reason(stored: StoredWorkflow) -> tuple[WorkflowForm | None, str | None]:
+    """A graph the form cannot hold, such as one with a step two packages announce, costs
+    the form and not the read."""
+    try:
         return build_workflow_form(stored.workflow._graph), None
     except (WorkflowError, UnconvertibleGraphError) as unreadable:
-        # The conversion is inside the guard: a graph the form cannot hold, such as one
-        # with a step two packages announce, costs the form and not the read.
         return None, str(unreadable)
 
 

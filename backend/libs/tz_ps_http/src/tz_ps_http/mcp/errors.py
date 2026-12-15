@@ -204,3 +204,69 @@ class CheckTooLargeError(McpError):
             f"the smallest answer to this check is {size} bytes, over the {cap} a response may "
             "hold; check a smaller form, or raise mcp.max_response_bytes"
         )
+
+
+class WriteAnswerTooLargeError(McpError):
+    def __init__(self, workflow: str, size: int, cap: int) -> None:
+        super().__init__(
+            f"the smallest answer to a write of workflow {workflow!r} is {size} bytes, over the "
+            f"{cap} a response may hold; raise mcp.max_response_bytes; nothing was saved"
+        )
+
+
+class StaleWorkflowVersionError(McpError):
+    def __init__(self, workflow: str, expected: str, current: str) -> None:
+        super().__init__(
+            f"workflow {workflow!r} is at version {current}, not {expected}; read it with "
+            f"get_workflow, then send expected_version_id {current}"
+        )
+
+
+class FormNamesAnotherWorkflowError(McpError):
+    def __init__(self, workflow: str, named: str) -> None:
+        super().__init__(
+            f"the form names workflow {named!r}, not {workflow!r}; send the form with name "
+            f"{workflow!r}, or rename the workflow with rename_workflow"
+        )
+
+
+class CurrentVersionRestoreError(McpError):
+    def __init__(self, workflow: str, version_id: str) -> None:
+        super().__init__(
+            f"version {version_id} is already the current version of {workflow!r}; nothing "
+            "to restore"
+        )
+
+
+class RenameToOwnNameError(McpError):
+    def __init__(self, workflow: str) -> None:
+        super().__init__(f"the workflow is already named {workflow!r}")
+
+
+class UnguardedCurrentCopyError(McpError):
+    def __init__(self) -> None:
+        super().__init__(
+            "copy_workflow of the current version requires expected_version_id (the "
+            "version_id you last read); leave version_id unset to copy the current version"
+        )
+
+
+class CopyVersionsDisagreeError(McpError):
+    def __init__(self, version_id: str, expected: str) -> None:
+        super().__init__(
+            f"the copy takes version {version_id} and expected_version_id is {expected}; with "
+            "version_id, leave expected_version_id out or send the same id"
+        )
+
+
+class WorkflowRefusedError(McpError):
+    def __init__(
+        self, location: str, detail: str, step_id: str | None, parameter: str | None
+    ) -> None:
+        if step_id is None:
+            place = location
+        elif parameter is None:
+            place = f"step {step_id!r}"
+        else:
+            place = f"step {step_id!r}, parameter {parameter!r}"
+        super().__init__(f"the workflow would be refused at {place}: {detail}; nothing was saved")

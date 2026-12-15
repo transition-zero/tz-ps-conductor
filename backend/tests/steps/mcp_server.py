@@ -12,8 +12,11 @@ from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_models import VersionId
 from tz_ps_testing.paths import BACKEND
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
+from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow
+from tz_ps_workflow import ProjectWorkflows
 
 from tests.steps.api_client import get, network_url, poll_until_terminal, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
@@ -86,6 +89,28 @@ def _(network: str, project: str) -> None:
     held = Project.get(project).get_network_without_series_values(network)
     held.update_component("Generator", "wind", set={"p_nom": 20.0})
     held.save(title="edit in the UI")
+
+
+@given(parsers.parse('the MCP storage holds project "{project}" with workflow "{workflow}"'))
+def _(project: str, workflow: str) -> None:
+    discover_frameworks()
+    Project.create(project)
+    ProjectWorkflows.get(project).add(build_raise_gas_workflow(workflow), title="create")
+
+
+@given(parsers.parse('an MCP client has read workflow "{workflow}" of "{project}"'))
+def _(mcp_context: McpContext, workflow: str, project: str) -> None:
+    read = _call(mcp_context, "get_workflow", {"project": project, "workflow": workflow})
+    mcp_context.read_version_id = read["version_id"]
+
+
+@given(parsers.parse('workflow "{workflow}" of "{project}" is saved in the editor'))
+def _(workflow: str, project: str) -> None:
+    workflows = ProjectWorkflows.get(project)
+    built = build_raise_gas_workflow(workflow)
+    built.add_variable("note", str, default="")
+    current = workflows.get_record(workflow).version.version_id
+    workflows.save(built, title="save in the editor", expected_version_id=VersionId(current))
 
 
 @when("an MCP client lists the tools")
@@ -193,6 +218,25 @@ def _(mcp_context: McpContext, count: int, network: str, project: str) -> None:
     )
 
 
+@when(
+    parsers.parse(
+        'an MCP client saves workflow "{workflow}" of "{project}" from the version it read'
+    )
+)
+def _(mcp_context: McpContext, workflow: str, project: str) -> None:
+    arguments = {
+        "project": project,
+        "workflow": workflow,
+        "expected_version_id": mcp_context.read_version_id,
+        "form": {**RAISE_GAS_FORM, "name": workflow},
+    }
+    result = _call_tool(mcp_context, "save_workflow", arguments)
+    assert result.is_error, result.structured_content
+    mcp_context.refusal = " ".join(
+        block.text for block in result.content if isinstance(block, TextContent)
+    )
+
+
 @then(parsers.parse('the MCP tools are "{names}"'))
 def _(mcp_context: McpContext, names: str) -> None:
     assert sorted(mcp_context.tools) == names.split(", ")
@@ -253,6 +297,22 @@ def _(mcp_context: McpContext, count: int) -> None:
 def _(mcp_context: McpContext, network: str, project: str) -> None:
     current = Project.get(project).get_network_record(network).version.version_id
     assert str(current) in mcp_context.refusal
+
+
+@then(
+    parsers.parse(
+        'the MCP call is refused naming the current version of workflow "{workflow}" of "{project}"'
+    )
+)
+def _(mcp_context: McpContext, workflow: str, project: str) -> None:
+    current = ProjectWorkflows.get(project).get_record(workflow).version.version_id
+    assert str(current) in mcp_context.refusal
+
+
+@then(parsers.parse('workflow "{workflow}" of "{project}" is at version {number:d}'))
+def _(workflow: str, project: str, number: int) -> None:
+    record = ProjectWorkflows.get(project).get_record(workflow)
+    assert record.version.version_number == number
 
 
 @then("the MCP import has succeeded")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Self
 
@@ -10,7 +11,9 @@ from pydantic import JsonValue
 
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._launch import RunArguments, RunFromArguments, run_workflow, run_workflow_from
+from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._module_parser import build_comment_warning, parse_module_text
+from tz_ps_workflow._names import validate_workflow_name
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._step_types import FunctionSignature, build_function_signature
 from tz_ps_workflow._validation import build_loop_types
@@ -97,6 +100,10 @@ class Workflow(WorkflowBuilder):
         arguments = RunFromArguments(step_key, values, solve_params, up_to)
         return run_workflow_from(self._graph, earlier, arguments)
 
-    def copy(self) -> Workflow:
+    def copy(self, *, name: str | None = None) -> Workflow:
         # Safe to share: the graph is frozen, and every builder call copies the values it takes.
-        return Workflow._build_around(self._graph)
+        if name is None:
+            return Workflow._build_around(self._graph)
+        graph = replace(self._graph, name=validate_workflow_name(name))
+        validate_module_names(graph)
+        return Workflow._build_around(graph)
