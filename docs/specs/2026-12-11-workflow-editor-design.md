@@ -110,7 +110,9 @@ lacks. It keeps every feature of the prototype.
    changes the page's origin, so the browser's drafts and the dock width are not found
    until it runs on its own port again.
 
-## Proposed: Claude's calls, for the owner to check
+## Claude's calls, ruled by the owner on 2026-12-15
+
+The owner approved each call as built, except where its rung's list states a ruling.
 
 - **Crumb.** A `WorkflowCrumb` is built on the `Switcher` pattern in
   `features/shell/crumbs.tsx`. It lists the project's workflows, with "New workflow" in
@@ -332,7 +334,7 @@ names, values, code and server sentences are placeholders.
 
 ![The workflow menu, Rename and Make a copy](2026-12-11-workflow-editor-mockups/19-rename-and-copy.png)
 
-- **Rung 4 calls** (made while the owner was away, for the owner to check):
+- **Rung 4 calls** (ruled by the owner on 2026-12-15; approved as built):
   - Rung 4 is split into 4a, 4b and 4c (see Rungs).
   - A stored workflow and an unsaved draft of the same name each get their own draft
     slot, so neither overwrites the other.
@@ -374,8 +376,8 @@ names, values, code and server sentences are placeholders.
   - The Step tab capitalises a parameter's name ("Component type"), and a field's
     default is its placeholder, so an unset parameter reads as empty.
 
-- **Rungs 1 to 3 calls** (their PR bodies carry notes, not a calls list; pending the
-  owner):
+- **Rungs 1 to 3 calls** (their PR bodies carry notes, not a calls list; ruled by the owner on 2026-12-15;
+  approved as built):
   - A step whose annotation cannot be resolved keeps the whole step unreadable, never a
     500; a mapping's value type is left for later.
   - `is_editable` is false only when a **parameter** has a type the editor has no
@@ -390,7 +392,7 @@ names, values, code and server sentences are placeholders.
   - The Last run column maps the run statuses `not_converged` and `stopped` to "Not
     converged" and "Stopped". A failed run shows no reason, as `WorkflowRun` carries none.
 
-- **Rung 4b calls** (pending the owner):
+- **Rung 4b calls** (ruled by the owner on 2026-12-15; approved as built except where stated):
   - The network choice and the attribute choice are a searchable list in a popover
     (`ui/popover` + `ui/command`, one `WorkflowPicker` shared with the reference menu),
     not `ui/combobox`: a chip in a sentence cannot hold its input group. The Step tab's
@@ -409,8 +411,12 @@ names, values, code and server sentences are placeholders.
     field stays editable. A text value with a line break edits in a `Textarea`.
   - Component type and Components are text fields, not a `Select`: the catalog types
     them as strings.
+  - **Ruled:** the Step tab writes to the draft without TanStack Form, an exception to
+    Decision 13 that the owner approved. It is recorded in `frontend/CLAUDE.md`.
+  - **Ruled:** blank text is unset. An empty text default has no control of its own; this
+    is documented.
 
-- **Rung 4c calls** (pending the owner):
+- **Rung 4c calls** (ruled by the owner on 2026-12-15; approved as built except where stated):
   - The save problems and the saved version number live in one in-memory store, since
     the bar and the frame both call `useSaveWorkflow` and only the bar's mutation runs.
     "Saving…" is `useIsMutating` on a key of project and name.
@@ -420,15 +426,19 @@ names, values, code and server sentences are placeholders.
     chip marks a problem on either target.
   - "at position N" at a character that starts no word marks that one character, as the
     expression check marks an operator alone.
-  - The Step tab marks a field with its message under it, not `aria-invalid` on the
-    control. A change's fieldset is `aria-describedby` its message. A problem whose
-    parameter has no field shows under the step's heading.
+  - The Step tab marks a field with its message under it. **Ruled:** the control also
+    carries `aria-invalid` and `aria-describedby` its message, and the expression
+    field's label is linked to its control. A change's fieldset is `aria-describedby`
+    its message. A problem whose parameter has no field shows under the step's heading.
   - The leave dialog's singular reads "Your 1 change stays in this browser, and the
     workflow opens with it next time."
   - The problems pill's list carries **Show the step** for a placed problem; mockup 07
     draws only an unplaced one.
 
-- **Rung 5a calls** (pending the owner):
+- **Rung 5a calls** (ruled by the owner on 2026-12-15; approved as built except where stated):
+  - **Ruled:** a keyboard move crosses block edges. ⌥↑ / ⌥↓ and the menu's Move up /
+    Move down step into and out of frames, reaching every gap a drop can, with the same
+    refusals that keep a read.
   - In an empty workflow, Load's group moves to the top with Load first in it.
   - The ↑↓ / Enter / Esc hints sit at the foot of the picker's right pane, as mockup 06
     draws them.
@@ -473,12 +483,12 @@ names, values, code and server sentences are placeholders.
   - A catalog that fails to load shows "Could not read the steps." with Try again in the
     picker's list; loading keeps "Loading steps…".
 
-- **Rung 5b calls** (pending the owner):
-  - There is no "+ or" chip, so no second loop test: the server's check takes exactly one
-    `set_finished_when` per loop body. Causes join with **or** inside the one test. A
-    loop holding several tests (only a draft can) shows each further one as an "or" line,
-    editable, with ✕. **Owner to decide** whether the spec drops the second test or the
-    backend takes one.
+- **Rung 5b calls** (ruled by the owner on 2026-12-15; approved as built except where stated):
+  - **Ruled:** one stop test per loop, causes joined with **or** inside it. There is no
+    "+ or" chip and no second test: the server's check takes exactly one
+    `set_finished_when` per loop body and refuses a body that has two, and that guard
+    stays. A loop holding several tests (only a draft can) shows each further one as an
+    "or" line, editable, with ✕.
   - A test is re-placed only when it is edited, and never moved up: an edit moves it down
     to right after the last body node it reads, only when that node runs after it.
   - A loop test's menus offer every node of the loop body; the gone mark uses the same
@@ -508,7 +518,7 @@ names, values, code and server sentences are placeholders.
     join) shows as read-only text with ✕, which clears it to `null`; the design does not
     draw this.
 
-- **Rung 6 calls** (pending the owner):
+- **Rung 6 calls** (ruled by the owner on 2026-12-15; approved as built):
   - A read-only view gives the viewed version's form, not `form: null`, so each frame
     header keeps its scope and variables. `isReadOnly` gates the leaf controls instead.
   - The Step tab in a read-only view draws each parameter as a read-only text field.
@@ -532,12 +542,13 @@ names, values, code and server sentences are placeholders.
   - A version that cannot be read shows "Earlier version" on the chip and the canvas's
     failed-read notice in the Code tab too.
   - An old version's folds are kept in memory only.
-  - **Owner to rule:** another window's newer draft is overwritten by this window's
-    unwritten edits on flush (the drafts store's rule from 4a). Is last-unwritten-writer
-    wins across windows acceptable?
+  - **Ruled:** another window's newer draft is overwritten by this window's unwritten
+    edits on flush (the drafts store's rule from 4a); last-unwritten-writer wins across
+    windows.
 
-- **Rung 7 calls** (pending the owner; the plan's 21 Decisions are built as written
-  unless stated):
+- **Rung 7 calls** (ruled by the owner on 2026-12-15; the plan's 21 Decisions are built as written
+  unless stated). Kept as built: Save version beside a live run, Stopped amber, Cancel
+  run confirms.
   - The run the canvas shows is the newest run, live or ended, matched to the draft by
     step id. A node's key is each loop or for-each around it with its newest pass, then
     its id; a condition adds nothing and has no key.
@@ -577,7 +588,7 @@ names, values, code and server sentences are placeholders.
     runs from the bar, every node and the Runs tab, and the dialog is mounted once.
   - Status words are text, so the tooltip and the node's accessible name share them.
 
-- **Rung 8 calls** (pending the owner; the plan's 16 Decisions are built as written
+- **Rung 8 calls** (ruled by the owner on 2026-12-15; the plan's 16 Decisions are built as written
   unless stated):
   - One shown pass for each loop, shared by the header, the canvas, the cards and the
     tab (departs from mockup 12, which fills pass 3 in the header while the tab shows
@@ -614,12 +625,12 @@ names, values, code and server sentences are placeholders.
   - A table cell that holds a list or a mapping reads as compact JSON.
   - The journey is its own, beside rung 7's: it seeds a bus, a generator and a load and
     runs Load then Solve.
-  - **Owner to rule:** Run to and Run from a picked earlier pass send that pass's key;
-    is a run from an earlier pass wanted? The saved-network link opens the network's
-    head, not the version the run saved; review asked for the saved version.
+  - **Ruled:** Run to and Run from a picked earlier pass send that pass's key; a run
+    from an earlier pass stays, and the one shared pass stays. The saved-network link
+    opens the version the run saved, not the network's head.
 
-- **Rung 9 calls** (pending the owner; the plan's 15 Decisions are built as written
-  unless stated):
+- **Rung 9 calls** (ruled by the owner on 2026-12-15; approved as built; the plan's 15 Decisions are built as
+  written unless stated):
   - A viewed run is drawn with its own graph (`getWorkflowRunGraph`), not the stored
     version its `workflow_version_id` names.
   - `run=<id>` makes the editor a run view, read-only by rung 6's rules. `run` and
@@ -656,8 +667,8 @@ names, values, code and server sentences are placeholders.
   - The journey is its own: it seeds a bus, a generator and a load, runs twice, opens the
     older run, runs from Solve, and checks Load reads "Reused from run <older>".
 
-- **Rung 10 calls** (pending the owner except Decision 1, which the owner ruled A on
-  2026-12-14, built; the plan's 18 Decisions are built as written unless stated):
+- **Rung 10 calls** (ruled by the owner on 2026-12-15; Decision 1 the owner ruled A on 2026-12-14; the plan's
+  18 Decisions are built as written unless stated):
   - **A renamed workflow's runs are the runs of its versions** (Decision 1, A): a rename
     writes no run, a run reads under the workflow's current name through its
     `workflow_version_id`, and the one-live-run guard keys on the workflow's first
@@ -704,13 +715,13 @@ names, values, code and server sentences are placeholders.
   - The menu is on the bar in every view. A version view copies the viewed version; a run
     view copies the current one. Its items carry icons, where mockup 19 draws none.
   - Words: "Workflow renamed" and "Copy saved".
-  - **Owner to rule:** the live-run index keys on `workflow_first_version_id` alone, not
-    the project, so a project directory copied by hand shares live runs with the
-    original; adding `project` would let a run live across a project rename sit beside a
-    second start of its workflow.
+  - **Ruled:** the live-run index keys on `workflow_first_version_id` alone, not the
+    project, and a rename adds a version. A project directory copied by hand therefore
+    shares live runs with the original; adding `project` would let a run live across a
+    project rename sit beside a second start of its workflow.
 
-- **Rung 11 calls** (pending the owner). The eight conventions below are built as the
-  plan recommends, with the alternative beside each:
+- **Rung 11 calls** (ruled by the owner on 2026-12-15). The eight conventions below are approved as built, as the
+  plan recommends, with the alternative beside each. `ANY_FRAMEWORK` is accepted for now.
   - A function's identity in the form is its `name` (`{name, parameters, steps,
     result}`), and a call names it with `function: <name>`; the code uses the Python
     name. *Alternative:* keep the prototype's `id` beside `name`.
@@ -726,7 +737,8 @@ names, values, code and server sentences are placeholders.
   - A step inside a function may not take the id `recorded` or `output`
     (`ReservedNameError`, placed on the step), since a call's own objects live under
     those names beside its steps. The same id at the top level is still accepted. Main
-    has the same hazard for a step inside a loop body, so both may be ruled together.
+    has the same hazard for a step inside a loop body. **Ruled:** a step in a loop body
+    may not take `recorded` or `output` either.
   - Check gives each function's signature: `WorkflowCheck.functions`, null exactly when
     `code` is null, each item `{name, parameters, output}`, every parameter but a
     `Network` first read as `is_keyword_only`. *Alternative:* the client works out result
@@ -774,8 +786,8 @@ names, values, code and server sentences are placeholders.
   - A call that gives its network parameter by name in `arguments` reads back with it
     moved to `input`; a form that gives it in both is refused at `steps.<i>.input`.
 
-- **Rung 12 calls** (pending the owner). These build on rung 11's conventions; if one is
-  overturned, the calls that depend on it are planned again.
+- **Rung 12 calls** (ruled by the owner on 2026-12-15; approved as built except where stated). These build on rung
+  11's conventions; use paths and I-2 are kept.
   - `?step=` holds a use path: the ids of the calls around a node, then its own id
     (`top-up/add-gas-change`), which is the step key with the pass numbers taken out. A
     top-level node's path is its id, so every existing URL still works. *Alternatives:*
@@ -863,9 +875,9 @@ names, values, code and server sentences are placeholders.
     function's body, what flows in is the function's first `Network` parameter.
   - Load is not offered in a function's body: "Load the network in the workflow and pass
     it in as a Network parameter."
-  - **Owner to rule:** is a control wanted for an empty text default, which the Default
-    field cannot tell from no default? Should a shut call mark a refusal placed on a node
-    of its function?
+  - **Ruled:** no control for an empty text default; blank is unset (as in 4b). A shut
+    call, and its function's chip in the strip, marks a refusal placed on a node of its
+    function.
 
 ## API needs log
 

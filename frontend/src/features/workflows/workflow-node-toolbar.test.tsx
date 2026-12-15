@@ -467,9 +467,10 @@ test("takes a drop at the first place of a block", async () => {
 	const solve = within(loop).getByRole("treeitem", {
 		name: "Solve step solve",
 	});
+	const block = solve.parentElement?.parentElement;
 	expect(
-		solve.parentElement?.firstElementChild?.getAttribute("data-slot"),
-	).toBe("workflow-add-gap");
+		block?.firstElementChild?.querySelector("[data-slot=workflow-add-gap]"),
+	).not.toBeNull();
 });
 
 test("offers no menu in a workflow the server cannot read", async () => {
