@@ -5,7 +5,14 @@ import {
 	serveMap,
 	serveNetwork,
 } from "@/test/network-map";
-import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { overviewReads } from "@/test/overview-reads";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 import { startUserpilot } from "@/test/usage-events";
 
 test.each([
@@ -17,6 +24,7 @@ test.each([
 	async (name, part) => {
 		// Arrange
 		serveNetwork();
+		overviewReads();
 		serveMap(networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }));
 		const track = startUserpilot();
 		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -29,6 +37,11 @@ test.each([
 		await userEvent.click(bar.getByRole("link", { name }));
 
 		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Map, full view" }),
+			).toBeNull(),
+		);
 		expect(
 			track.mock.calls.filter(([event]) => event === "breadcrumb_used"),
 		).toEqual([["breadcrumb_used", { part }]]);
