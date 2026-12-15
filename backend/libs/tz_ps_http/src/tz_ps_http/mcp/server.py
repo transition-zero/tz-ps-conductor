@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
+from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
-from pydantic import Field
+from pydantic import Field, with_config
 from tz_ps_models import (
     ComponentSelection,
     ComponentType,
@@ -61,6 +62,7 @@ from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
     EmptyPatternError,
+    EmptyProjectNameError,
     EmptySeriesError,
     McpError,
     NonFiniteScaleError,
@@ -75,6 +77,8 @@ from tz_ps_http.mcp.errors import (
     UnreadableImportFileError,
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
+from tz_ps_http.mcp.input_tools import add_input_tools
+from tz_ps_http.mcp.map_tools import add_map_tools, add_map_view, build_map_view_uri
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
 from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
@@ -85,6 +89,7 @@ from tz_ps_http.mcp.tool_support import (
     CREATES,
     READ_ONLY,
     REPLACES,
+    RefusalServer,
     ResponseCap,
     SavedVersion,
     as_version_id,
@@ -119,12 +124,14 @@ _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportS
 class McpSettings:
     """``import_folder`` is the one folder a tool reads a file from, and ``export_folder``
     the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``.
-    ``chart_view`` is the HTML of the view show_chart binds, or None for no view."""
+    ``chart_view`` is the HTML of the view show_chart binds, and ``map_view`` of the view
+    show_map binds; None is no view."""
 
     import_folder: Path
     export_folder: Path
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
     chart_view: str | None = None
+    map_view: str | None = None
 
 
 class ListedNetwork(TypedDict):
@@ -222,6 +229,7 @@ class SeriesToWrite(TypedDict):
     scale: NotRequired[float]
 
 
+@with_config(extra="forbid")
 class SeriesFileToRead(TypedDict):
     path: str
     type: str
@@ -242,13 +250,18 @@ class ImportState(TypedDict):
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
-    server = MCPServer(
+    server = RefusalServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
-        extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
+        extensions=_build_extensions(settings),
     )
     cap = ResponseCap(settings.max_response_bytes)
     add_chart_tools(server, cap, has_view=settings.chart_view is not None)
+    add_map_tools(
+        server,
+        cap,
+        view_uri=None if settings.map_view is None else build_map_view_uri(settings.map_view),
+    )
     frameworks = cast(
         "type[StrEnum]",
         StrEnum("FrameworkName", {name: name for name in Framework.list_framework_names()}),
@@ -294,7 +307,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
         """Read one network's facts, with no values: the same facts as its list_networks
-        entry, plus its project.
+        entry, plus its project. read_timesteps reads the timestep labels and the snapshot
+        weightings.
 
         ``project`` and ``network`` are exact names. ``version_id`` omitted reads the
         current version.
@@ -380,6 +394,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
         total of the rest. A series' ``total`` is the plain sum of its finite values: it
         ignores the snapshot weightings, so for a power series it is not the energy.
+        read_input_series reads the values of a window of timesteps.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
         of theirs. The series come sorted by type, attribute and component; the page's
@@ -438,6 +453,9 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         writes nothing.
         """
         with raise_refusals_as_tool_errors():
+            # validate_project_name keeps the empty name, which is the unassigned project.
+            if not name:
+                raise EmptyProjectNameError
             project = Project.create(name, description)
         return {
             "name": project.name,
@@ -537,7 +555,9 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
 
         Pass exactly one of ``timesteps``, ``span`` or ``csv``, as for create_network.
         The axis can change only while the network holds no series; write the series
-        after it. An axis the network already holds writes nothing.
+        after it. An axis the network already holds writes nothing. A custom constraint
+        that the new axis breaks, such as a calendar window over labels that are not
+        dates, refuses the write.
         """
         with raise_refusals_as_tool_errors():
             labels = read_timesteps(timesteps, span, csv, allowed_folder=settings.import_folder)
@@ -584,7 +604,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         Each ``files`` entry names a ``path`` in the import folder, the ``type`` and the
         ``attribute`` its columns hold. The file is a CSV or a Parquet file, by its
         extension (``.csv`` or ``.parquet``), of the shape the UI imports: a first column of
-        timestep labels, then one column for each component, headed by its exact name. A file
+        timestep labels, then one column for each component, headed by its exact name, or by
+        its name and a unit in square brackets, as export_series writes it. A file
         has one row for each of the network's timesteps, in any order, labelled exactly as
         the network labels it. A column that is blank from top to bottom writes nothing. A
         blank cell in any other column is refused.
@@ -693,6 +714,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         )
         return _build_import_state(current)
 
+    add_input_tools(server, cap)
     add_edit_tools(server, settings.import_folder)
     add_version_tools(server, cap)
     add_run_tools(server, cap)
@@ -703,12 +725,25 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     return server
 
 
+def _build_extensions(settings: McpSettings) -> list[Apps]:
+    """One ``Apps`` for both views: a server takes one extension of a kind."""
+    if settings.chart_view is None and settings.map_view is None:
+        return []
+    apps = Apps() if settings.chart_view is None else build_chart_apps(settings.chart_view)
+    if settings.map_view is not None:
+        add_map_view(apps, settings.map_view)
+    return [apps]
+
+
 def _build_instructions(settings: McpSettings) -> str:
     return (
         "Read and build the projects and networks a modeller keeps in Conductor on this "
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        "read_input_series reads one window of a series' values, read_timesteps the "
+        "timestep labels and the snapshot weightings, and list_constraints the custom "
+        "constraints. "
         f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
         "component-types: its fields, units, defaults and references, for the framework "
         "version this server runs. The methods and constraint-vocabulary resources there "
@@ -737,11 +772,18 @@ def _build_instructions(settings: McpSettings) -> str:
         "import a network file with import_network_file, then wait for it with get_import. "
         "To edit a network: add_components, update_components, remove_components, "
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
-        "version for the whole batch. Every tool that changes a network requires "
+        "version for the whole batch. update_constraints changes constraints by name, so "
+        "send only the constraint that changes; slice_timesteps takes the labels "
+        "read_timesteps answers. For a long series, export_series writes one attribute's "
+        f"series as a CSV into {settings.export_folder}, and write_series reads a CSV or "
+        "Parquet file from the import folder, so its values do not pass through you. Every "
+        "tool that "
+        "changes a network requires "
         "expected_version_id, the version_id you last read with get_network or "
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
         "a refusal names the current version. list_versions, compare_versions and "
-        "restore_version work with the history. "
+        "restore_version work with the history; compare_versions compares the values of a "
+        "series only when series_values names its type and attribute. "
         "To solve: solve_network on a version_id. The run continues in Conductor in the "
         "background, so tell the user the run you started, that they can keep working "
         "and ask you for its status, and that a quit of Conductor stops the solve. Then "
@@ -765,6 +807,11 @@ def _build_instructions(settings: McpSettings) -> str:
         "two versions, call show_chart one time for each version_id. No tool writes one "
         "chart as a file, and none gives a link to a chart in Conductor's UI; the "
         "Visualisation tab of that UI exports a chart the user makes there. "
+        "To show where a network's components are: show_map, which in a client that shows "
+        "views draws the map as Conductor's UI does, and answers what the map could not "
+        "place. Write the text that introduces the map before its call and what the map "
+        "shows after it, and tell the user each component the map leaves out. Do not "
+        "draw a map of your own. "
         f"export_results then get_export writes a solved version into {settings.export_folder}. "
         "When an import is refused, tell the user each problem get_import answers. When a "
         "change to the file would let it import, offer the change and say what the network "

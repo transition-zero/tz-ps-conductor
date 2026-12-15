@@ -17,6 +17,7 @@ from tz_ps_models import (
     GroupLook,
     Measure,
     MethodWarning,
+    NetworkMap,
     NetworkModel,
     RunMethod,
     RunWarning,
@@ -44,6 +45,7 @@ from tz_ps_pypsa.method_warnings import list_method_warnings
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
+from tz_ps_pypsa.network_map import NETWORK_MAP
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.presets import VIEW_PRESETS
 from tz_ps_pypsa.run_warnings import build_run_warnings
@@ -86,6 +88,10 @@ class PyPSAFramework(Framework):
     @property
     def group_looks(self) -> Mapping[str, GroupLook]:
         return {"carrier": GroupLook("Carrier", "color", "nice_name")}
+
+    @property
+    def network_map(self) -> NetworkMap:
+        return NETWORK_MAP
 
     @property
     def guide(self) -> FrameworkGuide:
