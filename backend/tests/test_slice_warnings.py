@@ -135,6 +135,17 @@ def test_a_warning_raised_as_an_error_leaves_the_network_object_whole(
     assert network.timesteps == tuple(_YEAR)
 
 
+def test_a_constant_extendable_switch_enables_the_investment_warning() -> None:
+    network = _build_network(capital_cost=90_000.0)
+    plant = network.find_component("Generator", "plant")
+    assert plant is not None
+    network.set_parameter(
+        plant, Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))
+    )
+    with pytest.warns(UnscaledInvestmentWarning, match=_CHARGED_IN_FULL):
+        network.slice_timesteps(_WEEK)
+
+
 def test_a_capital_cost_curve_warns_when_one_of_its_costs_is_not_zero() -> None:
     network = _build_network(p_nom_extendable=True)
     network.get_component_handle("Generator", "plant").set_curve(

@@ -101,7 +101,9 @@ def test_no_new_answer_on_a_year_of_240_generators_is_over_the_default_cap(
                 "write_series",
                 {
                     **current,
-                    "csv": {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"},
+                    "files": [
+                        {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}
+                    ],
                 },
             )
         ),

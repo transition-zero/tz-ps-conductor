@@ -234,9 +234,9 @@ started under. After a rename or a delete those names reach no network, and the 
 for the number, the title and `version_number_is_shared`. A page of `list_runs` lists
 the versions of each network one time.
 
-A version number is not unique in a network (owner, 2026-12-08). A version takes its
-parent's number plus 1, so two versions saved on one parent hold the same number, as a
-solve of a version that is no longer current does. The numbers stay as they are, and the
+A version number is not unique in a network (owner, 2026-12-08). In Git a version takes its
+parent's number plus 1, so two children of the same parent share a number. PostgreSQL
+assigns the next number for the network, including when two versions share a parent. The numbers stay as they are, and the
 storage does not change. Each answer that gives a `version_number` also gives
 `version_number_is_shared`, which is true when another version of the network holds
 that number, and the instructions tell the agent to then name the time the version was
@@ -417,18 +417,9 @@ The owner chose each shape on 2026-12-08.
   frontend's. The file is named for the network, its version number and the type, then
   8 hex digits of a digest of the project, the network and the version, and a later call
   for the same three replaces it.
-- `write_series` takes `csv` in place of `series`: one attribute's series in such a file
-  in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
-  network's timestep labels in order, so a file made for another time axis writes
-  nothing. A column with no value writes nothing; a column with a value in some rows only
-  is refused. The values of the file become Python floats, as the values of `series` do.
-  A header loses a unit in square brackets only when it is the attribute's unit, so a
-  component named `solar [roof]` keeps its name. With `component_names`, the reader first looks for
-  the exported column for each name, then accepts the name as written. For example,
-  `solar [MW] [MW]` holds the values of `solar [MW]` when the unit is `MW`.
-  Without `component_names`, the reader refuses a lone `solar [MW]` header if the
-  network holds both `solar` and `solar [MW]`. With both exported columns present,
-  each component takes its own values.
+- `write_series` reads such a file through `files`, the CSV and Parquet input of
+  `docs/specs/2026-12-10-mcp-writes-from-files-design.md`, which drops a final unit in
+  square brackets from a header that names no component whole (owner, 2026-12-14).
 - `compare_versions` takes `series_values`: one type and attribute, and the components
   to keep if not all. `Project.read_series_value_differences` stages that selection of
   both versions and one DuckDB query joins them by url token and timestep index, each
@@ -437,7 +428,9 @@ The owner chose each shape on 2026-12-08.
   comparison itself, and refuses a network deleted and created again since the
   comparison. The answer names each such
   series as `changed_values` with how many timesteps changed, the first and the last of
-  them, and the largest and the mean difference; it answers no value. One call compares
+  them, the largest absolute difference and the mean signed difference across all timesteps
+  with two finite values. If no series matches in both versions, the answer gives a
+  `series_values_note`. One call compares
   one attribute, so no call reads every series of the network. Two versions with
   different timesteps are refused, because the join is by index.
 - `compare_versions` also lists a derived value by name in `derived_values`, and a
@@ -470,7 +463,7 @@ discards and to confirm with the user first (#3187): `remove_components`,
 `restore_version` replaces the current inputs. Each carries `destructiveHint`.
 
 A solve that fails, or that finds no solution, saves a version too, and that version
-becomes the current version (owner, 2026-12-08). It holds no results. The instructions
+becomes current only if its parent is still current when the solve publishes it (owner, 2026-12-08). It holds no results. The instructions
 say so, and `get_results_summary` with no `version_id` answers the newest version that
 holds results and names it, so an agent does not report the results of an earlier solve
 as those of the failed one.
@@ -777,12 +770,6 @@ says a deleted network cannot be brought back.
 - A record of which export wrote a file, so `get_export` for an earlier export does
   not answer the file of a later export under the same name.
 - Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
-- A write of series from a CSV that decodes no value. `write_series` reads the file's
-  values as Python floats; `Project.write_series` takes a stream of JSON that DuckDB
-  reads, which a CSV could be turned into.
-- A limit on the CSV records a series file holds, not on its lines. A component name that
-  holds a newline adds a line to the header, so `write_series` refuses a file of 100,000
-  timesteps that holds such a name.
 - A check in the warehouse writes (`build_document_with_snapshot_weightings`,
   `build_snapshot_weightings_change`) that each snapshot weighting is finite.
   `Project.update_snapshot_weightings` refuses a weighting that is not finite, so only a

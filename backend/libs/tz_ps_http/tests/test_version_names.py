@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import anyio
 import pytest
@@ -10,7 +11,7 @@ import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import McpSettings, build_mcp_server
-from tz_ps_models import NetworkKey, VersionId
+from tz_ps_models import NetworkKey, VersionId, VersionInfo
 
 from tz_ps_conductor import Network, NetworkNotFoundError, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -194,6 +195,22 @@ def test_an_edit_that_writes_nothing_answers_the_version_it_read(
     assert _name(unchanged) == (1, "Build the zones", False)
 
 
+@pytest.mark.parametrize("tool", list(_EDITS))
+def test_an_edit_answers_without_reading_history_after_the_write(
+    call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    original = Project.list_versions
+    before = held_network.get_network_record("zonal").version.version_id
+
+    def read_history(project: Project, network: str) -> list[VersionInfo]:
+        assert project.get_network_record(network).version.version_id == before
+        return original(project, network)
+
+    monkeypatch.setattr(Project, "list_versions", read_history)
+    saved = _content(_edit(call_tool, tool, {**_NETWORK, **_EDITS[tool], "title": "Review edit"}))
+    assert _name(saved) == (2, "Review edit", False)
+
+
 def _lose_each_version_from_the_listing(monkeypatch: pytest.MonkeyPatch) -> None:
     """As a warehouse that keeps one version lists only the newer version once another
     write lands between an edit's write and its answer."""
@@ -201,7 +218,17 @@ def _lose_each_version_from_the_listing(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.parametrize(
-    "tool", ["set_timesteps", "slice_timesteps", "update_constraints", "write_series"]
+    "tool",
+    [
+        "set_timesteps",
+        "slice_timesteps",
+        "update_constraints",
+        "write_series",
+        "add_components",
+        "update_components",
+        "remove_components",
+        "copy_component_values",
+    ],
 )
 def test_an_edit_answers_the_version_its_write_returned_when_the_listing_lost_it(
     call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch, tool: str
@@ -216,24 +243,6 @@ def test_an_edit_answers_the_version_its_write_returned_when_the_listing_lost_it
 
     # Assert
     assert _name(saved) == (2, "Try a smaller system", False)
-
-
-@pytest.mark.parametrize(
-    "tool", ["add_components", "update_components", "remove_components", "copy_component_values"]
-)
-def test_an_edit_whose_version_the_listing_lost_says_it_saved_that_version(
-    call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch, tool: str
-) -> None:
-    # Arrange
-    _lose_each_version_from_the_listing(monkeypatch)
-
-    # Act
-    answer = _edit(call_tool, tool, {**_NETWORK, **_EDITS[tool]})
-
-    # Assert
-    assert answer.is_error
-    saved = Project.get("iberia").get_network_record("zonal").version.version_id
-    assert f"The edit saved version {saved}" in _text(answer)
 
 
 def test_each_read_marks_a_version_number_that_two_versions_hold(
@@ -293,11 +302,15 @@ def test_list_versions_marks_a_shared_number_whatever_the_filter_keeps(
     networks.update(key, model, "Edit made during the solve", parent_version_id=first)
 
     # Act
-    solved = _content(
-        call_tool("list_versions", {"project": "aus", "network": "grid", "solved": True})
-    )
+    with patch.object(
+        Project, "list_versions", autospec=True, side_effect=Project.list_versions
+    ) as list_versions:
+        solved = _content(
+            call_tool("list_versions", {"project": "aus", "network": "grid", "solved": True})
+        )
 
     # Assert
+    list_versions.assert_called_once()
     [results] = solved["versions"]
     assert (results["title"], results["version_number"]) == ("results", 2)
     assert results["version_number_is_shared"] is True
@@ -383,7 +396,7 @@ def test_delete_network_is_no_tool_unless_the_settings_allow_deletes(
 
 
 def test_delete_network_removes_the_network_and_counts_its_versions(
-    mcp_settings: McpSettings, held_network: Project
+    mcp_settings: McpSettings, held_network: Project, two_versions_of_one_number: tuple[str, str]
 ) -> None:
     # Arrange
     settings = replace(mcp_settings, allows_deletes=True)
@@ -403,7 +416,7 @@ def test_delete_network_removes_the_network_and_counts_its_versions(
     # Assert
     assert stale.is_error
     assert held_after_the_refusal
-    assert deleted == {"project": "iberia", "name": "zonal", "deleted_version_count": 1}
+    assert deleted == {"project": "iberia", "name": "zonal", "deleted_version_count": 3}
     with pytest.raises(NetworkNotFoundError):
         held_network.get_network_record("zonal")
 
@@ -461,7 +474,7 @@ def test_the_instructions_say_how_to_title_a_change_and_how_to_name_a_version(
     ) in instructions
 
 
-def test_the_instructions_say_that_a_failed_solve_becomes_the_current_version(
+def test_the_instructions_identify_the_failed_solve_when_the_current_version_changes(
     mcp_settings: McpSettings,
 ) -> None:
     # Act
@@ -469,8 +482,8 @@ def test_the_instructions_say_that_a_failed_solve_becomes_the_current_version(
 
     # Assert
     assert (
-        "A solve that fails or finds no solution also saves a version, which becomes the "
-        "current version and holds no results."
+        "A solve that fails or finds no solution also saves a version with no results. "
+        "It becomes current only if its parent is still current."
     ) in instructions
 
 

@@ -9,6 +9,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -147,6 +148,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
                 f"{declared.url_token}-{_build_safe_name(attribute)}-{digest}.csv"
             )
             file = export_folder / _build_safe_name(owner.name) / name
+            file.parent.mkdir(exist_ok=True)
             written = owner.read_series_csv(
                 network,
                 url_token=declared.url_token,
@@ -155,7 +157,8 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
                 version_id=record.version.version_id,
             )
             try:
-                _write_file(file, written.iterate_csv())
+                with closing(written.iterate_csv()) as chunks:
+                    _write_file(file, chunks)
             finally:
                 written.discard()
             source = build_named_source(owner, network, record.version)

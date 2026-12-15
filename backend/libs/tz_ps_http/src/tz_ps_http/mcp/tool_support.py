@@ -222,15 +222,12 @@ def list_versions_if_held(project: str, network: str) -> list[VersionInfo]:
 
 
 def build_saved_version(
-    owner: Project, network: str, saved: VersionInfo | VersionId, before: VersionId
+    owner: Project,
+    network: str,
+    saved: VersionInfo,
+    before: VersionId,
+    history: Sequence[VersionInfo],
 ) -> SavedVersion:
-    """Give ``saved`` as the ``VersionInfo`` the write returned wherever the write returns
-    one: a warehouse that keeps one version lists only a newer version once another write
-    lands after this one."""
-    with raise_refusals_as_tool_errors():
-        history = owner.list_versions(network)
-    if not isinstance(saved, VersionInfo):
-        saved = _get_saved_version(saved, history)
     return {
         "project": owner.name,
         "name": network,
@@ -443,4 +440,4 @@ def _build_series_refusal_text(failure: SeriesChangeRefusedError) -> str:
     named = failure.refused[:_NAMED_SERIES_REFUSALS]
     causes = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
     left = len(failure.refused) - len(named)
-    return f"{failure}: {causes}" + (f"; and {left} more" if left else "")
+    return f"{failure}: {causes}" + (f"; and {left:,} more" if left else "")

@@ -19,9 +19,6 @@ class EmptyProjectNameError(McpError):
         super().__init__("name must be non-empty")
 
 
-class SeriesCsvError(McpError): ...
-
-
 class PathOutsideImportFolderError(McpError):
     def __init__(self, path: str, folder: Path) -> None:
         super().__init__(f"{path} is not inside the import folder {folder}")
@@ -43,6 +40,74 @@ class EmptySeriesError(McpError):
 class DuplicateSeriesError(McpError):
     def __init__(self, type_name: str, attribute: str, component: str) -> None:
         super().__init__(f"{type_name} {component!r} {attribute} is named more than once")
+
+
+class SeriesValuesAndPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} gives both values and pattern; give one"
+        )
+
+
+class SeriesWithoutValuesError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} needs values or a pattern; "
+            "values null removes the series"
+        )
+
+
+class ScaleWithoutPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(f"{type_name} {component!r} {attribute}: scale needs a pattern")
+
+
+class NonFiniteScaleError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(f"{type_name} {component!r} {attribute}: scale must be finite")
+
+
+class EmptyPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} pattern has no values; give at least one"
+        )
+
+
+class PatternLongerThanAxisError(McpError):
+    def __init__(
+        self, type_name: str, attribute: str, component: str, length: int, timesteps: int
+    ) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} pattern has {length:,} values, "
+            f"longer than the {timesteps:,} timesteps of the network"
+        )
+
+
+class NoSeriesGivenError(McpError):
+    def __init__(self) -> None:
+        super().__init__("give series or files: this call names no series to write")
+
+
+class UnknownSeriesFileTypeError(McpError):
+    def __init__(self, path: Path, extensions: Sequence[str]) -> None:
+        super().__init__(
+            f"{path.name} is not a series file this server can read; the file's extension "
+            f"must be {' or '.join(extensions)}"
+        )
+
+
+class NoComponentsGivenError(McpError):
+    def __init__(self) -> None:
+        super().__init__("give components or files: this call names no component to add")
+
+
+class UnknownComponentFileTypeError(McpError):
+    def __init__(self, path: Path, extension: str) -> None:
+        super().__init__(
+            f"{path.name} is not a component file this server can read; the file's extension "
+            f"must be {extension}"
+        )
 
 
 class UnknownImportFileTypeError(McpError):

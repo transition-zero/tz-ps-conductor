@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import Annotated, Any, NotRequired, TypedDict
 
@@ -8,10 +9,10 @@ from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import CopiedFrom, UnknownComponentTypeError, VersionId, VersionInfo
+from tz_ps_models.series_table import SeriesValueDifference
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.series_read import SeriesValueDifference
 from tz_ps_conductor.version_comparison import (
     FieldChange,
     VersionComparison,
@@ -28,7 +29,6 @@ from tz_ps_http.mcp.tool_support import (
     build_version_name,
     build_version_note,
     get_declared_type,
-    is_version_number_shared,
     list_versions_if_held,
     raise_refusals_as_tool_errors,
     validate_current_version,
@@ -115,6 +115,7 @@ class VersionChange(TypedDict):
 
 
 class VersionDifference(TypedDict):
+    series_values_note: NotRequired[str]
     from_version: ListedVersion
     to_version: ListedVersion
     description_changed: bool
@@ -147,10 +148,19 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             history = owner.list_versions(network)
-            kept = history if solved is None else owner.list_versions(network, solved=solved)
-            versions = [_build_listed_version(info, history) for info in reversed(kept)]
+            kept = [
+                info
+                for info in history
+                if solved is None or (info.authoring_run_id is not None) is solved
+            ]
+            counts = Counter(info.version_number for info in history)
             return cap.build_page_within_cap(
-                {"project": owner.name, "name": network}, "versions", versions, offset, limit
+                {"project": owner.name, "name": network},
+                "versions",
+                kept[::-1],
+                offset,
+                limit,
+                build_row=lambda info: _build_listed_version(info, history, counts),
             )
 
     @server.tool(annotations=READ_ONLY)
@@ -176,7 +186,8 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``components`` it names or all. A series whose values differ is in ``series`` as
         ``changed_values``: how many timesteps changed, the first and the last, and the
         largest and the mean of the second value less the first, over every timestep
-        both hold. No value is answered: read_input_series reads them. Two versions with
+        both hold. If no series matches in both versions, ``series_values_note`` says
+        why. No value is answered: read_input_series reads them. Two versions with
         different timesteps are refused.
 
         ``counts`` holds every group that differs, whatever the page. ``group`` keeps one
@@ -187,10 +198,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
             comparison = owner.compare_versions(
                 network, VersionId(from_version_id), VersionId(to_version_id)
             )
-            changes = _list_changes(
-                comparison, _read_value_differences(owner, comparison, series_values)
-            )
+            differences, note = _read_value_differences(owner, comparison, series_values)
+            changes = _list_changes(comparison, differences)
             facts = _build_difference_facts(comparison, changes, owner.list_versions(network))
+            if note is not None:
+                facts["series_values_note"] = note
             if group is not None:
                 kept = _get_group_name(comparison, group)
                 changes = [change for change in changes if change["group"] == kept]
@@ -212,6 +224,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             saved = owner.restore_version(
                 network,
                 VersionId(version_id),
@@ -219,16 +232,18 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved, before)
+        return build_saved_version(owner, network, saved, before, history)
 
 
-def _build_listed_version(info: VersionInfo, history: Sequence[VersionInfo]) -> ListedVersion:
+def _build_listed_version(
+    info: VersionInfo, history: Sequence[VersionInfo], counts: Counter[int]
+) -> ListedVersion:
     parent = build_version_name(history, info.parent_version_id)
     restored = build_version_name(history, info.restored_from)
     return {
         "version_id": str(info.version_id),
         "version_number": info.version_number,
-        "version_number_is_shared": is_version_number_shared(info, history),
+        "version_number_is_shared": counts[info.version_number] > 1,
         "title": info.title,
         "description": info.description,
         "created_at": info.created_at.isoformat(),
@@ -276,9 +291,10 @@ def _build_difference_facts(
     for change in changes:
         by_change = counts.setdefault(change["group"], {})
         by_change[change["change"]] = by_change.get(change["change"], 0) + 1
+    counts_by_number = Counter(info.version_number for info in history)
     return {
-        "from_version": _build_listed_version(before.version, history),
-        "to_version": _build_listed_version(after.version, history),
+        "from_version": _build_listed_version(before.version, history, counts_by_number),
+        "to_version": _build_listed_version(after.version, history, counts_by_number),
         "description_changed": comparison.has_changed_description,
         "timesteps_changed": comparison.has_changed_timesteps,
         "from_timestep_count": len(before.timesteps),
@@ -291,18 +307,36 @@ def _read_value_differences(
     owner: Project,
     comparison: VersionComparison,
     compared: SeriesToCompare | None,
-) -> tuple[SeriesValueDifference, ...]:
+) -> tuple[tuple[SeriesValueDifference, ...], str | None]:
     if compared is None:
-        return ()
+        return (), None
     if comparison.has_changed_timesteps:
         raise UncomparedSeriesValuesError
-    spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
-    return owner.read_series_value_differences(
-        comparison,
-        url_tokens=(get_declared_type(spellings, compared["type"]).url_token,),
-        attributes=(compared["attribute"],),
-        component_names=compared.get("components", ()),
+    before, after = (
+        ComponentTypeSpellings.build_for_framework(
+            record.framework_name
+        ).find_component_type_by_any_spelling(compared["type"])
+        for record in (comparison.from_record, comparison.to_record)
     )
+    if before is None and after is None:
+        raise UnknownComponentTypeError(f"no component type {compared['type']!r}")
+    if before is None or after is None or before.url_token != after.url_token:
+        return (), "The selected component type has no common URL token across the two versions."
+    names = set(compared.get("components", ()))
+    if not any(
+        item.url_token == after.url_token
+        and item.attribute == compared["attribute"]
+        and (not names or item.component_name in names)
+        for item in comparison.series.shared
+    ):
+        return (), "No series matches the selected type, attribute and components in both versions."
+    differences = owner.read_series_value_differences(
+        comparison,
+        url_tokens=(after.url_token,),
+        attributes=(compared["attribute"],),
+        component_names=names,
+    )
+    return differences, None
 
 
 def _list_changes(

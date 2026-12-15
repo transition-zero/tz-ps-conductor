@@ -97,6 +97,7 @@ from tz_ps_models.query_answers import (
     parse_stored_grouped_values,
     serialize_grouped_values_for_storage,
 )
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 from tz_ps_models.snapshot_weightings import (
     VersionSnapshotWeightings,
     build_full_snapshot_weightings,
@@ -162,15 +163,14 @@ from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     SeriesPatch,
+    SeriesSource,
     SeriesStagingSpace,
     SeriesWriteSummary,
     build_series_change,
 )
 from tz_ps_conductor.series_read import (
     NetworkSeriesRead,
-    SeriesValueDifference,
     build_selection,
     read_series_value_differences,
 )
@@ -308,12 +308,12 @@ class Project:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         """Deletes every version. Runs that solved it keep their records, and their
         results are no longer readable. Refused with VersionConflictError when the current
         version is not ``expected_version_id``, or was not written by
         ``expected_import_id``."""
-        self._warehouse.networks.delete(
+        return self._warehouse.networks.delete(
             NetworkKey(project=self.name, name=name),
             expected_version_id=expected_version_id,
             expected_import_id=expected_import_id,
@@ -556,7 +556,9 @@ class Project:
         """
         applied = self._run_component_edits(name, edits, constraints)
         if not applied.is_changed:
-            return self._build_edit_outcome(applied, applied.read_version_id)
+            info = applied.network.version_info
+            assert info is not None
+            return self._build_edit_outcome(applied, info)
         with locate_the_edits(applied.read_version_id, applied.written_by):
             self._validate_the_read_version_is_current(
                 name, applied, constraints, expected_version_id
@@ -569,7 +571,7 @@ class Project:
                     applied, constraints, expected_version_id
                 ),
             )
-        return self._build_edit_outcome(applied, VersionId(info.version_id))
+        return self._build_edit_outcome(applied, info)
 
     def _build_edits_guard(
         self,
@@ -753,10 +755,10 @@ class Project:
         return network
 
     def _build_edit_outcome(
-        self, applied: EditedNetwork, version_id: VersionId
+        self, applied: EditedNetwork, version: VersionInfo
     ) -> ComponentEditOutcome:
         return ComponentEditOutcome(
-            version_id=version_id,
+            version=version,
             components=applied.components,
             removed=applied.removed,
             warnings=applied.warnings,
@@ -1326,7 +1328,7 @@ class Project:
     def write_series(
         self,
         name: str,
-        content: Iterable[bytes] | SeriesPatch,
+        content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource],
         *,
         title: str,
         item: SeriesItem | None = None,
@@ -1342,7 +1344,9 @@ class Project:
         ``content`` is either the bytes of the JSON body, in as many chunks as the caller
         has, or a ``SeriesPatch`` mapping already in memory. A stream keeps every number
         out of Python, because DuckDB is what reads it; a mapping cannot, because its
-        numbers are Python floats before this call.
+        numbers are Python floats before this call. ``content`` may also be a list of
+        ``SeriesSource``s, such as ``InlineSeriesPatch``, written as one change, so a
+        series two of them name is refused.
 
         A series ``content`` does not name is carried forward. ``None`` or an empty
         sequence against a name removes that series. No ``NetworkModel`` is built on
@@ -1383,8 +1387,6 @@ class Project:
             raise VersionConflictError(key, base_version_id, current)
         staging = self._build_staging(record.framework_name, staging_id)
         try:
-            if item is not None:
-                staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
             if prepare_change is not None:
                 change = prepare_change(change)

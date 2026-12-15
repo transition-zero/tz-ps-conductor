@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from pathlib import Path
 
@@ -199,12 +200,6 @@ def read_csv_labels(file: Path, column: str | int) -> list[str]:
     if len(labels) > MAX_TIMESTEPS:
         raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has {len(labels):,}.")
     return labels
-
-
-def read_csv_rows(file: Path) -> list[tuple[int, list[str]]]:
-    """Each row with its number in the file, from 1, less the blank rows at its end."""
-    text = _read_csv_text(file)
-    return _parse_csv_rows(text, _parse_delimiter(text))
 
 
 def _read_csv_text(file: Path) -> str:
@@ -413,7 +408,7 @@ def _parse_delimiter(text: str) -> str:
 
 
 def _parse_cell(row: list[str], index: int) -> str:
-    return normalise_cell(row[index].strip()) if index < len(row) else ""
+    return _normalise_cell(row[index].strip()) if index < len(row) else ""
 
 
 def _is_header(first: str, second: str | None, below: Sequence[str], *, semicolon: bool) -> bool:
@@ -440,7 +435,13 @@ def _validate_no_decimal_column(body: Sequence[tuple[int, str]], *, semicolon: b
     if not all(_is_number(cell, semicolon=semicolon) for _, cell in body):
         return
     for number, cell in body:
-        if not float(cell.replace(",", ".") if semicolon else cell).is_integer():
+        try:
+            value = Decimal(cell.replace(",", ".") if semicolon else cell)
+        except InvalidOperation as failure:
+            raise TimeAxisError(
+                f"Row {number} holds {cell}, whose exponent is out of range."
+            ) from failure
+        if value != value.to_integral_value():
             raise TimeAxisError(
                 f"Row {number} holds {cell}, and each cell of the column is a number, so "
                 "the column holds values, not timestep labels. Name the column of labels."
@@ -517,5 +518,5 @@ def _parse_column_labels(
     return labels
 
 
-def normalise_cell(text: str) -> str:
+def _normalise_cell(text: str) -> str:
     return text[1:] if _GUARDED.match(text) else text

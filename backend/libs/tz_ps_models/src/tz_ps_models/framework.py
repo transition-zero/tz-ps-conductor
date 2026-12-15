@@ -334,6 +334,10 @@ class Framework(Protocol):
         None where no cost is charged that way."""
         return None
 
+    @property
+    def supports_chart_filters(self) -> bool:
+        return False
+
     def is_extendable(self, component: ComponentModel) -> bool:
         """Whether a solve chooses this component's capacity. Read only where
         ``unscaled_cost_attribute`` is set."""

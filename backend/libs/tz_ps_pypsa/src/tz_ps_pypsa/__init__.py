@@ -131,6 +131,10 @@ class PyPSAFramework(Framework):
     def unscaled_cost_attribute(self) -> str | None:
         return "capital_cost"
 
+    @property
+    def supports_chart_filters(self) -> bool:
+        return True
+
     def is_extendable(self, component: ComponentModel) -> bool:
         return any(_is_switched_on(component, switch) for switch in _EXTENDABLE_SWITCHES)
 

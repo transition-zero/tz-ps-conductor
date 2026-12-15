@@ -1158,6 +1158,25 @@ def test_compare_versions_names_a_series_whose_values_alone_changed_when_asked(
     assert asked["counts"] == {"series": {"changed_values": 1}}
 
 
+def test_compare_versions_distinguishes_equal_values_from_an_unmatched_selection(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    version = _write_p_max_pu(call_tool, {"solar": [0.1, 0.2, 0.3]})
+    versions = {**_NETWORK, "from_version_id": version, "to_version_id": version}
+    for attribute in ("p_max_pu", "misspelled_attribute"):
+        result = _content(
+            call_tool(
+                "compare_versions",
+                {
+                    **versions,
+                    "series_values": {"type": "Generator", "attribute": attribute},
+                },
+            )
+        )
+        assert result["changes"] == []
+        assert ("series_values_note" in result) == (attribute == "misspelled_attribute")
+
+
 def test_compare_versions_compares_the_values_of_only_the_components_named(
     call_tool: CallTool, held_network: Project
 ) -> None:
