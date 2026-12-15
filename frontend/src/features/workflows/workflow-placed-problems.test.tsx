@@ -584,3 +584,74 @@ test("selects the function a refusal names from the pill", async () => {
 		.poll(() => router.state.location.search)
 		.toHaveProperty("function", "add-gas");
 });
+
+test("describes a refused expression of the Step tab with its message, under its label", async () => {
+	// Arrange
+	refuse({
+		message: "This expression gives no number.",
+		step_id: "cost",
+		parameter: "expression",
+		location: "body.workflow.steps.3.keywords.expression",
+	});
+
+	// Act
+	await openDraft(WITH_COST, "&tab=step&step=cost");
+
+	// Assert
+	const panel = within(await screen.findByRole("tabpanel"));
+	const expression = await panel.findByRole("textbox", { name: "Expression" });
+	expect(panel.getAllByText("Expression")).toHaveLength(1);
+	await expect.poll(() => expression.getAttribute("aria-invalid")).toBe("true");
+	expect(expression).toHaveAccessibleDescription(
+		expect.stringContaining("This expression gives no number."),
+	);
+});
+
+test.each([
+	{
+		parameter: "title",
+		step: "save",
+		role: "textbox",
+		name: "Title",
+		form: RAISE_GAS,
+		steps: WORKFLOW_STEPS,
+		location: "body.workflow.steps.1.body.3.keywords.title",
+	},
+	{
+		parameter: "limit",
+		step: "cap",
+		role: "textbox",
+		name: "Limit",
+		form: {
+			...RAISE_GAS,
+			steps: [
+				...RAISE_GAS.steps.slice(0, 1),
+				{ kind: "step", id: "cap", step: "extra.capped" },
+			],
+		} satisfies WorkflowForm,
+		steps: [...WORKFLOW_STEPS, ...EXTRA_STEPS],
+		location: "body.workflow.steps.1.keywords.limit",
+	},
+])(
+	"describes a refused $parameter of the Step tab with its message",
+	async ({ parameter, step, role, name, form, steps, location }) => {
+		// Arrange
+		server.use(getListWorkflowStepsMockHandler({ items: steps }));
+		refuse({
+			message: "Refused for a test.",
+			step_id: step,
+			parameter,
+			location,
+		});
+
+		// Act
+		await openDraft(form, `&tab=step&step=${step}`);
+
+		// Assert
+		const control = await within(
+			await screen.findByRole("tabpanel"),
+		).findByRole(role, { name });
+		await expect.poll(() => control.getAttribute("aria-invalid")).toBe("true");
+		expect(control).toHaveAccessibleDescription("Refused for a test.");
+	},
+);

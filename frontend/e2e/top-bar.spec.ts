@@ -39,9 +39,13 @@ test("the top bar switches network and opens a prefilled bug report", async ({
 
 	// Act
 	await bar(page)
-		.getByRole("button", { name: "Network High wind 2030, switch network" })
+		.getByRole("button", {
+			name: "Network High wind 2030, switch network or workflow",
+		})
 		.click();
-	await page.getByRole("searchbox", { name: "Search networks" }).fill("2019");
+	await page
+		.getByRole("searchbox", { name: "Search networks and workflows" })
+		.fill("2019");
 	await page.getByRole("menuitem", { name: "zonal 2019" }).click();
 
 	// Assert
@@ -92,7 +96,7 @@ for (const [width, folded] of [
 		});
 		await expect(
 			bar(page).getByRole("button", {
-				name: "Network High wind 2030, switch network",
+				name: "Network High wind 2030, switch network or workflow",
 			}),
 		).toHaveText("High wind 2030");
 		const badge = bar(page)

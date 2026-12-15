@@ -33,6 +33,7 @@ import { WorkflowDragPreview } from "@/features/workflows/workflow-drag-preview"
 import { WorkflowFunctionFrame } from "@/features/workflows/workflow-function-frame";
 import { WorkflowFunctionsStrip } from "@/features/workflows/workflow-functions-strip";
 import { WorkflowInputs } from "@/features/workflows/workflow-inputs";
+import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
 import { ScrollArea } from "@/ui/scroll-area";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -146,23 +147,35 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 							defaults.filter((plugin) => plugin !== Accessibility)
 						}
 					>
-						<WorkflowInputs variables={form.variables} />
-						<WorkflowFunctionsStrip form={form} />
+						<div className="flex">
+							<WorkflowNodeIdGutter />
+							<WorkflowInputs variables={form.variables} />
+						</div>
+						<div className="flex">
+							<WorkflowNodeIdGutter />
+							<WorkflowFunctionsStrip form={form} />
+						</div>
 						{framed.map((name) => (
-							<WorkflowFunctionFrame key={name} name={name} />
+							<div key={name} className="flex w-full">
+								<WorkflowNodeIdGutter />
+								<WorkflowFunctionFrame name={name} />
+							</div>
 						))}
 						{column.length === 0 ? (
-							<WorkflowAddGap
-								gap={{ block: ROOT, after: null }}
-								label={t`Add the first step`}
-								isEnd
-								isTabStop
-							>
-								<span
-									aria-hidden
-									className="ms-10 self-end text-sm text-foreground-faint"
-								>{t`Add the first step.`}</span>
-							</WorkflowAddGap>
+							<div className="flex w-full">
+								<WorkflowNodeIdGutter />
+								<WorkflowAddGap
+									gap={{ block: ROOT, after: null }}
+									label={t`Add the first step`}
+									isEnd
+									isTabStop
+								>
+									<span
+										aria-hidden
+										className="ms-10 self-end text-sm text-foreground-faint"
+									>{t`Add the first step.`}</span>
+								</WorkflowAddGap>
+							</div>
 						) : (
 							<div
 								role="tree"

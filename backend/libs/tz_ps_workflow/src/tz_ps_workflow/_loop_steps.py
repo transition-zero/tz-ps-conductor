@@ -6,6 +6,7 @@ from typing import cast
 
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import validate_condition
+from tz_ps_workflow._folder_ids import validate_step_ids_beside_folders
 from tz_ps_workflow._graph import FinishCheck, ForEachStep, LoopStep, Step
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._names import validate_step_id
@@ -37,6 +38,7 @@ def build_loop_step(
 ) -> LoopStep:
     """``start`` is the input of the first pass. A reference's type is checked when the loop
     joins its workflow."""
+    validate_step_ids_beside_folders(_list_body_steps(body), "a loop body", "a pass")
     with locate_refusal(loop_id):
         checked_start = _validate_loop(loop_id, start, body, limit)
     return LoopStep(loop_id, checked_start, copy.deepcopy(limit.max_passes), limit.on_limit, body)
@@ -71,6 +73,7 @@ def build_for_each_step(
 ) -> ForEachStep:
     """``start`` is None when no step comes before the loop and the call names no start. Each
     reference's type is checked when the loop joins its workflow."""
+    validate_step_ids_beside_folders(_list_body_steps(body), "a loop body", "a pass")
     with locate_refusal(loop_id):
         return _build_checked_for_each(loop_id, loop_list, body)
 
@@ -89,6 +92,10 @@ def _build_checked_for_each(
     with locate_refusal(loop_id, "items"):
         items = _validate_reference(loop_id, "items", loop_list.items)
     return ForEachStep(loop_id, start, items, _validate_for_each_body(loop_id, body))
+
+
+def _list_body_steps(body: tuple[Step | FinishCheck, ...]) -> list[Step]:
+    return [entry for entry in body if not isinstance(entry, FinishCheck)]
 
 
 def _validate_reference(loop_id: str, part: str, value: object) -> Reference:

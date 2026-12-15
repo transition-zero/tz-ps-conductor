@@ -604,27 +604,6 @@ export function replaceNode(
 	);
 }
 
-/** Swaps a node with its neighbour in its block; unchanged at the block's ends. */
-export function moveNode(
-	form: WorkflowForm,
-	id: string,
-	delta: -1 | 1,
-): WorkflowForm {
-	const place = findPlace(form, id);
-	if (place === undefined) return form;
-	return changeBlock(form, place.block, (nodes) => {
-		const shown = listShown(nodes);
-		const target = place.index + delta;
-		const moving = shown[place.index];
-		const other = shown[target];
-		if (moving === undefined || other === undefined) return nodes;
-		const swapped = [...shown];
-		swapped[target] = moving;
-		swapped[place.index] = other;
-		return rebuild(swapped, nodes);
-	});
-}
-
 /**
  * Moves a node to a place in any block but one inside itself. `place.index` is counted
  * before the node is taken out.
@@ -691,6 +670,59 @@ export function resolveGap(form: WorkflowForm, gap: Gap): Place | undefined {
 		(node) => node.id === gap.after,
 	);
 	return index === -1 ? undefined : { block: gap.block, index: index + 1 };
+}
+
+/**
+ * The next gap up or down from the node `id`, in the order the canvas draws them, as
+ * Move up and Move down take it: past a step beside it, into the nearest block of a
+ * frame beside it, across to an If's other branch, or out of its block past its frame.
+ * Undefined at the ends of the workflow and of a function, whose edge no move crosses.
+ */
+export function findMoveGap(
+	form: WorkflowForm,
+	id: string,
+	delta: -1 | 1,
+): Gap | undefined {
+	const place = findPlace(form, id);
+	if (place === undefined) return undefined;
+	const { block, index } = place;
+	const shown = listShown(getBlock(form, block));
+	const beside = shown[index + delta];
+	if (beside !== undefined) {
+		const blocks = listBlocks(beside);
+		const inner = delta === -1 ? blocks.at(-1) : blocks[0];
+		if (inner === undefined)
+			return {
+				block,
+				after: delta === -1 ? (shown[index - 2]?.id ?? null) : beside.id,
+			};
+		const [branch, nodes] = inner;
+		return {
+			block: { ...block, owner: beside.id, branch },
+			after: delta === -1 ? (listShown(nodes).at(-1)?.id ?? null) : null,
+		};
+	}
+	if (block.owner === null) return undefined;
+	const frame = findNode(form, block.owner);
+	const branches = frame === undefined ? [] : listBlocks(frame);
+	const across =
+		branches[branches.findIndex(([branch]) => branch === block.branch) + delta];
+	if (across !== undefined) {
+		const [branch, nodes] = across;
+		return {
+			block: { ...block, branch },
+			after: delta === -1 ? (listShown(nodes).at(-1)?.id ?? null) : null,
+		};
+	}
+	const outer = findPlace(form, block.owner);
+	if (outer === undefined) return undefined;
+	return {
+		block: outer.block,
+		after:
+			delta === -1
+				? (listShown(getBlock(form, outer.block))[outer.index - 1]?.id ?? null)
+				: block.owner,
+	};
 }
 
 /** The form with the node `id` moved to `gap`; the same form when that moves nothing. */
