@@ -1,0 +1,517 @@
+import { useLingui } from "@lingui/react/macro";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
+import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { type ReactNode, useId, useState } from "react";
+import { ExpressionEditor } from "@/features/expressions/expression-editor";
+import { INPUT_STEMS } from "@/features/workflows/constants";
+import {
+	SAVE_STEP,
+	setArgument,
+	setVariables,
+} from "@/features/workflows/form";
+import type { Scope } from "@/features/workflows/scope";
+import { readInputValue, readKeyword } from "@/features/workflows/steps";
+import { useControlKind } from "@/features/workflows/use-control-kind";
+import { useNamedArguments } from "@/features/workflows/use-named-arguments";
+import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import {
+	inputOfNetwork,
+	nextInputName,
+	workflowExpressionNetwork,
+} from "@/features/workflows/utils";
+import { controlFor } from "@/features/workflows/value-control";
+import {
+	buildReferenceValue,
+	formatReference,
+	formatValue,
+	readReference,
+} from "@/features/workflows/values";
+import { WorkflowJsonField } from "@/features/workflows/workflow-json-field";
+import { WorkflowListItems } from "@/features/workflows/workflow-list-items";
+import { WorkflowMappingRows } from "@/features/workflows/workflow-mapping-rows";
+import { WorkflowNetworkChoice } from "@/features/workflows/workflow-network-choice";
+import { WorkflowReferenceChip } from "@/features/workflows/workflow-reference-chip";
+import { WorkflowReferenceMenu } from "@/features/workflows/workflow-reference-menu";
+import type { WorkflowValueChange } from "@/features/workflows/workflow-value-control";
+import { WorkflowValueControl } from "@/features/workflows/workflow-value-control";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { Link2Icon } from "@/ui/icons";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/select";
+import { Textarea } from "@/ui/textarea";
+
+// A button drawn as the dock's text box, for a value picked from a list.
+const AS_INPUT =
+	"flex h-7.5 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 text-start text-[0.9375rem]/[1.45] outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25";
+
+const words = (name: string) => {
+	const spaced = name.replaceAll("_", " ");
+	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+};
+
+const lowerFirst = (text: string) =>
+	text.charAt(0).toLowerCase() + text.slice(1);
+
+const isPlainObject = (
+	value: unknown,
+): value is Record<string, WorkflowValue> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+function WorkflowStepFieldNumber({
+	id,
+	label,
+	type,
+	value,
+	placeholder,
+	onChange,
+}: {
+	id: string;
+	label: string;
+	type: WorkflowStepValueType;
+	value: WorkflowValue | undefined;
+	placeholder?: string;
+	onChange: (value: WorkflowValue | undefined) => void;
+}) {
+	const { t } = useLingui();
+	const problemId = useId();
+	const shown = typeof value === "number" ? String(value) : "";
+	const [text, setText] = useState(shown);
+	const [problem, setProblem] = useState(false);
+	const held = text.trim() === "" ? undefined : Number(text);
+	const [seen, setSeen] = useState(value);
+	if (seen !== value) {
+		setSeen(value);
+		if (problem) {
+			setProblem(false);
+			setText(shown);
+		}
+	}
+	if (!problem && held !== value && shown !== text) setText(shown);
+	return (
+		<>
+			<Input
+				id={id}
+				aria-label={label}
+				aria-invalid={problem || undefined}
+				aria-describedby={problem ? problemId : undefined}
+				inputMode={type.kind === "integer" ? "numeric" : "decimal"}
+				value={text}
+				placeholder={placeholder}
+				onChange={(event) => {
+					const next = event.target.value;
+					setText(next);
+					if (next.trim() === "") {
+						setProblem(false);
+						return onChange(undefined);
+					}
+					const number = Number(next);
+					if (!Number.isFinite(number)) return setProblem(true);
+					setProblem(false);
+					onChange(type.kind === "integer" ? Math.trunc(number) : number);
+				}}
+			/>
+			{problem && (
+				<p id={problemId} className="text-xs text-destructive">
+					{t`Enter a number.`}
+				</p>
+			)}
+		</>
+	);
+}
+
+function WorkflowStepFieldFixed({
+	id,
+	label,
+	type,
+	value,
+	placeholder,
+	scope,
+	isNewNetwork = false,
+	onChange: change,
+}: {
+	id: string;
+	label: string;
+	type: WorkflowStepValueType;
+	value: WorkflowValue | undefined;
+	placeholder?: string;
+	scope: Scope;
+	isNewNetwork?: boolean;
+	onChange: WorkflowValueChange;
+}): ReactNode {
+	const { t } = useLingui();
+	const { form } = useWorkflowEditing();
+	const [kind, wrote] = useControlKind(type, value);
+	const onChange: WorkflowValueChange = (next, alsoChange) => {
+		wrote(next);
+		change(next, alsoChange);
+	};
+	const held = (current: WorkflowValue | undefined, fallback?: string) =>
+		current === null ? t`none` : current === "" ? '""' : fallback;
+	switch (kind) {
+		case "text":
+			return (
+				<Textarea
+					id={id}
+					aria-label={label}
+					rows={1}
+					value={typeof value === "string" ? value : ""}
+					placeholder={held(value, placeholder)}
+					onChange={(event) =>
+						onChange(event.target.value === "" ? undefined : event.target.value)
+					}
+					className="min-h-7.5 resize-none rounded-md bg-card py-1"
+				/>
+			);
+		case "number":
+			return (
+				<WorkflowStepFieldNumber
+					id={id}
+					label={label}
+					type={type}
+					value={value}
+					placeholder={held(value, placeholder)}
+					onChange={onChange}
+				/>
+			);
+		case "choice":
+		case "boolean": {
+			const choices =
+				type.kind === "boolean"
+					? [
+							{ key: "yes", label: t`yes`, value: true },
+							{ key: "no", label: t`no`, value: false },
+						]
+					: (type.allowed_values ?? []).map((choice) => ({
+							key: choice,
+							label: choice,
+							value: choice as WorkflowValue,
+						}));
+			const chosen = choices.find((choice) => choice.value === value);
+			return (
+				<Select
+					value={chosen?.key ?? null}
+					items={choices.map((choice) => ({
+						value: choice.key,
+						label: choice.label,
+					}))}
+					onValueChange={(key) =>
+						onChange(choices.find((choice) => choice.key === key)?.value)
+					}
+				>
+					<SelectTrigger id={id} aria-label={label} className="w-full">
+						<SelectValue placeholder={placeholder} />
+					</SelectTrigger>
+					<SelectContent>
+						{choices.map((choice) => (
+							<SelectItem key={choice.key} value={choice.key}>
+								{choice.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			);
+		}
+		case "network_ref":
+			return (
+				<WorkflowNetworkChoice
+					id={id}
+					label={label}
+					withInputs={!isNewNetwork}
+					onPickInput={(name) => onChange({ $var: name })}
+					onNewName={isNewNetwork ? (network) => onChange(network) : undefined}
+					onPickNetwork={(network) => {
+						const picked = { project: network.project, name: network.name };
+						const held = inputOfNetwork(form?.variables ?? [], {
+							...picked,
+							framework: network.framework,
+						});
+						if (held !== undefined) return onChange({ $var: held.name });
+						const name = nextInputName(
+							form?.variables ?? [],
+							INPUT_STEMS.network,
+						);
+						onChange({ $var: name }, (current) =>
+							setVariables(current, (variables) => [
+								...variables,
+								{
+									name,
+									type: "NetworkRef",
+									framework: network.framework,
+									default: picked,
+								},
+							]),
+						);
+					}}
+					className={AS_INPUT}
+				>
+					<span
+						className={cn(
+							"truncate",
+							value === undefined && "text-foreground-faint",
+						)}
+					>
+						{value === undefined
+							? (placeholder ?? t`Choose a network`)
+							: formatValue(value)}
+					</span>
+				</WorkflowNetworkChoice>
+			);
+		case "expression": {
+			const network =
+				form === null ? undefined : workflowExpressionNetwork(form);
+			const text =
+				value === undefined
+					? ""
+					: formatValue(value, typeof value !== "string");
+			const write = (next: string) => onChange(next === "" ? undefined : next);
+			return network === undefined ? (
+				<Input
+					id={id}
+					aria-label={label}
+					value={text}
+					placeholder={placeholder}
+					spellCheck={false}
+					className="font-mono"
+					onChange={(event) => write(event.target.value)}
+				/>
+			) : (
+				<ExpressionEditor
+					network={network}
+					mode="derived"
+					label={label}
+					value={text}
+					onChange={write}
+				/>
+			);
+		}
+		case "list":
+			return (
+				<WorkflowListItems
+					label={label}
+					items={Array.isArray(value) ? (value as WorkflowValue[]) : []}
+					itemType={type.items?.[0]}
+					onChange={onChange}
+				/>
+			);
+		case "mapping":
+			return (
+				<WorkflowMappingRows
+					label={label}
+					entries={isPlainObject(value) ? value : {}}
+					onChange={onChange}
+				/>
+			);
+		case "fields": {
+			const held = isPlainObject(value) ? value : {};
+			return (
+				<div className="grid gap-3 rounded-md border border-border/70 p-3">
+					{(type.fields ?? []).map((field) => (
+						<WorkflowStepFieldBox
+							key={field.name}
+							label={words(field.name)}
+							control={(fieldId, fieldLabel) => (
+								<WorkflowStepFieldFixed
+									id={fieldId}
+									label={t`${label}, ${lowerFirst(fieldLabel)}`}
+									type={field.type}
+									value={held[field.name]}
+									scope={scope}
+									onChange={(next) => {
+										const { [field.name]: _, ...rest } = held;
+										const fields =
+											next === undefined
+												? rest
+												: { ...rest, [field.name]: next };
+										onChange(
+											Object.keys(fields).length === 0 ? undefined : fields,
+										);
+									}}
+								/>
+							)}
+						/>
+					))}
+				</div>
+			);
+		}
+		case "bound_change":
+			return (
+				<WorkflowValueControl
+					type={type}
+					value={value}
+					scope={scope}
+					label={label}
+					isFixed
+					onChange={onChange}
+				/>
+			);
+		default:
+			return (
+				<WorkflowJsonField
+					id={id}
+					label={label}
+					value={value}
+					onChange={onChange}
+				/>
+			);
+	}
+}
+
+function WorkflowStepFieldBox({
+	label,
+	control,
+	link,
+}: {
+	label: string;
+	control: (id: string, label: string) => ReactNode;
+	link?: ReactNode;
+}) {
+	const id = useId();
+	return (
+		<div className="grid gap-1.5">
+			<Label htmlFor={id}>{label}</Label>
+			<div className="flex items-start gap-1">
+				<div className="grid min-w-0 flex-1 gap-1">{control(id, label)}</div>
+				{link}
+			</div>
+		</div>
+	);
+}
+
+export function WorkflowStepField({
+	node,
+	parameter,
+	isInput,
+	scope,
+}: {
+	node: WorkflowStepNode;
+	parameter: WorkflowStepParameter;
+	isInput: boolean;
+	scope: Scope;
+}) {
+	const { t } = useLingui();
+	const { edit } = useWorkflowEditing();
+	const named = useNamedArguments(node);
+	const value = isInput
+		? readInputValue(node, parameter)
+		: readKeyword(node, parameter.name);
+	const isNewNetwork =
+		node.step === SAVE_STEP && parameter.name === "as_new_network";
+	const reference = readReference(value);
+	const label = words(parameter.name);
+	const placeholder =
+		parameter.default == null
+			? undefined
+			: formatValue(
+					parameter.default,
+					parameter.type.kind === "expression" &&
+						typeof parameter.default !== "string",
+				);
+	const onChange: WorkflowValueChange = (next, alsoChange) =>
+		edit(
+			(current) =>
+				setArgument(
+					alsoChange === undefined ? current : alsoChange(current),
+					node.id,
+					parameter.name,
+					next,
+					isInput && !named.has(parameter.name),
+				),
+			`${node.id}:${parameter.name}`,
+		);
+	const pick = (next: Parameters<typeof buildReferenceValue>[0]) =>
+		onChange(buildReferenceValue(next));
+	if (
+		!isNewNetwork &&
+		(reference !== undefined || parameter.type.kind === "network")
+	)
+		return (
+			<div className="grid gap-1.5">
+				<span className="text-sm leading-none font-medium">
+					{reference !== undefined && isInput
+						? t`${label} · reads ${formatReference(reference)}`
+						: label}
+				</span>
+				{reference === undefined ? (
+					<WorkflowReferenceMenu
+						scope={scope}
+						wants={parameter.type}
+						label={t`Choose what ${lowerFirst(label)} reads`}
+						onPick={pick}
+						className={cn(AS_INPUT, "text-foreground-faint")}
+					>
+						{t`Choose what it reads`}
+					</WorkflowReferenceMenu>
+				) : (
+					<WorkflowReferenceChip
+						reference={reference}
+						wants={parameter.type}
+						scope={scope}
+						label={label}
+						onPick={pick}
+						onClear={
+							parameter.type.kind === "network"
+								? undefined
+								: () => onChange(undefined)
+						}
+						className={cn(AS_INPUT, "min-h-7.5 font-mono text-sm")}
+					/>
+				)}
+			</div>
+		);
+	return (
+		<WorkflowStepFieldBox
+			label={label}
+			control={(id) => (
+				<>
+					<WorkflowStepFieldFixed
+						id={id}
+						label={label}
+						type={parameter.type}
+						value={isNewNetwork && reference !== undefined ? undefined : value}
+						placeholder={placeholder}
+						scope={scope}
+						isNewNetwork={isNewNetwork}
+						onChange={onChange}
+					/>
+					{value !== undefined &&
+						["list", "mapping"].includes(controlFor(parameter.type, value)) && (
+							<Button
+								variant="ghost"
+								size="sm"
+								className="w-fit"
+								aria-label={t`Reset ${label} to default`}
+								onClick={() => onChange(undefined)}
+							>
+								{t`Reset to default`}
+							</Button>
+						)}
+				</>
+			)}
+			link={
+				parameter.type.kind === "expression" ||
+				parameter.type.kind === "bound_change" ||
+				isNewNetwork ? undefined : (
+					<WorkflowReferenceMenu
+						scope={scope}
+						wants={parameter.type}
+						label={t`Read ${lowerFirst(label)} from…`}
+						onPick={pick}
+						className="grid size-7.5 shrink-0 place-items-center rounded-md text-foreground-faint hover:bg-accent hover:text-foreground"
+					>
+						<Link2Icon aria-hidden className="size-4" />
+					</WorkflowReferenceMenu>
+				)
+			}
+		/>
+	);
+}

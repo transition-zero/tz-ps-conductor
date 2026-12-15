@@ -1,0 +1,7 @@
+import { useLingui } from "@lingui/react/macro";
+import type { ChangeOperation } from "@/features/workflows/values";
+
+export function useChangeWords(): Record<ChangeOperation, string> {
+	const { t } = useLingui();
+	return { $set: t`set`, $add: t`add`, $scale: t`scale` };
+}

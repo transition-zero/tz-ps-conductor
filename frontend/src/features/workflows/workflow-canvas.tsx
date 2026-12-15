@@ -27,9 +27,10 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 	const clear = (event?: MouseEvent) => {
 		if (
 			event?.target instanceof Element &&
-			event.target.closest(
-				"[data-slot=scroll-area-scrollbar], [data-slot=scroll-area-corner]",
-			)
+			(!event.currentTarget.contains(event.target) ||
+				event.target.closest(
+					"[data-slot=scroll-area-scrollbar], [data-slot=scroll-area-corner], [data-slot=workflow-inputs]",
+				))
 		)
 			return;
 		void navigate({
@@ -59,6 +60,12 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 						role="tree"
 						aria-label={t`Workflow steps`}
 						onKeyDown={(event) => {
+							// A popover's keys bubble here through the portal.
+							if (
+								!(event.target instanceof Node) ||
+								!event.currentTarget.contains(event.target)
+							)
+								return;
 							if (event.key === "Escape") clear();
 							if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
 							const items = [

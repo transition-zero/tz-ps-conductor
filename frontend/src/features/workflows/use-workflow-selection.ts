@@ -36,8 +36,18 @@ export function useWorkflowSelection(id: string) {
 		onFocus: (event: FocusEvent) => {
 			if (event.target === event.currentTarget) stop.move(id);
 		},
+		// A click on a value's control, or inside the popover it opens, edits the value
+		// and leaves the selection as it is.
 		onClick: (event: MouseEvent) => {
 			event.stopPropagation();
+			const target = event.target;
+			if (
+				!(target instanceof Element) ||
+				!event.currentTarget.contains(target) ||
+				(target !== event.currentTarget &&
+					target.closest("button, input, textarea, [role=combobox]") !== null)
+			)
+				return;
 			select();
 		},
 		onKeyDown: (event: KeyboardEvent) => {

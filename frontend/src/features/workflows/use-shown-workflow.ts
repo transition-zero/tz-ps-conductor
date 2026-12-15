@@ -15,20 +15,19 @@ export type ShownWorkflow =
 
 /**
  * The form the editor's route opened: a draft's from the browser, which follows another
- * tab's write, or a stored workflow's as the route read it. A stored workflow the server
- * cannot read back has no form. Undefined while neither is held, and where the server
- * offers no workflows, since the route then reads none.
+ * tab's write, or a stored workflow's, its edits' while it has any, else as the route
+ * read it. A stored workflow the server cannot read back has no form. Undefined while
+ * neither is held, and where the server offers no workflows, since the route then
+ * reads none.
  */
 export function useShownWorkflow(
 	project: string,
 	workflow: string,
 	opens: "draft" | "stored",
 ): ShownWorkflow | undefined {
-	const draft = useWorkflowDrafts((state) => {
-		if (opens !== "draft") return undefined;
-		const found = workflowDraftOf(state.drafts, project, workflow);
-		return found?.baseVersionId === undefined ? found?.form : undefined;
-	});
+	const draft = useWorkflowDrafts(
+		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.form,
+	);
 	const isAvailable = workflowsAvailable(
 		useQuery(getGetCapabilitiesQueryOptions()).data,
 	);
@@ -40,7 +39,6 @@ export function useShownWorkflow(
 	if (opens === "draft")
 		return draft === undefined ? undefined : { form: draft };
 	if (stored === undefined) return undefined;
-	return stored.workflow === null
-		? { form: null, stored }
-		: { form: stored.workflow, stored };
+	if (stored.workflow === null) return { form: null, stored };
+	return { form: draft ?? stored.workflow, stored };
 }

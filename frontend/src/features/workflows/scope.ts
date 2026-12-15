@@ -1,0 +1,359 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import { findStep } from "@/features/workflows/steps";
+import {
+	listReads,
+	type Reference,
+	readReference,
+} from "@/features/workflows/values";
+
+export interface ScopeOutput {
+	id: string;
+	type: WorkflowStepValueType;
+}
+
+/** What a value of one node may read besides the inputs, as the server's check rules it. */
+export interface Scope {
+	outputs: ScopeOutput[];
+	// Set only in a loop body.
+	loopInput?: WorkflowStepValueType;
+	// Set only in the body of a for each, and not in a loop inside it.
+	loopItem?: WorkflowStepValueType;
+}
+
+export const UNKNOWN_TYPE: WorkflowStepValueType = Object.freeze({
+	kind: "unknown",
+	is_nullable: false,
+});
+
+const BOOLEAN: WorkflowStepValueType = { kind: "boolean", is_nullable: false };
+
+const VARIABLE_KINDS: Record<string, WorkflowStepValueType["kind"]> = {
+	NetworkRef: "network_ref",
+	float: "number",
+	int: "integer",
+	bool: "boolean",
+	str: "string",
+};
+
+/** The type of an input's value: any name the catalog's own types lack is an Enum's. */
+export const variableType = (
+	variable: WorkflowVariable,
+): WorkflowStepValueType => ({
+	kind: Object.hasOwn(VARIABLE_KINDS, variable.type)
+		? (VARIABLE_KINDS[variable.type] ?? "enum")
+		: "enum",
+	is_nullable: false,
+});
+
+// What fills a number as Python's subclassing and its int-for-float rule allow.
+const NUMBERS: Record<string, readonly string[]> = {
+	number: ["number", "integer", "boolean"],
+	integer: ["integer", "boolean"],
+};
+
+// The kinds of `bool | int | float | str | None`, the type of a set's amount.
+const SCALAR_KINDS = new Set([
+	"boolean",
+	"integer",
+	"number",
+	"string",
+	"enum",
+]);
+
+/**
+ * What a value is wanted as: a type; `"scalar"`, any of bool, int, float, str or None; or
+ * `"operand"`, the amount of an add or scale, of a change or of a bound, which the server
+ * reads only as an int or a float, never a bool.
+ */
+export type Wants = WorkflowStepValueType | "scalar" | "operand";
+
+const isSameShape = (
+	a: WorkflowStepValueType,
+	b: WorkflowStepValueType,
+): boolean => {
+	if (a.kind === "enum" && a.allowed_values && b.allowed_values)
+		return (
+			a.allowed_values.length === b.allowed_values.length &&
+			a.allowed_values.every((value) => b.allowed_values?.includes(value))
+		);
+	if ((a.kind === "list" || a.kind === "tuple") && a.items && b.items)
+		return (
+			a.items.length === b.items.length &&
+			a.items.every((item, index) => isSameType(item, b.items?.[index]))
+		);
+	return true;
+};
+
+// Python takes list[int] for list[float] as a different type, so the items must match.
+const isSameType = (
+	a: WorkflowStepValueType,
+	b: WorkflowStepValueType | undefined,
+): boolean =>
+	b === undefined ||
+	a.kind === "unknown" ||
+	b.kind === "unknown" ||
+	(a.kind === b.kind && a.is_nullable === b.is_nullable && isSameShape(a, b));
+
+/**
+ * Whether a value of `type` may fill one of `wants`, as the server's `is_assignable`
+ * rules: an unknown type fits anything and takes anything, a value that may be null fits
+ * only where null is wanted, and a boolean or whole number fits a number, except where
+ * both may be null. List items and a choice's values must match; a model fits a model of
+ * any fields, which the server tells apart by class.
+ */
+export function isFitting(
+	type: WorkflowStepValueType | undefined,
+	wants: Wants,
+): boolean {
+	if (type === undefined) return false;
+	if (wants === "scalar")
+		return type.kind === "unknown" || SCALAR_KINDS.has(type.kind);
+	if (wants === "operand")
+		return (
+			type.kind === "unknown" ||
+			(!type.is_nullable && (type.kind === "number" || type.kind === "integer"))
+		);
+	if (wants.kind === "unknown" || type.kind === "unknown") return true;
+	if (type.is_nullable && !wants.is_nullable) return false;
+	const kinds = type.is_nullable
+		? [wants.kind]
+		: (NUMBERS[wants.kind] ?? [wants.kind]);
+	return kinds.includes(type.kind) && isSameShape(type, wants);
+}
+
+const fieldOf = (type: WorkflowStepValueType | undefined, name: string) =>
+	type?.fields?.find((field) => field.name === name)?.type;
+
+function referenceType(
+	reference: Reference | undefined,
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+): WorkflowStepValueType | undefined {
+	switch (reference?.kind) {
+		case "var": {
+			const variable = variables.find((held) => held.name === reference.name);
+			return variable === undefined ? undefined : variableType(variable);
+		}
+		case "output": {
+			let type = scope.outputs.find(
+				(output) => output.id === reference.step,
+			)?.type;
+			for (const attribute of reference.attributes)
+				type = type?.kind === "unknown" ? type : fieldOf(type, attribute);
+			return type;
+		}
+		case "loop_input":
+			return scope.loopInput;
+		case "loop_item":
+			return scope.loopItem;
+		default:
+			return undefined;
+	}
+}
+
+// Visits every node with the scope it reads in; `owner` is the frame whose block holds it.
+function walkScopes(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	visit: (node: WorkflowNode, scope: Scope, owner: string | null) => void,
+) {
+	const block = (
+		nodes: readonly WorkflowNode[],
+		start: Scope,
+		given: WorkflowStepValueType | undefined,
+		owner: string | null,
+	): WorkflowStepValueType | undefined => {
+		let scope = start;
+		let flowing = given;
+		for (const node of nodes) {
+			visit(node, scope, owner);
+			if (node.kind === "finished_when") continue;
+			let gives: WorkflowStepValueType | undefined;
+			switch (node.kind) {
+				case "step":
+					gives = findStep(steps, node.step)?.output ?? UNKNOWN_TYPE;
+					break;
+				case "loop_until": {
+					const loopInput = flowing ?? UNKNOWN_TYPE;
+					block(node.body, { outputs: [], loopInput }, loopInput, node.id);
+					gives =
+						node.on_limit === "stop"
+							? loopInput
+							: {
+									kind: "model",
+									is_nullable: false,
+									fields: [
+										{ name: "value", type: loopInput },
+										{ name: "is_converged", type: BOOLEAN },
+									],
+								};
+					break;
+				}
+				case "for_each": {
+					const loopInput =
+						(node.start == null
+							? flowing
+							: referenceType(
+									readReference(node.start),
+									scope,
+									form.variables,
+								)) ?? UNKNOWN_TYPE;
+					const items = referenceType(
+						readReference(node.items),
+						scope,
+						form.variables,
+					);
+					const loopItem = items?.items?.[0] ?? UNKNOWN_TYPE;
+					block(
+						node.body,
+						{ outputs: [], loopInput, loopItem },
+						loopInput,
+						node.id,
+					);
+					gives = loopInput;
+					break;
+				}
+				case "condition":
+					gives = block(node.then, scope, flowing, node.id);
+					block(node.otherwise, scope, flowing, node.id);
+					break;
+			}
+			const type = gives ?? UNKNOWN_TYPE;
+			scope = { ...scope, outputs: [...scope.outputs, { id: node.id, type }] };
+			flowing = type;
+		}
+		return flowing;
+	};
+	block(form.steps, { outputs: [] }, undefined, null);
+}
+
+/**
+ * The scope of the node `id`, walked as the server's check walks the form: a loop body
+ * reads only its own steps and its loop; a frame is read by its own id, never by the
+ * steps inside it. Undefined when the form holds no such node.
+ */
+export function findScope(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): Scope | undefined {
+	let found: Scope | undefined;
+	walkScopes(form, steps, (node, scope) => {
+		if (node.kind !== "finished_when" && node.id === id) found = scope;
+	});
+	return found;
+}
+
+/** The scope each finished-when test of the loop `id` reads in, in the order of its body. */
+export function findFinishedWhenScopes(
+	form: WorkflowForm,
+	steps: readonly WorkflowStepDescription[] | undefined,
+	id: string,
+): Scope[] {
+	const found: Scope[] = [];
+	walkScopes(form, steps, (node, scope, owner) => {
+		if (node.kind === "finished_when" && owner === id) found.push(scope);
+	});
+	return found;
+}
+
+export interface ReferenceOffer {
+	reference: Reference;
+	type: WorkflowStepValueType | undefined;
+	group: "inputs" | "steps" | "loop";
+}
+
+/** What a value may read where its scope says, those that fit `wants` apart from the rest. */
+export function listReferenceOffers(
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+	wants?: Wants,
+): { fitting: ReferenceOffer[]; other: ReferenceOffer[] } {
+	const offers: ReferenceOffer[] = [
+		...variables.map(
+			(variable): ReferenceOffer => ({
+				reference: { kind: "var", name: variable.name },
+				type: variableType(variable),
+				group: "inputs",
+			}),
+		),
+		...scope.outputs.flatMap((output): ReferenceOffer[] => [
+			{
+				reference: { kind: "output", step: output.id, attributes: [] },
+				type: output.type,
+				group: "steps",
+			},
+			...(output.type.kind === "model" ? (output.type.fields ?? []) : []).map(
+				(field): ReferenceOffer => ({
+					reference: {
+						kind: "output",
+						step: output.id,
+						attributes: [field.name],
+					},
+					type: field.type,
+					group: "steps",
+				}),
+			),
+		]),
+		...(scope.loopInput === undefined
+			? []
+			: [
+					{
+						reference: { kind: "loop_input" },
+						type: scope.loopInput,
+						group: "loop",
+					} as const,
+				]),
+		...(scope.loopItem === undefined
+			? []
+			: [
+					{
+						reference: { kind: "loop_item" },
+						type: scope.loopItem,
+						group: "loop",
+					} as const,
+				]),
+	];
+	const fits = (offer: ReferenceOffer) =>
+		wants === undefined || isFitting(offer.type, wants);
+	return {
+		fitting: offers.filter(fits),
+		other: offers.filter((offer) => !fits(offer)),
+	};
+}
+
+/** Whether a reference reads, where `scope` says, a value that fits an `"operand"`. */
+export const readsNumberIn =
+	(scope: Scope, variables: readonly WorkflowVariable[]) =>
+	(reference: Reference): boolean =>
+		isFitting(referenceType(reference, scope, variables), "operand");
+
+export function isReadable(
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+	reference: Reference,
+): boolean {
+	if (reference.kind === "pass_number") return false;
+	return referenceType(reference, scope, variables) !== undefined;
+}
+
+/**
+ * Whether a value reads, however deep, something its scope cannot: a deleted step or a
+ * removed input. A pass number is readable only in a loop's finished-when test.
+ */
+export function readsGone(
+	value: unknown,
+	scope: Scope,
+	variables: readonly WorkflowVariable[],
+	isLoopTest = false,
+): boolean {
+	return listReads(value).some((reference) =>
+		reference.kind === "pass_number"
+			? !isLoopTest
+			: !isReadable(scope, variables, reference),
+	);
+}

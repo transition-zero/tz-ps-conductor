@@ -55,6 +55,37 @@ export function readReference(value: unknown): Reference | undefined {
 	return undefined;
 }
 
+export function listReads(value: unknown): Reference[] {
+	const reference = readReference(value);
+	if (reference !== undefined) return [reference];
+	if (Array.isArray(value)) return value.flatMap(listReads);
+	return isValueObject(value) ? Object.values(value).flatMap(listReads) : [];
+}
+
+export function buildReferenceValue(reference: Reference): WorkflowValue {
+	switch (reference.kind) {
+		case "var":
+			return { $var: reference.name };
+		case "output":
+			return reference.attributes.length > 0
+				? { $output: reference.step, attributes: reference.attributes }
+				: { $output: reference.step };
+		default:
+			return { [`$${reference.kind}`]: {} };
+	}
+}
+
+export const isSameReference = (a: Reference, b: Reference) =>
+	JSON.stringify(buildReferenceValue(a)) ===
+	JSON.stringify(buildReferenceValue(b));
+
+/** Typed text as the value it reads as: `true` or `false`, a number, else the text. */
+export function readScalar(text: string): string | number | boolean {
+	if (text === "true" || text === "false") return text === "true";
+	const number = Number(text);
+	return text.trim() !== "" && Number.isFinite(number) ? number : text;
+}
+
 export function readChange(
 	value: unknown,
 ): { operation: ChangeOperation; operand: WorkflowValue } | undefined {
@@ -65,6 +96,25 @@ export function readChange(
 	}
 	return undefined;
 }
+
+/** A change as its operation and operand; a bare value is a set. */
+export const readChangeOf = (value: WorkflowValue | undefined) =>
+	readChange(value) ?? { operation: "$set" as const, operand: value ?? null };
+
+/**
+ * The operand an add or scale keeps from a set, which the server takes only as a float:
+ * a number, or a reference `readsNumber` holds, stays; anything else gives way to 0 or 1.
+ */
+export const operandFor = (
+	operation: ChangeOperation,
+	operand: WorkflowValue,
+	readsNumber: (reference: Reference) => boolean,
+): WorkflowValue => {
+	if (operation === "$set" || typeof operand === "number") return operand;
+	const reference = readReference(operand);
+	if (reference !== undefined && readsNumber(reference)) return operand;
+	return operation === "$add" ? 0 : 1;
+};
 
 const CHANGE_SIGNS = { $set: "=", $add: "+", $scale: "×" } as const;
 
