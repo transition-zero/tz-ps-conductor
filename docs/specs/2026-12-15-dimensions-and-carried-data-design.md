@@ -1022,7 +1022,7 @@ The first step of WP6 lists the fact that replaces each branch and gives the lis
 
 | Dimension | Role | Kind | Label data | Key rule |
 |---|---|---|---|---|
-| `scenario` | stochastic scenario | Value dimension | `weight`: sums to one, within PyPSA's tolerance of 1e-5 | None. One label is allowed. |
+| `scenario` | stochastic scenario | Value dimension | `weight`: each is 0 or more, and they sum to one, within PyPSA's tolerance of 1e-5 | None. One label is allowed. |
 | `period` | investment period | Snapshot dimension | `objective`, `years`: default 1 | Increasing integers, as PyPSA requires |
 
 `varies_by` includes `scenario` for every input attribute except those that PyPSA requires to be equal in every stochastic scenario. PyPSA lists them in `RE_INVARIANT_ATTRS` (`pypsa/constants.py:26-56`):
