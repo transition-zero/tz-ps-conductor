@@ -135,18 +135,23 @@ def _(lifecycle_context: LifecycleContext, count: int, day: str) -> None:
 
 @when(
     parsers.re(
-        r"the timesteps of the network are (?P<count>\d+) hourly timesteps from each of "
+        r"the timesteps of the network are (?P<count>\d+) "
+        r"(?:hourly timesteps|timesteps of (?P<minutes>\d+) minutes) from each of "
         r"(?P<starts>\[.*\]), weighted (?P<weights>\[.*\])"
     )
 )
-def _(lifecycle_context: LifecycleContext, count: str, starts: str, weights: str) -> None:
-    """One run of hours from each start, each hour of a run with that run's weighting."""
+def _(
+    lifecycle_context: LifecycleContext, count: str, minutes: str | None, starts: str, weights: str
+) -> None:
+    """One run of timesteps from each start, each timestep of a run with that run's
+    weighting."""
+    step = timedelta(minutes=int(minutes or 60))
     labels: list[str] = []
     weightings: list[float] = []
     for start, weight in zip(json.loads(starts), json.loads(weights), strict=True):
         first = datetime.fromisoformat(start)
         labels += [
-            (first + timedelta(hours=hour)).strftime("%Y-%m-%d %H:%M") for hour in range(int(count))
+            (first + position * step).strftime("%Y-%m-%d %H:%M") for position in range(int(count))
         ]
         weightings += [weight] * int(count)
     body = {"timesteps": labels, "snapshot_weightings": {"generators": weightings}}
