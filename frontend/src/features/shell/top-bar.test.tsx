@@ -198,7 +198,7 @@ test("the network switcher lists the networks alone where workflows are unavaila
 	// Act
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Network zonal 2030, switch network or workflow",
+			name: "Network zonal 2030, switch network",
 		}),
 	);
 	await screen.findByRole("menuitem", { name: "zonal 2019" });
