@@ -28,6 +28,7 @@ from tz_ps_http.mcp.tool_support import (
     build_saved_version,
     build_version_note,
     get_declared_type,
+    is_version_number_shared,
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
@@ -136,19 +137,19 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             history = owner.list_versions(network)
+            counts = Counter(info.version_number for info in history)
             kept = [
                 info
-                for info in history
+                for info in reversed(history)
                 if solved is None or (info.authoring_run_id is not None) is solved
             ]
-            counts = Counter(info.version_number for info in history)
             return cap.build_page_within_cap(
                 {"project": owner.name, "name": network},
                 "versions",
-                kept[::-1],
+                kept,
                 offset,
                 limit,
-                build_row=lambda info: _build_listed_version(info, counts),
+                build_row=lambda info: _build_listed_version(info, counts[info.version_number] > 1),
             )
 
     @server.tool(annotations=READ_ONLY)
@@ -223,11 +224,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         return build_saved_version(owner, network, saved, before, history)
 
 
-def _build_listed_version(info: VersionInfo, counts: Counter[int]) -> ListedVersion:
+def _build_listed_version(info: VersionInfo, is_number_shared: bool) -> ListedVersion:
     return {
         "version_id": str(info.version_id),
         "version_number": info.version_number,
-        "version_number_is_shared": counts[info.version_number] > 1,
+        "version_number_is_shared": is_number_shared,
         "title": info.title,
         "description": info.description,
         "created_at": info.created_at.isoformat(),
@@ -257,10 +258,13 @@ def _build_difference_facts(
     for change in changes:
         by_change = counts.setdefault(change["group"], {})
         by_change[change["change"]] = by_change.get(change["change"], 0) + 1
-    counts_by_number = Counter(info.version_number for info in history)
     return {
-        "from_version": _build_listed_version(before.version, counts_by_number),
-        "to_version": _build_listed_version(after.version, counts_by_number),
+        "from_version": _build_listed_version(
+            before.version, is_version_number_shared(before.version, history)
+        ),
+        "to_version": _build_listed_version(
+            after.version, is_version_number_shared(after.version, history)
+        ),
         "description_changed": comparison.has_changed_description,
         "timesteps_changed": comparison.has_changed_timesteps,
         "from_timestep_count": len(before.timesteps),

@@ -147,8 +147,8 @@ class McpSettings:
     export_folder: Path
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
     chart_view: str | None = None
-    allows_deletes: bool = False
     map_view: str | None = None
+    allows_deletes: bool = False
 
 
 class ListedNetwork(NamedVersion):
@@ -846,9 +846,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "changes, as the user reads it in the History tab of Conductor's UI; a change with "
         "no title takes a general one, such as update 3 component(s). "
         "Name a version to the user by its version_number and title, as that tab does "
-        "(v3 - Raise the gas price), and not by its version_id. Where "
-        "version_number_is_shared is true, another version holds the same number: name the "
-        "time the version was made as well. "
+        "(v3 - Raise the gas price), and not by its version_id; get_network, list_networks "
+        "and each edit answer the title as version_title. Where version_number_is_shared "
+        "is true, another version holds the same number: name the time the version was "
+        "made as well, which list_versions answers as created_at. "
         "remove_components, set_timesteps and slice_timesteps discard data the next version "
         "does not hold, and restore_version replaces the current inputs: before you call "
         f"one, tell the user what it discards and confirm. {_build_deletes_note(settings)} "
@@ -864,9 +865,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "stop: call get_run only when the user asks for the status, and read results only "
         "once the run has ended. In a later chat, or after an answer you did not receive, "
         "find the run with list_runs before you solve again. cancel_run stops a run that "
-        "has not ended. A solve that fails or finds no solution also saves a version with "
-        "no results. It becomes current only if its parent is still current. Use the run's "
-        "output_version_id to identify the saved version. "
+        "has not ended. A solve that fails or finds no solution also saves a version, "
+        "which holds no results. It becomes the current version unless the solve read an "
+        "older version or an edit was saved meanwhile. Use the run's output_version_id to "
+        "identify the saved version. "
         "To read results: get_results_summary, then "
         "read_output_series and read_constraint_cells with the version_id it answers. "
         "Name the version you report, and when it is not the current version say so: those "
@@ -913,7 +915,7 @@ def _build_deletes_note(settings: McpSettings) -> str:
         )
     return (
         "No tool deletes a network or a project: the user deletes one in Conductor's UI. "
-        "The setting mcp.allow_deletes adds a tool that deletes a network."
+        "The user can turn on a tool that deletes a network in Conductor's settings."
     )
 
 

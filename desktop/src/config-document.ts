@@ -111,6 +111,11 @@ const MEMORY_DERIVED_FROM: readonly OwnedKey[] = [
 	"compute.solve_memory_fraction",
 	"compute.solve_memory_limit_bytes",
 ];
+// The backend refuses a null for these, so a read keeps it for Save to repair.
+const STRICT_BOOLEANS: ReadonlySet<OwnedKey> = new Set([
+	"mcp.enabled",
+	"mcp.allow_deletes",
+]);
 // The backend's own defaults are two solves, each with a share of memory.
 const LAID_OVER_BACKEND: readonly OwnedKey[] = [
 	"durable.worker_concurrency",
@@ -246,13 +251,15 @@ export function readOwnedSettings(document: ConfigDocument): OwnedSettings {
 			continue;
 		}
 		settings[key] =
-			key === "logging.file" || isGurobiKey(key)
-				? value === null
-					? null
-					: key === "logging.file"
-						? undefined
-						: (value ?? undefined)
-				: (value ?? DEFAULT_SETTINGS[key]);
+			value === null && STRICT_BOOLEANS.has(key)
+				? null
+				: key === "logging.file" || isGurobiKey(key)
+					? value === null
+						? null
+						: key === "logging.file"
+							? undefined
+							: (value ?? undefined)
+					: (value ?? DEFAULT_SETTINGS[key]);
 	}
 	if (readAt(document, ["compute", "solve_memory_unlimited"]) == null) {
 		settings["compute.solve_memory_unlimited"] =

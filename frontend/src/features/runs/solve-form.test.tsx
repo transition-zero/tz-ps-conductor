@@ -1195,8 +1195,11 @@ test("a run answered already failed is solved again under a new key", async () =
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	await screen.findByRole("button", { name: "Failed" });
+	// The failure's toast is a dialog too.
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		expect(
+			screen.queryByRole("dialog", { name: "Solve zonal?" }),
+		).not.toBeInTheDocument(),
 	);
 
 	// Act

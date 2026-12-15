@@ -438,7 +438,9 @@ discards and to confirm with the user first (#3187): `remove_components`,
 `restore_version` replaces the current inputs. Each carries `destructiveHint`.
 
 A solve that fails, or that finds no solution, saves a version too, and that version
-becomes current only if its parent is still current when the solve publishes it (owner, 2026-12-08). It holds no results. The instructions
+becomes the current version (owner, 2026-12-08) unless the solve read an older version or
+an edit was saved meanwhile: a run's save moves the current version only from the version
+it read. It holds no results. The instructions
 say so, and `get_results_summary` with no `version_id` answers the newest version that
 holds results and names it, so an agent does not report the results of an earlier solve
 as those of the failed one.

@@ -2093,9 +2093,27 @@ class Project:
         reads_investment = (
             framework.money_weighting_name is not None
             and framework.part_year_cost_attribute is not None
-        ) or framework.unscaled_cost_attribute is not None
-        if not reads_investment and not record.constraints:
+        )
+        reads_unscaled = framework.unscaled_cost_attribute is not None
+        if not reads_investment and not reads_unscaled and not record.constraints:
             return None, None, ()
+        parent, sliced = self._build_sliced_models(record, kept)
+        problems = list_constraint_problems(sliced, sliced.constraints)
+        errors = [found for found in problems if found.severity is ProblemSeverity.ERROR]
+        if errors and refuses_errors:
+            raise InvalidConstraintsError(errors)
+        return (
+            sliced.find_part_year_investment() if reads_investment else None,
+            sliced.find_unscaled_investment(parent.calculate_money_hours())
+            if reads_unscaled
+            else None,
+            tuple(found for found in problems if found.severity is ProblemSeverity.WARNING),
+        )
+
+    def _build_sliced_models(
+        self, record: NetworkRecord, kept: Sequence[int]
+    ) -> tuple[NetworkModel, NetworkModel]:
+        """The stored network, then that network cut to ``kept``."""
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
         )
@@ -2108,20 +2126,7 @@ class Project:
                 ),
             }
         )
-        problems = list_constraint_problems(sliced, sliced.constraints)
-        errors = [found for found in problems if found.severity is ProblemSeverity.ERROR]
-        if errors and refuses_errors:
-            raise InvalidConstraintsError(errors)
-        constraint_warnings = tuple(
-            found for found in problems if found.severity is ProblemSeverity.WARNING
-        )
-        if not reads_investment:
-            return None, None, constraint_warnings
-        return (
-            sliced.find_part_year_investment(),
-            sliced.find_unscaled_investment(parent.calculate_money_hours()),
-            constraint_warnings,
-        )
+        return parent, sliced
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(

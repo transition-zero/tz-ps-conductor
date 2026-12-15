@@ -3236,6 +3236,46 @@ test("AI Agents says the address waits for a deferred restart, and drops the hin
 	await app.close();
 });
 
+test("AI Agents says a deletes change waits for a deferred restart, and drops the hint once it applies", async () => {
+	// Arrange
+	const { app, backendPids } = await launchOnFakeBackend(
+		{ mcp: { enabled: true } },
+		{ FAKE_BACKEND_RUNS: "running" },
+	);
+	const settings = await openSettings(app, "AI Agents");
+	await settings
+		.getByRole("checkbox", { name: "Let AI agents delete networks" })
+		.check();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	await expect(settings.locator("#pending")).toBeVisible({ timeout: 5_000 });
+	await settings.close();
+
+	// Act
+	const waiting = await openSettings(app, "AI Agents");
+
+	// Assert
+	await expect(
+		waiting.getByText(
+			"Agents can delete networks once the saved settings apply.",
+		),
+	).toBeVisible();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+	await expect.poll(() => backendPids().length).toBe(2);
+	await waiting.close();
+	const applied = await openSettings(app, "AI Agents");
+
+	// Assert
+	await expect(applied.locator("#mcp-url")).toBeVisible();
+	await expect(applied.locator("#mcp-deletes-unapplied")).toBeHidden();
+	await app.close();
+});
+
 /** Saves, and waits for the settings window to close on success. */
 async function saveSettings(app: ElectronApplication, settings: Page) {
 	await settings.getByRole("button", { name: "Save and apply" }).click();

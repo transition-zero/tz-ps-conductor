@@ -982,6 +982,24 @@ test("refuses an mcp.allow_deletes that is not true or false", () => {
 	expect(errors).toEqual({ "mcp.allow_deletes": "Use true or false" });
 });
 
+test("keeps an explicit null for either MCP switch, and refuses it", () => {
+	// Arrange
+	const settings = readOwnedSettings({
+		mcp: { enabled: null, allow_deletes: null },
+	});
+
+	// Act
+	const errors = validateSettings(settings, A_32_GIB_MACHINE);
+
+	// Assert
+	expect(settings["mcp.enabled"]).toBeNull();
+	expect(settings["mcp.allow_deletes"]).toBeNull();
+	expect(errors).toEqual({
+		"mcp.enabled": "Use true or false",
+		"mcp.allow_deletes": "Use true or false",
+	});
+});
+
 test("keeps the mcp section when AI clients are turned off", () => {
 	// Act
 	const off = applyChanges(
