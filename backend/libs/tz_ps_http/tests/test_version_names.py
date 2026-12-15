@@ -341,6 +341,33 @@ def test_rename_network_keeps_every_version_under_the_new_name(
     assert not held_network.has_network("zonal")
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("rename_network", {"new_name": "nodal"}), ("set_timesteps", _EDITS["set_timesteps"])],
+)
+def test_a_write_answers_its_version_when_the_network_goes_before_the_history_read(
+    call_tool: CallTool,
+    held_network: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+) -> None:
+    # Arrange
+    def lose_the_network(self: Project, network: str, **filters: Any) -> Any:
+        raise NetworkNotFoundError(NetworkKey(project=self.name, name=network))
+
+    edit = {**_NETWORK, **arguments}
+    current = held_network.get_network_record("zonal").version.version_id
+    monkeypatch.setattr(Project, "list_versions", lose_the_network)
+
+    # Act
+    answer = _content(call_tool(tool, {"expected_version_id": str(current), **edit}))
+
+    # Assert
+    assert answer["version_id"] != str(current)
+    assert answer["version_number_is_shared"] is False
+
+
 def test_rename_network_refuses_a_name_in_use_and_a_version_that_is_not_current(
     call_tool: CallTool, held_network: Project
 ) -> None:

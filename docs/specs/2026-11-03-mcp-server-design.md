@@ -484,8 +484,8 @@ a view and a client's own code read, and a tool with an output shape must answer
 
 `tools/list` holds at most 120,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 102,502 bytes: the
-output shapes are 43% of it, the input shapes 29% and the descriptions 22%. The limit is
+context of every session. With every tool registered the list holds 110,290 bytes: the
+output shapes are 40% of it, the input shapes 28% and the descriptions 27%. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.
 
@@ -705,6 +705,12 @@ says a deleted network cannot be brought back.
   aside for `mcp.allow_deletes`.
 - A delete of a project or of one version by an agent. `delete_network` is the one tool
   that `mcp.allow_deletes` adds.
+- A delete bound to the network the user confirmed. `delete_network` checks
+  `expected_version_id`, but a PostgreSQL warehouse gives a network created again under a
+  name the version ids of the network before it. A network deleted and created again
+  between the user's answer and the delete can then match, and the delete removes it.
+  The warehouse's delete must take a mark of the network's creation and check it in the
+  same transaction.
 
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.

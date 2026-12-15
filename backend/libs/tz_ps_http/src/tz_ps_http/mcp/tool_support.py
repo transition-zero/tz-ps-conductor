@@ -183,7 +183,7 @@ def build_saved_version(
     one: a warehouse that keeps one version lists only a newer version once another write
     lands after this one."""
     with raise_refusals_as_tool_errors():
-        history = owner.list_versions(network)
+        history = list_history_after_write(owner, network, saved)
     if not isinstance(saved, VersionInfo):
         saved = _get_saved_version(saved, history)
     return {
@@ -192,6 +192,19 @@ def build_saved_version(
         **build_named_version(saved, history),
         "created": saved.version_id != before,
     }
+
+
+def list_history_after_write(
+    owner: Project, network: str, saved: VersionInfo | VersionId
+) -> Sequence[VersionInfo]:
+    """The write has landed, so a network renamed or deleted before this read answers the
+    saved version alone, and does not report the write as failed."""
+    try:
+        return owner.list_versions(network)
+    except (NetworkNotFoundError, ProjectNotFoundError):
+        if isinstance(saved, VersionInfo):
+            return (saved,)
+        raise
 
 
 def _get_saved_version(version_id: VersionId, history: Sequence[VersionInfo]) -> VersionInfo:

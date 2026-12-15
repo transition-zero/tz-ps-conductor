@@ -107,6 +107,7 @@ from tz_ps_http.mcp.tool_support import (
     build_version_note,
     calculate_next_offset,
     get_declared_type,
+    list_history_after_write,
     raise_refusals_as_tool_errors,
     read_until_ended,
     validate_current_version,
@@ -120,6 +121,9 @@ MAX_SERIES_SUMMARY_PAGE = 500
 whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
 _SUMMARY_READ_LIMIT = 1000
+# A network deleted or renamed between the summaries and its record read starts the page
+# again; each try that fails is another client's write, so a few are enough.
+_LISTING_ATTEMPTS = 3
 _FOLLOW_UP = (
     "The network has no components. Set its timesteps, then add components, each "
     "one in the same batch as, or before, any that requires it."
@@ -304,9 +308,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """
         factory = Project.build_default_factory()
         with raise_refusals_as_tool_errors():
-            page = _read_summary_page(factory, project, network, offset, limit)
-            listed = [_read_network_facts(factory, summary.key) for summary in page.items]
-            return cap.build_read_page_within_cap({}, "networks", listed, offset, page.total)
+            listed, total = _read_network_page(factory, project, network, offset, limit)
+            return cap.build_read_page_within_cap({}, "networks", listed, offset, total)
 
     @server.tool(annotations=READ_ONLY)
     def list_projects(
@@ -573,7 +576,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             record = owner.rename_network(network, new_name, expected_version_id=before)
-            history = owner.list_versions(new_name)
+            history = list_history_after_write(owner, new_name, record.version)
         return _build_network_facts(record, history)
 
     if settings.allows_deletes:
@@ -963,6 +966,27 @@ def _build_project_summary(record: ProjectRecord) -> ProjectSummary:
         "created_at": record.created_at.isoformat(),
         "network_count": record.network_count,
     }
+
+
+def _read_network_page(
+    factory: ProjectFactory,
+    project_text: str | None,
+    network_text: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[list[NetworkFacts], int]:
+    """The rows and ``total`` come from one listing: a row is never dropped while
+    ``total`` still counts it."""
+    for attempt in range(1, _LISTING_ATTEMPTS + 1):
+        page = _read_summary_page(factory, project_text, network_text, offset, limit)
+        try:
+            listed = [_read_network_facts(factory, summary.key) for summary in page.items]
+        except (NetworkNotFoundError, ProjectNotFoundError):
+            if attempt == _LISTING_ATTEMPTS:
+                raise
+            continue
+        return listed, page.total
+    raise AssertionError("unreachable")
 
 
 def _read_summary_page(
