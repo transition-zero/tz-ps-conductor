@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import typing
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -55,12 +56,21 @@ def _reachable(annotation: Any, seen: set[Any]) -> set[Any]:
     if annotation in seen:
         return seen
     seen.add(annotation)
-    for argument in typing.get_args(annotation):
+    for argument in _iterate_arguments(annotation):
         _reachable(argument, seen)
     if _is_one_of_ours(annotation):
         for nested in typing.get_type_hints(annotation).values():
             _reachable(nested, seen)
     return seen
+
+
+def _iterate_arguments(annotation: Any) -> Iterator[Any]:
+    """A ``Callable``'s parameters arrive as one list, which is no type itself."""
+    for argument in typing.get_args(annotation):
+        if isinstance(argument, list):
+            yield from argument
+        else:
+            yield argument
 
 
 def _is_one_of_ours(annotation: Any) -> bool:
@@ -97,6 +107,17 @@ def test_the_walk_finds_a_bulk_type_behind_a_models_type() -> None:
     class _Regressed:
         request: SolveRequest
         version: NetworkVersion
+
+    assert _bulk_types_in(_Regressed) == {NetworkModel, Parameter}
+
+
+def test_the_walk_finds_a_bulk_type_a_callable_takes() -> None:
+    """A field that answers a callable hides its parameters in a list, not in a type."""
+
+    @dataclasses.dataclass(frozen=True)
+    class _Regressed:
+        request: SolveRequest
+        write: Callable[[NetworkModel], None]
 
     assert _bulk_types_in(_Regressed) == {NetworkModel, Parameter}
 
