@@ -1,10 +1,19 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
-import { findNode, ROOT, removeNode } from "@/features/workflows/form";
 import {
+	findNode,
+	listFinishedWhen,
+	ROOT,
+	removeNode,
+	setFrameField,
+} from "@/features/workflows/form";
+import {
+	findFrameEditBreak,
 	insertCopy,
+	insertFrame,
 	insertStep,
 	listPickerSteps,
 } from "@/features/workflows/steps";
@@ -31,8 +40,21 @@ const inserted = (
 	return result;
 };
 
+const FRAME_LABELS = {
+	loop_until: "Loop until",
+	for_each: "For each",
+	condition: "If",
+} as const;
+
 const names = (groups: ReturnType<typeof listPickerSteps>["groups"]) =>
-	groups.map((group) => [group.name, group.steps.map((step) => step.label)]);
+	groups
+		.filter((group) => !group.isFlow)
+		.map((group) => [
+			group.name,
+			group.entries.map((entry) =>
+				entry.kind === "step" ? entry.step.label : entry.frame,
+			),
+		]);
 
 const LOAD_SAVE: WorkflowForm = {
 	...RAISE_GAS,
@@ -53,6 +75,7 @@ test("groups the steps as the catalog does, with Other last", () => {
 		[...WORKFLOW_STEPS, EXTRA_STEPS[0] as WorkflowStepDescription],
 		"",
 		false,
+		FRAME_LABELS,
 	);
 
 	// Assert
@@ -66,9 +89,24 @@ test("groups the steps as the catalog does, with Other last", () => {
 
 test("finds a step by its label, name or group, case-blind", () => {
 	// Act
-	const byLabel = listPickerSteps(WORKFLOW_STEPS, "CALC", false).groups;
-	const byName = listPickerSteps(WORKFLOW_STEPS, "workflow.sol", false).groups;
-	const byGroup = listPickerSteps(WORKFLOW_STEPS, "storage", false).groups;
+	const byLabel = listPickerSteps(
+		WORKFLOW_STEPS,
+		"CALC",
+		false,
+		FRAME_LABELS,
+	).groups;
+	const byName = listPickerSteps(
+		WORKFLOW_STEPS,
+		"workflow.sol",
+		false,
+		FRAME_LABELS,
+	).groups;
+	const byGroup = listPickerSteps(
+		WORKFLOW_STEPS,
+		"storage",
+		false,
+		FRAME_LABELS,
+	).groups;
 
 	// Assert
 	expect(names(byLabel)).toEqual([["Calculate", ["Calculate"]]]);
@@ -78,10 +116,12 @@ test("finds a step by its label, name or group, case-blind", () => {
 
 test("puts Load first in an empty workflow", () => {
 	// Act
-	const { groups } = listPickerSteps(WORKFLOW_STEPS, "", true);
+	const { groups } = listPickerSteps(WORKFLOW_STEPS, "", true, FRAME_LABELS);
 
 	// Assert
-	expect(groups[0]?.steps[0]?.name).toBe("workflow.load");
+	expect(groups[0]?.entries[0]).toMatchObject({
+		step: { name: "workflow.load" },
+	});
 });
 
 test("folds away the steps this editor cannot add", () => {
@@ -90,11 +130,45 @@ test("folds away the steps this editor cannot add", () => {
 		[...WORKFLOW_STEPS, UNADDABLE_STEP],
 		"",
 		false,
+		FRAME_LABELS,
 	);
 
 	// Assert
 	expect(unaddable).toEqual([UNADDABLE_STEP]);
-	expect(groups.flatMap((group) => group.steps)).not.toContain(UNADDABLE_STEP);
+	expect(
+		groups
+			.flatMap((group) => group.entries)
+			.map((entry) => entry.kind === "step" && entry.step),
+	).not.toContain(UNADDABLE_STEP);
+});
+
+test("puts the Flow group after the catalog's groups, and finds its frames by label", () => {
+	// Act
+	const all = listPickerSteps(WORKFLOW_STEPS, "", false, FRAME_LABELS).groups;
+	const found = listPickerSteps(
+		WORKFLOW_STEPS,
+		"each",
+		false,
+		FRAME_LABELS,
+	).groups;
+
+	// Assert
+	expect(all.at(-1)).toEqual({
+		name: null,
+		isFlow: true,
+		entries: [
+			{ kind: "frame", frame: "loop_until" },
+			{ kind: "frame", frame: "for_each" },
+			{ kind: "frame", frame: "condition" },
+		],
+	});
+	expect(found).toEqual([
+		{
+			name: null,
+			isFlow: true,
+			entries: [{ kind: "frame", frame: "for_each" }],
+		},
+	]);
 });
 
 test("names a new step apart from the form it is added to", () => {
@@ -1149,6 +1223,468 @@ test("leaves a new Save's target unset when the only network input is not what i
 
 	// Assert
 	expect(findNode(added, id)).not.toHaveProperty("keywords");
+});
+
+const EMPTY_LOOP: WorkflowForm = {
+	...RAISE_GAS,
+	steps: [
+		RAISE_GAS.steps[0] as WorkflowNode,
+		{
+			kind: "loop_until",
+			id: "loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [],
+		},
+	],
+};
+
+test("gives an empty loop its usual test when a Solve is added to it", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			EMPTY_LOOP,
+			WORKFLOW_STEPS,
+			{ block: { owner: "loop", branch: "body" }, index: 0 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, "loop")).toMatchObject({
+		body: [
+			{ kind: "step", id: "solve" },
+			{
+				kind: "finished_when",
+				condition: { $output: "solve", attributes: ["is_feasible"] },
+				value: { $output: "solve", attributes: ["network"] },
+			},
+		],
+	});
+});
+
+test("keeps a loop's test when a Solve is added to it", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			RAISE_GAS,
+			WORKFLOW_STEPS,
+			{ block: BODY, index: 2 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	const loop = findNode(form, "raise-loop");
+	if (loop?.kind !== "loop_until") throw new Error("no loop");
+	expect(listFinishedWhen(loop)).toEqual([
+		{
+			kind: "finished_when",
+			condition: { $output: "solve", attributes: ["is_feasible"] },
+			value: { $output: "solve", attributes: ["network"] },
+		},
+	]);
+});
+
+test("lets the step below read a new frame as it read the step above", () => {
+	// Act
+	const added = insertFrame(
+		LOAD_SAVE,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		"loop_until",
+	);
+
+	// Assert
+	if (!("id" in added)) throw new Error("not added");
+	expect(added.id).toBe("loop");
+	expect(added.form.steps.map((node) => node.kind)).toEqual([
+		"step",
+		"loop_until",
+		"step",
+	]);
+	expect(added.form.steps[2]).toEqual(LOAD_SAVE.steps[1]);
+});
+
+test("refuses a frame edit that leaves a loop's stop test reading what it no longer can", () => {
+	// Arrange
+	const inner = { $output: "inner", attributes: ["is_converged"] };
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				kind: "loop_until",
+				id: "outer",
+				max_passes: 5,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "loop_until",
+						id: "inner",
+						max_passes: 5,
+						on_limit: "continue",
+						body: [],
+					},
+					{
+						kind: "finished_when",
+						condition: inner,
+						value: { $loop_input: {} },
+					},
+				],
+			},
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "inner", "on_limit", "stop"),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "outer", reason: "tests" });
+});
+
+test("refuses a frame that needs a name an input or the workflow holds, unless a frame already needs it", () => {
+	// Arrange
+	const held: WorkflowForm = {
+		...LOAD_SAVE,
+		variables: [...LOAD_SAVE.variables, { name: "loop_item", type: "int" }],
+	};
+	const looped: WorkflowForm = {
+		...held,
+		name: "current-pass",
+		steps: [...RAISE_GAS.steps],
+	};
+	const place = { block: ROOT, index: 1 };
+
+	// Act
+	const each = insertFrame(held, WORKFLOW_STEPS, place, "for_each");
+	const loop = insertFrame(
+		{ ...held, name: "current-pass" },
+		WORKFLOW_STEPS,
+		place,
+		"loop_until",
+	);
+	const second = insertFrame(looped, WORKFLOW_STEPS, place, "loop_until");
+	const branch = insertFrame(
+		{ ...held, name: "current-pass" },
+		WORKFLOW_STEPS,
+		place,
+		"condition",
+	);
+
+	// Assert
+	expect(each).toEqual({
+		clash: { name: "loop_item", holder: { kind: "input", name: "loop_item" } },
+	});
+	expect(loop).toEqual({
+		clash: { name: "current_pass", holder: { kind: "workflow" } },
+	});
+	expect(second).toHaveProperty("id");
+	expect(branch).toHaveProperty("id");
+});
+
+test("refuses a frame whose imported function name an input already holds", () => {
+	// Arrange
+	const place = { block: ROOT, index: 1 };
+	const named = (name: string): WorkflowForm => ({
+		...LOAD_SAVE,
+		variables: [...LOAD_SAVE.variables, { name, type: "int" }],
+	});
+
+	// Act
+	const each = insertFrame(
+		named("for_each"),
+		WORKFLOW_STEPS,
+		place,
+		"for_each",
+	);
+	const finished = insertFrame(
+		named("Finished"),
+		WORKFLOW_STEPS,
+		place,
+		"loop_until",
+	);
+	const loop = insertFrame(
+		named("loop_until"),
+		WORKFLOW_STEPS,
+		place,
+		"loop_until",
+	);
+
+	// Assert
+	expect(each).toEqual({
+		clash: { name: "for_each", holder: { kind: "input", name: "for_each" } },
+	});
+	expect(finished).toEqual({
+		clash: { name: "Finished", holder: { kind: "input", name: "Finished" } },
+	});
+	expect(loop).toEqual({
+		clash: {
+			name: "loop_until",
+			holder: { kind: "input", name: "loop_until" },
+		},
+	});
+});
+
+test("refuses a frame edit that leaves a loop's stop test comparing what the check cannot", () => {
+	// Arrange
+	const [, , raise] = (RAISE_GAS.steps[1] as WorkflowLoopUntilNode).body;
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				kind: "loop_until",
+				id: "outer",
+				max_passes: 5,
+				on_limit: "stop",
+				body: [
+					{
+						kind: "loop_until",
+						id: "inner",
+						max_passes: 5,
+						on_limit: "stop",
+						body: [],
+					},
+					{
+						kind: "finished_when",
+						condition: {
+							$compare: {
+								left: { $output: "inner" },
+								operator: "==",
+								right: { $loop_input: {} },
+							},
+						},
+						value: { $loop_input: {} },
+					},
+					raise as WorkflowNode,
+				],
+			},
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "inner", "on_limit", "continue"),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "outer", reason: "tests" });
+});
+
+test("refuses a frame that needs a name a node's generated name holds", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...LOAD_SAVE,
+		steps: [
+			LOAD_SAVE.steps[0] as WorkflowNode,
+			{ kind: "for_each", id: "current", items: { $var: "base" }, body: [] },
+			LOAD_SAVE.steps[1] as WorkflowNode,
+		],
+	};
+
+	// Act
+	const loop = insertFrame(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		"loop_until",
+	);
+
+	// Assert
+	expect(loop).toEqual({
+		clash: { name: "current_pass", holder: { kind: "node", id: "current" } },
+	});
+});
+
+test("refuses a frame edit that leaves an If's condition reading what it no longer can", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			RAISE_GAS.steps[0] as WorkflowNode,
+			{
+				kind: "loop_until",
+				id: "inner",
+				max_passes: 5,
+				on_limit: "continue",
+				body: [],
+			},
+			conditionNode(
+				"check",
+				{ $output: "inner", attributes: ["is_converged"] },
+				[],
+			),
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "inner", "on_limit", "stop"),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
+});
+
+test("refuses a frame edit that leaves an If testing a read that is no yes or no", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [
+			...RAISE_GAS.variables,
+			{ name: "flag", type: "bool", default: true },
+			{ name: "count", type: "int", default: 1 },
+		],
+		steps: [
+			{
+				kind: "for_each",
+				id: "each",
+				start: { $var: "flag" },
+				items: { $var: "base" },
+				body: [],
+			},
+			conditionNode("check", { $not: { $output: "each" } }, []),
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "each", "start", { $var: "count" }),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
+});
+
+const START_NETWORK = {
+	name: "start",
+	type: "NetworkRef",
+	framework: "pypsa",
+	default: { project: "Demo", name: "other" },
+};
+
+const IN_EACH = { block: { owner: "each", branch: "body" }, index: 0 } as const;
+
+const eachOver = (body: WorkflowNode[] = []): WorkflowNode => ({
+	kind: "for_each",
+	id: "each",
+	items: { $var: "base" },
+	body,
+});
+
+test("reads in a new Load inside a loop the network input whose name the loop's call does not take", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [START_NETWORK, ...RAISE_GAS.variables],
+		steps: [eachOver()],
+	};
+
+	// Act
+	const load = inserted(
+		insertStep(form, WORKFLOW_STEPS, IN_EACH, named("workflow.load")),
+	);
+
+	// Assert
+	expect(findNode(load.form, load.id)).toMatchObject({
+		input: { $var: "base" },
+	});
+});
+
+test("leaves a new Load inside a loop unread when the loop's call takes every network input's name", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [START_NETWORK],
+		steps: [eachOver()],
+	};
+
+	// Act
+	const load = inserted(
+		insertStep(form, WORKFLOW_STEPS, IN_EACH, named("workflow.load")),
+	);
+
+	// Assert
+	expect(findNode(load.form, load.id)).not.toHaveProperty("input");
+});
+
+test("leaves a new Save's target unset inside a loop whose call takes its input's name", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		variables: [START_NETWORK, ...RAISE_GAS.variables],
+		steps: [
+			eachOver([
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "start" },
+				},
+			]),
+		],
+	};
+
+	// Act
+	const save = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ ...IN_EACH, index: 1 },
+			named("workflow.save"),
+		),
+	);
+
+	// Assert
+	expect(findNode(save.form, save.id)).not.toHaveProperty("keywords");
+});
+
+test("refuses a frame edit that leaves an If comparing a network written on its right with what is no network", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...RAISE_GAS,
+		steps: [
+			{
+				kind: "for_each",
+				id: "each",
+				start: { $var: "base" },
+				items: { $var: "base" },
+				body: [],
+			},
+			conditionNode(
+				"check",
+				{
+					$compare: {
+						left: { $output: "each" },
+						operator: "==",
+						right: { project: "Demo", name: "hub" },
+					},
+				},
+				[],
+			),
+		],
+	};
+
+	// Act
+	const blocked = findFrameEditBreak(
+		form,
+		setFrameField(form, "each", "start", { $var: "gas_price" }),
+		WORKFLOW_STEPS,
+	);
+
+	// Assert
+	expect(blocked).toEqual({ blockedBy: "check", reason: "condition" });
 });
 
 test("refuses a step before an If whose output the step after it reads by position and would then not take", () => {

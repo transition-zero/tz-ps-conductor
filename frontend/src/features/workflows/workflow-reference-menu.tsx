@@ -16,37 +16,46 @@ import {
 } from "@/features/workflows/workflow-picker";
 
 export function WorkflowReferenceMenu({
+	id,
 	scope,
 	wants,
 	label,
 	onPick,
 	onClear,
+	clearLabel,
 	finalFocus,
 	className,
 	invalid,
 	describedBy,
+	isLoopTest = false,
 	children,
 }: {
+	id?: string;
 	scope: Scope;
 	wants?: Wants;
 	label: string;
 	onPick: (reference: Reference) => void;
 	onClear?: () => void;
+	clearLabel?: string;
 	finalFocus?: () => HTMLElement | boolean;
 	className?: string;
 	invalid?: boolean;
 	describedBy?: string;
+	isLoopTest?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
 	const variables = useWorkflowEditing().form?.variables ?? [];
 	const [showsAll, setShowsAll] = useState(false);
-	const { fitting, other } = listReferenceOffers(scope, variables, wants);
+	const { fitting, other } = listReferenceOffers(scope, variables, wants, {
+		isLoopTest,
+	});
 	const offers = showsAll ? [...fitting, ...other] : fitting;
 	const typeWord = useTypeWords();
 	const loopWords: Record<string, string> = {
 		loop_input: t`The pass's input`,
 		loop_item: t`The item of the pass`,
+		pass_number: t`The pass number`,
 	};
 	const itemOf = (offer: ReferenceOffer): WorkflowPickerItem => {
 		const written = formatReference(offer.reference);
@@ -54,12 +63,18 @@ export function WorkflowReferenceMenu({
 		const label = isLoop
 			? (loopWords[offer.reference.kind] ?? written)
 			: written;
+		const loop = offer.takenBy;
 		return {
 			key: `${offer.group}:${written}`,
 			label,
 			keywords: [written, label],
-			detail: typeWord(offer.type),
-			isDisabled: wants === "operand" && other.includes(offer),
+			detail: loop === undefined ? typeWord(offer.type) : t`Taken by ${loop}`,
+			isDisabled:
+				loop !== undefined ||
+				((wants === "operand" ||
+					wants === "items" ||
+					typeof wants === "function") &&
+					other.includes(offer)),
 			isCode: !isLoop,
 			className: isLoop ? undefined : "text-brand",
 			onSelect: () => onPick(offer.reference),
@@ -70,6 +85,7 @@ export function WorkflowReferenceMenu({
 	const hidden = other.length;
 	return (
 		<WorkflowPicker
+			id={id}
 			label={label}
 			placeholder={t`Find a value`}
 			className={className}
@@ -101,7 +117,7 @@ export function WorkflowReferenceMenu({
 					: [
 							{
 								key: "fixed",
-								label: t`Use a fixed value`,
+								label: clearLabel ?? t`Use a fixed value`,
 								onSelect: onClear,
 							},
 						]),
