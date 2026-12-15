@@ -34,11 +34,19 @@ export function applyEdit(
 		coalesce !== undefined &&
 		history.last?.coalesce === coalesce &&
 		now - history.last.at < UNDO_COALESCE_MS
-	)
+	) {
+		// A burst back to its starting form is no change. `last` is dropped with its
+		// step, so typing on starts a step of its own rather than joining an earlier one.
+		if (JSON.stringify(form) === JSON.stringify(history.past.at(-1)))
+			return [
+				{ ...draft, form, edits: draft.edits - 1 },
+				{ past: history.past.slice(0, -1), future: [] },
+			];
 		return [
 			{ ...draft, form },
 			{ ...history, future: [], last },
 		];
+	}
 	return [
 		{ ...draft, form, edits: draft.edits + 1 },
 		{

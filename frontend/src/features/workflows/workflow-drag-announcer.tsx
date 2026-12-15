@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { type Gap, moveToGap } from "@/features/workflows/form";
 import { splitPath } from "@/features/workflows/run-keys";
-import { findStopTestBreak } from "@/features/workflows/scope";
+import { findReadBreak } from "@/features/workflows/scope";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 
@@ -32,7 +32,7 @@ export function WorkflowDragAnnouncer() {
 				form !== null &&
 				moved !== undefined &&
 				moved !== form &&
-				findStopTestBreak(form, moved, steps) === undefined;
+				findReadBreak(form, moved, steps) === undefined;
 			setSaid(isMoved ? t`${id} was moved.` : t`${id} was put back.`);
 		},
 	});
