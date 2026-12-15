@@ -86,7 +86,6 @@ from tz_ps_conductor.series_patch import (
     SeriesStagingSpace,
     SeriesWriteSummary,
 )
-from tz_ps_conductor.timestep_slices import TimestepGaps, TimestepGapsWarning
 
 __version__ = get_release().version
 
@@ -103,8 +102,6 @@ __all__ = [
     "SeriesChangeTable",
     "InlineSeriesPatch",
     "SeriesWriteSummary",
-    "TimestepGaps",
-    "TimestepGapsWarning",
     "TimestepsSliceSummary",
     "SeriesStagingSpace",
     "ImportStagingSpace",

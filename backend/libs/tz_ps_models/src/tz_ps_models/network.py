@@ -873,8 +873,11 @@ class NetworkModel(NamedModel):
         hours = self.calculate_money_hours()
         if math.isclose(hours, hours_before):
             return None
+        part_year = framework.part_year_cost_attribute
         if not any(
-            framework.is_extendable(component) and _holds_a_cost(component, cost)
+            framework.is_extendable(component)
+            and _holds_a_cost(component, cost)
+            and (part_year is None or component.find_value(part_year) is None)
             for component in self.components
         ):
             return None

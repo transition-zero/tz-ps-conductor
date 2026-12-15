@@ -130,6 +130,8 @@ class PyPSAFramework(Framework):
         return "capital_cost"
 
     def is_extendable(self, component: ComponentModel) -> bool:
+        if getattr(component, "active", None) is False:
+            return False
         return any(getattr(component, switch, None) is True for switch in _EXTENDABLE_SWITCHES)
 
     @property

@@ -893,8 +893,8 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     import_derived_values(base_model, meta)
     import_constraints(base_model, meta)
     _log_negative_capacities(base_model)
-    _log_non_finite_values(base_model)
     problems = kept.list_problems()
     if problems:
         raise InvalidNetworkFileError(problems)
+    _log_non_finite_values(base_model)
     return base_model

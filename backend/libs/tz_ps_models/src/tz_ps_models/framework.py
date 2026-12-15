@@ -331,8 +331,9 @@ class Framework(Protocol):
     def unscaled_cost_attribute(self) -> str | None:
         """The attribute that holds an investment cost a solve charges in full, whatever
         the hours the ``money_weighting_name`` weighting sums to, on a component
-        ``is_extendable`` answers True for. A slice that changes those hours then warns.
-        None where no cost is charged that way."""
+        ``is_extendable`` answers True for. A slice that changes those hours then warns. A
+        component that holds ``part_year_cost_attribute`` is charged that cost instead, so
+        it does not warn. None where no cost is charged that way."""
         return None
 
     def is_extendable(self, component: ComponentModel) -> bool:

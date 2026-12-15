@@ -277,9 +277,12 @@ its history. Each edit batch is one version, and one that changes nothing writes
   whatever those hours are, so a year cut to a week weighs a year of investment against a
   week of operating cost. It needs a component whose capacity the solve chooses holding
   that cost, which a framework declares with `unscaled_cost_attribute` and
-  `is_extendable`. The third says that `keep` leaves a gap, and counts the places: a
-  limit that links one timestep to the next then links two that were not next to each
-  other. A cut at the start or the end of the axis leaves no gap.
+  `is_extendable`. A component that holds `part_year_cost_attribute` does not count,
+  because PyPSA charges its `overnight_cost` instead and scales it by those hours, and
+  PyPSA chooses no capacity for a component that is not `active`. The third says that
+  `keep` leaves a gap, and counts the places: a limit that links one timestep to the next
+  then links two that were not next to each other. A cut at the start or the end of the
+  axis leaves no gap.
   `TimestepsSliceSummary` holds one field for each warning (owner, 2026-12-08), and the
   REST types are `part-year-investment`, `unscaled-investment` and `timestep-gaps`.
   `update_constraints` changes
@@ -488,7 +491,8 @@ investment period.
   That refusal's text stays as it is (owner, 2026-12-08, #3181).
 - An import says what it kept that is not finite (#3253). The PyPSA reader gives one
   warning for each type and attribute that holds a value that is not finite, with the
-  count, and keeps each value. The warning reaches the UI's import too. An import keeps
+  count, and keeps each value. The warning reaches the UI's import too. An import that
+  the reader refuses gives no such warning, because it keeps nothing. An import keeps
   the results of a solve that a file holds (#3334), so it gives no warning of them. A
   value the framework's models accept, such as an unknown `control`, is kept and not
   named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an import
