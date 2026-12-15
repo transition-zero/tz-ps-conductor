@@ -21,13 +21,12 @@ import pytest
 from tz_ps_models import JobStatus
 
 from tests.support.solve_memory_child import GENERATORS, SNAPSHOTS
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor.dependencies import ENV_VAR
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 _CHILD = Path(__file__).parent / "support" / "solve_memory_child.py"
-
-_CHILD_SECONDS = 600
 
 _VALUE_COUNT = SNAPSHOTS * GENERATORS
 """The input series carry this many numbers, and the solved series as many again."""
@@ -56,7 +55,7 @@ def _measure_solve(root: Path, case: str) -> dict[str, object]:
         capture_output=True,
         text=True,
         check=False,
-        timeout=_CHILD_SECONDS,
+        timeout=TIMEOUT_SECONDS,
         env={**os.environ, ENV_VAR: config},
     )
     assert finished.returncode == 0, finished.stderr
