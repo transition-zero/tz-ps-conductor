@@ -167,6 +167,10 @@ _Avoid_: Value, option, case
 The value that an attribute holds for one label, for example `marginal_cost` for the label `high`. An attribute with no member for a label holds its plain value for that label.
 _Avoid_: Override, variant
 
+**Coordinate**:
+One dimension paired with one of its labels, for example the dimension of stochastic scenarios with the label `high`. A coordinate says which member of an attribute is meant.
+_Avoid_: Selector, index, key
+
 **Stochastic scenario**:
 One label of the dimension whose labels are possible futures. Each stochastic scenario has a weight, which is its probability, and the weights of a network sum to one. Always write the term in full.
 _Avoid_: Scenario, case, future
