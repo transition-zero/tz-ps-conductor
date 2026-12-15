@@ -194,6 +194,15 @@ def test_a_semicolon_csv_column_of_decimal_comma_numbers_is_refused_as_values(
     assert "Row 2 holds 0,5" in str(refused.value)
 
 
+def test_extreme_exponents_keep_their_exact_integrality(tmp_path: Path) -> None:
+    file = tmp_path / "axis.csv"
+    file.write_text("hour\n1e9999\n")
+    assert read_csv_labels(file, 1) == ["1e9999"]
+    file.write_text("hour\n1e-324\n")
+    with pytest.raises(TimeAxisError, match="Row 2 holds 1e-324"):
+        read_csv_labels(file, 1)
+
+
 def test_a_text_cell_above_a_csv_column_of_whole_numbers_is_a_header(tmp_path: Path) -> None:
     # Arrange
     file = tmp_path / "axis.csv"
@@ -283,6 +292,20 @@ def test_a_label_holding_a_nul_is_refused_by_its_row(tmp_path: Path) -> None:
 
     # Assert
     assert "Row 3" in str(refused.value)
+
+
+def test_blank_lines_after_the_last_label_do_not_count_against_the_row_limit(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text("timestep\nt1\nt2\nt3\n" + "\n" * MAX_TIMESTEPS, encoding="utf-8")
+
+    # Act
+    labels = read_csv_labels(file, "timestep")
+
+    # Assert
+    assert labels == ["t1", "t2", "t3"]
 
 
 def test_a_csv_with_more_rows_than_an_axis_takes_is_refused_before_it_is_parsed(
