@@ -83,6 +83,23 @@ def test_a_solve_is_followed_to_its_end_and_names_the_version_it_wrote(
     assert written.version.status is NetworkStatus.SUCCEEDED
 
 
+def test_a_run_names_its_network_under_the_name_a_rename_gave_it(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    ended = solve(three_node)
+    Project.get("aus").rename_network("grid", "mesh")
+
+    # Act
+    read = _content(call_tool("get_run", {"run_id": ended["run_id"], "wait_seconds": 0}))
+    listed = _content(call_tool("list_runs", {"project": "aus", "network": "mesh"}))
+
+    # Assert
+    assert (read["project"], read["network"]) == ("aus", "mesh")
+    assert [(run["project"], run["network"]) for run in listed["runs"]] == [("aus", "mesh")]
+    assert read["writes"] == "results"
+
+
 def test_get_run_answers_at_once_when_asked_to_wait_0_seconds(
     call_tool: CallTool, three_node: str
 ) -> None:

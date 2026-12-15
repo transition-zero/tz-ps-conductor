@@ -15,14 +15,12 @@ from tz_ps_models import (
     ExtendedFloat,
     Framework,
     JobAttempt,
-    NetworkRef,
     RunLogLine,
     RunView,
-    StoredVersionInput,
     VersionId,
 )
 from tz_ps_models.framework import get_framework_or_fallback
-from tz_ps_runner import Runner
+from tz_ps_runner import Runner, RunNetworkNames
 
 from tz_ps_conductor import (
     NetworkNotFoundError,
@@ -248,10 +246,11 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
             # ``next_offset`` on from what the page holds.
             total = runner.read_run_count(kept)
             absent = runner.read_run_ids_with_an_absent_network(views)
+            names = runner.read_run_network_names()
 
         def build_page(count: int) -> RunPage:
             runs = [
-                _build_run_state(view, is_network_absent=view.run.run_id in absent)
+                _build_run_state(view, names, is_network_absent=view.run.run_id in absent)
                 for view in views[:count]
             ]
             return {
@@ -279,16 +278,17 @@ def _build_followed_run(
 ) -> FollowedRun:
     held = view or runner.get_run_view(run_id)
     absent = runner.read_run_ids_with_an_absent_network([held])
-    state = _build_run_state(held, is_network_absent=held.run.run_id in absent)
-    return {**state, "writes": _find_writes(held), "log": log}
+    names = runner.read_run_network_names()
+    state = _build_run_state(held, names, is_network_absent=held.run.run_id in absent)
+    return {**state, "writes": _find_writes(held, names), "log": log}
 
 
-def _build_run_state(view: RunView, *, is_network_absent: bool) -> RunState:
+def _build_run_state(view: RunView, names: RunNetworkNames, *, is_network_absent: bool) -> RunState:
     run, attempt = view.run, view.latest_attempt
     outcome = attempt.outcome
     failure = outcome if outcome is not None and outcome.is_failure else None
     reason = None if failure is None or failure.failure_reason is None else failure.failure_reason
-    network = _find_network(view)
+    network = names.find_current_reference(run)
     now = attempt.finished_at or datetime.now(run.created_at.tzinfo)
     return {
         "run_id": run.run_id,
@@ -319,14 +319,9 @@ def _build_run_state(view: RunView, *, is_network_absent: bool) -> RunState:
     }
 
 
-def _find_network(view: RunView) -> NetworkRef | None:
-    held = view.run.input
-    return held.network if isinstance(held, StoredVersionInput) else None
-
-
-def _find_writes(view: RunView) -> str | None:
+def _find_writes(view: RunView, names: RunNetworkNames) -> str | None:
     """None for a run whose input version is gone, or that solved a handover."""
-    network = _find_network(view)
+    network = names.find_current_reference(view.run)
     if network is None:
         return None
     try:
