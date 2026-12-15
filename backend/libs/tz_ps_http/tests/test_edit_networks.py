@@ -12,6 +12,7 @@ from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    CustomConstraint,
     DerivedValue,
     NetworkModel,
     Parameter,
@@ -248,6 +249,37 @@ def test_slice_timesteps_warns_of_a_gap_and_of_a_capital_cost_charged_in_full(
         "the kept timesteps leave a gap at 1 place, so a limit that links one timestep to "
         "the next, such as a storage level or a ramp limit, links timesteps that were not "
         "next to each other",
+    ]
+
+
+def test_slice_timesteps_answers_the_warning_of_a_constraint_whose_period_it_cuts(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    labels = [f"2030-01-{day:02d} {hour:02d}:00" for day in (1, 2) for hour in (0, 6, 12, 18)]
+    dated = Network(name="dated", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    dated.timesteps = labels
+    dated.snapshot_weightings = {"generators": [6.0] * 8}
+    dated.add_component("Bus", "madrid")
+    dated.add_component("Generator", "gas", bus="madrid", p_nom=100.0)
+    dated.constraints = [
+        CustomConstraint(name="daily", expression="sum(Generator.p, over=day) <= 1600")
+    ]
+    held_network.save_network(dated, title="create")
+
+    # Act
+    sliced = _content(
+        _edit(
+            call_tool,
+            "slice_timesteps",
+            {"project": "iberia", "network": "dated", "keep": labels[2:]},
+        )
+    )
+
+    # Assert
+    assert sliced["warnings"] == [
+        "`daily`: The first day starts part-way through, at `2030-01-01 12:00`, so its limit "
+        "covers only part of a day."
     ]
 
 

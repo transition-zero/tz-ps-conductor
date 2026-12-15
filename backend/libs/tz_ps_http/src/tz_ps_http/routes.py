@@ -810,7 +810,9 @@ def _update_network_description(
         "not count, and the results of the previous version are dropped, as they are for "
         "any other edit. The axis it already holds writes nothing. A new axis weighs each "
         "snapshot 1 unless `snapshot_weightings` names other values; with the axis already "
-        "held, they replace its weightings."
+        "held, they replace its weightings. A custom constraint the new axis breaks, such "
+        "as a calendar period over labels that are not dates, refuses the write as "
+        "`/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def write_network_timesteps(
@@ -1211,7 +1213,10 @@ def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
         "Keep only the timesteps named, in axis order, and cut every series and snapshot "
         "weighting to them, saving one new version that holds no results. Keeping every "
         "label writes nothing. `warnings` names what the version answered holds that a "
-        "solve may not expect."
+        "solve may not expect: a `part-year-investment`, and a `constraint-warning` for "
+        "each warning of a custom constraint on the kept timesteps, located by the "
+        "constraint's name. A custom constraint the kept timesteps break refuses the "
+        "slice as `/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def slice_network_timesteps(
@@ -1245,9 +1250,17 @@ def _list_slice_warnings(sliced: TimestepsSliceSummary) -> list[schemas.WriteWar
         "timestep-gaps": sliced.gaps,
     }
     return [
-        schemas.WriteWarning(type=slug, location=found.location, message=found.message)
-        for slug, found in found_by_type.items()
-        if found is not None
+        *(
+            schemas.WriteWarning(type=slug, location=found.location, message=found.message)
+            for slug, found in found_by_type.items()
+            if found is not None
+        ),
+        *(
+            schemas.WriteWarning(
+                type="constraint-warning", location=found.name, message=found.message
+            )
+            for found in sliced.constraint_warnings
+        ),
     ]
 
 
