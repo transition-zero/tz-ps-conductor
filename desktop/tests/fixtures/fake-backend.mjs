@@ -196,11 +196,17 @@ function listRuns() {
 // Read at start, as the backend reads its config, so a save that waits keeps the old answer.
 const servesMcp =
 	config !== undefined && JSON.parse(config).mcp?.enabled === true;
+const allowsDeletes =
+	servesMcp && JSON.parse(config).mcp?.allow_deletes === true;
 
 const server = createServer((request, response) => {
 	if (request.url === "/api/capabilities") {
 		response.setHeader("content-type", "application/json");
-		response.end(JSON.stringify({ mcp_server: { is_available: servesMcp } }));
+		response.end(
+			JSON.stringify({
+				mcp_server: { is_available: servesMcp, allows_deletes: allowsDeletes },
+			}),
+		);
 		return;
 	}
 	if (request.url?.startsWith("/api/runs")) {

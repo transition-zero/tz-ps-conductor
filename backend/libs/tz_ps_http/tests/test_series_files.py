@@ -215,8 +215,16 @@ def test_export_series_refuses_an_empty_list_of_components(
         (("iberia", "a:b"), ("iberia", "a_b-6783a31e")),
         (("iberia", "Coast"), ("iberia", "coast")),
         (("a:b", "zonal"), ("a_b", "zonal")),
+        (("p" * 300 + "a", "zonal"), ("p" * 300 + "b", "zonal")),
+        (("iberia", "n" * 300 + "a"), ("iberia", "n" * 300 + "b")),
     ],
-    ids=["a replaced symbol", "case alone", "two projects"],
+    ids=[
+        "a replaced symbol",
+        "case alone",
+        "two projects",
+        "two projects past the name limit",
+        "two networks past the name limit",
+    ],
 )
 def test_export_series_gives_two_networks_two_files(
     call_tool: CallTool,

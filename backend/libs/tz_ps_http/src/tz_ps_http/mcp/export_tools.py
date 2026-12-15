@@ -61,6 +61,10 @@ _FILE_CHUNK_BYTES = 1 << 20
 _ENDED_EXPORTS = frozenset({ExportStatus.SUCCEEDED, ExportStatus.FAILED, ExportStatus.CANCELLED})
 _UNSAFE_IN_A_FILE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 _NAME_TOKEN_LENGTH = 8
+_SAFE_NAME_LENGTH = 64
+"""A file name holds two safe names, and a disk caps a name at 255 characters. A cut
+name can match another, which the digest or the export id at the end of each file name
+keeps apart."""
 _WRITES_A_FILE = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
@@ -432,7 +436,7 @@ def _build_export_digest(
 
 def _build_safe_name(text: str) -> str:
     """One path segment that stays in its folder: no separator, and never only dots."""
-    return _UNSAFE_IN_A_FILE_NAME.sub("_", text).strip(".") or "_"
+    return _UNSAFE_IN_A_FILE_NAME.sub("_", text)[:_SAFE_NAME_LENGTH].strip(".") or "_"
 
 
 def _build_export_state(exported: NetworkExport, file: Path | None) -> ExportState:

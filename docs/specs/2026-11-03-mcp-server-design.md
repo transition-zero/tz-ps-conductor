@@ -129,8 +129,12 @@ DNS-rebinding protection is on. `Host` and `Origin` must be loopback: `127.0.0.1
 `Host` is 421. A page the browser serves from any other origin cannot reach the
 endpoint.
 
-A loopback origin on another port stays accepted (owner, 2026-12-08), so a page served
-from `http://localhost:3000` reaches the endpoint and can write. A page on a loopback
+The Origin check accepts a loopback origin on any port (owner, 2026-12-08). A browser page
+served from one, such as `http://localhost:3000`, can write only when
+`http_server.allowed_origins` names its origin. The endpoint takes a POST only as
+`application/json`, so the browser sends a CORS preflight first, and the server answers
+that preflight with CORS headers only for an origin the list names. The list is empty by
+default. A page on a loopback
 port comes from a program on this machine, and that program can call the endpoint with
 no browser, so a check of the port would stop nothing it cannot do already. The check
 stops only what it can: a page from another site.
@@ -466,7 +470,9 @@ discards and to confirm with the user first (#3187): `remove_components`,
 `restore_version` replaces the current inputs. Each carries `destructiveHint`.
 
 A solve that fails, or that finds no solution, saves a version too, and that version
-becomes current only if its parent is still current when the solve publishes it (owner, 2026-12-08). It holds no results. The instructions
+becomes the current version (owner, 2026-12-08) unless the solve read an older version or
+an edit was saved meanwhile: a run's save moves the current version only from the version
+it read. It holds no results. The instructions
 say so, and `get_results_summary` with no `version_id` answers the newest version that
 holds results and names it, so an agent does not report the results of an earlier solve
 as those of the failed one.
@@ -532,8 +538,8 @@ a view and a client's own code read, and a tool with an output shape must answer
 
 `tools/list` holds at most 130,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 127,053 bytes: the
-output shapes are 46% of it, the input shapes 24% and the descriptions 24%. The limit is
+context of every session. With every tool registered the list holds 127,310 bytes: the
+output shapes are 46% of it, the input shapes 24% and the descriptions 25%. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.
 

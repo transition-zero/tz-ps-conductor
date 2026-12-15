@@ -10,7 +10,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The total of the values, over components and time or over one of them. In a constraint, also for each day or each month."
+      "description": "The total of the values, over components and time or over one of them. In a constraint, also for each day or each month, where a timestep counts by its weighting and a period that the timesteps cut short holds only the timesteps present."
     },
     "mean": {
       "arguments": [
@@ -22,7 +22,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The average of the values, over components and time or over one of them. In a constraint, also for each day or each month."
+      "description": "The average of the values, over components and time or over one of them. In a constraint, also for each day or each month, where a timestep counts by its weighting and a period that the timesteps cut short holds only the timesteps present."
     },
     "min": {
       "arguments": [
@@ -34,7 +34,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The smallest of the values, over components and time or over one of them. In a constraint, also for each day or each month."
+      "description": "The smallest of the values, over components and time or over one of them. In a constraint, also for each day or each month, where a period that the timesteps cut short holds only the timesteps present."
     },
     "max": {
       "arguments": [
@@ -46,7 +46,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": true,
-      "description": "The largest of the values, over components and time or over one of them. In a constraint, also for each day or each month."
+      "description": "The largest of the values, over components and time or over one of them. In a constraint, also for each day or each month, where a period that the timesteps cut short holds only the timesteps present."
     },
     "count": {
       "arguments": [
@@ -58,7 +58,7 @@
       "elementwise": false,
       "run_level": false,
       "in_constraint": false,
-      "description": "How many values there are, or how many cells a condition holds for. In a constraint, also for each day or each month."
+      "description": "How many values there are, or how many cells a condition holds for. In a constraint, also for each day or each month, where a timestep counts by its weighting and a period that the timesteps cut short holds only the timesteps present."
     },
     "abs": {
       "arguments": [

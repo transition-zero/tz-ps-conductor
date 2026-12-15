@@ -482,6 +482,7 @@ def test_the_instructions_name_the_tools_that_discard_data_and_say_to_confirm(
     ) in instructions
     assert "No tool deletes a network or a project" in instructions
     assert "delete_network" not in instructions
+    assert "mcp.allow_deletes" not in instructions
     assert "No tool deletes a network" not in with_deletes
     assert (
         "delete_network removes a network and every version of it, and no version undoes "
@@ -499,11 +500,13 @@ def test_the_instructions_say_how_to_title_a_change_and_how_to_name_a_version(
     assert "Give each change a title that says what it changes" in instructions
     assert (
         "Name a version to the user by its version_number and title, as that tab does "
-        "(v3 - Raise the gas price), and not by its version_id."
+        "(v3 - Raise the gas price), and not by its version_id; get_network, list_networks "
+        "and each edit answer the title as version_title."
     ) in instructions
     assert (
         "Where version_number_is_shared is true, another version holds the same number: "
-        "name the time the version was made as well."
+        "name the time the version was made as well, which list_versions answers as "
+        "created_at."
     ) in instructions
 
 
@@ -515,8 +518,10 @@ def test_the_instructions_identify_the_failed_solve_when_the_current_version_cha
 
     # Assert
     assert (
-        "A solve that fails or finds no solution also saves a version with no results. "
-        "It becomes current only if its parent is still current."
+        "A solve that fails or finds no solution also saves a version, which holds no "
+        "results. It becomes the current version unless the solve read an older version "
+        "or an edit was saved meanwhile. "
+        "Use the run's output_version_id to identify the saved version."
     ) in instructions
 
 
