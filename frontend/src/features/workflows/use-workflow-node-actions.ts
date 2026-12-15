@@ -13,7 +13,7 @@ import {
 	moveToGap,
 	removeNode,
 } from "@/features/workflows/form";
-import { findStopTestBreak } from "@/features/workflows/scope";
+import { findReadBreak, type ReadBreak } from "@/features/workflows/scope";
 import {
 	type Blocked,
 	findStep,
@@ -56,17 +56,22 @@ export function useWorkflowNodeActions(id: string) {
 		stop.focus(next);
 	};
 	const move = (change: Parameters<typeof edit>[0]) => {
-		let loop: string | undefined;
+		let broken: ReadBreak | undefined;
 		edit((current) => {
 			const next = change(current);
-			loop = findStopTestBreak(current, next, steps);
-			return loop === undefined ? next : current;
+			broken = findReadBreak(current, next, steps);
+			return broken === undefined ? next : current;
 		});
-		if (loop !== undefined)
-			toast.add({
-				title: t`${id} cannot move there: the stop test of ${loop} reads it.`,
-				type: "error",
-			});
+		if (broken !== undefined) {
+			const frame = broken.blockedBy;
+			const reasons: Record<ReadBreak["reason"], string> = {
+				tests: t`${id} cannot move there: the stop test of ${frame} reads it.`,
+				condition: t`${id} cannot move there: the condition of ${frame} reads it.`,
+				items: t`${id} cannot move there: the items of ${frame} read it.`,
+				start: t`${id} cannot move there: the start of ${frame} reads it.`,
+			};
+			toast.add({ title: reasons[broken.reason], type: "error" });
+		}
 		select(id);
 	};
 	const describeCopyRefusal = ({ blockedBy: frame, reason }: Blocked) => {
@@ -138,9 +143,16 @@ export function useWorkflowNodeActions(id: string) {
 					refusal = t`${id} cannot be deleted: ${blockedBy} after it reads it.`;
 					return current;
 				}
-				const loop = findStopTestBreak(current, removed.form, steps);
-				if (loop !== undefined) {
-					refusal = t`${id} cannot be deleted: the stop test of ${loop} reads it.`;
+				const broken = findReadBreak(current, removed.form, steps);
+				if (broken !== undefined) {
+					const frame = broken.blockedBy;
+					const reasons: Record<ReadBreak["reason"], string> = {
+						tests: t`${id} cannot be deleted: the stop test of ${frame} reads it.`,
+						condition: t`${id} cannot be deleted: the condition of ${frame} reads it.`,
+						items: t`${id} cannot be deleted: the items of ${frame} read it.`,
+						start: t`${id} cannot be deleted: the start of ${frame} reads it.`,
+					};
+					refusal = reasons[broken.reason];
 					return current;
 				}
 				isRemoved = true;
