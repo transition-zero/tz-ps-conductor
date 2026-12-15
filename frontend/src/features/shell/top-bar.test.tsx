@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -10,10 +11,28 @@ import {
 	getListProjectsMockHandler,
 	getListProjectsResponseMock,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { beforeEach, expect, test } from "vitest";
 import { overviewReads } from "@/test/overview-reads";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
+
+const storedWorkflow = (name: string) => ({
+	name,
+	version: {
+		version_id: `${name}-v1`,
+		version_number: 1,
+		title: "",
+		description: "",
+		author: null,
+		code_hash: "hash",
+		created_at: "2026-12-01T10:00:00Z",
+		parent_version_id: null,
+		restored_from: null,
+		copied_from: null,
+	},
+	latest_run: null,
+});
 
 beforeEach(() => {
 	overviewReads();
@@ -38,6 +57,9 @@ beforeEach(() => {
 				getGetNetworkResponseMock({ project: "gb", name }),
 			),
 		}),
+		getListWorkflowsMockHandler({
+			items: ["sweep-carbon-price", "raise-gas"].map(storedWorkflow),
+		}),
 		getListProjectsMockHandler(
 			getListProjectsResponseMock({
 				items: ["gb", "Aurelia · small demo networks"].map((name) =>
@@ -61,14 +83,14 @@ test("typing 2030 in the network switcher leaves the two 2030 networks", async (
 	});
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Network zonal 2030, switch network",
+			name: "Network zonal 2030, switch network or workflow",
 		}),
 	);
 	await screen.findByRole("menuitem", { name: "zonal 2019" });
 
 	// Act
 	await userEvent.type(
-		screen.getByRole("searchbox", { name: "Search networks" }),
+		screen.getByRole("searchbox", { name: "Search networks and workflows" }),
 		"2030",
 	);
 
@@ -76,15 +98,128 @@ test("typing 2030 in the network switcher leaves the two 2030 networks", async (
 	expect(menuItems()).toEqual([
 		"zonal 2030",
 		"zonal 2030 storage",
+		"All networks and workflows in this project",
+		"New workflow",
+	]);
+});
+
+test("the network switcher lists the networks, then the workflows, each with its icon", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal%202030",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Network zonal 2030, switch network or workflow",
+		}),
+	);
+	await screen.findByRole("menuitem", { name: "raise-gas" });
+
+	// Assert
+	expect(menuItems()).toEqual([
+		"zonal 2030",
+		"zonal 2030 storage",
+		"zonal 2019",
+		"sweep-carbon-price",
+		"raise-gas",
+		"All networks and workflows in this project",
+		"New workflow",
+	]);
+	const iconOf = (name: string) =>
+		screen
+			.getByRole("menuitem", { name })
+			.querySelector("svg")
+			?.getAttribute("class");
+	expect(iconOf("zonal 2019")).toContain("lucide-custom-network");
+	expect(iconOf("raise-gas")).toContain("lucide-workflow");
+});
+
+test("typing in the network switcher filters the workflows too", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal%202030",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Network zonal 2030, switch network or workflow",
+		}),
+	);
+	await screen.findByRole("menuitem", { name: "raise-gas" });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks and workflows" }),
+		"a",
+	);
+
+	// Assert
+	expect(menuItems()).toEqual([
+		"zonal 2030",
+		"zonal 2030 storage",
+		"zonal 2019",
+		"sweep-carbon-price",
+		"raise-gas",
+		"All networks and workflows in this project",
+		"New workflow",
+	]);
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Search networks and workflows" }),
+		"rbon",
+	);
+
+	// Assert
+	expect(menuItems()).toEqual([
+		"sweep-carbon-price",
+		"All networks and workflows in this project",
+		"New workflow",
+	]);
+});
+
+test("the network switcher lists the networks alone where workflows are unavailable", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			workflow_runs: {
+				is_available: false,
+				reason: "workflow-engine-not-installed",
+				detail: "Install the engine.",
+			},
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal%202030",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Network zonal 2030, switch network or workflow",
+		}),
+	);
+	await screen.findByRole("menuitem", { name: "zonal 2019" });
+
+	// Assert
+	expect(menuItems()).toEqual([
+		"zonal 2030",
+		"zonal 2030 storage",
+		"zonal 2019",
 		"All networks in this project",
 	]);
+	expect(
+		screen.getByRole("searchbox", { name: "Search networks" }),
+	).toBeVisible();
 });
 
 test.each([
 	[
-		"Network zonal 2030, switch network",
-		"Search networks",
-		"No networks match “hydro”",
+		"Network zonal 2030, switch network or workflow",
+		"Search networks and workflows",
+		"No networks or workflows match “hydro”",
 	],
 	[
 		"Project gb, switch project",
@@ -121,7 +256,7 @@ test("the network crumb holds the full name as its tooltip", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Network zonal 2030, switch network",
+			name: "Network zonal 2030, switch network or workflow",
 		}),
 	).toHaveAttribute("title", "zonal 2030");
 });
@@ -133,7 +268,7 @@ test("picking another network from its map opens that network's map", async () =
 	});
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Network zonal 2030, switch network",
+			name: "Network zonal 2030, switch network or workflow",
 		}),
 	);
 
