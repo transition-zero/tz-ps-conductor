@@ -922,3 +922,144 @@ def test_rename_workflow_places_a_refused_name_at_to_name(
     assert refusal.endswith("nothing was saved")
     assert [record.key.name for record in _workflows().list()] == [_NAME]
     assert _count_versions() == 1
+
+
+def _store_with_a_lone_surrogate() -> StoredWorkflow:
+    built = build_raise_gas_workflow(_NAME)
+    built.add_variable("note", str, default="\ud800")
+    return _workflows().add(built, title="First")
+
+
+def test_a_copy_of_a_form_json_cannot_encode_answers_the_version_without_the_form(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store_with_a_lone_surrogate()
+
+    # Act
+    result = call_tool(
+        "copy_workflow",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "to_name": "raise-gas-2",
+            "expected_version_id": stored.version.version_id,
+        },
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    copied = result.structured_content
+    assert copied["version_id"] == _workflows().get_record("raise-gas-2").version.version_id
+    assert copied["form_omitted"] is True
+    assert "form" not in copied
+    assert "\ud800" not in copied.get("form_reason", "")
+    _read_text(result).encode()
+
+
+def test_a_rename_of_a_form_json_cannot_encode_answers_the_version_without_the_form(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store_with_a_lone_surrogate()
+
+    # Act
+    result = _rename(call_tool, stored.version.version_id)
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    renamed = result.structured_content
+    assert renamed["version_id"] == _workflows().get_record("raise-gas-2").version.version_id
+    assert renamed["form_omitted"] is True
+    assert "form" not in renamed
+    _read_text(result).encode()
+
+
+def _measure_the_smallest_receipt(name: str) -> int:
+    """A receipt with a version id longer than any adapter mints."""
+    return tool_support.calculate_response_bytes(
+        {"name": name, "version_id": "0" * 64, "facts_omitted": True, "form_omitted": True}
+    )
+
+
+def test_a_restore_whose_facts_are_over_the_cap_answers_the_name_and_the_version_id_within_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    first, second = _store_twice()
+    cap = _measure_the_smallest_receipt(_NAME)
+
+    # Act
+    result = call_tool(
+        "restore_workflow_version",
+        {
+            "project": _PROJECT,
+            "workflow": _NAME,
+            "version_id": first,
+            "expected_version_id": second,
+        },
+        max_response_bytes=cap,
+    )
+
+    # Assert
+    assert not result.is_error, _read_text(result)
+    restored = result.structured_content
+    assert len(_read_text(result).encode()) <= cap
+    assert restored["facts_omitted"] is True
+    assert restored["name"] == _NAME
+    assert restored["version_id"] == _workflows().get_record(_NAME).version.version_id
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "create_workflow",
+        "save_workflow",
+        "rename_workflow",
+        "copy_workflow",
+        "restore_workflow_version",
+    ],
+)
+def test_a_write_refuses_before_it_stores_when_not_even_its_receipt_fits_the_cap(
+    call_tool: CallTool, tool: str
+) -> None:
+    # Arrange
+    first, second = _store_twice()
+    answered_name = (
+        _NAME if tool in {"save_workflow", "restore_workflow_version"} else "raise-gas-2"
+    )
+    cap = _measure_the_smallest_receipt(answered_name) - 1
+    arguments_by_tool: dict[str, dict[str, Any]] = {
+        "create_workflow": {"form": _build_renamed_form("raise-gas-2")},
+        "save_workflow": {
+            "workflow": _NAME,
+            "expected_version_id": second,
+            "form": {**RAISE_GAS_FORM, "name": _NAME},
+        },
+        "rename_workflow": {
+            "workflow": _NAME,
+            "expected_version_id": second,
+            "to_name": "raise-gas-2",
+        },
+        "copy_workflow": {
+            "workflow": _NAME,
+            "expected_version_id": second,
+            "to_name": "raise-gas-2",
+        },
+        "restore_workflow_version": {
+            "workflow": _NAME,
+            "version_id": first,
+            "expected_version_id": second,
+        },
+    }
+
+    # Act
+    result = call_tool(
+        tool, {"project": _PROJECT, **arguments_by_tool[tool]}, max_response_bytes=cap
+    )
+
+    # Assert
+    assert result.is_error
+    assert "nothing was saved" in _read_refusal(result)
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+    assert _count_versions() == 2

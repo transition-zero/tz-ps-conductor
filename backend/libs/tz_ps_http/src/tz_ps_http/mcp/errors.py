@@ -206,6 +206,14 @@ class CheckTooLargeError(McpError):
         )
 
 
+class WriteAnswerTooLargeError(McpError):
+    def __init__(self, workflow: str, size: int, cap: int) -> None:
+        super().__init__(
+            f"the smallest answer to a write of workflow {workflow!r} is {size} bytes, over the "
+            f"{cap} a response may hold; raise mcp.max_response_bytes; nothing was saved"
+        )
+
+
 class StaleWorkflowVersionError(McpError):
     def __init__(self, workflow: str, expected: str, current: str) -> None:
         super().__init__(

@@ -106,8 +106,8 @@ run tools' `_CANCELS`).
 |---|---|---|---|
 | `create_workflow` | CREATES | `project`, `form`, `title = "create"`, `description?` | `ProjectWorkflows.add`. The name is the form's `name`. No version guard, as an HTTP create takes none. Refused with `workflow-exists`. |
 | `save_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `form`, `title = "save"` | `ProjectWorkflows.save`. The form's `name` must be `workflow`; a form that names another is refused, pointing at `rename_workflow` (Decision 7). |
-| `rename_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `to_name` | A save of the version read under the new name (`save(…, moved_from=workflow)`), so the history moves with it, and its runs follow because a run reads under the name its stored workflow has now (Decision 7). It saves the parsed code, not the form, which may not hold every argument exactly; the form need only read back. Its own name is refused. |
-| `copy_workflow` | CREATES | `project`, `workflow`, `to_name`, `version_id?`, `expected_version_id?` | `ProjectWorkflows.copy`, with the HTTP route's precondition (`_read_the_copy_precondition`, below). |
+| `rename_workflow` | REPLACES | `project`, `workflow`, `expected_version_id`, `to_name` | A save of the version read under the new name (`save(…, moved_from=workflow)`), so the history moves with it, and its runs follow because a run reads under the name its stored workflow has now (Decision 7). It saves the parsed code, not the form, which may not hold every argument exactly; the form need only read back. Its own name is refused, and a name the library refuses is placed at `to_name`. |
+| `copy_workflow` | CREATES | `project`, `workflow`, `to_name`, `version_id?`, `expected_version_id?`, `title?` | `ProjectWorkflows.copy`, with the HTTP route's precondition (`read_the_copy_precondition` in `tz_ps_http/workflow_writes.py`, below). |
 | `restore_workflow_version` | REMOVES | `project`, `workflow`, `version_id`, `expected_version_id`, `title?` | `ProjectWorkflows.restore_version`, annotated as `restore_version` is for a network. A restore of the current version is refused (Decision 8). |
 
 ### Operation write
@@ -466,6 +466,12 @@ committed version is never turned into an error by what follows it.
 - **`title`:** left out with `title_omitted: true` when the answer's facts alone are over
   the cap, as a read leaves it out. The version is stored by then, so a write never turns
   an oversize title into an error.
+- **`facts_omitted`:** when even the facts without a title are over the cap, the answer is
+  `name` and `version_id` alone, with `facts_omitted: true` and `form_omitted: true`. A cap
+  below that receipt, measured with a version id longer than any adapter mints, refuses the
+  call before it writes, with "nothing was saved". A form or `form_reason` that cannot be
+  written as UTF-8, such as a lone surrogate in a string default, is left out the same way,
+  with a fixed `form_reason`; the stored version is never reported as an error.
 
 ## Check results and refusals
 

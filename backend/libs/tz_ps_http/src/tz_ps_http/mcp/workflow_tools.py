@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Annotated, Any, NotRequired, TypedDict, cast
 
@@ -38,6 +38,7 @@ from tz_ps_http.mcp.errors import (
     VersionTooLargeError,
     WorkflowAnswerTooLargeError,
     WorkflowRefusedError,
+    WriteAnswerTooLargeError,
 )
 from tz_ps_http.mcp.tool_support import (
     CREATES,
@@ -68,6 +69,9 @@ from tz_ps_http.workflow_writes import copy_under_a_named_destination, read_the_
 
 _BRANCHES = ("then", "otherwise", "body")
 _ELLIPSIS = "…"
+_UNENCODABLE_FORM = "the form holds a character that cannot be written as UTF-8"
+# Longer than the id any adapter mints, so a refusal before a write holds after it.
+_LONGEST_VERSION_ID = "0" * 64
 
 _StoredVersionId = Annotated[str, Field(pattern=STORED_VERSION_PATTERN)]
 
@@ -205,16 +209,18 @@ class WorkflowWrite(TypedDict):
     over the response cap, and when the version does not convert to a form, which
     ``form_reason`` explains. ``title`` is left out (``title_omitted``) when the answer
     would be over the cap without a form, and then ``form_reason`` is cut short, or left
-    out."""
+    out. Under a cap that holds no more than the receipt, only ``name`` and ``version_id``
+    remain, with ``facts_omitted``."""
 
-    project: str
+    project: NotRequired[str]
     name: str
     version_id: str
-    version_number: int
-    version_count: int
+    version_number: NotRequired[int]
+    version_count: NotRequired[int]
     title: NotRequired[str]
     title_omitted: NotRequired[bool]
-    created_at: str
+    created_at: NotRequired[str]
+    facts_omitted: NotRequired[bool]
     form: NotRequired[dict[str, Any]]
     form_omitted: NotRequired[bool]
     form_reason: NotRequired[str]
@@ -365,6 +371,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         naming the step and parameter, and nothing is saved.
         """
         with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
+            _validate_the_receipt_fits(cap, form.name)
             workflows = ProjectWorkflows.get(project)
             stored = run_and_locate_document_refusals(
                 lambda: workflows.add(
@@ -391,6 +398,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         parameter, and nothing is saved.
         """
         with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
+            _validate_the_receipt_fits(cap, workflow)
             workflows = ProjectWorkflows.get(project)
             current = validate_current_workflow_version(workflows, workflow, expected_version_id)
             if form.name != workflow:
@@ -420,6 +428,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         into a form is not renamed.
         """
         with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
+            _validate_the_receipt_fits(cap, to_name)
             workflows = ProjectWorkflows.get(project)
             current = validate_current_workflow_version(workflows, workflow, expected_version_id)
             if to_name == workflow:
@@ -459,6 +468,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         version's title unless ``title`` is given.
         """
         with raise_refusals_as_tool_errors():
+            _validate_the_receipt_fits(cap, to_name)
             _validate_the_copy_guard(version_id, expected_version_id)
             body = schemas.StoredWorkflowCopy(name=to_name, version_id=version_id, title=title)
             stored = copy_under_a_named_destination(
@@ -482,6 +492,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         version. The answer holds no form; read it with get_workflow.
         """
         with raise_refusals_as_tool_errors():
+            _validate_the_receipt_fits(cap, workflow)
             workflows = ProjectWorkflows.get(project)
             current = validate_current_workflow_version(workflows, workflow, expected_version_id)
             if VersionId(version_id) == current:
@@ -545,28 +556,35 @@ def _validate_the_copy_guard(version_id: str | None, expected: str | None) -> No
 
 def _build_write_answer(cap: ResponseCap, project: str, stored: StoredWorkflow) -> CallToolResult:
     form, reason = build_stored_form_or_reason(stored)
+    dumped = None if form is None else form.model_dump(mode="json")
+    if dumped is not None and not _is_encodable(dumped):
+        dumped, reason = None, _UNENCODABLE_FORM
+    elif reason is not None and not _is_encodable(reason):
+        reason = _UNENCODABLE_FORM
     facts = _build_write_facts(project, stored.key.name, stored.version, stored.version_count)
-    return _build_capped_write_answer(cap, facts, form, reason)
+    return _build_capped_write_answer(cap, facts, dumped, reason)
 
 
 def _build_capped_write_answer(
-    cap: ResponseCap, facts: WorkflowWrite, form: WorkflowForm | None, reason: str | None
+    cap: ResponseCap, facts: WorkflowWrite, form: dict[str, Any] | None, reason: str | None
 ) -> CallToolResult:
     """The version is stored by now, so nothing here may turn it into an error. The form,
-    then the title, then ``form_reason`` give way to the cap; the version facts never do."""
+    then the title, then ``form_reason`` give way to the cap, then the rest of the facts;
+    ``name`` and ``version_id`` never do."""
     answer: dict[str, Any] = dict(facts)
     for answer in _iterate_write_answers(facts, form, reason, cap.max_bytes):
-        if calculate_response_bytes(answer) <= cap.max_bytes:
+        size = _calculate_size_if_encodable(answer)
+        if size is not None and size <= cap.max_bytes:
             break
     return build_result(answer)
 
 
 def _iterate_write_answers(
-    facts: WorkflowWrite, form: WorkflowForm | None, reason: str | None, max_bytes: int
+    facts: WorkflowWrite, form: dict[str, Any] | None, reason: str | None, max_bytes: int
 ) -> Iterator[dict[str, Any]]:
-    """Each answer slimmer than the one before."""
+    """Each answer slimmer than the one before; the last is the receipt."""
     if form is not None:
-        yield {**facts, "form": form.model_dump(mode="json")}
+        yield {**facts, "form": form}
     omitted: dict[str, Any] = {**facts, "form_omitted": True}
     if reason is not None:
         omitted["form_reason"] = reason
@@ -574,12 +592,34 @@ def _iterate_write_answers(
     untitled = {key: value for key, value in omitted.items() if key != "title"}
     untitled["title_omitted"] = True
     yield untitled
-    if reason is None:
-        return
-    shorter = _build_answer_with_a_shorter_reason(untitled, max_bytes)
-    if shorter is not None:
-        yield shorter
-    yield {key: value for key, value in untitled.items() if key != "form_reason"}
+    if reason is not None:
+        shorter = _build_answer_with_a_shorter_reason(untitled, max_bytes)
+        if shorter is not None:
+            yield shorter
+        yield {key: value for key, value in untitled.items() if key != "form_reason"}
+    yield _build_receipt(facts["name"], facts["version_id"])
+
+
+def _build_receipt(name: str, version_id: str) -> dict[str, Any]:
+    return {"name": name, "version_id": version_id, "facts_omitted": True, "form_omitted": True}
+
+
+def _validate_the_receipt_fits(cap: ResponseCap, name: str) -> None:
+    """Checked before a write, which cannot be taken back when its answer is too large."""
+    size = _calculate_size_if_encodable(_build_receipt(name, _LONGEST_VERSION_ID))
+    if size is not None and size > cap.max_bytes:
+        raise WriteAnswerTooLargeError(name, size, cap.max_bytes)
+
+
+def _calculate_size_if_encodable(answer: Mapping[str, Any]) -> int | None:
+    try:
+        return calculate_response_bytes(answer)
+    except UnicodeEncodeError:
+        return None
+
+
+def _is_encodable(value: Any) -> bool:
+    return _calculate_size_if_encodable({"value": value}) is not None
 
 
 def _build_answer_with_a_shorter_reason(
