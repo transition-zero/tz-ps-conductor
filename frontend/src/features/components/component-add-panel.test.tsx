@@ -1541,7 +1541,7 @@ test("an empty type's foot Add a row leaves the main click opening the panel", a
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Add a row" }),
+		await screen.findByRole("button", { name: /^Add an? / }),
 	);
 	await findCellOf("New store 1", "name");
 
@@ -1557,7 +1557,7 @@ test("the foot's Add a row leaves the remembered way alone", async () => {
 	// Arrange
 	act(() => useAddWay.setState({ way: "panel" }));
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 	await findCellOf("New generator 1", "name");
 
 	// Act
@@ -3850,7 +3850,7 @@ describe("starting values", () => {
 				.map((each) => (each as HTMLInputElement).value);
 		await waitFor(() =>
 			expect(cells()).toEqual([
-				"#f5c518",
+				"#fdcc5b",
 				COLOUR_SEQUENCE[1],
 				COLOUR_SEQUENCE[2],
 			]),
@@ -3866,7 +3866,7 @@ describe("starting values", () => {
 		// Assert
 		await waitFor(() =>
 			expect(cells()).toEqual([
-				"#f5c518",
+				"#fdcc5b",
 				COLOUR_SEQUENCE[1],
 				"#123456",
 				COLOUR_SEQUENCE[2],
@@ -3917,7 +3917,7 @@ describe("starting values", () => {
 		await waitFor(() =>
 			expect(
 				panel.getByLabelText("color", { exact: false, selector: "input" }),
-			).toHaveValue("#f5c518"),
+			).toHaveValue("#fdcc5b"),
 		);
 	});
 
@@ -4020,7 +4020,7 @@ describe("starting values", () => {
 			panel.getByRole("button", { name: /^Separate values for color/i }),
 		);
 		const second = panel.getByRole("textbox", { name: /^color for onwind/i });
-		await waitFor(() => expect(second).toHaveValue("#2a9d8f"));
+		await waitFor(() => expect(second).toHaveValue("#93e0d9"));
 
 		// Act
 		await userEvent.clear(second);
@@ -4051,14 +4051,14 @@ describe("starting values", () => {
 		await setText(panel, "Name", "solar");
 
 		// Assert
-		await waitFor(() => expect(colour()).toHaveValue("#f5c518"));
+		await waitFor(() => expect(colour()).toHaveValue("#fdcc5b"));
 		expect(
 			(
 				colour()
 					.closest('[data-slot="input-group"]')
 					?.querySelector("span[style]") as HTMLElement | null
 			)?.style.backgroundColor,
-		).toBe("rgb(245, 197, 24)");
+		).toBe("rgb(253, 204, 91)");
 
 		// Act
 		await userEvent.clear(colour());
@@ -4070,7 +4070,7 @@ describe("starting values", () => {
 
 		// Act
 		await userEvent.clear(colour());
-		await userEvent.type(colour(), "#f5c518");
+		await userEvent.type(colour(), "#fdcc5b");
 		await setText(panel, "Name", "solar");
 
 		// Act
@@ -4082,7 +4082,7 @@ describe("starting values", () => {
 		// Assert
 		await waitFor(async () =>
 			expect((await createdBodies()).map((body) => body.color)).toEqual([
-				"#f5c518",
+				"#fdcc5b",
 				COLOUR_SEQUENCE[1],
 			]),
 		);

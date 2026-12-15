@@ -116,7 +116,8 @@ export const noRowsGridTheme = gridTheme.withParams({
 // it sits after the badge and before the help, so the help stays at the edge of a column
 // that neither filters nor sorts and does not move under the pointer. A clicked cell
 // hides its focus outline but keeps its column line. The tick box column's empty value
-// and header slots would push its box off centre.
+// and header slots would push its box off centre. With no rows there is nothing to tick,
+// so the header's box is hidden.
 const sheetOverrides = createPart({
 	feature: "sheet",
 	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }
@@ -132,7 +133,8 @@ const sheetOverrides = createPart({
 :is(.ag-cell, .ag-header-cell)[col-id="ag-Grid-SelectionColumn"] { padding-inline: 0; justify-content: center; }
 .ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-wrapper { justify-content: center; }
 .ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-selection-checkbox { margin-inline: 0; }
-:is(.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-value, .ag-header-cell[col-id="ag-Grid-SelectionColumn"] .ag-header-cell-comp-wrapper) { display: none; }`,
+:is(.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-value, .ag-header-cell[col-id="ag-Grid-SelectionColumn"] .ag-header-cell-comp-wrapper) { display: none; }
+.ag-root:not(:has(.ag-center-cols-container .ag-row)) .ag-header-cell[col-id="ag-Grid-SelectionColumn"] .ag-checkbox { visibility: hidden; }`,
 });
 
 // Shown while DataGrid marks its root scrolled sideways: a shadow on the pinned

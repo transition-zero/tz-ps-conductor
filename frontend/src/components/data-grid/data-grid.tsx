@@ -47,7 +47,6 @@ import {
 	columnId,
 	type DataGridColumn,
 	type DataGridColumnOrGroup,
-	isColumnGroup,
 	leafColumns,
 	toColDefs,
 	withColumnIds,
@@ -109,8 +108,6 @@ const ROW_SELECTION = {
 	selectAll: "currentPage",
 	enableClickSelection: false,
 } as const;
-
-const SELECTION_COLUMN = "ag-Grid-SelectionColumn";
 
 export const SHEET_SELECTION_COLUMN = {
 	pinned: "left",
@@ -866,14 +863,20 @@ export function DataGrid<TRow>({
 			if (scroll) observer.observe(scroll);
 			resized.current = { observer, header };
 		}
-		// An overlay scrollbar takes no room of its own.
+		// An overlay scrollbar takes no room of its own, so it is given room under the last
+		// row while the columns overflow, or it covers that row.
+		const track = scroll?.querySelector<HTMLElement>(
+			".ag-body-horizontal-scroll-viewport",
+		);
+		const overflows = track != null && track.scrollWidth > track.clientWidth;
+		const count = api.getDisplayedRowCount();
 		const scrollbar =
 			scroll === null ||
 			scroll === undefined ||
-			scroll.classList.contains("ag-scrollbar-invisible")
+			(scroll.classList.contains("ag-scrollbar-invisible") &&
+				(count === 0 || !overflows))
 				? 0
 				: scroll.offsetHeight;
-		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
 				? rows.length === 0 && noRows == null
@@ -977,28 +980,22 @@ export function DataGrid<TRow>({
 		return <>{empty}</>;
 	}
 
-	const [first] = columns;
-	const tickBand =
-		look === "sheet" &&
-		onSelectionChange !== undefined &&
-		first !== undefined &&
-		isColumnGroup(first)
-			? first.band
-			: undefined;
 	const at = `[data-grid-scope="${quoted(scope)}"]`;
 	const rules = [
+		// The foot continues the grid and draws the line above itself, so with no rows the
+		// header's corners stay square, and the last row draws no line of its own.
+		...(foot === undefined
+			? []
+			: [
+					`${at} .ag-root-wrapper { border-end-start-radius: 0; border-end-end-radius: 0; }`,
+					`${at} :is(.ag-row-last, .ag-grid-pinned-left-cells, .ag-grid-scrolling-cells) { border-bottom-color: transparent; }`,
+				]),
 		...(range.heads.length === 0
 			? []
 			: [
 					`${range.heads
 						.map((colId) => `${at} .ag-header-cell[col-id="${quoted(colId)}"]`)
 						.join(", ")} { ${RANGE_HEAD_STYLE} }`,
-				]),
-		// AG Grid's id for the empty group cell over its tick column holds the column's.
-		...(tickBand === undefined
-			? []
-			: [
-					`${at} .ag-header-group-cell-no-group[col-id*="${SELECTION_COLUMN}"] { box-shadow: inset 0 -3px 0 ${tickBand}; }`,
 				]),
 	];
 	const reportShownTicks =

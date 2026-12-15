@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import (
@@ -15,6 +16,7 @@ from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
     DurableRuntime,
+    ExecutorMark,
     build_workflows_url,
     discard_networks_of_cancelled_imports,
     mark_stranded_jobs_failed,
@@ -35,9 +37,18 @@ from tz_ps_runner import (
     Runner,
     SolverRegistry,
     discard_orphan_handovers,
+    start_solves_in_this_process,
+    stop_solves_in_this_process,
 )
 
 from tz_ps_conductor.export_space import ExportSpace, discard_ended_export_objects
+
+logger = logging.getLogger(__name__)
+
+# How long the stop waits for the solve step of each job to leave. A solve process ends well
+# inside it. A step that still writes its input after it keeps the beat, and the next process
+# then waits the take-over limit.
+_SOLVE_STOP_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -58,6 +69,7 @@ class DurableRunnerDependencies:
     workflow_run_store: WorkflowRunStore
     heartbeats: ExecutorHeartbeatStore
     scheduled_jobs: tuple[ScheduledJobs, ...] = ()
+    executor_mark: ExecutorMark | None = None
 
 
 def start_durable_runner(
@@ -82,6 +94,9 @@ def start_durable_runner(
         handover=dependencies.handover,
     )
     discard_ended_export_objects(dependencies.export_space, dependencies.export_store)
+    # Here and not at the stop: a solve step that outlived the stop's wait must still be
+    # refused, or it starts a solve after the runtime has gone.
+    start_solves_in_this_process()
     start_durable_runtime(
         DurableRuntime(
             system_database_url=build_workflows_url(dependencies.storage),
@@ -94,6 +109,8 @@ def start_durable_runner(
             workflow_runs=dependencies.workflow_runs,
             scheduled_jobs=dependencies.scheduled_jobs,
             submits_the_jobs_due_at_start=submits_the_jobs_due_at_start,
+            executor_mark=dependencies.executor_mark,
+            stop_the_solves=_stop_the_solves,
         )
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)
@@ -106,3 +123,8 @@ def start_durable_runner(
 
 def stop_durable_runner() -> None:
     stop_durable_runtime()
+
+
+def _stop_the_solves() -> None:
+    for job_id in stop_solves_in_this_process(_SOLVE_STOP_SECONDS):
+        logger.warning("the solve of job %r still runs after the stop of its process", job_id)
