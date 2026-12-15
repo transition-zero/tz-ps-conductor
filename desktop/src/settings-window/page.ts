@@ -563,6 +563,15 @@ function renderAiClients(): void {
 	unsaved.textContent = shownAiClients
 		? "Agents can connect once the saved settings apply."
 		: "Save and apply to let agents connect.";
+	const deletes = element("mcp-deletes-unapplied");
+	deletes.hidden =
+		!aiClients.checked ||
+		view.mcpServed !== true ||
+		view.mcpAllowsDeletes === undefined ||
+		view.mcpAllowsDeletes === shownAiDeletes;
+	deletes.textContent = view.mcpAllowsDeletes
+		? "Agents can delete networks until the saved settings apply."
+		: "Agents can delete networks once the saved settings apply.";
 	if (url === undefined) {
 		return;
 	}

@@ -27,6 +27,7 @@ import {
 	parseGurobiFolderName,
 	type WheelPin,
 } from "../gurobi.ts";
+import type { ServedMcp } from "../mcp.ts";
 import { ROOT_VARIABLE, readStorageRoot } from "../settings.ts";
 import {
 	type ApplyResult,
@@ -132,8 +133,8 @@ export interface SettingsControllerOptions {
 	onPending: PendingListener;
 	/** The running backend's origin; `undefined` while it is down. */
 	backendOrigin(): string | undefined;
-	/** Whether the running backend serves MCP; `undefined` while it is down. */
-	servesMcp(): Promise<boolean | undefined>;
+	/** What the running backend serves of MCP; `undefined` while it is down. */
+	readServedMcp(): Promise<ServedMcp | undefined>;
 	/** How often a pending restart counts the runs; 10 s by default. */
 	readonly pollMs?: number;
 }
@@ -208,7 +209,7 @@ export class SettingsController {
 				? {}
 				: {
 						mcpUrl: `${origin}/api/mcp`,
-						mcpServed: (await this.#options.servesMcp()) === true,
+						...(await this.#readMcpView()),
 					}),
 		};
 	}
@@ -545,6 +546,16 @@ export class SettingsController {
 		return gurobi?.pin === undefined || gurobi.python === undefined
 			? undefined
 			: { ...gurobi, pin: gurobi.pin, python: gurobi.python };
+	}
+
+	async #readMcpView(): Promise<{
+		mcpServed: boolean;
+		mcpAllowsDeletes?: boolean;
+	}> {
+		const served = await this.#options.readServedMcp();
+		return served === undefined
+			? { mcpServed: false }
+			: { mcpServed: served.isServed, mcpAllowsDeletes: served.allowsDeletes };
 	}
 
 	async #gurobiView(settings: OwnedSettings): Promise<GurobiView> {
