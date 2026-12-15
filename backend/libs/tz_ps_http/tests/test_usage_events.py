@@ -508,6 +508,9 @@ def test_a_tool_call_does_not_wait_for_the_sender(
 
         answered = anyio.run(call)
         elapsed = time.monotonic() - started
+        # Before the cleanup: the stop discards an event the worker has not taken, and
+        # without this the test passes when the call records nothing at all.
+        reached_the_writer = entered.wait(_ENTERED_SECONDS)
     finally:
         blocked.set()
         sender.stop()
@@ -515,8 +518,7 @@ def test_a_tool_call_does_not_wait_for_the_sender(
     # Assert
     assert not answered.is_error
     assert elapsed < _BLOCKED_POST_SECONDS / 10
-    # Without this the test passes when the call records nothing at all.
-    assert entered.wait(_ENTERED_SECONDS)
+    assert reached_the_writer
 
 
 class _FrozenClock:
@@ -984,6 +986,8 @@ def test_the_sender_holds_the_endpoint_the_config_names(monkeypatch: pytest.Monk
 @pytest.mark.parametrize(
     "url",
     [
+        "https://analytex.example:invalid",
+        "https://analytex.example:99999",
         "http://analytex.example",
         "ftp://analytex.example",
         "analytex",

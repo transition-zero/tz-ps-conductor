@@ -245,6 +245,7 @@ def is_secure_endpoint(url: str) -> bool:
     raised ValueError here would leave the server with no MCP at all."""
     try:
         parsed = urllib.parse.urlsplit(url)
+        parsed.port  # noqa: B018  Raises for a port that is not a number in 0 to 65535.
     except ValueError:
         return False
     if parsed.scheme != "https" or not parsed.netloc:
