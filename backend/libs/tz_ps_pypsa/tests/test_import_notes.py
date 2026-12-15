@@ -44,7 +44,7 @@ def _import(
     return model, [(warning.location, warning.message) for warning in found if warning is not None]
 
 
-def test_a_file_that_holds_solved_series_keeps_its_results(
+def test_a_file_that_holds_solved_series_keeps_its_results_and_says_nothing_of_them(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Arrange

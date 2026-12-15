@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, NoReturn, TypedDict, TypeVar, override
+from typing import Any, NamedTuple, NoReturn, TypedDict, TypeVar, override
 
 import anyio
 from fastapi import Request
@@ -63,6 +63,9 @@ REMOVES = ToolAnnotations(
 )
 RENAMES = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+)
+CANCELS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
 )
 
 MAX_WAIT_SECONDS = 50.0
@@ -153,10 +156,21 @@ class NamedVersion(TypedDict):
     version_number_is_shared: bool
 
 
-class SavedVersion(NamedVersion):
+class NamedSource(NamedVersion):
     project: str
     name: str
+
+
+class SavedVersion(NamedSource):
     created: bool
+
+
+class VersionName(NamedTuple):
+    """Every part is None for a version that no read reaches."""
+
+    number: int | None
+    title: str | None
+    number_is_shared: bool | None
 
 
 def build_named_version(info: VersionInfo, history: Sequence[VersionInfo]) -> NamedVersion:
@@ -174,6 +188,37 @@ def is_version_number_shared(info: VersionInfo, history: Sequence[VersionInfo]) 
         other.version_number == info.version_number and other.version_id != info.version_id
         for other in history
     )
+
+
+def build_named_source(owner: Project, network: str, version: VersionInfo) -> NamedSource:
+    return {
+        "project": owner.name,
+        "name": network,
+        **build_named_version(version, owner.list_versions(network)),
+    }
+
+
+def build_version_name(
+    history: Sequence[VersionInfo],
+    version_id: VersionId | None,
+    is_the_version: Callable[[VersionInfo], bool] = lambda _: True,
+) -> VersionName:
+    """``is_the_version`` tells the version a record names from one of a network created
+    again under its name, because a PostgreSQL warehouse gives the new network the version
+    ids of the network before it."""
+    info = next((info for info in history if info.version_id == version_id), None)
+    if info is None or not is_the_version(info):
+        return VersionName(None, None, None)
+    return VersionName(info.version_number, info.title, is_version_number_shared(info, history))
+
+
+def list_versions_if_held(project: str, network: str) -> list[VersionInfo]:
+    """Empty when the names reach no network: a run, an import and an export each keep the
+    names they started under, and a rename or a delete moves the network on."""
+    try:
+        return Project.get(project).list_versions(network)
+    except (ProjectNotFoundError, NetworkNotFoundError):
+        return []
 
 
 def build_saved_version(

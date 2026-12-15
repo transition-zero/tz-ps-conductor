@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import shutil
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -248,6 +249,40 @@ def test_export_series_gives_two_networks_two_files(
 
     # Assert
     assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [("export_series", _P_MAX_PU), ("export_components", {"component_type": "Generator"})],
+    ids=["export_series", "export_components"],
+)
+def test_an_export_gives_a_network_created_again_under_its_name_a_file_of_its_own(
+    call_tool: CallTool,
+    held_network: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: tuple[str, dict[str, str]],
+) -> None:
+    # Arrange
+    name, arguments = tool
+    first = _content(call_tool(name, {**_NETWORK, **arguments}))["path"]
+    read = Project.get_network_record
+
+    def read_as_created_again(self: Project, network: str, **options: Any) -> Any:
+        record = read(self, network, **options)
+        later = record.version.created_at + timedelta(days=1)
+        return record.model_copy(
+            update={"version": record.version.model_copy(update={"created_at": later})}
+        )
+
+    monkeypatch.setattr(Project, "get_network_record", read_as_created_again)
+
+    # Act
+    again = _content(call_tool(name, {**_NETWORK, **arguments}))["path"]
+    repeated = _content(call_tool(name, {**_NETWORK, **arguments}))["path"]
+
+    # Assert
+    assert again != first
+    assert repeated == again
 
 
 def test_export_series_gives_two_versions_of_one_number_two_files(
