@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -37,15 +38,18 @@ class McpApp:
 
     @asynccontextmanager
     async def run(self) -> AsyncIterator[None]:
-        """The host app's lifespan enters this; a route on its router has no lifespan
-        of its own. Both the host app and the own-port listener enter it, so the usage
-        worker is stopped from one place."""
+        """The host app's lifespan enters this; a route on its router has no lifespan of
+        its own. Both the host app and the own-port listener enter it, so the usage worker
+        starts and stops in one place, and an app that is built but never run starts no
+        thread. The stop is blocking, so it goes to a worker thread."""
+        if self.usage_sender is not None:
+            self.usage_sender.start()
         try:
             async with self.server.session_manager.run():
                 yield
         finally:
             if self.usage_sender is not None:
-                self.usage_sender.stop()
+                await asyncio.to_thread(self.usage_sender.stop)
 
 
 def build_mcp_app(settings: McpSettings) -> McpApp:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, ClassVar
@@ -22,6 +23,17 @@ DEFAULT_USAGE_ENDPOINT = "https://analytex.userpilot.io"
 DEFAULT_USAGE_USER_ID = "tz-ps-conductor-server"
 USAGE_EVENTS_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_EVENTS"
 USAGE_API_KEY_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_API_KEY"
+_USAGE_EVENTS_BY_WORD = {
+    "1": True,
+    "true": True,
+    "yes": True,
+    "on": True,
+    "0": False,
+    "false": False,
+    "no": False,
+    "off": False,
+}
+_HEADER_VALUE = re.compile(r"[\x21-\x7e]+")
 
 
 class McpConfig(Config):
@@ -51,10 +63,11 @@ class McpConfig(Config):
     """The one folder the tools write an export to. None is the storage root's
     ``mcp-exports`` folder."""
 
-    usage_events: bool = False
-    """True sends the MCP usage events to Userpilot. ``USAGE_EVENTS_ENV_VAR``, when set,
-    replaces it, so a launcher can switch it without editing the document. With no API key
-    in ``USAGE_API_KEY_ENV_VAR`` nothing is sent, whatever this says."""
+    usage_events: StrictBool = False
+    """True sends the MCP usage events to Userpilot. ``USAGE_EVENTS_ENV_VAR``, when it
+    holds a word this server reads, replaces it, so a launcher can switch it without
+    editing the document. With no API key in ``USAGE_API_KEY_ENV_VAR`` nothing is sent,
+    whatever this says."""
 
     usage_endpoint: str = DEFAULT_USAGE_ENDPOINT
     """The host of Userpilot's Track API. Userpilot publishes no EU host: read ours from
@@ -75,10 +88,12 @@ class McpConfig(Config):
     @model_validator(mode="before")
     @classmethod
     def _build_values_with_the_environment(cls, data: Any) -> Any:
-        raw = os.environ.get(USAGE_EVENTS_ENV_VAR, "").strip()
-        if not raw or not isinstance(data, dict):
+        """A value this cannot read is dropped, not passed on. A refused ``mcp`` section
+        turns every MCP tool off, which a mistake in a usage switch must not do."""
+        switched = find_switched_usage_events()
+        if switched is None or not isinstance(data, dict):
             return data
-        return {**data, "usage_events": raw}
+        return {**data, "usage_events": switched}
 
 
 class ImportFolderOverlapsStagingError(InvalidConfigError):
@@ -123,11 +138,31 @@ def _normalise_folder(folder: Path) -> Path:
     return folder.expanduser().resolve()
 
 
+def find_switched_usage_events() -> bool | None:
+    """None when the variable is absent, empty or holds a word this cannot read."""
+    raw = os.environ.get(USAGE_EVENTS_ENV_VAR, "").strip().lower()
+    if not raw:
+        return None
+    switched = _USAGE_EVENTS_BY_WORD.get(raw)
+    if switched is None:
+        logger.warning(
+            "%s holds a word this server cannot read, so mcp.usage_events is unchanged",
+            USAGE_EVENTS_ENV_VAR,
+        )
+    return switched
+
+
 def find_usage_api_key() -> str | None:
     """The Track API's key, which only the environment holds: the config document is a file
     a user edits and a support bundle can copy, so a credential does not belong in it."""
     key = os.environ.get(USAGE_API_KEY_ENV_VAR, "").strip()
-    return key or None
+    if not key:
+        return None
+    if not _HEADER_VALUE.fullmatch(key):
+        # Never the value: a refused header puts it in the text of the failure it raises.
+        logger.warning("%s holds a character a header cannot carry", USAGE_API_KEY_ENV_VAR)
+        return None
+    return key
 
 
 def find_mcp_config() -> McpConfig | None:

@@ -14,7 +14,7 @@ the call, beside the web UI's own numbers.
 - A strict, allowlisted payload. No tool argument, no tool result and no text of an
   exception leaves the process.
 - A bounded queue and one background worker, so a tool call never waits for Userpilot.
-- A token bucket of 600 requests a minute, which is Userpilot's limit for one token.
+- A sending window of 600 requests a minute, which is Userpilot's limit for one token.
 - One config switch, one endpoint value, one fixed user id, and one API key from the
   environment.
 
@@ -117,9 +117,10 @@ The frontend's `events.ts` and `track.ts` are the model.
 - A successful call sends `error_kind` `none`, not a null.
 
 **Decision 4. The `tool` field is a `StrEnum` built from the registered tools, so the
-model is built with `pydantic.create_model`.** `MCPServer.list_tools()` is synchronous and
-answers every registered tool, so `build_mcp_server` reads the names after it has added
-every tool and hands them to the recorder. `server.py` already builds a `StrEnum` this way
+model is built with `pydantic.create_model`.** `MCPServer.list_tools()` is a coroutine, so
+`RefusalServer` cannot read it while it builds. It overrides `add_tool` and collects each
+name as the tool is registered, and `build_mcp_server` hands `server.tool_names` to the
+recorder. `server.py` already builds a `StrEnum` this way
 for the framework names. A `tools/call` for a name the registry does not hold sends no
 event: the name is the caller's string until the registry confirms it.
 
@@ -135,11 +136,17 @@ The source is the `_REFUSALS` tuple in `tool_support.py` and the `McpError` subc
 | `too_large` | `ResponseTooLargeError`, `TooManyValuesError`, `TooManyConstraintRowsError`, `NoRoomForLogError` |
 | `too_slow` | `StorageTooSlowError` |
 | `refused` | every other class of `_REFUSALS` |
-| `unexpected` | every other class |
+| `unexpected` | a failure that is no `ToolError`, and an `UnexpectedToolError` |
 
 A `ToolError` carries its cause, because every refusal is raised with `raise ToolError(...)
-from failure`. The recorder classifies the cause where there is one, and the exception
-itself where there is none.
+from failure`. The SDK wraps a tool's own `ToolError` in another one, so the recorder walks
+the whole cause chain, to a depth of eight, and takes the first row that matches. A
+`ToolError` whose chain matches no row sends `refused`, because a `ToolError` is a refusal
+the server chose.
+
+An elicitation sends no event. `RefusalServer.call_tool` answers an `InputRequiredResult`
+there, and the client's answer calls the tool again, which records its own event. One
+elicitation would otherwise count two calls.
 
 ### The size buckets
 
@@ -153,17 +160,25 @@ answer's size goes in a bucket. The size is the length in bytes of the text bloc
 and one daemon worker posts it.
 
 - A full queue drops the oldest event. The call never blocks.
-- The worker holds a token bucket of 600 a minute, and drops an event the bucket refuses.
+- The worker holds a sending window of at most 600 sends in any 60 seconds, and drops an
+  event the window refuses. A bucket of tokens that starts full admits almost 1,200 sends
+  inside the first minute, which is over Userpilot's own limit.
 - The worker counts the dropped events and logs that count once a minute at most.
-- A failed request logs the status code and nothing else. It never logs the payload.
+- A failed request logs the type name of the failure and nothing else. It never logs the
+  payload, nor the text of the failure: a header the API key cannot fill puts that key in
+  the text of the error it raises.
 - The worker posts with `urllib.request`, as `update_check.py` does, so the change adds no
   runtime dependency.
 
-**Decision 5. The sender is built by `build_mcp_settings` and stopped by `McpApp.run()`.**
+**Decision 5. The sender is built by `build_mcp_settings`, and started and stopped by
+`McpApp.run()`.**
 `build_mcp_settings` is MCP's composition root, and it already reads `McpConfig`.
 `McpApp.run()` is what the host app's lifespan and the own-port listener both enter, so one
-stop covers both. The sender is not a dependency of `dependencies.py`, because
-`tz_ps_conductor` cannot import `tz_ps_http`.
+stop covers both. Building the sender starts no thread, so a test or a tool that builds the
+app without running it holds no worker. The stop puts its sentinel on the queue with room
+made for it, because a blocking put on a full queue would wait for a request that may never
+answer, and the server's shutdown would wait with it. The sender is not a dependency of
+`dependencies.py`, because `tz_ps_conductor` cannot import `tz_ps_http`.
 
 ## Configuration
 
@@ -178,6 +193,13 @@ comes from the environment alone.**
 
 `TZ_PS_CONDUCTOR_USAGE_EVENTS` replaces `mcp.usage_events`, in the shape of
 `UpdatesConfig.check_releases`, so a launcher can switch it without editing the document.
+The server reads the word itself, and takes `1`, `true`, `yes` and `on` for true and `0`,
+`false`, `no` and `off` for false. **A word it cannot read is dropped with one warning, and
+the document's own value stands.** A refused `mcp` section turns every MCP tool off, so a
+mistake in a telemetry switch must never reach pydantic.
+
+The API key must hold only the characters a header can carry. A key with a carriage return,
+a newline or a tab is refused with one warning that names the variable and never the value.
 
 `TZ_PS_CONDUCTOR_USAGE_API_KEY` is the only source of the API key. A credential is not
 configuration: the config document is a file a user edits and a support bundle can copy, so

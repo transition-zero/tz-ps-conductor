@@ -1,7 +1,7 @@
 """One background worker that posts usage events to Userpilot's Track API.
 
-A tool call must never wait for Userpilot, so ``UsageSender.send`` only puts the request on
-a bounded queue. ``update_check.py`` is the precedent for the daemon thread and the one
+A tool call must never wait for Userpilot, so ``UsageSender.submit`` only puts the request
+on a bounded queue. ``update_check.py`` is the precedent for the daemon thread and the one
 warning that a failed lookup logs.
 """
 
@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -25,16 +26,15 @@ API_VERSION = "2020-09-22"
 REQUESTS_EACH_MINUTE = 600
 """Userpilot's limit for one token. The Track API takes one event in a request, so events
 cannot be batched under it."""
+WINDOW_SECONDS = 60.0
 QUEUE_SIZE = 1_000
 POST_TIMEOUT_SECONDS = 3.0
 STOP_TIMEOUT_SECONDS = 2.0
 _DROP_LOG_SECONDS = 60.0
-_REFILL_EACH_SECOND = REQUESTS_EACH_MINUTE / 60.0
 
 _clock = time.monotonic
 
 type WriteEvent = Callable[[UsageEndpoint, Mapping[str, Any]], None]
-"""Takes the endpoint and the body to post. A test puts its own in."""
 
 
 @dataclass(frozen=True)
@@ -51,32 +51,31 @@ class UsageEndpoint:
         return f"{self.url.rstrip('/')}{TRACK_PATH}"
 
 
-class TokenBucket:
-    """``capacity`` requests, refilled at ``capacity`` a minute."""
+class SendingWindow:
+    """At most ``limit`` sends in any ``WINDOW_SECONDS``. A bucket of tokens that starts
+    full would admit almost twice ``limit`` inside the first window, which is over
+    Userpilot's own limit."""
 
     def __init__(
-        self, capacity: int = REQUESTS_EACH_MINUTE, clock: Callable[[], float] = _clock
+        self, limit: int = REQUESTS_EACH_MINUTE, clock: Callable[[], float] = _clock
     ) -> None:
-        self._capacity = float(capacity)
-        self._tokens = float(capacity)
+        self._limit = limit
         self._clock = clock
-        self._read_at = clock()
+        self._sent_at: deque[float] = deque()
 
-    def remove_token_if_present(self) -> bool:
+    def has_room(self) -> bool:
         now = self._clock()
-        self._tokens = min(
-            self._capacity, self._tokens + (now - self._read_at) * _REFILL_EACH_SECOND
-        )
-        self._read_at = now
-        if self._tokens < 1.0:
-            return False
-        self._tokens -= 1.0
-        return True
+        while self._sent_at and now - self._sent_at[0] >= WINDOW_SECONDS:
+            self._sent_at.popleft()
+        return len(self._sent_at) < self._limit
+
+    def record_send(self) -> None:
+        self._sent_at.append(self._clock())
 
 
 class UsageSender:
-    """Posts each event from one daemon worker. ``stop`` ends the worker, and a sender that
-    is stopped drops every later event."""
+    """``start`` begins the worker and ``stop`` ends it. A sender that is stopped drops
+    every later event, and one that was never started holds its events on the queue."""
 
     def __init__(
         self,
@@ -84,20 +83,26 @@ class UsageSender:
         write: WriteEvent | None = None,
         *,
         queue_size: int = QUEUE_SIZE,
-        bucket: TokenBucket | None = None,
+        window: SendingWindow | None = None,
     ) -> None:
         self._endpoint = endpoint
         self._write = write if write is not None else write_usage_event
         self._queue: queue.Queue[Mapping[str, Any] | None] = queue.Queue(maxsize=queue_size)
-        self._bucket = bucket if bucket is not None else TokenBucket()
+        self._window = window if window is not None else SendingWindow()
         self._lock = threading.Lock()
         self._dropped = 0
         self._logged_drops_at = _clock()
         self._is_stopped = False
-        self._worker = threading.Thread(
-            target=self._run_until_stopped, name="mcp-usage-events", daemon=True
-        )
-        self._worker.start()
+        self._worker: threading.Thread | None = None
+
+    def start(self) -> None:
+        with self._lock:
+            if self._worker is not None or self._is_stopped:
+                return
+            self._worker = threading.Thread(
+                target=self._run_until_stopped, name="mcp-usage-events", daemon=True
+            )
+            self._worker.start()
 
     def submit(self, event_name: str, metadata: Mapping[str, Any]) -> None:
         body = {
@@ -105,20 +110,33 @@ class UsageSender:
             "event_name": event_name,
             "metadata": dict(metadata),
         }
+        with self._lock:
+            if self._is_stopped:
+                return
+            self._add_with_room_made(body)
+
+    def stop(self) -> None:
+        """Blocking, so an event loop calls it from a worker thread. The sentinel goes on
+        the queue with room made for it, because a blocking put on a full queue would wait
+        for a request that may never answer."""
+        with self._lock:
+            if self._is_stopped:
+                return
+            self._is_stopped = True
+            worker = self._worker
+            self._add_with_room_made(None)
+        if worker is not None:
+            worker.join(STOP_TIMEOUT_SECONDS)
+
+    def _add_with_room_made(self, body: Mapping[str, Any] | None) -> None:
+        """The caller holds the lock. Only the worker takes an event off, so a put that
+        follows the room this makes cannot find the queue full again."""
         while True:
             try:
                 self._queue.put_nowait(body)
                 return
             except queue.Full:
                 self._discard_oldest()
-
-    def stop(self) -> None:
-        with self._lock:
-            if self._is_stopped:
-                return
-            self._is_stopped = True
-        self._queue.put(None)
-        self._worker.join(STOP_TIMEOUT_SECONDS)
 
     def _discard_oldest(self) -> None:
         """A full queue loses its oldest event, never the tool call's thread."""
@@ -127,7 +145,7 @@ class UsageSender:
         except queue.Empty:
             return
         self._queue.task_done()
-        self._record_dropped_event()
+        self._dropped += 1
 
     def _run_until_stopped(self) -> None:
         while True:
@@ -135,31 +153,39 @@ class UsageSender:
             try:
                 if body is None:
                     return
+                self._log_the_dropped_events()
                 self._write_within_the_limit(body)
             finally:
                 self._queue.task_done()
 
     def _write_within_the_limit(self, body: Mapping[str, Any]) -> None:
-        if not self._bucket.remove_token_if_present():
-            self._record_dropped_event()
+        if not self._window.has_room():
+            with self._lock:
+                self._dropped += 1
             return
+        self._window.record_send()
         try:
             self._write(self._endpoint, body)
-        except Exception:
-            logger.exception("a usage event was not sent")
+        except Exception as failure:
+            # The type alone: the message of a refused header holds the API key.
+            logger.warning("a usage event was not sent (%s)", type(failure).__name__)
 
-    def _record_dropped_event(self) -> None:
+    def _log_the_dropped_events(self) -> None:
+        """On the worker, never on the tool call's thread, so a slow log handler cannot
+        reach a tool call."""
         with self._lock:
-            self._dropped += 1
             now = _clock()
-            if now - self._logged_drops_at < _DROP_LOG_SECONDS:
+            if not self._dropped or now - self._logged_drops_at < _DROP_LOG_SECONDS:
                 return
             dropped, self._dropped, self._logged_drops_at = self._dropped, 0, now
-        logger.warning("%s usage events were dropped, because the server sent too many", dropped)
+        logger.warning(
+            "%s usage events were dropped, because they came faster than they were sent", dropped
+        )
 
 
 def write_usage_event(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
-    """A failed request logs its status code and nothing else. It never logs the body."""
+    """A failed request logs its status code and nothing else. It never logs the body, and
+    never the message of a failure, which can hold the API key."""
     request = urllib.request.Request(  # noqa: S310
         endpoint.track_url,
         data=json.dumps(body).encode(),

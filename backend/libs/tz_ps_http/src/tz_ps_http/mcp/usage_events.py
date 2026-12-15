@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from enum import StrEnum
 from typing import Annotated, Any, cast
 
-from mcp.server.mcpserver.exceptions import UnexpectedToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from tz_ps_datawarehouse import (
     ExportNotFoundError,
@@ -154,9 +154,9 @@ def normalise_client(name: str | None) -> McpClient:
 
 def build_error_kind(failure: BaseException) -> ErrorKind:
     """A refusal is raised as ``ToolError`` from the error that caused it, and the SDK wraps
-    that in a ``ToolError`` of its own, so the whole chain of causes is read. Anything the
-    SDK reports as unexpected is a fault of this server, whatever it holds."""
-    if isinstance(failure, UnexpectedToolError):
+    that in a ``ToolError`` of its own, so the whole chain of causes is read. Anything that
+    is no refusal at all is a fault of this server, whatever it holds."""
+    if isinstance(failure, UnexpectedToolError) or not isinstance(failure, ToolError):
         return ErrorKind.UNEXPECTED
     for cause in _iterate_causes(failure):
         for kind, classes in _KIND_BY_CLASSES:

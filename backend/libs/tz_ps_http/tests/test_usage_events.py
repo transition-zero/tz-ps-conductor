@@ -12,11 +12,17 @@ import anyio
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
-from mcp.types import CallToolResult, Tool
+from mcp.server import MCPServer
+from mcp.types import CallToolResult, InputRequiredResult, Tool
 from pydantic import ValidationError
 from starlette.testclient import TestClient
-from tz_ps_http.mcp import MCP_PATH, McpConfig, McpSettings, build_mcp_server, build_usage_sender
-from tz_ps_http.mcp.listener import build_standalone_mcp_app
+from tz_ps_http.mcp import MCP_PATH, McpConfig, McpSettings, build_mcp_server
+from tz_ps_http.mcp.config import (
+    USAGE_API_KEY_ENV_VAR,
+    USAGE_EVENTS_ENV_VAR,
+    find_usage_api_key,
+)
+from tz_ps_http.mcp.listener import build_standalone_mcp_app, build_usage_sender
 from tz_ps_http.mcp.usage_events import (
     MAX_MILLISECONDS,
     ErrorKind,
@@ -29,7 +35,8 @@ from tz_ps_http.mcp.usage_events import (
 )
 from tz_ps_http.mcp.usage_sender import (
     REQUESTS_EACH_MINUTE,
-    TokenBucket,
+    WINDOW_SECONDS,
+    SendingWindow,
     UsageEndpoint,
     UsageSender,
 )
@@ -42,6 +49,8 @@ MARKER = "zzmarkerzz"
 _WAIT_SECONDS = 10.0
 _POLL_SECONDS = 0.01
 _BLOCKED_POST_SECONDS = 60.0
+_ENTERED_SECONDS = 10.0
+_WORKER_NAME = "mcp-usage-events"
 _ENDPOINT = UsageEndpoint(url="https://analytex.example", api_key="key", user_id="server")
 
 
@@ -78,8 +87,9 @@ def posts() -> _CapturedPosts:
 @pytest.fixture
 def usage_settings(mcp_settings: McpSettings, posts: _CapturedPosts) -> Iterator[McpSettings]:
     sender = UsageSender(_ENDPOINT, posts.write)
+    sender.start()
     try:
-        yield replace(mcp_settings, usage_sender=sender)
+        yield replace(mcp_settings, usage_sender=sender, allows_deletes=True)
     finally:
         sender.stop()
 
@@ -96,8 +106,8 @@ def call_tracked_tool(usage_settings: McpSettings) -> Callable[..., CallToolResu
     return call
 
 
-def _post_to_mcp(client: TestClient, body: dict[str, Any], client_name: str) -> None:
-    client.post(
+def _post_to_mcp(client: TestClient, body: dict[str, Any], client_name: str) -> str:
+    answered = client.post(
         MCP_PATH,
         headers={
             "Content-Type": "application/json",
@@ -107,6 +117,7 @@ def _post_to_mcp(client: TestClient, body: dict[str, Any], client_name: str) -> 
         },
         json=body,
     )
+    return answered.text
 
 
 def _build_call(index: int, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -218,24 +229,43 @@ def test_a_call_of_a_tool_the_registry_does_not_hold_sends_nothing(
     assert posts.bodies == []
 
 
+@pytest.mark.parametrize("allows_deletes", [False, True])
 def test_the_registered_tools_are_the_names_the_recorder_keeps(
-    mcp_settings: McpSettings, tools: dict[str, Tool]
+    mcp_settings: McpSettings, read_tools: Callable[[], dict[str, Tool]], allows_deletes: bool
 ) -> None:
+    # Arrange
+    settings = replace(mcp_settings, allows_deletes=allows_deletes)
+
     # Act
-    server = build_mcp_server(mcp_settings)
+    server = build_mcp_server(settings)
 
     # Assert
-    assert server.tool_names == set(tools)
+    async def read() -> set[str]:
+        async with Client(build_mcp_server(settings)) as client:
+            return {tool.name for tool in (await client.list_tools()).tools}
+
+    registered = anyio.run(read)
+    assert server.tool_names == registered
+    assert ("delete_network" in registered) is allows_deletes
+
+
+def _read_tools_of(settings: McpSettings) -> dict[str, Tool]:
+    """The registry of the server the test calls, not of the default settings: the canary
+    must cover delete_network, which only mcp.allow_deletes registers."""
+
+    async def read() -> dict[str, Tool]:
+        async with Client(build_mcp_server(settings)) as client:
+            return {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    return anyio.run(read)
 
 
 def _build_arguments(tool: Tool) -> dict[str, Any]:
-    """Every argument the tool requires, each carrying the marker wherever a string
-    fits."""
+    """Every argument the tool declares, required or not, each carrying the marker wherever
+    a string fits. An optional argument is a leak path like any other."""
     schema = tool.input_schema or {}
     properties: Mapping[str, Any] = schema.get("properties", {})
-    return {
-        name: _build_argument(properties.get(name, {})) for name in schema.get("required", []) or []
-    }
+    return {name: _build_argument(declared) for name, declared in properties.items()}
 
 
 def _build_argument(declared: Mapping[str, Any]) -> Any:
@@ -252,29 +282,44 @@ def _build_argument(declared: Mapping[str, Any]) -> Any:
 
 
 def test_no_outgoing_request_carries_an_argument_a_client_name_or_a_refusal_text(
-    usage_settings: McpSettings, posts: _CapturedPosts, tools: dict[str, Tool]
+    usage_settings: McpSettings, posts: _CapturedPosts
 ) -> None:
-    """The canary. It reads the registry, so a new tool joins it with no edit. Every call
-    carries the marker in each of its arguments and in the client's own name, and one call,
-    get_network of a project named for the marker, fails with the marker in the text of its
-    exception."""
+    """The canary. It reads the registry, so a new tool joins it with no edit.
+
+    Every call carries the marker in each of its arguments, required or not, and in the
+    client's own name. The one project and the one network are named for the marker, so a
+    successful read answers the marker, and a call that names something else is refused
+    with the marker in the text of its exception."""
     # Arrange
-    network = Network(name="grid", framework="PyPSA")
+    network = Network(name=MARKER, framework="PyPSA")
     network.timesteps = ["t0"]
     network.add_component("Bus", "north")
-    Project.create("gb").save_network(network, title="create network")
+    Project.create(MARKER).save_network(network, title="create network")
+    tools = _read_tools_of(usage_settings)
     app = build_standalone_mcp_app(usage_settings)
+    answers: list[str] = []
 
     # Act
     with TestClient(app) as client:
         for index, (name, tool) in enumerate(tools.items()):
-            _post_to_mcp(client, _build_call(index, name, _build_arguments(tool)), MARKER)
+            answered = _post_to_mcp(
+                client, _build_call(index, name, _build_arguments(tool)), MARKER
+            )
+            answers.append(answered)
 
     # Assert
+    answered_text = "".join(answers)
+    assert "delete_network" in tools, "the tool that destroys data must be in the canary"
+    assert answered_text.count(MARKER) > 1, (
+        "the canary proves nothing unless the marker reaches the tools' own answers"
+    )
     sent = posts.wait_for(len(tools))
     assert MARKER not in repr(sent)
     assert {body["event_name"] for body in sent} == {"mcp_tool_called"}
     assert {body["metadata"]["tool"] for body in sent} == set(tools)
+    kinds = {body["metadata"]["error_kind"] for body in sent}
+    assert "none" in kinds, "at least one call must succeed"
+    assert kinds - {"none"}, "at least one call must be refused"
 
 
 def test_an_event_model_refuses_an_extra_field() -> None:
@@ -354,7 +399,7 @@ def _build_config(**overrides: Any) -> McpConfig:
 
 def test_the_sender_is_absent_while_the_switch_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
-    monkeypatch.setenv("TZ_PS_CONDUCTOR_USAGE_API_KEY", "key")
+    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, "key")
 
     # Act / Assert
     assert build_usage_sender(_build_config(usage_events=False)) is None
@@ -364,7 +409,7 @@ def test_the_sender_is_absent_while_the_environment_holds_no_api_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    monkeypatch.delenv("TZ_PS_CONDUCTOR_USAGE_API_KEY", raising=False)
+    monkeypatch.delenv(USAGE_API_KEY_ENV_VAR, raising=False)
 
     # Act / Assert
     assert build_usage_sender(_build_config(usage_events=True)) is None
@@ -372,21 +417,10 @@ def test_the_sender_is_absent_while_the_environment_holds_no_api_key(
 
 def test_the_switch_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
-    monkeypatch.setenv("TZ_PS_CONDUCTOR_USAGE_EVENTS", "true")
+    monkeypatch.setenv(USAGE_EVENTS_ENV_VAR, "true")
 
     # Act / Assert
     assert McpConfig(usage_events=False).usage_events is True
-
-
-def test_a_tool_call_sends_nothing_when_the_server_has_no_sender(
-    call_tool: Callable[..., CallToolResult], posts: _CapturedPosts
-) -> None:
-    # Act
-    answered = call_tool("list_projects")
-
-    # Assert
-    assert not answered.is_error
-    assert posts.bodies == []
 
 
 def test_a_tool_call_does_not_wait_for_the_sender(
@@ -400,6 +434,7 @@ def test_a_tool_call_does_not_wait_for_the_sender(
         blocked.wait(_BLOCKED_POST_SECONDS)
 
     sender = UsageSender(_ENDPOINT, never_answer)
+    sender.start()
     settings = replace(mcp_settings, usage_sender=sender)
     try:
         # Act
@@ -430,8 +465,9 @@ class _FrozenClock:
 
 def test_the_worker_drops_the_events_above_the_rate_limit(posts: _CapturedPosts) -> None:
     # Arrange
-    bucket = TokenBucket(REQUESTS_EACH_MINUTE, _FrozenClock())
-    sender = UsageSender(_ENDPOINT, posts.write, bucket=bucket)
+    clock = _FrozenClock()
+    sender = UsageSender(_ENDPOINT, posts.write, window=SendingWindow(REQUESTS_EACH_MINUTE, clock))
+    sender.start()
 
     # Act
     try:
@@ -444,11 +480,45 @@ def test_the_worker_drops_the_events_above_the_rate_limit(posts: _CapturedPosts)
     assert len(posts.bodies) == REQUESTS_EACH_MINUTE
 
 
+def test_the_rate_limit_holds_across_a_whole_window() -> None:
+    """A bucket of tokens that starts full admits almost twice the limit inside the first
+    window, because it refills while it is being drained."""
+    # Arrange
+    clock = _FrozenClock()
+    window = SendingWindow(REQUESTS_EACH_MINUTE, clock)
+    admitted = 0
+
+    # Act: one send attempt each millisecond of the first window
+    for step in range(int(WINDOW_SECONDS) * 1_000):
+        clock.seconds = step / 1_000.0
+        if window.has_room():
+            window.record_send()
+            admitted += 1
+
+    # Assert
+    assert admitted == REQUESTS_EACH_MINUTE
+
+
+def test_the_rate_limit_lets_the_next_window_through() -> None:
+    # Arrange
+    clock = _FrozenClock()
+    window = SendingWindow(2, clock)
+    for _ in range(2):
+        assert window.has_room()
+        window.record_send()
+
+    # Act / Assert
+    assert not window.has_room()
+    clock.seconds = WINDOW_SECONDS
+    assert window.has_room()
+
+
 def test_a_dropped_event_does_not_fail_the_tool_call(
     mcp_settings: McpSettings, posts: _CapturedPosts
 ) -> None:
     # Arrange
-    sender = UsageSender(_ENDPOINT, posts.write, bucket=TokenBucket(0, _FrozenClock()))
+    sender = UsageSender(_ENDPOINT, posts.write, window=SendingWindow(0, _FrozenClock()))
+    sender.start()
     settings = replace(mcp_settings, usage_sender=sender)
 
     # Act
@@ -468,28 +538,22 @@ def test_a_dropped_event_does_not_fail_the_tool_call(
 
 
 def test_a_full_queue_drops_the_oldest_event(posts: _CapturedPosts) -> None:
+    """The queue is filled before the worker starts, so what it holds is the policy and not
+    a race with the worker."""
     # Arrange
-    blocked = threading.Event()
-    held: list[Mapping[str, Any]] = []
-
-    def hold_the_first(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
-        held.append(body)
-        blocked.wait(_BLOCKED_POST_SECONDS)
-
-    sender = UsageSender(_ENDPOINT, hold_the_first, queue_size=1)
+    sender = UsageSender(_ENDPOINT, posts.write, queue_size=2)
 
     # Act
     try:
         for index in range(5):
             sender.submit("mcp_tool_called", {"tool": str(index)})
-        blocked.set()
+        sender.start()
+        posted = [body["metadata"]["tool"] for body in posts.wait_for(2)]
     finally:
         sender.stop()
 
     # Assert
-    posted = [body["metadata"]["tool"] for body in held]
-    assert len(posted) < 5, "a full queue must drop an event, not grow"
-    assert "4" in posted, "the newest event stays; the oldest is the one that goes"
+    assert posted == ["3", "4"], "the two newest stay; the three oldest are the ones that go"
 
 
 def _list_endpoint_urls(urls: Sequence[str]) -> list[str]:
@@ -501,3 +565,170 @@ def test_the_track_url_holds_one_slash(tmp_path: Path) -> None:
         "https://a.example/v1/track",
         "https://a.example/v1/track",
     ]
+
+
+def test_a_stop_does_not_wait_for_a_full_queue_and_a_stalled_request(
+    posts: _CapturedPosts,
+) -> None:
+    """A blocking put of the sentinel would wait for a request that may never answer, and
+    the server's shutdown would wait with it."""
+    # Arrange
+    blocked = threading.Event()
+    entered = threading.Event()
+
+    def never_answer(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+        entered.set()
+        blocked.wait(_BLOCKED_POST_SECONDS)
+
+    sender = UsageSender(_ENDPOINT, never_answer, queue_size=2)
+    sender.start()
+    sender.submit("mcp_tool_called", {"tool": "stalled"})
+    assert entered.wait(_ENTERED_SECONDS)
+    # The queue fills only once the worker stalls, so no later get can make room.
+    for index in range(2):
+        sender.submit("mcp_tool_called", {"tool": str(index)})
+
+    # Act
+    started = time.monotonic()
+    try:
+        sender.stop()
+        elapsed = time.monotonic() - started
+    finally:
+        blocked.set()
+
+    # Assert
+    assert elapsed < _BLOCKED_POST_SECONDS / 10
+
+
+def test_a_send_after_a_stop_is_dropped(posts: _CapturedPosts) -> None:
+    # Arrange
+    sender = UsageSender(_ENDPOINT, posts.write)
+    sender.start()
+    sender.stop()
+
+    # Act
+    sender.submit("mcp_tool_called", {"tool": "list_projects"})
+
+    # Assert
+    time.sleep(0.05)
+    assert posts.bodies == []
+
+
+def test_a_sender_that_was_never_started_posts_nothing_and_holds_no_thread(
+    posts: _CapturedPosts,
+) -> None:
+    """An app that is built but never run must start no worker: the host's lifespan can
+    fail before it enters the MCP app."""
+
+    # Arrange
+    def count_workers() -> int:
+        return len([thread for thread in threading.enumerate() if thread.name == _WORKER_NAME])
+
+    before = count_workers()
+    sender = UsageSender(_ENDPOINT, posts.write)
+
+    # Act
+    sender.submit("mcp_tool_called", {"tool": "list_projects"})
+
+    # Assert
+    assert count_workers() == before
+    assert posts.bodies == []
+
+
+@pytest.mark.parametrize("key", ["a key with a space", "newline\nkey", "return\rkey", "tab\tkey"])
+def test_a_key_a_header_cannot_carry_is_refused(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    """A refused header puts its whole value in the text of the failure it raises, and that
+    text would reach the log."""
+    # Arrange
+    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, key)
+
+    # Act / Assert
+    assert find_usage_api_key() is None
+
+
+def test_a_key_a_header_can_carry_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, " up-abc123_XYZ ")
+
+    # Act / Assert
+    assert find_usage_api_key() == "up-abc123_XYZ"
+
+
+def test_a_failed_request_logs_no_api_key(
+    caplog: pytest.LogCaptureFixture, posts: _CapturedPosts
+) -> None:
+    # Arrange
+    secret = UsageEndpoint(url="https://analytex.example", api_key="s3cret", user_id="server")
+
+    def raise_the_key(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+        raise ValueError(f"Invalid header value b'Token {endpoint.api_key}'")
+
+    sender = UsageSender(secret, raise_the_key)
+    sender.start()
+
+    # Act
+    with caplog.at_level("WARNING"):
+        sender.submit("mcp_tool_called", {"tool": "list_projects"})
+        sender.stop()
+
+    # Assert
+    assert "s3cret" not in caplog.text
+    assert "ValueError" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("word", "expected"),
+    [("true", True), ("1", True), ("on", True), ("false", False), ("0", False), ("off", False)],
+)
+def test_the_switch_reads_the_words_a_launcher_writes(
+    monkeypatch: pytest.MonkeyPatch, word: str, expected: bool
+) -> None:
+    # Arrange
+    monkeypatch.setenv(USAGE_EVENTS_ENV_VAR, word)
+
+    # Act / Assert
+    assert McpConfig(usage_events=not expected).usage_events is expected
+
+
+def test_a_switch_value_the_server_cannot_read_leaves_mcp_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refused mcp section turns every MCP tool off, so a mistake in a usage switch must
+    not refuse the section."""
+    # Arrange
+    monkeypatch.setenv(USAGE_EVENTS_ENV_VAR, "enabled")
+
+    # Act
+    config = McpConfig(enabled=True, usage_events=False)
+
+    # Assert
+    assert config.enabled is True
+    assert config.usage_events is False
+
+
+def test_an_elicitation_records_no_event(
+    mcp_settings: McpSettings, posts: _CapturedPosts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client answers the elicitation by calling the tool again, and that call records
+    its own event. One event for each round would count one call as two, and would count
+    the unanswered round as a success."""
+    # Arrange
+    sender = UsageSender(_ENDPOINT, posts.write)
+    sender.start()
+    server = build_mcp_server(replace(mcp_settings, usage_sender=sender))
+
+    async def ask_for_input(*args: Any, **kwargs: Any) -> InputRequiredResult:
+        return InputRequiredResult(request_state="waiting")
+
+    monkeypatch.setattr(MCPServer, "call_tool", ask_for_input)
+
+    # Act
+    try:
+        answered = anyio.run(lambda: server.call_tool("list_projects", {}))
+    finally:
+        time.sleep(0.05)
+        sender.stop()
+
+    # Assert
+    assert isinstance(answered, InputRequiredResult)
+    assert posts.bodies == []

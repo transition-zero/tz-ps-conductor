@@ -4,15 +4,12 @@ from tz_ps_http.mcp.config import (
     EXPORT_FOLDER_NAME,
     IMPORT_FOLDER_NAME,
     MCP_OWN_PORT,
-    USAGE_API_KEY_ENV_VAR,
-    USAGE_EVENTS_ENV_VAR,
     ExportFolderOverlapsError,
     ImportFolderOverlapsStagingError,
     McpConfig,
     find_mcp_config,
     find_mcp_config_error,
     find_mcp_own_port,
-    find_usage_api_key,
     is_mcp_delete_allowed,
     is_mcp_on_its_own_port,
     is_mcp_served,
@@ -24,7 +21,6 @@ from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
 from tz_ps_http.mcp.listener import (
     McpListenerError,
     build_mcp_settings,
-    build_usage_sender,
     find_mcp_own_address,
     start_mcp_listener,
     stop_mcp_listener,
@@ -36,16 +32,9 @@ from tz_ps_http.mcp.served_url import (
     write_served_url,
 )
 from tz_ps_http.mcp.server import McpSettings, build_mcp_server
-from tz_ps_http.mcp.usage_sender import UsageEndpoint, UsageSender
 
 __all__ = [
     "EXPORT_FOLDER_NAME",
-    "USAGE_API_KEY_ENV_VAR",
-    "USAGE_EVENTS_ENV_VAR",
-    "UsageEndpoint",
-    "UsageSender",
-    "build_usage_sender",
-    "find_usage_api_key",
     "IMPORT_FOLDER_NAME",
     "MCP_OWN_PORT",
     "ExportFolderOverlapsError",

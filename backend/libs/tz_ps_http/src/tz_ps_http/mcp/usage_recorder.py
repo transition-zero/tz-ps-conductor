@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import Request
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import Context
-from mcp.types import CallToolResult, InputRequiredResult, TextContent
+from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel
 
 from tz_ps_http.mcp.usage_events import (
@@ -24,6 +24,7 @@ from tz_ps_http.mcp.usage_events import (
     McpClient,
     SessionStarted,
     UsageEventName,
+    build_error_kind,
     build_metadata,
     build_size_bucket,
     build_tool_called_model,
@@ -50,8 +51,9 @@ class ToolCall:
 
 
 class ToolCallRecord:
-    """One call being timed. ``record_outcome`` is called once, from whichever branch the
-    call takes, and does nothing when no recorder is set."""
+    """One call being timed. A record is written once, from whichever branch the call
+    takes. Nothing here may change what the call answers, so every fault is caught and
+    logged, and a call with no recorder does no work at all."""
 
     def __init__(
         self,
@@ -64,18 +66,34 @@ class ToolCallRecord:
         self._context = context
         self._started = time.monotonic()
 
-    def record_outcome(self, error_kind: ErrorKind, size_bytes: int) -> None:
+    def record_result(self, result: CallToolResult) -> None:
         if self._recorder is None:
             return
-        self._recorder.record_tool_call(
-            ToolCall(
-                name=self._name,
-                client=build_client(self._context),
-                error_kind=error_kind,
-                seconds=time.monotonic() - self._started,
-                size_bytes=size_bytes,
+        self._record(build_result_kind(result), calculate_result_bytes(result))
+
+    def record_failure(self, failure: BaseException) -> None:
+        if self._recorder is None:
+            return
+        self._record(build_error_kind(failure), 0)
+
+    def _record(self, error_kind: ErrorKind, size_bytes: int) -> None:
+        try:
+            self._get_recorder().record_tool_call(
+                ToolCall(
+                    name=self._name,
+                    client=build_client(self._context),
+                    error_kind=error_kind,
+                    seconds=time.monotonic() - self._started,
+                    size_bytes=size_bytes,
+                )
             )
-        )
+        except Exception:
+            logger.exception("the usage event of the tool %s was not recorded", self._name)
+
+    def _get_recorder(self) -> UsageRecorder:
+        if self._recorder is None:
+            raise AssertionError("a record with no recorder writes nothing")
+        return self._recorder
 
 
 class UsageRecorder:
@@ -88,6 +106,7 @@ class UsageRecorder:
         self._tool_called = build_tool_called_model(self._tool_names)
 
     def record_session_start(self, client_name: str | None) -> None:
+        """Called from the middleware, whose own failure would refuse the handshake."""
         self._submit(
             UsageEventName.SESSION_STARTED, SessionStarted(client=normalise_client(client_name))
         )
@@ -106,9 +125,6 @@ class UsageRecorder:
                 size=build_size_bucket(call.size_bytes),
             ),
         )
-
-    def stop(self) -> None:
-        self._sender.stop()
 
     def _submit(self, event_name: UsageEventName, event: BaseModel) -> None:
         """A sender that refuses an event must not fail the call it describes."""
@@ -131,7 +147,10 @@ class UsageMiddleware:
     ) -> HandlerResult:
         result = await call_next(ctx)
         if ctx.method == INITIALIZE_METHOD:
-            self._recorder.record_session_start(find_client_name_in_params(ctx.params))
+            try:
+                self._recorder.record_session_start(find_client_name_in_params(ctx.params))
+            except Exception:
+                logger.exception("the usage event of a session start was not recorded")
         return result
 
 
@@ -151,16 +170,21 @@ def build_client(context: Context[Any, Any] | None) -> McpClient:
     return normalise_client(_find_declared_client_name(context) or _find_user_agent(context))
 
 
-def build_result_kind(result: CallToolResult | InputRequiredResult) -> ErrorKind:
+def build_result_kind(result: CallToolResult) -> ErrorKind:
     """A tool that answers a refusal rather than raising one carries no class to read."""
-    return ErrorKind.REFUSED if getattr(result, "is_error", False) else ErrorKind.NONE
+    return ErrorKind.REFUSED if result.is_error else ErrorKind.NONE
 
 
-def calculate_result_bytes(result: CallToolResult | InputRequiredResult) -> int:
+def calculate_result_bytes(result: CallToolResult) -> int:
     """The text blocks alone: that is the text a client reads, and what the response cap
-    measures."""
-    content = getattr(result, "content", None) or ()
-    return sum(len(block.text.encode()) for block in content if isinstance(block, TextContent))
+    measures. A lone surrogate is replaced rather than refused, because a bucket must not
+    cost a call its answer."""
+    content = result.content or ()
+    return sum(
+        len(block.text.encode(errors="replace"))
+        for block in content
+        if isinstance(block, TextContent)
+    )
 
 
 def _find_declared_client_name(context: Context[Any, Any]) -> str | None:

@@ -50,13 +50,7 @@ from tz_ps_http.mcp.errors import (
     StorageTooSlowError,
     TooManyValuesError,
 )
-from tz_ps_http.mcp.usage_events import build_error_kind
-from tz_ps_http.mcp.usage_recorder import (
-    ToolCallRecord,
-    UsageRecorder,
-    build_result_kind,
-    calculate_result_bytes,
-)
+from tz_ps_http.mcp.usage_recorder import ToolCallRecord, UsageRecorder
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CREATES = ToolAnnotations(
@@ -120,9 +114,10 @@ class RefusalServer(MCPServer):
     no usage event."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+        # Before the base build, which adds each extension's own tools through add_tool.
         self.tool_names: set[str] = set()
         self.usage_recorder: UsageRecorder | None = None
+        super().__init__(*args, **kwargs)
 
     @override
     def add_tool(
@@ -142,9 +137,6 @@ class RefusalServer(MCPServer):
         super().add_tool(fn, name, title, description, annotations, icons, meta, structured_output)
         self.tool_names.add(name or fn.__name__)
 
-    def set_usage_recorder(self, recorder: UsageRecorder | None) -> None:
-        self.usage_recorder = recorder
-
     @override
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
@@ -153,9 +145,11 @@ class RefusalServer(MCPServer):
         try:
             answered = await self._run_tool_with_readable_refusals(name, arguments, context)
         except Exception as failure:
-            record.record_outcome(build_error_kind(failure), 0)
+            record.record_failure(failure)
             raise
-        record.record_outcome(build_result_kind(answered), calculate_result_bytes(answered))
+        if isinstance(answered, CallToolResult):
+            # An elicitation answers the call again, and that call records its own event.
+            record.record_result(answered)
         return answered
 
     async def _run_tool_with_readable_refusals(

@@ -793,8 +793,7 @@ def _record_usage(server: RefusalServer, sender: UsageSender | None) -> None:
     if sender is None:
         return
     recorder = UsageRecorder(sender, server.tool_names)
-    server.set_usage_recorder(recorder)
-    # initialize never reaches call_tool, so the session event is recorded here instead.
+    server.usage_recorder = recorder
     server.middleware.append(UsageMiddleware(recorder))
 
 
