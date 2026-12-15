@@ -16,6 +16,7 @@ import {
 	ExpressionParser,
 	FactorContext,
 	SenseContext,
+	WindowContext,
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 
@@ -41,6 +42,11 @@ interface ExpectedEntry {
 }
 
 const END_TOKEN = "EOF";
+export const ROLLING = "rolling";
+export const PERIODS = ["day", "month"];
+// The digits a rolling window's size may hold, leading zeros apart, as the Python parser
+// holds it.
+const MOST_SIZE_DIGITS = 9;
 const AFTER_A_VALUE = new Set([END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"]);
 
 const SENSE_REFUSALS = new Map([
@@ -165,7 +171,9 @@ function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
 }
 
 // What the grammar takes but an expression refuses: a strict or single-`=` sense, a
-// single-`=` comparison, a number too large to hold, and a second `over=` in one call.
+// single-`=` comparison, a number too large to hold, a second `over=` in one call, and a
+// window's size after a name that takes none, that is not a whole number or that is too
+// large.
 function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 	if (node instanceof SenseContext) {
 		const key =
@@ -182,6 +190,23 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 		const number = node.NUMBER();
 		if (number !== null && !Number.isFinite(Number(number.getText()))) {
 			yield tokenRefusal(refusal("number_too_large"), number.symbol);
+		}
+	} else if (node instanceof WindowContext) {
+		const size = node.NUMBER();
+		const open = node.LPAR();
+		if (size !== null && open !== null && node.name().getText() !== ROLLING) {
+			yield {
+				message: refusal("window_size"),
+				position: open.symbol.start,
+				end: endOf(node),
+			};
+		} else if (size !== null && !/^[0-9]+$/.test(size.getText())) {
+			yield tokenRefusal(refusal("window_size_whole"), size.symbol);
+		} else if (
+			size !== null &&
+			size.getText().replace(/^0+/, "").length > MOST_SIZE_DIGITS
+		) {
+			yield tokenRefusal(refusal("number_too_large"), size.symbol);
 		}
 	} else if (node instanceof ArgumentsContext) {
 		const [, second] = node

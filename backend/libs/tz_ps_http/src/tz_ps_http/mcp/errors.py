@@ -37,6 +37,74 @@ class DuplicateSeriesError(McpError):
         super().__init__(f"{type_name} {component!r} {attribute} is named more than once")
 
 
+class SeriesValuesAndPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} gives both values and pattern; give one"
+        )
+
+
+class SeriesWithoutValuesError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} needs values or a pattern; "
+            "values null removes the series"
+        )
+
+
+class ScaleWithoutPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(f"{type_name} {component!r} {attribute}: scale needs a pattern")
+
+
+class NonFiniteScaleError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(f"{type_name} {component!r} {attribute}: scale must be finite")
+
+
+class EmptyPatternError(McpError):
+    def __init__(self, type_name: str, attribute: str, component: str) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} pattern has no values; give at least one"
+        )
+
+
+class PatternLongerThanAxisError(McpError):
+    def __init__(
+        self, type_name: str, attribute: str, component: str, length: int, timesteps: int
+    ) -> None:
+        super().__init__(
+            f"{type_name} {component!r} {attribute} pattern has {length:,} values, "
+            f"longer than the {timesteps:,} timesteps of the network"
+        )
+
+
+class NoSeriesGivenError(McpError):
+    def __init__(self) -> None:
+        super().__init__("give series or files: this call names no series to write")
+
+
+class UnknownSeriesFileTypeError(McpError):
+    def __init__(self, path: Path, extensions: Sequence[str]) -> None:
+        super().__init__(
+            f"{path.name} is not a series file this server can read; the file's extension "
+            f"must be {' or '.join(extensions)}"
+        )
+
+
+class NoComponentsGivenError(McpError):
+    def __init__(self) -> None:
+        super().__init__("give components or files: this call names no component to add")
+
+
+class UnknownComponentFileTypeError(McpError):
+    def __init__(self, path: Path, extension: str) -> None:
+        super().__init__(
+            f"{path.name} is not a component file this server can read; the file's extension "
+            f"must be {extension}"
+        )
+
+
 class UnknownImportFileTypeError(McpError):
     def __init__(self, path: Path, framework: str, extensions: list[str]) -> None:
         super().__init__(
@@ -145,6 +213,39 @@ class UncopiedValueError(McpError):
 class UnknownChangeGroupError(McpError):
     def __init__(self, group: str, other_groups: tuple[str, ...]) -> None:
         super().__init__(
-            f"{group!r} is not a group of changes; send a component type, or "
-            f"{' or '.join(repr(other) for other in other_groups)}"
+            f"{group!r} is not a group of changes; send a component type, or one of "
+            f"{', '.join(repr(other) for other in other_groups)}"
+        )
+
+
+class ConstraintToRemoveNotFoundError(McpError):
+    def __init__(self, network: str, name: str, held: Sequence[str]) -> None:
+        super().__init__(
+            f"network {network!r} holds no constraint {name!r} to remove; it holds "
+            f"{', '.join(held) or 'no constraint'}"
+        )
+
+
+class ConstraintNamedTwiceError(McpError):
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"constraint {name!r} is named more than once; name each constraint one time "
+            "across set and remove"
+        )
+
+
+class NoSeriesToExportError(McpError):
+    def __init__(self, network: str, type_name: str, attribute: str) -> None:
+        super().__init__(
+            f"no {type_name} of network {network!r} holds a series for {attribute}; "
+            "summarise_series lists the series it holds"
+        )
+
+
+class UncomparedSeriesValuesError(McpError):
+    def __init__(self) -> None:
+        super().__init__(
+            "the two versions hold different timesteps, so their series values are not "
+            "compared; compare two versions of one time axis, or read each with "
+            "read_input_series"
         )

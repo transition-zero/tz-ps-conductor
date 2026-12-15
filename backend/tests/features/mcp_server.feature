@@ -8,8 +8,8 @@ Feature: Reading and building networks through the MCP server
 
   Scenario: An AI client finds every tool, and the read tools change nothing
     When an MCP client lists the tools
-    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, remove_components, restore_version, set_timesteps, show_chart, show_map, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
-    And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, show_chart, show_map, summarise_series" are read-only and publish their output shape
+    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, export_series, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, remove_components, restore_version, set_timesteps, show_chart, show_map, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
+    And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, show_chart, show_map, summarise_series" are read-only and publish their output shape
 
   Scenario: An AI client lists the projects a modeller keeps
     Given the MCP storage holds project "gb" with network "zonal"
@@ -57,6 +57,19 @@ Feature: Reading and building networks through the MCP server
     Then the MCP call is refused naming the current version of network "zonal" of "gb"
     And network "zonal" of "gb" is at version 2
 
+  Scenario: An AI client changes one custom constraint and the others stay
+    Given the MCP storage holds project "gb" with network "zonal"
+    And network "zonal" of "gb" holds the custom constraints "wind_cap, bus_cap"
+    When an MCP client changes the custom constraint "wind_cap" of network "zonal" of "gb"
+    And an MCP client calls "list_constraints" for network "zonal" of "gb"
+    Then the MCP answer lists the custom constraints "wind_cap, bus_cap"
+    And the MCP answer holds the changed custom constraint "wind_cap"
+
+  Scenario: An AI client reads the timestep labels before it slices a network
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client keeps the first 2 timesteps it reads of network "grid" of "aus"
+    Then network "grid" of "aus" holds the first 2 of its timesteps
+
   Scenario: An AI client solves a network and follows the solve to its end
     When an MCP client builds the three-node network "grid" in project "aus"
     And an MCP client solves network "grid" of "aus" and waits for the run
@@ -80,3 +93,38 @@ Feature: Reading and building networks through the MCP server
     And an MCP client solves network "grid" of "aus" and waits for the run
     And an MCP client exports the version the run wrote and waits for the file
     Then the MCP export folder holds that file and no other
+
+  Scenario Outline: An AI client writes a network's series from a <file_type> file and the network holds them
+    Given the MCP import folder holds the <file_type> file "<file>" giving generators "vic_wind" and "sa_solar" a value for each timestep
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client writes the series file "<file>" of "p_max_pu" for generators of network "grid" of "aus"
+    Then network "grid" of "aus" is at version 4
+    And generators "vic_wind" and "sa_solar" of network "grid" of "aus" hold the "p_max_pu" the file gave them
+
+    Examples:
+      | file_type | file             |
+      | CSV       | p_max_pu.csv     |
+      | Parquet   | p_max_pu.parquet |
+
+  Scenario: An AI client cannot write a series from a file outside the import folder
+    Given a series file beside the MCP import folder that cannot be read
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client writes the series file "../outside.csv" of "p_max_pu" for generators of network "grid" of "aus"
+    Then the MCP call is refused because the file "is not inside the import folder"
+    And network "grid" of "aus" is at version 3
+
+  Scenario: An AI client builds a network from component files and series files, and solves it
+    Given the MCP import folder holds the three-node network as component files and series files
+    When an MCP client creates the empty three-node network "grid" in project "aus"
+    And an MCP client adds the components of network "grid" of "aus" from the component files
+    And an MCP client writes the series of network "grid" of "aus" from the series files
+    Then network "grid" of "aus" is at version 3
+    When an MCP client solves network "grid" of "aus" and waits for the run
+    Then the MCP run has succeeded and wrote a version of network "grid" of "aus" that holds results
+
+  Scenario: An AI client's component file with a row that does not convert adds none of its components
+    Given the MCP import folder holds the component file "buses.csv" with a row whose "v_nom" is "abc"
+    When an MCP client creates the empty three-node network "grid" in project "aus"
+    And an MCP client adds buses to network "grid" of "aus" from the file "buses.csv"
+    Then the MCP call is refused because the file "holds no finite number"
+    And network "grid" of "aus" is at version 1

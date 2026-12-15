@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
 from mcp.server import MCPServer
@@ -9,6 +10,7 @@ from mcp.server.mcpserver import Context
 from tz_ps_models import ComponentModel, ComponentType, CustomConstraint, ValueKind, VersionId
 
 from tz_ps_conductor import Project
+from tz_ps_conductor.component_csv_file import read_component_csv
 from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.component_checks import (
@@ -17,7 +19,14 @@ from tz_ps_http.component_checks import (
     validate_component_name,
     validate_no_series,
 )
-from tz_ps_http.mcp.errors import UncopiedValueError
+from tz_ps_http.mcp.errors import (
+    ConstraintNamedTwiceError,
+    ConstraintToRemoveNotFoundError,
+    NoComponentsGivenError,
+    UncopiedValueError,
+    UnknownComponentFileTypeError,
+)
+from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.tool_support import (
     CREATES,
     REMOVES,
@@ -35,6 +44,11 @@ class ComponentToAdd(TypedDict):
     type: str
     name: str
     attributes: NotRequired[dict[str, Any]]
+
+
+class ComponentFileToRead(TypedDict):
+    path: str
+    type: str
 
 
 class ComponentToUpdate(TypedDict):
@@ -67,6 +81,7 @@ class NamedComponent(TypedDict):
 SeriesValues = list[Any] | None
 SeriesPatch = dict[str, dict[str, dict[str, SeriesValues]]]
 _IDENTITY_FIELDS = frozenset({"name", "component_type"})
+_COMPONENT_FILE_EXTENSION = ".csv"
 
 
 class ConstraintToWrite(TypedDict):
@@ -79,34 +94,66 @@ class SlicedVersion(SavedVersion):
     warnings: list[str]
 
 
-def add_edit_tools(server: MCPServer) -> None:
+def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
     @server.tool(annotations=CREATES)
     def add_components(
         ctx: Context,
         project: str,
         network: str,
         expected_version_id: str,
-        components: list[ComponentToAdd],
+        components: list[ComponentToAdd] | None = None,
+        files: list[ComponentFileToRead] | None = None,
     ) -> SavedVersion:
         """Add a batch of components to a network, saved as one version.
 
-        Each component names its ``type`` (the type's name or its plural URL token, as
-        the component-types resource lists both), a ``name`` free in that type, and the
-        static ``attributes`` to set. A series goes through write_series once the component
-        exists. A refusal of any component writes none of them. A type the UI keeps
-        under Show advanced types is one to confirm with the user first when they may have
-        meant a field of a type it lists by default.
+        Give ``components``, ``files`` or both; every component they name is added
+        together.
+
+        Each ``components`` entry names its ``type`` (the type's name or its plural URL
+        token, as the component-types resource lists both), a ``name`` free in that type,
+        and the static ``attributes`` to set.
+
+        A file keeps the values out of the conversation, so prefer one for more than a few
+        components: write it with a script when you can run one, or pass the user's own file
+        as it stands when it already has this shape; otherwise send components inline. Each
+        ``files`` entry names a ``path`` to a ``.csv`` file in the import folder and the
+        ``type`` of every component in it. The file has a ``name`` column and a column for
+        each attribute to set, headed by the attribute's exact name, with one row for each
+        component. A blank cell leaves its attribute unset, and a blank row is passed over.
+        A cell is read as its attribute's own type: a bool is ``true`` or ``false``, an int
+        a whole number, a float a number, and NaN or an infinity only where the attribute
+        takes one. A comma, semicolon, tab or pipe splits the file, which its first lines
+        show, and a semicolon file takes a decimal comma. From pandas, write an int
+        attribute as whole numbers (``astype("Int64")`` before ``to_csv``), since a column
+        with a blank is written as floats such as ``2030.0``, which an int attribute
+        refuses, and pass ``index=False`` when ``name`` is already a column, or
+        ``index_label="name"`` when the names are the index. A cell that holds a series or
+        a curve is refused.
+
+        A series goes through write_series once the component exists. A name repeated
+        within the same type, in one list or across ``components`` and ``files``, is
+        refused; a Bus and a Generator may share a name. A refusal of any
+        component or row writes none of them. A type the UI keeps under Show advanced types
+        is one to confirm with the user first when they may have meant a field of a type it
+        lists by default.
         """
         with raise_refusals_as_tool_errors():
+            if not components and not files:
+                raise NoComponentsGivenError
+            located = _validate_component_files(files or [], import_folder)
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
-            edits = [_build_create(spellings, component) for component in components]
+            edits = [_build_create(spellings, component) for component in components or []]
+            for entry, path in located:
+                edits.extend(_read_component_file(spellings, entry["type"], path))
+            if not edits:
+                raise NoComponentsGivenError
             saved = owner.update_components_from_edits(
                 network,
                 edits,
-                title=f"add {len(components)} component(s)",
+                title=f"add {len(edits)} component(s)",
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
@@ -227,19 +274,27 @@ def add_edit_tools(server: MCPServer) -> None:
         project: str,
         network: str,
         expected_version_id: str,
-        constraints: list[ConstraintToWrite],
+        set: list[ConstraintToWrite] | None = None,
+        remove: list[str] | None = None,
     ) -> SavedVersion:
-        """Replace the network's whole list of custom constraints with ``constraints``, as
-        one new version with no results. Send the constraints to keep as well; an empty
-        list removes them all. The list the network already holds writes nothing.
+        """Change the network's custom constraints by name, as one new version with no
+        results. Each entry of ``set`` adds a constraint, or replaces the one of that
+        name where it stands; ``remove`` names the constraints to take out. A constraint
+        that neither names stays as it is, so send only what changes. Omit ``description``
+        to keep the held description, or give ``""`` to clear it.
+
+        A name the network does not hold is refused in ``remove``, and so is a name sent
+        twice across ``set`` and ``remove``. A refusal writes nothing, and a call that
+        changes nothing writes no version. list_constraints reads the constraints.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            held = owner.get_network_record(network, version_id=before).constraints
             saved = owner.update_constraints(
                 network,
-                [CustomConstraint.model_validate(constraint) for constraint in constraints],
-                title="replace constraints",
+                _build_constraints_after_edit(network, held, set or [], remove or []),
+                title="update constraints",
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
@@ -311,6 +366,33 @@ def add_edit_tools(server: MCPServer) -> None:
         return build_saved_version(owner.name, network, saved, before)
 
 
+def _build_constraints_after_edit(
+    network: str,
+    held: Sequence[CustomConstraint],
+    to_set: Sequence[ConstraintToWrite],
+    to_remove: Sequence[str],
+) -> list[CustomConstraint]:
+    descriptions = {constraint.name: constraint.description for constraint in held}
+    written = [
+        CustomConstraint.model_validate(
+            {"description": descriptions.get(constraint["name"], ""), **constraint}
+        )
+        for constraint in to_set
+    ]
+    named = [*(constraint.name for constraint in written), *to_remove]
+    for name in named:
+        if named.count(name) > 1:
+            raise ConstraintNamedTwiceError(name)
+    for name in to_remove:
+        if name not in descriptions:
+            raise ConstraintToRemoveNotFoundError(network, name, list(descriptions))
+    by_name = {constraint.name: constraint for constraint in written}
+    kept = [by_name.pop(constraint.name, constraint) for constraint in held]
+    return [constraint for constraint in kept if constraint.name not in to_remove] + list(
+        by_name.values()
+    )
+
+
 def _build_spellings(owner: Project, network: str, version_id: VersionId) -> ComponentTypeSpellings:
     record = owner.get_network_record(network, version_id=version_id)
     return ComponentTypeSpellings.build_for_framework(record.framework_name)
@@ -329,6 +411,28 @@ def _build_create(spellings: ComponentTypeSpellings, component: ComponentToAdd) 
         attributes=attributes,
         refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
     )
+
+
+def _validate_component_files(
+    files: list[ComponentFileToRead], folder: Path
+) -> list[tuple[ComponentFileToRead, Path]]:
+    """A link is judged by its target's extension."""
+    located = []
+    for entry in files:
+        path = validate_path_in_folder(entry["path"], folder)
+        if path.suffix.lower() != _COMPONENT_FILE_EXTENSION:
+            raise UnknownComponentFileTypeError(path, _COMPONENT_FILE_EXTENSION)
+        located.append((entry, path))
+    return located
+
+
+def _read_component_file(
+    spellings: ComponentTypeSpellings, type_name: str, path: Path
+) -> list[ComponentEdit]:
+    edits = read_component_csv(path, get_declared_type(spellings, type_name))
+    for edit in edits:
+        validate_component_name(edit.name)
+    return edits
 
 
 def _build_update(spellings: ComponentTypeSpellings, component: ComponentToUpdate) -> ComponentEdit:
