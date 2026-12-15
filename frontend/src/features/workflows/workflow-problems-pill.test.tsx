@@ -5,8 +5,9 @@ import {
 	getGetWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { holdTimers } from "@/test/held-timers";
 import {
 	act,
 	renderWithRouter,
@@ -63,10 +64,6 @@ const setGasPrice = (price: number) => (form: WorkflowForm) => ({
 
 beforeEach(() => {
 	checks = 0;
-});
-
-afterEach(() => {
-	vi.useRealTimers();
 });
 
 test("says No problems when the check passes", async () => {
@@ -153,7 +150,7 @@ test("checks again after an edit, and shows Checking meanwhile", async () => {
 	serveChecks(REFUSED, PASSED);
 	await openDraft();
 	await screen.findByRole("button", { name: "1 problem" });
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const pause = holdTimers(450);
 
 	// Act
 	editDraft(setGasPrice(50));
@@ -161,15 +158,10 @@ test("checks again after an edit, and shows Checking meanwhile", async () => {
 	// Assert
 	expect(screen.getByText("Checking…")).toBeVisible();
 	expect(screen.queryByRole("button", { name: "1 problem" })).toBeNull();
-	await act(async () => {
-		vi.advanceTimersByTime(449);
-	});
+	expect(pause.held()).toBe(1);
 	expect(checks).toBe(1);
 	expect(screen.getByText("Checking…")).toBeVisible();
-	await act(async () => {
-		vi.advanceTimersByTime(1);
-	});
-	vi.useRealTimers();
+	await act(async () => pause.release());
 	expect(await screen.findByText("No problems")).toBeVisible();
 	expect(checks).toBe(2);
 });
