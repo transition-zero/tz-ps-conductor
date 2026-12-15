@@ -635,7 +635,7 @@ test("switches dock tabs and keeps the tab in the URL", async () => {
 	await draftWorkflow("Demo", "raise-gas");
 	const { router } = await open("raise-gas", "?draft=true");
 	expect(
-		await screen.findByText("Select a step to see what it gave in the run."),
+		await screen.findByText("This workflow has not run yet."),
 	).toBeVisible();
 
 	// Act

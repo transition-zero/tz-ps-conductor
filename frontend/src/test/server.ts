@@ -38,6 +38,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import {
+	getGetWorkflowRunStepPreviewMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
 	getListWorkflowRunsMockHandler,
@@ -51,6 +52,7 @@ import { setupServer } from "msw/node";
 import { buildColumnsBody, networkMap } from "@/test/network-map";
 import {
 	RAISE_GAS_CODE,
+	stepPreview,
 	WORKFLOW_STEPS,
 	WORKFLOW_VARIABLE_TYPES,
 } from "@/test/workflows";
@@ -196,6 +198,9 @@ export const server = setupServer(
 		passes: [],
 	}),
 	getListWorkflowRunStepsMockHandler(empty),
+	getGetWorkflowRunStepPreviewMockHandler(({ request }) =>
+		stepPreview(new URL(request.url).searchParams.get("step") ?? ""),
+	),
 	getListWorkflowStepsMockHandler({ items: WORKFLOW_STEPS }),
 	getListWorkflowVariableTypesMockHandler({ items: WORKFLOW_VARIABLE_TYPES }),
 	getCheckWorkflowMockHandler({ code: RAISE_GAS_CODE, refusal: null }),

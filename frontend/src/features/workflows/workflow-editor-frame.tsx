@@ -30,6 +30,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowLeaveGuard } from "@/features/workflows/use-workflow-leave-guard";
+import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowProblems } from "@/features/workflows/use-workflow-problems";
 import { useWorkflowRunEnded } from "@/features/workflows/use-workflow-run-ended";
 import { useWorkflowRunFollow } from "@/features/workflows/use-workflow-run-follow";
@@ -38,6 +39,7 @@ import {
 	handoverOf,
 	useWorkflowSaved,
 } from "@/features/workflows/use-workflow-saved";
+import { useWorkflowStaleSteps } from "@/features/workflows/use-workflow-stale-steps";
 import { useWorkflowView } from "@/features/workflows/use-workflow-view";
 import { workflowsAvailable } from "@/features/workflows/utils";
 import { WorkflowBar } from "@/features/workflows/workflow-bar";
@@ -48,6 +50,7 @@ import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notic
 import { WorkflowLeaveDialog } from "@/features/workflows/workflow-leave-dialog";
 import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-version-banner";
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
+import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
 import { WorkflowRunsTab } from "@/features/workflows/workflow-runs-tab";
@@ -179,11 +182,31 @@ function EditorBody({
 	);
 	const runs = useWorkflowRuns(project, workflow, opens === "stored");
 	useWorkflowRunEnded(workflow, runs);
+	const { ran, stale } = useWorkflowStaleSteps(
+		project,
+		workflow,
+		isReadOnly ? null : (form ?? null),
+		runs.shown,
+	);
 	const runContext = useMemo(
-		() => ({ ...runs, form: form ?? null, drawsStatuses: !isReadOnly }),
-		[runs, form, isReadOnly],
+		() => ({
+			...runs,
+			form: form ?? null,
+			ran,
+			drawsStatuses: !isReadOnly,
+			stale,
+		}),
+		[runs, form, ran, isReadOnly, stale],
 	);
 	useWorkflowRunFollow(runContext);
+	const shownRunId = runs.shown?.id;
+	useEffect(() => {
+		useWorkflowPasses.getState().showRun(shownRunId);
+	}, [shownRunId]);
+	useEffect(
+		() => () => useWorkflowPasses.setState(useWorkflowPasses.getInitialState()),
+		[],
+	);
 	const unreadable = (stored: StoredWorkflow) => (
 		<div className="flex h-full">
 			<WorkflowEditorNotice>
@@ -272,6 +295,12 @@ function EditorBody({
 									(isReadOnly ? viewed?.workflow : shown?.form) === null
 										? "code"
 										: "output"
+								}
+								output={
+									<WorkflowOutputPane
+										selected={marked}
+										isReadOnly={isReadOnly}
+									/>
 								}
 								runs={<WorkflowRunsTab isReadOnly={isReadOnly} />}
 								step={

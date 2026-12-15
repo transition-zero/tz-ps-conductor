@@ -153,6 +153,7 @@ export interface WorkflowRuns {
 	shown: WorkflowRun | undefined;
 	live: WorkflowRun | undefined;
 	nodes: WorkflowRunNodes | undefined;
+	nodesError: Error | null;
 	steps: ReadonlyMap<string, WorkflowRunStep>;
 	isLive: boolean;
 }
@@ -178,10 +179,12 @@ export function useWorkflowRuns(
 	const runs = isStored ? list.data?.items : undefined;
 	const newest = runs?.[0];
 	const isListedLive = isRunLive(newest);
-	const nodes = useQuery({
+	const nodesQuery = useQuery({
 		...runNodesQueryOptions(project, newest?.id ?? "", isListedLive),
 		enabled: newest !== undefined,
-	}).data;
+	});
+	const nodes = nodesQuery.data;
+	const nodesError = newest === undefined ? null : nodesQuery.error;
 	const isLive = nodes === undefined ? isListedLive : isRunLive(nodes);
 	const steps = useQuery({
 		...runStepsQueryOptions(newest?.id ?? ""),
@@ -206,9 +209,10 @@ export function useWorkflowRuns(
 			shown,
 			live: isLive ? shown : runs?.slice(1).find(isRunLive),
 			nodes: newest === undefined ? undefined : nodes,
+			nodesError,
 			steps: stepMap,
 			isLive,
 		}),
-		[runs, shown, isLive, newest, nodes, stepMap],
+		[runs, shown, isLive, newest, nodes, nodesError, stepMap],
 	);
 }

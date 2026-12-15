@@ -4,6 +4,7 @@ import { gapKey } from "@/features/workflows/use-workflow-picker";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
 import { WorkflowFrame } from "@/features/workflows/workflow-frame";
 import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
+import { WorkflowStepOutput } from "@/features/workflows/workflow-step-output";
 import { WorkflowStepPill } from "@/features/workflows/workflow-step-pill";
 
 /** One block's nodes on the rail, each joined to the one above it, with a place to add a step between and after them. */
@@ -53,6 +54,17 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 								</>
 							)}
 						</div>,
+						...(item.kind === "step"
+							? [
+									<div
+										key={`${item.id}:output`}
+										className="flex w-full min-w-0"
+									>
+										<WorkflowNodeIdGutter />
+										<WorkflowStepOutput id={item.id} />
+									</div>,
+								]
+							: []),
 					];
 				}),
 				<div key={gapKey(end)} className="flex w-full">

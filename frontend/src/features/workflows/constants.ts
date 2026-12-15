@@ -209,3 +209,21 @@ export const FRAME_FIELD_CLASS =
 export const WORKFLOW_RUN_POLL_MS = 1_000;
 
 export const WORKFLOW_RUNS_LISTED = 10;
+
+// The longest value, as JSON, that a step's card shows without being opened.
+export const SMALL_VALUE_CHARS = 240;
+
+// The pass circles a loop shows at once, as mockup 16 draws ten passes.
+export const WORKFLOW_PASSES_SHOWN = 5;
+
+// The rows of each table a step's preview holds, which the server cuts it to.
+export const PREVIEW_ROWS = 10;
+
+// The refusals of a step's preview whose detail says all there is; any other failure
+// offers Try again.
+export const PREVIEW_REFUSALS: ReadonlySet<string> = new Set([
+	"/problems/step-preview-not-found",
+	"/problems/workflow-run-unreadable",
+	"/problems/step-output-expired",
+	"/problems/validation-failed",
+]);

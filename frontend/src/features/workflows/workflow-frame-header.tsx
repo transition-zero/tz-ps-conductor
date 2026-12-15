@@ -31,6 +31,7 @@ import { WorkflowFrameLimit } from "@/features/workflows/workflow-frame-limit";
 import { WorkflowFrameReference } from "@/features/workflows/workflow-frame-reference";
 import { WorkflowNodeStatus } from "@/features/workflows/workflow-node-status";
 import { WorkflowNodeToolbar } from "@/features/workflows/workflow-node-toolbar";
+import { WorkflowPassCircles } from "@/features/workflows/workflow-pass-circles";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
 import {
 	WorkflowValueChip,
@@ -350,6 +351,9 @@ export function WorkflowFrameHeader({
 					</span>
 				)}
 				<WorkflowNodeStatus id={node.id} />
+				{(node.kind === "loop_until" || node.kind === "for_each") && (
+					<WorkflowPassCircles loopId={node.id} />
+				)}
 			</span>
 			<WorkflowNodeToolbar
 				id={node.id}

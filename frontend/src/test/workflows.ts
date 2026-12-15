@@ -1,5 +1,8 @@
 import userEvent from "@testing-library/user-event";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
+import type { PreviewTable } from "@tz-ps-conductor/sdk/generated/model/previewTable";
+import type { StepPreview } from "@tz-ps-conductor/sdk/generated/model/stepPreview";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowConditionNode } from "@tz-ps-conductor/sdk/generated/model/workflowConditionNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
@@ -661,4 +664,63 @@ export const runSteps = (
 	total: entries.length,
 	limit: 200,
 	offset: 0,
+});
+
+/** The passes of a top-level loop, numbered from 1, each with its status and item. */
+export const runPasses = (
+	loopKey: string,
+	statuses: NodeStatus[],
+	items?: WorkflowRunPass["item"][],
+): WorkflowRunPass[] =>
+	statuses.map((status, index) => ({
+		loop_key: loopKey,
+		passes: [index + 1],
+		status,
+		detail: null,
+		item: items?.[index] ?? null,
+	}));
+
+const previewTable = (name: string, columnCount: number): PreviewTable => ({
+	name,
+	columns: [
+		"snapshot",
+		...Array.from(
+			{ length: columnCount - 1 },
+			(_, index) => `unit-${index + 1}`,
+		),
+	],
+	rows: Array.from({ length: 10 }, (_, row) => [
+		`2030-01-01T0${row}:00`,
+		...Array.from(
+			{ length: columnCount - 1 },
+			(_, column) => (row + 1) * (column + 1) * 1250.5,
+		),
+	]),
+	row_count: 8760,
+});
+
+export const stepPreview = (
+	key: string,
+	overrides: Partial<StepPreview> = {},
+): StepPreview => ({
+	step_key: key,
+	value: null,
+	is_cut: false,
+	tables: [],
+	...overrides,
+});
+
+export const PREVIEW_TABLES = [
+	previewTable("Generator.p", 12),
+	previewTable("Bus.marginal_price", 4),
+	previewTable("Line.p0", 6),
+];
+
+export const SOLVE_PREVIEW = stepPreview("raise-loop/3/solve", {
+	value: {
+		is_feasible: false,
+		objective: null,
+		run_id: "8c1d04b2e1aa4c1f9e0b7d3a5c6f2e10",
+	},
+	tables: PREVIEW_TABLES,
 });
