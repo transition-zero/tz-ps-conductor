@@ -204,3 +204,8 @@ export const CONDITION_CHIP_CLASS = "border-success/45 text-success";
 // A frame's field in the Step tab: its header's chips in the dock's box.
 export const FRAME_FIELD_CLASS =
 	"flex min-h-7.5 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-input bg-card px-1.5 py-1";
+
+// A workflow step often lasts seconds, which main's 5 s run poll would skip.
+export const WORKFLOW_RUN_POLL_MS = 1_000;
+
+export const WORKFLOW_RUNS_LISTED = 10;

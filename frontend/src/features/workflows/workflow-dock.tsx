@@ -15,10 +15,12 @@ export function WorkflowDock({
 	defaultTab,
 	step,
 	code,
+	runs,
 }: {
 	defaultTab: DockTab;
 	step: ReactNode;
 	code: ReactNode;
+	runs: ReactNode;
 }) {
 	const { t } = useLingui();
 	const { tab = defaultTab } = routeApi.useSearch();
@@ -60,8 +62,8 @@ export function WorkflowDock({
 			<TabsContent value="code" className="min-h-0">
 				{code}
 			</TabsContent>
-			<TabsContent value="runs" className="p-4 text-center">
-				<p className="font-medium">{t`No runs yet`}</p>
+			<TabsContent value="runs" className="min-h-0">
+				<ScrollArea className="size-full">{runs}</ScrollArea>
 			</TabsContent>
 		</Tabs>
 	);

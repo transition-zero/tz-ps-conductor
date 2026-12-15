@@ -501,3 +501,71 @@ test("views an old version and restores it", async ({ page, request }) => {
 		"from v1",
 	);
 });
+
+// An e2e network holds no components, so a Solve fails for want of costs; Load then
+// Save as a new network both succeed on it.
+test("runs a workflow and sees each step end", async ({ page, request }) => {
+	// Arrange
+	const project = `runs-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	await expect(
+		await request.post("/api/projects", { data: { name: project } }),
+	).toBeOK();
+	await expect(
+		await request.post(`/api/projects/${project}/networks`, {
+			data: {
+				name: "zonal",
+				framework: "PyPSA",
+				timesteps: ["2030-01-01T00:00"],
+			},
+		}),
+	).toBeOK();
+	await expect(
+		await request.post(`/api/projects/${project}/workflows`, {
+			data: {
+				title: "run-demo",
+				workflow: {
+					name: "run-demo",
+					variables: [
+						{
+							name: "base",
+							type: "NetworkRef",
+							framework: "pypsa",
+							default: { project, name: "zonal" },
+						},
+					],
+					steps: [
+						{
+							kind: "step",
+							id: "load",
+							step: "workflow.load",
+							input: { $var: "base" },
+						},
+						{
+							kind: "step",
+							id: "save",
+							step: "workflow.save",
+							keywords: { as_new_network: { project, name: "zonal-out" } },
+						},
+					],
+				},
+			},
+		}),
+	).toBeOK();
+	await page.goto(`/projects/${project}/workflows/run-demo`);
+	const bar = page.getByRole("button", { name: "Run", exact: true });
+
+	// Act
+	await bar.click();
+
+	// Assert
+	await expect(
+		page.getByRole("treeitem", { name: /^Load step load, Succeeded/ }),
+	).toBeVisible({ timeout: 30_000 });
+	await expect(
+		page.getByRole("treeitem", { name: /^Save step save, Succeeded/ }),
+	).toBeVisible({ timeout: 30_000 });
+	await expect(bar).toBeVisible();
+	await expect(page.getByText("run-demo: Succeeded")).toBeVisible();
+	await page.goto(`/projects/${project}`);
+	await expect(page.getByText(/^Succeeded/)).toBeVisible();
+});

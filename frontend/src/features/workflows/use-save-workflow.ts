@@ -21,6 +21,7 @@ import {
 	placeProblem,
 	type WorkflowProblem,
 } from "@/features/workflows/problems";
+import { useRaiseNewerVersion } from "@/features/workflows/use-raise-newer-version";
 import {
 	historyKey,
 	type SentDraft,
@@ -28,10 +29,7 @@ import {
 	workflowDraftOf,
 } from "@/features/workflows/use-workflow-drafts";
 import { useWorkflowSaved } from "@/features/workflows/use-workflow-saved";
-import {
-	inOrder,
-	storedWorkflowQueryOptions,
-} from "@/features/workflows/utils";
+import { inOrder } from "@/features/workflows/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -52,6 +50,8 @@ const INVALID_WORKFLOW = "/problems/invalid-workflow";
  */
 export function useSaveWorkflow(): {
 	save: () => void;
+	// Resolves undefined when the save was refused, which it has said.
+	saveAsync: () => Promise<StoredWorkflow | undefined>;
 	isSaving: boolean;
 	saveProblems: WorkflowProblem[];
 } {
@@ -66,6 +66,7 @@ export function useSaveWorkflow(): {
 	const key = historyKey(project, workflow, opens);
 	const mutationKey = saveMutationKey(project, workflow);
 	const isSaving = useIsMutating({ mutationKey }) > 0;
+	const raiseNewer = useRaiseNewerVersion(project, workflow);
 	const refuse = (description: string) =>
 		toast.add({
 			title: t`Could not save the workflow`,
@@ -145,34 +146,12 @@ export function useSaveWorkflow(): {
 			else endHandover(project, workflow);
 		},
 		onError: async (error, sending) => {
-			if (error instanceof ApiError && error.status === 412) {
-				try {
-					// A read under way may have started before the save that made this one stale.
-					await queryClient.cancelQueries({
-						queryKey: getGetWorkflowQueryKey(project, workflow),
-						exact: true,
-					});
-					const fetched = await queryClient.fetchQuery({
-						...storedWorkflowQueryOptions(project, workflow),
-						staleTime: 0,
-					});
-					// The cache keeps a newer version written while this was read over its answer.
-					const read =
-						queryClient.getQueryData<StoredWorkflow>(
-							getGetWorkflowQueryKey(project, workflow),
-						) ?? fetched;
-					if (sending.baseVersionId !== undefined)
-						useWorkflowSaved
-							.getState()
-							.setNewer(
-								project,
-								workflow,
-								sending.baseVersionId,
-								read.version.version_id,
-							);
-					return;
-				} catch {}
-			}
+			if (
+				error instanceof ApiError &&
+				error.status === 412 &&
+				(await raiseNewer(sending.baseVersionId))
+			)
+				return;
 			const problem = problemOf(error);
 			if (problem?.type === INVALID_WORKFLOW && problem.errors !== undefined)
 				useWorkflowSaved.setState(({ refused }) => ({
@@ -205,6 +184,16 @@ export function useSaveWorkflow(): {
 			.sending(project, workflow, opens);
 		if (sending !== undefined) mutation.mutate(sending);
 	}, [project, workflow, opens, mutation.mutate]);
+	const saveAsync = useCallback(async () => {
+		const sending = useWorkflowDrafts
+			.getState()
+			.sending(project, workflow, opens);
+		if (sending === undefined) return undefined;
+		return mutation
+			.mutateAsync(sending)
+			.then(({ saved }) => saved)
+			.catch(() => undefined);
+	}, [project, workflow, opens, mutation.mutateAsync]);
 	const form = useWorkflowDrafts(
 		(state) => workflowDraftOf(state.drafts, project, workflow, opens)?.form,
 	);
@@ -225,5 +214,5 @@ export function useSaveWorkflow(): {
 				: refused.errors.map((error) => placeProblem(error, form, "save")),
 		[form, refused, revision],
 	);
-	return { save, isSaving, saveProblems };
+	return { save, saveAsync, isSaving, saveProblems };
 }
