@@ -69,7 +69,7 @@ test("on a short table the add row sits right under the last row, with or withou
 	// Arrange
 	const base = await networkWith(request, 0);
 	await page.goto(`${base}/components/buses`);
-	const add = page.getByRole("button", { name: "Add a row" });
+	const add = page.getByRole("button", { name: "Add a bus" });
 	const row = page
 		.getByRole("grid", { name: "Buses" })
 		.getByRole("row")
@@ -98,7 +98,7 @@ test("on a long table the add row stays at the foot under the selection bar, the
 	const base = await networkWith(request, 60);
 	await page.goto(`${base}/components/carriers`);
 	const grid = page.getByRole("grid", { name: "Carriers" });
-	const add = page.getByRole("button", { name: "Add a row" });
+	const add = page.getByRole("button", { name: "Add a carrier" });
 	await expect(
 		grid.getByRole("gridcell", { name: "carrier 01" }),
 	).toBeVisible();
@@ -160,7 +160,7 @@ test("renaming a row just added, then Tab, edits its next cell, which takes what
 	await expect(
 		page.getByRole("gridcell", { name: "carrier 01" }),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Add a row" }).click();
+	await page.getByRole("button", { name: "Add a carrier" }).click();
 	await expect(page.locator(":focus")).toContainText("New carrier 1");
 	await page.keyboard.press("Enter");
 	const input = page.getByRole("textbox", { name: "Name" });
@@ -765,7 +765,7 @@ test("the empty grid's Clear filters is reached with Tab, and Enter on it shows 
 	const clear = page.getByRole("button", { name: "Clear filters" });
 	await expect(clear).toBeInViewport({ ratio: 1 });
 	await clear.click({ trial: true });
-	await page.getByRole("button", { name: "Add a row" }).focus();
+	await page.getByRole("button", { name: "Add a generator" }).focus();
 
 	// Act
 	await page.keyboard.press("Shift+Tab");

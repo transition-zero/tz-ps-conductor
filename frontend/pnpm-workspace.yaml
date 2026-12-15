@@ -5,3 +5,8 @@ allowBuilds:
 
 # A day, in minutes. pnpm 12 reads this here and not from .npmrc.
 minimumReleaseAge: 1440
+
+# @tailwindcss/typography 0.5.20 pins postcss-selector-parser 6.0.10, which has an
+# advisory fixed in 6.1.5. Remove once @tailwindcss/typography allows 6.1.5 or later.
+overrides:
+  "postcss-selector-parser@<6.1.5": 6.1.6

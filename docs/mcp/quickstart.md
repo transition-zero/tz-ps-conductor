@@ -16,7 +16,7 @@ of turning MCP on.
 | | Desktop app | `make dev` (a checkout) | `tz-ps-conductor serve` | Docker image |
 |---|---|---|---|---|
 | **Turn MCP on** | Settings → AI Agents | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `/data/config.json` |
-| **MCP address** | `http://127.0.0.1:<port>/api/mcp`, the app's own port | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8081/api/mcp` |
+| **Default MCP address** | `http://127.0.0.1:<port>/api/mcp`, the app's own port | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8081/api/mcp` |
 | **Data folder** | `~/tz-ps-conductor` | `<checkout>/.context/tz_ps_conductor` | `~/tz-ps-conductor` | the folder you mount at `/data` |
 | **Import folder** | `~/tz-ps-conductor/mcp-imports` | `<checkout>/.context/tz_ps_conductor/mcp-imports` | `~/tz-ps-conductor/mcp-imports` | `<mounted folder>/mcp-imports` |
 
@@ -49,7 +49,7 @@ The file holds `{"port": <port>}`, and the address is `http://127.0.0.1:<port>/a
 
 ### `make dev`
 
-`make dev` starts the API on `127.0.0.1:8080` and the frontend on `:5173`. It keeps its
+`make dev` starts the API by default on `127.0.0.1:8080` and the frontend on `:5173`. It keeps its
 data in the checkout, in `.context/tz_ps_conductor`. It takes every other setting from
 `~/tz-ps-conductor/config.json`, so set `mcp.enabled` there as for `serve` below, and
 restart `make dev`.
@@ -57,8 +57,10 @@ restart `make dev`.
 When `TZ_PS_CONDUCTOR_CONFIG` is set, `make dev` uses that config alone, data folder
 included.
 
-The address is `http://127.0.0.1:8080/api/mcp`, on the API's port. Do not use the
-frontend's port, `5173`.
+By default, MCP shares the API's loopback host and port. If `http_server.port` is
+`0`, the OS selects the port. Use the API address from the backend startup log and
+append `/api/mcp`. If `mcp.own_port` is true, use port 8081 on `mcp.own_host`
+instead. Its default address is `http://127.0.0.1:8081/api/mcp`.
 
 ### `tz-ps-conductor serve`
 
@@ -71,10 +73,16 @@ restart `serve`:
 }
 ```
 
-`serve` listens on `127.0.0.1:8080` unless `http_server` says otherwise, so the address is
-`http://127.0.0.1:8080/api/mcp`. MCP is served only on a loopback host (`127.0.0.1`,
-`localhost` or `::1`). With any other `http_server.host`, MCP stays off and the server logs
-a warning at start-up. If MCP cannot start, for example because `enabled` is the string
+By default, MCP shares the API address at `http://127.0.0.1:8080/api/mcp`.
+`http_server.host` and `http_server.port` set the API address. The `--port` option
+overrides `http_server.port`. If the port is `0`, use the URL that `serve` prints
+after `Serving Conductor at` and append `api/mcp` after its final slash.
+
+The shared listener serves MCP only on a loopback host (`127.0.0.1`, `localhost` or
+`::1`). With `mcp.own_port` set to true, MCP uses `mcp.own_host` and port 8081,
+independent of the API address. The default is `http://127.0.0.1:8081/api/mcp`.
+
+If MCP cannot start, for example because `enabled` is the string
 `"true"` and not `true`, the server starts without it and logs the error.
 
 ### Docker image
@@ -127,7 +135,8 @@ The image runs the server inside a container, which is a machine of its own.
     -v "$HOME/conductor-docker:/data" tz-ps-conductor
   ```
 
-- The address is `http://127.0.0.1:8081/api/mcp`. `/api/mcp` on port 8080 answers 404.
+- This command publishes MCP at `http://127.0.0.1:8081/api/mcp`. If you map container
+  port 8081 to another host port, use that host port in the address.
 - To import a file, copy it into `mcp-imports` in the mounted folder, here
   `~/conductor-docker/mcp-imports`.
 
@@ -141,60 +150,43 @@ MCP is on.
 
 ## 2. Connect a client
 
-Each example uses `http://127.0.0.1:8080/api/mcp`. Replace it with the address from the
-table above: the desktop app's port, or `8081` for Docker.
+In the desktop app, open **Settings… → AI Agents** and select **Copy** under
+**Prompt your agent:**. Paste the prompt into your AI client.
 
-### Claude Code
+For `make dev`, `tz-ps-conductor serve` or Docker, replace `<address>` in this prompt
+with the MCP address from step 1. For example, if MCP shares the API at `127.0.0.1` and port
+`9000`, use `http://127.0.0.1:9000/api/mcp`:
 
-Run in a terminal:
+> Add an MCP server named `conductor` that uses the Streamable HTTP transport at `<address>`, then list my Conductor projects.
+
+### Clients that start a local command
+
+The client can use the `tz-ps-conductor` command as a bridge. If you installed only
+the desktop app, install the bridge with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
-claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp
+uv tool install tz-ps-conductor
 ```
 
-Start `claude` and run `/mcp`; `conductor` shows as connected.
-
-### Cursor
-
-Add the server to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in one project:
-
-```json
-{
-  "mcpServers": {
-    "conductor": {"url": "http://127.0.0.1:8080/api/mcp"}
-  }
-}
-```
-
-Open **Cursor Settings → MCP**; `conductor` shows with its tools.
-
-### Claude Desktop
-
-Claude Desktop starts a local server only as a command, so
-[`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridges it to the address. It
-needs [Node.js](https://nodejs.org) for `npx`.
-
-Open **Settings → Developer → Edit Config**, add the server to
-`claude_desktop_config.json`, and restart Claude Desktop:
+For the desktop app, copy the MCP address from **Settings… → AI Agents**.
+For example, add this server to Claude Desktop's `claude_desktop_config.json`,
+replace `<address>` with the MCP address from step 1, and restart the client:
 
 ```json
 {
   "mcpServers": {
     "conductor": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://127.0.0.1:8080/api/mcp"]
+      "command": "tz-ps-conductor",
+      "args": ["mcp", "--url", "<address>"]
     }
   }
 }
 ```
 
-If you installed Conductor with `pip` or `uv`, its own bridge needs no Node.js: use
-`"command": "tz-ps-conductor", "args": ["mcp", "--url", "<address>"]`. Without `--url` it
-finds the address that the running Conductor recorded in its data folder, so it finds the
-desktop app's port too. Add `"--root", "<folder>"` when Conductor keeps its data in a
-folder other than the default. `make dev` and `make serve` record no address, so for them
-the bridge uses the configured host and port, `127.0.0.1:8080` unless you changed it. If
-you changed it, pass `"--url", "http://127.0.0.1:<port>"`.
+Without `--url`, the bridge can find the address that Conductor records in its data folder.
+Use `["mcp", "--root", "<folder>"]` for a different data folder. `make dev` and the backend's
+`make serve` record no address. The bridge then uses its configured host and port.
+Pass `--url` with the actual MCP address if the OS selects the API port or the server uses a different address.
 
 ## 3. Check it works
 
@@ -217,11 +209,12 @@ not take that setting from `/data/config.json`.
 
 ## When it does not connect
 
-- **The client cannot reach the address.** Check that Conductor is running, and that the
-  port in the address is the one it uses now: the desktop app's `backend.json`, `8080`
-  for `make dev` and `serve`, `8081` for Docker.
-- **`/api/mcp` answers 404.** MCP is off, or this is the Docker image's port 8080. Turn
-  MCP on as in step 1, restart, and use the address in the table.
+- **The client cannot reach the address.** Check that Conductor is running. For the desktop app, check
+  the address in the AI Agents tab. For `make dev` or `serve`, check the API address
+  from startup when MCP shares the API port. If `mcp.own_port` is true, use
+  `mcp.own_host` and port 8081. For Docker, use the host port mapped to container port 8081.
+- **`/api/mcp` answers 404.** MCP is off, or the address points to the API while MCP uses a separate port. Turn
+  MCP on as in step 1, restart, and use the MCP address from step 1.
 - **`serve` logs "is not a loopback host".** `http_server.host` is not a loopback
   address, so MCP is off. Set it to `127.0.0.1`.
 - **`tz-ps-conductor mcp` exits with "set mcp.enabled".** Something answers at the

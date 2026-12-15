@@ -32,8 +32,14 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_ports import Executor, ObjectStore
-from tz_ps_runner import HandoverSpace, Runner
+from tz_ps_runner import HandoverSpace, Runner, start_solves_in_this_process
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+
+
+@pytest.fixture(autouse=True)
+def _start_solves_for_each_test() -> None:
+    """These tests call the worker or solver directly, even after another test stops the runtime."""
+    start_solves_in_this_process()
 
 
 class NullExecutor:

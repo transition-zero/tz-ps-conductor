@@ -64,12 +64,7 @@ export function TypeSwitcher({
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const glyph = current?.glyph;
 	const record = useDraftRecord(project, name, version === null);
-	const edits = typeCounts(
-		record && {
-			baseVersion: record.baseVersion,
-			entries: [...record.entries, ...(record.constraints ?? [])],
-		},
-	);
+	const edits = typeCounts(record);
 	const item = ({ token, glyph: shape, count }: ListedType) => {
 		const held = edits.get(token);
 		return (

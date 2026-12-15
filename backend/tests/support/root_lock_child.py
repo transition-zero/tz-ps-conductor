@@ -1,8 +1,9 @@
 """Child process that holds a storage root's lock until its stdin closes.
 
-Run: python root_lock_child.py <root>
+Run: python root_lock_child.py <root> [<executor id> ...]
 
-The child prints ``held``, or ``refused`` when the root is in use.
+The child prints ``held``, or ``refused`` when the root is in use. It writes each executor
+id into the lock, in order, before it prints.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ def main() -> None:
     except StorageRootInUseError:
         print("refused", flush=True)
         return
+    for executor_id in sys.argv[2:]:
+        lock.write_executor_id(executor_id)
     print("held", flush=True)
     sys.stdin.read()
     lock.stop()

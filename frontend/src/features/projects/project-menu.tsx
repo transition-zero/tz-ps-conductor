@@ -8,9 +8,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import { RenameDialog } from "@/components/rename-dialog";
 import { holdProject } from "@/features/drafts/draft-lock";
 import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
+import { RenameDialog } from "@/features/forms/rename-dialog";
 import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";

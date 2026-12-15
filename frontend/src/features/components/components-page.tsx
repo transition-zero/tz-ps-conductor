@@ -78,6 +78,7 @@ import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import { useTypeSeries } from "@/features/components/use-type-series";
+import { useUrlColumnFilters } from "@/features/components/use-url-column-filters";
 import {
 	canStartSeries,
 	carrierColours,
@@ -670,7 +671,9 @@ export function ComponentsPageCard({
 		beside: results?.beside,
 		enabled: !constraints,
 	});
+	const urlFilters = useUrlColumnFilters();
 	const columnFilters = useColumnFilters({
+		...urlFilters,
 		fields: loaded ? shownFields : NO_FIELDS,
 		rows: draftRows,
 		series: shownSeries,
@@ -2233,7 +2236,7 @@ export function ComponentsPageCard({
 											}
 											foot={
 												addsRows ? (
-													<AddRow onAdd={() => addRow(false)} />
+													<AddRow noun={noun} onAdd={() => addRow(false)} />
 												) : undefined
 											}
 											clearOf={barUp ? bar : undefined}

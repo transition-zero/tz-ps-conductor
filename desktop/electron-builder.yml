@@ -21,6 +21,9 @@ files:
   - dist/**
   - package.json
 
+# Writes resources/THIRD_PARTY_NOTICES.txt from what the packed app holds.
+afterPack: ./scripts/third-party-notices.ts
+
 extraResources:
   # The standalone Python `make payload` builds, beside the asar rather than in it.
   - from: payload

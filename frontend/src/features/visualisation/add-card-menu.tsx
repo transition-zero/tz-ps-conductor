@@ -22,12 +22,14 @@ export function AddCardMenu({
 	triggerRef,
 	kinds,
 	variant = "outline",
+	size = "default",
 	onPick,
 }: {
 	triggerRef?: Ref<HTMLButtonElement>;
 	/** The kinds offered, in the menu's order. */
 	kinds: readonly CardContent["kind"][];
 	variant?: "outline" | "default";
+	size?: "default" | "lg";
 	onPick: (kind: CardContent["kind"]) => void;
 }) {
 	const { t } = useLingui();
@@ -63,6 +65,7 @@ export function AddCardMenu({
 					<Button
 						ref={triggerRef}
 						variant={variant}
+						size={size}
 						aria-label={t`Add card`}
 						className={cn(variant === "outline" && "bg-card", "max-sm:px-2")}
 					/>
@@ -70,7 +73,12 @@ export function AddCardMenu({
 			>
 				<PlusIcon />
 				<span className="max-sm:sr-only">{t`Add card`}</span>
-				<ChevronDownIcon className="text-muted-foreground max-sm:hidden" />
+				<ChevronDownIcon
+					className={cn(
+						variant === "outline" && "text-muted-foreground",
+						"max-sm:hidden",
+					)}
+				/>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-75">
 				{kinds.map((kind) => (

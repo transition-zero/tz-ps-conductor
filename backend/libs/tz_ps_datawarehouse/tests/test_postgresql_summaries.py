@@ -12,7 +12,10 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
-from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import build_summary_page_query
+from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
+    build_summary_page_query,
+    read_casefolded_summary_page,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import NetworkModel, NetworkOrder, ProjectModel
 from tz_ps_testing.warehouses import build_warehouse_dependencies
@@ -86,6 +89,29 @@ def test_the_newest_first_page_uses_the_current_created_at_index(
 
     # Assert
     assert "ix_network_current_created_at" in "\n".join(plan)
+
+
+def test_local_casefold_pages_through_the_matching_names(
+    postgresql_networks: Warehouse, postgresql_url: str
+) -> None:
+    for name in ("Straße1", "Straße2"):
+        postgresql_networks.networks.add(
+            NetworkModel(project_name="acme", name=name, framework_name="pypsa"), "create"
+        )
+
+    async def check() -> None:
+        engine = create_async_engine(postgresql_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                page = await read_casefolded_summary_page(
+                    connection, NetworkOrder.NAME, "STRASSE", 1, 1
+                )
+                assert page.total == 2
+                assert [item.key.name for item in page.items] == ["Straße2"]
+        finally:
+            await engine.dispose()
+
+    asyncio.run(check())
 
 
 def test_a_page_selects_no_values(

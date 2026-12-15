@@ -70,6 +70,7 @@ from tz_ps_models.errors import (
     SeriesLengthMismatchError,
     SolveParamFailure,
     StructuredTimestepsError,
+    TimestepGapsWarning,
     UndeclarableFigureError,
     UndeclaredComponentWarning,
     UnknownAttributeError,
@@ -77,6 +78,7 @@ from tz_ps_models.errors import (
     UnknownFrameworkError,
     UnknownMethodError,
     UnpinnedNetworkError,
+    UnscaledInvestmentWarning,
     UnsupportedFrameworkWarning,
     ValueCountError,
     ValueShapeError,
@@ -171,6 +173,7 @@ from tz_ps_models.network_import import (
     NetworkImport,
     build_refusal_detail,
 )
+from tz_ps_models.network_map import MapLayer, NetworkMap
 from tz_ps_models.network_no_series import NetworkNoSeries, parse_network_no_series
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import (
@@ -284,7 +287,12 @@ from tz_ps_models.series_table import (
     SolvedSeriesFile,
     TimestepWindow,
 )
-from tz_ps_models.snapshot_weightings import PartYearInvestment
+from tz_ps_models.snapshot_weightings import (
+    PartYearInvestment,
+    TimestepGaps,
+    UnscaledInvestment,
+    find_gaps,
+)
 from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionChoice,
@@ -347,6 +355,8 @@ __all__ = [
     "ViewPreset",
     "FrameworkGuide",
     "GroupLook",
+    "MapLayer",
+    "NetworkMap",
     "View",
     "ViewContent",
     "OBJECTIVE_FACT",
@@ -463,6 +473,8 @@ __all__ = [
     "UnknownAttributeError",
     "UnknownComponentTypeError",
     "PartYearInvestmentWarning",
+    "TimestepGapsWarning",
+    "UnscaledInvestmentWarning",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
     "ConstraintCheckError",
@@ -635,4 +647,7 @@ __all__ = [
     "list_unresolved_references",
     "NegativeCapacity",
     "PartYearInvestment",
+    "TimestepGaps",
+    "UnscaledInvestment",
+    "find_gaps",
 ]

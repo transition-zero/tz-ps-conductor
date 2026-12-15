@@ -131,7 +131,7 @@ function setUp({
 		onApplying: () => {},
 		onPending: () => {},
 		backendOrigin: () => "http://127.0.0.1:8123",
-		servesMcp: async () => false,
+		readServedMcp: async () => ({ isServed: false, allowsDeletes: false }),
 		pollMs: 5,
 	});
 	const preferences = new Preferences(
