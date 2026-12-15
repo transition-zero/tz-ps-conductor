@@ -138,7 +138,7 @@ def test_the_answer_counts_what_the_map_reads_and_names_each_component_it_cannot
         "stores": 0,
         "carriers": 1,
     }
-    assert answered["placed_type"] == "Bus"
+    assert answered["placed_type"] == "buses"
     assert answered["unplaced"] == ["Nowhere", "Off the globe", "Too far north"]
     assert answered["unplaced_total"] == 3
 

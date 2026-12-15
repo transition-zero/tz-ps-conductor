@@ -124,7 +124,7 @@ def add_map_tools(server: MCPServer, cap: ResponseCap, *, view_uri: str | None) 
                 "name": network,
                 "version_id": str(columns.version_id),
                 "counts": {section.url_token: section.total for section in columns.sections},
-                "placed_type": declared.placed_type,
+                "placed_type": spellings.get_declared_type(declared.placed_type).url_token,
                 "unplaced_total": len(unplaced),
                 "client_shows_view": view_uri is not None and client_supports_apps(ctx),
             }
