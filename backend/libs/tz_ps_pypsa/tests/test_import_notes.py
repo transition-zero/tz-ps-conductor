@@ -109,13 +109,21 @@ def test_one_value_that_is_not_finite_is_counted_in_the_singular(
     ]
 
 
-def test_an_unmapped_infinite_value_is_kept_and_counted(caplog: pytest.LogCaptureFixture) -> None:
-    model, warnings = _import(_build_generators({"gas": {"custom_cost": float("inf")}}), caplog)
-    assert model.components[0].unmapped["custom_cost"] == float("inf")
+def test_a_value_that_is_not_finite_in_an_undeclared_column_is_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    generators = _build_generators({"gas": {"custom_limit": float("inf")}})
+
+    # Act
+    model, warnings = _import(generators, caplog)
+
+    # Assert
     assert (
-        "Generator..custom_cost",
+        "Generator..custom_limit",
         "1 value is not finite (NaN or infinite). The import kept it.",
     ) in warnings
+    assert model.components[0].unmapped["custom_limit"] == float("inf")
 
 
 def test_a_value_that_is_its_default_of_infinity_is_not_counted(

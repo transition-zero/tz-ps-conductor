@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import pairwise
 from numbers import Real
 from typing import Any, NamedTuple
 
@@ -228,3 +229,9 @@ class TimestepGaps(NamedTuple):
             "timestep to the next, such as a storage level or a ramp limit, links "
             "timesteps that were not next to each other"
         )
+
+
+def find_gaps(kept: Sequence[int]) -> TimestepGaps | None:
+    """A cut at the start or the end of the axis leaves no gap."""
+    count = sum(1 for before, after in pairwise(kept) if after != before + 1)
+    return TimestepGaps(count) if count else None

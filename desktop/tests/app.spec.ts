@@ -3093,6 +3093,13 @@ test("Let AI agents delete networks shows only while agents may connect, and wri
 	await settings
 		.getByRole("checkbox", { name: "Let AI agents connect" })
 		.check();
+
+	// Assert
+	await expect(deletes).toHaveAccessibleDescription(
+		"An agent can then delete a network with every version of it. Nothing brings a deleted network back.",
+	);
+
+	// Act
 	await deletes.check();
 	await saveSettings(app, settings);
 
@@ -3100,6 +3107,44 @@ test("Let AI agents delete networks shows only while agents may connect, and wri
 	expect(readSettingsFile()).toEqual({
 		mcp: { enabled: true, allow_deletes: true },
 	});
+	await app.close();
+});
+
+test("a file whose Let AI agents delete networks is not a boolean shows the box unticked, and Save and apply writes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		mcp: { enabled: true, allow_deletes: "yes" },
+	});
+	const settings = await openSettings(app, "AI Agents");
+	const deletes = settings.getByRole("checkbox", {
+		name: "Let AI agents delete networks",
+	});
+	await expect(deletes).not.toBeChecked();
+	await expect(deletes).toHaveAccessibleDescription(
+		"An agent can then delete a network with every version of it. Nothing brings a deleted network back.",
+	);
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({ mcp: { enabled: true } });
+	await app.close();
+});
+
+test("a file whose Let AI agents connect is not a boolean shows the box unticked, and Save and apply writes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({ mcp: { enabled: "yes" } });
+	const settings = await openSettings(app, "AI Agents");
+	await expect(
+		settings.getByRole("checkbox", { name: "Let AI agents connect" }),
+	).not.toBeChecked();
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({ mcp: { enabled: false } });
 	await app.close();
 });
 

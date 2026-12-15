@@ -1813,11 +1813,11 @@ class NetworkDiff(BaseModel):
 
 
 def _holds_a_cost(component: ComponentModel, attribute: str) -> bool:
-    """A curve counts, though it reads as no value in force."""
+    """Reads the parameter first, because ``find_value`` answers None for a curve."""
+    if (parameter := component.find_parameter(attribute)) is not None:
+        return bool(np.any(parameter.values != 0.0))
     value = component.find_value(attribute)
-    if isinstance(value, float):
-        return value != 0.0
-    return value is not None or component.find_parameter(attribute) is not None
+    return value is not None and value != 0.0
 
 
 def _serialize_component_parameters(

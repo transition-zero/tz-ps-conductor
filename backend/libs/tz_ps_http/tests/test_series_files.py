@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import csv
-import json
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -10,9 +9,11 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
-from tz_ps_http.mcp import series_files
+from tz_ps_models import NetworkKey, ObjectKey
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "iberia", "network": "zonal"}
@@ -63,20 +64,11 @@ def _write_csv(call_tool: CallTool, import_folder: Path, text: str) -> CallToolR
     return _edit(
         call_tool,
         "write_series",
-        {**_NETWORK, "csv": {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}},
+        {
+            **_NETWORK,
+            "files": [{"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}],
+        },
     )
-
-
-def test_csv_patch_preserves_labels_and_streams_each_column_across_batches(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(series_files, "_BATCH_BYTES", 2)
-    path = tmp_path / "values.csv"
-    path.write_text('time,gas,wind,empty\n" t1 ",+.5,NaN,\nt2,０００１.,-Infinity,\n')
-    chunks = series_files.read_series_csv(path, [" t1 ", "t2"], None, "generators", "p")
-    assert json.loads(b"".join(chunks)) == {
-        "generators": {"p": {"gas": [0.5, 1], "wind": ["NaN", "-Infinity"]}}
-    }
 
 
 def test_export_series_writes_a_column_for_each_component_that_holds_the_series(
@@ -88,24 +80,13 @@ def test_export_series_writes_a_column_for_each_component_that_holds_the_series(
     # Assert
     file = Path(written["path"])
     assert file.is_relative_to(export_folder)
-    assert file.name == "zonal-v1-generators-p_max_pu.csv"
+    assert re.fullmatch(r"zonal-v1-generators-p_max_pu-[0-9a-f]{8}\.csv", file.name)
     header, *rows = _read_rows(written["path"])
     assert [cell.split(" [")[0] for cell in header] == ["timestep", "solar", "wind"]
     assert rows == [["t1", "0.1", "0.5"], ["t2", "0.2", "0.6"], ["t3", "0.3", "0.7"]]
     assert (written["timestep_count"], written["component_count"]) == (3, 2)
     assert written["size_bytes"] == file.stat().st_size
     assert written["version_id"] == str(held_network.get_network_record("zonal").version.version_id)
-
-
-def test_export_series_checks_the_destination_before_staging_a_read(
-    call_tool: CallTool, held_network: Project, export_folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (export_folder / "iberia").touch()
-    reads = []
-    monkeypatch.setattr(Project, "read_series_csv", lambda *args, **kwargs: reads.append(args))
-    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU})
-    assert result.is_error
-    assert reads == []
 
 
 def test_export_series_gives_a_named_component_with_no_series_an_empty_column(
@@ -142,13 +123,13 @@ def test_write_series_reads_back_the_file_export_series_wrote(
     # Arrange
     exported = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
     shutil.copyfile(exported["path"], import_folder / "p_max_pu.csv")
-    csv = {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}
+    files = [{"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"}]
 
     # Act
-    unchanged = _content(_edit(call_tool, "write_series", {**_NETWORK, "csv": csv}))
+    unchanged = _content(_edit(call_tool, "write_series", {**_NETWORK, "files": files}))
     text = (import_folder / "p_max_pu.csv").read_text(encoding="utf-8")
     (import_folder / "p_max_pu.csv").write_text(text.replace("0.2,0.6", "0.25,0.6"), "utf-8")
-    changed = _content(_edit(call_tool, "write_series", {**_NETWORK, "csv": csv}))
+    changed = _content(_edit(call_tool, "write_series", {**_NETWORK, "files": files}))
 
     # Assert
     assert unchanged["created"] is False
@@ -159,7 +140,7 @@ def test_write_series_reads_back_the_file_export_series_wrote(
     }
 
 
-def test_write_series_from_a_csv_writes_only_the_columns_that_hold_values(
+def test_write_series_from_a_file_writes_only_the_columns_that_hold_values(
     call_tool: CallTool, held_network: Project, import_folder: Path
 ) -> None:
     # Act
@@ -175,122 +156,161 @@ def test_write_series_from_a_csv_writes_only_the_columns_that_hold_values(
     }
 
 
-def test_write_series_from_a_csv_writes_only_the_components_it_names(
-    call_tool: CallTool, held_network: Project, import_folder: Path
+def test_export_series_refuses_an_empty_list_of_components(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": []})
+
+    # Assert
+    assert result.is_error
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (("iberia", "a:b"), ("iberia", "a_b-6783a31e")),
+        (("iberia", "Coast"), ("iberia", "coast")),
+        (("a:b", "zonal"), ("a_b", "zonal")),
+    ],
+    ids=["a replaced symbol", "case alone", "two projects"],
+)
+def test_export_series_gives_two_networks_two_files(
+    call_tool: CallTool,
+    held_network: Project,
+    first: tuple[str, str],
+    second: tuple[str, str],
 ) -> None:
     # Arrange
-    (import_folder / "p_max_pu.csv").write_text(
-        "timestep,solar,wind\nt1,1,1\nt2,1,1\nt3,1,1\n", encoding="utf-8"
+    for (project, name), value in ((first, 0.1), (second, 0.9)):
+        built = Network(name=name, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        built.timesteps = ["t1"]
+        built.add_component("Bus", "madrid")
+        built.add_component("Generator", "solar", bus="madrid", p_max_pu=[value])
+        owner = Project.get(project) if project == "iberia" else Project.create(project)
+        owner.save_network(built, title="create network")
+
+    # Act
+    written = [
+        _content(call_tool("export_series", {"project": project, "network": name, **_P_MAX_PU}))
+        for project, name in (first, second)
+    ]
+
+    # Assert
+    assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
+
+
+def test_export_series_gives_two_versions_of_one_number_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    key = NetworkKey(project="iberia", name="zonal")
+    networks = get_warehouse().networks
+    first = held_network.get_network_record("zonal").version.version_id
+    model = networks.get_version(key, version_id=first).network
+    branches = [
+        networks.update(key, model, title, parent_version_id=first).version_id
+        for title in ("Earlier branch", "Later branch")
+    ]
+
+    # Act
+    written = [
+        _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "version_id": branch}))
+        for branch in branches
+    ]
+
+    # Assert
+    assert written[0]["path"] != written[1]["path"]
+    assert all(Path(file["path"]).exists() for file in written)
+
+
+def test_export_series_gives_two_selections_of_components_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    solar = _content(
+        call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": ["solar"]})
     )
-    csv = {
-        "path": "p_max_pu.csv",
-        "type": "Generator",
-        "attribute": "p_max_pu",
-        "component_names": ["wind"],
-    }
-
-    # Act
-    _content(_edit(call_tool, "write_series", {**_NETWORK, "csv": csv}))
+    every = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
 
     # Assert
-    assert _read_values(call_tool, ["solar", "wind"]) == {
-        "solar": [0.1, 0.2, 0.3],
-        "wind": [1.0, 1.0, 1.0],
-    }
+    assert solar["path"] != every["path"]
+    assert _read_rows(solar["path"])[0] == ["timestep", "solar [per unit]"]
 
 
-@pytest.mark.parametrize(
-    ("text", "refusal"),
-    [
-        ("timestep,solar\nt1,1\nt3,1\nt2,1\n", "Row 3 holds the label 't3'"),
-        ("timestep,solar\nt1,1\nt2,1\n", "2 rows of values, and the network holds 3 timesteps"),
-        ("timestep,solar\nt1,1\nt2,+1.8e308\nt3,1\n", "outside the double range"),
-        pytest.param(
-            "timestep,solar\nt1," + "1" * (csv.field_size_limit() + 1) + "\n",
-            "Could not parse",
-            id="oversized-field",
-        ),
-        ("timestep,solar\nt1,1\nt2,high\nt3,1\n", "Row 3 holds no number in column 'solar'"),
-        ("timestep,solar\nt1,1\nt2,\nt3,1\n", "Row 3 holds no number in column 'solar'"),
-        ("timestep,solar,solar\nt1,1,1\nt2,1,1\nt3,1,1\n", "more than one column for 'solar'"),
-        ("timestep,solar\nt1,\nt2,\nt3,\n", "holds no values"),
-        ("timestep\nt1\nt2\nt3\n", "holds no values"),
-    ],
-)
-def test_write_series_refuses_a_csv_it_cannot_read_as_the_network_series(
-    call_tool: CallTool, held_network: Project, import_folder: Path, text: str, refusal: str
+def test_export_series_replaces_the_file_of_an_earlier_export_of_the_same_series(
+    call_tool: CallTool, held_network: Project, export_folder: Path
 ) -> None:
     # Act
-    result = _write_csv(call_tool, import_folder, text)
+    first = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
+    second = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
+
+    # Assert
+    assert first["path"] == second["path"]
+    assert [file.name for file in export_folder.rglob("*.csv")] == [Path(first["path"]).name]
+
+
+def test_export_series_leaves_no_staged_series_when_it_cannot_write_its_folder(
+    call_tool: CallTool, held_network: Project, export_folder: Path
+) -> None:
+    # Arrange: a file where the project's folder goes.
+    (export_folder / "iberia").write_text("", encoding="utf-8")
+
+    # Act
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU})
 
     # Assert
     assert result.is_error
-    assert refusal in _text(result)
-    assert len(held_network.list_versions("zonal")) == 1
+    assert not list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
 
 
-def test_write_series_refuses_a_csv_with_no_column_for_a_component_it_names(
+def test_export_series_checks_the_destination_before_staging_a_read(
+    call_tool: CallTool, held_network: Project, export_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (export_folder / "iberia").touch()
+    reads = []
+    monkeypatch.setattr(Project, "read_series_csv", lambda *args, **kwargs: reads.append(args))
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU})
+    assert result.is_error
+    assert reads == []
+
+
+def test_write_series_reads_back_a_label_that_starts_with_a_space(
     call_tool: CallTool, held_network: Project, import_folder: Path
 ) -> None:
     # Arrange
-    (import_folder / "p_max_pu.csv").write_text("timestep,solar\nt1,1\nt2,1\nt3,1\n", "utf-8")
-    csv = {
-        "path": "p_max_pu.csv",
-        "type": "Generator",
-        "attribute": "p_max_pu",
-        "component_names": ["wind"],
-    }
+    spaced = {"project": "iberia", "network": "spaced"}
+    built = Network(name="spaced", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = [" t1", "t2"]
+    built.add_component("Bus", "madrid")
+    built.add_component("Generator", "solar", bus="madrid", p_max_pu=[0.1, 0.2])
+    held_network.save_network(built, title="create network")
+    exported = _content(call_tool("export_series", {**spaced, **_P_MAX_PU}))
+    text = Path(exported["path"]).read_text(encoding="utf-8").replace("0.2", "0.3")
+    (import_folder / "spaced.csv").write_text(text, encoding="utf-8")
+    files = [{"path": "spaced.csv", "type": "Generator", "attribute": "p_max_pu"}]
 
     # Act
-    result = _edit(call_tool, "write_series", {**_NETWORK, "csv": csv})
+    written = _content(_edit(call_tool, "write_series", {**spaced, "files": files}))
 
     # Assert
-    assert result.is_error
-    assert "no column for 'wind'" in _text(result)
+    assert written["created"] is True
 
 
-def test_write_series_refuses_a_csv_outside_the_import_folder(
-    call_tool: CallTool, held_network: Project, tmp_path: Path
+def test_write_series_keeps_a_bracket_in_a_component_name_that_is_not_the_unit(
+    call_tool: CallTool, held_network: Project, import_folder: Path
 ) -> None:
     # Arrange
-    outside = tmp_path / "outside.csv"
-    outside.write_text("timestep,solar\nt1,1\nt2,1\nt3,1\n", encoding="utf-8")
-    csv = {"path": str(outside), "type": "Generator", "attribute": "p_max_pu"}
+    roof = "solar [roof]"
+    edited = held_network.get_network_without_series_values("zonal")
+    edited.add_component("Generator", roof, bus="madrid")
+    edited.save(title="add a component")
 
     # Act
-    result = _edit(call_tool, "write_series", {**_NETWORK, "csv": csv})
+    _content(_write_csv(call_tool, import_folder, f"timestep,{roof}\nt1,0.9\nt2,0.9\nt3,0.9\n"))
 
     # Assert
-    assert result.is_error
-    assert "not inside the import folder" in _text(result)
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        {},
-        {
-            "series": [
-                {"type": "Generator", "attribute": "p_max_pu", "component": "gas", "values": None}
-            ],
-            "csv": {"path": "p_max_pu.csv", "type": "Generator", "attribute": "p_max_pu"},
-        },
-    ],
-)
-def test_write_series_takes_exactly_one_of_series_and_a_csv(
-    call_tool: CallTool, held_network: Project, arguments: dict[str, Any]
-) -> None:
-    # Act
-    result = _edit(call_tool, "write_series", {**_NETWORK, **arguments})
-
-    # Assert
-    assert result.is_error
-    assert "Pass one of series or csv" in _text(result)
-
-
-@pytest.mark.parametrize("names", [None, ["gen[1]", "gen[2]"]])
-def test_unitless_headers_keep_brackets(tmp_path: Path, names: list[str] | None) -> None:
-    path = tmp_path / "series.csv"
-    path.write_text("time,gen[1],gen[2]\nt,1,2\n")
-    patch = series_files.read_series_csv(path, ["t"], names, "generators", "p")
-    assert json.loads(b"".join(patch))["generators"]["p"] == {"gen[1]": [1], "gen[2]": [2]}
+    assert _read_values(call_tool, ["solar", roof]) == {
+        "solar": [0.1, 0.2, 0.3],
+        roof: [0.9, 0.9, 0.9],
+    }

@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -178,12 +179,19 @@ def test_a_csv_column_of_decimal_numbers_is_refused_as_values(
 
 
 @pytest.mark.parametrize("column", ["solar", 2])
-def test_decimal_commas_are_values_in_a_semicolon_file(tmp_path: Path, column: str | int) -> None:
+def test_a_semicolon_csv_column_of_decimal_comma_numbers_is_refused_as_values(
+    tmp_path: Path, column: str | int
+) -> None:
+    # Arrange
     file = tmp_path / "series.csv"
-    file.write_text("timestep;solar\nt1;0,5\nt2;0,75\n")
-    assert read_csv_labels(file, "timestep") == ["t1", "t2"]
-    with pytest.raises(TimeAxisError, match="Row 2 holds 0,5"):
+    file.write_text("timestep;solar\nt1;0,5\nt2;0,75\nt3;1\n", encoding="utf-8")
+
+    # Act
+    with pytest.raises(TimeAxisError) as refused:
         read_csv_labels(file, column)
+
+    # Assert
+    assert "Row 2 holds 0,5" in str(refused.value)
 
 
 def test_extreme_exponents_keep_their_exact_integrality(tmp_path: Path) -> None:
@@ -324,3 +332,17 @@ def test_a_csv_named_relative_to_the_import_folder_is_read_from_it(tmp_path: Pat
 
     # Assert
     assert labels == ["2030-01-01 00:00"]
+
+
+def test_a_long_cell_that_is_no_number_is_read_at_once(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "axis.csv"
+    file.write_text(f"hour;solar\n1;0,5\n{'1' * 20_000}x;1\n", encoding="utf-8")
+    started = time.monotonic()
+
+    # Act
+    labels = read_csv_labels(file, 1)
+
+    # Assert
+    assert len(labels) == 3
+    assert time.monotonic() - started < 1.0

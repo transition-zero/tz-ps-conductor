@@ -71,12 +71,14 @@ from tz_ps_models import (
     Referrer,
     RunMethod,
     StoredVersionInput,
+    TimestepGapsWarning,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnresolvedReference,
     UnscaledInvestmentWarning,
     VersionId,
     VersionInfo,
+    find_gaps,
     get_series_fields,
     list_dependents,
     list_referrers,
@@ -143,7 +145,7 @@ from tz_ps_conductor.network_file_formats import (
 )
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.read_limits import ReadLimits
-from tz_ps_conductor.timestep_slices import TimestepGapsWarning, build_kept_indices, find_gaps
+from tz_ps_conductor.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -1417,7 +1419,18 @@ class Network:
         kept = build_kept_indices(self._model.timesteps, keep)
         if len(kept) == len(self._model.timesteps):
             return
-        hours_before = self._model.calculate_money_hours()
+        kept_weightings = build_kept_snapshot_weightings(self._model.snapshot_weightings, kept)
+        kept_timesteps = tuple(self._model.timesteps[index] for index in kept)
+        # Before the cut, so a warning filter that raises one leaves the network whole.
+        preview: NetworkModel = self._model.model_copy(
+            update={"timesteps": kept_timesteps, "snapshot_weightings": kept_weightings}
+        )
+        if found := preview.find_part_year_investment():
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        if unscaled := preview.find_unscaled_investment(self._model.calculate_money_hours()):
+            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
+        if gaps := find_gaps(kept):
+            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
         kept_indices = np.asarray(kept, dtype=np.intp)
         for component in self._model.components:
             for parameter in component.parameters:
@@ -1427,17 +1440,9 @@ class Network:
                 component.set_parameter(
                     parameter.model_copy(update={"values": values}), check_capability=False
                 )
-        self._model.snapshot_weightings = build_kept_snapshot_weightings(
-            self._model.snapshot_weightings, kept
-        )
-        self._model.timesteps = tuple(self._model.timesteps[index] for index in kept)
+        self._model.snapshot_weightings = kept_weightings
+        self._model.timesteps = kept_timesteps
         self._model.clear_results()
-        if found := self._model.find_part_year_investment():
-            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
-        if unscaled := self._model.find_unscaled_investment(hours_before):
-            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
-        if gaps := find_gaps(kept):
-            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""

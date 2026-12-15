@@ -195,6 +195,40 @@ def test_an_edit_that_writes_nothing_answers_the_version_it_read(
     assert _name(unchanged) == (1, "Build the zones", False)
 
 
+def _lose_each_version_from_the_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As a warehouse that keeps one version lists only the newer version once another
+    write lands between an edit's write and its answer."""
+    monkeypatch.setattr(Project, "list_versions", lambda self, network, **filters: [])
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "set_timesteps",
+        "slice_timesteps",
+        "update_constraints",
+        "write_series",
+        "add_components",
+        "update_components",
+        "remove_components",
+        "copy_component_values",
+    ],
+)
+def test_an_edit_answers_the_version_its_write_returned_when_the_listing_lost_it(
+    call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    # Arrange
+    _lose_each_version_from_the_listing(monkeypatch)
+
+    # Act
+    saved = _content(
+        _edit(call_tool, tool, {**_NETWORK, **_EDITS[tool], "title": "Try a smaller system"})
+    )
+
+    # Assert
+    assert _name(saved) == (2, "Try a smaller system", False)
+
+
 def test_each_read_marks_a_version_number_that_two_versions_hold(
     call_tool: CallTool, two_versions_of_one_number: tuple[str, str]
 ) -> None:

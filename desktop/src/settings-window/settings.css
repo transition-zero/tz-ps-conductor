@@ -135,6 +135,10 @@ legend {
 	color: var(--muted-foreground);
 }
 
+.row > .beside {
+	color: var(--muted-foreground);
+}
+
 .hint[hidden],
 .muted[hidden] {
 	display: none;

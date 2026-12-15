@@ -194,10 +194,17 @@ function changes(): Partial<OwnedSettings> {
 	if (backoffRate.value !== shownBackoffRate) {
 		changed["durable.backoff_rate"] = backoffRate.valueAsNumber;
 	}
-	if (aiClients.checked !== shownAiClients) {
+	// A checkbox shows a refused value as unticked, so a save writes what it shows.
+	if (
+		aiClients.checked !== shownAiClients ||
+		typeof view.settings["mcp.enabled"] !== "boolean"
+	) {
 		changed["mcp.enabled"] = aiClients.checked;
 	}
-	if (aiDeletes.checked !== shownAiDeletes) {
+	if (
+		aiDeletes.checked !== shownAiDeletes ||
+		typeof view.settings["mcp.allow_deletes"] !== "boolean"
+	) {
 		changed["mcp.allow_deletes"] = aiDeletes.checked;
 	}
 	for (const [key, value] of Object.entries(stagedGurobi)) {
@@ -223,9 +230,17 @@ function showMessage(
 		return;
 	}
 	const messageId = `${controlId}-message`;
+	// The first call reads the description the page gives the control, before any message.
+	target.dataset.ownDescription ??=
+		target.getAttribute("aria-describedby") ?? "";
+	const ownDescription = target.dataset.ownDescription;
 	if (message === undefined) {
 		target.removeAttribute("aria-invalid");
-		target.removeAttribute("aria-describedby");
+		if (ownDescription) {
+			target.setAttribute("aria-describedby", ownDescription);
+		} else {
+			target.removeAttribute("aria-describedby");
+		}
 		return;
 	}
 	if (kind === "error") {
@@ -233,7 +248,10 @@ function showMessage(
 	} else {
 		target.removeAttribute("aria-invalid");
 	}
-	target.setAttribute("aria-describedby", messageId);
+	target.setAttribute(
+		"aria-describedby",
+		ownDescription ? `${messageId} ${ownDescription}` : messageId,
+	);
 	const holder = document.createElement("span");
 	holder.className = "message";
 	const spoken = document.createElement("span");
@@ -537,7 +555,6 @@ function showReadOnly(): void {
 
 function renderAiClients(): void {
 	element("ai-deletes-row").hidden = !aiClients.checked;
-	element("ai-deletes-hint").hidden = !aiClients.checked;
 	const url = view.mcpUrl;
 	element("mcp-connect").hidden = !aiClients.checked || url === undefined;
 	element("mcp-down").hidden = !aiClients.checked || url !== undefined;

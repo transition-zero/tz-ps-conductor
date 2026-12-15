@@ -3,10 +3,10 @@ from __future__ import annotations
 import calendar
 import csv
 import io
+import itertools
 import re
 from collections import Counter
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -28,8 +28,8 @@ _DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DATE_LIKE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?")
 _TIMESTEP_HEADER = re.compile(r"^timesteps?$", re.IGNORECASE)
 _GUARDED = re.compile(r"^'+[=+\-@\t\r\n]")
-_NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
-_DECIMAL_COMMA = re.compile(r"^[+-]?(\d+,?\d*|,\d+)([eE][+-]?\d+)?$")
+_NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+_DECIMAL_COMMA = re.compile(r"^[+-]?(\d+(,\d*)?|,\d+)([eE][+-]?\d+)?$")
 
 
 class Connector(StrEnum):
@@ -188,8 +188,9 @@ def build_span_labels(span: TimeSpan) -> list[str]:
 
 
 def read_csv_labels(file: Path, column: str | int) -> list[str]:
-    with open_csv_rows(file) as (delimiter, numbered):
-        rows = list(numbered)
+    text = _read_csv_text(file)
+    delimiter = _parse_delimiter(text)
+    rows = _parse_csv_rows(text, delimiter)
     if not rows:
         raise TimeAxisError("The file holds no labels.")
     index = _get_column_index(rows[0][1], column, max(len(cells) for _, cells in rows))
@@ -201,42 +202,20 @@ def read_csv_labels(file: Path, column: str | int) -> list[str]:
     return labels
 
 
-@contextmanager
-def open_csv_rows(file: Path) -> Iterator[tuple[str, Iterator[tuple[int, list[str]]]]]:
-    """Read one CSV record at a time, excluding blank records at the end."""
+def _read_csv_text(file: Path) -> str:
+    path = str(file)
     if not file.is_file():
-        raise TimeAxisError(f"no CSV file at {file}")
+        raise TimeAxisError(f"no CSV file at {path}")
     try:
         with file.open(encoding="utf-8-sig", newline="") as stream:
-            sample = stream.read(4096)
-            if sample and not sample.endswith(("\r", "\n")):
-                sample += stream.readline()
-            delimiter = _parse_delimiter(sample)
-            stream.seek(0)
-            reader = csv.reader(stream, delimiter=delimiter)
-
-            def iterate_rows() -> Iterator[tuple[int, list[str]]]:
-                blank = 0
-                for number, cells in enumerate(reader, start=1):
-                    if reader.line_num > _MAX_CSV_LINES:
-                        raise TimeAxisError(
-                            f"At most {MAX_TIMESTEPS:,} timesteps; the file has more rows."
-                        )
-                    if all(not cell.strip() for cell in cells):
-                        blank += 1
-                        continue
-                    for skipped in range(number - blank, number):
-                        yield skipped, []
-                    blank = 0
-                    yield number, cells
-
-            yield delimiter, iterate_rows()
-    except csv.Error as failure:
-        raise TimeAxisError(f"Could not parse {file} as CSV: {failure}.") from failure
+            lines = list(itertools.islice(stream, _MAX_CSV_LINES + 1))
     except UnicodeError as failure:
-        raise TimeAxisError(f"Could not read {file} as text.") from failure
+        raise TimeAxisError(f"Could not read {path} as text.") from failure
     except PermissionError as failure:
-        raise TimeAxisError(f"This server cannot read {file}.") from failure
+        raise TimeAxisError(f"This server cannot read {path}.") from failure
+    if len(lines) > _MAX_CSV_LINES:
+        raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has more rows.")
+    return "".join(lines)
 
 
 def _parse_step(span: TimeSpan) -> tuple[int, StepUnit]:
@@ -405,7 +384,19 @@ def _find_moment(
         return None
 
 
+def _parse_csv_rows(text: str, delimiter: str) -> list[tuple[int, list[str]]]:
+    rows = [
+        (number, cells)
+        for number, cells in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter), start=1)
+    ]
+    while rows and all(not cell.strip() for cell in rows[-1][1]):
+        rows.pop()
+    return rows
+
+
 def _parse_delimiter(text: str) -> str:
+    # A semicolon splits the file only when every row splits evenly and a cell
+    # reads as a number, which is how the page reads a decimal comma.
     sample = "\n".join(line for line in text.splitlines() if line.strip())
     try:
         guess = csv.Sniffer().sniff(sample[:4096], delimiters=",;\t|").delimiter
@@ -417,7 +408,7 @@ def _parse_delimiter(text: str) -> str:
 
 
 def _parse_cell(row: list[str], index: int) -> str:
-    return normalise_cell(row[index].strip()) if index < len(row) else ""
+    return _normalise_cell(row[index].strip()) if index < len(row) else ""
 
 
 def _is_header(first: str, second: str | None, below: Sequence[str], *, semicolon: bool) -> bool:
@@ -444,7 +435,7 @@ def _validate_no_decimal_column(body: Sequence[tuple[int, str]], *, semicolon: b
     if not all(_is_number(cell, semicolon=semicolon) for _, cell in body):
         return
     for number, cell in body:
-        value = Decimal(cell.replace(",", "."))
+        value = Decimal(cell.replace(",", ".") if semicolon else cell)
         if value != value.to_integral_value():
             raise TimeAxisError(
                 f"Row {number} holds {cell}, and each cell of the column is a number, so "
@@ -522,5 +513,5 @@ def _parse_column_labels(
     return labels
 
 
-def normalise_cell(text: str) -> str:
+def _normalise_cell(text: str) -> str:
     return text[1:] if _GUARDED.match(text) else text
