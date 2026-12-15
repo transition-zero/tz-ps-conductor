@@ -42,9 +42,11 @@ export const PYTHONS: Record<string, Pin> = {
 	},
 };
 
+// The v1.0.1 release does not exist yet, so every SHA-256 below is still v1.0.0's and
+// fails the payload build; read the real digests from the release and replace them.
 const TZ_HIGHS_RELEASE =
-	"https://github.com/transition-zero/TZ-HiGHS/releases/download/v1.0.0";
-const TZ_HIGHS_VERSION = "1.0.0%2Bhighs1.16.0";
+	"https://github.com/transition-zero/TZ-HiGHS/releases/download/v1.0.1";
+const TZ_HIGHS_VERSION = "1.0.1%2Bhighs1.16.0";
 
 function tzHighsPins(
 	highspy: [string, string],
