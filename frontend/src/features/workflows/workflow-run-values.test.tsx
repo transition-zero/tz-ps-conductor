@@ -712,5 +712,6 @@ test("does not open the values dialog for a refused Run from once the editor is 
 
 	// Assert
 	await screen.findByRole("button", { name: "Run" });
-	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Run raise-gas" })).toBeNull();
+	expect(await screen.findByText("Could not start the run")).toBeVisible();
 });
