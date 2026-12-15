@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+import pickle
 from typing import Any
 
 import pytest
@@ -183,6 +185,31 @@ class TestANetworkHoldsItsDimensions:
 
         # Assert
         assert network.status is NetworkStatus.SUCCEEDED
+
+
+class TestADimensionCannotChangeInPlace:
+    def test_the_label_data_takes_no_write(self) -> None:
+        dimension = _build_scenarios()
+
+        with pytest.raises(TypeError):
+            dimension.data["weight"] = (0.9, 0.9)
+        with pytest.raises(TypeError):
+            dimension.data.update(weight=(0.9, 0.9))
+        with pytest.raises(TypeError):
+            del dimension.data["weight"]
+
+        assert dimension == _build_scenarios()
+
+    def test_equal_dimensions_have_one_hash(self) -> None:
+        assert hash(_build_scenarios()) == hash(_build_scenarios())
+        assert hash(_build_scenarios()) != hash(_build_scenarios((0.5, 0.5)))
+
+    def test_a_copy_and_a_pickle_give_the_dimension_back(self) -> None:
+        dimension = _build_scenarios()
+
+        assert copy.deepcopy(dimension) == dimension
+        assert pickle.loads(pickle.dumps(dimension)) == dimension  # noqa: S301
+        assert pickle.loads(pickle.dumps(dimension)).data == {"weight": (0.4, 0.6)}  # noqa: S301
 
 
 class TestTheDimensionRules:

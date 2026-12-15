@@ -14,6 +14,8 @@ from tz_ps_datawarehouse import (
     DerivedValuesChange,
     NetworkWarehouse,
     ProjectWarehouse,
+    SeriesChange,
+    SeriesChangeRefusedError,
     SnapshotWeightingsChange,
     TimestepsChange,
 )
@@ -27,14 +29,19 @@ from tz_ps_models import (
     NetworkDimension,
     NetworkKey,
     NetworkModel,
+    ObjectKey,
     Parameter,
     ParameterType,
     ProjectModel,
+    SeriesIdentity,
     SeriesSupport,
     ValueKind,
     ValueType,
 )
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_ports import StoredObject
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.series_parquet import write_series_parquet
 
 FRAMEWORK = "stochastic_fw"
 
@@ -259,6 +266,75 @@ class TestAStoredNetworkWithDimensions:
             if parameter["attribute"] == "marginal_cost[scenario=high]"
         )
         assert generator["values"] == [100.0]
+
+
+def _write_series(warehouse: NetworkWarehouse, attribute: str, count: int) -> None:
+    parquet = StoredObject(InMemoryObjectStore(), ObjectKey("upload/a-request/series.parquet"))
+    series = {SeriesIdentity("Generator", "gas", attribute): tuple(float(i) for i in range(count))}
+    write_series_parquet(parquet, series)
+    warehouse.write_series(KEY, SeriesChange(parquet), "write a series")
+
+
+class TestASeriesChangeThatWritesAMember:
+    @pytest.mark.usefixtures("needs_series")
+    def test_a_member_of_a_label_the_network_holds_is_written(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Act
+        _write_series(warehouse, "marginal_cost[scenario=high]", count)
+
+        # Assert
+        held = _values_of(warehouse.get_version(KEY).network)
+        assert held["marginal_cost[scenario=high]"] == tuple(float(i) for i in range(count))
+
+    @pytest.mark.parametrize(
+        ("attribute", "reason"),
+        [
+            (
+                "marginal_cost[scenario=nope]",
+                "names the label 'nope', which the dimension 'scenario' does not hold",
+            ),
+            (
+                "marginal_cost[scenario=low,scenario=high]",
+                "is not a member name the network can hold",
+            ),
+            (
+                "marginal_cost[scenario=low,region=north]",
+                "is not a member name the network can hold",
+            ),
+        ],
+        ids=["unknown-label", "dimension-twice", "unknown-dimension"],
+    )
+    def test_a_member_the_network_cannot_hold_is_refused_and_nothing_is_written(
+        self, warehouse: NetworkWarehouse, count: int, attribute: str, reason: str
+    ) -> None:
+        # Arrange
+        before = warehouse.get_record(KEY).version.version_id
+
+        # Act
+        with pytest.raises(SeriesChangeRefusedError) as raised:
+            _write_series(warehouse, attribute, count)
+
+        # Assert
+        assert [(refused.identifier, refused.reason) for refused in raised.value.refused] == [
+            (f"Generator.gas.{attribute}", reason)
+        ]
+        assert warehouse.get_record(KEY).version.version_id == before
+
+    def test_a_member_is_refused_while_the_network_holds_no_dimension(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        warehouse.update(KEY, _build_network(count), "drop the scenarios")
+
+        # Act
+        with pytest.raises(SeriesChangeRefusedError) as raised:
+            _write_series(warehouse, "marginal_cost[scenario=high]", count)
+
+        # Assert
+        assert raised.value.refused[0].reason == (
+            "names the dimension 'scenario', which the network does not hold"
+        )
 
 
 def test_a_network_stored_with_no_dimension_reads_with_none(

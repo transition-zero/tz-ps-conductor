@@ -54,6 +54,7 @@ from tz_ps_models import (
     ExtendedFloat,
     FloatArray,
     GroupedValues,
+    InvalidDimensionsError,
     NetworkDimension,
     NetworkDocument,
     NetworkExport,
@@ -2194,7 +2195,7 @@ class Project:
             )
         network.model.validate_snapshot_weightings()
         network.model.validate_dimensions()
-        self._projects.dimension_limits.validate_label_counts(network.dimensions)
+        self._validate_changed_label_counts(network, parent_version_id)
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
@@ -2220,6 +2221,28 @@ class Project:
         network._set_saved_version(info)
         network._set_projects(self._projects)
         return info
+
+    def _validate_changed_label_counts(
+        self, network: Network, parent_version_id: VersionId | None
+    ) -> None:
+        """The limit refuses a change of the dimensions only: a network stored above a
+        limit lowered since must still save an edit that leaves its dimensions alone."""
+        limits = self._projects.dimension_limits
+        try:
+            limits.validate_label_counts(network.dimensions)
+        except InvalidDimensionsError:
+            if not self._holds_dimensions(network, parent_version_id):
+                raise
+
+    def _holds_dimensions(self, network: Network, version_id: VersionId | None) -> bool:
+        key = NetworkKey(project=self.name, name=network.name)
+        if version_id is None or not self._warehouse.networks.exists(key):
+            return False
+        stored = self._warehouse.networks.get_document(key, version_id=version_id).document
+        held = tuple(
+            NetworkDimension.model_validate(each) for each in stored.get("dimensions") or ()
+        )
+        return held == network.dimensions
 
     def _write(
         self,

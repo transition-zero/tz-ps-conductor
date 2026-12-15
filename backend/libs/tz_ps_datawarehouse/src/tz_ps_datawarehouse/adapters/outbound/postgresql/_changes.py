@@ -710,6 +710,7 @@ def _build_parent_skeleton(parent: VersionAt, components: Iterable[ComponentKey]
     return {
         "framework_name": parent.row.framework_name,
         "timesteps": list(parent.row.timesteps),
+        "dimensions": parent.row.dimensions or [],
         "components": [
             {"component_type": key.component_type, "name": key.name} for key in components
         ],

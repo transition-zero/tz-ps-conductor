@@ -873,12 +873,6 @@ class NetworkModel(NamedModel):
         framework = self._find_framework()
         return () if framework is None else framework.dimension_types
 
-    def find_member_problem(self, attribute: str) -> str | None:
-        """What stops this network holding ``attribute`` as a member: a dimension it does
-        not hold, or a label that dimension does not hold. None for a name that is no
-        member."""
-        return find_member_problem(attribute, self.dimensions, self.dimension_types)
-
     def validate_dimensions(self) -> None:
         """Raises InvalidDimensionsError for a held dimension that breaks a rule. A stored
         network loads whatever it holds, so a save makes this check."""

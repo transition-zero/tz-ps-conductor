@@ -21,6 +21,7 @@ from tz_ps_conductor.project import Project
 _ERRORS: dict[str, type[Exception]] = {
     "InvalidDimensionsError": models_errors.InvalidDimensionsError,
     "InvalidNetworkValuesError": models_errors.InvalidNetworkValuesError,
+    "SeriesChangeRefusedError": warehouse_errors.SeriesChangeRefusedError,
     "ValueCountError": models_errors.ValueCountError,
     "ValueShapeError": models_errors.ValueShapeError,
     "VersionConflictError": warehouse_errors.VersionConflictError,
@@ -158,6 +159,13 @@ def scenarios_given_a_label_limit(
     clear_dependencies()
 
 
+@given("the scenarios network is loaded again as the one edited")
+@when("the scenarios network is loaded again as the one edited")
+def scenarios_given_the_network_is_loaded(scenarios_context: ScenariosContext) -> None:
+    assert not scenarios_context.errors, scenarios_context.errors
+    scenarios_context.network = _stored_of(scenarios_context)
+
+
 @given(parsers.re(r"the scenarios call (?P<call>.+) was made$"))
 def scenarios_given_a_call(scenarios_context: ScenariosContext, call: str) -> None:
     _run(scenarios_context, call)
@@ -187,8 +195,9 @@ def scenarios_then_the_call_is_refused(
     assert len(scenarios_context.errors) == 1, scenarios_context.errors
     error = scenarios_context.errors[0]
     assert type(error) is _ERRORS[error_name], error
+    text = f"{error} {getattr(error, 'refused', '')}"
     for name in re.findall(r'"([^"]*)"', names or ""):
-        assert name in str(error)
+        assert name in text, text
 
 
 @then(parsers.parse('the scenarios call answers a new version titled "{title}"'))

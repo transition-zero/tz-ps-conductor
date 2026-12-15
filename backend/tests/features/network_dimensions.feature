@@ -115,6 +115,49 @@ Feature: A network holds stochastic scenarios
     When the scenarios call net.save(title="Too many") is made
     Then the scenarios call is refused with InvalidDimensionsError naming "scenario.labels", "3 labels", "2 at most"
 
+  Scenario: A network above a lowered limit still saves an edit that leaves its labels alone
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios network is saved
+    And the server takes 1 labels in a dimension at most
+    And the scenarios network is loaded again as the one edited
+    When the scenarios call net.get_component_handle("Generator", "gas").set(p_nom=120.0) is made
+    And the scenarios call net.save(title="Raise the capacity") is made
+    Then the stored network has 2 version
+    And the stored network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+
+  Scenario: A network above a lowered limit takes no change of its labels
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios network is saved
+    And the server takes 1 labels in a dimension at most
+    When the scenarios call project.update_dimensions("n", scenarios(low=("Low", 0.5), high=("Higher", 0.5)), title="Rename") is made
+    Then the scenarios call is refused with InvalidDimensionsError naming "scenario.labels", "2 labels", "1 at most"
+    And the stored network has 1 version
+
+  Scenario: A member whose label is not a key is refused for its label
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    When the scenarios call net.get_component_handle("Generator", "gas").set_member("marginal_cost", 5.0, scenario="High Case") is made
+    Then the scenarios call is refused with ValueShapeError naming "names the label 'High Case', which the dimension 'scenario' does not hold"
+
+  Scenario: A member of a dimension the framework does not declare is refused for its dimension
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    When the scenarios call net.get_component_handle("Generator", "gas").set_member("marginal_cost", 5.0, region="north") is made
+    Then the scenarios call is refused with ValueShapeError naming "names 'region', and a PyPSA network takes no such dimension"
+
+  Scenario: A series write of a member that names an unknown label is refused
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios network is saved
+    When the scenarios call project.write_series("n", {"generators": {"marginal_cost[scenario=nope]": {"gas": [1.0, 2.0, 3.0]}}}, title="Write a member") is made
+    Then the scenarios call is refused with SeriesChangeRefusedError naming "marginal_cost[scenario=nope]", "'nope'"
+    And the stored network has 1 version
+
+  Scenario: A series write of a member the network holds is saved
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios network is saved
+    When the scenarios call project.write_series("n", {"generators": {"marginal_cost[scenario=high]": {"gas": [1.0, 2.0, 3.0]}}}, title="Write a member") is made
+    And the scenarios network is loaded again as the one edited
+    And the scenarios call net.save(title="Save again") is made
+    Then the generator "gas" reads marginal_cost[scenario=high] as (1.0, 2.0, 3.0)
+
   Scenario: A port family name still reads as before
     Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
     And the scenarios network holds bus "b"

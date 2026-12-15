@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
-from typing import Final, NamedTuple
+from typing import Any, Final, NamedTuple, NoReturn, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from tz_ps_models.attribute_names import MemberName, find_member_name
 from tz_ps_models.types import StorableText
@@ -42,13 +42,42 @@ class DimensionLabel(BaseModel):
     name: StorableText
 
 
+class _HeldData(dict[str, tuple[float, ...]]):
+    """A dimension's data, which takes no write. A dimension is replaced whole through
+    ``NetworkModel.set_dimensions``, which drops the results; a write in place would keep
+    them."""
+
+    def _refuse(self, *args: Any, **kwargs: Any) -> NoReturn:
+        raise TypeError("a dimension's data cannot change in place; set the dimensions again")
+
+    __setitem__ = __delitem__ = _refuse
+    clear = pop = popitem = setdefault = update = __ior__ = _refuse
+
+    def __hash__(self) -> int:  # type: ignore[override]
+        return hash(tuple(sorted(self.items())))
+
+    def __copy__(self) -> Self:
+        return self
+
+    def __deepcopy__(self, memo: Mapping[int, Any]) -> Self:
+        return self
+
+    def __reduce__(self) -> tuple[type[_HeldData], tuple[dict[str, tuple[float, ...]]]]:
+        return (type(self), (dict(self),))
+
+
 class NetworkDimension(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: StorableText
     labels: tuple[DimensionLabel, ...]
-    data: dict[str, tuple[float, ...]] = Field(default_factory=dict)
+    data: dict[str, tuple[float, ...]] = Field(default_factory=dict, validate_default=True)
     """Numbers held for the labels, one for each label in the labels' order, by name."""
+
+    @field_validator("data", mode="after")
+    @classmethod
+    def _hold_data(cls, data: dict[str, tuple[float, ...]]) -> dict[str, tuple[float, ...]]:
+        return _HeldData(data)
 
     def find_label(self, key: str) -> DimensionLabel | None:
         return next((label for label in self.labels if label.key == key), None)
@@ -98,14 +127,43 @@ def find_member_problem(
     member = find_declared_member_name(name, declared)
     if member is None:
         return None
+    return find_coordinates_problem(member.coordinates, dimensions)
+
+
+def find_coordinates_problem(
+    coordinates: Iterable[tuple[str, str]], dimensions: Sequence[NetworkDimension]
+) -> str | None:
+    """The first dimension of ``coordinates`` that ``dimensions`` does not hold, or the
+    first label its dimension does not hold."""
     held = {dimension.name: dimension for dimension in dimensions}
-    for dimension_name, key in member.coordinates:
+    for dimension_name, key in coordinates:
         dimension = held.get(dimension_name)
         if dimension is None:
             return f"names the dimension {dimension_name!r}, which the network does not hold"
         if dimension.find_label(key) is None:
             return f"names the label {key!r}, which the dimension {dimension_name!r} does not hold"
     return None
+
+
+def find_written_member_problem(
+    name: str, dimensions: Sequence[NetworkDimension], declared: Iterable[DimensionType]
+) -> str | None:
+    """What stops a write of ``name`` to a network that holds ``dimensions``. Stricter
+    than ``find_member_problem``: a name that puts a declared dimension in brackets and is
+    not a member in full is refused too, because a later save could not read it as one."""
+    if "[" not in name:
+        return None
+    names = {dimension_type.name for dimension_type in declared}
+    member = find_member_name(name)
+    if member is None:
+        written = re.findall(r"[\[,]([^=,\[\]]*)=", name)
+        is_meant_as_a_member = any(dimension in names for dimension in written)
+    else:
+        named = {dimension for dimension, _ in member.coordinates}
+        if named <= names:
+            return find_member_problem(name, dimensions, declared)
+        is_meant_as_a_member = bool(named & names)
+    return "is not a member name the network can hold" if is_meant_as_a_member else None
 
 
 def find_declared_member_name(name: str, declared: Iterable[DimensionType]) -> MemberName | None:

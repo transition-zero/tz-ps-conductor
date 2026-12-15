@@ -15,7 +15,7 @@ from tz_ps_models import (
     get_series_fields,
 )
 from tz_ps_models.attribute_names import build_member_name
-from tz_ps_models.dimensions import find_declared_member_name
+from tz_ps_models.dimensions import find_coordinates_problem, find_declared_member_name
 from tz_ps_models.errors import AttributeCollisionError, ValueCountError
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
@@ -193,12 +193,12 @@ class ComponentHandle(Generic[_ComponentT_co]):
         if not is_series_value(value) and (isinstance(value, bool) or not isinstance(value, Real)):
             return "takes a number or a series for a label"
         model = self._network.model
-        if find_declared_member_name(name, model.dimension_types) is None:
-            dimensions = ", ".join(repr(dimension) for dimension in coordinates)
-            return (
-                f"names {dimensions}, and a {model.framework_name} network takes no such dimension"
-            )
-        return model.find_member_problem(name)
+        declared = {dimension_type.name for dimension_type in model.dimension_types}
+        undeclared = ", ".join(repr(name) for name in coordinates if name not in declared)
+        if undeclared:
+            framework = self._network.framework.name
+            return f"names {undeclared}, and a {framework} network takes no such dimension"
+        return find_coordinates_problem(coordinates.items(), model.dimensions)
 
     def _validate_numeric_attributes(
         self, attributes: Mapping[str, object]
