@@ -107,23 +107,18 @@ export function WorkflowFrameHeader({
 		lead = <Slot value={node.condition ?? undefined} tone="condition" />;
 	}
 	return (
-		<div className="flex items-start gap-3 py-2">
-			<div className="grid min-w-0 flex-1 gap-1">
-				<span className="flex min-h-7 min-w-0 flex-wrap items-center gap-1.5">
-					<WorkflowStepIcon tone="node" icon={FRAME_ICONS[node.kind]} />
-					<b className="text-sm">{label}</b>
-					{lead}
-				</span>
-				{detail !== undefined && (
-					<span className="flex min-w-0 flex-wrap items-center gap-1.5 ps-8">
-						{detail}
-					</span>
-				)}
-				{more}
-			</div>
-			<span className="flex h-7 shrink-0 items-center font-mono text-xs text-foreground-faint">
-				{node.id}
+		<div className="grid min-w-0 gap-1 py-2">
+			<span className="flex min-h-7 min-w-0 flex-wrap items-center gap-1.5">
+				<WorkflowStepIcon tone="node" icon={FRAME_ICONS[node.kind]} />
+				<b className="text-sm">{label}</b>
+				{lead}
 			</span>
+			{detail !== undefined && (
+				<span className="flex min-w-0 flex-wrap items-center gap-1.5 ps-8">
+					{detail}
+				</span>
+			)}
+			{more}
 		</div>
 	);
 }

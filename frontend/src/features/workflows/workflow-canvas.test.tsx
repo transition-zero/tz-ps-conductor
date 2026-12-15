@@ -4,6 +4,7 @@ import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workfl
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { clipEvery } from "@/test/clipping";
 import {
 	act,
 	renderWithRouter,
@@ -41,14 +42,13 @@ beforeEach(() => {
 	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", RAISE_GAS)));
 });
 
-test("draws each step as a pill with its label, values and id", async () => {
+test("draws each step as a pill with its label and values", async () => {
 	// Act
 	await open();
 
 	// Assert
 	const load = await pill("Load step load");
 	expect(within(load).getByText("base")).toBeVisible();
-	expect(within(load).getByText("load")).toBeVisible();
 	const raise = await pill("Change step raise");
 	for (const text of ["loop input", "Generator", "gas", "add", "20", "to"])
 		expect(within(raise).getByText(text)).toBeVisible();
@@ -59,6 +59,68 @@ test("draws each step as a pill with its label, values and id", async () => {
 	const save = await pill("Save step save");
 	expect(within(save).getByText("as new version of")).toBeVisible();
 	expect(within(save).getByText("base")).toBeVisible();
+});
+
+const precedes = (before: Element, after: Element) =>
+	(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !==
+	0;
+
+test("shows each node's id before its pill or frame, outside it", async () => {
+	// Act
+	await open();
+
+	// Assert
+	for (const [name, id] of [
+		["Load step load", "load"],
+		["Loop until raise-loop", "raise-loop"],
+		["Save step save", "save"],
+	] as const) {
+		const item = await pill(name);
+		const shown = screen.getByText(id, { selector: "[data-slot=node-id] *" });
+		expect(shown).toBeVisible();
+		expect(item).not.toContainElement(shown);
+		expect(precedes(shown, item)).toBe(true);
+	}
+});
+
+test("shows a nested node's id inside its frame, before its pill", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const frame = await pill("Loop until raise-loop");
+	const solve = within(frame).getByRole("treeitem", {
+		name: "Solve step solve",
+	});
+	const shown = within(frame).getByText("solve", {
+		selector: "[data-slot=node-id] *",
+	});
+	expect(solve).not.toContainElement(shown);
+	expect(precedes(shown, solve)).toBe(true);
+});
+
+const LONG_ID = "raise-the-gas-price-until-the-network-solves";
+
+test("cuts a long id short and shows it in full on hover", async () => {
+	// Arrange
+	serveSteps([{ kind: "step", id: LONG_ID, step: "workflow.solve" }]);
+	clipEvery(HTMLSpanElement);
+	await open();
+	await pill(`Solve step ${LONG_ID}`);
+	const shown = screen.getByText(LONG_ID, {
+		selector: "[data-slot=node-id] *",
+	});
+
+	// Act
+	await userEvent.hover(shown);
+
+	// Assert
+	expect(shown).toHaveClass("truncate");
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(LONG_ID),
+	);
 });
 
 test("colours a step's icon by its kind", async () => {
@@ -702,7 +764,7 @@ test("selects a frame", async () => {
 
 	// Act
 	await userEvent.click(
-		within(await pill("Loop until raise-loop")).getByText("raise-loop"),
+		within(await pill("Loop until raise-loop")).getByText("Loop until"),
 	);
 
 	// Assert
