@@ -18,6 +18,8 @@ export function WorkflowNetworkChoice({
 	onPickNetwork,
 	onNewName,
 	className,
+	invalid,
+	describedBy,
 	children,
 }: {
 	id?: string;
@@ -28,6 +30,8 @@ export function WorkflowNetworkChoice({
 	// Takes a name typed in for a network the project does not hold, and lists none it does.
 	onNewName?: (network: { project: string; name: string }) => void;
 	className?: string;
+	invalid?: boolean;
+	describedBy?: string;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -64,6 +68,8 @@ export function WorkflowNetworkChoice({
 						}
 			}
 			className={className}
+			invalid={invalid}
+			describedBy={describedBy}
 			groups={[
 				{
 					heading: t`Inputs`,

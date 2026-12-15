@@ -155,6 +155,9 @@ export const VALUE_CHIP_CLASS =
 
 export const EMPTY_VALUE_CHIP_CLASS = "border-dashed text-foreground-faint";
 
+// A chip whose value a problem names, as mockup 07 draws it.
+export const PROBLEM_CHIP_CLASS = "border-destructive text-destructive";
+
 export const INPUT_STEMS = { network: "network", value: "value" } as const;
 
 // The order the Step tab's How offers them in, as mockup 04 draws it.

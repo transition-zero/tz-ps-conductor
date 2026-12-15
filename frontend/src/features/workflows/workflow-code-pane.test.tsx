@@ -5,8 +5,9 @@ import {
 	getGetWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { delay, HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { holdTimers } from "@/test/held-timers";
 import {
 	act,
 	renderWithRouter,
@@ -69,6 +70,9 @@ const changeDraft = (form: WorkflowForm) =>
 		}),
 	);
 
+// The canvas shows the refusal under its step too.
+const codePane = () => screen.findByRole("tabpanel");
+
 const line = (text: string) =>
 	screen.getAllByText(
 		(_, element) =>
@@ -84,10 +88,6 @@ const withRaiseBy = (amount: number): WorkflowForm =>
 beforeEach(() => {
 	checks = 0;
 	server.use(getGetWorkflowMockHandler(storedWorkflow("raise-gas", RAISE_GAS)));
-});
-
-afterEach(() => {
-	vi.useRealTimers();
 });
 
 test("shows the code the check writes, highlighted", async () => {
@@ -177,7 +177,9 @@ test("keeps the refusal out of the listing's scroll", async () => {
 	changeDraft(withRaiseBy(30));
 
 	// Assert
-	const refusal = await screen.findByText("Amount needs a number.");
+	const refusal = await within(await codePane()).findByText(
+		"Amount needs a number.",
+	);
 	const listing = line('    load_output = load(base, id="load")')?.closest(
 		"[data-slot=scroll-area-viewport]",
 	);
@@ -212,7 +214,11 @@ test("scrolls only the listing to the marked lines, again when the code changes"
 	expect(scrolled.mock.contexts.every((element) => element === viewport)).toBe(
 		true,
 	);
-	expect(intoView).not.toHaveBeenCalled();
+	expect(
+		intoView.mock.contexts.filter((element) =>
+			viewport?.contains(element as Node),
+		),
+	).toEqual([]);
 	scrolled.mockRestore();
 	Element.prototype.scrollIntoView = scrollIntoView;
 });
@@ -256,7 +262,9 @@ test("shows the refusal above the out-of-date code", async () => {
 	changeDraft(withRaiseBy(30));
 
 	// Assert
-	expect(await screen.findByText("Amount needs a number.")).toBeVisible();
+	expect(
+		await within(await codePane()).findByText("Amount needs a number."),
+	).toBeVisible();
 	expect(
 		screen.getByText("Out of date: the code from before the last change."),
 	).toBeVisible();
@@ -290,7 +298,9 @@ test("shows a first refusal with no code", async () => {
 	await openDraft();
 
 	// Assert
-	expect(await screen.findByText("Amount needs a number.")).toBeVisible();
+	expect(
+		await within(await codePane()).findByText("Amount needs a number."),
+	).toBeVisible();
 	expect(
 		screen.queryByText("Out of date: the code from before the last change."),
 	).toBeNull();
@@ -319,12 +329,17 @@ test("offers Try again when the check fails", async () => {
 	// Arrange
 	serveChecks("fail", { code: RAISE_GAS_CODE, refusal: null });
 	await openDraft();
-	expect(
-		await screen.findByText("Could not write the code. Try again."),
-	).toBeVisible();
+	const failed = await screen.findByText(
+		"Could not write the code. Try again.",
+	);
+	expect(failed).toBeVisible();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+	await userEvent.click(
+		within(failed.parentElement as HTMLElement).getByRole("button", {
+			name: "Try again",
+		}),
+	);
 
 	// Assert
 	expect(await screen.findByText("· the draft as it stands")).toBeVisible();
@@ -353,7 +368,9 @@ test("shows a stored workflow's code beside its refusal as saved, not out of dat
 	await openStored();
 
 	// Assert
-	expect(await screen.findByText("Amount needs a number.")).toBeVisible();
+	expect(
+		await within(await codePane()).findByText("Amount needs a number."),
+	).toBeVisible();
 	expect(screen.getByText("The code as saved.")).toBeVisible();
 	expect(
 		screen.queryByText("Out of date: the code from before the last change."),
@@ -377,21 +394,16 @@ test("checks again 450 ms after the draft changes", async () => {
 	);
 	await openDraft();
 	await screen.findByText("· the draft as it stands");
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const pause = holdTimers(450);
 
 	// Act
 	changeDraft(withRaiseBy(30));
-	await act(async () => {
-		vi.advanceTimersByTime(449);
-	});
 
 	// Assert
+	expect(pause.held()).toBe(1);
 	expect(checks).toBe(1);
 	expect(line("    gas_price: float = 45.0,")).toBeVisible();
-	await act(async () => {
-		vi.advanceTimersByTime(1);
-	});
-	vi.useRealTimers();
+	await act(async () => pause.release());
 	await waitFor(() => expect(checks).toBe(2));
 	expect(posted[1]).toEqual(withRaiseBy(30));
 	await waitFor(() =>
@@ -425,7 +437,7 @@ test("shows an unreadable workflow's stored code and runs no check", async () =>
 	// Arrange
 	server.use(
 		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", null, { code: RAISE_GAS_CODE }),
+			storedWorkflow("raise-gas", null, 1, { code: RAISE_GAS_CODE }),
 		),
 		getCheckWorkflowMockHandler(() => {
 			checks += 1;
@@ -447,7 +459,7 @@ test("does not call an unreadable workflow's stored code the draft, though the b
 	// Arrange
 	server.use(
 		getGetWorkflowMockHandler(
-			storedWorkflow("raise-gas", null, { code: RAISE_GAS_CODE }),
+			storedWorkflow("raise-gas", null, 1, { code: RAISE_GAS_CODE }),
 		),
 	);
 	useWorkflowDrafts.setState({
@@ -483,7 +495,7 @@ test.each([
 	server.use(
 		getGetWorkflowMockHandler(({ params }) =>
 			params.name === "other"
-				? storedWorkflow("other", form, { code: OTHER_CODE })
+				? storedWorkflow("other", form, 1, { code: OTHER_CODE })
 				: storedWorkflow("raise-gas", RAISE_GAS),
 		),
 	);

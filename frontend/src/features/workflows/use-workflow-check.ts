@@ -16,6 +16,8 @@ export interface WorkflowCheckState {
 	isStoredCode: boolean;
 	// Whether the last check got no answer, as when the server went away.
 	hasFailed: boolean;
+	// Whether no answer, nor failure, for the form as it stands is held yet.
+	isChecking: boolean;
 	retry: () => void;
 }
 
@@ -65,6 +67,7 @@ export function useWorkflowCheck(
 			isCodeCurrent: true,
 			isStoredCode: seedCode !== undefined,
 			hasFailed: false,
+			isChecking: false,
 			retry: () => {},
 		};
 	return {
@@ -78,6 +81,7 @@ export function useWorkflowCheck(
 			stored?.workflow != null &&
 			text === JSON.stringify(stored.workflow),
 		hasFailed: isCurrent && check.isError,
+		isChecking: !isCurrent || !(check.isSuccess || check.isError),
 		retry: () => void check.refetch(),
 	};
 }
