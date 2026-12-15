@@ -780,9 +780,9 @@ test.each([
 	},
 );
 
-test("finishing sends the welcome and each choice it changed, once, before it applies them", async () => {
+test("finishing sends the welcome and each choice it changed, once the app has applied them", async () => {
 	// Arrange
-	const { welcome } = inDesktopApp({}, { apply: { outcome: "cancelled" } });
+	const { welcome } = inDesktopApp();
 	const track = startUserpilot();
 	await openWelcome();
 	const user = await goToStep("Solvers");
@@ -795,15 +795,14 @@ test("finishing sends the welcome and each choice it changed, once, before it ap
 	);
 	await goToStep("You're set up", user);
 	track.mockClear();
-	const finish = screen.getByRole("button", { name: "Restart and go to Home" });
 
 	// Act
-	await user.click(finish);
-	await waitFor(() => expect(finish).toBeEnabled());
-	await user.click(finish);
+	await user.click(
+		screen.getByRole("button", { name: "Restart and go to Home" }),
+	);
 
 	// Assert
-	await waitFor(() => expect(welcome.apply).toHaveBeenCalledTimes(2));
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(2));
 	expect(track.mock.calls).toEqual([
 		[
 			"welcome_completed",
@@ -816,10 +815,46 @@ test("finishing sends the welcome and each choice it changed, once, before it ap
 		],
 		["ai_agents_toggled", { on: "yes", where: "welcome" }],
 	]);
-	expect(track.mock.invocationCallOrder.at(-1)).toBeLessThan(
-		vi.mocked(welcome.apply).mock.invocationCallOrder[0] ?? 0,
+	expect(track.mock.invocationCallOrder[0]).toBeGreaterThan(
+		vi.mocked(welcome.apply).mock.invocationCallOrder[0] ?? Infinity,
 	);
 });
+
+test.each(["cancelled", "failed"] as const)(
+	"a welcome whose apply is %s sends nothing, and Skip then counts it once as skipped",
+	async (outcome) => {
+		// Arrange
+		inDesktopApp({}, { apply: { outcome } });
+		const track = startUserpilot();
+		await openWelcome();
+		const user = await goToStep("You're set up");
+		track.mockClear();
+
+		// Act
+		await user.click(screen.getByRole("button", { name: "Go to Home" }));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Go to Home" })).toBeEnabled(),
+		);
+		const sentByApply = track.mock.calls.length;
+		await user.keyboard("{Escape}");
+
+		// Assert
+		expect(sentByApply).toBe(0);
+		await waitFor(() =>
+			expect(track.mock.calls).toEqual([
+				[
+					"welcome_completed",
+					{
+						solver: "highs",
+						ai_agents: "off",
+						data_folder: "default",
+						skipped: "yes",
+					},
+				],
+			]),
+		);
+	},
+);
 
 test("finishing with usage data off sends it last, and gives it time to go before the app stops Userpilot", async () => {
 	// Arrange

@@ -8,7 +8,13 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import {
+	Fragment,
+	type ReactNode,
+	type RefObject,
+	useRef,
+	useState,
+} from "react";
 import type { UsageEvents } from "@/features/product-tips/events";
 import { track } from "@/features/product-tips/track";
 import conductorIcon from "@/features/shell/conductor-icon.svg";
@@ -114,6 +120,7 @@ export function WelcomeDialog() {
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const finished = useRef(false);
 	const [closed, setClosed] = useState(() => bridge === undefined && isSeen());
 	const { data: view } = useQuery({
 		queryKey: WELCOME_VIEW,
@@ -140,7 +147,7 @@ export function WelcomeDialog() {
 	};
 
 	const skip = () => {
-		if (view !== undefined && !view.shown) {
+		if (view !== undefined && !view.shown && !finished.current) {
 			track("welcome_completed", completion(view, "yes"));
 		}
 		close();
@@ -164,6 +171,7 @@ export function WelcomeDialog() {
 					<DesktopSteps
 						welcome={bridge}
 						view={view}
+						finished={finished}
 						onSkip={skip}
 						onApplied={() => {
 							hide();
@@ -179,11 +187,13 @@ export function WelcomeDialog() {
 function DesktopSteps({
 	welcome,
 	view,
+	finished,
 	onSkip,
 	onApplied,
 }: {
 	welcome: DesktopWelcome;
 	view: WelcomeChoices;
+	finished: RefObject<boolean>;
 	onSkip: () => void;
 	onApplied: () => void;
 }) {
@@ -191,7 +201,6 @@ function DesktopSteps({
 	const queryClient = useQueryClient();
 	const [step, setStep] = useState(0);
 	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
-	const finished = useRef(false);
 	const stage = useMutation({
 		mutationKey: WELCOME,
 		mutationFn: (action: () => Promise<unknown>) => action().catch(() => {}),
@@ -199,17 +208,24 @@ function DesktopSteps({
 		// Returned, so it stays pending until the re-read view lands.
 		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
 	});
+	const finish = () => {
+		if (finished.current) return false;
+		finished.current = true;
+		trackFinish(view);
+		return true;
+	};
 	const apply = useMutation({
 		mutationKey: WELCOME_APPLY,
 		mutationFn: async () => {
-			if (!finished.current) {
-				finished.current = true;
-				trackFinish(view);
-				if (view.usageData === false) {
-					await new Promise((resolve) => setTimeout(resolve, SEND_MS));
-				}
+			// Turning usage data off stops Userpilot, so its events go before apply.
+			if (view.usageData === false && finish()) {
+				await new Promise((resolve) => setTimeout(resolve, SEND_MS));
 			}
-			return welcome.apply().catch((): WelcomeApply => ({ outcome: "failed" }));
+			const result = await welcome
+				.apply()
+				.catch((): WelcomeApply => ({ outcome: "failed" }));
+			if (CLOSING.has(result.outcome)) finish();
+			return result;
 		},
 		networkMode: LOCAL,
 		onSuccess: (result) => {
