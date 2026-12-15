@@ -88,18 +88,7 @@ test("custom constraints are sent as their own events", () => {
 	// Assert
 	expect(track.mock.calls).toEqual([
 		["custom_constraints_added", { via: "duplicate", count: 1 }],
+		["custom_constraints_edited", { cells: 2 }],
 		["custom_constraints_removed", { count: 3 }],
 	]);
-});
-
-test("an edit to custom constraints sends nothing", () => {
-	// Arrange
-	const track = startUserpilot();
-
-	// Act
-	trackCellsEdited("custom_constraints", "tick", 2, "components");
-	vi.advanceTimersByTime(1000);
-
-	// Assert
-	expect(track).not.toHaveBeenCalled();
 });

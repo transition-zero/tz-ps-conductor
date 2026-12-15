@@ -122,7 +122,7 @@ test("a constraint added in the panel sends custom_constraints_added from the pa
 	);
 });
 
-test("a name typed in the grid sends no components_renamed for a constraint", async () => {
+test("a name typed in the grid sends custom_constraints_renamed, not components_renamed", async () => {
 	// Arrange
 	const track = startUserpilot();
 	await open();
@@ -138,6 +138,9 @@ test("a name typed in the grid sends no components_renamed for a constraint", as
 	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("custom_constraints_renamed"),
 	);
 	expect(
 		track.mock.calls.filter(([event]) => event === "components_renamed"),

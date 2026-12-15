@@ -365,6 +365,8 @@ export interface UsageEvents {
 		via: OneOf<typeof CONSTRAINT_ADD_VIAS>;
 		count: number;
 	};
+	custom_constraints_edited: { cells: number };
+	custom_constraints_renamed: undefined;
 	custom_constraints_removed: { count: number };
 	component_type_opened: {
 		component_type: Token;
@@ -611,6 +613,8 @@ export const PROPERTIES: {
 	series_removed: { count: "number" },
 	series_template_downloaded: {},
 	custom_constraints_added: { via: CONSTRAINT_ADD_VIAS, count: "number" },
+	custom_constraints_edited: { cells: "number" },
+	custom_constraints_renamed: {},
 	custom_constraints_removed: { count: "number" },
 	component_type_opened: {
 		component_type: "token",

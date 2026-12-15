@@ -16,6 +16,7 @@ const SUMMED = {
 	components_edited: "cells",
 	components_removed: "count",
 	custom_constraints_added: "count",
+	custom_constraints_edited: "cells",
 	custom_constraints_removed: "count",
 	edit_undone: "count",
 } as const;
@@ -78,7 +79,10 @@ export function trackCellsEdited(
 	cells: number,
 	grid?: EditGrid,
 ) {
-	if (type === CUSTOM_CONSTRAINTS) return;
+	if (type === CUSTOM_CONSTRAINTS) {
+		trackSummed("custom_constraints_edited", { cells });
+		return;
+	}
 	trackSummed("components_edited", {
 		via,
 		...(grid !== undefined && { grid }),
@@ -108,11 +112,14 @@ export function trackAdded(
 }
 
 export function trackRenamed(type: string, grid?: EditGrid) {
-	if (type !== CUSTOM_CONSTRAINTS)
-		track("components_renamed", {
-			component_type: type,
-			...(grid !== undefined && { grid }),
-		});
+	if (type === CUSTOM_CONSTRAINTS) {
+		track("custom_constraints_renamed");
+		return;
+	}
+	track("components_renamed", {
+		component_type: type,
+		...(grid !== undefined && { grid }),
+	});
 }
 
 export function trackUndone(via: UsageEvents["edit_undone"]["via"], count = 1) {
