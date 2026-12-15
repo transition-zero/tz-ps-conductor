@@ -1311,9 +1311,15 @@ def _serve_preview(monkeypatch: pytest.MonkeyPatch, tables: tuple[PreviewTable, 
 
 
 def _build_answer_of(
-    full: dict[str, Any], kept: list[dict[str, Any]], is_cut: bool
+    full: dict[str, Any],
+    kept: list[dict[str, Any]],
+    is_cut: bool,
+    omitted: list[str] | None = None,
 ) -> dict[str, Any]:
-    return {**full, "tables": kept, "is_cut": is_cut}
+    answer = {**full, "tables": kept, "is_cut": is_cut}
+    if omitted is not None:
+        answer["tables_omitted"] = omitted
+    return answer
 
 
 def test_read_workflow_step_output_skips_a_table_too_wide_for_the_cap_and_keeps_the_rest(
@@ -1328,14 +1334,14 @@ def test_read_workflow_step_output_skips_a_table_too_wide_for_the_cap_and_keeps_
     )
     full = _content(_read_output(call_tool, run_id, "load"))
     first, wide, last = full["tables"]
-    uncut = _build_answer_of(full, [first, last], False)
+    uncut = _build_answer_of(full, [first, last], False, ["Wide"])
     cap = tool_support.calculate_response_bytes(uncut)
 
     # Act
     cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
 
     # Assert
-    assert cut == _build_answer_of(full, [first, last], True)
+    assert cut == _build_answer_of(full, [first, last], True, ["Wide"])
     assert wide["name"] == "Wide"
     assert (cut["tables_total"], cut["is_cut"]) == (3, True)
     assert tool_support.calculate_response_bytes(cut) <= cap
@@ -1384,6 +1390,79 @@ def test_read_workflow_step_output_cuts_thousands_of_tables_quickly(
     assert (cut["tables_total"], cut["is_cut"]) == (4000, True)
     assert 0 < len(cut["tables"]) <= 4000
     assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_lists_the_skipped_tables_as_far_as_they_fit(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    names = [f"Generator.series-{number}" for number in range(400)]
+    _serve_preview(monkeypatch, tuple(_build_table(name, 20, 10) for name in names))
+    cap = 20_000
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    kept = [table["name"] for table in cut["tables"]]
+    skipped = [name for name in names if name not in kept]
+    listed = cut["tables_omitted"]
+    assert kept == names[: len(kept)]
+    assert 0 < len(listed) < len(skipped)
+    assert listed == skipped[: len(listed)]
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_cuts_a_large_preview_without_serialising_it_whole(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    names = [f"Generator.series-{number}" for number in range(20)]
+    tables = tuple(_build_table(name, 5000, 10) for name in names)
+    _serve_preview(monkeypatch, tables)
+    cap = 1_000_000
+    longest: list[int] = []
+    serialize = tool_support.serialize_response
+
+    def spy(page: Any) -> str:
+        text = serialize(page)
+        longest.append(len(text))
+        return text
+
+    monkeypatch.setattr(tool_support, "serialize_response", spy)
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    kept = cut["tables"]
+    assert [table["name"] for table in kept] == names[: len(kept)]
+    assert 0 < len(kept) < 20
+    assert (cut["tables_total"], cut["is_cut"]) == (20, True)
+    assert kept[0]["rows"] == [list(row) for row in tables[0].rows[: len(kept[0]["rows"])]]
+    assert max(longest) <= cap
+
+
+def test_read_workflow_step_output_answers_a_cut_that_leaves_no_table_when_it_fits_exactly(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(monkeypatch, (_build_table("Wide", 300, 10),))
+    full = _content(_read_output(call_tool, run_id, "load"))
+    bare = _build_answer_of(full, [], True)
+    cap = tool_support.calculate_response_bytes(bare)
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    assert cut == bare
 
 
 def test_read_workflow_step_output_refuses_an_output_no_table_cut_brings_under_the_cap(

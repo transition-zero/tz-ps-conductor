@@ -299,10 +299,12 @@ solve step's `value` holds the `run_id` of its solve, whose log get_run reads; a
 step's names the network version it wrote, whose results get_results_summary reads. A step
 that did not end with an output has none: get_workflow_run with `with_nodes` says whether
 the step ran, and list_workflow_run_steps gives the detail of a step the run recorded,
-which for a failed solve names its solve. A response too large for the server skips the
+which for a failed solve may name its solve, and get_run reads that run only then;
+otherwise the recorded failure is the answer. A response too large for the server skips the
 tables that do not fit, in order, and leaves out the last rows of the rest, and `is_cut`
-says so. A run's outputs are deleted a cache time after their last read; run the
-workflow again to read them.
+says so; `tables_omitted` names the skipped tables as far as the response has room. A
+run's outputs are deleted a cache time after their last read; run the workflow again to
+read them.
 
 ## Step keys
 

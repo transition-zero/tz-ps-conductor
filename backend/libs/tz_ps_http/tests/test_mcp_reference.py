@@ -233,7 +233,7 @@ def test_a_workflow_prompt_names_what_it_was_given_and_the_tools_it_takes(
     assert {name for name in listed if re.search(rf"\b{name}\b", text)} == tools_named
 
 
-def test_the_run_explanation_takes_a_failed_solve_s_run_id_from_the_step_s_detail(
+def test_the_run_explanation_reads_a_failed_solve_only_when_the_step_s_detail_names_it(
     ask_mcp: Ask,
 ) -> None:
     # Arrange
@@ -244,8 +244,9 @@ def test_the_run_explanation_takes_a_failed_solve_s_run_id_from_the_step_s_detai
 
     # Assert
     assert (
-        "A solve that failed writes no output: take its run_id from the step's detail in "
-        "list_workflow_run_steps."
+        "A solve that failed writes no output: when the step's detail in "
+        "list_workflow_run_steps names a solve run, get_run reads it; otherwise report the "
+        "failure as recorded."
     ) in text
 
 
