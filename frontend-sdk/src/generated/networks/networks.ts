@@ -2068,8 +2068,10 @@ export const useQueryNetworkValues = <TError = ErrorType<Error>,
  * says what the version answered holds that a solve may not expect: investment
  * costs charged for part of a year (`part-year-investment`), investment costs
  * charged in full after a change of the hours the timesteps stand for
- * (`unscaled-investment`), and kept timesteps that were not next to each other
- * (`timestep-gaps`).
+ * (`unscaled-investment`), kept timesteps that were not next to each other
+ * (`timestep-gaps`), and a warning of a custom constraint on the kept timesteps
+ * (`constraint-warning`), such as a calendar period that the slice cuts short. A
+ * `constraint-warning` is located by the constraint's name.
  * @summary Keep some of a network's timesteps, cutting every series to them.
  */
 export const sliceNetworkTimesteps = async (project: string,
@@ -2136,8 +2138,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * says what the version answered holds that a solve may not expect: investment
  * costs charged for part of a year (`part-year-investment`), investment costs
  * charged in full after a change of the hours the timesteps stand for
- * (`unscaled-investment`), and kept timesteps that were not next to each other
- * (`timestep-gaps`).
+ * (`unscaled-investment`), kept timesteps that were not next to each other
+ * (`timestep-gaps`), and a warning of a custom constraint on the kept timesteps
+ * (`constraint-warning`), such as a calendar period that the slice cuts short. A
+ * `constraint-warning` is located by the constraint's name.
  * @summary Keep some of a network's timesteps, cutting every series to them.
  */
 export const useSliceNetworkTimesteps = <TError = ErrorType<Error>,
