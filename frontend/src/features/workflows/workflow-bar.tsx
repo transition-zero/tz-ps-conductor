@@ -137,6 +137,11 @@ export function WorkflowBar({
 		() => useWorkflowRunStarts.getState().closeAsking(project, workflow),
 		[project, workflow],
 	);
+	useEffect(() => {
+		const starts = useWorkflowRunStarts.getState();
+		starts.enter(project, workflow);
+		return () => starts.leave(project, workflow);
+	}, [project, workflow]);
 	useWorkflowHistoryShortcuts({
 		undo,
 		redo,
