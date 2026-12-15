@@ -80,11 +80,16 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TimestepGaps,
+    TimestepGapsWarning,
     TimestepWindow,
     UnresolvedReference,
+    UnscaledInvestment,
+    UnscaledInvestmentWarning,
     ValueQuery,
     VersionId,
     VersionInfo,
+    find_gaps,
     parse_network_no_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
@@ -95,6 +100,7 @@ from tz_ps_models.query_answers import (
     parse_stored_grouped_values,
     serialize_grouped_values_for_storage,
 )
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 from tz_ps_models.snapshot_weightings import (
     VersionSnapshotWeightings,
     build_full_snapshot_weightings,
@@ -164,7 +170,6 @@ from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     SeriesPatch,
     SeriesSource,
     SeriesStagingSpace,
@@ -173,7 +178,6 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import (
     NetworkSeriesRead,
-    SeriesValueDifference,
     build_selection,
     read_series_value_differences,
 )
@@ -314,12 +318,12 @@ class Project:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         """Deletes every version. Runs that solved it keep their records, and their
         results are no longer readable. Refused with VersionConflictError when the current
         version is not ``expected_version_id``, or was not written by
         ``expected_import_id``."""
-        self._warehouse.networks.delete(
+        return self._warehouse.networks.delete(
             NetworkKey(project=self.name, name=name),
             expected_version_id=expected_version_id,
             expected_import_id=expected_import_id,
@@ -565,7 +569,9 @@ class Project:
         """
         applied = self._run_component_edits(name, edits, constraints)
         if not applied.is_changed:
-            return self._build_edit_outcome(applied, applied.read_version_id)
+            info = applied.network.version_info
+            assert info is not None
+            return self._build_edit_outcome(applied, info)
         with locate_the_edits(applied.read_version_id, applied.written_by):
             self._validate_the_read_version_is_current(
                 name, applied, constraints, expected_version_id
@@ -578,7 +584,7 @@ class Project:
                     applied, constraints, expected_version_id
                 ),
             )
-        return self._build_edit_outcome(applied, VersionId(info.version_id))
+        return self._build_edit_outcome(applied, info)
 
     def _build_edits_guard(
         self,
@@ -762,10 +768,10 @@ class Project:
         return network
 
     def _build_edit_outcome(
-        self, applied: EditedNetwork, version_id: VersionId
+        self, applied: EditedNetwork, version: VersionInfo
     ) -> ComponentEditOutcome:
         return ComponentEditOutcome(
-            version_id=version_id,
+            version=version,
             components=applied.components,
             removed=applied.removed,
             warnings=applied.warnings,
@@ -2073,13 +2079,15 @@ class Project:
         warnings on the sliced axis, such as a calendar period it cuts, are answered as
         ``constraint_warnings``. Warns
         PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
-        in the sliced network, worked out from the parent before the write and reading no
-        series, and answers it as ``part_year_investment``.
+        in the sliced network, UnscaledInvestmentWarning when
+        ``NetworkModel.find_unscaled_investment`` finds one there, and TimestepGapsWarning
+        when ``keep`` leaves a gap. Each is worked out from the parent before the write,
+        reading no series, and answered in the summary.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            held, held_warnings = self._build_slice_warnings(
+            held, _, held_warnings = self._build_slice_warnings(
                 record, range(len(record.timesteps)), refuses_errors=False
             )
             if held is not None:
@@ -2090,11 +2098,18 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        found, constraint_warnings = self._build_slice_warnings(record, kept, refuses_errors=True)
-        # Before the write, so a warning filter that raises it writes nothing rather than
+        found, unscaled, constraint_warnings = self._build_slice_warnings(
+            record, kept, refuses_errors=True
+        )
+        gaps = find_gaps(kept)
+        # Before the write, so a warning filter that raises one writes nothing rather than
         # failing after the version is saved.
         if found is not None:
             warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        if unscaled is not None:
+            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
+        if gaps is not None:
+            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
         sliced = self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             TimestepsChange(kept),
@@ -2103,12 +2118,16 @@ class Project:
             expected_version_id=current,
         )
         return TimestepsSliceSummary(
-            sliced, part_year_investment=found, constraint_warnings=constraint_warnings
+            sliced,
+            part_year_investment=found,
+            unscaled_investment=unscaled,
+            gaps=gaps,
+            constraint_warnings=constraint_warnings,
         )
 
     def _build_slice_warnings(
         self, record: NetworkRecord, kept: Sequence[int], *, refuses_errors: bool
-    ) -> tuple[PartYearInvestment | None, tuple[ConstraintProblem, ...]]:
+    ) -> tuple[PartYearInvestment | None, UnscaledInvestment | None, tuple[ConstraintProblem, ...]]:
         """What the sliced network holds that a solve may not expect, from one read of the
         stored document, and none where nothing needs it. Raises InvalidConstraintsError
         where ``refuses_errors`` and the sliced network breaks a constraint."""
@@ -2117,19 +2136,26 @@ class Project:
             framework.money_weighting_name is not None
             and framework.part_year_cost_attribute is not None
         )
-        if not reads_investment and not record.constraints:
-            return None, ()
-        sliced = self._build_sliced_model(record, kept)
+        reads_unscaled = framework.unscaled_cost_attribute is not None
+        if not reads_investment and not reads_unscaled and not record.constraints:
+            return None, None, ()
+        parent, sliced = self._build_sliced_models(record, kept)
         problems = list_constraint_problems(sliced, sliced.constraints)
         errors = [found for found in problems if found.severity is ProblemSeverity.ERROR]
         if errors and refuses_errors:
             raise InvalidConstraintsError(errors)
         return (
             sliced.find_part_year_investment() if reads_investment else None,
+            sliced.find_unscaled_investment(parent.calculate_money_hours())
+            if reads_unscaled
+            else None,
             tuple(found for found in problems if found.severity is ProblemSeverity.WARNING),
         )
 
-    def _build_sliced_model(self, record: NetworkRecord, kept: Sequence[int]) -> NetworkModel:
+    def _build_sliced_models(
+        self, record: NetworkRecord, kept: Sequence[int]
+    ) -> tuple[NetworkModel, NetworkModel]:
+        """The stored network, then that network cut to ``kept``."""
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
         )
@@ -2142,7 +2168,7 @@ class Project:
                 ),
             }
         )
-        return sliced
+        return parent, sliced
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
@@ -2502,6 +2528,8 @@ def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> No
 class TimestepsSliceSummary:
     version: VersionInfo
     part_year_investment: PartYearInvestment | None
+    unscaled_investment: UnscaledInvestment | None = None
+    gaps: TimestepGaps | None = None
     constraint_warnings: tuple[ConstraintProblem, ...] = ()
 
 

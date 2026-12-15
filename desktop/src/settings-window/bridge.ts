@@ -78,6 +78,8 @@ export interface SettingsView {
 	readonly mcpUrl?: string;
 	/** Whether the running backend serves MCP at `mcpUrl`. */
 	readonly mcpServed?: boolean;
+	/** Whether the running backend's MCP server has delete_network. */
+	readonly mcpAllowsDeletes?: boolean;
 }
 
 export interface SettingsCheck {

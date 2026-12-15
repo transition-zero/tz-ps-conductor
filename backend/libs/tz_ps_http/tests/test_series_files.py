@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
-from tz_ps_models import ObjectKey
+from tz_ps_models import NetworkKey, ObjectKey
 
 from tz_ps_conductor import Network, Project
-from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 CallTool = Callable[..., CallToolResult]
@@ -180,6 +180,16 @@ def test_write_series_from_a_file_writes_only_the_columns_that_hold_values(
     }
 
 
+def test_export_series_refuses_an_empty_list_of_components(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": []})
+
+    # Assert
+    assert result.is_error
+
+
 @pytest.mark.parametrize(
     ("first", "second"),
     [
@@ -214,6 +224,44 @@ def test_export_series_gives_two_networks_two_files(
     assert [_read_rows(file["path"])[1] for file in written] == [["t1", "0.1"], ["t1", "0.9"]]
 
 
+def test_export_series_gives_two_versions_of_one_number_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    key = NetworkKey(project="iberia", name="zonal")
+    networks = get_warehouse().networks
+    first = held_network.get_network_record("zonal").version.version_id
+    model = networks.get_version(key, version_id=first).network
+    branches = [
+        networks.update(key, model, title, parent_version_id=first).version_id
+        for title in ("Earlier branch", "Later branch")
+    ]
+
+    # Act
+    written = [
+        _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "version_id": branch}))
+        for branch in branches
+    ]
+
+    # Assert
+    assert written[0]["path"] != written[1]["path"]
+    assert all(Path(file["path"]).exists() for file in written)
+
+
+def test_export_series_gives_two_selections_of_components_two_files(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    solar = _content(
+        call_tool("export_series", {**_NETWORK, **_P_MAX_PU, "component_names": ["solar"]})
+    )
+    every = _content(call_tool("export_series", {**_NETWORK, **_P_MAX_PU}))
+
+    # Assert
+    assert solar["path"] != every["path"]
+    assert _read_rows(solar["path"])[0] == ["timestep", "solar [per unit]"]
+
+
 def test_export_series_replaces_the_file_of_an_earlier_export_of_the_same_series(
     call_tool: CallTool, held_network: Project, export_folder: Path
 ) -> None:
@@ -238,6 +286,17 @@ def test_export_series_leaves_no_staged_series_when_it_cannot_write_its_folder(
     # Assert
     assert result.is_error
     assert not list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
+
+
+def test_export_series_checks_the_destination_before_staging_a_read(
+    call_tool: CallTool, held_network: Project, export_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (export_folder / "iberia").touch()
+    reads = []
+    monkeypatch.setattr(Project, "read_series_csv", lambda *args, **kwargs: reads.append(args))
+    result = call_tool("export_series", {**_NETWORK, **_P_MAX_PU})
+    assert result.is_error
+    assert reads == []
 
 
 def test_write_series_reads_back_a_label_that_starts_with_a_space(

@@ -77,6 +77,7 @@ def build_mcp_settings(chart_view: str | None = None, map_view: str | None = Non
         export_folder=export_folder,
         max_response_bytes=config.max_response_bytes,
         chart_view=chart_view,
+        allows_deletes=config.allow_deletes,
         map_view=map_view,
     )
 
