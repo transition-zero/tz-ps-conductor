@@ -22,11 +22,13 @@ from tz_ps_http.mcp.config import (
     MCP_OWN_PORT,
     McpConfig,
     find_mcp_config,
+    find_usage_api_key,
     validate_export_folder,
     validate_import_folder,
 )
 from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
 from tz_ps_http.mcp.server import McpSettings
+from tz_ps_http.mcp.usage_sender import UsageEndpoint, UsageSender
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +81,20 @@ def build_mcp_settings(chart_view: str | None = None, map_view: str | None = Non
         chart_view=chart_view,
         allows_deletes=config.allow_deletes,
         map_view=map_view,
+        usage_sender=build_usage_sender(config),
     )
+
+
+def build_usage_sender(config: McpConfig) -> UsageSender | None:
+    """None when the switch is off, and None when the environment holds no API key: an
+    event Userpilot cannot accept is one the server must not collect."""
+    api_key = find_usage_api_key()
+    if not config.usage_events or api_key is None:
+        return None
+    endpoint = UsageEndpoint(
+        url=config.usage_endpoint, api_key=api_key, user_id=config.usage_user_id
+    )
+    return UsageSender(endpoint)
 
 
 def _build_mcp_folder(configured: str | None, default: Path) -> Path:

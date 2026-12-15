@@ -1,0 +1,215 @@
+# Send usage events for MCP tool calls to Userpilot from the server
+
+The design of issue #3504.
+
+## Goal and scope
+
+**Goal.** A product manager can read which MCP tools a user calls, and which tools refuse
+the call, beside the web UI's own numbers.
+
+**In scope:**
+
+- Two events, which the server sends to Userpilot's Track API: `mcp_session_started` and
+  `mcp_tool_called`.
+- A strict, allowlisted payload. No tool argument, no tool result and no text of an
+  exception leaves the process.
+- A bounded queue and one background worker, so a tool call never waits for Userpilot.
+- A token bucket of 600 requests a minute, which is Userpilot's limit for one token.
+- One config switch, one endpoint value, one fixed user id, and one API key from the
+  environment.
+
+**Out of scope:**
+
+- Any event that names a project, a network or a version.
+- Any number a reader can read for one user, or join to a web UI session.
+- The frontend's own event list (`frontend/src/features/product-tips/events.ts`).
+- The desktop app's consent text.
+
+## What the server sends
+
+Userpilot's Track API takes one event in one request:
+
+```
+POST {mcp.usage_endpoint}/v1/track
+Content-Type: application/json
+Authorization: Token {API_KEY}
+X-API-Version: 2020-09-22
+
+{"user_id": "...", "event_name": "mcp_tool_called", "metadata": {...}}
+```
+
+### `mcp_session_started`
+
+| Field | Values |
+| --- | --- |
+| `client` | `claude`, `cursor`, `vscode`, `other` |
+
+### `mcp_tool_called`
+
+| Field | Values |
+| --- | --- |
+| `tool` | one of the registered tool names |
+| `client` | `claude`, `cursor`, `vscode`, `other` |
+| `succeeded` | `true` or `false` |
+| `error_kind` | `none`, `not_found`, `stale_version`, `refused`, `too_large`, `too_slow`, `unexpected` |
+| `milliseconds` | an integer from 0 to 600,000 |
+| `size` | `under_1k`, `under_10k`, `under_100k`, `over_100k` |
+
+## The open question: what one session event counts
+
+The issue asks what one `mcp_session_started` counts, because the MCP app is built with
+`stateless_http=True`.
+
+A probe of the installed SDK answers it. The stateless path in
+`mcp/server/streamable_http_manager.py` builds a new transport and a new `Connection` for
+each HTTP request, with `Connection.from_envelope(protocol_version_hint, None, None)`. The
+two `None` arguments are the client's info and the client's capabilities. So:
+
+- The server handles one `initialize` request for each client connection, in a POST of its
+  own. **One `mcp_session_started` therefore counts one `initialize` request, which is one
+  client connection.**
+- `ctx.session.client_params` is `None` on every other request, a tool call included. A
+  probe over the stateless app confirmed it: `client_params` was `None` while the client
+  had sent `clientInfo` in its `initialize`.
+
+**Decision 1. A tool call reads the client's name from the HTTP `User-Agent` header, and
+falls back to `client_params` where the transport carries it.** The in-process client and
+the standard input transport carry `client_params`; the stateless HTTP transport carries
+the header. Both forms are matched against fixed markers, so the value that leaves the
+process is always one of the four closed values.
+
+A client on the 2026-07-28 protocol sends no `initialize` at all, so it sends no
+`mcp_session_started`. Its tool calls still carry its name. **What this leaves undone**
+records the gap.
+
+## The seams
+
+**Decision 2. The tool event is recorded in `RefusalServer.call_tool`
+(`mcp/tool_support.py`), and the session event in a `ServerMiddleware` on
+`MCPServer.middleware`.**
+
+The issue names `RefusalServer.call_tool` as the one seam. It is the right place for the
+tool event, and for one reason the middleware cannot replace: the error kind comes from the
+class of the exception, and the exception is still live there. One tier higher, the SDK has
+already turned the exception into a `CallToolResult` whose only trace of the cause is its
+text, and the payload must never carry that text.
+
+`initialize` never reaches `call_tool`, so the session event needs a second seam.
+`MCPServer.middleware` is the SDK's own interception point, it wraps every inbound request,
+`initialize` included, and the SDK already holds its own `OpenTelemetryMiddleware` there.
+The middleware reads the client's name from the raw `clientInfo` of the request.
+
+The override in `RefusalServer.call_tool` keeps what it does today, which is to rewrite a
+pydantic refusal into a sentence a client can read.
+
+**Decision 3. One class, `UsageRecorder`, owns both events.** Each seam is three lines that
+call it. The recorder holds the allowlist of tool names, the error-kind map, the buckets
+and the sender.
+
+## The payload is allowlisted
+
+The frontend's `events.ts` and `track.ts` are the model.
+
+- Each event is a strict typed model: `model_config = ConfigDict(extra="forbid",
+  frozen=True)`.
+- Every field is a `StrEnum` member, a `bool` or a bounded integer.
+- The metadata is flat. There is no nested object, no array and no null.
+- A successful call sends `error_kind` `none`, not a null.
+
+**Decision 4. The `tool` field is a `StrEnum` built from the registered tools, so the
+model is built with `pydantic.create_model`.** `MCPServer.list_tools()` is synchronous and
+answers every registered tool, so `build_mcp_server` reads the names after it has added
+every tool and hands them to the recorder. `server.py` already builds a `StrEnum` this way
+for the framework names. A `tools/call` for a name the registry does not hold sends no
+event: the name is the caller's string until the registry confirms it.
+
+### The error kinds
+
+The source is the `_REFUSALS` tuple in `tool_support.py` and the `McpError` subclasses in
+`mcp/errors.py`. The map is read in order, so the first row that matches wins.
+
+| Kind | Classes |
+| --- | --- |
+| `not_found` | `ProjectNotFoundError`, `NetworkNotFoundError`, `VersionNotFoundError`, `ImportNotFoundError`, `ExportNotFoundError`, `RunNotFoundError`, `ConstraintNotFoundError`, `ConstraintRowsNotFoundError`, `ConstraintToRemoveNotFoundError`, `LogAttemptNotFoundError`, `FileNotFoundError` |
+| `stale_version` | `StaleVersionError`, `VersionConflictError` |
+| `too_large` | `ResponseTooLargeError`, `TooManyValuesError`, `TooManyConstraintRowsError`, `NoRoomForLogError` |
+| `too_slow` | `StorageTooSlowError` |
+| `refused` | every other class of `_REFUSALS` |
+| `unexpected` | every other class |
+
+A `ToolError` carries its cause, because every refusal is raised with `raise ToolError(...)
+from failure`. The recorder classifies the cause where there is one, and the exception
+itself where there is none.
+
+### The size buckets
+
+The exact count of a small answer can say how many components a network holds, so the
+answer's size goes in a bucket. The size is the length in bytes of the text blocks of the
+`CallToolResult`, which is the text a client reads.
+
+## Sending adds no latency
+
+`update_check.py` is the precedent. The sender puts each event on a bounded queue of 1,000,
+and one daemon worker posts it.
+
+- A full queue drops the oldest event. The call never blocks.
+- The worker holds a token bucket of 600 a minute, and drops an event the bucket refuses.
+- The worker counts the dropped events and logs that count once a minute at most.
+- A failed request logs the status code and nothing else. It never logs the payload.
+- The worker posts with `urllib.request`, as `update_check.py` does, so the change adds no
+  runtime dependency.
+
+**Decision 5. The sender is built by `build_mcp_settings` and stopped by `McpApp.run()`.**
+`build_mcp_settings` is MCP's composition root, and it already reads `McpConfig`.
+`McpApp.run()` is what the host app's lifespan and the own-port listener both enter, so one
+stop covers both. The sender is not a dependency of `dependencies.py`, because
+`tz_ps_conductor` cannot import `tz_ps_http`.
+
+## Configuration
+
+**Decision 6. The switch and the endpoint are config keys of the `mcp` section. The API key
+comes from the environment alone.**
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `mcp.usage_events` | `false` | True sends the events. |
+| `mcp.usage_endpoint` | `https://analytex.userpilot.io` | The Track API's host. |
+| `mcp.usage_user_id` | `tz-ps-conductor-server` | The fixed user id. |
+
+`TZ_PS_CONDUCTOR_USAGE_EVENTS` replaces `mcp.usage_events`, in the shape of
+`UpdatesConfig.check_releases`, so a launcher can switch it without editing the document.
+
+`TZ_PS_CONDUCTOR_USAGE_API_KEY` is the only source of the API key. A credential is not
+configuration: the config document is a file a user edits and a support bundle can copy, so
+the key does not belong in it. **With no API key, tracking is off, whatever the switch
+says.**
+
+The alternative, a `mcp.usage_api_key` config key, was rejected for that reason. Both new
+environment variables are recorded in `backend/CLAUDE.md`, beside the two exceptions it
+already names.
+
+Userpilot publishes no EU host, so the default is the US host. A deployment in the EU sets
+`mcp.usage_endpoint` from the Environment page of our own dashboard.
+
+## No user ID of a person
+
+Conductor has no sign-in, so there is no identity of a person to send.
+
+- The `user_id` is one fixed value that stands for the server. It carries no name, no email
+  address and no machine name.
+- Somebody must create that user in Userpilot once, through Userpilot's Identify API or the
+  dashboard, before any event is accepted. Without it the events are dropped silently,
+  because Userpilot answers 202 either way.
+
+Every number this change gives is a count across all MCP users together.
+
+## What this leaves undone
+
+- A client on the 2026-07-28 protocol sends no `initialize`, so it sends no
+  `mcp_session_started`. Its tool calls are still counted.
+- No event names a project, a network or a version.
+- No number can be read for one user, or joined to a web UI session.
+- The frontend's own event list does not change, and no MCP event appears in the web UI.
+- The desktop app holds the user's `productTips` choice (`desktop/src/preferences.ts`) and
+  the backend cannot read it. Somebody must say whether that choice governs these events.
+  Until they do, the switch is off by default and no release sets the API key.

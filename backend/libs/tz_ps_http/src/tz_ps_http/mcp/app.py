@@ -11,6 +11,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from tz_ps_http.cross_site import LOOPBACK_NAMES
 from tz_ps_http.mcp.server import McpSettings, build_mcp_server
+from tz_ps_http.mcp.usage_sender import UsageSender
 
 MCP_PATH = "/api/mcp"
 # A web page the browser serves from any other origin is refused with 403, and a Host
@@ -32,13 +33,19 @@ class McpApp:
 
     server: MCPServer
     routes: list[BaseRoute]
+    usage_sender: UsageSender | None = None
 
     @asynccontextmanager
     async def run(self) -> AsyncIterator[None]:
         """The host app's lifespan enters this; a route on its router has no lifespan
-        of its own."""
-        async with self.server.session_manager.run():
-            yield
+        of its own. Both the host app and the own-port listener enter it, so the usage
+        worker is stopped from one place."""
+        try:
+            async with self.server.session_manager.run():
+                yield
+        finally:
+            if self.usage_sender is not None:
+                self.usage_sender.stop()
 
 
 def build_mcp_app(settings: McpSettings) -> McpApp:
@@ -51,7 +58,9 @@ def build_mcp_app(settings: McpSettings) -> McpApp:
         stateless_http=True,
         transport_security=_TRANSPORT_SECURITY,
     )
-    return McpApp(server=server, routes=list(starlette_app.routes))
+    return McpApp(
+        server=server, routes=list(starlette_app.routes), usage_sender=settings.usage_sender
+    )
 
 
 class McpEncodingMiddleware:

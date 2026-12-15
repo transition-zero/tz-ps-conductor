@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, model_validator
 from tz_ps_models import Config
 
 from tz_ps_conductor import InvalidConfigError, get_config
@@ -17,6 +18,10 @@ IMPORT_FOLDER_NAME = "mcp-imports"
 MCP_OWN_PORT = 8081
 EXPORT_FOLDER_NAME = "mcp-exports"
 DEFAULT_MAX_RESPONSE_BYTES = 60_000
+DEFAULT_USAGE_ENDPOINT = "https://analytex.userpilot.io"
+DEFAULT_USAGE_USER_ID = "tz-ps-conductor-server"
+USAGE_EVENTS_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_EVENTS"
+USAGE_API_KEY_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_API_KEY"
 
 
 class McpConfig(Config):
@@ -46,12 +51,34 @@ class McpConfig(Config):
     """The one folder the tools write an export to. None is the storage root's
     ``mcp-exports`` folder."""
 
+    usage_events: bool = False
+    """True sends the MCP usage events to Userpilot. ``USAGE_EVENTS_ENV_VAR``, when set,
+    replaces it, so a launcher can switch it without editing the document. With no API key
+    in ``USAGE_API_KEY_ENV_VAR`` nothing is sent, whatever this says."""
+
+    usage_endpoint: str = DEFAULT_USAGE_ENDPOINT
+    """The host of Userpilot's Track API. Userpilot publishes no EU host: read ours from
+    the Environment page of our own dashboard rather than guessing it."""
+
+    usage_user_id: str = DEFAULT_USAGE_USER_ID
+    """The one ``user_id`` every usage event carries. It stands for the server, not for a
+    person, and carries no name, no email address and no machine name. Userpilot accepts an
+    event only for a user it already holds, so somebody must create this user once."""
+
     max_response_bytes: int = Field(default=DEFAULT_MAX_RESPONSE_BYTES, gt=0)
     """The most the text of one capped tool response holds. A response must fit the
     tool-output limit of the MCP client in use: the default fits the smallest limit of
     the clients tested so far, which is 25,000 tokens, Claude Code's default, at about 2.5
     characters of numeric JSON for each token. Lower it for a client with a smaller
     limit."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _build_values_with_the_environment(cls, data: Any) -> Any:
+        raw = os.environ.get(USAGE_EVENTS_ENV_VAR, "").strip()
+        if not raw or not isinstance(data, dict):
+            return data
+        return {**data, "usage_events": raw}
 
 
 class ImportFolderOverlapsStagingError(InvalidConfigError):
@@ -94,6 +121,13 @@ def _is_overlap(folder: Path, other: Path) -> bool:
 
 def _normalise_folder(folder: Path) -> Path:
     return folder.expanduser().resolve()
+
+
+def find_usage_api_key() -> str | None:
+    """The Track API's key, which only the environment holds: the config document is a file
+    a user edits and a support bundle can copy, so a credential does not belong in it."""
+    key = os.environ.get(USAGE_API_KEY_ENV_VAR, "").strip()
+    return key or None
 
 
 def find_mcp_config() -> McpConfig | None:
