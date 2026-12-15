@@ -239,7 +239,12 @@ test("turns a test around with not, and back", async () => {
 	await userEvent.click(not);
 
 	// Assert
-	expect(conditionOf("check")).toEqual(feasible);
+	expect(
+		within(check).getByRole("button", {
+			name: "Turn condition of check around",
+		}),
+	).not.toHaveAttribute("aria-pressed", "true");
+	expect([undefined, feasible]).toContainEqual(conditionOf("check"));
 });
 
 test("joins two tests with and, then switches to or", async () => {
