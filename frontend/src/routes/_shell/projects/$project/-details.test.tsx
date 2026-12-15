@@ -27,6 +27,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const DAY = 86_400_000;
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
@@ -789,4 +790,49 @@ test("Escape while a description saves keeps the details open until the save lan
 		).toBeNull(),
 	);
 	expect(saved).toEqual([{ description: "Late" }]);
+});
+
+test("opening the details sends preview_opened from the ⓘ button", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await openDetails();
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		["preview_opened", { what: "project_details", from: "button" }],
+	]);
+});
+
+test("saving a description sends project_described, and a refused one does not", async () => {
+	// Arrange
+	const { details } = await openDetails();
+	const track = startUserpilot();
+	await userEvent.click(
+		details.getByRole("button", { name: "Add a description" }),
+	);
+
+	// Act
+	await userEvent.keyboard("Cold{Enter}");
+
+	// Assert
+	await waitFor(() => expect(saved).toEqual([{ description: "Cold" }]));
+	expect(track.mock.calls).toEqual([["project_described"]]);
+
+	// Arrange
+	track.mockClear();
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			throw problem(422, "The description is too long.");
+		}),
+	);
+	await userEvent.click(await details.findByRole("button", { name: "Cold" }));
+
+	// Act
+	await userEvent.keyboard(" and dark{Enter}");
+
+	// Assert
+	await details.findByText("The description is too long.");
+	expect(track).not.toHaveBeenCalled();
 });

@@ -26,6 +26,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const STARTED = "2026-11-25T10:00:00Z";
@@ -401,3 +402,60 @@ test.each([
 		expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
 	},
 );
+
+const logToggles = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "panel_toggled");
+
+test("the pill sends panel_toggled as it opens and closes the solve log, with the run's status", async () => {
+	// Arrange
+	const track = startUserpilot();
+	runs = [run("failed")];
+	await renderWithRouter({ initialLocation: NETWORK });
+	const button = await pill(/^Failed/);
+
+	// Act
+	await userEvent.click(button);
+	await screen.findByRole("region", { name: "Solver logs" });
+	await userEvent.click(button);
+
+	// Assert
+	expect(logToggles(track)).toEqual([
+		[
+			"panel_toggled",
+			{
+				panel: "solve_log",
+				open: "yes",
+				from: "status_pill",
+				run_status: "failed",
+			},
+		],
+		[
+			"panel_toggled",
+			{
+				panel: "solve_log",
+				open: "no",
+				from: "status_pill",
+				run_status: "failed",
+			},
+		],
+	]);
+});
+
+test("closing the solve log from the sheet sends panel_toggled with no pill", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+
+	// Act
+	await userEvent.click(
+		within(sheet).getByRole("button", { name: "Close the solver logs" }),
+	);
+
+	// Assert
+	expect(logToggles(track).at(-1)).toEqual([
+		"panel_toggled",
+		{ panel: "solve_log", open: "no", run_status: "succeeded" },
+	]);
+});

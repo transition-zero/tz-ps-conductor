@@ -19,6 +19,8 @@ import {
 	type ColumnViewsProps,
 	ViewPicker,
 } from "@/features/components/view-picker";
+import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -63,6 +65,25 @@ export function ColumnChooser({
 	const labels = useGroupLabels();
 	const { labels: viewLabels, labelOf } = useViewLabels();
 	const [open, setOpen] = useState(false);
+	// Each column ticked since the popover opened: whether it showed then, and now.
+	const picked = useRef(new Map<string, { was: boolean; now: boolean }>());
+	const openChange = (next: boolean) => {
+		setOpen(next);
+		if (next) return;
+		const changed = [...picked.current].filter(
+			([, { was, now }]) => was !== now,
+		);
+		picked.current.clear();
+		if (changed.length === 0) return;
+		const { grid, componentType } = views.usage;
+		track("column_picked", {
+			grid,
+			component_type: componentType,
+			shown: changed.filter(([, { now }]) => now).length,
+			hidden: changed.filter(([, { now }]) => !now).length,
+			...(changed.length === 1 && { column: changed[0]?.[0] }),
+		});
+	};
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const [naming, setNaming] = useState<SaveViewNaming>({
 		renaming: undefined,
@@ -120,6 +141,10 @@ export function ColumnChooser({
 			if (pinned) continue;
 			if (shown) next.add(id);
 			else next.delete(id);
+			picked.current.set(id, {
+				was: picked.current.get(id)?.was ?? visible.has(id),
+				now: shown,
+			});
 		}
 		onChange(next);
 	};
@@ -128,7 +153,7 @@ export function ColumnChooser({
 		<>
 			<ColumnChecklist
 				open={open}
-				onOpenChange={setOpen}
+				onOpenChange={openChange}
 				disabled={disabled}
 				container={container}
 				trigger={
@@ -145,7 +170,7 @@ export function ColumnChooser({
 					<ViewPicker
 						{...picker}
 						onName={(renaming) => {
-							setOpen(false);
+							openChange(false);
 							setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
 							setDialogOpen(true);
 						}}
@@ -160,7 +185,13 @@ export function ColumnChooser({
 						<Button
 							variant="ghost"
 							size="lg"
-							onClick={onResetWidths}
+							onClick={() => {
+								onResetWidths();
+								trackSettled("column_resized", {
+									grid: views.usage.grid,
+									how: "reset_widths",
+								});
+							}}
 							className={FOOTER_ACTION}
 						>
 							<MoveHorizontalIcon

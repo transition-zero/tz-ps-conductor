@@ -22,6 +22,11 @@ import {
 	referencedColumn,
 } from "@/features/components/range-column";
 import { SkippedList } from "@/features/components/skipped-list";
+import {
+	type EditGrid,
+	trackCellsEdited,
+	trackUndone,
+} from "@/features/components/track-edits";
 import type {
 	CellsSettled,
 	EditScope,
@@ -122,6 +127,7 @@ export interface RangeWrites {
 // What a range writes into the draft; none on an earlier version.
 export function useRangeWrites({
 	editing,
+	grid = "components",
 	rows,
 	fields,
 	series,
@@ -141,6 +147,7 @@ export function useRangeWrites({
 	onDeleteRows?: (rows: DraftRow[]) => void;
 	onRestoreRow?: (row: DraftRow) => void;
 	editing: EditScope | undefined;
+	grid?: EditGrid;
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
@@ -344,6 +351,7 @@ export function useRangeWrites({
 						if (!undos.current.has(id)) return;
 						close(id);
 						undo.undo();
+						trackUndone("undo_toast");
 					},
 				},
 				onClose: () => forget(id),
@@ -383,9 +391,10 @@ export function useRangeWrites({
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
-		once(write(cells, [], true, true), ({ skipped, count }) =>
-			warn(skipped, undefined, count > 0),
-		);
+		once(write(cells, [], true, true), ({ skipped, count }) => {
+			trackCellsEdited(editing.type, "tick", count, grid);
+			warn(skipped, undefined, count > 0);
+		});
 	};
 
 	const seriesCells = ({ rowIds, colIds }: CellRange) => {
@@ -478,9 +487,10 @@ export function useRangeWrites({
 	// Text set into a range says nothing of a cell that does not take it, once any
 	// does, but lists a cell a rule refused.
 	const set: SetCells = (range, text) => {
-		once(write(allCells(range, text)), ({ skipped, ruled, count }) =>
-			warn(count === 0 ? skipped : ruled, undefined, count > 0),
-		);
+		once(write(allCells(range, text)), ({ skipped, ruled, count }) => {
+			trackCellsEdited(editing.type, "set_cells", count, grid);
+			warn(count === 0 ? skipped : ruled, undefined, count > 0);
+		});
 	};
 
 	return {
@@ -504,15 +514,17 @@ export function useRangeWrites({
 				),
 			);
 			if (!marks && removed.length > 0) removeSeriesCells(removed);
-			once(written, ({ skipped, count }) =>
-				warn(skipped, undefined, count > 0),
-			);
+			once(written, ({ skipped, count }) => {
+				trackCellsEdited(editing.type, "clear", count, grid);
+				warn(skipped, undefined, count > 0);
+			});
 		},
 		set,
 		fillDown: (range) => {
 			const filled = filledCells(range, rows, fields, series);
 			once(write(filled.cells, filled.skipped), (written) => {
 				const { count } = written;
+				trackCellsEdited(editing.type, "fill_down", count, grid);
 				announce(
 					plural(count, {
 						one: "Filled # cell",
@@ -537,6 +549,7 @@ export function useRangeWrites({
 			);
 			once(written, (settled) => {
 				const { count } = settled;
+				trackCellsEdited(editing.type, "paste", count, grid);
 				announce(
 					plural(count, {
 						one: "Pasted into # cell",
@@ -594,7 +607,15 @@ export function useRangeWrites({
 					: only.status === "deleted"
 						? onRestoreRow === undefined
 							? []
-							: [{ label: t`Restore row`, onSelect: () => onRestoreRow(only) }]
+							: [
+									{
+										label: t`Restore row`,
+										onSelect: () => {
+											onRestoreRow(only);
+											trackUndone("revert_row");
+										},
+									},
+								]
 						: onEditRow === undefined || onDuplicateRow === undefined
 							? []
 							: [
@@ -641,7 +662,10 @@ export function useRangeWrites({
 										one: "Revert # cell",
 										other: "Revert # cells",
 									}),
-									onSelect: () => editing.revertCells(reverted),
+									onSelect: () => {
+										editing.revertCells(reverted);
+										trackUndone("revert_cells", reverted.length);
+									},
 								},
 							]),
 					...(deleting.length === 0

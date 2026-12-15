@@ -14,6 +14,7 @@ import {
 	serveNetwork,
 } from "@/test/network-map";
 import { act, fireEvent, screen, userEvent } from "@/test/render";
+import { startUserpilot } from "@/test/usage-events";
 
 const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
@@ -225,4 +226,96 @@ test("a drag from Map released below 180 px goes back to Map", async () => {
 
 	// Assert
 	expect(useMapLayout.getState()).toMatchObject({ split: false, height: 260 });
+});
+
+// A pointer test above leaves its drag open, which the next click's pointerup ends:
+// each test counts from after its page is open.
+const resizes = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "panel_resized");
+
+test("a resize the user settles sends panel_resized once, not as a reset", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSplit();
+	track.mockClear();
+
+	// Act
+	settle(40);
+
+	// Assert
+	expect(resizes(track)).toEqual([
+		["panel_resized", { panel: "map_table", reset: "no" }],
+	]);
+});
+
+test("a layout change the user did not make sends no panel_resized", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSplit();
+	track.mockClear();
+
+	// Act
+	act(() =>
+		panels.onLayoutChanged?.(
+			{ "map-pane": 60, "table-pane": 40 },
+			{ ...USER, isUserInteraction: false },
+		),
+	);
+
+	// Assert
+	expect(resizes(track)).toEqual([]);
+});
+
+test("a double-click on the handle sends panel_resized as a reset", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSplit();
+	track.mockClear();
+
+	// Act
+	await userEvent.dblClick(
+		screen.getByRole("separator", { name: "Resize table" }),
+	);
+
+	// Assert
+	expect(resizes(track)).toEqual([
+		["panel_resized", { panel: "map_table", reset: "yes" }],
+	]);
+});
+
+test("a double-click on the grip in Map sends panel_resized as a reset", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openMap();
+	track.mockClear();
+
+	// Act
+	await userEvent.dblClick(
+		screen.getByRole("separator", { name: "Resize table" }),
+	);
+
+	// Assert
+	expect(resizes(track)).toEqual([
+		["panel_resized", { panel: "map_table", reset: "yes" }],
+	]);
+});
+
+test("a grip drag from Map sends panel_resized once, as it ends", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openMap();
+	track.mockClear();
+	const grip = screen.getByRole("separator", { name: "Resize table" });
+	fireEvent.pointerDown(grip, { clientY: 500 });
+	fireEvent.pointerMove(window, { clientY: 300 });
+	fireEvent.pointerMove(window, { clientY: 200 });
+	expect(resizes(track)).toEqual([]);
+
+	// Act
+	fireEvent.pointerUp(window, { clientY: 200 });
+
+	// Assert
+	expect(resizes(track)).toEqual([
+		["panel_resized", { panel: "map_table", reset: "no" }],
+	]);
 });

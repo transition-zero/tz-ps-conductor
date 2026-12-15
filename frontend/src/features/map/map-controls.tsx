@@ -6,6 +6,7 @@ import { MapLegend } from "@/features/map/map-legend";
 import type { Network } from "@/features/map/network";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { track } from "@/features/product-tips/track";
 import { cn } from "@/lib/utils";
 import {
 	LocateFixedIcon,
@@ -49,6 +50,10 @@ export function MapControls({
 					value={[split ? "split" : "map"]}
 					onValueChange={([next]) => {
 						if (next === undefined) return;
+						track("panel_toggled", {
+							panel: "map_table",
+							open: next === "split" ? "yes" : "no",
+						});
 						useMapLayout.setState({ split: next === "split" });
 						if (next === "split") onSplit();
 					}}

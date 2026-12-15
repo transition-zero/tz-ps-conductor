@@ -30,6 +30,7 @@ import { hasFieldHelp } from "@/features/forms/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel, typePlural } from "@/features/networks/utils";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import type { CardSearch } from "@/features/shell/tab-links";
 import {
 	formulaSettings,
@@ -419,6 +420,7 @@ export function TableCard({
 	else
 		content = (
 			<DataGrid<TableRow>
+				onUsage={trackGrid("table_card")}
 				ref={grid}
 				aria-label={title}
 				look="sheet"

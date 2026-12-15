@@ -312,6 +312,7 @@ function run(): void {
 
 	function showBackend({ url, pid }: ReadyBackend): void {
 		log(`Backend ${pid} listening at ${url}`);
+		productTips.startSucceeded();
 		backendOrigin = new URL(url).origin;
 		backendUrl = url;
 		applyingSettings = false;
@@ -350,6 +351,7 @@ function run(): void {
 	async function failed(error: Error): Promise<void> {
 		console.error(error.message);
 		desktopLog.append("ERROR", describeFailure(error));
+		productTips.startFailed(error);
 		const rootInUse = error instanceof RootInUseError;
 		const options = {
 			type: "error" as const,
@@ -820,6 +822,10 @@ function run(): void {
 		ipcMain.handle(
 			"product-tips:stop",
 			fromBackend(() => productTips.stop()),
+		);
+		ipcMain.handle(
+			"product-tips:take-start-failure",
+			fromBackend(() => productTips.takeStartFailure()),
 		);
 		ipcMain.handle(
 			"updates:get-state",

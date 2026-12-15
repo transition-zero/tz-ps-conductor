@@ -11,6 +11,7 @@ import {
 } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import type { DraftRow } from "@/features/drafts/draft";
+import { track } from "@/features/product-tips/track";
 import { SeriesCard } from "@/features/series/series-card";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/ui/hover-card";
@@ -87,6 +88,10 @@ export function SeriesHoverCard({
 	}, [stop]);
 	const chip = useRef<HTMLAnchorElement | null>(null);
 	const dismissed = useRef(false);
+	useEffect(() => {
+		if (open)
+			track("preview_opened", { what: "series_preview", from: "hover" });
+	}, [open]);
 	useEffect(() => {
 		const cell = chip.current?.closest<HTMLElement>("[role=gridcell]");
 		if (cell == null) return;

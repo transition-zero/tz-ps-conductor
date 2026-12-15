@@ -8,6 +8,7 @@ import { useInspector } from "@/features/inspector/use-inspector";
 import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { settleTable } from "@/features/map/utils";
+import { track } from "@/features/product-tips/track";
 import { FullViewBar } from "@/features/shell/full-view-bar";
 import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,9 @@ import {
 	ResizablePanelGroup,
 } from "@/ui/resizable";
 import { useToastContainer } from "@/ui/toast";
+
+const resized = (reset: boolean) =>
+	track("panel_resized", { panel: "map_table", reset: reset ? "yes" : "no" });
 
 export function MapPane({
 	project,
@@ -39,7 +43,7 @@ export function MapPane({
 	attachPane: (element: HTMLDivElement | null) => void;
 	table: (open: boolean) => ReactNode;
 	children: ReactNode;
-	onExitFull: () => void;
+	onExitFull: (via: "exit_bar" | "escape") => void;
 }) {
 	const { t } = useLingui();
 	const height = useMapLayout((state) => state.height);
@@ -63,7 +67,7 @@ export function MapPane({
 				) {
 					const open = useInspector.getState().target;
 					if (open) open.onClose();
-					else if (full) onExitFull();
+					else if (full) onExitFull("escape");
 				}
 				if (full && event.key === "Tab") trapTab(event.currentTarget, event);
 			}}
@@ -78,7 +82,7 @@ export function MapPane({
 					name={name}
 					tab={t`Map`}
 					container={section}
-					onExit={onExitFull}
+					onExit={() => onExitFull("exit_bar")}
 				/>
 			)}
 			<PopupContainer value={full ? section : undefined}>
@@ -104,6 +108,7 @@ export function MapPane({
 							section.current?.focus();
 						}
 						useMapLayout.setState(settled);
+						resized(false);
 					}}
 				>
 					<ResizablePanel
@@ -131,6 +136,7 @@ export function MapPane({
 								onDoubleClick={() => {
 									tablePanel.current?.resize(TABLE_PX.default);
 									useMapLayout.setState({ height: TABLE_PX.default });
+									resized(true);
 								}}
 							/>
 							<ResizablePanel
@@ -154,9 +160,10 @@ export function MapPane({
 							aria-label={t`Resize table`}
 							title={t`Drag to resize · double-click to reset`}
 							className="absolute inset-x-0 -top-2 z-10 m-0 flex h-4 cursor-row-resize touch-none items-center justify-center border-0 after:h-1 after:w-9 after:rounded-full after:bg-border-strong"
-							onDoubleClick={() =>
-								useMapLayout.setState({ height: TABLE_PX.default })
-							}
+							onDoubleClick={() => {
+								useMapLayout.setState({ height: TABLE_PX.default });
+								resized(true);
+							}}
 							onPointerDown={(event) => {
 								event.preventDefault();
 								const from =
@@ -183,6 +190,7 @@ export function MapPane({
 									const settled = settleTable(from - last.clientY);
 									if (settled.split === false) section.current?.focus();
 									useMapLayout.setState(settled);
+									resized(false);
 								};
 								window.addEventListener("pointermove", move);
 								window.addEventListener("pointerup", end);

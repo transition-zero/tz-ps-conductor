@@ -3324,3 +3324,31 @@ test("a refused Delete sends no networks_deleted", async () => {
 	await screen.findByText("Could not delete zonal");
 	expect(track).not.toHaveBeenCalled();
 });
+
+test("renaming in place sends network_renamed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	expect(track.mock.calls).toEqual([["network_renamed"]]);
+});
+
+test("a rename in place the server refuses sends no network_renamed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	updateRefused(409, "/problems/network-exists", "Taken.");
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await header().findByRole("alert")).toBeVisible();
+	expect(track).not.toHaveBeenCalledWith("network_renamed");
+});

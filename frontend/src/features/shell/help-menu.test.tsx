@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { renderWithRouter, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const MAP = "/projects/Aurelia/networks/High%20wind%202030/map";
 const open = vi.fn();
@@ -128,3 +129,31 @@ test("Back returns from a form to the menu", async () => {
 	).toBeVisible();
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
+
+test.each([
+	["Report a bug", [], { kind: "bug" }],
+	["Suggest an idea", [], { kind: "idea" }],
+	["Send feedback", [], { kind: "feedback", rating: "none" }],
+	["Send feedback", ["Like"], { kind: "feedback", rating: "like" }],
+	[
+		"Send feedback",
+		["Like", "Dislike"],
+		{ kind: "feedback", rating: "dislike" },
+	],
+])(
+	"%s rated %j sends feedback_opened with %j on Open on GitHub",
+	async (kind, ratings, properties) => {
+		// Arrange
+		const track = startUserpilot();
+		await openForm("/", kind);
+		for (const rating of ratings)
+			await userEvent.click(screen.getByRole("button", { name: rating }));
+		expect(track).not.toHaveBeenCalled();
+
+		// Act
+		await send(kind, "Some words");
+
+		// Assert
+		expect(track.mock.calls).toEqual([["feedback_opened", properties]]);
+	},
+);

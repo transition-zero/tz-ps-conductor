@@ -1,8 +1,13 @@
 const SDK = "https://js.userpilot.io/sdk/latest.js";
+
+export interface UserProperties {
+	app_version: string;
+	build: string;
+}
 const START_TIMEOUT_MS = 5_000;
 
 export interface Userpilot {
-	anonymous(): void;
+	anonymous(user?: UserProperties): void;
 	reload(page: { url: string }): void;
 	track(event: string, properties?: object): void;
 	/** -1 from the loader script; 1 once the SDK has started, by which time it has
@@ -20,7 +25,10 @@ declare global {
 /** Autocapture is off, as it would send the text of what is clicked, such as a
  * project's name. Settles once the SDK has started, not when `latest.js` loads: that
  * is a stub, which fetches the SDK itself later. */
-export function loadUserpilot(token: string): Promise<Userpilot> {
+export function loadUserpilot(
+	token: string,
+	user?: UserProperties,
+): Promise<Userpilot> {
 	return new Promise((resolve, reject) => {
 		window.userpilotSettings = {
 			token,
@@ -50,7 +58,7 @@ export function loadUserpilot(token: string): Promise<Userpilot> {
 				fail(new Error("Userpilot did not start"));
 				return;
 			}
-			window.userpilot.anonymous();
+			window.userpilot.anonymous(user);
 			poll = setInterval(() => {
 				const started = window.userpilot;
 				if (started?.initialized === 1) {

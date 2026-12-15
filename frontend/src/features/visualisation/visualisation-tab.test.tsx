@@ -42,6 +42,7 @@ import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId } from "@/components/data-grid/testing";
 import { editField, emptyDraft } from "@/features/drafts/draft";
 import { DRAFT_STORE } from "@/features/drafts/store";
+import { SETTLE_MS } from "@/features/product-tips/track-settled";
 import { blankChart, cardOf } from "@/features/visualisation/cards";
 import {
 	CARD_GAP,
@@ -7377,4 +7378,344 @@ test("a saved panel holds the window, the limits and the sign split its card ask
 		limits: saved?.limits,
 		split_by_sign: saved?.split_by_sign,
 	});
+});
+
+const eventsOf = (track: ReturnType<typeof startUserpilot>, event: string) =>
+	track.mock.calls.filter(([name]) => name === event);
+
+// Long enough for an event that waits for a run of changes to pause.
+const SETTLED = { timeout: SETTLE_MS * 4 };
+
+async function pastSettle() {
+	await act(
+		async () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS)),
+	);
+}
+
+// An event an earlier test left waiting would land on this test's Userpilot.
+async function startTracking() {
+	await pastSettle();
+	return startUserpilot();
+}
+
+test("Add sends card_added with the chart's type, and the editing before it sends no card_edited", async () => {
+	// Arrange
+	const track = await startTracking();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Chart");
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await pickIn(panel, "Component", "Generators");
+	await pickIn(panel, "Value", /p_nom/);
+	await pickIn(panel, "Chart type", "Stacked column");
+
+	// Act
+	await userEvent.click(await addTo());
+
+	// Assert
+	await waitFor(() =>
+		expect(eventsOf(track, "card_added")).toEqual([
+			["card_added", { kind: "chart", chart_type: "stacked_column" }],
+		]),
+	);
+	await pastSettle();
+	expect(eventsOf(track, "card_edited")).toEqual([]);
+});
+
+test("Add on a new Markdown card sends card_added with its kind alone", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Markdown");
+	await writeMarkdown("Notes");
+
+	// Act
+	await userEvent.click(await addTo());
+
+	// Assert
+	await waitFor(() =>
+		expect(eventsOf(track, "card_added")).toEqual([
+			["card_added", { kind: "markdown" }],
+		]),
+	);
+});
+
+test("Full view from the card's button and Escape send full_view_toggled each way", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Full view" }),
+	);
+	await screen.findByRole("button", { name: "Done" });
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(eventsOf(track, "full_view_toggled")).toEqual([
+			["full_view_toggled", { open: "yes", where: "card", via: "button" }],
+			["full_view_toggled", { open: "no", where: "card", via: "escape" }],
+		]),
+	);
+});
+
+test("Full view from a narrow card's menu and Done send full_view_toggled each way", async () => {
+	// Arrange
+	cardWidth = 400;
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Full view" },
+		),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Done" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(eventsOf(track, "full_view_toggled")).toEqual([
+			["full_view_toggled", { open: "yes", where: "card", via: "card_menu" }],
+			["full_view_toggled", { open: "no", where: "card", via: "exit_bar" }],
+		]),
+	);
+});
+
+test("Customise shown and hidden in full view sends panel_toggled, and a change in it card_edited", async () => {
+	// Arrange
+	const track = await startTracking();
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: "Full view",
+		}),
+	);
+	const dialog = await screen.findByRole("region", {
+		name: "Generators · Installed capacity by carrier",
+	});
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: /^Customise/, expanded: false }),
+	);
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
+	await pickIn(popover, "Aggregation", "Average");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: /^Customise/, expanded: true }),
+	);
+
+	// Assert
+	expect(eventsOf(track, "panel_toggled")).toEqual([
+		["panel_toggled", { panel: "customise", open: "yes" }],
+		["panel_toggled", { panel: "customise", open: "no" }],
+	]);
+	await waitFor(
+		() =>
+			expect(eventsOf(track, "card_edited")).toEqual([
+				["card_edited", { kind: "chart", what: "aggregate" }],
+			]),
+		SETTLED,
+	);
+});
+
+test("Taller and Shorter pressed in a run send card_resized once, naming the last", async () => {
+	// Arrange
+	const track = await startTracking();
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const menu = await cardMenu("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(menu).getByRole("menuitem", { name: "Taller" }));
+	await userEvent.click(within(menu).getByRole("menuitem", { name: "Taller" }));
+	await userEvent.click(
+		within(menu).getByRole("menuitem", { name: "Shorter" }),
+	);
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(eventsOf(track, "card_resized")).toEqual([
+				["card_resized", { kind: "chart", via: "shorter" }],
+			]),
+		SETTLED,
+	);
+});
+
+test("Width from the menu sends card_resized from the width menu", async () => {
+	// Arrange
+	const track = await startTracking();
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		within(await widthMenu("Installed capacity by carrier")).getByRole(
+			"menuitemradio",
+			{ name: "1/2" },
+		),
+	);
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(eventsOf(track, "card_resized")).toEqual([
+				["card_resized", { kind: "chart", via: "width_menu" }],
+			]),
+		SETTLED,
+	);
+});
+
+test("a card's edge dragged to a new size sends card_resized from the edge", async () => {
+	// Arrange
+	const track = await startTracking();
+	const { handle } = await resizable("Installed capacity by carrier");
+
+	// Act
+	pull(handle("se"), [612, 404], [812, 464]);
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(eventsOf(track, "card_resized")).toEqual([
+				["card_resized", { kind: "chart", via: "drag_edge" }],
+			]),
+		SETTLED,
+	);
+});
+
+test.each([
+	["a double-click on its bottom edge", "fit_double_click"],
+	["Fit height", "fit_height"],
+] as const)("%s sends card_resized as %s", async (how, via) => {
+	// Arrange
+	const track = await startTracking();
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const title = "Installed capacity by carrier";
+	const chart = await card(title);
+	await within(chart).findByRole("img", { name: title });
+	Object.defineProperty(chart.querySelector("header"), "offsetHeight", {
+		value: 45,
+	});
+	Object.defineProperty(
+		chart.querySelector(
+			'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+		),
+		"offsetHeight",
+		{ value: 600 },
+	);
+
+	// Act
+	if (how === "Fit height") await choose(title, "Fit height");
+	else
+		fireEvent.doubleClick(
+			frameOf(chart)?.querySelector('[data-resize="s"]') as HTMLElement,
+		);
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(eventsOf(track, "card_resized")).toEqual([
+				["card_resized", { kind: "chart", via }],
+			]),
+		SETTLED,
+	);
+});
+
+test("Duplicate sends card_duplicated, and Reset to preset card_reset", async () => {
+	// Arrange
+	const track = startUserpilot();
+	withDefaultChanged({ aggregate: "mean" });
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await choose("Marginal cost by carrier", "Duplicate");
+	await choose("p_nom by carrier", "Reset to preset");
+
+	// Assert
+	expect(eventsOf(track, "card_duplicated")).toEqual([
+		["card_duplicated", { kind: "chart" }],
+	]);
+	expect(eventsOf(track, "card_reset")).toEqual([
+		["card_reset", { kind: "chart" }],
+	]);
+});
+
+test("Remove sends card_removed, and its Undo sends it again as undone", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await choose("Marginal cost by carrier", "Remove");
+	await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(eventsOf(track, "card_removed")).toEqual([
+		["card_removed", { kind: "chart", undone: "no" }],
+		["card_removed", { kind: "chart", undone: "yes" }],
+	]);
+});
+
+test("a window picked for the page sends time_window_changed for the page once it settles", async () => {
+	// Arrange
+	const track = await startTracking();
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: filtered([]) });
+	await card("Installed capacity by carrier");
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setWindow("2011-01-01T06:00", "2011-01-01T17:00");
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(eventsOf(track, "time_window_changed")).toEqual([
+				["time_window_changed", { scope: "page", cleared: "no" }],
+			]),
+		SETTLED,
+	);
+});
+
+test("Reset zoom on a card sends time_window_changed for the card as cleared", async () => {
+	// Arrange
+	const track = await startTracking();
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 7 Jan 2011"),
+	);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	);
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(eventsOf(track, "time_window_changed")).toEqual([
+				["time_window_changed", { scope: "card", cleared: "yes" }],
+			]),
+		SETTLED,
+	);
 });

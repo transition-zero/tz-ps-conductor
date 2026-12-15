@@ -44,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const WIND_SHARE: DerivedValue = {
 	name: "Wind share",
@@ -575,6 +576,49 @@ test("a valid statistic saves with If-Match and the whole new list, closes, and 
 			builtIn.getAllByRole("listitem").map((item) => item.textContent),
 		).toContain("Supply4,000MWh"),
 	);
+});
+
+const statisticEvents = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => String(event).startsWith("custom_"));
+
+test("a saved statistic sends custom_statistic_saved", async () => {
+	// Arrange
+	const track = startUserpilot();
+	setUp();
+	await openTab();
+	const dialog = await addFromTab();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() =>
+		expect(statisticEvents(track)).toEqual([["custom_statistic_saved"]]),
+	);
+});
+
+test("a refused save sends no custom_statistic_saved", async () => {
+	// Arrange
+	const track = startUserpilot();
+	setUp({
+		refuseWrite: () =>
+			problem(412, "/problems/precondition-failed", "Changed."),
+	});
+	await openTab();
+	const dialog = await addFromTab();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("zonal changed since you opened it."),
+	).toBeVisible();
+	expect(statisticEvents(track)).toEqual([]);
 });
 
 test("a valid statistic saved from the tab shows there with its value", async () => {
@@ -2242,6 +2286,24 @@ test("confirming Delete saves the list without the statistic with If-Match, remo
 		expect(await articleNames()).toEqual(["Solar output"]),
 	);
 	await waitFor(() => expect(tabAdd()).toHaveFocus());
+});
+
+test("a confirmed Delete sends custom_statistic_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	setUp({ derived: TWO });
+	await openTab();
+	await choose("Wind share", "Delete");
+
+	// Act
+	await userEvent.click(
+		within(await confirm()).getByRole("button", { name: "Delete" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(statisticEvents(track)).toEqual([["custom_statistic_deleted"]]),
+	);
 });
 
 test("a statistic deleted from the tab is gone from the tab", async () => {

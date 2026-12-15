@@ -45,6 +45,11 @@ import {
 	withOutputValues,
 } from "@/features/components/shown-cell";
 import {
+	type EditGrid,
+	trackingCells,
+} from "@/features/components/track-edits";
+import { useComponentGridUsage } from "@/features/components/use-component-grid-usage";
+import {
 	type EditScope,
 	EditScopeContext,
 } from "@/features/components/use-edit-scope";
@@ -70,6 +75,7 @@ import {
 	type TypeSeries,
 	tickId,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	breaksInCell,
 	isExpressionField,
@@ -142,6 +148,8 @@ export interface ComponentGridProps
 	onShownChange?: (count: number, filtered: boolean) => void;
 	// Absent where the grid edits nothing, as on an earlier version or in a reader.
 	editing?: EditScope;
+	// The grid its edits are counted under.
+	editGrid?: EditGrid;
 	refusals?: readonly BatchRefusal[];
 	// The ids of the ticked rows (`tickId`); without `onTickedChange` it has no checkboxes.
 	ticked?: readonly string[];
@@ -701,6 +709,7 @@ export function ComponentGrid({
 	noRows,
 	onShownChange,
 	editing,
+	editGrid = "components",
 	refusals = NO_REFUSALS,
 	ticked = NO_TICKS,
 	onTickedChange,
@@ -756,8 +765,15 @@ export function ComponentGrid({
 		() => (besideFields === undefined ? fields : [...fields, ...besideFields]),
 		[fields, besideFields],
 	);
+	const usage = useComponentGridUsage({
+		grid: type === CUSTOM_CONSTRAINTS ? "constraints" : editGrid,
+		checklists,
+		quickFilter,
+		onShownChange,
+	});
 	const writes = useRangeWrites({
 		editing,
+		grid: editGrid,
 		rows,
 		fields: rangeFields,
 		series,
@@ -819,8 +835,12 @@ export function ComponentGrid({
 	}, [editing]);
 	// An editor open when the grid stops editing keeps the last scope, which writes
 	// nothing, until the page closes it.
-	const [lastScope, setLastScope] = useState(editing);
-	if (editing !== undefined && editing !== lastScope) setLastScope(editing);
+	const tracked = useMemo(
+		() => editing && trackingCells(editing, editGrid),
+		[editing, editGrid],
+	);
+	const [lastScope, setLastScope] = useState(tracked);
+	if (tracked !== undefined && tracked !== lastScope) setLastScope(tracked);
 	const inertScope = useMemo(
 		() =>
 			lastScope && {
@@ -835,7 +855,7 @@ export function ComponentGrid({
 			},
 		[lastScope],
 	);
-	const editorScope = editing ?? inertScope;
+	const editorScope = tracked ?? inertScope;
 	// Stays true once the grid has edited, so an editor open when it stops keeps its
 	// definition; a cell is editable only while `scope` holds a scope.
 	const editable = editorScope !== undefined;
@@ -1339,7 +1359,8 @@ export function ComponentGrid({
 												uncounted={isDeleted}
 												quickFilter={quickFilter}
 												rowFilter={rowFilter}
-												onShownChange={onShownChange}
+												onShownChange={usage.onShownChange}
+												onUsage={usage.onUsage}
 												noRows={noRows}
 												focusCell={focusCell}
 												onSelectionChange={onSelectionChange}

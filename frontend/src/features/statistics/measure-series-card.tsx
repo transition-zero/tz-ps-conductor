@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { isOpeningClick } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
+import { track } from "@/features/product-tips/track";
 import { SeriesCard } from "@/features/series/series-card";
 import { seriesStatistics } from "@/features/series/series-read";
 import {
@@ -45,6 +46,8 @@ export function MeasureSeriesCard({
 		<HoverCard
 			open={open}
 			onOpenChange={(next) => {
+				if (next && !clicked.current && !open)
+					track("preview_opened", { what: "statistic_preview", from: "hover" });
 				if (!next || !clicked.current) setOpen(next);
 			}}
 		>

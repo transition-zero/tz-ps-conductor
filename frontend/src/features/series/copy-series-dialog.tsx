@@ -20,6 +20,7 @@ import {
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { typeLabel } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { own } from "@/lib/own";
 import { Button } from "@/ui/button";
@@ -161,6 +162,12 @@ function CopySeriesContent({
 				createId,
 			);
 			if (outcome === "stored") {
+				track("series_edited", {
+					via: "copy_from_component",
+					component_type: address.type,
+					attribute,
+					cells: values.length,
+				});
 				onDone();
 			} else setRefusedAt(value);
 		},

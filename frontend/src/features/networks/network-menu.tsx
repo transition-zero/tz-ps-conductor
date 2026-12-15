@@ -106,6 +106,7 @@ export function NetworkMenu({
 					});
 					renamed = saved.name;
 					version = saved.version_id ?? undefined;
+					track("network_renamed");
 				} catch (error) {
 					reservation.cancel();
 					refreshWithProjectNetworks();

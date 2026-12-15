@@ -8,7 +8,9 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import conductorIcon from "@/features/shell/conductor-icon.svg";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -47,13 +49,55 @@ const DATA = 2;
 const AI_CLIENTS = 3;
 const START = 4;
 const CLOSING = new Set(["applied", "stopped", "waiting"]);
+const STEP_EVENTS = [
+	undefined,
+	"solver",
+	"data_folder",
+	"ai_agents",
+	undefined,
+] as const;
+const GUROBI_OUTCOMES = {
+	installed: "added",
+	cancelled: "cancelled",
+	refused: "failed",
+} as const;
+// Turning usage data off reloads the page at once, so the SDK gets this long to send
+// what the welcome has tracked.
+const SEND_MS = 1_000;
 const WELCOME = ["desktop", "welcome"] as const;
 const WELCOME_VIEW = [...WELCOME, "view"] as const;
 const WELCOME_APPLY = [...WELCOME, "apply"] as const;
 // The bridge is local IPC, which TanStack Query would otherwise pause while offline.
 const LOCAL = "always";
+const noop = () => {};
 
 type Stage = (action: () => Promise<unknown>) => void;
+
+function completion(
+	view: WelcomeChoices,
+	skipped: "yes" | "no",
+): UsageEvents["welcome_completed"] {
+	return {
+		solver: view.gurobi === "ready" ? "gurobi" : "highs",
+		ai_agents: view.aiClients ? "on" : "off",
+		data_folder: view.folder === view.defaultFolder ? "default" : "custom",
+		skipped,
+	};
+}
+
+/** Usage data last, as nothing after it is sent. */
+function trackFinish(view: WelcomeChoices) {
+	track("welcome_completed", completion(view, "no"));
+	if (view.aiClients !== view.aiClientsSaved) {
+		track("ai_agents_toggled", {
+			on: view.aiClients ? "yes" : "no",
+			where: "welcome",
+		});
+	}
+	if (view.usageData === false) {
+		track("usage_data_turned_off", { where: "welcome" });
+	}
+}
 
 function isSeen(): boolean {
 	try {
@@ -95,13 +139,20 @@ export function WelcomeDialog() {
 		} catch {}
 	};
 
+	const skip = () => {
+		if (view !== undefined && !view.shown) {
+			track("welcome_completed", completion(view, "yes"));
+		}
+		close();
+	};
+
 	const goHome = () => {
 		close();
 		void navigate({ to: "/" });
 	};
 
 	return (
-		<Dialog open={open} onOpenChange={(next) => !next && !applying && close()}>
+		<Dialog open={open} onOpenChange={(next) => !next && !applying && skip()}>
 			<DialogContent className="gap-6 p-8 sm:max-w-2xl">
 				{bridge === undefined || view === undefined || view.shown ? (
 					<WelcomeStep desktop={false}>
@@ -113,7 +164,7 @@ export function WelcomeDialog() {
 					<DesktopSteps
 						welcome={bridge}
 						view={view}
-						onSkip={close}
+						onSkip={skip}
 						onApplied={() => {
 							hide();
 							void navigate({ to: "/" });
@@ -140,6 +191,7 @@ function DesktopSteps({
 	const queryClient = useQueryClient();
 	const [step, setStep] = useState(0);
 	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
+	const finished = useRef(false);
 	const stage = useMutation({
 		mutationKey: WELCOME,
 		mutationFn: (action: () => Promise<unknown>) => action().catch(() => {}),
@@ -149,8 +201,16 @@ function DesktopSteps({
 	});
 	const apply = useMutation({
 		mutationKey: WELCOME_APPLY,
-		mutationFn: () =>
-			welcome.apply().catch((): WelcomeApply => ({ outcome: "failed" })),
+		mutationFn: async () => {
+			if (!finished.current) {
+				finished.current = true;
+				trackFinish(view);
+				if (view.usageData === false) {
+					await new Promise((resolve) => setTimeout(resolve, SEND_MS));
+				}
+			}
+			return welcome.apply().catch((): WelcomeApply => ({ outcome: "failed" }));
+		},
 		networkMode: LOCAL,
 		onSuccess: (result) => {
 			if (CLOSING.has(result.outcome)) {
@@ -160,6 +220,13 @@ function DesktopSteps({
 		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
 	});
 	const onChange: Stage = (action) => stage.mutate(action);
+	const leave = (via: "continue" | "back") => {
+		const left = STEP_EVENTS[step];
+		if (left !== undefined) {
+			track("welcome_step_completed", { step: left, via });
+		}
+		setStep(via === "continue" ? step + 1 : step - 1);
+	};
 	const result = apply.data;
 	const refusal =
 		result === undefined ||
@@ -221,12 +288,12 @@ function DesktopSteps({
 					variant="ghost"
 					size="lg"
 					disabled={busy}
-					onClick={() => setStep(step - 1)}
+					onClick={() => leave("back")}
 				>
 					{t`Back`}
 				</Button>
 				{step < START ? (
-					<Button size="lg" disabled={busy} onClick={() => setStep(step + 1)}>
+					<Button size="lg" disabled={busy} onClick={() => leave("continue")}>
 						{t`Continue`}
 					</Button>
 				) : (
@@ -457,6 +524,11 @@ function SolverStep({
 				setProgress(undefined);
 			}
 		},
+		onSuccess: (result) =>
+			track("gurobi_licence_added", {
+				outcome: GUROBI_OUTCOMES[result.outcome],
+				where: "welcome",
+			}),
 		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
 	});
 	const refusal =
@@ -732,7 +804,10 @@ function AiClientsStep({
 function McpConnect({ url }: { url: string }) {
 	const { t } = useLingui();
 	const prompt = t`Add an MCP server named \`conductor\` that uses the Streamable HTTP transport at ${url}, then list my Conductor projects.`;
-	const copy = (text: string) => void navigator.clipboard.writeText(text);
+	const copy = (text: string, what: "address" | "prompt") =>
+		void navigator.clipboard
+			.writeText(text)
+			.then(() => track("mcp_setup_copied", { what, where: "welcome" }), noop);
 	return (
 		<>
 			<div className="flex flex-col gap-2">
@@ -741,7 +816,11 @@ function McpConnect({ url }: { url: string }) {
 					<code className="flex h-10 min-w-0 flex-1 items-center truncate rounded-md border bg-muted/50 px-3">
 						{url}
 					</code>
-					<Button variant="outline" size="lg" onClick={() => copy(url)}>
+					<Button
+						variant="outline"
+						size="lg"
+						onClick={() => copy(url, "address")}
+					>
 						<CopyIcon />
 						{t`Copy`}
 					</Button>
@@ -758,7 +837,7 @@ function McpConnect({ url }: { url: string }) {
 						size="icon-sm"
 						className="absolute top-3 end-3"
 						aria-label={t`Copy prompt`}
-						onClick={() => copy(prompt)}
+						onClick={() => copy(prompt, "prompt")}
 					>
 						<CopyIcon />
 					</Button>

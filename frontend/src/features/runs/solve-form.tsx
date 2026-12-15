@@ -51,6 +51,8 @@ import { SolveOptionsSummary } from "@/features/runs/solve-options-summary";
 import {
 	blockingCondition,
 	choiceFor,
+	controlOf,
+	findSolverOption,
 	frameworkMethodsQueryOptions,
 	isInFlight,
 	latestRunQueryOptions,
@@ -159,6 +161,62 @@ export interface OnPage {
 	// `unsavable` holds a series cell that is not a number, which keeps Save off.
 	draft: { count: number; stale: boolean; unsavable?: boolean } | undefined;
 	saveAndSolve: (chosen: Chosen | undefined) => void;
+}
+
+const componentsIn = (network: Network | undefined) =>
+	network?.component_counts == null
+		? undefined
+		: Object.values(network.component_counts).reduce(
+				(sum, count) => sum + count,
+				0,
+			);
+
+function solverOf(run: Run, options: readonly SolveOption[]) {
+	const option = findSolverOption(options);
+	const value = option && (run.solve_params[option.name] ?? option.default);
+	return typeof value === "string" ? value.toLowerCase() : undefined;
+}
+
+const entriesIn = (value: unknown) =>
+	Array.isArray(value)
+		? value.length
+		: value !== null && typeof value === "object"
+			? Object.keys(value).length
+			: 0;
+
+/** How a run was set up, by option name and count: never a value someone typed. */
+function setUpOf(run: Run, options: readonly SolveOption[]) {
+	const params = run.solve_params;
+	const named = (name: string) =>
+		options.find((option) => option.name === name);
+	const ticked = (name: string): "yes" | "no" | undefined => {
+		const option = named(name);
+		if (option === undefined) return undefined;
+		return (params[name] ?? option.default) === true ? "yes" : "no";
+	};
+	const algorithm = named("algorithm");
+	const algorithmValue = algorithm && (params.algorithm ?? algorithm.default);
+	const layout = layOutOptions(options);
+	const changed = (layout.advanced ? layout.rest : []).filter(
+		(option) =>
+			controlOf(option) !== "rows" &&
+			params[option.name] !== undefined &&
+			params[option.name] !== option.default,
+	).length;
+	const custom = options
+		.filter((option) => controlOf(option) === "rows")
+		.reduce((sum, option) => sum + entriesIn(params[option.name]), 0);
+	const capacities = ticked("fix_optimal_capacities");
+	const dispatch = ticked("fix_optimal_dispatch");
+	return {
+		...(typeof algorithmValue === "string" && {
+			algorithm: algorithmValue.toLowerCase(),
+		}),
+		...(capacities && { fix_capacities: capacities }),
+		...(dispatch && { fix_dispatch: dispatch }),
+		...(layout.advanced && { advanced_changed: changed }),
+		...(custom > 0 && { custom_options: custom }),
+	};
 }
 
 export function SolveFormSkeleton({
@@ -286,6 +344,7 @@ export function SolveForm({
 					}
 					post={post}
 					framework={framework}
+					components={componentsIn(network.data)}
 					onMoved={setPinned}
 					onDone={onDone}
 					onStarted={onStarted ?? onDone}
@@ -308,6 +367,7 @@ function OptionsForm({
 	resultsRunId,
 	post,
 	framework,
+	components,
 	onMoved,
 	onDone,
 	onStarted,
@@ -324,6 +384,7 @@ function OptionsForm({
 	resultsRunId: string | null | undefined;
 	post: Post;
 	framework: string | undefined;
+	components: number | undefined;
 	onMoved: (versionId: string | undefined) => void;
 	onDone: () => void;
 	onStarted: () => void;
@@ -396,6 +457,10 @@ function OptionsForm({
 		});
 		const recentKey = recentRunsQueryOptions(project, name).queryKey;
 		await queryClient.cancelQueries({ queryKey: recentKey });
+		const before = queryClient.getQueryData(recentKey);
+		const earlierRuns =
+			before &&
+			before.total - (before.items.some((each) => each.id === run.id) ? 1 : 0);
 		queryClient.setQueryData(recentKey, (was) => {
 			const others = (was?.items ?? []).filter((each) => each.id !== run.id);
 			return {
@@ -415,9 +480,28 @@ function OptionsForm({
 		reportedRuns.set(queryClient, reported);
 		if (framework !== undefined && !reported.has(run.id)) {
 			reported.add(run.id);
+			const runOptions =
+				chosen?.method.name === run.method
+					? chosen.method.options
+					: optionsOf(run.method);
+			const solver = solverOf(run, runOptions);
 			track("run_started", {
 				framework: framework.toLowerCase(),
 				saved_first: post.savedFirst === true ? "yes" : "no",
+				method: run.method.toLowerCase(),
+				...(earlierRuns !== undefined && {
+					first_run: earlierRuns === 0 ? "yes" : "no",
+				}),
+				...(solver && { solver }),
+				...setUpOf(run, runOptions),
+				...(components !== undefined && {
+					network_size:
+						components < 1000
+							? "under_1k"
+							: components < 10_000
+								? "1k_10k"
+								: "over_10k",
+				}),
 			});
 			// The run subscriber sends nothing for a run first seen finished.
 			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))

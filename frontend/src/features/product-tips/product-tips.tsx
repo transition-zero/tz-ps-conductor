@@ -1,10 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
 import {
 	useBlocker,
 	useMatches,
 	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { getGetVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import {
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import { useTheme } from "@/components/theme-provider";
+import { track } from "./track";
 import { loadUserpilot, type Userpilot } from "./userpilot";
 
 const noop = () => {};
@@ -22,9 +32,15 @@ export function ProductTips() {
 	const bridge = window.desktop?.productTips;
 	const [token, setToken] = useState<string>();
 	const [userpilot, setUserpilot] = useState<Promise<Userpilot>>();
+	const appVersion = useQuery({
+		...getGetVersionQueryOptions(),
+		enabled: token !== undefined,
+	});
 	const safe = useRef<Promise<unknown>>(undefined);
 	// A ref, not state, so the blocker holds a move made before React renders again.
 	const starting = useRef(false);
+	// The desktop app tells the page only of a token it gains; losing one reloads it.
+	const turnedOn = useRef(false);
 	const moves = useRef(0);
 	const page = useMatches({
 		select: (matches) => matches.at(-1)?.fullPath.replace(/(.)\/$/, "$1"),
@@ -40,6 +56,15 @@ export function ProductTips() {
 		},
 	});
 	const router = useRouter();
+	const { theme } = useTheme();
+	const reportTheme = useEffectEvent(() =>
+		track("theme_in_use", {
+			theme,
+			shows: document.documentElement.classList.contains("dark")
+				? "dark"
+				: "light",
+		}),
+	);
 	// The location the router is going to, not the page it last drew, which can lag it.
 	const named = useRouterState({
 		select: ({ location }) =>
@@ -57,7 +82,10 @@ export function ProductTips() {
 				setToken(current);
 			}
 		});
-		const stop = bridge.onTokenChange(setToken);
+		const stop = bridge.onTokenChange((next) => {
+			turnedOn.current = true;
+			setToken(next);
+		});
 		return () => {
 			live = false;
 			stop();
@@ -104,7 +132,12 @@ export function ProductTips() {
 
 	// Before paint, so no click lands between the token's render and the blocker arming.
 	useLayoutEffect(() => {
-		if (token === undefined || userpilot !== undefined || named) {
+		if (
+			token === undefined ||
+			userpilot !== undefined ||
+			named ||
+			appVersion.isPending
+		) {
 			return;
 		}
 		starting.current = true;
@@ -113,13 +146,54 @@ export function ProductTips() {
 		safe.current = new Promise((resolve) => {
 			settle = resolve;
 		});
-		const loading = loadUserpilot(token);
+		const loading = loadUserpilot(
+			token,
+			appVersion.data && {
+				app_version: appVersion.data.version,
+				build: appVersion.data.channel,
+			},
+		);
 		setUserpilot(loading);
 		settle(loading.catch(() => bridge?.stop()));
 		void safe.current.then(() => {
 			starting.current = false;
 		}, noop);
-	}, [token, userpilot, named, bridge]);
+	}, [token, userpilot, named, bridge, appVersion.isPending, appVersion.data]);
+
+	useEffect(() => {
+		let current = true;
+		userpilot?.then(() => {
+			if (current) reportTheme();
+		}, noop);
+		return () => {
+			current = false;
+		};
+	}, [userpilot]);
+
+	useEffect(() => {
+		if (userpilot === undefined) {
+			return;
+		}
+		let current = true;
+		userpilot
+			.then(async () => {
+				if (!current) {
+					return;
+				}
+				if (turnedOn.current) {
+					turnedOn.current = false;
+					track("usage_data_turned_on");
+				}
+				const stage = await bridge?.takeStartFailure?.();
+				if (stage !== undefined) {
+					track("last_start_failed", { stage });
+				}
+			})
+			.catch(noop);
+		return () => {
+			current = false;
+		};
+	}, [userpilot, bridge]);
 
 	useEffect(() => {
 		if (token === undefined || page === undefined || visit === undefined) {

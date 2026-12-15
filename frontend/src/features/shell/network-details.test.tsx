@@ -18,6 +18,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -185,4 +186,47 @@ test("the tab row puts the network menu after Solve", async () => {
 	expect(
 		solve.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
+});
+
+test("opening Network details sends preview_opened from its button", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Act
+	await openDetails();
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		["preview_opened", { what: "network_details", from: "button" }],
+	]);
+});
+
+test("a read that fails with a problem sends error_shown with its slug", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	server.use(
+		http.get("*/api/projects/gb/networks/zonal", () =>
+			HttpResponse.json(
+				{ type: "/problems/storage-unavailable", title: "Boom" },
+				{ status: 503 },
+			),
+		),
+	);
+	seedCachedNetwork(queryClient, current);
+
+	// Act
+	const details = await openDetails();
+
+	// Assert
+	await details.findByRole("button", { name: "Try again" });
+	await waitFor(() =>
+		expect(track.mock.calls).toEqual([
+			["preview_opened", { what: "network_details", from: "button" }],
+			["error_shown", { type: "storage-unavailable" }],
+		]),
+	);
 });

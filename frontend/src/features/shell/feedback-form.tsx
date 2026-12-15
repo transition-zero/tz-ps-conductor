@@ -4,6 +4,8 @@ import { useMatches, useParams } from "@tanstack/react-router";
 import { getGetVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type ReactNode, useState } from "react";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import {
 	discussionLink,
 	ideaLink,
@@ -51,6 +53,7 @@ function FormFrame({
 	placeholder,
 	opened,
 	link,
+	event,
 	actions,
 	onBack,
 	onDone,
@@ -59,6 +62,7 @@ function FormFrame({
 	placeholder: string;
 	opened: string;
 	link: (text: string, details: PageDetails | undefined) => string;
+	event: UsageEvents["feedback_opened"];
 	actions?: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -72,6 +76,7 @@ function FormFrame({
 			"_blank",
 			"noopener",
 		);
+		track("feedback_opened", event);
 		toast.add({ title: opened });
 		onDone();
 	}
@@ -131,6 +136,7 @@ export function BugReportForm(props: FormProps) {
 			placeholder={t`What happened, and what did you expect?`}
 			opened={t`Bug report opened on GitHub`}
 			link={issueLink}
+			event={{ kind: "bug" }}
 		/>
 	);
 }
@@ -144,9 +150,12 @@ export function IdeaForm(props: FormProps) {
 			placeholder={t`What would you like to be able to do?`}
 			opened={t`Idea opened on GitHub`}
 			link={ideaLink}
+			event={{ kind: "idea" }}
 		/>
 	);
 }
+
+const RATINGS = { up: "like", down: "dislike", none: "none" } as const;
 
 export function FeedbackForm(props: FormProps) {
 	const { t } = useLingui();
@@ -162,6 +171,7 @@ export function FeedbackForm(props: FormProps) {
 			placeholder={t`What's working, or what isn't?`}
 			opened={t`Feedback opened on GitHub`}
 			link={(comment, details) => discussionLink({ rating, comment }, details)}
+			event={{ kind: "feedback", rating: RATINGS[rating ?? "none"] }}
 			actions={
 				<div className="flex gap-1">
 					{ratings.map(([value, Icon, label]) => (

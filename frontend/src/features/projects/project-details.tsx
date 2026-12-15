@@ -10,6 +10,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useId, useState } from "react";
 import { LastSolve } from "@/features/networks/last-solve";
+import { track } from "@/features/product-tips/track";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { problemOf } from "@/lib/errors";
@@ -67,6 +68,8 @@ export function ProjectDetails({
 			open={open || saving}
 			onOpenChange={(next, { reason, event }) => {
 				if (reason === "escape-key" && event.defaultPrevented) return;
+				if (next && !open)
+					track("preview_opened", { what: "project_details", from: "button" });
 				setOpen(next);
 			}}
 			swipeDirection="right"
@@ -197,6 +200,7 @@ function ProjectDescription({
 				project: project.name,
 				data: { description },
 			});
+			track("project_described");
 			if (cached && cache.find({ queryKey: key, exact: true }) === cached) {
 				const interrupted =
 					queryClient.isFetching({ queryKey: key, exact: true }) > 0;

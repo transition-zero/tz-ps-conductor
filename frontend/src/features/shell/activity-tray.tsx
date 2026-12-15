@@ -16,6 +16,7 @@ import { useExportTray } from "@/features/networks/use-export-tray";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { isFinished } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { isMcpServed } from "@/features/projects/list-poll";
 import { RunTrayRow } from "@/features/runs/run-tray-row";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
@@ -157,7 +158,13 @@ export function ActivityTray() {
 	};
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				if (next && !open) track("activity_tray_opened", { running });
+				setOpen(next);
+			}}
+		>
 			<PopoverTrigger
 				render={<Button variant="ghost" size="icon" className="relative" />}
 				aria-label={

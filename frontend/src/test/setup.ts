@@ -15,6 +15,7 @@ import { resetMapDouble } from "@/test/maplibre";
 import { server } from "@/test/server";
 import { installWebLocks, resetWebLocks } from "@/test/web-locks";
 import "@/test/zustand";
+import { forgetSettled } from "@/features/product-tips/track-settled";
 
 // AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
 // it for server rendering. It reads this when its module is first imported. jsdom
@@ -171,6 +172,7 @@ afterEach(async () => {
 	// against whichever test is running then.
 	await new Promise((resolve) => nextTurn(resolve));
 	delete window.userpilot;
+	forgetSettled();
 	cleanup();
 	resetMapDouble();
 	server.resetHandlers();

@@ -24,6 +24,7 @@ import {
 } from "@/features/history/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel, weightingLabel } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { componentTypeLink } from "@/features/shell/tab-links";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
@@ -378,6 +379,7 @@ function CompareTableGroup({
 				<Link
 					{...at(versions.to)}
 					aria-label={t`Open table for ${label}`}
+					onClick={() => track("change_opened", { section: "components" })}
 					className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 				>
 					{t`Open table`}
