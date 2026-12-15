@@ -8,7 +8,13 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
-from tz_ps_models import UnknownAttributeError, UnknownComponentTypeError, VersionId, VersionInfo
+from tz_ps_models import (
+    CopiedFrom,
+    UnknownAttributeError,
+    UnknownComponentTypeError,
+    VersionId,
+    VersionInfo,
+)
 from tz_ps_models.series_table import SeriesValueDifference
 
 from tz_ps_conductor import Project, SeriesTimestepsMismatchError
@@ -26,9 +32,11 @@ from tz_ps_http.mcp.tool_support import (
     ResponseCap,
     SavedVersion,
     build_saved_version,
+    build_version_name,
     build_version_note,
     get_declared_type,
     is_version_number_shared,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
@@ -44,6 +52,9 @@ class CopiedVersion(TypedDict):
     project: str
     network: str
     version_id: str
+    version_number: int | None
+    version_title: str | None
+    version_number_is_shared: bool | None
 
 
 class ListedVersion(TypedDict):
@@ -55,7 +66,13 @@ class ListedVersion(TypedDict):
     created_at: str
     status: str
     parent_version_id: str | None
+    parent_version_number: int | None
+    parent_version_title: str | None
+    parent_version_number_is_shared: bool | None
     restored_from: str | None
+    restored_from_version_number: int | None
+    restored_from_version_title: str | None
+    restored_from_version_number_is_shared: bool | None
     authoring_run_id: str | None
     copied_from: CopiedVersion | None
 
@@ -130,7 +147,8 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
     ) -> Annotated[CallToolResult, VersionPage]:
         """Read one page of a network's versions, newest first. ``solved`` keeps only the
         versions a solve wrote, or only those it did not. ``copied_from`` names the
-        project, network and version a copied network's first version came from.
+        project, network and version a copied network's first version came from. A
+        version's number and title are null when no read reaches that version.
         ``version_number_is_shared`` says another version holds the same number, as two
         versions saved on one parent do. ``total`` counts every version it keeps; pass
         ``next_offset`` back as ``offset`` while it is not null."""
@@ -149,7 +167,9 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 kept,
                 offset,
                 limit,
-                build_row=lambda info: _build_listed_version(info, counts[info.version_number] > 1),
+                build_row=lambda info: _build_listed_version(
+                    info, history, counts[info.version_number] > 1
+                ),
             )
 
     @server.tool(annotations=READ_ONLY)
@@ -224,7 +244,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         return build_saved_version(owner, network, saved, before, history)
 
 
-def _build_listed_version(info: VersionInfo, is_number_shared: bool) -> ListedVersion:
+def _build_listed_version(
+    info: VersionInfo, history: Sequence[VersionInfo], is_number_shared: bool
+) -> ListedVersion:
+    parent = build_version_name(history, info.parent_version_id)
+    restored = build_version_name(history, info.restored_from)
     return {
         "version_id": str(info.version_id),
         "version_number": info.version_number,
@@ -234,15 +258,33 @@ def _build_listed_version(info: VersionInfo, is_number_shared: bool) -> ListedVe
         "created_at": info.created_at.isoformat(),
         "status": info.status.value,
         "parent_version_id": _as_text(info.parent_version_id),
+        "parent_version_number": parent.number,
+        "parent_version_title": parent.title,
+        "parent_version_number_is_shared": parent.number_is_shared,
         "restored_from": _as_text(info.restored_from),
+        "restored_from_version_number": restored.number,
+        "restored_from_version_title": restored.title,
+        "restored_from_version_number_is_shared": restored.number_is_shared,
         "authoring_run_id": info.authoring_run_id,
         "copied_from": None
         if info.copied_from is None
-        else {
-            "project": info.copied_from.project,
-            "network": info.copied_from.network,
-            "version_id": str(info.copied_from.version_id),
-        },
+        else _build_copied_version(info.copied_from, info),
+    }
+
+
+def _build_copied_version(copied: CopiedFrom, copy: VersionInfo) -> CopiedVersion:
+    version = build_version_name(
+        list_versions_if_held(copied.project, copied.network),
+        copied.version_id,
+        lambda info: info.created_at <= copy.created_at,
+    )
+    return {
+        "project": copied.project,
+        "network": copied.network,
+        "version_id": str(copied.version_id),
+        "version_number": version.number,
+        "version_title": version.title,
+        "version_number_is_shared": version.number_is_shared,
     }
 
 
@@ -260,10 +302,10 @@ def _build_difference_facts(
         by_change[change["change"]] = by_change.get(change["change"], 0) + 1
     return {
         "from_version": _build_listed_version(
-            before.version, is_version_number_shared(before.version, history)
+            before.version, history, is_version_number_shared(before.version, history)
         ),
         "to_version": _build_listed_version(
-            after.version, is_version_number_shared(after.version, history)
+            after.version, history, is_version_number_shared(after.version, history)
         ),
         "description_changed": comparison.has_changed_description,
         "timesteps_changed": comparison.has_changed_timesteps,

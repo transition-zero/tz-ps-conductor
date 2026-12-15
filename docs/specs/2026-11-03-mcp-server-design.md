@@ -221,10 +221,22 @@ A refusal says what to change, in the client's own words (#3254, #3258):
   current version.
 
 A tool that answers a network's version names it as the History tab does (#3164):
-`version_number` and `version_title` stand beside `version_id` in the answers of
-`list_networks`, `get_network`, `list_components` and each tool that saves a version.
-The instructions tell the agent to name a version by its number and title, and not by
-its id.
+`version_number` and `version_title` stand beside each `version_id` an answer holds.
+An id with a prefix takes the prefix on its names: a run answers `input_version_number`
+and `output_version_title`, a results read `current_version_number`, and `copy_network`
+`source_version_title`. `list_versions` names the parent, the version a restore copied
+(`restored_from_version_number`) and the version a copy came from, inside `copied_from`.
+`test_version_names.py` fails a new answer that holds an id alone.
+
+The instructions tell the agent to name a version by its number and title, and never to
+write a `version_id` in a reply to the user (owner, 2026-12-09): Conductor's UI shows no
+id. The answers keep each id, because a tool takes one as `version_id` or
+`expected_version_id`, and a number is not unique.
+
+A run, an import, an export and a `copied_from` keep the project and network names they
+started under. After a rename or a delete those names reach no network, and the answer then holds null
+for the number, the title and `version_number_is_shared`. A page of `list_runs` lists
+the versions of each network one time.
 
 A version number is not unique in a network (owner, 2026-12-08). In Git a version takes its
 parent's number plus 1, so two children of the same parent share a number. PostgreSQL
@@ -287,7 +299,11 @@ registers, read when the server is built.
   is unbounded by default (owner, 2026-12-08).
 - `write_series` writes series onto components that exist, as one version. `null`
   removes a series; an empty list is refused, since the warehouse reads it as a removal,
-  and so is a series named twice.
+  and so is a series named twice. The tool refuses a series for an attribute the type
+  does not declare (owner, 2026-12-09), as its `csv` form does. The warehouse accepts
+  one, so that a network of a framework this server does not register stays writable,
+  and the REST API does too. A removal of such a series passes, so a series written
+  before the check can be removed.
 - `import_network_file` submits the same durable import the REST API uses, and answers an
   import id. `get_import` waits up to `wait_seconds`, at most 50, under the 60 seconds
   after which the clients tested give up on a call, and sends progress while it waits.
@@ -388,10 +404,26 @@ The owner chose each shape on 2026-12-08.
 - `export_series` writes one input attribute's series as the wide CSV of
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
   named for the network, its version number, the type and the attribute, then 8 hex
-  digits of a digest of the project and network names, so two networks never share a
-  file, even on a disk that ignores case. A later call for the same four replaces it. The
+  digits of a digest of the project, the network, the version and the components asked
+  for, so two exports of different values never share a file, even on a disk that ignores
+  case. A later call replaces it only when it reads the same version and asks for the
+  same components. The
   agent names the file to the user by the readable part, and gives the path only when
   the user asks where the file is (owner, 2026-12-09).
+- `export_components` writes the table of one component type at a version as a CSV file
+  into the export folder, and answers the file's path and its columns. It writes at
+  once, as `export_series` does, and starts no durable export (owner, 2026-12-09). The
+  cells are those of the Components tab's export of every column: a `name` column, then
+  each input, then each output of a solved version; a component's own value, and an
+  empty cell where it holds none; `series · <timesteps>` for a series and
+  `curve · <points> points` for a curve; a leading `'` on a text that a spreadsheet
+  would run as a formula; a number as ECMAScript writes it. The inputs are in the tab's
+  order: by group, then by rank, each followed by the members of its port family that a
+  component holds. The outputs follow the inputs, where the tab puts each output beside
+  its input. `mcp/component_table.py` holds these rules a second time, beside the
+  frontend's. The file is named for the network, its version number and the type, then
+  8 hex digits of a digest of the project, the network and the version, and a later call
+  for the same three replaces it.
 - `write_series` reads such a file through `files`, the CSV and Parquet input of
   `docs/specs/2026-12-10-mcp-writes-from-files-design.md`, which drops a final unit in
   square brackets from a header that names no component whole (owner, 2026-12-14).
@@ -471,9 +503,13 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 - `read_constraint_cells` reads the value, slack, dual or binding cells of up to 20 rows
   of one custom constraint, through `Project.read_run_values` grouped by component type,
   component and bus, so each group is one row.
-- `export_results` submits the durable export the REST API uses, in the format of
+- `export_network` submits the durable export the REST API uses, in the format of
   the network's framework whose file holds results, and `get_export` waits for it and
-  writes the file into the export folder (see below).
+  writes the file into the export folder (see below). It exports any version: a version
+  with no results gives a file of its inputs. Its name was `export_results` while it
+  refused a version with no results (owner, 2026-12-09). It takes an optional
+  `file_name`. `cancel_export` stops an export that has not ended, through
+  `NetworkExports.cancel`, and refuses one that succeeded or failed.
 - `show_chart` answers the grouped values of one formula, through
   `Project.read_grouped_values`, and names an MCP Apps view that draws them with the
   Visualisation tab's chart components. A client that shows views shows the chart at the
@@ -500,10 +536,10 @@ of 16,240 bytes of text was 34,422 bytes in all. The caps count the text only, b
 the text is what the clients measured so far give the model. `structuredContent` is what
 a view and a client's own code read, and a tool with an output shape must answer it.
 
-`tools/list` holds at most 120,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
+`tools/list` holds at most 130,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 110,290 bytes: the
-output shapes are 40% of it, the input shapes 28% and the descriptions 27%. The limit is
+context of every session. With every tool registered the list holds 127,310 bytes: the
+output shapes are 46% of it, the input shapes 24% and the descriptions 25%. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.
 
@@ -580,14 +616,15 @@ investment period.
   prompt have the client tell the user each problem, offer a change to the file, and
   write no file until the user answers. After an import, they tell the user each warning.
   That refusal's text stays as it is (owner, 2026-12-08, #3181).
-- An import says what it kept that is not finite (#3253). The PyPSA reader gives one
+- An import says what it left out and what it kept (#3253). The PyPSA reader gives one
   warning for each type and attribute that holds a value that is not finite, with the
   count, and keeps each value. The warning reaches the UI's import too. An import that
-  the reader refuses gives no such warning, because it keeps nothing. An import keeps
-  the results of a solve that a file holds (#3334), so it gives no warning of them. A
-  value the framework's models accept, such as an unknown `control`, is kept and not
-  named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an import
-  leaves out only what the framework's models refuse.
+  the reader refuses gives no such warning, because it keeps nothing. A file that holds
+  the results of a solve gives no warning: the import keeps the results (#3334), and
+  reports a result it cannot place, as
+  `docs/specs/2026-12-08-import-a-solved-pypsa-network-design.md` decides. A value the framework's models accept, such as an unknown `control`, is kept and
+  not named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an
+  import leaves out only what the framework's models refuse.
 - `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
   makes an axis other than hourly, the instructions send it to the framework guide for
   what that does and what the user must set before a solve.
@@ -629,14 +666,30 @@ storage root's `mcp-exports` folder when that is unset. The server creates the d
 folder at start-up and never a configured one, as for the import folder. It may not be,
 hold or sit inside the `imports` staging folder or the import folder.
 
-The server names the file `<project>/<network>-v<version number>-<export id>.<extension>`,
+The server names the file `<project>/<network>-v<version number>-<token>.<extension>`,
 with the format's own extension and each character of the two names outside letters,
-digits, `.`, `_` and `-` written as `_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
-file is an export's by the export id its name ends in, never by the rest. `get_export`
-copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
-whole. A copy that outlasts its call goes on: that call, and any call during the copy,
-answers the status `writing`, and a later call answers the file. Start-up removes each
-`.part` file.
+digits, `.`, `_` and `-` written as `_`. The token is eight hexadecimal digits made for
+the export, because two names can share one safe name and two versions can share one
+number. A `file_name` from the caller takes the place of the whole name: it is made safe
+the same way, and takes the format's extension. So no argument of a tool is a path, and
+no file leaves the folder. The name is fixed when the export is submitted, as the
+request's `file_name`, so `get_export` builds the same path after a restart.
+
+`get_export` writes the export's file over any file at its path (owner, 2026-12-09). An
+agent that exports a network again under the name of an earlier export so replaces that
+export's file, which is the common case: a second export after an edit. A new name
+keeps both files. The answer holds the size of the file it wrote, never of a file that
+was there before. Once the export's object is gone, `get_export` answers the file at its
+path only when the file is newer than the export's end, since a file it wrote for that
+export always is; an older file is an earlier export's, and the export is refused as
+gone. One limit stays: the server holds no record of which export wrote a
+file, so `get_export` for the earlier export then answers the later export's file.
+
+`get_export` takes `<file>.part`, opened exclusively, copies to `<file>.copy.part`,
+renames the copy, deletes the export's object, and only then removes `<file>.part`. So
+a file that exists is whole, and of two calls for one path only one copies. A copy that
+outlasts its call goes on: that call, and any call during the copy, answers the status
+`writing`, and a later call answers the file. Start-up removes each `.part` file.
 
 An export the server has not written out is kept only until the server restarts, as an
 export nobody downloaded is: `get_export` is then refused, and the client exports again.
@@ -692,8 +745,8 @@ and the desktop notification are the notices the design has.
   `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
-  `test_read_results.py` and `test_export_results.py` cover the run, result and export
-  tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, and
+  `test_read_results.py`, `test_export_network.py` and `test_component_files.py` cover the
+  run, result and export tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, and
   the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
@@ -734,15 +787,20 @@ says a deleted network cannot be brought back.
   restart. Until then `mcp.enabled` and a restart are the switch.
 - A measurement, in a real client, of how many tokens a full page of each exact read
   costs. The two caps are estimates until then.
-- A cancel of an export, and a file name of the user's own for it.
+- The Components tab's place for each output, beside its input, in the file
+  `export_components` writes.
+- An export of one component type as a durable export, for a table too large to build
+  in one call.
+- A record of which export wrote a file, so `get_export` for an earlier export does
+  not answer the file of a later export under the same name.
 - Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
+- A check in the warehouse writes (`build_document_with_snapshot_weightings`,
+  `build_snapshot_weightings_change`) that each snapshot weighting is finite.
+  `Project.update_snapshot_weightings` refuses a weighting that is not finite, so only a
+  direct call to the warehouse stores one, and `read_timesteps` then answers `Infinity`,
+  which is not JSON.
 - A comparison of series values between two versions with different timesteps, by label.
 - An export of an output series to a CSV in the export folder.
-- A refusal of a series for an attribute its type does not declare. `write_series`
-  accepts one, because `is_writable_outside_a_solve` answers True for an attribute the
-  framework does not declare, so that a network of a framework this server does not
-  register stays writable. The owner decided on 2026-12-09 that a tool refuses one for
-  a framework the server does register, and #3343 makes `write_series` refuse it.
 - The empty project name over the REST API, which was not tested for it.
 - A bound on the length of an export folder or file name. A project name has no length
   limit, but `get_export` and `export_series` name a folder for the whole safe name of the
