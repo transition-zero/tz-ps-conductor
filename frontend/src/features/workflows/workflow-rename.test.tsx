@@ -265,7 +265,7 @@ test("renames a workflow from the bar and follows it", async () => {
 	expect(router.state.location.search).toEqual({ tab: "step", step: "solve" });
 	expect(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas-price, switch workflow",
+			name: "Workflow raise-gas-price, switch network or workflow",
 		}),
 	).toBeVisible();
 	await waitFor(() =>
@@ -582,7 +582,7 @@ test("lists the workflow's runs under its new name", async () => {
 	);
 	expect(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas-price, switch workflow",
+			name: "Workflow raise-gas-price, switch network or workflow",
 		}),
 	).toBeVisible();
 	await waitFor(() =>
@@ -636,7 +636,7 @@ test("keeps a live run on the bar across a rename", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas-price, switch workflow",
+			name: "Workflow raise-gas-price, switch network or workflow",
 		}),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Cancel run" })).toBeVisible();

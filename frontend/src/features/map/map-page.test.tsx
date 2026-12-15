@@ -1167,7 +1167,9 @@ test("Full view's bar names the project and the network as plain links", async (
 		"/projects/gb/networks/zonal",
 	);
 	expect(
-		view.queryByRole("button", { name: "Network zonal, switch network" }),
+		view.queryByRole("button", {
+			name: "Network zonal, switch network or workflow",
+		}),
 	).toBeNull();
 });
 

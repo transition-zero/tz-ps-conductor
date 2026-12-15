@@ -2,13 +2,14 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { describe, expect, test } from "vitest";
+
 import {
 	functionBlock,
-	moveNode,
 	moveToGap,
 	ROOT,
 	removeNode,
 } from "@/features/workflows/form";
+
 import {
 	buildSignatures,
 	describeSignature,
@@ -883,7 +884,10 @@ test("finds no break when a swap reorders a loop's stop tests and each reads wha
 	]);
 
 	// Act
-	const moved = moveNode(form, "a", 1);
+	const moved = moveToGap(form, "a", {
+		block: { owner: "loop", branch: "body" },
+		after: "b",
+	});
 
 	// Assert
 	expect(findStopTestBreak(form, moved, STEPS)).toBeUndefined();

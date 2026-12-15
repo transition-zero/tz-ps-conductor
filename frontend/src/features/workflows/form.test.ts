@@ -8,6 +8,7 @@ import {
 	buildNodeId,
 	duplicateNode,
 	findFrameNameClash,
+	findMoveGap,
 	findNameClash,
 	findNode,
 	findPlace,
@@ -16,7 +17,6 @@ import {
 	type Gap,
 	insertNode,
 	listIds,
-	moveNode,
 	moveTo,
 	moveToGap,
 	ROOT,
@@ -129,26 +129,6 @@ test("keeps a loop's test after the node it followed when a node is added after 
 	expect(
 		loopOf(next).body.map((node) => ("id" in node ? node.id : node.kind)),
 	).toEqual(["solve", "finished_when", "new", "raise"]);
-});
-
-test("moves a node up and down within its block, and not past its ends", () => {
-	// Act
-	const up = moveNode(RAISE_GAS, "save", -1);
-	const down = moveNode(up, "load", 1);
-	const top = moveNode(down, "save", -1);
-	const foot = moveNode(down, "raise-loop", 1);
-
-	// Assert
-	expect(listIds(up)).toEqual(["load", "save", "raise-loop", "solve", "raise"]);
-	expect(listIds(down)).toEqual([
-		"save",
-		"load",
-		"raise-loop",
-		"solve",
-		"raise",
-	]);
-	expect(top).toEqual(down);
-	expect(foot).toEqual(down);
 });
 
 test("moves a node into a loop body and out of it", () => {
@@ -325,7 +305,6 @@ test("keeps a loop's test after the node it followed when that node is dragged d
 
 	// Assert
 	expect(bodyOf(dragged)).toEqual(["b", "a", "finished_when", "c"]);
-	expect(dragged).toEqual(moveNode(form, "a", 1));
 });
 
 test("keeps a loop's test in its place when the node it followed is dragged out", () => {
@@ -375,6 +354,43 @@ test("finds no place for a gap whose owner lies outside its function", () => {
 	// Assert
 	expect(place).toBeUndefined();
 	expect(moved).toEqual(TOP_UP_GAS);
+});
+
+test("moves a function's step into a loop beside it and stops at the function's edge", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				steps: [
+					...ADD_GAS.steps,
+					{
+						kind: "loop_until",
+						id: "add-gas-loop",
+						max_passes: 2,
+						on_limit: "stop",
+						body: [
+							{ kind: "step", id: "add-gas-solve", step: "workflow.solve" },
+						],
+					},
+				],
+			},
+		],
+	};
+	const down = findMoveGap(form, "add-gas-change", 1);
+
+	// Act
+	const moved =
+		down === undefined ? form : moveToGap(form, "add-gas-change", down);
+
+	// Assert
+	expect(findPlace(moved, "add-gas-change")?.block).toEqual({
+		function: "add-gas",
+		owner: "add-gas-loop",
+		branch: "body",
+	});
+	expect(findMoveGap(form, "add-gas-change", -1)).toBeUndefined();
 });
 
 test("names a new node apart from an id a read still names", () => {
