@@ -2560,7 +2560,7 @@ export function ComponentsPageCard({
 												onAdded={(names, mounted) => {
 													if (!mounted || !focusInForm()) return;
 													const cleared = quickFilter !== "" || only.size > 0;
-													setQuickFilter("");
+													clearSearch();
 													// One history step for both, so neither undoes the other.
 													if (askedToAdd) takeOff(["add", "only"]);
 													else unhide();
