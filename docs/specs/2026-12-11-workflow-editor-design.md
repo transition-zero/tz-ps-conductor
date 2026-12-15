@@ -720,10 +720,11 @@ names, values, code and server sentences are placeholders.
     part after an id is a pass when it is a number, otherwise a step of the call's
     function; safe because no step id starts with a digit. *Alternative:* a marker of its
     own, such as `head:first-add`.
-  - A step inside a function may not take the id `recorded` or `output`
-    (`ReservedNameError`, placed on the step), since a call's own objects live under
-    those names beside its steps. The same id at the top level is still accepted. Main
-    has the same hazard for a step inside a loop body, so both may be ruled together.
+  - A step inside a function or a loop body may not take the id `recorded` or `output`
+    (`ReservedNameError`, placed on the step), since a call's own objects, or a pass's,
+    live under those names beside its steps. The same id at the top level is still
+    accepted. A loop's own objects sit beside the pass numbers, which no step id equals,
+    so a loop needs no more.
   - Check gives each function's signature: `WorkflowCheck.functions`, null exactly when
     `code` is null, each item `{name, parameters, output}`, every parameter but a
     `Network` first read as `is_keyword_only`. *Alternative:* the client works out result
