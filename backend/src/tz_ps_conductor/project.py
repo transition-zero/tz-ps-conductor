@@ -1799,7 +1799,12 @@ class Project:
             raise VersionConflictError(index.record.key, expected_version_id, current)
         if index.series:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
-        network = self.get_network(name, version_id=current)
+        # Not pinned to ``current``: a warehouse that keeps one version answers a pinned
+        # read of a replaced version as a version it never held, not as a conflict.
+        stored = self._warehouse.networks.get_version(index.record.key)
+        if stored.version.version_id != current:
+            raise VersionConflictError(index.record.key, current, stored.version.version_id)
+        network = self._build_network(stored)
         network.timesteps = timesteps
         if snapshot_weightings is not None:
             network.snapshot_weightings = snapshot_weightings

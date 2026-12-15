@@ -279,6 +279,9 @@ class _WeighedPeriods:
     shortfall tells a cut period from one that a few timesteps stand for."""
 
     complete: tuple[_WeighedPeriod, ...]
+    whole: tuple[_WeighedPeriod, ...]
+    """Those of ``complete`` that no end of the axis falls in. An end period that is not
+    cut may be short by its ``largest``, and a total allows only one ``largest``."""
     is_cut_at_start: bool
     is_cut_at_end: bool
     is_one_period: bool
@@ -296,7 +299,8 @@ class _WeighedPeriods:
         at_start = read.starts_part_way and _is_short(periods[0])
         at_end = read.ends_part_way and _is_short(periods[-1])
         complete = periods[int(at_start) : len(periods) - int(at_end)]
-        return cls(tuple(complete), at_start, at_end, len(periods) == 1)
+        whole = periods[int(read.starts_part_way) : len(periods) - int(read.ends_part_way)]
+        return cls(tuple(complete), tuple(whole), at_start, at_end, len(periods) == 1)
 
 
 def _is_short(period: _WeighedPeriod) -> bool:
@@ -321,48 +325,56 @@ def _build_cut_message(period: Period, axis: TimeAxis, periods: _WeighedPeriods)
 
 def _build_weighting_message(period: Period, periods: _WeighedPeriods) -> str | None:
     """One warning where the weightings of the complete periods do not add up to their
-    lengths. A period is compared alone; where none differs alone, their totals are
-    compared, and warn only where the message would not read as 1 period."""
+    lengths. A period is compared alone; where none differs alone, the totals of the whole
+    periods are compared, and warn only where the message would not read as 1 period."""
     differing = [
         held for held in periods.complete if abs(held.weighted - held.length) > held.largest
     ]
     name = f"{period}s".capitalize()
     if differing:
-        sums = _build_range([held.weighted for held in differing])
-        lengths = _build_range([held.length for held in differing])
-        covered = _build_range(
-            [held.weighted / held.length for held in differing], differs_from_one=True
+        sums, lengths = _build_differing_ranges(
+            [held.weighted for held in differing], [held.length for held in differing]
         )
+        ratios = [held.weighted / held.length for held in differing]
+        covered = _build_range(_build_ratio(min(ratios)), _build_ratio(max(ratios)))
         return (
             f"{name} sum {sums} weighted {_build_noun('hour', sums)}, not {lengths}, so the "
             f"limit covers about {covered} {_build_noun(period, covered)} of dispatch."
         )
-    if not periods.complete:
+    if not periods.whole:
         return None
-    total = sum(held.weighted for held in periods.complete)
-    length = sum(held.length for held in periods.complete)
+    total = sum(held.weighted for held in periods.whole)
+    length = sum(held.length for held in periods.whole)
     covered = _build_number(total / length)
-    if abs(total - length) <= max(held.largest for held in periods.complete) or covered == "1":
+    if abs(total - length) <= max(held.largest for held in periods.whole) or covered == "1":
         return None
-    shown = _build_number(total)
+    shown, shown_length = _build_differing_ranges([total], [length])
     return (
         f"{name} sum {shown} weighted {_build_noun('hour', shown)} in total, not "
-        f"{_build_number(length)}, so each limit covers about {covered} "
+        f"{shown_length}, so each limit covers about {covered} "
         f"{_build_noun(period, covered)} of dispatch."
     )
 
 
-def _build_range(values: Sequence[float], *, differs_from_one: bool = False) -> str:
-    """Where ``differs_from_one``, an end that would read as 1 takes the figures that show
-    how far from 1 it is."""
-    low, high = (
-        _build_ratio(value) if differs_from_one else _build_number(value)
-        for value in (min(values), max(values))
-    )
+def _build_differing_ranges(sums: Sequence[float], lengths: Sequence[float]) -> tuple[str, str]:
+    """Each as a range, with the figures that tell the two apart where both would read
+    the same."""
+    for figures in range(2, 7):
+        shown, shown_lengths = (
+            _build_range(_build_number(min(values), figures), _build_number(max(values), figures))
+            for values in (sums, lengths)
+        )
+        if shown != shown_lengths:
+            break
+    return shown, shown_lengths
+
+
+def _build_range(low: str, high: str) -> str:
     return low if low == high else f"{low} to {high}"
 
 
 def _build_ratio(value: float) -> str:
+    """A ratio that would read as 1 takes the figures that show how far from 1 it is."""
     for figures in range(2, 7):
         shown = _build_number(value, figures)
         if shown != "1" or value == 1:
@@ -371,10 +383,13 @@ def _build_ratio(value: float) -> str:
 
 
 def _build_number(value: float, figures: int = 2) -> str:
-    """``figures`` significant figures below 100, and whole above, never with an exponent."""
+    """``figures`` significant figures, and no fewer than a whole number, never with an
+    exponent."""
     rounded = float(f"{value:.{figures}g}")
     if abs(rounded) >= 100:
-        return f"{value:,.0f}"
+        decimals = max(0, figures - len(f"{abs(rounded):.0f}"))
+        shown = f"{value:,.{decimals}f}"
+        return shown.rstrip("0").rstrip(".") if decimals else shown
     return f"{rounded:.10f}".rstrip("0").rstrip(".")
 
 

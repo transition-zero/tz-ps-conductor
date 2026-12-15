@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import VersionConflictError
+from tz_ps_datawarehouse import VersionConflictError, WarehouseKind
 from tz_ps_models import CustomConstraint, InvalidConstraintsError
 
 from tz_ps_conductor import Network, Project
@@ -61,7 +61,7 @@ def test_a_slice_that_keeps_every_label_answers_the_warnings_the_network_holds()
 
 
 def test_new_labels_are_checked_against_the_version_read_so_a_write_since_is_a_conflict(
-    monkeypatch: pytest.MonkeyPatch,
+    warehouse_kind: WarehouseKind, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
     project = Project.create("acme")
