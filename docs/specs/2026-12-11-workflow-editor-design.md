@@ -860,9 +860,11 @@ names, values, code and server sentences are placeholders.
     function's body, what flows in is the function's first `Network` parameter.
   - Load is not offered in a function's body: "Load the network in the workflow and pass
     it in as a Network parameter."
+  - A shut call, and its function's chip in the Functions strip, show a problem mark
+    when a refusal sits on the function or on a node of it, or of a function a call
+    inside it names. Opening the call shows the refusal on the node.
   - **Owner to rule:** is a control wanted for an empty text default, which the Default
-    field cannot tell from no default? Should a shut call mark a refusal placed on a node
-    of its function?
+    field cannot tell from no default?
 
 ## API needs log
 

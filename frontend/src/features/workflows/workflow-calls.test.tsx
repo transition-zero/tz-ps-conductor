@@ -66,6 +66,89 @@ test("draws a call folded shut", async () => {
 	).toBeNull();
 });
 
+const refuse = (stepId: string, location: string, message: string) =>
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: null,
+			refusal: { message, location, step_id: stepId, parameter: null },
+			functions: null,
+		}),
+	);
+
+const FUNCTION_STEP_REFUSAL = "p_nom does not take a float here.";
+
+test("marks a shut call and its function's chip for a refusal on a step of the function", async () => {
+	// Arrange
+	refuse(
+		"add-gas-change",
+		"body.workflow.functions.0.steps.0.keywords.p_nom",
+		FUNCTION_STEP_REFUSAL,
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	for (const id of ["head-start", "top-up"]) {
+		const shut = await call(`add-gas ${id}`);
+		await waitFor(() => expect(shut).toHaveAttribute("aria-invalid", "true"));
+		expect(shut).toHaveAccessibleDescription(
+			expect.stringContaining(FUNCTION_STEP_REFUSAL),
+		);
+	}
+	expect(
+		within(await screen.findByRole("group", { name: "Functions" })).getByRole(
+			"button",
+			{ name: "add-gas 2 uses" },
+		),
+	).toHaveAttribute("aria-invalid", "true");
+});
+
+test("shows the refusal on the step, not the call, once the call is open", async () => {
+	// Arrange
+	refuse(
+		"add-gas-change",
+		"body.workflow.functions.0.steps.0.keywords.p_nom",
+		FUNCTION_STEP_REFUSAL,
+	);
+	await open();
+	await waitFor(async () =>
+		expect(await call("add-gas head-start")).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		),
+	);
+
+	// Act
+	await unfold("head-start");
+
+	// Assert
+	const head = await call("add-gas head-start");
+	expect(head).not.toHaveAttribute("aria-invalid");
+	expect(
+		within(head).getByRole("treeitem", { name: "Change step add-gas-change" }),
+	).toHaveAttribute("aria-invalid", "true");
+});
+
+test("marks no call or chip for a refusal elsewhere", async () => {
+	// Arrange
+	refuse("load", "body.workflow.steps.0.input", "base is not a network.");
+
+	// Act
+	await open();
+
+	// Assert
+	await screen.findByRole("button", { name: "1 problem" });
+	expect(await call("add-gas head-start")).not.toHaveAttribute("aria-invalid");
+	expect(await call("add-gas top-up")).not.toHaveAttribute("aria-invalid");
+	expect(
+		within(await screen.findByRole("group", { name: "Functions" })).getByRole(
+			"button",
+			{ name: "add-gas 2 uses" },
+		),
+	).not.toHaveAttribute("aria-invalid");
+});
+
 test("draws the network a call gives by name", async () => {
 	// Arrange
 	serve({

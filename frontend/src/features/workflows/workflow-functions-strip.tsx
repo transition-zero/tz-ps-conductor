@@ -10,7 +10,7 @@ import {
 	readFunctions,
 } from "@/features/workflows/functions";
 import { stepListQueryOptions } from "@/features/workflows/steps";
-import { useFunctionProblems } from "@/features/workflows/use-function-problems";
+import { useFunctionRefusals } from "@/features/workflows/use-function-problems";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { useWorkflowFunctionSelection } from "@/features/workflows/use-workflow-function-selection";
 import { cn } from "@/lib/utils";
@@ -27,7 +27,7 @@ function FunctionChip({
 	isSelected: boolean;
 	onSelect: () => void;
 }) {
-	const isRefused = useFunctionProblems(fn.name).length > 0;
+	const isRefused = useFunctionRefusals(fn.name).length > 0;
 	return (
 		<button
 			type="button"

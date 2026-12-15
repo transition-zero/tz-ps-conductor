@@ -4,6 +4,7 @@ import { DRAG_HELP_ID } from "@/features/workflows/constants";
 import type { ColumnCall } from "@/features/workflows/layout";
 import { keyedProblems } from "@/features/workflows/problems";
 import { useCallSignatureWords } from "@/features/workflows/use-call-signature-words";
+import { useFunctionRefusals } from "@/features/workflows/use-function-problems";
 import { useStepProblems } from "@/features/workflows/use-step-problems";
 import {
 	useFoldScope,
@@ -32,8 +33,8 @@ export function WorkflowCall({ item }: { item: ColumnCall }) {
 	const { node, path, body } = item;
 	const { isSelected, tabIndex, onFocus, onClick, onKeyDown } =
 		useWorkflowSelection(path);
-	const problems = useStepProblems(node.id);
-	const isRefused = problems.length > 0;
+	const ownProblems = useStepProblems(node.id);
+	const inside = useFunctionRefusals(node.function);
 	const problemsId = useId();
 	const shortcuts = useWorkflowNodeShortcuts(path);
 	const drag = useWorkflowNodeDrag(path);
@@ -43,6 +44,9 @@ export function WorkflowCall({ item }: { item: ColumnCall }) {
 	const isShut = useIsFolded(scope, path, "call");
 	const canOpen = body !== undefined;
 	const isOpen = canOpen && !isShut;
+	const problems =
+		canOpen && isShut ? [...ownProblems, ...inside] : ownProblems;
+	const isRefused = problems.length > 0;
 	const setOpen = (next: boolean) =>
 		useWorkflowFolds.getState().setOpen(scope, [path], next);
 	const function_ = node.function;
