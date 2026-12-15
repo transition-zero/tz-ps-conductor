@@ -604,8 +604,8 @@ says clients can connect once the saved settings apply.
 - A refusal of a series for an attribute its type does not declare. `write_series`
   accepts one, because `is_writable_outside_a_solve` answers True for an attribute the
   framework does not declare, so that a network of a framework this server does not
-  register stays writable. Whether a tool refuses one for a framework the server does
-  register waits on a decision.
+  register stays writable. The owner decided on 2026-12-09 that a tool refuses one for
+  a framework the server does register, and #3343 makes `write_series` refuse it.
 - The empty project name over the REST API, which was not tested for it.
 - A bound on the length of an export folder or file name. A project name has no length
   limit, but `get_export` and `export_series` name a folder for the whole safe name of the
