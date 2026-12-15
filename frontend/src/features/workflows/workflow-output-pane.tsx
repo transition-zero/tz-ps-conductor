@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import { getListWorkflowRunNodesQueryKey } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import type { ReactNode } from "react";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { shortId } from "@/features/runs/utils";
@@ -250,16 +251,34 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	const label = useNodeLabel(node);
 	const preview = useWorkflowStepPreview(node.id);
 	const { isLive, shown, nodesError } = useWorkflowRunContext();
+	const queryClient = useQueryClient();
 	if (preview === undefined) {
 		if (shown === undefined) return null;
-		const refused = isClientError(nodesError)
-			? (problemOf(nodesError)?.detail ?? t`Could not load the output.`)
-			: undefined;
+		const runId = shown.id;
+		const body = isClientError(nodesError) ? (
+			(problemOf(nodesError)?.detail ?? t`Could not load the output.`)
+		) : nodesError !== null ? (
+			<>
+				<p>{t`Could not load the output.`}</p>
+				<Button
+					variant="outline"
+					size="sm"
+					className="w-fit"
+					onClick={() =>
+						void queryClient.invalidateQueries({
+							queryKey: getListWorkflowRunNodesQueryKey(runId),
+						})
+					}
+				>
+					{t`Try again`}
+				</Button>
+			</>
+		) : (
+			<Skeletons />
+		);
 		return (
-			<WorkflowOutputNotice
-				title={<NoticeTitle label={label} runId={shown.id} />}
-			>
-				{refused ?? <Skeletons />}
+			<WorkflowOutputNotice title={<NoticeTitle label={label} runId={runId} />}>
+				{body}
 			</WorkflowOutputNotice>
 		);
 	}
