@@ -765,7 +765,11 @@ def test_a_path_that_cannot_name_a_file_is_refused(tmp_path: Path) -> None:
         read_component_csv(tmp_path / "bad\N{NULL}.csv", _get_type())
 
     # Assert
-    assert refused.value.reason == "it cannot be opened: embedded null byte"
+    # Windows names a null character where the other platforms name a null byte.
+    assert refused.value.reason in {
+        "it cannot be opened: embedded null byte",
+        "it cannot be opened: embedded null character",
+    }
     assert str(tmp_path) not in str(refused.value)
 
 
