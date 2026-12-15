@@ -159,7 +159,11 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
             )
             runner = get_runner()
             started = held.solve(
-                method=method, params=params, runner=runner, idempotency_key=idempotency_key
+                # The schema makes ``method`` an enum member, whose repr a refusal would print.
+                method=None if method is None else str(method),
+                params=params,
+                runner=runner,
+                idempotency_key=idempotency_key,
             )
             return _build_followed_run(runner, started.run_id, None)
 
