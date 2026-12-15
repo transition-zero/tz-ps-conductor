@@ -90,6 +90,7 @@ function Switcher({
 	footer,
 	title,
 	container,
+	wide = false,
 }: {
 	id?: string;
 	trigger: ReactNode;
@@ -106,6 +107,7 @@ function Switcher({
 	children?: ReactNode;
 	footer: FooterItem[];
 	container?: RefObject<HTMLElement | null>;
+	wide?: boolean;
 }) {
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
@@ -126,7 +128,7 @@ function Switcher({
 				<DropdownMenuContent
 					variant="elevated"
 					container={container}
-					className="flex w-80 flex-col"
+					className={cn("flex w-80 flex-col", wide && "w-88")}
 				>
 					{search !== undefined && (
 						<div className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-background px-3">
@@ -491,6 +493,7 @@ export function NetworkCrumb({
 				search={words.search}
 				query={{ value: query, onValueChange: setQuery }}
 				footer={words.footer}
+				wide
 			>
 				<ProjectItems
 					project={project}
@@ -532,6 +535,7 @@ export function WorkflowCrumb({
 			search={words.search}
 			query={{ value: query, onValueChange: setQuery }}
 			footer={words.footer}
+			wide
 		>
 			<ProjectItems
 				project={project}
