@@ -2825,6 +2825,10 @@ msgid "All components"
 msgstr "All components"
 
 #: src/features/shell/crumbs.tsx
+msgid "All networks and workflows in this project"
+msgstr "All networks and workflows in this project"
+
+#: src/features/shell/crumbs.tsx
 msgid "All networks in this project"
 msgstr "All networks in this project"
 
@@ -7101,6 +7105,10 @@ msgstr "Network"
 msgid "Network {name}, switch network"
 msgstr "Network {name}, switch network"
 
+#: src/features/shell/crumbs.tsx
+msgid "Network {name}, switch network or workflow"
+msgstr "Network {name}, switch network or workflow"
+
 #: src/features/networks/network-overview.tsx
 msgid "Network at a glance"
 msgstr "Network at a glance"
@@ -7399,14 +7407,17 @@ msgstr "No name matches."
 msgid "No networks found"
 msgstr "No networks found"
 
-#. placeholder {0}: query.trim()
-#: src/features/shell/crumbs.tsx
-msgid "No networks match “{0}”"
-msgstr "No networks match “{0}”"
-
 #: src/features/networks/copy-network-panel.tsx
 msgid "No networks match “{query}”"
 msgstr "No networks match “{query}”"
+
+#: src/features/shell/crumbs.tsx
+msgid "No networks match “{searched}”"
+msgstr "No networks match “{searched}”"
+
+#: src/features/shell/crumbs.tsx
+msgid "No networks or workflows match “{searched}”"
+msgstr "No networks or workflows match “{searched}”"
 
 #: src/features/networks/copy-network-panel.tsx
 msgid "No networks to copy yet."
@@ -7567,11 +7578,6 @@ msgstr "No workflow named {workflow}"
 msgid "No workflows found. Try a different name."
 msgstr "No workflows found. Try a different name."
 
-#: src/features/shell/crumbs.tsx
-msgid "No workflows match “{searched}”"
-msgstr "No workflows match “{searched}”"
-
-#: src/features/shell/crumbs.tsx
 #: src/features/workflows/workflows-section.tsx
 msgid "No workflows yet"
 msgstr "No workflows yet"
@@ -9096,6 +9102,10 @@ msgstr "Search logs"
 msgid "Search networks"
 msgstr "Search networks"
 
+#: src/features/shell/crumbs.tsx
+msgid "Search networks and workflows"
+msgstr "Search networks and workflows"
+
 #: src/components/search-box.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
@@ -9111,7 +9121,6 @@ msgid "Search values"
 msgstr "Search values"
 
 #: src/components/search-box.tsx
-#: src/features/shell/crumbs.tsx
 msgid "Search workflows"
 msgstr "Search workflows"
 
@@ -11847,8 +11856,8 @@ msgid "Work with an AI agent"
 msgstr "Work with an AI agent"
 
 #: src/features/shell/crumbs.tsx
-msgid "Workflow {name}, switch workflow"
-msgstr "Workflow {name}, switch workflow"
+msgid "Workflow {name}, switch network or workflow"
+msgstr "Workflow {name}, switch network or workflow"
 
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx

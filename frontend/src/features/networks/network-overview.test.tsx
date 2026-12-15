@@ -563,7 +563,7 @@ function listsStopAnswering() {
 async function openTheNetworkSwitcher(name: string) {
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: `Network ${name}, switch network`,
+			name: `Network ${name}, switch network or workflow`,
 		}),
 	);
 	return within(await screen.findByRole("menu"));
@@ -784,7 +784,7 @@ test("a rename that returns does not drop the name another rename is saving", as
 	// Assert
 	expect(
 		screen.getByRole("button", {
-			name: "Network solved-2030, switch network",
+			name: "Network solved-2030, switch network or workflow",
 		}),
 	).toBeVisible();
 	await act(async () => {
@@ -816,7 +816,7 @@ test("the network crumb names the new name while the rename is saved", async () 
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Network zonal-2030, switch network",
+			name: "Network zonal-2030, switch network or workflow",
 		}),
 	).toBeVisible();
 	await act(async () => answer());
@@ -839,7 +839,9 @@ test("a refused rename names the network as it is in the network crumb", async (
 		),
 	).toBeVisible();
 	expect(
-		screen.getByRole("button", { name: "Network zonal, switch network" }),
+		screen.getByRole("button", {
+			name: "Network zonal, switch network or workflow",
+		}),
 	).toBeVisible();
 });
 

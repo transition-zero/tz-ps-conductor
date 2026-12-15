@@ -50,9 +50,6 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 				/>
 				<span className="text-sm font-semibold">{label}</span>
 				<WorkflowStepSentence item={item} problemsId={problemsId} />
-				<span className="ms-0.5 font-mono text-xs text-foreground-faint">
-					{node.id}
-				</span>
 			</div>
 			{isRefused && (
 				<div className="flex">
