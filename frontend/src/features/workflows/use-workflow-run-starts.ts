@@ -25,11 +25,16 @@ const startsKey = (project: string, name: string) =>
  * `Idempotency-Key` of each start the server did not answer, by what it sent, so
  * sending it again names any run the server recorded. A key is forgotten once a read of
  * the workflow's runs sent after that failure succeeds: its answer lists any run the key
- * names, and the server refuses a second live run started under a new key.
+ * names, and the server refuses a second live run started under a new key. A workflow
+ * asks for values only while its editor is open: `leave` closes the dialog, and an `ask`
+ * that lands after it, such as a refused start's, is dropped.
  */
 export const useWorkflowRunStarts = create<{
 	asking: Record<string, Asking>;
+	editing: Record<string, true>;
 	keys: Record<string, Kept>;
+	enter: (project: string, name: string) => void;
+	leave: (project: string, name: string) => void;
 	ask: (
 		project: string,
 		name: string,
@@ -45,14 +50,30 @@ export const useWorkflowRunStarts = create<{
 	forget: (read: [string, Kept][]) => void;
 }>((set, get) => ({
 	asking: {},
+	editing: {},
 	keys: {},
-	ask: (project, name, request, errors = {}, detail = undefined) =>
-		set(({ asking }) => ({
-			asking: {
-				...asking,
-				[startsKey(project, name)]: { request, errors, detail },
-			},
+	enter: (project, name) =>
+		set(({ editing }) => ({
+			editing: { ...editing, [startsKey(project, name)]: true },
 		})),
+	leave: (project, name) =>
+		set(({ asking, editing }) => {
+			const key = startsKey(project, name);
+			const { [key]: _asked, ...restAsking } = asking;
+			const { [key]: _edited, ...restEditing } = editing;
+			return { asking: restAsking, editing: restEditing };
+		}),
+	ask: (project, name, request, errors = {}, detail = undefined) =>
+		set(({ asking, editing }) =>
+			Object.hasOwn(editing, startsKey(project, name))
+				? {
+						asking: {
+							...asking,
+							[startsKey(project, name)]: { request, errors, detail },
+						},
+					}
+				: {},
+		),
 	closeAsking: (project, name) =>
 		set(({ asking }) => {
 			const { [startsKey(project, name)]: _, ...rest } = asking;

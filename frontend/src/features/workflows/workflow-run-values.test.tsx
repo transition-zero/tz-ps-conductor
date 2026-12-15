@@ -625,3 +625,92 @@ test("never asks before a Run from", async () => {
 	);
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("closes the values dialog when the editor is left, so it stays closed on return", async () => {
+	// Arrange
+	serve(ASKS);
+	const { router } = await open();
+	await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+	await dialog();
+
+	// Act
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project",
+			params: { project: "Demo" },
+		});
+	});
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "raise-gas" },
+		});
+	});
+
+	// Assert
+	await screen.findByRole("button", { name: "Run" });
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("does not open the values dialog for a refused Run from once the editor is left", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	serve(CARBON);
+	server.use(
+		getListWorkflowRunsMockHandler(runPage(workflowRun())),
+		getListWorkflowRunNodesMockHandler(
+			runNodes("succeeded", [
+				{ step_key: "raise-loop/1/solve", status: "succeeded" },
+			]),
+		),
+		getListWorkflowRunStepsMockHandler(runSteps([])),
+		getGetWorkflowRunGraphMockHandler(async () => {
+			await held;
+			return {
+				id: RUN_ID,
+				name: "raise-gas",
+				project: "Demo",
+				code: "",
+				workflow: CARBON,
+				step_descriptions: {},
+				values: EARLIER,
+			};
+		}),
+	);
+	answerStarts(() => refusedValue("carbon_price", "Must be at most 60."));
+	const { router } = await open("?step=solve");
+	await screen.findByRole("treeitem", { name: /Solve step solve, Succeeded/ });
+	await pressOpen(
+		await screen.findByRole("button", { name: "More ways to run" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", {
+			name: /Run from raise-loop\/1\/solve/,
+		}),
+	);
+
+	// Act
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project",
+			params: { project: "Demo" },
+		});
+	});
+	await act(async () => {
+		release();
+		await held;
+	});
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/workflows/$workflow",
+			params: { project: "Demo", workflow: "raise-gas" },
+		});
+	});
+
+	// Assert
+	await screen.findByRole("button", { name: "Run" });
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
