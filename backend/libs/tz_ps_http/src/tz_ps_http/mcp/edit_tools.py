@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
@@ -20,6 +20,8 @@ from tz_ps_http.component_checks import (
     validate_no_series,
 )
 from tz_ps_http.mcp.errors import (
+    ConstraintNamedTwiceError,
+    ConstraintToRemoveNotFoundError,
     NoComponentsGivenError,
     UncopiedValueError,
     UnknownComponentFileTypeError,
@@ -272,19 +274,27 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         project: str,
         network: str,
         expected_version_id: str,
-        constraints: list[ConstraintToWrite],
+        set: list[ConstraintToWrite] | None = None,
+        remove: list[str] | None = None,
     ) -> SavedVersion:
-        """Replace the network's whole list of custom constraints with ``constraints``, as
-        one new version with no results. Send the constraints to keep as well; an empty
-        list removes them all. The list the network already holds writes nothing.
+        """Change the network's custom constraints by name, as one new version with no
+        results. Each entry of ``set`` adds a constraint, or replaces the one of that
+        name where it stands; ``remove`` names the constraints to take out. A constraint
+        that neither names stays as it is, so send only what changes. Omit ``description``
+        to keep the held description, or give ``""`` to clear it.
+
+        A name the network does not hold is refused in ``remove``, and so is a name sent
+        twice across ``set`` and ``remove``. A refusal writes nothing, and a call that
+        changes nothing writes no version. list_constraints reads the constraints.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            held = owner.get_network_record(network, version_id=before).constraints
             saved = owner.update_constraints(
                 network,
-                [CustomConstraint.model_validate(constraint) for constraint in constraints],
-                title="replace constraints",
+                _build_constraints_after_edit(network, held, set or [], remove or []),
+                title="update constraints",
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
@@ -354,6 +364,33 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
                     prepare_change=applied.prepare_series_change,
                 ).version.version_id
         return build_saved_version(owner.name, network, saved, before)
+
+
+def _build_constraints_after_edit(
+    network: str,
+    held: Sequence[CustomConstraint],
+    to_set: Sequence[ConstraintToWrite],
+    to_remove: Sequence[str],
+) -> list[CustomConstraint]:
+    descriptions = {constraint.name: constraint.description for constraint in held}
+    written = [
+        CustomConstraint.model_validate(
+            {"description": descriptions.get(constraint["name"], ""), **constraint}
+        )
+        for constraint in to_set
+    ]
+    named = [*(constraint.name for constraint in written), *to_remove]
+    for name in named:
+        if named.count(name) > 1:
+            raise ConstraintNamedTwiceError(name)
+    for name in to_remove:
+        if name not in descriptions:
+            raise ConstraintToRemoveNotFoundError(network, name, list(descriptions))
+    by_name = {constraint.name: constraint for constraint in written}
+    kept = [by_name.pop(constraint.name, constraint) for constraint in held]
+    return [constraint for constraint in kept if constraint.name not in to_remove] + list(
+        by_name.values()
+    )
 
 
 def _build_spellings(owner: Project, network: str, version_id: VersionId) -> ComponentTypeSpellings:

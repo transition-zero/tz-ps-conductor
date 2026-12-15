@@ -14,7 +14,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
-from pydantic import Field
+from pydantic import Field, with_config
 from tz_ps_models import (
     ComponentSelection,
     ComponentType,
@@ -75,6 +75,7 @@ from tz_ps_http.mcp.errors import (
     UnreadableImportFileError,
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
+from tz_ps_http.mcp.input_tools import add_input_tools
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
 from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
@@ -222,6 +223,7 @@ class SeriesToWrite(TypedDict):
     scale: NotRequired[float]
 
 
+@with_config(extra="forbid")
 class SeriesFileToRead(TypedDict):
     path: str
     type: str
@@ -294,7 +296,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
         """Read one network's facts, with no values: the same facts as its list_networks
-        entry, plus its project.
+        entry, plus its project. read_timesteps reads the timestep labels and the snapshot
+        weightings.
 
         ``project`` and ``network`` are exact names. ``version_id`` omitted reads the
         current version.
@@ -380,6 +383,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
         total of the rest. A series' ``total`` is the plain sum of its finite values: it
         ignores the snapshot weightings, so for a power series it is not the energy.
+        read_input_series reads the values of a window of timesteps.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
         of theirs. The series come sorted by type, attribute and component; the page's
@@ -584,7 +588,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         Each ``files`` entry names a ``path`` in the import folder, the ``type`` and the
         ``attribute`` its columns hold. The file is a CSV or a Parquet file, by its
         extension (``.csv`` or ``.parquet``), of the shape the UI imports: a first column of
-        timestep labels, then one column for each component, headed by its exact name. A file
+        timestep labels, then one column for each component, headed by its exact name, or by
+        its name and a unit in square brackets, as export_series writes it. A file
         has one row for each of the network's timesteps, in any order, labelled exactly as
         the network labels it. A column that is blank from top to bottom writes nothing. A
         blank cell in any other column is refused.
@@ -693,6 +698,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         )
         return _build_import_state(current)
 
+    add_input_tools(server, cap)
     add_edit_tools(server, settings.import_folder)
     add_version_tools(server, cap)
     add_run_tools(server, cap)
@@ -709,6 +715,9 @@ def _build_instructions(settings: McpSettings) -> str:
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        "read_input_series reads one window of a series' values, read_timesteps the "
+        "timestep labels and the snapshot weightings, and list_constraints the custom "
+        "constraints. "
         f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
         "component-types: its fields, units, defaults and references, for the framework "
         "version this server runs. The methods and constraint-vocabulary resources there "
@@ -737,11 +746,18 @@ def _build_instructions(settings: McpSettings) -> str:
         "import a network file with import_network_file, then wait for it with get_import. "
         "To edit a network: add_components, update_components, remove_components, "
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
-        "version for the whole batch. Every tool that changes a network requires "
+        "version for the whole batch. update_constraints changes constraints by name, so "
+        "send only the constraint that changes; slice_timesteps takes the labels "
+        "read_timesteps answers. For a long series, export_series writes one attribute's "
+        f"series as a CSV into {settings.export_folder}, and write_series reads a CSV or "
+        "Parquet file from the import folder, so its values do not pass through you. Every "
+        "tool that "
+        "changes a network requires "
         "expected_version_id, the version_id you last read with get_network or "
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
         "a refusal names the current version. list_versions, compare_versions and "
-        "restore_version work with the history. "
+        "restore_version work with the history; compare_versions compares the values of a "
+        "series only when series_values names its type and attribute. "
         "To solve: solve_network on a version_id. The run continues in Conductor in the "
         "background, so tell the user the run you started, that they can keep working "
         "and ask you for its status, and that a quit of Conductor stops the solve. Then "
