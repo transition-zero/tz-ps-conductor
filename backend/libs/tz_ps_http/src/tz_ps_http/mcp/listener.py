@@ -28,7 +28,7 @@ from tz_ps_http.mcp.config import (
 )
 from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
 from tz_ps_http.mcp.server import McpSettings
-from tz_ps_http.mcp.usage_sender import UsageEndpoint, UsageSender
+from tz_ps_http.mcp.usage_sender import UsageEndpoint, UsageSender, is_secure_endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -86,10 +86,16 @@ def build_mcp_settings(chart_view: str | None = None, map_view: str | None = Non
 
 
 def build_usage_sender(config: McpConfig) -> UsageSender | None:
-    """None when the switch is off, and None when the environment holds no API key: an
-    event Userpilot cannot accept is one the server must not collect."""
+    """None when the switch is off, when the environment holds no API key, and when the
+    endpoint is not an HTTPS one: an event Userpilot cannot accept is one the server must
+    not collect, and a plain HTTP request would put the API key on the wire."""
+    if not config.usage_events:
+        return None
+    if not is_secure_endpoint(config.usage_endpoint):
+        logger.warning("mcp.usage_endpoint is not an https address, so usage events are off")
+        return None
     api_key = find_usage_api_key()
-    if not config.usage_events or api_key is None:
+    if api_key is None:
         return None
     endpoint = UsageEndpoint(
         url=config.usage_endpoint, api_key=api_key, user_id=config.usage_user_id

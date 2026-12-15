@@ -38,10 +38,8 @@ class McpApp:
 
     @asynccontextmanager
     async def run(self) -> AsyncIterator[None]:
-        """The host app's lifespan enters this; a route on its router has no lifespan of
-        its own. Both the host app and the own-port listener enter it, so the usage worker
-        starts and stops in one place, and an app that is built but never run starts no
-        thread. The stop is blocking, so it goes to a worker thread."""
+        """The host app's lifespan enters this; a route on its router has no lifespan of its
+        own. The usage worker's stop is blocking, so it goes to a worker thread."""
         if self.usage_sender is not None:
             self.usage_sender.start()
         try:

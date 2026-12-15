@@ -34,6 +34,16 @@ _USAGE_EVENTS_BY_WORD = {
     "off": False,
 }
 _HEADER_VALUE = re.compile(r"[\x21-\x7e]+")
+_LOGGED_WARNINGS: set[str] = set()
+
+
+def _log_once(warning: str) -> None:
+    """Every read of a config section validates it again, so one mistake would otherwise log
+    once for each read."""
+    if warning in _LOGGED_WARNINGS:
+        return
+    _LOGGED_WARNINGS.add(warning)
+    logger.warning("%s", warning)
 
 
 class McpConfig(Config):
@@ -145,24 +155,25 @@ def find_switched_usage_events() -> bool | None:
         return None
     switched = _USAGE_EVENTS_BY_WORD.get(raw)
     if switched is None:
-        logger.warning(
-            "%s holds a word this server cannot read, so mcp.usage_events is unchanged",
-            USAGE_EVENTS_ENV_VAR,
+        _log_once(
+            f"{USAGE_EVENTS_ENV_VAR} holds a word this server cannot read, "
+            "so mcp.usage_events is unchanged"
         )
     return switched
 
 
 def find_usage_api_key() -> str | None:
-    """The Track API's key, which only the environment holds: the config document is a file
-    a user edits and a support bundle can copy, so a credential does not belong in it."""
-    key = os.environ.get(USAGE_API_KEY_ENV_VAR, "").strip()
-    if not key:
+    """None for a key a header cannot carry."""
+    raw = os.environ.get(USAGE_API_KEY_ENV_VAR, "")
+    if not raw.strip():
         return None
-    if not _HEADER_VALUE.fullmatch(key):
+    # The raw value, not the trimmed one: a strip would take a trailing newline off a key
+    # that must be refused for holding it.
+    if not _HEADER_VALUE.fullmatch(raw.strip(" ")):
         # Never the value: a refused header puts it in the text of the failure it raises.
-        logger.warning("%s holds a character a header cannot carry", USAGE_API_KEY_ENV_VAR)
+        _log_once(f"{USAGE_API_KEY_ENV_VAR} holds a character a header cannot carry")
         return None
-    return key
+    return raw.strip(" ")
 
 
 def find_mcp_config() -> McpConfig | None:

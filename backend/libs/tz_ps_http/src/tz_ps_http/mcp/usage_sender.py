@@ -13,11 +13,13 @@ import queue
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from email.message import Message as HTTPMessage
+from typing import IO, Any, override
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +54,8 @@ class UsageEndpoint:
 
 
 class SendingWindow:
-    """At most ``limit`` sends in any ``WINDOW_SECONDS``. A bucket of tokens that starts
-    full would admit almost twice ``limit`` inside the first window, which is over
-    Userpilot's own limit."""
+    """At most ``limit`` sends in any ``WINDOW_SECONDS``, counted over the sends themselves
+    so that no burst can exceed Userpilot's own limit."""
 
     def __init__(
         self, limit: int = REQUESTS_EACH_MINUTE, clock: Callable[[], float] = _clock
@@ -94,6 +95,26 @@ class UsageSender:
         self._logged_drops_at = _clock()
         self._is_stopped = False
         self._worker: threading.Thread | None = None
+        self._handled = threading.Event()
+        self._handled.set()
+
+    @property
+    def endpoint(self) -> UsageEndpoint:
+        return self._endpoint
+
+    @property
+    def queued_event_count(self) -> int:
+        return self._queue.qsize()
+
+    @property
+    def dropped_event_count(self) -> int:
+        with self._lock:
+            return self._dropped
+
+    def has_handled_every_event(self, timeout_seconds: float) -> bool:
+        """Waits up to ``timeout_seconds`` for the worker to finish what it holds, so a
+        caller that must know the queue is handled does not wait for a fixed time."""
+        return self._handled.wait(timeout_seconds)
 
     def start(self) -> None:
         with self._lock:
@@ -113,20 +134,27 @@ class UsageSender:
         with self._lock:
             if self._is_stopped:
                 return
+            self._handled.clear()
             self._add_with_room_made(body)
 
     def stop(self) -> None:
-        """Blocking, so an event loop calls it from a worker thread. The sentinel goes on
-        the queue with room made for it, because a blocking put on a full queue would wait
-        for a request that may never answer."""
+        """Blocking, so an event loop calls it from a worker thread. A queued event is
+        dropped rather than sent: the join is bounded, so a send started here would outlive
+        the stop and reach Userpilot after the server said it had shut down."""
         with self._lock:
             if self._is_stopped:
                 return
             self._is_stopped = True
             worker = self._worker
+            self._discard_the_queue()
             self._add_with_room_made(None)
         if worker is not None:
             worker.join(STOP_TIMEOUT_SECONDS)
+
+    def _discard_the_queue(self) -> None:
+        """The caller holds the lock."""
+        while not self._queue.empty():
+            self._discard_oldest()
 
     def _add_with_room_made(self, body: Mapping[str, Any] | None) -> None:
         """The caller holds the lock. Only the worker takes an event off, so a put that
@@ -157,6 +185,8 @@ class UsageSender:
                 self._write_within_the_limit(body)
             finally:
                 self._queue.task_done()
+                if self._queue.empty():
+                    self._handled.set()
 
     def _write_within_the_limit(self, body: Mapping[str, Any]) -> None:
         if not self._window.has_room():
@@ -183,6 +213,30 @@ class UsageSender:
         )
 
 
+def is_secure_endpoint(url: str) -> bool:
+    return urllib.parse.urlsplit(url).scheme == "https"
+
+
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib forwards the ``Authorization`` header to wherever a redirect points, so a
+    redirect would hand the API key to another host."""
+
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> None:
+        return None
+
+
+_opener = urllib.request.build_opener(_RefuseRedirect)
+
+
 def write_usage_event(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
     """A failed request logs its status code and nothing else. It never logs the body, and
     never the message of a failure, which can hold the API key."""
@@ -197,7 +251,7 @@ def write_usage_event(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=POST_TIMEOUT_SECONDS) as response:  # noqa: S310
+        with _opener.open(request, timeout=POST_TIMEOUT_SECONDS) as response:
             if response.status >= 300:
                 logger.warning("Userpilot answered %s for a usage event", response.status)
     except urllib.error.HTTPError as failure:

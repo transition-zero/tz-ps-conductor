@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,18 +67,18 @@ class ToolCallRecord:
         self._started = time.monotonic()
 
     def record_result(self, result: CallToolResult) -> None:
-        if self._recorder is None:
-            return
-        self._record(build_result_kind(result), calculate_result_bytes(result))
+        self._record(lambda: (build_result_kind(result), calculate_result_bytes(result)))
 
     def record_failure(self, failure: BaseException) -> None:
-        if self._recorder is None:
-            return
-        self._record(build_error_kind(failure), 0)
+        self._record(lambda: (build_error_kind(failure), calculate_failure_bytes(failure)))
 
-    def _record(self, error_kind: ErrorKind, size_bytes: int) -> None:
+    def _record(self, read_outcome: Callable[[], tuple[ErrorKind, int]]) -> None:
+        recorder = self._recorder
+        if recorder is None:
+            return
         try:
-            self._get_recorder().record_tool_call(
+            error_kind, size_bytes = read_outcome()
+            recorder.record_tool_call(
                 ToolCall(
                     name=self._name,
                     client=build_client(self._context),
@@ -87,13 +87,10 @@ class ToolCallRecord:
                     size_bytes=size_bytes,
                 )
             )
-        except Exception:
-            logger.exception("the usage event of the tool %s was not recorded", self._name)
-
-    def _get_recorder(self) -> UsageRecorder:
-        if self._recorder is None:
-            raise AssertionError("a record with no recorder writes nothing")
-        return self._recorder
+        except Exception as fault:
+            # No tool name and no traceback: the name is the caller's own string, and a
+            # traceback raised while a refusal is handled holds that refusal's text.
+            logger.warning("a tool usage event was not recorded (%s)", type(fault).__name__)
 
 
 class UsageRecorder:
@@ -130,8 +127,10 @@ class UsageRecorder:
         """A sender that refuses an event must not fail the call it describes."""
         try:
             self._sender.submit(event_name.value, build_metadata(event))
-        except Exception:
-            logger.exception("the usage event %s was not queued", event_name.value)
+        except Exception as fault:
+            logger.warning(
+                "the usage event %s was not queued (%s)", event_name.value, type(fault).__name__
+            )
 
 
 class UsageMiddleware:
@@ -146,11 +145,12 @@ class UsageMiddleware:
         self, ctx: ServerRequestContext[Any, Any], call_next: CallNext
     ) -> HandlerResult:
         result = await call_next(ctx)
-        if ctx.method == INITIALIZE_METHOD:
+        if ctx.method == INITIALIZE_METHOD and ctx.request_id is not None:
+            # A notification of the same method carries no request id and starts no session.
             try:
                 self._recorder.record_session_start(find_client_name_in_params(ctx.params))
-            except Exception:
-                logger.exception("the usage event of a session start was not recorded")
+            except Exception as fault:
+                logger.warning("a session usage event was not recorded (%s)", type(fault).__name__)
         return result
 
 
@@ -173,6 +173,12 @@ def build_client(context: Context[Any, Any] | None) -> McpClient:
 def build_result_kind(result: CallToolResult) -> ErrorKind:
     """A tool that answers a refusal rather than raising one carries no class to read."""
     return ErrorKind.REFUSED if result.is_error else ErrorKind.NONE
+
+
+def calculate_failure_bytes(failure: BaseException) -> int:
+    """The SDK answers a raised ``ToolError`` as the text of its message, so a refusal has a
+    size the client reads. Only the length is recorded."""
+    return len(str(failure).encode(errors="replace"))
 
 
 def calculate_result_bytes(result: CallToolResult) -> int:

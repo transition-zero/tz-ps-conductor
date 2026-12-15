@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from enum import StrEnum
-from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import anyio
@@ -13,6 +14,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, InputRequiredResult, Tool
 from pydantic import ValidationError
 from starlette.testclient import TestClient
@@ -33,12 +35,20 @@ from tz_ps_http.mcp.usage_events import (
     build_tool_called_model,
     normalise_client,
 )
+from tz_ps_http.mcp.usage_recorder import (
+    ToolCallRecord,
+    UsageRecorder,
+    calculate_failure_bytes,
+)
 from tz_ps_http.mcp.usage_sender import (
+    API_VERSION,
     REQUESTS_EACH_MINUTE,
     WINDOW_SECONDS,
     SendingWindow,
     UsageEndpoint,
     UsageSender,
+    is_secure_endpoint,
+    write_usage_event,
 )
 
 from tz_ps_conductor import Network, Project
@@ -84,18 +94,39 @@ def posts() -> _CapturedPosts:
     return _CapturedPosts()
 
 
+def _wait_for_the_queue(sender: UsageSender) -> None:
+    """The worker marks each event done after it is sent or dropped, so this returns once
+    every queued event is handled. A fixed wait would pass on a loaded machine whatever the
+    server sent."""
+    deadline = time.monotonic() + _WAIT_SECONDS
+    while sender.queued_event_count:
+        assert time.monotonic() < deadline, "the worker never emptied its queue"
+        time.sleep(_POLL_SECONDS)
+    assert sender.has_handled_every_event(_WAIT_SECONDS)
+
+
 @pytest.fixture
-def usage_settings(mcp_settings: McpSettings, posts: _CapturedPosts) -> Iterator[McpSettings]:
+def usage_sender(posts: _CapturedPosts) -> Iterator[UsageSender]:
+    """Started by nothing here: an app test must cover the start in ``McpApp.run``."""
     sender = UsageSender(_ENDPOINT, posts.write)
-    sender.start()
     try:
-        yield replace(mcp_settings, usage_sender=sender, allows_deletes=True)
+        yield sender
     finally:
         sender.stop()
 
 
 @pytest.fixture
-def call_tracked_tool(usage_settings: McpSettings) -> Callable[..., CallToolResult]:
+def usage_settings(mcp_settings: McpSettings, usage_sender: UsageSender) -> McpSettings:
+    return replace(mcp_settings, usage_sender=usage_sender, allows_deletes=True)
+
+
+@pytest.fixture
+def call_tracked_tool(
+    usage_settings: McpSettings, usage_sender: UsageSender
+) -> Callable[..., CallToolResult]:
+    """A direct call of the server enters no app, so this starts the worker itself."""
+    usage_sender.start()
+
     def call(name: str, arguments: dict[str, Any] | None = None) -> CallToolResult:
         async def run() -> CallToolResult:
             async with Client(build_mcp_server(usage_settings)) as client:
@@ -218,20 +249,22 @@ def test_a_refused_tool_call_sends_the_error_kind_and_no_text(
 
 
 def test_a_call_of_a_tool_the_registry_does_not_hold_sends_nothing(
-    call_tracked_tool: Callable[..., CallToolResult], posts: _CapturedPosts
+    call_tracked_tool: Callable[..., CallToolResult],
+    posts: _CapturedPosts,
+    usage_sender: UsageSender,
 ) -> None:
     # Act
     answered = call_tracked_tool(MARKER)
 
     # Assert
     assert answered.is_error
-    time.sleep(0.1)
+    _wait_for_the_queue(usage_sender)
     assert posts.bodies == []
 
 
 @pytest.mark.parametrize("allows_deletes", [False, True])
 def test_the_registered_tools_are_the_names_the_recorder_keeps(
-    mcp_settings: McpSettings, read_tools: Callable[[], dict[str, Tool]], allows_deletes: bool
+    mcp_settings: McpSettings, allows_deletes: bool
 ) -> None:
     # Arrange
     settings = replace(mcp_settings, allows_deletes=allows_deletes)
@@ -429,8 +462,10 @@ def test_a_tool_call_does_not_wait_for_the_sender(
     """A sender that never answers must leave the call's own time unchanged."""
     # Arrange
     blocked = threading.Event()
+    entered = threading.Event()
 
     def never_answer(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+        entered.set()
         blocked.wait(_BLOCKED_POST_SECONDS)
 
     sender = UsageSender(_ENDPOINT, never_answer)
@@ -453,6 +488,8 @@ def test_a_tool_call_does_not_wait_for_the_sender(
     # Assert
     assert not answered.is_error
     assert elapsed < _BLOCKED_POST_SECONDS / 10
+    # Without this the test passes when the call records nothing at all.
+    assert entered.wait(_ENTERED_SECONDS)
 
 
 class _FrozenClock:
@@ -473,16 +510,16 @@ def test_the_worker_drops_the_events_above_the_rate_limit(posts: _CapturedPosts)
     try:
         for _ in range(REQUESTS_EACH_MINUTE + 10):
             sender.submit("mcp_tool_called", {"tool": "list_projects"})
+        _wait_for_the_queue(sender)
+        held = posts.bodies
     finally:
         sender.stop()
 
     # Assert
-    assert len(posts.bodies) == REQUESTS_EACH_MINUTE
+    assert len(held) == REQUESTS_EACH_MINUTE
 
 
 def test_the_rate_limit_holds_across_a_whole_window() -> None:
-    """A bucket of tokens that starts full admits almost twice the limit inside the first
-    window, because it refills while it is being drained."""
     # Arrange
     clock = _FrozenClock()
     window = SendingWindow(REQUESTS_EACH_MINUTE, clock)
@@ -513,6 +550,16 @@ def test_the_rate_limit_lets_the_next_window_through() -> None:
     assert window.has_room()
 
 
+def _wait_for_a_dropped_event(sender: UsageSender) -> int:
+    """The count proves the worker reached the limit. Without it the test passes when the
+    call records nothing at all."""
+    deadline = time.monotonic() + _WAIT_SECONDS
+    while sender.dropped_event_count == 0:
+        assert time.monotonic() < deadline, "no event was dropped"
+        time.sleep(_POLL_SECONDS)
+    return sender.dropped_event_count
+
+
 def test_a_dropped_event_does_not_fail_the_tool_call(
     mcp_settings: McpSettings, posts: _CapturedPosts
 ) -> None:
@@ -529,11 +576,13 @@ def test_a_dropped_event_does_not_fail_the_tool_call(
                 return await client.call_tool("list_projects", {})
 
         answered = anyio.run(call)
+        dropped = _wait_for_a_dropped_event(sender)
     finally:
         sender.stop()
 
     # Assert
     assert not answered.is_error
+    assert dropped == 1
     assert posts.bodies == []
 
 
@@ -560,7 +609,7 @@ def _list_endpoint_urls(urls: Sequence[str]) -> list[str]:
     return [UsageEndpoint(url=url, api_key="k", user_id="u").track_url for url in urls]
 
 
-def test_the_track_url_holds_one_slash(tmp_path: Path) -> None:
+def test_the_track_url_holds_one_slash() -> None:
     assert _list_endpoint_urls(["https://a.example", "https://a.example/"]) == [
         "https://a.example/v1/track",
         "https://a.example/v1/track",
@@ -609,8 +658,8 @@ def test_a_send_after_a_stop_is_dropped(posts: _CapturedPosts) -> None:
     # Act
     sender.submit("mcp_tool_called", {"tool": "list_projects"})
 
-    # Assert
-    time.sleep(0.05)
+    # Assert: the queue never took it, so no later start could send it either
+    assert sender.queued_event_count == 0
     assert posts.bodies == []
 
 
@@ -635,7 +684,9 @@ def test_a_sender_that_was_never_started_posts_nothing_and_holds_no_thread(
     assert posts.bodies == []
 
 
-@pytest.mark.parametrize("key", ["a key with a space", "newline\nkey", "return\rkey", "tab\tkey"])
+@pytest.mark.parametrize(
+    "key", ["a key with a space", "newline\nkey", "return\rkey", "tab\tkey", "key\n", "key\r\n"]
+)
 def test_a_key_a_header_cannot_carry_is_refused(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
     """A refused header puts its whole value in the text of the failure it raises, and that
     text would reach the log."""
@@ -669,6 +720,7 @@ def test_a_failed_request_logs_no_api_key(
     # Act
     with caplog.at_level("WARNING"):
         sender.submit("mcp_tool_called", {"tool": "list_projects"})
+        _wait_for_the_queue(sender)
         sender.stop()
 
     # Assert
@@ -725,10 +777,305 @@ def test_an_elicitation_records_no_event(
     # Act
     try:
         answered = anyio.run(lambda: server.call_tool("list_projects", {}))
+        _wait_for_the_queue(sender)
+        held = posts.bodies
     finally:
-        time.sleep(0.05)
         sender.stop()
 
     # Assert
     assert isinstance(answered, InputRequiredResult)
+    assert held == []
+
+
+class _TrackRequest:
+    """What one request reached the fake Track API with."""
+
+    def __init__(self, path: str, method: str, headers: Mapping[str, str], body: bytes) -> None:
+        self.path = path
+        self.method = method
+        self.headers = headers
+        self.body = body
+
+
+class _FakeTrackApi:
+    """A loopback server, because every other test fakes the write and so proves nothing
+    about the request Userpilot receives."""
+
+    def __init__(self, status: int = 202, redirect_to: str | None = None) -> None:
+        self.requests: list[_TrackRequest] = []
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                api.requests.append(
+                    _TrackRequest(
+                        self.path,
+                        "POST",
+                        {name.lower(): value for name, value in self.headers.items()},
+                        self.rfile.read(length),
+                    )
+                )
+                api.answer(self)
+
+            def do_GET(self) -> None:  # noqa: N802
+                api.requests.append(_TrackRequest(self.path, "GET", dict(self.headers), b""))
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._status = status
+        self._redirect_to = redirect_to
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def answer(self, handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(self._status)
+        if self._redirect_to is not None:
+            handler.send_header("Location", self._redirect_to)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    @property
+    def url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host!s}:{port}"
+
+    def __enter__(self) -> _FakeTrackApi:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *failure: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(_WAIT_SECONDS)
+
+
+def test_the_request_carries_the_path_the_headers_and_the_body() -> None:
+    # Arrange
+    with _FakeTrackApi() as api:
+        endpoint = UsageEndpoint(url=api.url, api_key="s3cret", user_id="server")
+
+        # Act
+        write_usage_event(endpoint, {"user_id": "server", "event_name": "mcp_tool_called"})
+
+    # Assert
+    sent = api.requests[0]
+    assert (sent.method, sent.path) == ("POST", "/v1/track")
+    assert sent.headers["authorization"] == "Token s3cret"
+    assert sent.headers["x-api-version"] == API_VERSION
+    assert sent.headers["content-type"] == "application/json"
+    assert json.loads(sent.body) == {"user_id": "server", "event_name": "mcp_tool_called"}
+
+
+def test_a_redirect_does_not_carry_the_api_key(caplog: pytest.LogCaptureFixture) -> None:
+    """urllib's own handler forwards the Authorization header to wherever a redirect points,
+    and turns the POST into a GET."""
+    # Arrange
+    with _FakeTrackApi() as elsewhere, _FakeTrackApi(302, f"{elsewhere.url}/taken") as api:
+        endpoint = UsageEndpoint(url=api.url, api_key="s3cret", user_id="server")
+
+        # Act
+        with caplog.at_level("WARNING"):
+            write_usage_event(endpoint, {"event_name": "mcp_tool_called"})
+
+    # Assert
+    assert elsewhere.requests == []
+    assert "302" in caplog.text
+    assert "s3cret" not in caplog.text
+
+
+def test_a_refused_request_logs_its_status_and_not_the_key(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    with _FakeTrackApi(500) as api:
+        endpoint = UsageEndpoint(url=api.url, api_key="s3cret", user_id="server")
+
+        # Act
+        with caplog.at_level("WARNING"):
+            write_usage_event(endpoint, {"event_name": "mcp_tool_called"})
+
+    # Assert
+    assert "500" in caplog.text
+    assert "s3cret" not in caplog.text
+
+
+def test_a_closed_port_logs_no_key_and_raises_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    # Arrange
+    with _FakeTrackApi() as api:
+        closed = api.url
+    endpoint = UsageEndpoint(url=closed, api_key="s3cret", user_id="server")
+
+    # Act
+    with caplog.at_level("WARNING"):
+        write_usage_event(endpoint, {"event_name": "mcp_tool_called"})
+
+    # Assert
+    assert "did not reach Userpilot" in caplog.text
+    assert "s3cret" not in caplog.text
+
+
+def test_the_sender_holds_the_endpoint_the_config_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing else proves the switch and the key build a sender at all."""
+    # Arrange
+    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, "s3cret")
+    config = _build_config(
+        usage_events=True, usage_endpoint="https://track.example/", usage_user_id="a-server"
+    )
+
+    # Act
+    sender = build_usage_sender(config)
+
+    # Assert
+    assert sender is not None
+    assert sender.endpoint == UsageEndpoint(
+        url="https://track.example/", api_key="s3cret", user_id="a-server"
+    )
+
+
+@pytest.mark.parametrize("url", ["http://analytex.example", "ftp://analytex.example", "analytex"])
+def test_an_endpoint_that_is_not_https_turns_the_events_off(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    """A plain request would put the API key on the wire."""
+    # Arrange
+    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, "s3cret")
+
+    # Act / Assert
+    assert not is_secure_endpoint(url)
+    assert build_usage_sender(_build_config(usage_events=True, usage_endpoint=url)) is None
+
+
+def test_the_app_starts_and_stops_the_worker_around_its_own_run(
+    usage_settings: McpSettings, usage_sender: UsageSender, posts: _CapturedPosts
+) -> None:
+    """The fixture starts no worker, so a dropped ``usage_sender`` argument or a missing
+    start in ``McpApp.run`` leaves the events on the queue and sends nothing."""
+
+    # Arrange
+    def count_workers() -> int:
+        return len([thread for thread in threading.enumerate() if thread.name == _WORKER_NAME])
+
+    before = count_workers()
+    app = build_standalone_mcp_app(usage_settings)
+
+    # Act
+    with TestClient(app) as client:
+        _post_to_mcp(client, _build_initialize("claude-code"), "claude-code/1.0")
+        posts.wait_for(1)
+        during = count_workers()
+
+    # Assert
+    assert during == before + 1
+    assert count_workers() == before
+
+
+def test_an_initialize_notification_starts_no_session(
+    usage_settings: McpSettings, usage_sender: UsageSender, posts: _CapturedPosts
+) -> None:
+    """A notification carries no request id and no handshake follows it."""
+    # Arrange
+    app = build_standalone_mcp_app(usage_settings)
+    notification = {key: value for key, value in _build_initialize("claude-code").items()}
+    del notification["id"]
+
+    # Act
+    with TestClient(app) as client:
+        _post_to_mcp(client, notification, "claude-code/1.0")
+        _wait_for_the_queue(usage_sender)
+
+    # Assert
     assert posts.bodies == []
+
+
+def test_a_tool_call_over_http_names_the_client_from_the_user_agent(
+    usage_settings: McpSettings, posts: _CapturedPosts
+) -> None:
+    """The stateless transport carries no client info on a tool call, so only the header
+    names the client."""
+    # Arrange
+    app = build_standalone_mcp_app(usage_settings)
+
+    # Act
+    with TestClient(app) as client:
+        _post_to_mcp(client, _build_call(0, "list_projects", {}), "cursor/1.0")
+
+    # Assert
+    sent = [body for body in posts.wait_for(1) if body["event_name"] == "mcp_tool_called"]
+    assert sent[0]["metadata"]["client"] == "cursor"
+
+
+def test_a_refusal_records_the_size_of_the_text_the_client_reads() -> None:
+    """The SDK answers a raised refusal as the text of its message, so a size of zero would
+    understate every refusal."""
+    # Act
+    measured = calculate_failure_bytes(ToolError("x" * 2_000))
+
+    # Assert
+    assert measured == 2_000
+    assert build_size_bucket(measured) is SizeBucket.UNDER_10K
+
+
+def test_a_stop_sends_no_event_that_is_still_queued(posts: _CapturedPosts) -> None:
+    """The join is bounded, so a send started by the stop would reach Userpilot after the
+    server said it had shut down."""
+    # Arrange
+    blocked = threading.Event()
+    entered = threading.Event()
+    written: list[str] = []
+
+    def write_the_first_and_block(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+        written.append(str(body["metadata"]["tool"]))
+        entered.set()
+        blocked.wait(_BLOCKED_POST_SECONDS)
+
+    sender = UsageSender(_ENDPOINT, write_the_first_and_block)
+    sender.start()
+    sender.submit("mcp_tool_called", {"tool": "list_projects"})
+    assert entered.wait(_ENTERED_SECONDS)
+    sender.submit("mcp_tool_called", {"tool": "list_networks"})
+
+    # Act
+    try:
+        sender.stop()
+    finally:
+        blocked.set()
+    assert sender.has_handled_every_event(_WAIT_SECONDS)
+
+    # Assert
+    assert written == ["list_projects"]
+
+
+def test_a_recorder_fault_logs_no_tool_name_and_no_refusal(
+    mcp_settings: McpSettings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A traceback raised while a refusal is handled holds that refusal's text, and the
+    conductor's log exporter sends a log record on."""
+    # Arrange
+    sender = UsageSender(_ENDPOINT)
+    settings = replace(mcp_settings, usage_sender=sender)
+    server = build_mcp_server(settings)
+    record = ToolCallRecord(UsageRecorder(sender, server.tool_names), f"{MARKER}_tool", None)
+
+    # Act
+    with caplog.at_level("WARNING"):
+        try:
+            raise ToolError(f"the project {MARKER} was not found")
+        except ToolError as refusal:
+            with pytest.MonkeyPatch.context() as patched:
+                patched.setattr("tz_ps_http.mcp.usage_recorder.build_error_kind", _raise_a_fault)
+                record.record_failure(refusal)
+
+    # Assert
+    assert MARKER not in caplog.text
+    assert "RuntimeError" in caplog.text
+
+
+def _raise_a_fault(failure: BaseException) -> ErrorKind:
+    raise RuntimeError("the recorder itself broke")

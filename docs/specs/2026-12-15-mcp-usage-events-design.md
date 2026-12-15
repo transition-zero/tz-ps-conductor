@@ -84,6 +84,9 @@ records the gap.
 
 ## The seams
 
+Only a request starts a session. A notification of the same method carries no request id
+and no handshake follows it, so the middleware counts it as nothing.
+
 **Decision 2. The tool event is recorded in `RefusalServer.call_tool`
 (`mcp/tool_support.py`), and the session event in a `ServerMiddleware` on
 `MCPServer.middleware`.**
@@ -148,6 +151,15 @@ An elicitation sends no event. `RefusalServer.call_tool` answers an `InputRequir
 there, and the client's answer calls the tool again, which records its own event. One
 elicitation would otherwise count two calls.
 
+A refusal carries a size too. The SDK answers a raised `ToolError` as the text of its
+message, so the bucket measures the length of that message, and only the length is
+recorded.
+
+A fault inside the recorder logs a fixed sentence and the type name of the fault. It logs
+neither the tool name, which is the caller's own string until the registry confirms it, nor
+a traceback: a traceback raised while a refusal is handled holds that refusal's text, and
+the conductor's log exporter sends a log record on.
+
 ### The size buckets
 
 The exact count of a small answer can say how many components a network holds, so the
@@ -167,6 +179,12 @@ and one daemon worker posts it.
 - A failed request logs the type name of the failure and nothing else. It never logs the
   payload, nor the text of the failure: a header the API key cannot fill puts that key in
   the text of the error it raises.
+- **No redirect carries the request.** urllib's own handler forwards the `Authorization`
+  header to wherever a redirect points, and turns the POST into a GET, so the opener
+  refuses a redirect and the status code is logged instead.
+- **A stop drops what is still queued, and waits only for the request in flight.** The join
+  is bounded, so an event the stop started to send would reach Userpilot after the server
+  said it had shut down.
 - The worker posts with `urllib.request`, as `update_check.py` does, so the change adds no
   runtime dependency.
 
@@ -200,6 +218,13 @@ mistake in a telemetry switch must never reach pydantic.
 
 The API key must hold only the characters a header can carry. A key with a carriage return,
 a newline or a tab is refused with one warning that names the variable and never the value.
+The check reads the value before any trim of a newline, so a key that ends in one is refused
+rather than quietly corrected. A warning for a switch or a key is written once for the
+process, because each read of a config section validates it again.
+
+**The endpoint must be an HTTPS address.** A plain HTTP request would put the API key on the
+wire, so any other scheme turns the events off with one warning and leaves every MCP tool
+on.
 
 `TZ_PS_CONDUCTOR_USAGE_API_KEY` is the only source of the API key. A credential is not
 configuration: the config document is a file a user edits and a support bundle can copy, so
