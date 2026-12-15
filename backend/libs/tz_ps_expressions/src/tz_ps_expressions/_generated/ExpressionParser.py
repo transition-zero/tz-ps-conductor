@@ -10,76 +10,79 @@ else:
 
 def serializedATN():
     return [
-        4,1,29,203,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,
+        4,1,29,211,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,
         6,2,7,7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,
         2,14,7,14,2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,2,20,
-        7,20,1,0,1,0,1,0,1,0,1,0,1,1,1,1,1,1,5,1,51,8,1,10,1,12,1,54,9,1,
-        1,2,1,2,1,2,5,2,59,8,2,10,2,12,2,62,9,2,1,3,1,3,1,3,1,3,1,3,1,3,
-        1,3,1,3,1,3,1,3,3,3,74,8,3,3,3,76,8,3,1,4,1,4,1,4,1,4,5,4,82,8,4,
-        10,4,12,4,85,9,4,3,4,87,8,4,1,4,1,4,1,5,1,5,1,5,1,5,3,5,95,8,5,1,
-        6,1,6,1,6,5,6,100,8,6,10,6,12,6,103,9,6,1,7,1,7,1,7,5,7,108,8,7,
-        10,7,12,7,111,9,7,1,8,1,8,1,8,3,8,116,8,8,1,9,1,9,1,9,1,9,3,9,122,
-        8,9,1,10,1,10,1,11,3,11,127,8,11,1,11,1,11,1,11,1,11,3,11,133,8,
-        11,3,11,135,8,11,1,12,1,12,1,12,1,12,1,12,5,12,142,8,12,10,12,12,
-        12,145,9,12,3,12,147,8,12,1,12,1,12,1,13,1,13,1,13,5,13,154,8,13,
-        10,13,12,13,157,9,13,1,14,1,14,1,14,3,14,162,8,14,1,14,1,14,1,14,
-        1,14,1,14,1,14,1,14,1,14,1,14,1,14,1,14,1,14,1,14,3,14,177,8,14,
-        1,15,1,15,1,15,1,15,5,15,183,8,15,10,15,12,15,186,9,15,1,15,1,15,
-        1,16,3,16,191,8,16,1,16,1,16,1,17,1,17,1,18,1,18,1,19,1,19,1,20,
-        1,20,1,20,0,0,21,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,
-        36,38,40,0,8,1,0,14,15,1,0,16,17,1,0,7,13,1,0,9,12,3,0,1,1,3,5,25,
-        25,2,0,1,5,25,25,2,0,1,5,24,26,2,0,7,7,9,13,208,0,42,1,0,0,0,2,47,
-        1,0,0,0,4,55,1,0,0,0,6,75,1,0,0,0,8,77,1,0,0,0,10,94,1,0,0,0,12,
-        96,1,0,0,0,14,104,1,0,0,0,16,115,1,0,0,0,18,117,1,0,0,0,20,123,1,
-        0,0,0,22,126,1,0,0,0,24,136,1,0,0,0,26,150,1,0,0,0,28,158,1,0,0,
-        0,30,178,1,0,0,0,32,190,1,0,0,0,34,194,1,0,0,0,36,196,1,0,0,0,38,
-        198,1,0,0,0,40,200,1,0,0,0,42,43,3,2,1,0,43,44,3,40,20,0,44,45,3,
-        2,1,0,45,46,5,0,0,1,46,1,1,0,0,0,47,52,3,4,2,0,48,49,7,0,0,0,49,
-        51,3,4,2,0,50,48,1,0,0,0,51,54,1,0,0,0,52,50,1,0,0,0,52,53,1,0,0,
-        0,53,3,1,0,0,0,54,52,1,0,0,0,55,60,3,6,3,0,56,57,7,1,0,0,57,59,3,
-        6,3,0,58,56,1,0,0,0,59,62,1,0,0,0,60,58,1,0,0,0,60,61,1,0,0,0,61,
-        5,1,0,0,0,62,60,1,0,0,0,63,64,5,15,0,0,64,76,3,6,3,0,65,76,5,24,
-        0,0,66,67,5,18,0,0,67,68,3,12,6,0,68,69,5,19,0,0,69,76,1,0,0,0,70,
-        73,3,34,17,0,71,74,3,8,4,0,72,74,3,22,11,0,73,71,1,0,0,0,73,72,1,
-        0,0,0,74,76,1,0,0,0,75,63,1,0,0,0,75,65,1,0,0,0,75,66,1,0,0,0,75,
-        70,1,0,0,0,76,7,1,0,0,0,77,86,5,18,0,0,78,83,3,10,5,0,79,80,5,22,
-        0,0,80,82,3,10,5,0,81,79,1,0,0,0,82,85,1,0,0,0,83,81,1,0,0,0,83,
-        84,1,0,0,0,84,87,1,0,0,0,85,83,1,0,0,0,86,78,1,0,0,0,86,87,1,0,0,
-        0,87,88,1,0,0,0,88,89,5,19,0,0,89,9,1,0,0,0,90,91,5,6,0,0,91,92,
-        5,13,0,0,92,95,3,36,18,0,93,95,3,12,6,0,94,90,1,0,0,0,94,93,1,0,
-        0,0,95,11,1,0,0,0,96,101,3,14,7,0,97,98,5,5,0,0,98,100,3,14,7,0,
-        99,97,1,0,0,0,100,103,1,0,0,0,101,99,1,0,0,0,101,102,1,0,0,0,102,
-        13,1,0,0,0,103,101,1,0,0,0,104,109,3,16,8,0,105,106,5,4,0,0,106,
-        108,3,16,8,0,107,105,1,0,0,0,108,111,1,0,0,0,109,107,1,0,0,0,109,
-        110,1,0,0,0,110,15,1,0,0,0,111,109,1,0,0,0,112,113,5,2,0,0,113,116,
-        3,16,8,0,114,116,3,18,9,0,115,112,1,0,0,0,115,114,1,0,0,0,116,17,
-        1,0,0,0,117,121,3,2,1,0,118,119,3,20,10,0,119,120,3,2,1,0,120,122,
-        1,0,0,0,121,118,1,0,0,0,121,122,1,0,0,0,122,19,1,0,0,0,123,124,7,
-        2,0,0,124,21,1,0,0,0,125,127,3,24,12,0,126,125,1,0,0,0,126,127,1,
-        0,0,0,127,134,1,0,0,0,128,129,5,23,0,0,129,132,3,36,18,0,130,131,
-        5,23,0,0,131,133,3,36,18,0,132,130,1,0,0,0,132,133,1,0,0,0,133,135,
-        1,0,0,0,134,128,1,0,0,0,134,135,1,0,0,0,135,23,1,0,0,0,136,146,5,
-        20,0,0,137,147,3,26,13,0,138,143,3,28,14,0,139,140,5,22,0,0,140,
-        142,3,28,14,0,141,139,1,0,0,0,142,145,1,0,0,0,143,141,1,0,0,0,143,
-        144,1,0,0,0,144,147,1,0,0,0,145,143,1,0,0,0,146,137,1,0,0,0,146,
-        138,1,0,0,0,147,148,1,0,0,0,148,149,5,21,0,0,149,25,1,0,0,0,150,
-        155,5,26,0,0,151,152,5,22,0,0,152,154,5,26,0,0,153,151,1,0,0,0,154,
-        157,1,0,0,0,155,153,1,0,0,0,155,156,1,0,0,0,156,27,1,0,0,0,157,155,
-        1,0,0,0,158,161,3,36,18,0,159,160,5,23,0,0,160,162,3,36,18,0,161,
-        159,1,0,0,0,161,162,1,0,0,0,162,176,1,0,0,0,163,164,5,13,0,0,164,
-        177,3,38,19,0,165,166,5,8,0,0,166,177,3,38,19,0,167,168,7,3,0,0,
-        168,177,3,32,16,0,169,170,5,1,0,0,170,177,3,30,15,0,171,172,5,2,
-        0,0,172,173,5,1,0,0,173,177,3,30,15,0,174,175,5,3,0,0,175,177,3,
-        38,19,0,176,163,1,0,0,0,176,165,1,0,0,0,176,167,1,0,0,0,176,169,
-        1,0,0,0,176,171,1,0,0,0,176,174,1,0,0,0,177,29,1,0,0,0,178,179,5,
-        18,0,0,179,184,3,38,19,0,180,181,5,22,0,0,181,183,3,38,19,0,182,
-        180,1,0,0,0,183,186,1,0,0,0,184,182,1,0,0,0,184,185,1,0,0,0,185,
-        187,1,0,0,0,186,184,1,0,0,0,187,188,5,19,0,0,188,31,1,0,0,0,189,
-        191,5,15,0,0,190,189,1,0,0,0,190,191,1,0,0,0,191,192,1,0,0,0,192,
-        193,5,24,0,0,193,33,1,0,0,0,194,195,7,4,0,0,195,35,1,0,0,0,196,197,
-        7,5,0,0,197,37,1,0,0,0,198,199,7,6,0,0,199,39,1,0,0,0,200,201,7,
-        7,0,0,201,41,1,0,0,0,21,52,60,73,75,83,86,94,101,109,115,121,126,
-        132,134,143,146,155,161,176,184,190
+        7,20,2,21,7,21,1,0,1,0,1,0,1,0,1,0,1,1,1,1,1,1,5,1,53,8,1,10,1,12,
+        1,56,9,1,1,2,1,2,1,2,5,2,61,8,2,10,2,12,2,64,9,2,1,3,1,3,1,3,1,3,
+        1,3,1,3,1,3,1,3,1,3,1,3,3,3,76,8,3,3,3,78,8,3,1,4,1,4,1,4,1,4,5,
+        4,84,8,4,10,4,12,4,87,9,4,3,4,89,8,4,1,4,1,4,1,5,1,5,1,5,1,5,3,5,
+        97,8,5,1,6,1,6,1,6,1,6,3,6,103,8,6,1,7,1,7,1,7,5,7,108,8,7,10,7,
+        12,7,111,9,7,1,8,1,8,1,8,5,8,116,8,8,10,8,12,8,119,9,8,1,9,1,9,1,
+        9,3,9,124,8,9,1,10,1,10,1,10,1,10,3,10,130,8,10,1,11,1,11,1,12,3,
+        12,135,8,12,1,12,1,12,1,12,1,12,3,12,141,8,12,3,12,143,8,12,1,13,
+        1,13,1,13,1,13,1,13,5,13,150,8,13,10,13,12,13,153,9,13,3,13,155,
+        8,13,1,13,1,13,1,14,1,14,1,14,5,14,162,8,14,10,14,12,14,165,9,14,
+        1,15,1,15,1,15,3,15,170,8,15,1,15,1,15,1,15,1,15,1,15,1,15,1,15,
+        1,15,1,15,1,15,1,15,1,15,1,15,3,15,185,8,15,1,16,1,16,1,16,1,16,
+        5,16,191,8,16,10,16,12,16,194,9,16,1,16,1,16,1,17,3,17,199,8,17,
+        1,17,1,17,1,18,1,18,1,19,1,19,1,20,1,20,1,21,1,21,1,21,0,0,22,0,
+        2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,0,8,1,
+        0,14,15,1,0,16,17,1,0,7,13,1,0,9,12,3,0,1,1,3,5,25,25,2,0,1,5,25,
+        25,2,0,1,5,24,26,2,0,7,7,9,13,216,0,44,1,0,0,0,2,49,1,0,0,0,4,57,
+        1,0,0,0,6,77,1,0,0,0,8,79,1,0,0,0,10,96,1,0,0,0,12,98,1,0,0,0,14,
+        104,1,0,0,0,16,112,1,0,0,0,18,123,1,0,0,0,20,125,1,0,0,0,22,131,
+        1,0,0,0,24,134,1,0,0,0,26,144,1,0,0,0,28,158,1,0,0,0,30,166,1,0,
+        0,0,32,186,1,0,0,0,34,198,1,0,0,0,36,202,1,0,0,0,38,204,1,0,0,0,
+        40,206,1,0,0,0,42,208,1,0,0,0,44,45,3,2,1,0,45,46,3,42,21,0,46,47,
+        3,2,1,0,47,48,5,0,0,1,48,1,1,0,0,0,49,54,3,4,2,0,50,51,7,0,0,0,51,
+        53,3,4,2,0,52,50,1,0,0,0,53,56,1,0,0,0,54,52,1,0,0,0,54,55,1,0,0,
+        0,55,3,1,0,0,0,56,54,1,0,0,0,57,62,3,6,3,0,58,59,7,1,0,0,59,61,3,
+        6,3,0,60,58,1,0,0,0,61,64,1,0,0,0,62,60,1,0,0,0,62,63,1,0,0,0,63,
+        5,1,0,0,0,64,62,1,0,0,0,65,66,5,15,0,0,66,78,3,6,3,0,67,78,5,24,
+        0,0,68,69,5,18,0,0,69,70,3,14,7,0,70,71,5,19,0,0,71,78,1,0,0,0,72,
+        75,3,36,18,0,73,76,3,8,4,0,74,76,3,24,12,0,75,73,1,0,0,0,75,74,1,
+        0,0,0,76,78,1,0,0,0,77,65,1,0,0,0,77,67,1,0,0,0,77,68,1,0,0,0,77,
+        72,1,0,0,0,78,7,1,0,0,0,79,88,5,18,0,0,80,85,3,10,5,0,81,82,5,22,
+        0,0,82,84,3,10,5,0,83,81,1,0,0,0,84,87,1,0,0,0,85,83,1,0,0,0,85,
+        86,1,0,0,0,86,89,1,0,0,0,87,85,1,0,0,0,88,80,1,0,0,0,88,89,1,0,0,
+        0,89,90,1,0,0,0,90,91,5,19,0,0,91,9,1,0,0,0,92,93,5,6,0,0,93,94,
+        5,13,0,0,94,97,3,12,6,0,95,97,3,14,7,0,96,92,1,0,0,0,96,95,1,0,0,
+        0,97,11,1,0,0,0,98,102,3,38,19,0,99,100,5,18,0,0,100,101,5,24,0,
+        0,101,103,5,19,0,0,102,99,1,0,0,0,102,103,1,0,0,0,103,13,1,0,0,0,
+        104,109,3,16,8,0,105,106,5,5,0,0,106,108,3,16,8,0,107,105,1,0,0,
+        0,108,111,1,0,0,0,109,107,1,0,0,0,109,110,1,0,0,0,110,15,1,0,0,0,
+        111,109,1,0,0,0,112,117,3,18,9,0,113,114,5,4,0,0,114,116,3,18,9,
+        0,115,113,1,0,0,0,116,119,1,0,0,0,117,115,1,0,0,0,117,118,1,0,0,
+        0,118,17,1,0,0,0,119,117,1,0,0,0,120,121,5,2,0,0,121,124,3,18,9,
+        0,122,124,3,20,10,0,123,120,1,0,0,0,123,122,1,0,0,0,124,19,1,0,0,
+        0,125,129,3,2,1,0,126,127,3,22,11,0,127,128,3,2,1,0,128,130,1,0,
+        0,0,129,126,1,0,0,0,129,130,1,0,0,0,130,21,1,0,0,0,131,132,7,2,0,
+        0,132,23,1,0,0,0,133,135,3,26,13,0,134,133,1,0,0,0,134,135,1,0,0,
+        0,135,142,1,0,0,0,136,137,5,23,0,0,137,140,3,38,19,0,138,139,5,23,
+        0,0,139,141,3,38,19,0,140,138,1,0,0,0,140,141,1,0,0,0,141,143,1,
+        0,0,0,142,136,1,0,0,0,142,143,1,0,0,0,143,25,1,0,0,0,144,154,5,20,
+        0,0,145,155,3,28,14,0,146,151,3,30,15,0,147,148,5,22,0,0,148,150,
+        3,30,15,0,149,147,1,0,0,0,150,153,1,0,0,0,151,149,1,0,0,0,151,152,
+        1,0,0,0,152,155,1,0,0,0,153,151,1,0,0,0,154,145,1,0,0,0,154,146,
+        1,0,0,0,155,156,1,0,0,0,156,157,5,21,0,0,157,27,1,0,0,0,158,163,
+        5,26,0,0,159,160,5,22,0,0,160,162,5,26,0,0,161,159,1,0,0,0,162,165,
+        1,0,0,0,163,161,1,0,0,0,163,164,1,0,0,0,164,29,1,0,0,0,165,163,1,
+        0,0,0,166,169,3,38,19,0,167,168,5,23,0,0,168,170,3,38,19,0,169,167,
+        1,0,0,0,169,170,1,0,0,0,170,184,1,0,0,0,171,172,5,13,0,0,172,185,
+        3,40,20,0,173,174,5,8,0,0,174,185,3,40,20,0,175,176,7,3,0,0,176,
+        185,3,34,17,0,177,178,5,1,0,0,178,185,3,32,16,0,179,180,5,2,0,0,
+        180,181,5,1,0,0,181,185,3,32,16,0,182,183,5,3,0,0,183,185,3,40,20,
+        0,184,171,1,0,0,0,184,173,1,0,0,0,184,175,1,0,0,0,184,177,1,0,0,
+        0,184,179,1,0,0,0,184,182,1,0,0,0,185,31,1,0,0,0,186,187,5,18,0,
+        0,187,192,3,40,20,0,188,189,5,22,0,0,189,191,3,40,20,0,190,188,1,
+        0,0,0,191,194,1,0,0,0,192,190,1,0,0,0,192,193,1,0,0,0,193,195,1,
+        0,0,0,194,192,1,0,0,0,195,196,5,19,0,0,196,33,1,0,0,0,197,199,5,
+        15,0,0,198,197,1,0,0,0,198,199,1,0,0,0,199,200,1,0,0,0,200,201,5,
+        24,0,0,201,35,1,0,0,0,202,203,7,4,0,0,203,37,1,0,0,0,204,205,7,5,
+        0,0,205,39,1,0,0,0,206,207,7,6,0,0,207,41,1,0,0,0,208,209,7,7,0,
+        0,209,43,1,0,0,0,22,54,62,75,77,85,88,96,102,109,117,123,129,134,
+        140,142,151,154,163,169,184,192,198
     ]
 
 class ExpressionParser ( Parser ):
@@ -109,24 +112,25 @@ class ExpressionParser ( Parser ):
     RULE_factor = 3
     RULE_arguments = 4
     RULE_argument = 5
-    RULE_condition = 6
-    RULE_conjunction = 7
-    RULE_inversion = 8
-    RULE_comparison = 9
-    RULE_comparator = 10
-    RULE_reference = 11
-    RULE_selection = 12
-    RULE_names = 13
-    RULE_filter = 14
-    RULE_values = 15
-    RULE_number = 16
-    RULE_head = 17
-    RULE_name = 18
-    RULE_value = 19
-    RULE_sense = 20
+    RULE_window = 6
+    RULE_condition = 7
+    RULE_conjunction = 8
+    RULE_inversion = 9
+    RULE_comparison = 10
+    RULE_comparator = 11
+    RULE_reference = 12
+    RULE_selection = 13
+    RULE_names = 14
+    RULE_filter = 15
+    RULE_values = 16
+    RULE_number = 17
+    RULE_head = 18
+    RULE_name = 19
+    RULE_value = 20
+    RULE_sense = 21
 
     ruleNames =  [ "constraint", "expression", "term", "factor", "arguments", 
-                   "argument", "condition", "conjunction", "inversion", 
+                   "argument", "window", "condition", "conjunction", "inversion", 
                    "comparison", "comparator", "reference", "selection", 
                    "names", "filter", "values", "number", "head", "name", 
                    "value", "sense" ]
@@ -204,13 +208,13 @@ class ExpressionParser ( Parser ):
         self.enterRule(localctx, 0, self.RULE_constraint)
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 42
-            self.expression()
-            self.state = 43
-            self.sense()
             self.state = 44
             self.expression()
             self.state = 45
+            self.sense()
+            self.state = 46
+            self.expression()
+            self.state = 47
             self.match(ExpressionParser.EOF)
         except RecognitionException as re:
             localctx.exception = re
@@ -260,22 +264,22 @@ class ExpressionParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 47
+            self.state = 49
             self.term()
-            self.state = 52
+            self.state = 54
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             while _la==14 or _la==15:
-                self.state = 48
+                self.state = 50
                 _la = self._input.LA(1)
                 if not(_la==14 or _la==15):
                     self._errHandler.recoverInline(self)
                 else:
                     self._errHandler.reportMatch(self)
                     self.consume()
-                self.state = 49
+                self.state = 51
                 self.term()
-                self.state = 54
+                self.state = 56
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
 
@@ -327,22 +331,22 @@ class ExpressionParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 55
+            self.state = 57
             self.factor()
-            self.state = 60
+            self.state = 62
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             while _la==16 or _la==17:
-                self.state = 56
+                self.state = 58
                 _la = self._input.LA(1)
                 if not(_la==16 or _la==17):
                     self._errHandler.recoverInline(self)
                 else:
                     self._errHandler.reportMatch(self)
                     self.consume()
-                self.state = 57
+                self.state = 59
                 self.factor()
-                self.state = 62
+                self.state = 64
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
 
@@ -405,43 +409,43 @@ class ExpressionParser ( Parser ):
         localctx = ExpressionParser.FactorContext(self, self._ctx, self.state)
         self.enterRule(localctx, 6, self.RULE_factor)
         try:
-            self.state = 75
+            self.state = 77
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [15]:
                 self.enterOuterAlt(localctx, 1)
-                self.state = 63
+                self.state = 65
                 self.match(ExpressionParser.MINUS)
-                self.state = 64
+                self.state = 66
                 self.factor()
                 pass
             elif token in [24]:
                 self.enterOuterAlt(localctx, 2)
-                self.state = 65
+                self.state = 67
                 self.match(ExpressionParser.NUMBER)
                 pass
             elif token in [18]:
                 self.enterOuterAlt(localctx, 3)
-                self.state = 66
-                self.match(ExpressionParser.LPAR)
-                self.state = 67
-                self.condition()
                 self.state = 68
+                self.match(ExpressionParser.LPAR)
+                self.state = 69
+                self.condition()
+                self.state = 70
                 self.match(ExpressionParser.RPAR)
                 pass
             elif token in [1, 3, 4, 5, 25]:
                 self.enterOuterAlt(localctx, 4)
-                self.state = 70
+                self.state = 72
                 self.head()
-                self.state = 73
+                self.state = 75
                 self._errHandler.sync(self)
                 token = self._input.LA(1)
                 if token in [18]:
-                    self.state = 71
+                    self.state = 73
                     self.arguments()
                     pass
                 elif token in [-1, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 22, 23]:
-                    self.state = 72
+                    self.state = 74
                     self.reference()
                     pass
                 else:
@@ -499,29 +503,29 @@ class ExpressionParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 77
+            self.state = 79
             self.match(ExpressionParser.LPAR)
-            self.state = 86
+            self.state = 88
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             if (((_la) & ~0x3f) == 0 and ((1 << _la) & 50626686) != 0):
-                self.state = 78
+                self.state = 80
                 self.argument()
-                self.state = 83
+                self.state = 85
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
                 while _la==22:
-                    self.state = 79
+                    self.state = 81
                     self.match(ExpressionParser.COMMA)
-                    self.state = 80
+                    self.state = 82
                     self.argument()
-                    self.state = 85
+                    self.state = 87
                     self._errHandler.sync(self)
                     _la = self._input.LA(1)
 
 
 
-            self.state = 88
+            self.state = 90
             self.match(ExpressionParser.RPAR)
         except RecognitionException as re:
             localctx.exception = re
@@ -545,8 +549,8 @@ class ExpressionParser ( Parser ):
         def ASSIGN(self):
             return self.getToken(ExpressionParser.ASSIGN, 0)
 
-        def name(self):
-            return self.getTypedRuleContext(ExpressionParser.NameContext,0)
+        def window(self):
+            return self.getTypedRuleContext(ExpressionParser.WindowContext,0)
 
 
         def condition(self):
@@ -564,25 +568,81 @@ class ExpressionParser ( Parser ):
         localctx = ExpressionParser.ArgumentContext(self, self._ctx, self.state)
         self.enterRule(localctx, 10, self.RULE_argument)
         try:
-            self.state = 94
+            self.state = 96
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [6]:
                 self.enterOuterAlt(localctx, 1)
-                self.state = 90
-                self.match(ExpressionParser.OVER)
-                self.state = 91
-                self.match(ExpressionParser.ASSIGN)
                 self.state = 92
-                self.name()
+                self.match(ExpressionParser.OVER)
+                self.state = 93
+                self.match(ExpressionParser.ASSIGN)
+                self.state = 94
+                self.window()
                 pass
             elif token in [1, 2, 3, 4, 5, 15, 18, 24, 25]:
                 self.enterOuterAlt(localctx, 2)
-                self.state = 93
+                self.state = 95
                 self.condition()
                 pass
             else:
                 raise NoViableAltException(self)
+
+        except RecognitionException as re:
+            localctx.exception = re
+            self._errHandler.reportError(self, re)
+            self._errHandler.recover(self, re)
+        finally:
+            self.exitRule()
+        return localctx
+
+
+    class WindowContext(ParserRuleContext):
+        __slots__ = 'parser'
+
+        def __init__(self, parser, parent:ParserRuleContext=None, invokingState:int=-1):
+            super().__init__(parent, invokingState)
+            self.parser = parser
+
+        def name(self):
+            return self.getTypedRuleContext(ExpressionParser.NameContext,0)
+
+
+        def LPAR(self):
+            return self.getToken(ExpressionParser.LPAR, 0)
+
+        def NUMBER(self):
+            return self.getToken(ExpressionParser.NUMBER, 0)
+
+        def RPAR(self):
+            return self.getToken(ExpressionParser.RPAR, 0)
+
+        def getRuleIndex(self):
+            return ExpressionParser.RULE_window
+
+
+
+
+    def window(self):
+
+        localctx = ExpressionParser.WindowContext(self, self._ctx, self.state)
+        self.enterRule(localctx, 12, self.RULE_window)
+        self._la = 0 # Token type
+        try:
+            self.enterOuterAlt(localctx, 1)
+            self.state = 98
+            self.name()
+            self.state = 102
+            self._errHandler.sync(self)
+            _la = self._input.LA(1)
+            if _la==18:
+                self.state = 99
+                self.match(ExpressionParser.LPAR)
+                self.state = 100
+                self.match(ExpressionParser.NUMBER)
+                self.state = 101
+                self.match(ExpressionParser.RPAR)
+
 
         except RecognitionException as re:
             localctx.exception = re
@@ -622,21 +682,21 @@ class ExpressionParser ( Parser ):
     def condition(self):
 
         localctx = ExpressionParser.ConditionContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 12, self.RULE_condition)
+        self.enterRule(localctx, 14, self.RULE_condition)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 96
+            self.state = 104
             self.conjunction()
-            self.state = 101
+            self.state = 109
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             while _la==5:
-                self.state = 97
+                self.state = 105
                 self.match(ExpressionParser.OR)
-                self.state = 98
+                self.state = 106
                 self.conjunction()
-                self.state = 103
+                self.state = 111
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
 
@@ -678,21 +738,21 @@ class ExpressionParser ( Parser ):
     def conjunction(self):
 
         localctx = ExpressionParser.ConjunctionContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 14, self.RULE_conjunction)
+        self.enterRule(localctx, 16, self.RULE_conjunction)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 104
+            self.state = 112
             self.inversion()
-            self.state = 109
+            self.state = 117
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             while _la==4:
-                self.state = 105
+                self.state = 113
                 self.match(ExpressionParser.AND)
-                self.state = 106
+                self.state = 114
                 self.inversion()
-                self.state = 111
+                self.state = 119
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
 
@@ -732,21 +792,21 @@ class ExpressionParser ( Parser ):
     def inversion(self):
 
         localctx = ExpressionParser.InversionContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 16, self.RULE_inversion)
+        self.enterRule(localctx, 18, self.RULE_inversion)
         try:
-            self.state = 115
+            self.state = 123
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [2]:
                 self.enterOuterAlt(localctx, 1)
-                self.state = 112
+                self.state = 120
                 self.match(ExpressionParser.NOT)
-                self.state = 113
+                self.state = 121
                 self.inversion()
                 pass
             elif token in [1, 3, 4, 5, 15, 18, 24, 25]:
                 self.enterOuterAlt(localctx, 2)
-                self.state = 114
+                self.state = 122
                 self.comparison()
                 pass
             else:
@@ -788,19 +848,19 @@ class ExpressionParser ( Parser ):
     def comparison(self):
 
         localctx = ExpressionParser.ComparisonContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 18, self.RULE_comparison)
+        self.enterRule(localctx, 20, self.RULE_comparison)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 117
+            self.state = 125
             self.expression()
-            self.state = 121
+            self.state = 129
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             if (((_la) & ~0x3f) == 0 and ((1 << _la) & 16256) != 0):
-                self.state = 118
+                self.state = 126
                 self.comparator()
-                self.state = 119
+                self.state = 127
                 self.expression()
 
 
@@ -850,11 +910,11 @@ class ExpressionParser ( Parser ):
     def comparator(self):
 
         localctx = ExpressionParser.ComparatorContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 20, self.RULE_comparator)
+        self.enterRule(localctx, 22, self.RULE_comparator)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 123
+            self.state = 131
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & 16256) != 0)):
                 self._errHandler.recoverInline(self)
@@ -903,33 +963,33 @@ class ExpressionParser ( Parser ):
     def reference(self):
 
         localctx = ExpressionParser.ReferenceContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 22, self.RULE_reference)
+        self.enterRule(localctx, 24, self.RULE_reference)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 126
-            self._errHandler.sync(self)
-            _la = self._input.LA(1)
-            if _la==20:
-                self.state = 125
-                self.selection()
-
-
             self.state = 134
             self._errHandler.sync(self)
             _la = self._input.LA(1)
+            if _la==20:
+                self.state = 133
+                self.selection()
+
+
+            self.state = 142
+            self._errHandler.sync(self)
+            _la = self._input.LA(1)
             if _la==23:
-                self.state = 128
+                self.state = 136
                 self.match(ExpressionParser.DOT)
-                self.state = 129
+                self.state = 137
                 self.name()
-                self.state = 132
+                self.state = 140
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
                 if _la==23:
-                    self.state = 130
+                    self.state = 138
                     self.match(ExpressionParser.DOT)
-                    self.state = 131
+                    self.state = 139
                     self.name()
 
 
@@ -983,31 +1043,31 @@ class ExpressionParser ( Parser ):
     def selection(self):
 
         localctx = ExpressionParser.SelectionContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 24, self.RULE_selection)
+        self.enterRule(localctx, 26, self.RULE_selection)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 136
+            self.state = 144
             self.match(ExpressionParser.LSQB)
-            self.state = 146
+            self.state = 154
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [26]:
-                self.state = 137
+                self.state = 145
                 self.names()
                 pass
             elif token in [1, 2, 3, 4, 5, 25]:
-                self.state = 138
+                self.state = 146
                 self.filter_()
-                self.state = 143
+                self.state = 151
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
                 while _la==22:
-                    self.state = 139
+                    self.state = 147
                     self.match(ExpressionParser.COMMA)
-                    self.state = 140
+                    self.state = 148
                     self.filter_()
-                    self.state = 145
+                    self.state = 153
                     self._errHandler.sync(self)
                     _la = self._input.LA(1)
 
@@ -1015,7 +1075,7 @@ class ExpressionParser ( Parser ):
             else:
                 raise NoViableAltException(self)
 
-            self.state = 148
+            self.state = 156
             self.match(ExpressionParser.RSQB)
         except RecognitionException as re:
             localctx.exception = re
@@ -1054,21 +1114,21 @@ class ExpressionParser ( Parser ):
     def names(self):
 
         localctx = ExpressionParser.NamesContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 26, self.RULE_names)
+        self.enterRule(localctx, 28, self.RULE_names)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 150
+            self.state = 158
             self.match(ExpressionParser.STRING)
-            self.state = 155
+            self.state = 163
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             while _la==22:
-                self.state = 151
+                self.state = 159
                 self.match(ExpressionParser.COMMA)
-                self.state = 152
+                self.state = 160
                 self.match(ExpressionParser.STRING)
-                self.state = 157
+                self.state = 165
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
 
@@ -1146,66 +1206,66 @@ class ExpressionParser ( Parser ):
     def filter_(self):
 
         localctx = ExpressionParser.FilterContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 28, self.RULE_filter)
+        self.enterRule(localctx, 30, self.RULE_filter)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 158
+            self.state = 166
             self.name()
-            self.state = 161
+            self.state = 169
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             if _la==23:
-                self.state = 159
+                self.state = 167
                 self.match(ExpressionParser.DOT)
-                self.state = 160
+                self.state = 168
                 self.name()
 
 
-            self.state = 176
+            self.state = 184
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [13]:
-                self.state = 163
+                self.state = 171
                 self.match(ExpressionParser.ASSIGN)
-                self.state = 164
+                self.state = 172
                 self.value()
                 pass
             elif token in [8]:
-                self.state = 165
+                self.state = 173
                 self.match(ExpressionParser.NE)
-                self.state = 166
+                self.state = 174
                 self.value()
                 pass
             elif token in [9, 10, 11, 12]:
-                self.state = 167
+                self.state = 175
                 _la = self._input.LA(1)
                 if not((((_la) & ~0x3f) == 0 and ((1 << _la) & 7680) != 0)):
                     self._errHandler.recoverInline(self)
                 else:
                     self._errHandler.reportMatch(self)
                     self.consume()
-                self.state = 168
+                self.state = 176
                 self.number()
                 pass
             elif token in [1]:
-                self.state = 169
+                self.state = 177
                 self.match(ExpressionParser.IN)
-                self.state = 170
+                self.state = 178
                 self.values()
                 pass
             elif token in [2]:
-                self.state = 171
+                self.state = 179
                 self.match(ExpressionParser.NOT)
-                self.state = 172
+                self.state = 180
                 self.match(ExpressionParser.IN)
-                self.state = 173
+                self.state = 181
                 self.values()
                 pass
             elif token in [3]:
-                self.state = 174
+                self.state = 182
                 self.match(ExpressionParser.LIKE)
-                self.state = 175
+                self.state = 183
                 self.value()
                 pass
             else:
@@ -1255,27 +1315,27 @@ class ExpressionParser ( Parser ):
     def values(self):
 
         localctx = ExpressionParser.ValuesContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 30, self.RULE_values)
+        self.enterRule(localctx, 32, self.RULE_values)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 178
+            self.state = 186
             self.match(ExpressionParser.LPAR)
-            self.state = 179
+            self.state = 187
             self.value()
-            self.state = 184
+            self.state = 192
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             while _la==22:
-                self.state = 180
+                self.state = 188
                 self.match(ExpressionParser.COMMA)
-                self.state = 181
+                self.state = 189
                 self.value()
-                self.state = 186
+                self.state = 194
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
 
-            self.state = 187
+            self.state = 195
             self.match(ExpressionParser.RPAR)
         except RecognitionException as re:
             localctx.exception = re
@@ -1308,19 +1368,19 @@ class ExpressionParser ( Parser ):
     def number(self):
 
         localctx = ExpressionParser.NumberContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 32, self.RULE_number)
+        self.enterRule(localctx, 34, self.RULE_number)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 190
+            self.state = 198
             self._errHandler.sync(self)
             _la = self._input.LA(1)
             if _la==15:
-                self.state = 189
+                self.state = 197
                 self.match(ExpressionParser.MINUS)
 
 
-            self.state = 192
+            self.state = 200
             self.match(ExpressionParser.NUMBER)
         except RecognitionException as re:
             localctx.exception = re
@@ -1362,11 +1422,11 @@ class ExpressionParser ( Parser ):
     def head(self):
 
         localctx = ExpressionParser.HeadContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 34, self.RULE_head)
+        self.enterRule(localctx, 36, self.RULE_head)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 194
+            self.state = 202
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & 33554490) != 0)):
                 self._errHandler.recoverInline(self)
@@ -1416,11 +1476,11 @@ class ExpressionParser ( Parser ):
     def name(self):
 
         localctx = ExpressionParser.NameContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 36, self.RULE_name)
+        self.enterRule(localctx, 38, self.RULE_name)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 196
+            self.state = 204
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & 33554494) != 0)):
                 self._errHandler.recoverInline(self)
@@ -1476,11 +1536,11 @@ class ExpressionParser ( Parser ):
     def value(self):
 
         localctx = ExpressionParser.ValueContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 38, self.RULE_value)
+        self.enterRule(localctx, 40, self.RULE_value)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 198
+            self.state = 206
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & 117440574) != 0)):
                 self._errHandler.recoverInline(self)
@@ -1530,11 +1590,11 @@ class ExpressionParser ( Parser ):
     def sense(self):
 
         localctx = ExpressionParser.SenseContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 40, self.RULE_sense)
+        self.enterRule(localctx, 42, self.RULE_sense)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 200
+            self.state = 208
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & 16000) != 0)):
                 self._errHandler.recoverInline(self)

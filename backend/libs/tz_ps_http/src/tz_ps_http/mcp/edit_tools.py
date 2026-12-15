@@ -307,7 +307,8 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         """Change the network's custom constraints by name, as one new version with no
         results. Each entry of ``set`` adds a constraint, or replaces the one of that
         name where it stands; ``remove`` names the constraints to take out. A constraint
-        that neither names stays as it is, so send only what changes.
+        that neither names stays as it is, so send only what changes. Omit ``description``
+        to keep the held description, or give ``""`` to clear it.
 
         A name the network does not hold is refused in ``remove``, and so is a name sent
         twice across ``set`` and ``remove``. A refusal writes nothing, and a call that
@@ -415,16 +416,21 @@ def _build_constraints_after_edit(
     to_remove: Sequence[str],
 ) -> list[CustomConstraint]:
     """Names are compared ignoring case, as ``validate_distinct_constraint_names`` does."""
-    written = [CustomConstraint.model_validate(constraint) for constraint in to_set]
+    descriptions = {constraint.name.lower(): constraint.description for constraint in held}
+    written = [
+        CustomConstraint.model_validate(
+            {"description": descriptions.get(constraint["name"].lower(), ""), **constraint}
+        )
+        for constraint in to_set
+    ]
     named = [*(constraint.name for constraint in written), *to_remove]
     name_counts = Counter(name.lower() for name in named)
     for name in named:
         if name_counts[name.lower()] > 1:
             raise ConstraintNamedTwiceError(name)
     held_names = [constraint.name for constraint in held]
-    held_folded = {name.lower() for name in held_names}
     for name in to_remove:
-        if name.lower() not in held_folded:
+        if name.lower() not in descriptions:
             raise ConstraintToRemoveNotFoundError(network, name, held_names)
     removed = {name.lower() for name in to_remove}
     by_name = {constraint.name.lower(): constraint for constraint in written}

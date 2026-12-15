@@ -242,8 +242,7 @@ class ConstraintNamedTwiceError(McpError):
 class ComponentNamedTwiceError(McpError):
     def __init__(self, type_name: str, name: str) -> None:
         super().__init__(
-            f"{type_name} {name!r} is named more than once; name each component one time, "
-            "or set cascade"
+            f"{type_name} {name!r} is named more than once; name each component one time"
         )
 
 

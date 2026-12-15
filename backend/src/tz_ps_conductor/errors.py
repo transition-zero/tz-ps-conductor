@@ -49,6 +49,10 @@ class ComponentNotFoundError(ConductorError): ...
 class SeriesNotFoundError(ConductorError): ...
 
 
+class SeriesTimestepsMismatchError(ConductorError):
+    """The two versions lack a common time axis for a series value comparison."""
+
+
 class SeriesValuesNotReadError(ConductorError):
     """Raised when a network read without its series' values is asked for one, or for a save
     that would need one."""

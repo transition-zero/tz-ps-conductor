@@ -332,7 +332,7 @@ def _calculate_cell_count(record: str, delimiter: str) -> int:
 def _parse_fields(record: str, delimiter: str) -> list[str]:
     """``record``'s fields on ``delimiter``, their quotes taken off, as ``_QuoteScan`` reads
     them: a quote opens a field only as its first character."""
-    pattern = re.compile(f'["{re.escape(delimiter)}]')
+    pattern = re.compile(f'(?:"")+|["{re.escape(delimiter)}]')
     fields: list[str] = []
     pieces: list[str] = []
     quoted = False
@@ -351,10 +351,13 @@ def _parse_fields(record: str, delimiter: str) -> list[str]:
                 field_start = position
         elif not quoted and index == field_start:
             quoted = True
-        elif quoted and record[position : position + 1] == '"':
-            pieces.append('"')
-            position += 1
-        elif quoted and record[position : position + 1] in ("", delimiter, "\r", "\n"):
+        elif not quoted:
+            pieces.append(found.group())
+            position = found.end()
+        elif found.end() - index >= 2:
+            pieces.append('"' * ((found.end() - index) // 2))
+            position = found.end()
+        elif record[position : position + 1] in ("", delimiter, "\r", "\n"):
             quoted = False
         else:
             pieces.append('"')
