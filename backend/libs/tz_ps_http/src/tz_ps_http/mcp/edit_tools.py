@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
@@ -20,6 +21,7 @@ from tz_ps_http.component_checks import (
     validate_no_series,
 )
 from tz_ps_http.mcp.errors import (
+    ComponentNamedTwiceError,
     ConstraintNamedTwiceError,
     ConstraintToRemoveNotFoundError,
     NoComponentsGivenError,
@@ -212,17 +214,20 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             spellings = _build_spellings(owner, network, before)
+            edits = [
+                ComponentEdit(
+                    kind=ComponentEditKind.DELETE,
+                    component_type=get_declared_type(spellings, component["type"]).name,
+                    name=component["name"],
+                    removes_dependents=cascade,
+                )
+                for component in components
+            ]
+            if not cascade:
+                _validate_each_component_is_named_once(edits)
             outcome = owner.update_components_from_edits(
                 network,
-                [
-                    ComponentEdit(
-                        kind=ComponentEditKind.DELETE,
-                        component_type=get_declared_type(spellings, component["type"]).name,
-                        name=component["name"],
-                        removes_dependents=cascade,
-                    )
-                    for component in components
-                ],
+                edits,
                 title=f"remove {len(components)} component(s)",
                 description=build_version_note(ctx),
                 expected_version_id=before,
@@ -366,29 +371,44 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         return build_saved_version(owner.name, network, saved, before)
 
 
+def _validate_each_component_is_named_once(edits: Sequence[ComponentEdit]) -> None:
+    """Without this the second removal of a component answers that the network holds no
+    such component."""
+    seen: set[tuple[str, str]] = set()
+    for edit in edits:
+        named = (edit.component_type, edit.name)
+        if named in seen:
+            raise ComponentNamedTwiceError(*named)
+        seen.add(named)
+
+
 def _build_constraints_after_edit(
     network: str,
     held: Sequence[CustomConstraint],
     to_set: Sequence[ConstraintToWrite],
     to_remove: Sequence[str],
 ) -> list[CustomConstraint]:
-    descriptions = {constraint.name: constraint.description for constraint in held}
+    """Names are compared ignoring case, as ``validate_distinct_constraint_names`` does."""
+    descriptions = {constraint.name.lower(): constraint.description for constraint in held}
     written = [
         CustomConstraint.model_validate(
-            {"description": descriptions.get(constraint["name"], ""), **constraint}
+            {"description": descriptions.get(constraint["name"].lower(), ""), **constraint}
         )
         for constraint in to_set
     ]
     named = [*(constraint.name for constraint in written), *to_remove]
+    name_counts = Counter(name.lower() for name in named)
     for name in named:
-        if named.count(name) > 1:
+        if name_counts[name.lower()] > 1:
             raise ConstraintNamedTwiceError(name)
+    held_names = [constraint.name for constraint in held]
     for name in to_remove:
-        if name not in descriptions:
-            raise ConstraintToRemoveNotFoundError(network, name, list(descriptions))
-    by_name = {constraint.name: constraint for constraint in written}
-    kept = [by_name.pop(constraint.name, constraint) for constraint in held]
-    return [constraint for constraint in kept if constraint.name not in to_remove] + list(
+        if name.lower() not in descriptions:
+            raise ConstraintToRemoveNotFoundError(network, name, held_names)
+    removed = {name.lower() for name in to_remove}
+    by_name = {constraint.name.lower(): constraint for constraint in written}
+    kept = [by_name.pop(constraint.name.lower(), constraint) for constraint in held]
+    return [constraint for constraint in kept if constraint.name.lower() not in removed] + list(
         by_name.values()
     )
 

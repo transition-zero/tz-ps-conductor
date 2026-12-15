@@ -62,6 +62,7 @@ from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
     EmptyPatternError,
+    EmptyProjectNameError,
     EmptySeriesError,
     McpError,
     NonFiniteScaleError,
@@ -88,6 +89,7 @@ from tz_ps_http.mcp.tool_support import (
     CREATES,
     READ_ONLY,
     REPLACES,
+    RefusalServer,
     ResponseCap,
     SavedVersion,
     as_version_id,
@@ -248,7 +250,7 @@ class ImportState(TypedDict):
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
-    server = MCPServer(
+    server = RefusalServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
         extensions=_build_extensions(settings),
@@ -451,6 +453,9 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         writes nothing.
         """
         with raise_refusals_as_tool_errors():
+            # validate_project_name keeps the empty name, which is the unassigned project.
+            if not name:
+                raise EmptyProjectNameError
             project = Project.create(name, description)
         return {
             "name": project.name,
