@@ -22,6 +22,7 @@ import { WorkflowBlock } from "@/features/workflows/workflow-block";
 import { WorkflowDragAnnouncer } from "@/features/workflows/workflow-drag-announcer";
 import { WorkflowDragPreview } from "@/features/workflows/workflow-drag-preview";
 import { WorkflowInputs } from "@/features/workflows/workflow-inputs";
+import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
 import { ScrollArea } from "@/ui/scroll-area";
 
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
@@ -106,22 +107,28 @@ export function WorkflowCanvas({ form }: { form: WorkflowForm }) {
 			onClick={clear}
 		>
 			<div className="flex min-h-full min-w-fit flex-col items-start p-6">
-				<WorkflowInputs variables={form.variables} />
+				<div className="flex">
+					<WorkflowNodeIdGutter />
+					<WorkflowInputs variables={form.variables} />
+				</div>
 				{column.length === 0 ? (
 					<WorkflowTreeStop
 						value={{ id: undefined, move: setFocused, focus: setToFocus }}
 					>
-						<WorkflowAddGap
-							gap={{ block: ROOT, after: null }}
-							label={t`Add the first step`}
-							isEnd
-							isTabStop
-						>
-							<span
-								aria-hidden
-								className="ms-10 self-end text-sm text-foreground-faint"
-							>{t`Add the first step.`}</span>
-						</WorkflowAddGap>
+						<div className="flex w-full">
+							<WorkflowNodeIdGutter />
+							<WorkflowAddGap
+								gap={{ block: ROOT, after: null }}
+								label={t`Add the first step`}
+								isEnd
+								isTabStop
+							>
+								<span
+									aria-hidden
+									className="ms-10 self-end text-sm text-foreground-faint"
+								>{t`Add the first step.`}</span>
+							</WorkflowAddGap>
+						</div>
 					</WorkflowTreeStop>
 				) : (
 					<WorkflowTreeStop

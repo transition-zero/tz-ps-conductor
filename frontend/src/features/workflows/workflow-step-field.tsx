@@ -433,17 +433,19 @@ function WorkflowStepFieldBox({
 	control,
 	link,
 	problems = [],
+	drawsLabel = false,
 }: {
 	label: string;
 	control: (id: string, label: string, describedBy?: string) => ReactNode;
 	link?: ReactNode;
 	problems?: WorkflowProblem[];
+	drawsLabel?: boolean;
 }) {
 	const id = useId();
 	const problemId = useId();
 	return (
 		<div className="grid gap-1.5">
-			<Label htmlFor={id}>{label}</Label>
+			{!drawsLabel && <Label htmlFor={id}>{label}</Label>}
 			<div className="flex items-start gap-1">
 				<div className="grid min-w-0 flex-1 gap-1">
 					{control(id, label, problems.length === 0 ? undefined : problemId)}
@@ -469,7 +471,7 @@ export function WorkflowStepField({
 	problems: WorkflowProblem[];
 }) {
 	const { t } = useLingui();
-	const { edit, isReadOnly } = useWorkflowEditing();
+	const { edit, form, isReadOnly } = useWorkflowEditing();
 	const named = useNamedArguments(node);
 	const problemId = useId();
 	const describedBy = problems.length === 0 ? undefined : problemId;
@@ -564,6 +566,11 @@ export function WorkflowStepField({
 		<WorkflowStepFieldBox
 			label={label}
 			problems={problems}
+			drawsLabel={
+				parameter.type.kind === "expression" &&
+				form !== null &&
+				workflowExpressionNetwork(form) !== undefined
+			}
 			control={(id, _, describedBy) => (
 				<>
 					<WorkflowStepFieldFixed
