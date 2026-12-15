@@ -20,7 +20,10 @@ import { findNode } from "@/features/workflows/form";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
-import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
+import {
+	useWorkflowCheck,
+	type WorkflowCheckState,
+} from "@/features/workflows/use-workflow-check";
 import { useWorkflowDockWidth } from "@/features/workflows/use-workflow-dock-width";
 import {
 	useWorkflowDrafts,
@@ -141,7 +144,16 @@ function EditorBody({
 			? step
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
-	const viewedCheck = useWorkflowCheck(project, null, viewed);
+	// A version's code is stored, so no check runs for it.
+	const viewedCheck: WorkflowCheckState = {
+		refusal: null,
+		code: viewed?.code,
+		isCodeCurrent: true,
+		isStoredCode: viewed !== undefined,
+		hasFailed: false,
+		isChecking: false,
+		retry: () => {},
+	};
 	const current = shown?.stored?.version.version_id;
 	const isIgnoredVersion =
 		version !== undefined &&
