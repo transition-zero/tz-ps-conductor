@@ -19,7 +19,7 @@ import {
 	type ColumnViewsProps,
 	ViewPicker,
 } from "@/features/components/view-picker";
-import { track } from "@/features/product-tips/track";
+import { tokenOrNothing, track } from "@/features/product-tips/track";
 import { trackSettled } from "@/features/product-tips/track-settled";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -76,12 +76,14 @@ export function ColumnChooser({
 		picked.current.clear();
 		if (changed.length === 0) return;
 		const { grid, componentType } = views.usage;
+		const only = changed.length === 1 ? changed[0]?.[0] : undefined;
+		const column = only === undefined ? undefined : tokenOrNothing(only);
 		track("column_picked", {
 			grid,
 			component_type: componentType,
 			shown: changed.filter(([, { now }]) => now).length,
 			hidden: changed.filter(([, { now }]) => !now).length,
-			...(changed.length === 1 && { column: changed[0]?.[0] }),
+			...(column !== undefined && { column }),
 		});
 	};
 	const triggerRef = useRef<HTMLButtonElement>(null);

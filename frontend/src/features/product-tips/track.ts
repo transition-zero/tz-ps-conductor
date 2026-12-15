@@ -11,6 +11,10 @@ const TOKEN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 // some of the same names, such as `project_created`.
 export const EVENT_PREFIX = "cd_";
 
+/** The value, or nothing when a token property would refuse it and so drop the event. */
+export const tokenOrNothing = (value: string): string | undefined =>
+	TOKEN.test(value) ? value : undefined;
+
 type Rest<E extends UsageEventName> = UsageEvents[E] extends undefined
 	? []
 	: [properties: UsageEvents[E]];

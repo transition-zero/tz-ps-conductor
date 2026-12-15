@@ -8,6 +8,7 @@ import {
 import { readDraftRecord, updateSeries } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import type { UsageEvents } from "@/features/product-tips/events";
+import { tokenOrNothing } from "@/features/product-tips/track";
 import {
 	type Unless,
 	withRevert,
@@ -87,7 +88,7 @@ export function useSeriesWrites({
 						tracked({
 							via,
 							component_type: type,
-							attribute,
+							...(tokenOrNothing(attribute) !== undefined && { attribute }),
 							cells: count,
 						});
 				});

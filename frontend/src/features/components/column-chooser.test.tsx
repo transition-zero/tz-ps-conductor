@@ -144,3 +144,37 @@ test("Reset column widths is sent as a reset", async () => {
 		}),
 	);
 });
+
+test("a column whose name is not a plain token is still sent, without its name", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("cap[region=north]", { group: "capacity" }),
+			],
+		},
+		rows: { generators: ROWS },
+	});
+	const track = startUserpilot();
+	const columns = await openColumns();
+
+	// Act
+	await userEvent.click(columns.getByRole("checkbox", { name: /^Show Cap/ }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(picks(track)).toEqual([
+			[
+				"column_picked",
+				{
+					grid: "components",
+					component_type: "generators",
+					shown: 1,
+					hidden: 0,
+				},
+			],
+		]),
+	);
+});

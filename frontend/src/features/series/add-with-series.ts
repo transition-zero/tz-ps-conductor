@@ -8,7 +8,7 @@ import {
 	updateDraftWithSeries,
 	type WriteOutcome,
 } from "@/features/drafts/store";
-import { track } from "@/features/product-tips/track";
+import { tokenOrNothing, track } from "@/features/product-tips/track";
 import { withLoadedSeries } from "./load-series";
 import { writeSettled } from "./write-settled";
 
@@ -69,13 +69,16 @@ export function addWithSeries(
 	);
 	void written.then((outcome) => {
 		if (outcome !== "stored") return;
-		for (const each of held)
-			track("series_edited", {
-				via: "add",
-				component_type: type,
-				attribute: each.attribute,
-				cells: each.values.length * names.length,
-			});
+		const [only] = held;
+		const attribute =
+			held.length === 1 && only ? tokenOrNothing(only.attribute) : undefined;
+		track("series_edited", {
+			via: "add",
+			component_type: type,
+			...(attribute !== undefined && { attribute }),
+			cells:
+				held.reduce((sum, each) => sum + each.values.length, 0) * names.length,
+		});
 	});
 	return written;
 }

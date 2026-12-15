@@ -356,7 +356,7 @@ export interface UsageEvents {
 	series_edited: {
 		via: OneOf<typeof SERIES_VIAS>;
 		component_type: Token;
-		attribute: Token;
+		attribute?: Token;
 		cells: number;
 	};
 	series_removed: { count: number };
@@ -607,7 +607,7 @@ export const PROPERTIES: {
 	series_edited: {
 		via: SERIES_VIAS,
 		component_type: "token",
-		attribute: "token",
+		attribute: optional("token"),
 		cells: "number",
 	},
 	series_removed: { count: "number" },

@@ -9,6 +9,7 @@ import {
 } from "@/features/drafts/store";
 import "@/i18n";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { startUserpilot } from "@/test/usage-events";
 import { withoutWebLocks } from "@/test/web-locks";
 import { addWithSeries } from "./add-with-series";
 
@@ -145,4 +146,30 @@ test("a series fitted to an axis recorded without a digest that has other ends i
 	// Assert
 	expect(outcome).toBe("changed");
 	expect(stored()).toBeUndefined();
+});
+
+test("several series held are sent as one series_edited, summing their cells and naming no attribute", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await add(["G1", "G2"], [SERIES, { ...SERIES, attribute: "p_min_pu" }]);
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		["series_edited", { via: "add", component_type: "generators", cells: 12 }],
+	]);
+});
+
+test("a series whose attribute is not a plain token is still sent, without the attribute", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await add(["G1"], [{ ...SERIES, attribute: "cap[region=north]" }]);
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		["series_edited", { via: "add", component_type: "generators", cells: 3 }],
+	]);
 });
