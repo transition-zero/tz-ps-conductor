@@ -234,6 +234,7 @@ jobs:
             desktop/release/*.zip
             desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
+            desktop/release/*.cdx.json
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
             desktop/release/rc*.yml
@@ -303,6 +304,7 @@ jobs:
             desktop/release/*.zip
             desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
+            desktop/release/*.cdx.json
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
             desktop/release/rc*.yml
@@ -361,6 +363,7 @@ jobs:
             desktop/release/*.zip
             desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
+            desktop/release/*.cdx.json
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
             desktop/release/rc*.yml

@@ -44,6 +44,7 @@ const ROLES = {
 	"bus-dots-kept": { hoverAs: "bus-dots", aboveBubbles: true },
 	"bus-dot-labels-kept": { hoverAs: "bus-dots", aboveBubbles: true },
 	"bus-kept": { hoverAs: "buses", aboveBubbles: true },
+	"bus-hover": { aboveBubbles: true },
 	"bus-selection": { hoverAs: "buses", aboveBubbles: true },
 	"markers-kept": { hoverAs: "markers", aboveBubbles: true },
 	"marker-marks-kept": { aboveBubbles: true },

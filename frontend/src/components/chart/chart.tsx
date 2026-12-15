@@ -9,16 +9,22 @@ import {
 	useState,
 } from "react";
 import { formatValue } from "@/components/chart/format";
-import { ChartLegend } from "@/components/chart/legend";
+import { ChartLegend, matchesFilter } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
-import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
-import { ChartReadout } from "@/components/chart/readout";
+import {
+	PART_OF_WHOLE,
+	roundTicks,
+	STACKED,
+	valueRange,
+} from "@/components/chart/range";
+import { ChartReadout, compactReading } from "@/components/chart/readout";
 import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
 	BAND_PADDING,
 	barLabelRoom,
 	CANVAS_BARS,
 	MARGIN,
+	slantedLabelRoom,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
@@ -32,6 +38,7 @@ import {
 	MIN_ZOOM,
 	positionEnd,
 	positionRange,
+	shadedPositions,
 	spanWindow,
 	windowBounds,
 } from "@/components/chart/time";
@@ -106,10 +113,14 @@ function ChartLayout({
 	facets,
 	maxHeight,
 	onHover,
+	onReading,
+	shade,
 	timeWindowControl = true,
 	zeroRows = false,
 	caption,
 	whole = false,
+	exported = false,
+	scrolls = true,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -117,13 +128,14 @@ function ChartLayout({
 	const hidden = useChartStore((state) => state.hidden);
 	const hovered = useChartStore((state) => state.hovered);
 	const highlighted = useChartStore((state) => state.highlighted);
+	const filter = useChartStore((state) => state.filter);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
 	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
 	const reset = useChartStore((state) => state.reset);
 	const shareY = useChartStore((state) => state.shareY);
-	const pie = type === "pie";
+	const pie = PART_OF_WHOLE.has(type);
 	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
 	const stripRow = snapshots && (silhouette || caption || timeWindow || home);
@@ -153,12 +165,31 @@ function ChartLayout({
 		[snapshots, start, end],
 	);
 	const shownPositions: ChartPositions = shownTime ?? positions;
+	const shadeFrom = shade?.from;
+	const shadeTo = shade?.to;
+	const windowEnd = timeWindow
+		? timeWindow.offset + timeWindow.length
+		: labels.length;
+	// A host that buckets only the window passes no position past it, so the last one's
+	// bucket would otherwise run to the period's end.
+	const shaded = useMemo(
+		() =>
+			snapshots && shownTime && shadeFrom !== undefined && shadeTo !== undefined
+				? shadedPositions(
+						shownTime.snapshots,
+						Math.min(positionEnd(snapshots, end - 1, labels.length), windowEnd),
+						shadeFrom,
+						shadeTo,
+					)
+				: undefined,
+		[snapshots, shownTime, end, labels.length, windowEnd, shadeFrom, shadeTo],
+	);
 	const panels = useMemo(
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
-	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not; dim on
-	// the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
+	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not dim on
+	// hover; dim on the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
 	// only when its shown values hold both signs.
 	const signs = (values: readonly number[]) =>
 		values.slice(start, end).some((value) => value !== 0);
@@ -187,6 +218,16 @@ function ChartLayout({
 		entries.some((entry) => entryId(entry) === highlighted)
 			? highlighted
 			: null;
+	// By the legend's labels, which a facet's own may not match.
+	const faded = useMemo(
+		() =>
+			new Set(
+				entries
+					.filter((entry) => !matchesFilter(entry.label, filter))
+					.map(entryId),
+			),
+		[entries, filter],
+	);
 	const drawn = useMemo(
 		() =>
 			panels.map((facet) => ({
@@ -194,8 +235,12 @@ function ChartLayout({
 				entries: facet.entries
 					.filter((entry) => !hidden.has(entryId(entry)))
 					.map((entry) => {
+						const bright =
+							lit === null
+								? !faded.has(entryId(entry))
+								: lit === entryId(entry);
 						const dim = (colour: string) =>
-							lit === null || lit === entryId(entry)
+							bright
 								? colour
 								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
 						const sliced = snapshots ? sliceEntry(entry, start, end) : entry;
@@ -206,7 +251,7 @@ function ChartLayout({
 						};
 					}),
 			})),
-		[panels, hidden, lit, snapshots, start, end],
+		[panels, hidden, lit, faded, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(
@@ -248,10 +293,29 @@ function ChartLayout({
 		},
 		[hover],
 	);
+	const reading = compactReading(
+		i18n,
+		drawn[0]?.entries ?? [],
+		shownPositions,
+		shownHovered,
+	);
+	const readingTitle = reading?.title;
+	const readingValue = reading?.value;
+	const latestOnReading = useRef(onReading);
+	latestOnReading.current = onReading;
+	useEffect(() => () => latestOnReading.current?.(null), []);
+	useEffect(() => {
+		latestOnReading.current?.(
+			readingTitle === undefined
+				? null
+				: { title: readingTitle, value: readingValue },
+		);
+	}, [readingTitle, readingValue]);
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
+	const [plotHeight, setPlotHeight] = useState<number>();
 	const [measured, setMeasured] = useState<number>();
 	const measure = useCallback((node: HTMLDivElement | null) => {
 		if (!node) return;
@@ -278,12 +342,15 @@ function ChartLayout({
 	const firstPlot = useCallback(
 		(plot: PlotRect) => {
 			setPlotWidth(plot.width);
+			setPlotHeight(plot.height);
 			onPlot?.(plot);
 		},
 		[onPlot],
 	);
 	const facetHeight = panel.height ?? FACET_HEIGHT;
 	const height = facets ? facetHeight : panel.height;
+	// Turned labels take a strip from the panel, so a facet's plot is read once drawn.
+	const facetPlot = plotHeight ?? facetHeight - MARGIN.top - MARGIN.bottom;
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
 	// shared range differently.
 	const yTicks = useMemo(() => {
@@ -295,7 +362,7 @@ function ChartLayout({
 					)
 				: undefined;
 		if (!range) return undefined;
-		const plot = facetHeight - MARGIN.top - MARGIN.bottom;
+		const plot = facetPlot;
 		// A bar chart over groups runs its values across the plot, whose width the first
 		// panel reports.
 		const count =
@@ -320,7 +387,7 @@ function ChartLayout({
 		stacked,
 		type,
 		plotWidth,
-		facetHeight,
+		facetPlot,
 		shownCount,
 	]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
@@ -368,8 +435,9 @@ function ChartLayout({
 	};
 
 	// A column chart over groups too narrow for its bars is drawn wider, to scroll.
+	// Counted over every entry, hidden or not, so hiding one moves no label.
 	const bars =
-		type === "column" ? Math.max(1, drawn[0]?.entries.length ?? 1) : 1;
+		type === "column" ? Math.max(1, panels[0]?.entries.length ?? 1) : 1;
 	const needed =
 		MARGIN.left +
 		MARGIN.right +
@@ -378,6 +446,7 @@ function ChartLayout({
 		);
 	const room = panel.width ?? measured;
 	const wide =
+		scrolls &&
 		!facets &&
 		positions.kind === "groups" &&
 		(type === "column" || type === "stacked-column") &&
@@ -409,7 +478,7 @@ function ChartLayout({
 				positions.kind === "groups" &&
 				(height ?? HEIGHT) > HEIGHT,
 		};
-		const readout = (
+		const readout = onReading ? undefined : (
 			<ChartReadout
 				hovered={shownHovered}
 				entries={facet.entries}
@@ -419,7 +488,7 @@ function ChartLayout({
 				zeroRows={zeroRows}
 				compact={panel.compactReadout}
 				announce={index === Math.min(announcer, drawn.length - 1)}
-				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
+				room={facets ? facetPlot : undefined}
 			/>
 		);
 		return pie ? (
@@ -431,6 +500,7 @@ function ChartLayout({
 				hovered={shownHovered}
 				onHover={hovers[index]}
 				readout={readout}
+				shade={shaded}
 				onZoom={zoomTo}
 				onReset={reset}
 			/>
@@ -452,7 +522,7 @@ function ChartLayout({
 				<ChartLegend
 					entries={legendEntries}
 					pie
-					maxHeight={whole ? undefined : (panel.height ?? HEIGHT)}
+					maxHeight={panel.height ?? HEIGHT}
 					dashes={false}
 					whole={whole}
 				/>
@@ -462,7 +532,8 @@ function ChartLayout({
 				entries={entries}
 				pie={false}
 				dashes={type === "line"}
-				whole={whole}
+				width={room}
+				whole={exported}
 			/>
 		));
 
@@ -497,7 +568,15 @@ function ChartLayout({
 			) : pie ? (
 				<div className="@container/pie">
 					<div className="flex flex-col gap-2 @lg/pie:flex-row @lg/pie:items-center">
-						{drawn[0] && draw(drawn[0], 0)}
+						{drawn[0] &&
+							(type === "treemap" ? (
+								// A treemap has no size of its own: it takes two thirds of a wide card.
+								<div className="w-full min-w-0 @lg/pie:flex-2">
+									{draw(drawn[0], 0)}
+								</div>
+							) : (
+								draw(drawn[0], 0)
+							))}
 						{legend}
 					</div>
 				</div>
@@ -505,6 +584,12 @@ function ChartLayout({
 				<ScrollArea
 					data-slot="chart-scroll-x"
 					orientation="horizontal"
+					// Room for the scrollbar, which would otherwise lie over turned labels.
+					className={cn(
+						positions.kind === "groups" &&
+							slantedLabelRoom(positions.names, wide) > 0 &&
+							"pb-2.5",
+					)}
 					// The pinned value axis sits at the left, which a fade would hide.
 					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
 				>

@@ -5,7 +5,7 @@ import {
 	getGetNetworkResponseMock,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getListFrameworkViewPresetsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkStartingViewsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
@@ -67,6 +67,15 @@ beforeEach(() => {
 		...dashboards.handlers,
 	);
 });
+
+// The network has no types, so a chart's editor closes; a Markdown card's stays open.
+const NOTES: Card = {
+	kind: "markdown",
+	id: "notes",
+	cols: 6,
+	rows: 1,
+	markdown: "# Notes",
+};
 
 const writes = () =>
 	dashboards.state.requests.filter(({ method }) => method === "PUT");
@@ -173,7 +182,7 @@ test("Overwrite with mine saves this browser's copy over the server's", async ()
 	expect(screen.queryByText("This dashboard changed elsewhere.")).toBeNull();
 });
 
-test("a save refused for another reason keeps the change on screen and offers Retry", async () => {
+test("a save refused for another reason keeps the change on screen and offers Try again", async () => {
 	// Arrange
 	server.use(
 		getWriteNetworkViewMockHandler(() => {
@@ -203,7 +212,7 @@ test("a save refused for another reason keeps the change on screen and offers Re
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
 	expect(await screen.findByText("Not saved")).toBeVisible();
 	server.use(...dashboards.handlers);
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	await waitFor(() =>
 		expect(dashboards.state.dashboards[0]?.cards).toHaveLength(2),
 	);
@@ -282,19 +291,24 @@ test("the first change saves the starting views in order, then the change, and t
 test("an encoded link to a card on a starting view opens the view saved from it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
-		{ id: "d1", name: "Summary", cards: OVERVIEW_CARDS, layout: "default" },
+		{
+			id: "d1",
+			name: "Summary",
+			cards: [...OVERVIEW_CARDS, NOTES],
+			layout: "default",
+		},
 	]);
 	server.use(...dashboards.handlers);
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}/%64efault/cards/demand-by-bus?tab=filters`,
+		initialLocation: `${PAGE}/%64efault/cards/notes?tab=filters`,
 	});
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.href).toBe(
-			`${PAGE}/d1/cards/demand-by-bus?tab=filters`,
+			`${PAGE}/d1/cards/notes?tab=filters`,
 		),
 	);
 });
@@ -321,20 +335,25 @@ test("the starting Results of an unsolved network opens Overview", async () => {
 test("a link to a starting view, and to a card on it, opens the view saved from it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
-		{ id: "d1", name: "Summary", cards: INPUT_CARDS, layout: "default" },
+		{
+			id: "d1",
+			name: "Summary",
+			cards: [...INPUT_CARDS, NOTES],
+			layout: "default",
+		},
 		{ id: "d2", cards: [], ...STARTING.results },
 	]);
 	server.use(...dashboards.handlers);
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}/default/cards/demand?tab=filters`,
+		initialLocation: `${PAGE}/default/cards/notes?tab=filters`,
 	});
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.href).toBe(
-			`${PAGE}/d1/cards/demand?tab=filters`,
+			`${PAGE}/d1/cards/notes?tab=filters`,
 		),
 	);
 	// The editor is open over the dashboard, so its tabs are hidden from the tree.
@@ -390,14 +409,14 @@ describe("writes to one dashboard", () => {
 		});
 		await queryClient.fetchQuery(dashboardsQueryOptions("gb", "zonal"));
 		await queryClient.fetchQuery(
-			getListFrameworkViewPresetsQueryOptions("pypsa"),
+			getListFrameworkStartingViewsQueryOptions("pypsa"),
 		);
 		const listed = () =>
 			queryClient.getQueryData<DashboardList>(
 				getListNetworkViewsQueryKey("gb", "zonal"),
 			)?.items ?? [];
 		return {
-			actions: dashboardActions(queryClient, "gb", "zonal", "pypsa"),
+			actions: dashboardActions(queryClient, "gb", "zonal", "pypsa", []),
 			queryClient,
 			listed,
 		};
@@ -425,7 +444,7 @@ describe("writes to one dashboard", () => {
 			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
 		});
 		expect(listed().map(({ id }) => id)).toEqual(["d1"]);
-		await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+		await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 		// Assert
 		await settled();
@@ -447,7 +466,7 @@ describe("writes to one dashboard", () => {
 		expect(listed().map(({ id }) => id)).toEqual(["d1", "d2"]);
 	});
 
-	test("Retry creates a starting view a list read since no longer holds, then saves its change", async () => {
+	test("Try again creates a starting view a list read since no longer holds, then saves its change", async () => {
 		// Arrange
 		const { actions, queryClient, listed } = await actionsOn([]);
 		dashboards.refuse("POST", 503, 1);
@@ -462,7 +481,7 @@ describe("writes to one dashboard", () => {
 		expect(listed().map(({ id }) => id)).toEqual(["d1"]);
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+		await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
 		// Assert
 		await settled();

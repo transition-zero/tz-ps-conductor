@@ -37,6 +37,7 @@ import {
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
 import { ON_MAC } from "@/features/drafts/constants";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { ExpressionProblems } from "@/features/expressions/expression-problems";
 import {
 	type ExpressionPreviewSource,
@@ -114,6 +115,10 @@ export type ExpressionEditorProps = {
 	check?: ExpressionCheck;
 	/** What "Matches" previews a reference with; none hides it. */
 	preview?: ExpressionPreviewSource;
+	/** Set where the form around the box refuses its text, beside what the check finds. */
+	invalid?: boolean;
+	/** The id of the form's own reason for refusing it, read with the box. */
+	describedBy?: string;
 	ref?: Ref<HTMLTextAreaElement>;
 } & (
 	| { readOnly?: false; onChange: (value: string) => void }
@@ -135,6 +140,8 @@ export function ExpressionEditor({
 	check,
 	preview,
 	readOnly = false,
+	invalid: refused = false,
+	describedBy,
 	ref,
 }: ExpressionEditorProps) {
 	const { t } = useLingui();
@@ -183,7 +190,8 @@ export function ExpressionEditor({
 		[value, problems],
 	);
 	const invalid =
-		problems?.some(({ severity }) => severity === "error") ?? false;
+		refused ||
+		(problems?.some(({ severity }) => severity === "error") ?? false);
 	// The marks follow every keystroke; the status speaks only once the text holds still.
 	// Every edit restarts the quiet, even one that brings back the text before it.
 	const [edit, setEdit] = useState({ value, revision: 0 });
@@ -360,7 +368,7 @@ export function ExpressionEditor({
 			htmlFor={id}
 			required={required}
 			invalid={invalid}
-			end={
+			help={
 				<FieldHelp
 					label={label}
 					description={[
@@ -370,6 +378,10 @@ export function ExpressionEditor({
 					]
 						.filter(Boolean)
 						.join(" ")}
+					link={{
+						href: EXPRESSION_LANGUAGE_URL,
+						text: t`The expression language`,
+					}}
 				/>
 			}
 			below={
@@ -400,7 +412,12 @@ export function ExpressionEditor({
 					spellCheck={false}
 					autoComplete="off"
 					aria-required={required}
-					aria-describedby={`${id}-check ${id}-cursor ${id}-matches`}
+					aria-describedby={[
+						describedBy,
+						`${id}-check ${id}-cursor ${id}-matches`,
+					]
+						.filter(Boolean)
+						.join(" ")}
 					{...(!readOnly && {
 						"aria-autocomplete": "list",
 						"aria-controls": showing ? listId : undefined,

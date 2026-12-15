@@ -8,8 +8,10 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getWriteNetworkTimestepsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
@@ -21,9 +23,18 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
+import { heardElsewhere } from "@/test/other-tabs";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -33,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -268,6 +280,34 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 	// Assert
 	expect(reads).toBe(first);
 });
+
+test.each([
+	["running", /^r1Running/],
+	["succeeded", /^r1Succeeded/],
+] as const)(
+	"while MCP is served, a solve started elsewhere that is %s at the next read appears in the recent runs",
+	async (status, name) => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		let answer: Run[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities({ mcp: true })),
+			getListRunsMockHandler(() => page(answer)),
+		);
+		await renderWithRouter({ initialLocation: "/" });
+		await (await section("Projects")).findByRole("link", { name: /^gb/ });
+		expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
+		answer = [run("r1", status, 1)];
+
+		// Act
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+		// Assert
+		expect(
+			await (await section("Recent runs")).findByRole("link", { name }),
+		).toBeVisible();
+	},
+);
 
 test("while MCP is served, a failed read of the capabilities stops the project list poll", async () => {
 	// Arrange
@@ -577,31 +617,43 @@ test("a slow load shows four placeholder runs, three projects and six networks",
 	await rendered;
 });
 
-test("a failed project read shows its detail in Projects alone", async () => {
+test("a failed project read shows an alert in Projects alone, and Try again reads it again", async () => {
 	// Arrange
+	let failing = true;
 	server.use(
 		getListRunsMockHandler(page([run("r1", "succeeded", 1)])),
-		http.get("*/projects", () =>
-			HttpResponse.json(
-				{
-					title: "Server error",
-					status: 500,
-					detail: "The warehouse is down.",
-				},
-				{ status: 500 },
-			),
-		),
+		getListProjectsMockHandler(() => {
+			if (failing)
+				throw HttpResponse.json(
+					{
+						title: "Server error",
+						status: 500,
+						detail: "The warehouse is down.",
+					},
+					{ status: 500 },
+				);
+			return page([project("gb")]);
+		}),
 	);
+	await renderWithRouter({ initialLocation: "/" });
+	const alert = await (await section("Projects")).findByRole("alert");
+
+	// Assert
+	expect(alert).toHaveTextContent("Could not load this section");
+	expect(alert).toHaveTextContent("The warehouse is down.");
+	expect(
+		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
+	).toBeVisible();
 
 	// Act
-	await renderWithRouter({ initialLocation: "/" });
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
 
 	// Assert
 	expect(
-		await (await section("Projects")).findByText("The warehouse is down."),
-	).toBeVisible();
-	expect(
-		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
+		await (await section("Projects")).findByRole("link", { name: /^gb/ }),
 	).toBeVisible();
 });
 
@@ -692,6 +744,7 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 		getGetNetworkMockHandler(),
 		declared("buses", "lines", "generators"),
 	);
+	overviewReads();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const networks = await section("Networks");
 	expect(await networks.findByRole("link", { name: "3" })).toHaveAttribute(
@@ -1087,6 +1140,139 @@ test("Snapshots in Quick look opens Edit time axis for that network", async () =
 	).toBeVisible();
 });
 
+test("Snapshots in Quick look writes nothing while another tab has the network open, and says so", async () => {
+	// Arrange
+	serveQuickLook();
+	let written = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			written += 1;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(written).toBe(0);
+});
+
+test("a slow Quick look write answers another tab's Take over, hands the lock over once it lands, and is saved", async () => {
+	// Arrange
+	serveQuickLook();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			sent = true;
+			await answered;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(sent).toBe(true));
+	const heard = heardElsewhere();
+	let taken = false;
+	void anotherTab()
+		.locks.request("conductor.draft/gb/base", () => {
+			taken = true;
+			return new Promise<void>(() => {});
+		})
+		.catch(() => undefined);
+
+	// Act
+	const taker = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => taker.close());
+	taker.postMessage({ kind: "release", key: "gb/base", id: "t1" });
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({
+			kind: "releasing",
+			key: "gb/base",
+			id: "t1",
+		}),
+	);
+	expect(taken).toBe(false);
+	await act(async () => answer());
+	expect(await screen.findByText("Time axis saved")).toBeVisible();
+	await waitFor(() => expect(taken).toBe(true));
+	expect(heard).toContainEqual({ kind: "released", key: "gb/base", id: "t1" });
+});
+
+test("a Quick look write whose lock another tab steals while it is sent is still reported as saved", async () => {
+	// Arrange
+	serveQuickLook();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			sent = true;
+			await answered;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(sent).toBe(true));
+	const thief = anotherTab();
+	const heldWhileSent = (await navigator.locks.query()).held ?? [];
+
+	// Act
+	let stolen = false;
+	await act(async () => {
+		void thief.locks
+			.request("conductor.draft/gb/base", { steal: true }, () => {
+				stolen = true;
+				return new Promise<void>(() => {});
+			})
+			.catch(() => undefined);
+	});
+	await waitFor(() => expect(stolen).toBe(true));
+	await act(async () => answer());
+
+	// Assert
+	expect(heldWhileSent).toContainEqual(
+		expect.objectContaining({ name: "conductor.draft/gb/base" }),
+	);
+	expect(await screen.findByText("Time axis saved")).toBeVisible();
+});
+
 test("Make a copy in Quick look closes it and opens Make a copy for the network", async () => {
 	// Arrange
 	serveQuickLook();
@@ -1111,6 +1297,7 @@ test("Make a copy in Quick look closes it and opens Make a copy for the network"
 test("Open in Quick look goes to the network, and Open map to its map", async () => {
 	// Arrange
 	serveQuickLook();
+	overviewReads();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	expect(drawer.getByRole("link", { name: "Open map" })).toHaveAttribute(

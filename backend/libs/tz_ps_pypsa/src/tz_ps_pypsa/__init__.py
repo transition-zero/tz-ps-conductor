@@ -1,37 +1,52 @@
 import logging
+from collections.abc import Mapping
 from functools import cache
 from typing import Any
 
 from tz_ps_models import (
     BuiltIn,
+    CarriedAsset,
+    ComponentKey,
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
     Figure,
+    FrameworkGuide,
+    GroupLook,
     Measure,
+    MethodWarning,
     NetworkModel,
     RunMethod,
+    RunWarning,
     SolveOptions,
     StandardType,
     ViewPreset,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
+from tz_ps_models.starting_views import StartingViews
+from tz_ps_models.values import MetadataValue
 
 from tz_ps_pypsa._constants import (
     ENERGY_WEIGHTING_NAME,
     FRAMEWORK_NAME,
+    MONEY_WEIGHTING_NAME,
     SNAPSHOT_WEIGHTING_NAMES,
 )
+from tz_ps_pypsa.build_years import build_carried_assets, list_retired_assets
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.figures import FIGURES
+from tz_ps_pypsa.guide import build_pypsa_guide
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
+from tz_ps_pypsa.method_warnings import list_method_warnings
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.presets import VIEW_PRESETS
+from tz_ps_pypsa.run_warnings import build_run_warnings
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
+from tz_ps_pypsa.starting_views import read_starting_views
 
 
 class PyPSAFramework(Framework):
@@ -63,12 +78,52 @@ class PyPSAFramework(Framework):
         return VIEW_PRESETS
 
     @property
+    def starting_views(self) -> StartingViews:
+        return read_starting_views()
+
+    @property
+    def group_looks(self) -> Mapping[str, GroupLook]:
+        return {"carrier": GroupLook("Carrier", "color", "nice_name")}
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        return build_pypsa_guide(self.version)
+
+    @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return SNAPSHOT_WEIGHTING_NAMES
+
+    def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
+        return list_method_warnings(method, model)
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return build_run_warnings(metadata)
 
     @property
     def energy_weighting_name(self) -> str | None:
         return ENERGY_WEIGHTING_NAME
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        return MONEY_WEIGHTING_NAME
+
+    @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        """PyPSA divides each bus price by this weighting, so a solve cannot price a
+        snapshot it is 0 at."""
+        return True
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        return "overnight_cost"
+
+    @property
+    def has_curve_start_rule(self) -> bool:
+        return True
+
+    @property
+    def location_key(self) -> str:
+        return "bus"
 
     @property
     def supports_constraints(self) -> bool:
@@ -99,6 +154,16 @@ class PyPSAFramework(Framework):
 
     def find_constraint_lookup(self, network: NetworkModel | None) -> NetworkLookup:
         return NetworkLookup(network)
+
+    @property
+    def supports_build_years(self) -> bool:
+        return True
+
+    def list_retired_assets(self, network: NetworkModel, year: int) -> list[ComponentKey]:
+        return list_retired_assets(network, year)
+
+    def build_carried_assets(self, solved: NetworkModel, year: int) -> list[CarriedAsset]:
+        return build_carried_assets(solved, year)
 
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)

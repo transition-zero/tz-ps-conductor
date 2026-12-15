@@ -104,7 +104,25 @@ export const CustomNetwork = createLucideIcon("custom-network", [
 	["circle", { cx: "19.5", cy: "18.5", r: "2.5", key: "right" }],
 	[
 		"path",
-		{ d: "M10.75 7.67 5.75 16.33M13.25 7.67l5 8.66M7 18.5h10", key: "edges" },
+		{
+			d: "M10.75 7.67 5.75 16.33",
+			pathLength: 1,
+			className: "icon-edge",
+			key: "e1",
+		},
+	],
+	[
+		"path",
+		{
+			d: "M13.25 7.67l5 8.66",
+			pathLength: 1,
+			className: "icon-edge",
+			key: "e2",
+		},
+	],
+	[
+		"path",
+		{ d: "M7 18.5h10", pathLength: 1, className: "icon-edge", key: "e3" },
 	],
 ]);
 

@@ -3,6 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
+import { forgetDraftLocks } from "@/features/drafts/draft-lock";
 import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
 import {
 	clearIndexedDb,
@@ -12,6 +13,7 @@ import {
 } from "@/test/indexed-db";
 import { resetMapDouble } from "@/test/maplibre";
 import { server } from "@/test/server";
+import { installWebLocks, resetWebLocks } from "@/test/web-locks";
 import "@/test/zustand";
 
 // AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
@@ -158,6 +160,7 @@ window.scrollTo = () => {};
 configure({ asyncUtilTimeout: 5000 });
 configureGridForTests();
 installIndexedDb();
+installWebLocks();
 
 beforeAll(async () => {
 	await registerGridModules();
@@ -177,6 +180,8 @@ afterEach(async () => {
 	await draftsSettled();
 	clearIndexedDb();
 	forgetLoadedDrafts();
+	forgetDraftLocks();
+	resetWebLocks();
 	document.documentElement.className = "";
 	failOnStray(expect.getState().currentTestName);
 });

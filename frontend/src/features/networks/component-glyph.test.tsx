@@ -8,9 +8,13 @@ function drawing(glyph: string) {
 		<ComponentGlyph glyph={glyph} />,
 	);
 	const svg = container.querySelector("svg");
+	const paths = [...(svg?.querySelectorAll("path") ?? [])];
 	const shown = {
-		path: svg?.querySelector("path")?.getAttribute("d") ?? null,
-		colour: svg?.getAttribute("class")?.match(/fill-type-[\w-]+/)?.[0] ?? null,
+		path: paths.map((path) => path.getAttribute("d")).join("") || null,
+		colours: paths.map(
+			(path) =>
+				path.getAttribute("class")?.match(/(?:fill|stroke)-(type-[\w-]+)/)?.[1],
+		),
 	};
 	unmount();
 	return shown;
@@ -23,11 +27,14 @@ test("every glyph key draws its own shape in its own colour", () => {
 	// Assert
 	expect(drawn.every(({ path }) => path !== null)).toBe(true);
 	expect(new Set(drawn.map(({ path }) => path)).size).toBe(drawn.length);
-	expect(drawn.map(({ colour }) => colour)).toEqual(
-		Object.values(TypeGlyph).map(
-			(glyph) => `fill-type-${glyph.replaceAll("_", "-")}`,
-		),
-	);
+	expect(
+		Object.values(TypeGlyph).filter((glyph, index) => {
+			const own = `type-${glyph.replaceAll("_", "-")}`;
+			return !drawn[index]?.colours.every(
+				(colour) => colour === own || colour?.startsWith(`${own}-`),
+			);
+		}),
+	).toEqual([]);
 });
 
 test.each(["windmill", "constructor", "toString", "__proto__"])(

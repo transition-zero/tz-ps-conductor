@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
+from numbers import Real
 from typing import Any, NamedTuple
 
 import pandas as pd
@@ -21,6 +24,9 @@ _SNAPSHOT_WEIGHTINGS = ("objective", "stores", "generators")
 _LEGACY_SNAPSHOT_WEIGHTING = "weightings"
 # numpy's `datetime64` and `timedelta64`, the two dtypes a snapshot index may hold.
 _DATE_DTYPE_KINDS = frozenset({"M", "m"})
+# How pypsa spells the two numbers a solve wrote about the whole network.
+_OBJECTIVE = "network__objective"
+_OBJECTIVE_CONSTANT = "network__objective_constant"
 _INVESTMENT_PERIODS = "investment_periods"
 _INVESTMENT_PERIOD_WEIGHTINGS = ("objective", "years")
 _WEIGHTS_SHOWN = 5
@@ -53,6 +59,8 @@ class ReadNetwork:
     snapshots: pd.Index | None
     snapshot_weightings: pd.DataFrame
     meta: dict[str, Any]
+    objective: float | None = None
+    objective_constant: float | None = None
 
 
 def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
@@ -78,7 +86,18 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         snapshots=snapshots,
         snapshot_weightings=_read_snapshot_weightings(dataset, snapshots),
         meta=_read_meta(dataset),
+        objective=_read_number(dataset, _OBJECTIVE),
+        objective_constant=_read_number(dataset, _OBJECTIVE_CONSTANT),
     )
+
+
+def _read_number(dataset: xr.Dataset, attribute: str) -> float | None:
+    """``numbers.Real``, not ``float``: a NetCDF attribute comes back as a numpy scalar of
+    whatever width the file holds, and only ``float64`` subclasses ``float``."""
+    held = dataset.attrs.get(attribute)
+    if not isinstance(held, Real) or isinstance(held, bool) or pd.isna(held):
+        return None
+    return float(held)
 
 
 def _read_meta(dataset: xr.Dataset) -> dict[str, Any]:
@@ -190,7 +209,16 @@ def _build_group(
 ) -> ComponentGroup:
     names = _read_component_names(dataset, list_name)
     from_file = pd.DataFrame() if names.empty else _build_static_frame(dataset, owned.static, names)
-    defaults = _build_defaults_frame(registry, component_type)
+    declared = _build_defaults_frame(registry, component_type)
+    defaults = _build_defaults_with_ports(
+        declared,
+        (registry["components"].get(component_type) or {}).get("port_expansion"),
+        from_file.columns,
+    )
+    # A file holds NaN in a further port's column for each component that does not use the
+    # port, and PyPSA reads that cell as the default.
+    ported = from_file.columns.intersection(defaults.index.difference(declared.index))
+    from_file[ported] = from_file[ported].fillna(defaults.loc[ported, "default"])
     static = _build_over_the_shipped_catalogue(component_type, from_file, defaults)
     return ComponentGroup(
         name=component_type,
@@ -200,6 +228,26 @@ def _build_group(
         dynamic=_build_dynamic_frames(dataset, owned.dynamic, snapshots),
         piecewise=_build_piecewise_frames(dataset, owned.piecewise),
     )
+
+
+def _build_defaults_with_ports(
+    defaults: pd.DataFrame, expansion: dict[str, Any] | None, columns: Iterable[str]
+) -> pd.DataFrame:
+    """Declares each family's attribute for every further port the file has a bus for, as
+    PyPSA does: a file with ``bus2`` declares ``efficiency2`` and ``p2`` too."""
+    if not expansion:
+        return defaults
+    bus = re.compile(f"bus(?P<port>{expansion['port_pattern']})")
+    ports = sorted(
+        {found["port"] for column in columns if (found := bus.fullmatch(str(column)))}, key=int
+    )
+    added = {
+        f"{family['name']}{port}": defaults.loc[family["base"]]
+        for port in ports
+        for family in expansion["families"]
+        if family["base"] in defaults.index and f"{family['name']}{port}" not in defaults.index
+    }
+    return pd.concat([defaults, pd.DataFrame(added).T]) if added else defaults
 
 
 def _build_over_the_shipped_catalogue(

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Callable
 from typing import Any
 
 import pytest
+import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
-from tz_ps_models import Framework, NetworkDocument, NetworkKey, PartYearInvestment
+from tz_ps_models import NetworkDocument, NetworkKey, PartYearInvestment
 from tz_ps_models.errors import PartYearInvestmentWarning
+from tz_ps_testing.stub_framework import StubFramework
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -44,7 +45,7 @@ def test_a_slice_of_a_stored_network_warns_of_part_year_investment() -> None:
         sliced = project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
 
     # Assert
-    assert sliced.part_year_investment == PartYearInvestment(3.0)
+    assert sliced.part_year_investment == PartYearInvestment(3.0, "objective")
 
 
 def test_a_slice_of_a_stored_network_that_invests_nothing_does_not_warn() -> None:
@@ -87,11 +88,61 @@ def test_a_slice_of_a_stored_network_decides_its_warning_before_the_write(
         project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
 
 
-def test_a_slice_of_a_network_whose_framework_has_no_objective_weighting_reads_no_document(
-    register_stub_framework: Callable[[str], Framework], monkeypatch: pytest.MonkeyPatch
+class _TolledFramework(StubFramework):
+    def __init__(self, money_weighting_name: str | None, part_year_cost: str | None) -> None:
+        super().__init__("acme-fw")
+        self._money_weighting_name = money_weighting_name
+        self._part_year_cost = part_year_cost
+
+    @property
+    def snapshot_weighting_names(self) -> tuple[str, ...]:
+        return ("toll_hours",)
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        return self._money_weighting_name
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        return self._part_year_cost
+
+
+def test_a_slice_of_a_stored_network_warns_by_the_weighting_its_framework_names(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    register_stub_framework("acme-fw")
+    monkeypatch.setitem(
+        framework_registry._frameworks, "acme-fw", _TolledFramework("toll_hours", "p_max_pu")
+    )
+    project = Project.create("acme")
+    network = Network("baseline", "acme-fw")
+    network.timesteps = _TIMESTEPS
+    network.add_component("Generator", "gas", p_max_pu=0.5)
+    network.snapshot_weightings = {"toll_hours": [3.0] * len(_TIMESTEPS)}
+    project.save_network(network, title="create")
+
+    # Act
+    with pytest.warns(PartYearInvestmentWarning, match=_WARNING):
+        sliced = project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+    # Assert
+    assert sliced.part_year_investment == PartYearInvestment(3.0, "toll_hours")
+
+
+@pytest.mark.parametrize(
+    ("money_weighting_name", "part_year_cost"), [("toll_hours", None), (None, "p_max_pu")]
+)
+def test_a_slice_of_a_network_whose_framework_charges_no_part_of_a_year_reads_no_document(
+    monkeypatch: pytest.MonkeyPatch,
+    money_weighting_name: str | None,
+    part_year_cost: str | None,
+) -> None:
+    # Arrange
+    monkeypatch.setitem(
+        framework_registry._frameworks,
+        "acme-fw",
+        _TolledFramework(money_weighting_name, part_year_cost),
+    )
     project = Project.create("acme")
     network = Network("baseline", "acme-fw")
     network.timesteps = _TIMESTEPS
@@ -119,7 +170,7 @@ def test_a_slice_that_keeps_every_label_answers_the_part_year_investment_it_hold
         kept = project.slice_timesteps("baseline", _TIMESTEPS, title="slice")
 
     # Assert
-    assert kept.part_year_investment == PartYearInvestment(9.0)
+    assert kept.part_year_investment == PartYearInvestment(9.0, "objective")
 
 
 def test_a_slice_whose_warning_is_raised_as_an_error_writes_no_version() -> None:

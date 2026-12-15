@@ -44,6 +44,8 @@ export interface AttributeWords {
 	overTime: boolean;
 	/** The one component type the attribute's value names. */
 	references?: string;
+	/** As `AttributeFacts` holds it. */
+	pairedInput?: string;
 }
 
 export type DescribeAttribute = (

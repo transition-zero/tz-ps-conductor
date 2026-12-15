@@ -52,7 +52,7 @@ NETWORK_TABLES = (
     "keyframe_component",
     "keyframe_value",
 )
-_TABLES_AT_HEAD = ("network", *NETWORK_TABLES, "network_views")
+_TABLES_AT_HEAD = ("network", *NETWORK_TABLES, "network_views", "version_query_answer")
 _TABLES_BEFORE_VIEWS = ("network", *NETWORK_TABLES)
 
 
@@ -118,6 +118,8 @@ def _store_a_network_with_every_kind_of_row(persistence: Persistence, key: Netwo
     removed = ComponentKey(component_type="Generator", name="wind")
     networks.update(key, ComponentsChange(removed_components=frozenset({removed})), "remove")
     persistence.warehouse.views.save(key, lambda held: held, seed=(_VIEW,))
+    version = networks.get_record(key).version.version_id
+    networks.write_query_answers(key, {"first": "1", "second": "2"}, version_id=version)
 
 
 def _build_network(key: NetworkKey) -> NetworkModel:

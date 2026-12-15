@@ -39,7 +39,5 @@ MEASURES = (
         unit=MONEY_UNIT,
         is_over_time=True,
         is_money=True,
-        # A mean of opex also reads each start-up and shut-down, and its cost.
-        grids_read_in_mean=5,
     ),
 )

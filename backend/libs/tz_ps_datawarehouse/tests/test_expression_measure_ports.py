@@ -18,6 +18,7 @@ import pytest
 from tz_ps_datawarehouse import MisindexedMeasureError
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    VersionFiles,
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -60,6 +61,8 @@ _FRAMEWORK = PyPSAFramework()
 
 
 class _Facts:
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS
@@ -105,6 +108,9 @@ class _Facts:
         self, component_type: str, attribute: str, names: Sequence[str]
     ) -> list[str | None]:
         return [None for _ in names]
+
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        raise AssertionError("a plan reads a measure from storage, never from here")
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         raise AssertionError("a plan reads a measure from storage, never from here")
@@ -191,9 +197,13 @@ def _write_run_values_holding(path: Path, value: float | None, step: int) -> Pat
 def _read_file(text: str, root: Path, run_values: Path) -> tuple[float | None, bool]:
     limits = DuckdbLimits(256 * 1024 * 1024, root / "tmp")
     answer = read_expression_aggregate(
-        _build_plan(text), {}, StoredSeries(root / "series", limits), run_values, limits
+        _build_plan(text),
+        {},
+        VersionFiles(StoredSeries(root / "series", limits), run_values, None),
+        limits,
     )
-    return answer.value, answer.is_held
+    cell = answer.cells.read_one()
+    return cell.value, cell.is_held
 
 
 def _write_rows(path: Path, rows: list[_Row]) -> Path:
@@ -219,11 +229,13 @@ def _read(text: str, root: Path, *, ports: int) -> tuple[float | None, bool]:
     answer = read_expression_aggregate(
         _build_plan(text),
         {},
-        StoredSeries(root / "series", limits),
-        _write_run_values(root, ports=ports),
+        VersionFiles(
+            StoredSeries(root / "series", limits), _write_run_values(root, ports=ports), None
+        ),
         limits,
     )
-    return answer.value, answer.is_held
+    cell = answer.cells.read_one()
+    return cell.value, cell.is_held
 
 
 def test_a_component_holding_two_port_rows_reads_their_sum(tmp_path: Path) -> None:
@@ -260,13 +272,15 @@ def test_a_second_row_at_one_timestep_alone_still_reads_their_sum(tmp_path: Path
     answer = read_expression_aggregate(
         _build_plan("max(revenue(Line))"),
         {},
-        StoredSeries(tmp_path / "series", limits),
-        _write_irregular_run_values(tmp_path),
+        VersionFiles(
+            StoredSeries(tmp_path / "series", limits), _write_irregular_run_values(tmp_path), None
+        ),
         limits,
     )
 
-    assert answer.is_held
-    assert answer.value == pytest.approx(9.0)
+    cell = answer.cells.read_one()
+    assert cell.is_held
+    assert cell.value == pytest.approx(9.0)
 
 
 def test_a_formula_naming_one_measure_twice_reads_each_row_once(tmp_path: Path) -> None:

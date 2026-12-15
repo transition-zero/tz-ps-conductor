@@ -2,8 +2,8 @@
 #
 # A Given that writes a preview writes it where the engine writes one, so a scenario reads a
 # preview without running a workflow. The save scenarios run the one-solve workflow of
-# workflow_single_solve.feature, because only a solve keeps its network once a run ends. That
-# workflow's own save step writes a row too, so the listing holds two saves.
+# workflow_single_solve.feature. That workflow's own save step writes a row too, so the
+# listing holds two saves.
 
 Feature: Previews, saves and saved versions through the HTTP API
 
@@ -51,9 +51,17 @@ Feature: Previews, saves and saved versions through the HTTP API
     Then the API answers 200
     And the saved versions name the steps "save" and "solve"
 
-  Scenario: A save of an output the run did not keep answers 409
+  Scenario: A save of the output of a step that is not a solve writes a network
     Given the proving network with 110 MW of gas
     When the one-solve workflow runs to its end
+    And the output of the step "load" is saved as the new network "data-centre-160"
+    Then the API answers 201
+    And the saved network is "Demo" / "data-centre-160"
+
+  Scenario: A save of an output whose network an older release deleted answers 409
+    Given the proving network with 110 MW of gas
+    When the one-solve workflow runs to its end
+    And the network of the step "load" of the run is gone
     And the output of the step "load" is saved as the new network "data-centre-160"
     Then the API answers 409
     And the problem is a "step-output-not-kept"

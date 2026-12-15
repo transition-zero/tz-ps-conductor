@@ -8,12 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from tz_ps_models.errors import NulCharacterError
 
 ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
-"""A numeric field that can also carry an unbounded or unset sentinel.
-
-A plain number is a concrete value; the strings "Infinity" / "-Infinity"
-express an unbounded upper/lower limit, and "NaN" expresses "unset".
-Mirrors the ``ExtendedFloat`` schema in ``contracts/openapi/core-api.yaml``.
-"""
+"""Mirrors the ``ExtendedFloat`` schema in ``contracts/openapi/core-api.yaml``."""
 
 HELD_AS_SERIES = "Series"
 """What a column answers where the component holds the attribute as a series.

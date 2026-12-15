@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import pickle
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import PanelQuery, ViewContent
+from tz_ps_models.query_body import GroupLimit, TimeWindow
 
 
 def _build_text_panel(panel_id: str = "note", **changes: Any) -> dict[str, Any]:
@@ -74,3 +76,42 @@ def test_a_query_of_expressions_is_written_without_an_empty_expression() -> None
     # Assert
     assert "expression" not in written
     assert PanelQuery.model_validate(written).expressions == query["expressions"]
+
+
+def test_panel_query_carries_the_window_the_limits_and_the_sign_split() -> None:
+    # Act
+    query = PanelQuery(
+        component_type="Generator",
+        expression="Generator.p",
+        group_by=["time", "carrier"],
+        time=TimeWindow(offset=0, limit=168),
+        limits={"carrier": GroupLimit(count=25)},
+        split_by_sign=True,
+    )
+
+    # Assert
+    assert query.time == TimeWindow(offset=0, limit=168)
+    assert query.limits["carrier"].count == 25
+    assert query.split_by_sign is True
+
+
+def test_panel_query_leaves_the_three_parts_out_when_a_panel_sets_none() -> None:
+    # Act
+    query = PanelQuery(component_type="Generator", expression="Generator.p_nom")
+
+    # Assert
+    assert query.time is None
+    assert query.limits == {}
+    assert query.split_by_sign is False
+
+
+def test_a_panel_query_survives_a_pickle_round_trip() -> None:
+    """DBOS pickles a step's arguments, so a PanelQuery must survive it."""
+    held = PanelQuery(
+        component_type="Generator",
+        expression="Generator.p",
+        time=TimeWindow(offset=0, limit=168),
+        limits={"carrier": GroupLimit(count=25)},
+    )
+
+    assert pickle.loads(pickle.dumps(held)) == held

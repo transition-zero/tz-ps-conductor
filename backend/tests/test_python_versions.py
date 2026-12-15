@@ -178,7 +178,7 @@ def test_the_pypsa_weightings_job_runs_on_the_linux_floor_alone() -> None:
 
 
 def test_only_a_linux_leg_on_the_floor_runs_the_calliope_tests() -> None:
-    for workflow in ["backend.yml", "nightly-release.yml"]:
+    for workflow in ["backend.yml", "nightly-release.yml", "release.yml"]:
         jobs = _load_workflow(workflow)["jobs"]
         calls = [job for job in jobs.values() if job.get("uses") == _BACKEND_TESTS]
         by_os = {_compact(job["with"]["os"]): job["with"].get("calliope_python") for job in calls}

@@ -60,7 +60,7 @@ export function TopBar() {
 					title={t`Documentation`}
 					className={buttonVariants({ variant: "ghost", size: "icon" })}
 				>
-					<CustomBookOpen className="size-4" strokeWidth={1.75} />
+					<CustomBookOpen strokeWidth={1.75} />
 				</a>
 				<HelpMenu />
 				<ThemeToggle />

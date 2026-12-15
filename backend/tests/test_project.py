@@ -36,7 +36,6 @@ from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 from tz_ps_conductor.dependencies import (
     get_config,
-    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
@@ -187,9 +186,7 @@ class TestListNetworks:
         elsewhere = build_warehouse(
             build_warehouse_dependencies(StorageConfig(root_path=str(tmp_path / "elsewhere")))
         )
-        project = Project.build_factory(
-            elsewhere, get_series_staging_space(), get_evaluation_lock()
-        ).create("acme")
+        project = Project.build_factory(elsewhere, get_series_staging_space()).create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         (listed,) = project.list_networks()
 
@@ -657,9 +654,7 @@ class TestAWriteIntoAnAbsentUnassignedProject:
         warehouse = get_warehouse()
         networks = _OpenedAgainBeforeTheFirstWriteIntoTheUnassignedProject(warehouse.networks)
         projects = Project.build_factory(
-            replace(warehouse, networks=networks),
-            get_series_staging_space(),
-            get_evaluation_lock(),
+            replace(warehouse, networks=networks), get_series_staging_space()
         )
         projects.create("acme").save_network(_network(project="acme"), title="v1")
 
@@ -719,9 +714,7 @@ class TestWriteSeries:
         # Arrange
         store = _RecordingObjectStore()
         staging_space = SeriesStagingSpace(store, DuckdbLimits.build_default(tmp_path))
-        project = Project.build_factory(
-            get_warehouse(), staging_space, get_evaluation_lock()
-        ).create("acme")
+        project = Project.build_factory(get_warehouse(), staging_space).create("acme")
         get_warehouse().networks.add(_build_load_network(), "create network")
 
         # Act

@@ -248,7 +248,7 @@ Feature: Every API error is an RFC 9457 problem document
     And the server log is captured at DEBUG
     When a network that is not stored is read
     Then the failure is 404
-    And the server log holds one record above DEBUG, an INFO from "tz_ps_http.app"
+    And the server log holds one record above DEBUG, an INFO from "tz_ps_http.problems"
     And the server log holds a DEBUG record from "tz_ps_datawarehouse"
 
   Scenario: Each record a request makes names the request
@@ -256,7 +256,7 @@ Feature: Every API error is an RFC 9457 problem document
     And an API to send failing requests to
     When the request that provokes an unknown project is sent
     Then the failure is 404
-    And the server log file holds an INFO from "tz_ps_http.app" naming the failure's request
+    And the server log file holds an INFO from "tz_ps_http.problems" naming the failure's request
     And the server log file holds a DEBUG from "tz_ps_datawarehouse" naming the failure's request
     And no server log line holds "urn:uuid:"
 

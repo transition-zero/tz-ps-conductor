@@ -81,6 +81,10 @@ person's approval first,** and states its reason.
   The exception is a fire-and-forget write whose result the page ignores, such as the
   welcome's `dismiss` and `cancelGurobi`: it calls the bridge directly, since a mutation
   would count it in `useIsMutating` and make the page look busy.
+- **A write on a network runs through `holdHandover` or `holdNetwork`, or `holdProject`
+  for a whole project, from `@/features/drafts/draft-lock`,** and a surface that edits
+  a network reads `useDraftAccess` (`useDraftAccessOf` off its pages) and offers no edit
+  in a reader. Nothing else stops a write sent from a reader.
 - **An API 404 is `isApiNotFound` from `@/lib/errors`:**
   `if (isApiNotFound(error)) throw notFound(); throw error;`. The router's `isNotFound`
   tests its own not-found. `_shell`'s one `notFoundComponent` draws it, and an
@@ -88,9 +92,9 @@ person's approval first,** and states its reason.
 - A route file is wiring; its components come from `src/features`. Every page sits
   under the pathless `_shell.tsx`, in `src/routes/_shell/`.
 - **A URL has one segment per tab:** `/projects/$project/networks/$name` is Overview,
-  then `map`, `components[/$type]`, `visualisation`, `versions` (History), `solve`. An
-  earlier version is `versions/$version/<tab>` with its `version_id`. Names are unique
-  only within a project, so no URL names a network without it.
+  then `map`, `components[/$type]`, `statistics`, `visualisation`, `versions` (History),
+  `solve`. An earlier version is `versions/$version/<tab>` with its `version_id`. Names
+  are unique only within a project, so no URL names a network without it.
 - **`VITE_BASE_PATH` is Vite's `base`,** read back as `import.meta.env.BASE_URL` and
   stripped before a route sees `location`. A test of a URL under it reads
   `router.history.location`; `router.state.location` never carries it.

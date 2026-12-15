@@ -131,6 +131,7 @@ function NewNetworkDialogBody({
 	const [visited, setVisited] = useState<NewNetworkTab[]>([tab]);
 	if (!visited.includes(tab)) setVisited([...visited, tab]);
 	const [importing, setImporting] = useState(false);
+	const [making, setMaking] = useState(false);
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler({
 		label: networkFile.guides ? (
@@ -164,7 +165,7 @@ function NewNetworkDialogBody({
 			onValueChange={(next: NewNetworkTab) => setTab(next)}
 			className="gap-5"
 		>
-			{!importing && (
+			{!importing && !(making && tab === "copy") && (
 				<div className="grid grid-cols-1 gap-4">
 					<DialogHeader>
 						<DialogTitle>{t`New network`}</DialogTitle>
@@ -209,6 +210,7 @@ function NewNetworkDialogBody({
 						{...panel}
 						active={tab === "copy"}
 						autoFocus={openedOn === "copy"}
+						onMakingChange={setMaking}
 					/>
 				)}
 			</TabsContent>

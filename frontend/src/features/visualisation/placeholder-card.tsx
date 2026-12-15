@@ -13,7 +13,7 @@ export function PlaceholderCard({
 }) {
 	const { t } = useLingui();
 	return (
-		<figure className="group/placeholder relative flex size-full min-h-0 flex-col gap-1 overflow-hidden rounded-lg border border-border-strong border-dashed bg-muted p-5">
+		<figure className="group/placeholder relative flex size-full min-h-0 flex-col gap-1 overflow-hidden rounded-xl border border-border-strong border-dashed bg-muted p-5">
 			<figcaption className="truncate pe-14 text-muted-foreground text-sm">
 				{label}
 			</figcaption>

@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Header, Response, status
 from fastapi import Body as RequestBody
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore
 from tz_ps_models import VersionId
-from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
+from tz_ps_workflow import ProjectWorkflows, StoredWorkflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
 
 from tz_ps_http import schemas
@@ -136,13 +136,19 @@ def save_workflow(
     tags=["workflow-runs"],
     description=(
         "Start a run of the workflow's current version. `values` holds the value of each "
-        "variable, and a variable the body leaves out takes the workflow's own default. A "
-        "variable of type NetworkRef takes the network's current version: one with no "
-        "`version_id` is pinned to it, and one that names another version is refused. "
+        "variable. A variable the body leaves out takes the workflow's own default, or, "
+        "where the body names an earlier run, the value that run gave it. A variable of "
+        "type NetworkRef takes the network's current version: one with no `version_id` is "
+        "pinned to it, and a start that names another version is refused, where a run from "
+        "a step may name any version the network still holds. "
         "`If-Match` names the workflow version the modeller saw, and a start whose "
         "workflow has moved on since is refused with 412. `Idempotency-Key` makes a "
         "retried start answer the first run rather than start a second one. One workflow "
-        "has one run in progress."
+        "has one run in progress. `up_to` names the step, the pass or the loop to stop "
+        "after, and the run then ends `stopped`. `from_run_id` and `from_step_key`, which "
+        "go together, start the run from a step of an earlier run of this workflow: each "
+        "recorded step before that step is reused, and a variable the body leaves out "
+        "takes the value the earlier run gave it."
     ),
 )
 def create_workflow_run(
@@ -156,11 +162,35 @@ def create_workflow_run(
 ) -> schemas.WorkflowRun:
     stored = _open_at_the_version_the_modeller_saw(workflows, name, if_match)
     asked = body or schemas.WorkflowRunCreate()
-    run = stored.run(
-        solve_params=asked.solve_params, idempotency_key=idempotency_key, **asked.values
-    )
+    run = _create_run(stored, asked, idempotency_key)
     response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
     return build_workflow_run_resource(store.get(run.run_id))
+
+
+def _create_run(
+    stored: StoredWorkflow, asked: schemas.WorkflowRunCreate, idempotency_key: str | None
+) -> WorkflowRun:
+    """A body that names an earlier run starts from a step of it, and the schema already
+    refuses one of ``from_run_id`` and ``from_step_key`` without the other.
+
+    ``solve_params`` goes on as ``None`` when the body leaves it out, because a run from a
+    step then reuses the earlier run's.
+    """
+    if asked.from_run_id is None or asked.from_step_key is None:
+        return stored.run(
+            solve_params=asked.solve_params,
+            idempotency_key=idempotency_key,
+            up_to=asked.up_to,
+            **asked.values,
+        )
+    return stored.run_from(
+        get_workflow_run(asked.from_run_id),
+        asked.from_step_key,
+        up_to=asked.up_to,
+        solve_params=asked.solve_params,
+        idempotency_key=idempotency_key,
+        **asked.values,
+    )
 
 
 def _open_at_the_version_the_modeller_saw(

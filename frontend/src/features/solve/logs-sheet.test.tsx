@@ -16,6 +16,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -36,6 +37,7 @@ const OPTIMISE = {
 	preconditions: [],
 	writes: "results",
 	has_objective: true,
+	is_offered: true,
 	options: [],
 } as RunMethod;
 
@@ -58,6 +60,7 @@ function run(status: Run["status"], extra: Partial<Run> = {}): Run {
 }
 
 beforeEach(() => {
+	overviewReads();
 	runs = [run("succeeded")];
 	server.use(
 		getGetNetworkMockHandler(
@@ -80,7 +83,13 @@ beforeEach(() => {
 		getListNetworkMethodsMockHandler({
 			version_id: "id6",
 			items: [
-				{ name: "optimize", is_available: true, reason: null, detail: "" },
+				{
+					name: "optimize",
+					is_available: true,
+					reason: null,
+					detail: "",
+					warnings: [],
+				},
 			],
 		}),
 		getListRunsMockHandler(() => ({

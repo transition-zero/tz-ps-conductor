@@ -517,12 +517,12 @@ function CompareSectionList({
 			case "derived_values":
 				return kind === "added"
 					? [
-							t`${plural(n, { one: "# derived value added", other: "# derived values added" })}`,
-							t`Derived values added`,
+							t`${plural(n, { one: "# custom statistic added", other: "# custom statistics added" })}`,
+							t`Custom statistics added`,
 						]
 					: [
-							t`${plural(n, { one: "# derived value removed", other: "# derived values removed" })}`,
-							t`Derived values removed`,
+							t`${plural(n, { one: "# custom statistic removed", other: "# custom statistics removed" })}`,
+							t`Custom statistics removed`,
 						];
 			case "series":
 				return kind === "added"
@@ -614,7 +614,7 @@ function CompareSectionGroup({
 		snapshot_weightings: t`Snapshot weightings`,
 		description: t`Description`,
 		constraints: t`Custom constraints`,
-		derived_values: t`Derived values`,
+		derived_values: t`Custom statistics`,
 		series: t`Series`,
 	}[section];
 	return (

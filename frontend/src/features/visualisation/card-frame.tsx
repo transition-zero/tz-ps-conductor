@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
 	type ComponentProps,
@@ -7,9 +8,15 @@ import {
 	useState,
 } from "react";
 import type { ResizeHandleAxis } from "react-grid-layout";
-import { rowsFor, widthName } from "@/features/visualisation/grid";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
+import { widthName } from "@/features/visualisation/grid";
 import type { ChartCardCols } from "@/features/visualisation/model";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
 
 // While a card is resized its content lays out again once the card is this many pixels
 // from the size it was last laid out at, or once the pointer rests this many ms.
@@ -50,56 +57,42 @@ export function CardFrameHandle({
 
 export interface CardFrameProps {
 	cols: ChartCardCols;
-	/** The rows the card spans: its own, or for a card that sizes itself, those its content needs. */
-	rows: number;
 	sizing?: { cols: number; rows: number };
-	/** The rows a card as tall as its content needs, each time they change. */
-	onRows?: (rows: number) => void;
 	/** Double-clicking the bottom edge. */
 	onFit?: () => void;
 	/** Where a card hands the grid its `onFit`, for the bottom edge it does not draw. */
 	fits: Map<string, () => void>;
 	id: string;
-	/**
-	 * The card is as tall as its content, in whole rows: its own rows are not read, and it
-	 * has no top or bottom handle.
-	 */
-	fitHeight?: boolean;
+	/** What a card that throws while drawing still shows, so it can be moved, edited or removed. */
+	broken: {
+		/** The card's settings: a change draws the card again. */
+		card: unknown;
+		title: string;
+		handle: ReactNode;
+		menu: ReactNode;
+		onEdit?: () => void;
+	};
 	children: () => ReactNode;
+}
+
+// Not drawn again per pointer move: during a resize only what measures its own size
+// lays out again, at the size `laid` gives it. Called here, under the boundary, so a
+// throw while building the card is caught too.
+function CardFrameContent({ children }: { children: () => ReactNode }) {
+	return useMemo(() => children(), [children]);
 }
 
 export function CardFrame({
 	cols,
-	rows,
 	sizing,
-	onRows,
 	onFit,
 	fits,
 	id,
-	fitHeight = false,
+	broken,
 	children,
 }: CardFrameProps) {
 	const { t, i18n } = useLingui();
-	// Not drawn again per pointer move: during a resize only what measures its own size
-	// lays out again, at the size `laid` gives it.
-	const content = useMemo(() => children(), [children]);
 	const [frame, setFrame] = useState<HTMLDivElement | null>(null);
-	const [body, setBody] = useState<HTMLDivElement | null>(null);
-	const [measured, setMeasured] = useState<number>();
-	useLayoutEffect(() => {
-		if (!fitHeight || body === null) return;
-		const measure = () => setMeasured(body.offsetHeight || undefined);
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(body);
-		return () => observer.disconnect();
-	}, [fitHeight, body]);
-	const fitted = fitHeight && measured ? rowsFor(measured, 1) : rows;
-	// A card as tall as its content takes the rows its text wraps to only on release.
-	const holding = sizing !== undefined;
-	useLayoutEffect(() => {
-		if (fitHeight && !holding) onRows?.(fitted);
-	}, [fitHeight, fitted, holding, onRows]);
 	useLayoutEffect(() => {
 		if (!onFit) return;
 		fits.set(id, onFit);
@@ -111,7 +104,7 @@ export function CardFrame({
 	// a step away from the last one or the pointer rests. Between, the card clips it.
 	const [live, setLive] = useState<{ width: number; height: number }>();
 	const [laid, setLaid] = useState<{ width: number; height: number }>();
-	const resizing = sizing !== undefined && !fitHeight;
+	const resizing = sizing !== undefined;
 	useLayoutEffect(() => {
 		if (!resizing || frame === null) {
 			setLive(undefined);
@@ -143,34 +136,60 @@ export function CardFrame({
 		<div
 			ref={setFrame}
 			className={cn(
-				// A card as tall as its content keeps that height, under the whole rows it spans;
-				// while resized it is clipped to them, as it takes new rows only on release.
-				fitHeight && !holding ? "relative" : "relative size-full",
-				holding && "overflow-hidden rounded-lg",
-				resizing && "pointer-events-none select-none",
+				"relative size-full",
+				resizing &&
+					"pointer-events-none select-none overflow-hidden rounded-xl",
 			)}
-			data-fitted-rows={fitted}
 			data-stored-cols={cols}
 		>
 			<div
-				ref={fitHeight ? setBody : undefined}
-				className={fitHeight ? undefined : laid ? "absolute" : "size-full"}
-				style={
-					fitHeight
-						? undefined
-						: laid
-							? laid
-							: // Off screen, the browser skips the card's style, layout and paint;
-								// a card as tall as its content is measured, so it is never skipped.
-								{ contentVisibility: "auto" }
-				}
+				className={laid ? "absolute" : "size-full"}
+				// Off screen, the browser skips the card's style, layout and paint.
+				style={laid ?? { contentVisibility: "auto" }}
 			>
-				{content}
+				<ErrorBoundary
+					resetKey={broken.card}
+					fallback={(error, reset) => (
+						<section className="flex size-full min-w-0 flex-col rounded-lg bg-card">
+							<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+								{broken.handle}
+								<h2 className="truncate font-medium">{broken.title}</h2>
+								<div className="ms-auto flex shrink-0 items-center">
+									{broken.menu}
+								</div>
+							</header>
+							<ScrollArea
+								className="min-h-0 flex-1"
+								viewportClassName="*:flex *:min-h-full"
+							>
+								<ErrorBoundaryFallback
+									title={t`This card could not be drawn`}
+									hint={t`The other cards are fine. Try it again, change its settings, or remove it.`}
+									error={error}
+									onRetry={reset}
+									className="h-auto flex-1"
+								>
+									{broken.onEdit && (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() => broken.onEdit?.()}
+										>
+											{t`Customise`}
+										</Button>
+									)}
+								</ErrorBoundaryFallback>
+							</ScrollArea>
+						</section>
+					)}
+				>
+					<CardFrameContent>{children}</CardFrameContent>
+				</ErrorBoundary>
 			</div>
 			<div
 				aria-hidden
 				className={cn(
-					"pointer-events-none absolute inset-0 rounded-lg ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
+					"pointer-events-none absolute inset-0 rounded-xl ring-1 ring-brand opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
 					sizing && "opacity-100",
 				)}
 			/>
@@ -179,13 +198,9 @@ export function CardFrame({
 					role="status"
 					className="pointer-events-none absolute end-2 bottom-2 z-30 rounded-md bg-foreground px-2 py-1 font-medium text-background text-xs"
 				>
-					{fitHeight
-						? sizing.cols === 12
-							? t`Full width`
-							: t`${widthName(i18n, sizing.cols as ChartCardCols)} wide`
-						: sizing.cols === 12
-							? t`Full width · ${sizing.rows} rows`
-							: t`${widthName(i18n, sizing.cols as ChartCardCols)} wide · ${sizing.rows} rows`}
+					{sizing.cols === 12
+						? t`Full width · ${plural(sizing.rows, { one: "# row", other: "# rows" })}`
+						: t`${widthName(i18n, sizing.cols as ChartCardCols)} wide · ${plural(sizing.rows, { one: "# row", other: "# rows" })}`}
 				</div>
 			)}
 		</div>

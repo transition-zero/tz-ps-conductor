@@ -4,6 +4,7 @@ import {
 	parseSearchWith,
 	type RouterHistory,
 } from "@tanstack/react-router";
+import { ErrorPage } from "@/features/shell/error-page";
 import { createQueryClient } from "@/lib/query-client";
 import { routeTree } from "@/routeTree.gen";
 
@@ -30,6 +31,7 @@ export function getRouter(
 		defaultPreload: "intent",
 		defaultPreloadStaleTime: 0,
 		defaultPendingMs: 300,
+		defaultErrorComponent: ErrorPage,
 	});
 
 	return router;

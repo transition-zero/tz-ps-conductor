@@ -12,6 +12,7 @@ from typing import Any
 import duckdb
 import pytest
 from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
     SnapshotWeightingsChange,
@@ -41,6 +42,7 @@ from tz_ps_models import (
     SeriesSupport,
     ValueKind,
     ValueType,
+    VersionId,
 )
 from tz_ps_models.expressions import AttributeKind
 
@@ -270,3 +272,30 @@ def test_a_mirror_a_publish_left_behind_takes_the_whole_commit(tmp_path: Path) -
     mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
     assert mirrored.snapshot_weightings == {"objective": (3.0,) * LONG}
     assert _series_of(mirrored, "p_max_pu") == tuple(float(i) for i in range(LONG))
+
+
+class TestReadingTheWeightingsOfAVersion:
+    """The read a page waits for before it asks for any chart, so it reads no component."""
+
+    def test_it_answers_what_the_version_holds(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        info = warehouse.update(KEY, _weigh(count), "weigh")
+
+        # Act, Assert
+        held = warehouse.read_snapshot_weightings(KEY, version_id=info.version_id)
+        assert held == {"objective": (3.0,) * count}
+
+    def test_it_answers_nothing_for_a_version_that_holds_none(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        assert warehouse.read_snapshot_weightings(KEY) == {}
+
+    def test_it_raises_for_an_unknown_version(self, warehouse: NetworkWarehouse) -> None:
+        with pytest.raises(VersionNotFoundError):
+            warehouse.read_snapshot_weightings(KEY, version_id=VersionId("unknown-version"))
+
+    def test_it_raises_for_an_unknown_network(self, warehouse: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            warehouse.read_snapshot_weightings(NetworkKey(project=KEY.project, name="absent"))

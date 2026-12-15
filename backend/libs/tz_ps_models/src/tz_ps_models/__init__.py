@@ -1,5 +1,6 @@
 import logging
 
+from tz_ps_models.build_years import CarriedAsset
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentChangeMark,
@@ -99,6 +100,8 @@ from tz_ps_models.expressions import (
 from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
+from tz_ps_models.framework_guide import FrameworkGuide
+from tz_ps_models.group_look import GroupLook
 from tz_ps_models.grouped_values import (
     MAXIMUM_EXPRESSIONS,
     TIME_KEY,
@@ -110,11 +113,13 @@ from tz_ps_models.grouped_values import (
     GroupedValues,
     GroupKey,
     GroupLimit,
+    NumberRow,
     OverTime,
     ReducedTime,
     TimeWindow,
     ValueFilter,
     ValueQuery,
+    build_value_query,
 )
 from tz_ps_models.job import (
     FailureReason,
@@ -123,7 +128,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
-from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure
+from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure, OnceCharge
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -223,16 +228,17 @@ from tz_ps_models.run_facts import (
 )
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_method import (
+    HAS_RESULTS,
     MethodAvailability,
     MethodPrecondition,
+    MethodWarning,
     MethodWrites,
     RunMethod,
 )
 from tz_ps_models.run_result import (
+    DUALS_NOT_REPORTED,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
-    PF_MAX_ERROR,
-    PF_NOT_CONVERGED,
     RESULTS_RUN_ID,
     SOLVE_TIME,
     CellRow,
@@ -246,6 +252,7 @@ from tz_ps_models.run_result import (
     build_constraint_dual_key,
     build_constraint_slack_key,
     build_constraint_value_key,
+    build_fix_applied_key,
     build_global_constraint_not_applied_key,
     list_global_constraint_names,
 )
@@ -262,7 +269,7 @@ from tz_ps_models.run_values import (
     RunValuesQuery,
     RunValueTable,
 )
-from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warnings
+from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
@@ -280,6 +287,7 @@ from tz_ps_models.series_table import (
 from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
+    SolveOptionChoice,
     SolveOptionCondition,
     SolveOptionGroup,
     SolveOptions,
@@ -337,6 +345,8 @@ __all__ = [
     "Panel",
     "PanelQuery",
     "ViewPreset",
+    "FrameworkGuide",
+    "GroupLook",
     "View",
     "ViewContent",
     "OBJECTIVE_FACT",
@@ -384,6 +394,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "CarriedAsset",
     "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",
@@ -437,6 +448,7 @@ __all__ = [
     "InvalidSolveParamsError",
     "SolveParamFailure",
     "SolveOption",
+    "SolveOptionChoice",
     "SolveOptionCondition",
     "SolveOptionGroup",
     "SolveOptions",
@@ -460,13 +472,16 @@ __all__ = [
     "UnknownMethodError",
     "MethodNotApplicableError",
     "MethodAvailability",
+    "HAS_RESULTS",
     "MethodPrecondition",
+    "MethodWarning",
     "MethodWrites",
     "RunMethod",
     "BuiltIn",
     "COMPONENTS_PLACEHOLDER",
     "MAX_FIGURE_ROWS",
     "Measure",
+    "OnceCharge",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
@@ -522,8 +537,7 @@ __all__ = [
     "RecordResult",
     "OBJECTIVE",
     "OBJECTIVE_CONSTANT",
-    "PF_MAX_ERROR",
-    "PF_NOT_CONVERGED",
+    "DUALS_NOT_REPORTED",
     "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
@@ -540,6 +554,7 @@ __all__ = [
     "FilterCondition",
     "FilterMatch",
     "GroupedSeries",
+    "NumberRow",
     "GroupedValues",
     "GroupKey",
     "GroupLimit",
@@ -548,6 +563,7 @@ __all__ = [
     "TimeWindow",
     "ValueFilter",
     "ValueQuery",
+    "build_value_query",
     "RunValueTable",
     "COMPONENT_KEY",
     "COMPONENT_TYPE_KEY",
@@ -559,10 +575,10 @@ __all__ = [
     "GlobalConstraintResult",
     "Dimension",
     "build_constraint_binding_key",
-    "build_run_warnings",
     "build_constraint_dual_key",
     "build_constraint_slack_key",
     "build_constraint_value_key",
+    "build_fix_applied_key",
     "build_global_constraint_not_applied_key",
     "list_global_constraint_names",
     "SERIES_COLUMNS",
@@ -597,7 +613,6 @@ __all__ = [
     "RunInput",
     "RunMeasurements",
     "RunWarning",
-    "RunWarningType",
     "RunTarget",
     "RunView",
     "HandoverInput",

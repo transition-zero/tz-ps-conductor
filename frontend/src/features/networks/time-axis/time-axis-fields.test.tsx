@@ -53,12 +53,14 @@ async function define(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(screen.getByRole("button", { name: "Define" }));
 }
 
-test("starts on None and says a time axis can be added later", () => {
+test("None says a time axis can be added later and sends none", async () => {
 	// Arrange
+	const user = userEvent.setup();
 	renderWithQuery(<Harness />);
+	const none = screen.getByRole("button", { name: "None" });
 
 	// Act
-	const none = screen.getByRole("button", { name: "None" });
+	await user.click(none);
 
 	// Assert
 	expect(none).toHaveAttribute("aria-pressed", "true");
@@ -415,15 +417,15 @@ test("an empty file says it holds no labels and draws no preview", async () => {
 	expect(screen.queryByRole("table")).toBeNull();
 });
 
-test("Define starts on next year for one year, hourly, and summarises it", async () => {
-	// Arrange
-	const user = userEvent.setup();
+test("starts on Define, next year for one year, hourly, and summarises it", () => {
+	// Act
 	renderWithQuery(<Harness />);
 
-	// Act
-	await define(user);
-
 	// Assert
+	expect(screen.getByRole("button", { name: "Define" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 	expect(screen.getByLabelText("Starts")).toHaveValue("2027-01-01T00:00");
 	expect(screen.getByRole("textbox", { name: "Length" })).toHaveValue("1");
 	expect(
@@ -438,10 +440,10 @@ test("Define starts on next year for one year, hourly, and summarises it", async
 	expect(validity.at(-1)).toBe(true);
 });
 
-test("hourly for 2027 yields 8,760 labels from 2027-01-01 00:00 to 2027-12-31 23:00", async () => {
+test("Define after None yields 8,760 hourly labels from 2027-01-01 00:00 to 2027-12-31 23:00", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	renderWithQuery(<Harness />);
+	renderWithQuery(<Harness initial={{ mode: "none" }} />);
 
 	// Act
 	await define(user);

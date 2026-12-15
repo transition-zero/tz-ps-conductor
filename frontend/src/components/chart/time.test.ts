@@ -9,6 +9,7 @@ import {
 	parseLabel,
 	parseLabels,
 	resolutionsFor,
+	shadedPositions,
 	timeQuery,
 } from "@/components/chart/time";
 
@@ -456,4 +457,24 @@ test("daily snapshots, and labels that are not dates, open on the whole period",
 	expect(openingWindow(daily("2019-01-01", 365))).toBeNull();
 	expect(openingWindow(["Peak", "Shoulder", "Off-peak"])).toBeNull();
 	expect(openingWindow([])).toBeNull();
+});
+
+const BUCKETED = [0, 4, 8].map((index) => ({ index, label: "" }));
+
+test("snapshots inside a bucket shade the part of it they fill", () => {
+	// Act
+	const shaded = shadedPositions(BUCKETED, 12, 5, 7);
+
+	// Assert
+	expect(shaded).toEqual([1.25, 1.75]);
+});
+
+test("snapshots past the shown positions are cut to them, and none shown shade nothing", () => {
+	// Act
+	const cut = shadedPositions(BUCKETED, 12, 10, 20);
+	const outside = shadedPositions(BUCKETED, 12, 12, 14);
+
+	// Assert
+	expect(cut).toEqual([2.5, 3]);
+	expect(outside).toBeUndefined();
 });

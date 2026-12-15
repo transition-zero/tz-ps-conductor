@@ -176,7 +176,9 @@ class GitBackend(_FileWarehouseBackend):
             workflows=workflows,
             views=json_view_warehouse.JsonViewWarehouse(root, networks),
             stop=networks.stop,
+            write_missing_version_aggregates=networks.write_missing_commit_aggregates,
         )
+        networks.write_missing_series_aggregates()
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
         return warehouse
@@ -232,6 +234,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
             workflows=workflows,
             views=JsonViewWarehouse(root, networks),
         )
+        networks.write_missing_series_aggregates()
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
         return warehouse

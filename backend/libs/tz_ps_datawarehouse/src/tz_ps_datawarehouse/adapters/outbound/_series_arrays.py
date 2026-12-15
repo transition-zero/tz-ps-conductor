@@ -12,6 +12,7 @@ from tz_ps_models import FloatArray, SeriesIdentity
 
 from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_view import PART_VALUE_COUNT
+from tz_ps_datawarehouse.errors import MisindexedValuesError
 
 if TYPE_CHECKING:
     import duckdb
@@ -51,7 +52,7 @@ def find_misindexed_series(
     )
 
 
-class MisindexedSeriesError(ValueError):
+class MisindexedSeriesError(MisindexedValuesError):
     """Parquet series whose timestep indexes are not ``0`` to ``count - 1`` once each.
 
     ``read_lengths`` counts the rows and a read puts each value at the place its index names,

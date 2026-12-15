@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from tz_ps_app.__main__ import MCP_PROXY_FAILED_EXIT_CODE, main
@@ -143,3 +147,67 @@ def test_the_proxy_names_the_loopback_hosts_when_the_host_is_refused(
     # Assert
     assert exited.value.code == MCP_PROXY_FAILED_EXIT_CODE
     assert "use 127.0.0.1, localhost or [::1]" in capsys.readouterr().err
+
+
+def _record_served_url(root: Path, url: str, pid: int) -> None:
+    state = root / "state"
+    state.mkdir(parents=True)
+    (state / "served-url.json").write_text(json.dumps({"url": url, "pid": pid}))
+
+
+def _use_port_8080(monkeypatch: pytest.MonkeyPatch, seen: list[str]) -> None:
+    monkeypatch.setenv(ENV_VAR, json.dumps({"http_server": {"port": 8080}}))
+    clear_dependencies()
+    monkeypatch.setattr("tz_ps_app.__main__.run_proxy", lambda url: seen.append(url))
+
+
+def test_the_proxy_uses_the_url_the_running_conductor_recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    seen: list[str] = []
+    _use_port_8080(monkeypatch, seen)
+    _record_served_url(tmp_path, "http://127.0.0.1:61234/", os.getpid())
+
+    # Act
+    main(["mcp", "--root", str(tmp_path)])
+
+    # Assert
+    assert seen == ["http://127.0.0.1:61234/api/mcp"]
+
+
+def test_the_proxy_ignores_a_record_whose_process_has_ended(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    seen: list[str] = []
+    _use_port_8080(monkeypatch, seen)
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])
+    ended.wait()
+    _record_served_url(tmp_path, "http://127.0.0.1:61234/", ended.pid)
+
+    # Act
+    main(["mcp", "--root", str(tmp_path)])
+
+    # Assert
+    assert seen == ["http://127.0.0.1:8080/api/mcp"]
+
+
+def test_the_proxy_on_its_own_port_reads_no_storage_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    seen: list[str] = []
+    document = {
+        "mcp": {"enabled": True, "own_port": True},
+        "storage": {"warehouse_kind": "NOT_A_KIND"},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+    monkeypatch.setattr("tz_ps_app.__main__.run_proxy", lambda url: seen.append(url))
+
+    # Act
+    main(["mcp"])
+
+    # Assert
+    assert seen == ["http://127.0.0.1:8081/api/mcp"]

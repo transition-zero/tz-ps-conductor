@@ -242,6 +242,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -298,7 +299,7 @@ const RENAME_NORTH = {
 	before: { name: "North" },
 };
 
-test("Compare · Draft lists what the draft adds, changes and removes, a rename as one removed and one added", async () => {
+test("Comparing the draft lists what the draft adds, changes and removes, a rename as one removed and one added", async () => {
 	// Arrange
 	seed({
 		entries: [
@@ -468,7 +469,7 @@ test("a draft that removes a name by cascade and renames another component onto 
 	expect(generators.queryByRole("button", { name: /added/ })).toBeNull();
 });
 
-test("Compare · Draft lists the custom constraints the draft adds, changes and removes", async () => {
+test("Comparing the draft lists the custom constraints the draft adds, changes and removes", async () => {
 	// Arrange
 	seed({
 		constraints: [

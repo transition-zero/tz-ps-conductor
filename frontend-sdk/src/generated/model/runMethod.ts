@@ -67,6 +67,8 @@ export interface RunMethod {
   writes: MethodWrites;
   /** Whether a run of the method reports an objective. */
   has_objective: boolean;
+  /** Whether a client lists the method to choose from. A run may still name a method that is not offered. */
+  is_offered: boolean;
   /** The options a run of the method may choose in `solve_params`, as list_framework_solve_options lists them. */
   options: SolveOption[];
 }

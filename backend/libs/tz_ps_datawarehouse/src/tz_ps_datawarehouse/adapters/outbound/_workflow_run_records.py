@@ -41,6 +41,10 @@ _SOLVE_PARAMS: Final = TypeAdapter(dict[str, dict[str, JsonValue]])
 
 _STEP_FIELDS: Final = frozenset(StepRecord.model_fields)
 
+_ITEM: Final = TypeAdapter(JsonValue)
+
+_GIVEN_VARIABLE_NAMES: Final = TypeAdapter(tuple[str, ...])
+
 
 def serialize_values(values: Mapping[str, JsonValue]) -> str:
     return _VALUES.dump_json(dict(values)).decode()
@@ -48,6 +52,14 @@ def serialize_values(values: Mapping[str, JsonValue]) -> str:
 
 def serialize_steps(steps: tuple[RequiredStep, ...]) -> str:
     return _STEPS.dump_json(steps).decode()
+
+
+def serialize_item(item: JsonValue) -> str | None:
+    return None if item is None else _ITEM.dump_json(item).decode()
+
+
+def serialize_given_variable_names(names: tuple[str, ...] | None) -> str | None:
+    return None if names is None else _GIVEN_VARIABLE_NAMES.dump_json(names).decode()
 
 
 def serialize_solve_params(solve_params: Mapping[str, Mapping[str, JsonValue]]) -> str:
@@ -64,6 +76,10 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
         solve_params=_SOLVE_PARAMS.validate_json(row.solve_params_json),
+        up_to_step_key=row.up_to_step_key,
+        from_run_id=row.from_run_id,
+        from_step_key=row.from_step_key,
+        given_variable_names=_parse_given_variable_names(row.given_variable_names_json),
     )
     return WorkflowRunRecord(
         run_id=row.run_id,
@@ -78,6 +94,10 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         outputs_used_at=parse_timestamp(row.outputs_used_at),
         outputs_deleted_at=parse_timestamp(row.outputs_deleted_at),
     )
+
+
+def _parse_given_variable_names(text: str | None) -> tuple[str, ...] | None:
+    return None if text is None else _GIVEN_VARIABLE_NAMES.validate_json(text)
 
 
 def build_saved_step_output(row: Row[Any]) -> SavedStepOutput:
@@ -151,6 +171,10 @@ def _build_comparable(request: WorkflowRunRequest) -> tuple[object, ...]:
         _build_sorted(serialize_values(request.values)),
         _build_sorted(serialize_steps(request.steps)),
         _build_sorted(serialize_solve_params(request.solve_params)),
+        request.up_to_step_key,
+        request.from_run_id,
+        request.from_step_key,
+        request.given_variable_names,
     )
 
 
@@ -172,10 +196,14 @@ def parse_step_or_none(row: Row[Any]) -> StepRecord | None:
     the listing."""
     fields = {field: value for field, value in row._mapping.items() if field in _STEP_FIELDS}
     try:
-        return StepRecord.model_validate(fields)
+        return StepRecord.model_validate({**fields, "item": _parse_item(row.item)})
     except ValidationError:
         logger.error("workflow run %r has an unreadable step: %s", row.run_id, fields)
         return None
+
+
+def _parse_item(text: str | None) -> JsonValue:
+    return None if text is None else _ITEM.validate_json(text)
 
 
 def log_refused_end(

@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from tz_ps_http import routes
@@ -22,18 +22,18 @@ def _hash_of(name: str) -> str:
     return figure.hash_definition()
 
 
-def _read_figures(client: httpx.Client, framework: str) -> httpx.Response:
+def _read_figures(client: httpx2.Client, framework: str) -> httpx2.Response:
     return client.get(f"/frameworks/{framework}/figures")
 
 
 def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
-    client: httpx.Client,
+    client: httpx2.Client,
 ) -> None:
     # Act
     response = _read_figures(client, "pypsa")
 
     # Assert
-    assert response.status_code == httpx.codes.OK, response.text
+    assert response.status_code == httpx2.codes.OK, response.text
     assert response.headers["content-type"].startswith("application/json")
     assert response.json() == {
         "figures": [
@@ -91,7 +91,7 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
     }
 
 
-def test_the_figures_read_answers_304_for_the_etag_it_served(client: httpx.Client) -> None:
+def test_the_figures_read_answers_304_for_the_etag_it_served(client: httpx2.Client) -> None:
     # Arrange
     served = _read_figures(client, "pypsa")
 
@@ -101,7 +101,7 @@ def test_the_figures_read_answers_304_for_the_etag_it_served(client: httpx.Clien
     )
 
     # Assert
-    assert again.status_code == httpx.codes.NOT_MODIFIED, again.text
+    assert again.status_code == httpx2.codes.NOT_MODIFIED, again.text
     assert again.headers["Cache-Control"] == "no-cache"
 
 
@@ -113,7 +113,7 @@ def test_a_reworded_expression_answers_the_body_again_for_the_etag_it_served(
     and its place stay, so an ETag over the names alone fails this."""
     # Arrange
     served = in_process_client.get(_FIGURES_URL)
-    assert served.status_code == httpx.codes.OK, served.text
+    assert served.status_code == httpx2.codes.OK, served.text
     reworded: list[Figure] = [replace(FIGURES[0], expression="sum(0)"), *FIGURES[1:]]
     monkeypatch.setattr(routes, "list_framework_figures", lambda framework: reworded)
 
@@ -121,18 +121,18 @@ def test_a_reworded_expression_answers_the_body_again_for_the_etag_it_served(
     again = in_process_client.get(_FIGURES_URL, headers={"If-None-Match": served.headers["ETag"]})
 
     # Assert
-    assert again.status_code == httpx.codes.OK, again.text
+    assert again.status_code == httpx2.codes.OK, again.text
     assert again.headers["ETag"] != served.headers["ETag"]
     answered = again.json()["figures"]
     assert [held["name"] for held in answered] == [figure.name for figure in FIGURES]
     assert answered[0]["expression"] == "sum(0)"
 
 
-def test_a_framework_this_deployment_has_not_installed_is_a_404(client: httpx.Client) -> None:
+def test_a_framework_this_deployment_has_not_installed_is_a_404(client: httpx2.Client) -> None:
     # Act
     response = _read_figures(client, "nonesuch")
 
     # Assert
-    assert response.status_code == httpx.codes.NOT_FOUND, response.text
+    assert response.status_code == httpx2.codes.NOT_FOUND, response.text
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["type"].endswith("/framework-not-found")

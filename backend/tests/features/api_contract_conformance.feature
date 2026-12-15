@@ -20,6 +20,9 @@ Feature: The running API matches the published contract
   Scenario: Every response status the app describes is published
     Then every status code the app describes is documented by the contract
 
+  Scenario: Every success body's media types are the app's
+    Then each documented success body has the media types the app gives it
+
   Scenario: Every required field of a success body is present
     Then each documented success body requires the fields the contract requires
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,38 @@ def _held_process(reader: GitReader) -> subprocess.Popen[bytes]:
     return process
 
 
+def _record_the_starting_threads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The name of the thread that starts each child process while the test runs."""
+    names: list[str] = []
+    start = subprocess.Popen
+
+    def record(*arguments: Any, **named: Any) -> subprocess.Popen[Any]:
+        names.append(threading.current_thread().name)
+        return start(*arguments, **named)
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+    return names
+
+
+class TestTheSharedProcessTakesNoCallerSPriority:
+    """On Linux a child process takes the nice value of the thread that starts it, and that
+    value belongs to the thread. A background job runs its part at the lowest priority, so a
+    reader it started would answer every request there."""
+
+    def test_the_reader_starts_its_process_on_the_starter_thread(
+        self, repo: Path, reader: GitReader, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        _run_git_elsewhere(repo, "update-ref", _REF, _commit(repo, b"one"))
+        names = _record_the_starting_threads(monkeypatch)
+
+        # Act
+        _git.find_ref_sha(repo, _REF, reader=reader)
+
+        # Assert
+        assert names == ["git-process-starter_0"]
+
+
 class TestTheReaderSeesWhatAnotherProcessWrites:
     def test_a_ref_moved_after_the_reader_started_reads_as_its_new_commit(
         self, repo: Path, reader: GitReader
@@ -130,6 +163,23 @@ class TestTheReaderSeesWhatAnotherProcessWrites:
         # Assert
         assert packed_refs.stat().st_size == size
         assert _git.find_ref_sha(repo, _REF, reader=reader) == second
+
+
+class TestTheSizeOfAnObject:
+    def test_it_is_the_size_the_object_holds(self, repo: Path, reader: GitReader) -> None:
+        # Arrange
+        commit_sha = _commit(repo, b"one")
+        (entry,) = [
+            found
+            for found in _git.list_tree_entries(repo, commit_sha, reader=reader)
+            if found.name == "doc.json"
+        ]
+
+        # Act, Assert
+        assert reader.find_object_size(entry.sha) == 3
+
+    def test_a_missing_object_is_none(self, repo: Path, reader: GitReader) -> None:
+        assert reader.find_object_size("0" * 40) is None
 
 
 class TestAnAbsentNameReadsAsItDidWithoutTheReader:

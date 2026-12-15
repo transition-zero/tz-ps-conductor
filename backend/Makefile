@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check member-lists member-lists-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-metadata-check release-sbom release-smoke serve template-references template-references-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -119,6 +119,13 @@ template-references:
 template-references-check:
 	uv run python -m ci_scripts.compute_template_references --check
 
+# Run after adding or removing a package under libs/.
+member-lists:
+	uv run --no-project python ci_scripts/generate_member_lists.py
+
+member-lists-check:
+	uv run --no-project python ci_scripts/generate_member_lists.py --check
+
 release-manifest:
 	uv run python ci_scripts/generate_release_manifest.py
 
@@ -133,6 +140,19 @@ release:
 	rm -rf build/release
 	uv run python ci_scripts/generate_release_manifest.py --stage build/release --version '$(VERSION)'
 	uv build build/release
+
+# Checks that the metadata of the wheel and sdist `make release` built is what PyPI
+# accepts. twine does not render a Markdown README.
+release-metadata-check:
+	uv run twine check --strict build/release/dist/*
+
+# Writes the wheel's CycloneDX SBOM to build/release/sbom/, from uv.lock and the frontend's
+# lock. Not into dist/: PyPI takes every file there, and twine refuses a .cdx.json.
+release-sbom:
+	$(if $(VERSION),,$(error VERSION is required, e.g. make release-sbom VERSION=0.1.0))
+	$(if $(filter 1,$(words $(wildcard build/release/dist/*.whl))),,$(error expected one wheel in build/release/dist; run `make release` first))
+	mkdir -p build/release/sbom
+	uv run python ci_scripts/sbom.py wheel --version '$(VERSION)' --output 'build/release/sbom/$(notdir $(wildcard build/release/dist/*.whl)).cdx.json'
 
 release-smoke:
 	uv run python ci_scripts/smoke_test_wheel.py build/release/dist

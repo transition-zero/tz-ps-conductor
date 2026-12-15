@@ -45,6 +45,7 @@ import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
@@ -88,6 +89,7 @@ let runRequests: number;
 let projectReads: number;
 
 beforeEach(() => {
+	overviewReads();
 	projects = [
 		getGetProjectResponseMock({ name: "Taken", network_count: 0 }),
 		getGetProjectResponseMock({ name: "Aurelia", network_count: 3 }),
@@ -520,7 +522,8 @@ async function openRenameFromMenu() {
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	);
-	return screen.findByRole("textbox", { name: "Project name" });
+	const dialog = await screen.findByRole("dialog", { name: "Rename project" });
+	return within(dialog).getByRole("textbox", { name: "Name" });
 }
 
 async function renameTo(name: string) {
@@ -530,7 +533,7 @@ async function renameTo(name: string) {
 	return input;
 }
 
-test("Rename… in the ⋯ opens the title's editor with the name selected, and keeps focus there once the menu closes", async () => {
+test("Rename… in the ⋯ opens Rename project with the name selected, offers Rename only for a new name, and Cancel sends nothing", async () => {
 	// Arrange
 	let saves = 0;
 	server.use(
@@ -545,13 +548,25 @@ test("Rename… in the ⋯ opens the title's editor with the name selected, and 
 	const input = (await openRenameFromMenu()) as HTMLInputElement;
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-	expect(input).toBeInTheDocument();
-	expect(input).toHaveFocus();
+	const dialog = within(screen.getByRole("dialog", { name: "Rename project" }));
+	const submit = dialog.getByRole("button", { name: "Rename" });
+	await waitFor(() => expect(input).toHaveFocus());
 	expect(input).toHaveValue("Aurelia");
 	expect([input.selectionStart, input.selectionEnd]).toEqual([0, 7]);
-	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(submit).toBeDisabled();
+	await userEvent.clear(input);
+	await userEvent.type(input, "   ");
+	expect(submit).toBeDisabled();
+	await userEvent.type(input, "Aurelia v2");
+	expect(submit).toBeEnabled();
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull(),
+	);
+	expect(
+		screen.getByRole("button", { name: "Actions for Aurelia" }),
+	).toHaveFocus();
 	expect(saves).toBe(0);
 });
 
@@ -597,7 +612,8 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia v2" }),
 	).toBeVisible();
-	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Rename project" })).toBeNull();
+	expect(await screen.findByText("Renamed to Aurelia v2")).toBeVisible();
 	await screen.findByRole("grid", { name: "Networks" });
 	expect(
 		afterRename.filter((path) => /\/projects\/Aurelia(\/|$)/.test(path)),
@@ -752,7 +768,7 @@ test("a project rename tells the person of each network's draft that stayed unde
 	expect(stored("Aurelia v2", "B")).toBeUndefined();
 });
 
-test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
+test("a name already taken from the ⋯ keeps Rename project open with the server's word", async () => {
 	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -762,10 +778,12 @@ test("a name already taken from the ⋯ keeps the title's editor open with the s
 	const { router } = await openPage();
 
 	// Act
-	await renameTo("Taken");
+	const input = await renameTo("Taken");
 
 	// Assert
-	const input = await screen.findByRole("textbox", { name: "Project name" });
+	expect(
+		screen.getByRole("dialog", { name: "Rename project" }),
+	).toBeInTheDocument();
 	await waitFor(() =>
 		expect(input).toHaveAccessibleDescription(
 			"A project of that name already exists.",
@@ -1188,6 +1206,41 @@ test("a project whose own read answers 404 shows Not found", async () => {
 	expect(await screen.findByText("Page not found")).toBeVisible();
 });
 
+test("a project read that fails shows the page's error inside the shell, and Try again reads it again", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getGetProjectMockHandler(() => {
+			if (failing) throw problem(500, "The warehouse is down.");
+			return getGetProjectResponseMock({ name: "Aurelia" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
+	const alert = await screen.findByRole("alert");
+
+	// Assert
+	expect(
+		within(alert).getByRole("heading", {
+			name: "This page could not be loaded",
+		}),
+	).toBeVisible();
+	expect(alert).toHaveTextContent("The warehouse is down.");
+	expect(within(alert).getByRole("link", { name: "Go to Home" })).toBeVisible();
+	expect(screen.getByRole("banner")).toBeVisible();
+
+	// Act
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Aurelia", level: 1 }),
+	).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("while the project is read, nothing offers to make a network in it", async () => {
 	// Arrange
 	const { router, queryClient } = await renderWithRouter({
@@ -1309,7 +1362,7 @@ test("a failed read of the networks shows the server's detail alone in place of 
 	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
 	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
 	expect(screen.queryByText("Could not load networks")).toBeNull();
-	expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 	).toBeVisible();
@@ -1428,6 +1481,7 @@ test("a network imported into an empty project goes with it when the project is 
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: available,
 			network_files: {
 				...available,
@@ -1483,7 +1537,7 @@ test("Import from New network's menu opens with this project chosen", async () =
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a file…" }),
+		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 
 	// Assert

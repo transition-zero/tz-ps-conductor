@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.query_body import QueryBody
+from tz_ps_models.query_body import WindowedQueryBody
 from tz_ps_models.types import StorableText, validate_storable_text
 
 MAXIMUM_PANELS = 40
@@ -38,7 +38,7 @@ ViewName = Annotated[
 ]
 
 
-class PanelQuery(QueryBody):
+class PanelQuery(WindowedQueryBody):
     model_config = ConfigDict(frozen=True)
 
     component_type: Annotated[str, Field(min_length=1)] | None = None

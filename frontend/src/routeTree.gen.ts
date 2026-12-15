@@ -19,6 +19,7 @@ import { Route as ShellProjectsProjectNetworksNameRouteImport } from './routes/_
 import { Route as ShellProjectsProjectNetworksNameIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/index'
 import { Route as ShellProjectsProjectNetworksNameMapRouteImport } from './routes/_shell/projects/$project/networks/$name/map'
 import { Route as ShellProjectsProjectNetworksNameSolveRouteImport } from './routes/_shell/projects/$project/networks/$name/solve'
+import { Route as ShellProjectsProjectNetworksNameStatisticsRouteImport } from './routes/_shell/projects/$project/networks/$name/statistics'
 import { Route as ShellProjectsProjectNetworksNameComponentsIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/components/index'
 import { Route as ShellProjectsProjectNetworksNameComponentsTypeRouteImport } from './routes/_shell/projects/$project/networks/$name/components/$type'
 import { Route as ShellProjectsProjectNetworksNameVersionsIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/versions/index'
@@ -28,6 +29,7 @@ import { Route as ShellProjectsProjectNetworksNameVisualisationDashboardRouteImp
 import { Route as ShellProjectsProjectNetworksNameComponentsTypeSeriesRouteImport } from './routes/_shell/projects/$project/networks/$name/components/$type_/series'
 import { Route as ShellProjectsProjectNetworksNameVersionsVersionIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/versions/$version/index'
 import { Route as ShellProjectsProjectNetworksNameVersionsVersionMapRouteImport } from './routes/_shell/projects/$project/networks/$name/versions/$version/map'
+import { Route as ShellProjectsProjectNetworksNameVersionsVersionStatisticsRouteImport } from './routes/_shell/projects/$project/networks/$name/versions/$version/statistics'
 import { Route as ShellProjectsProjectNetworksNameVersionsVersionVisualisationRouteImport } from './routes/_shell/projects/$project/networks/$name/versions/$version/visualisation'
 import { Route as ShellProjectsProjectNetworksNameVersionsVersionComponentsIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/versions/$version/components/index'
 import { Route as ShellProjectsProjectNetworksNameVersionsVersionComponentsTypeRouteImport } from './routes/_shell/projects/$project/networks/$name/versions/$version/components/$type'
@@ -91,6 +93,12 @@ const ShellProjectsProjectNetworksNameSolveRoute =
     path: '/solve',
     getParentRoute: () => ShellProjectsProjectNetworksNameRoute,
   } as any)
+const ShellProjectsProjectNetworksNameStatisticsRoute =
+  ShellProjectsProjectNetworksNameStatisticsRouteImport.update({
+    id: '/statistics',
+    path: '/statistics',
+    getParentRoute: () => ShellProjectsProjectNetworksNameRoute,
+  } as any)
 const ShellProjectsProjectNetworksNameComponentsIndexRoute =
   ShellProjectsProjectNetworksNameComponentsIndexRouteImport.update({
     id: '/components/',
@@ -143,6 +151,12 @@ const ShellProjectsProjectNetworksNameVersionsVersionMapRoute =
   ShellProjectsProjectNetworksNameVersionsVersionMapRouteImport.update({
     id: '/map',
     path: '/map',
+    getParentRoute: () => ShellProjectsProjectNetworksNameVersionsVersionRoute,
+  } as any)
+const ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute =
+  ShellProjectsProjectNetworksNameVersionsVersionStatisticsRouteImport.update({
+    id: '/statistics',
+    path: '/statistics',
     getParentRoute: () => ShellProjectsProjectNetworksNameVersionsVersionRoute,
   } as any)
 const ShellProjectsProjectNetworksNameVersionsVersionVisualisationRoute =
@@ -227,6 +241,7 @@ export interface FileRoutesByFullPath {
   '/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameRouteWithChildren
   '/projects/$project/networks/$name/map': typeof ShellProjectsProjectNetworksNameMapRoute
   '/projects/$project/networks/$name/solve': typeof ShellProjectsProjectNetworksNameSolveRoute
+  '/projects/$project/networks/$name/statistics': typeof ShellProjectsProjectNetworksNameStatisticsRoute
   '/projects/$project/networks/$name/': typeof ShellProjectsProjectNetworksNameIndexRoute
   '/projects/$project/networks/$name/components/$type': typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
   '/projects/$project/networks/$name/versions/$version': typeof ShellProjectsProjectNetworksNameVersionsVersionRouteWithChildren
@@ -236,6 +251,7 @@ export interface FileRoutesByFullPath {
   '/projects/$project/networks/$name/visualisation/': typeof ShellProjectsProjectNetworksNameVisualisationIndexRoute
   '/projects/$project/networks/$name/components/$type/series': typeof ShellProjectsProjectNetworksNameComponentsTypeSeriesRoute
   '/projects/$project/networks/$name/versions/$version/map': typeof ShellProjectsProjectNetworksNameVersionsVersionMapRoute
+  '/projects/$project/networks/$name/versions/$version/statistics': typeof ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute
   '/projects/$project/networks/$name/versions/$version/visualisation': typeof ShellProjectsProjectNetworksNameVersionsVersionVisualisationRouteWithChildren
   '/projects/$project/networks/$name/versions/$version/': typeof ShellProjectsProjectNetworksNameVersionsVersionIndexRoute
   '/projects/$project/networks/$name/versions/$version/components/$type': typeof ShellProjectsProjectNetworksNameVersionsVersionComponentsTypeRoute
@@ -254,6 +270,7 @@ export interface FileRoutesByTo {
   '/projects/$project': typeof ShellProjectsProjectIndexRoute
   '/projects/$project/networks/$name/map': typeof ShellProjectsProjectNetworksNameMapRoute
   '/projects/$project/networks/$name/solve': typeof ShellProjectsProjectNetworksNameSolveRoute
+  '/projects/$project/networks/$name/statistics': typeof ShellProjectsProjectNetworksNameStatisticsRoute
   '/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameIndexRoute
   '/projects/$project/networks/$name/components/$type': typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
   '/projects/$project/networks/$name/visualisation/$dashboard': typeof ShellProjectsProjectNetworksNameVisualisationDashboardRouteWithChildren
@@ -262,6 +279,7 @@ export interface FileRoutesByTo {
   '/projects/$project/networks/$name/visualisation': typeof ShellProjectsProjectNetworksNameVisualisationIndexRoute
   '/projects/$project/networks/$name/components/$type/series': typeof ShellProjectsProjectNetworksNameComponentsTypeSeriesRoute
   '/projects/$project/networks/$name/versions/$version/map': typeof ShellProjectsProjectNetworksNameVersionsVersionMapRoute
+  '/projects/$project/networks/$name/versions/$version/statistics': typeof ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute
   '/projects/$project/networks/$name/versions/$version': typeof ShellProjectsProjectNetworksNameVersionsVersionIndexRoute
   '/projects/$project/networks/$name/versions/$version/components/$type': typeof ShellProjectsProjectNetworksNameVersionsVersionComponentsTypeRoute
   '/projects/$project/networks/$name/versions/$version/visualisation/$dashboard': typeof ShellProjectsProjectNetworksNameVersionsVersionVisualisationDashboardRouteWithChildren
@@ -282,6 +300,7 @@ export interface FileRoutesById {
   '/_shell/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameRouteWithChildren
   '/_shell/projects/$project/networks/$name/map': typeof ShellProjectsProjectNetworksNameMapRoute
   '/_shell/projects/$project/networks/$name/solve': typeof ShellProjectsProjectNetworksNameSolveRoute
+  '/_shell/projects/$project/networks/$name/statistics': typeof ShellProjectsProjectNetworksNameStatisticsRoute
   '/_shell/projects/$project/networks/$name/': typeof ShellProjectsProjectNetworksNameIndexRoute
   '/_shell/projects/$project/networks/$name/components/$type': typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
   '/_shell/projects/$project/networks/$name/versions/$version': typeof ShellProjectsProjectNetworksNameVersionsVersionRouteWithChildren
@@ -291,6 +310,7 @@ export interface FileRoutesById {
   '/_shell/projects/$project/networks/$name/visualisation/': typeof ShellProjectsProjectNetworksNameVisualisationIndexRoute
   '/_shell/projects/$project/networks/$name/components/$type_/series': typeof ShellProjectsProjectNetworksNameComponentsTypeSeriesRoute
   '/_shell/projects/$project/networks/$name/versions/$version/map': typeof ShellProjectsProjectNetworksNameVersionsVersionMapRoute
+  '/_shell/projects/$project/networks/$name/versions/$version/statistics': typeof ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute
   '/_shell/projects/$project/networks/$name/versions/$version/visualisation': typeof ShellProjectsProjectNetworksNameVersionsVersionVisualisationRouteWithChildren
   '/_shell/projects/$project/networks/$name/versions/$version/': typeof ShellProjectsProjectNetworksNameVersionsVersionIndexRoute
   '/_shell/projects/$project/networks/$name/versions/$version/components/$type': typeof ShellProjectsProjectNetworksNameVersionsVersionComponentsTypeRoute
@@ -312,6 +332,7 @@ export interface FileRouteTypes {
     | '/projects/$project/networks/$name'
     | '/projects/$project/networks/$name/map'
     | '/projects/$project/networks/$name/solve'
+    | '/projects/$project/networks/$name/statistics'
     | '/projects/$project/networks/$name/'
     | '/projects/$project/networks/$name/components/$type'
     | '/projects/$project/networks/$name/versions/$version'
@@ -321,6 +342,7 @@ export interface FileRouteTypes {
     | '/projects/$project/networks/$name/visualisation/'
     | '/projects/$project/networks/$name/components/$type/series'
     | '/projects/$project/networks/$name/versions/$version/map'
+    | '/projects/$project/networks/$name/versions/$version/statistics'
     | '/projects/$project/networks/$name/versions/$version/visualisation'
     | '/projects/$project/networks/$name/versions/$version/'
     | '/projects/$project/networks/$name/versions/$version/components/$type'
@@ -339,6 +361,7 @@ export interface FileRouteTypes {
     | '/projects/$project'
     | '/projects/$project/networks/$name/map'
     | '/projects/$project/networks/$name/solve'
+    | '/projects/$project/networks/$name/statistics'
     | '/projects/$project/networks/$name'
     | '/projects/$project/networks/$name/components/$type'
     | '/projects/$project/networks/$name/visualisation/$dashboard'
@@ -347,6 +370,7 @@ export interface FileRouteTypes {
     | '/projects/$project/networks/$name/visualisation'
     | '/projects/$project/networks/$name/components/$type/series'
     | '/projects/$project/networks/$name/versions/$version/map'
+    | '/projects/$project/networks/$name/versions/$version/statistics'
     | '/projects/$project/networks/$name/versions/$version'
     | '/projects/$project/networks/$name/versions/$version/components/$type'
     | '/projects/$project/networks/$name/versions/$version/visualisation/$dashboard'
@@ -366,6 +390,7 @@ export interface FileRouteTypes {
     | '/_shell/projects/$project/networks/$name'
     | '/_shell/projects/$project/networks/$name/map'
     | '/_shell/projects/$project/networks/$name/solve'
+    | '/_shell/projects/$project/networks/$name/statistics'
     | '/_shell/projects/$project/networks/$name/'
     | '/_shell/projects/$project/networks/$name/components/$type'
     | '/_shell/projects/$project/networks/$name/versions/$version'
@@ -375,6 +400,7 @@ export interface FileRouteTypes {
     | '/_shell/projects/$project/networks/$name/visualisation/'
     | '/_shell/projects/$project/networks/$name/components/$type_/series'
     | '/_shell/projects/$project/networks/$name/versions/$version/map'
+    | '/_shell/projects/$project/networks/$name/versions/$version/statistics'
     | '/_shell/projects/$project/networks/$name/versions/$version/visualisation'
     | '/_shell/projects/$project/networks/$name/versions/$version/'
     | '/_shell/projects/$project/networks/$name/versions/$version/components/$type'
@@ -462,6 +488,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellProjectsProjectNetworksNameSolveRouteImport
       parentRoute: typeof ShellProjectsProjectNetworksNameRoute
     }
+    '/_shell/projects/$project/networks/$name/statistics': {
+      id: '/_shell/projects/$project/networks/$name/statistics'
+      path: '/statistics'
+      fullPath: '/projects/$project/networks/$name/statistics'
+      preLoaderRoute: typeof ShellProjectsProjectNetworksNameStatisticsRouteImport
+      parentRoute: typeof ShellProjectsProjectNetworksNameRoute
+    }
     '/_shell/projects/$project/networks/$name/components/': {
       id: '/_shell/projects/$project/networks/$name/components/'
       path: '/components'
@@ -523,6 +556,13 @@ declare module '@tanstack/react-router' {
       path: '/map'
       fullPath: '/projects/$project/networks/$name/versions/$version/map'
       preLoaderRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionMapRouteImport
+      parentRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionRoute
+    }
+    '/_shell/projects/$project/networks/$name/versions/$version/statistics': {
+      id: '/_shell/projects/$project/networks/$name/versions/$version/statistics'
+      path: '/statistics'
+      fullPath: '/projects/$project/networks/$name/versions/$version/statistics'
+      preLoaderRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionStatisticsRouteImport
       parentRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionRoute
     }
     '/_shell/projects/$project/networks/$name/versions/$version/visualisation': {
@@ -619,6 +659,7 @@ const ShellProjectsProjectNetworksNameVersionsVersionVisualisationRouteWithChild
 
 interface ShellProjectsProjectNetworksNameVersionsVersionRouteChildren {
   ShellProjectsProjectNetworksNameVersionsVersionMapRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionMapRoute
+  ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute
   ShellProjectsProjectNetworksNameVersionsVersionVisualisationRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionVisualisationRouteWithChildren
   ShellProjectsProjectNetworksNameVersionsVersionIndexRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionIndexRoute
   ShellProjectsProjectNetworksNameVersionsVersionComponentsTypeRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionComponentsTypeRoute
@@ -630,6 +671,8 @@ const ShellProjectsProjectNetworksNameVersionsVersionRouteChildren: ShellProject
   {
     ShellProjectsProjectNetworksNameVersionsVersionMapRoute:
       ShellProjectsProjectNetworksNameVersionsVersionMapRoute,
+    ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute:
+      ShellProjectsProjectNetworksNameVersionsVersionStatisticsRoute,
     ShellProjectsProjectNetworksNameVersionsVersionVisualisationRoute:
       ShellProjectsProjectNetworksNameVersionsVersionVisualisationRouteWithChildren,
     ShellProjectsProjectNetworksNameVersionsVersionIndexRoute:
@@ -665,6 +708,7 @@ const ShellProjectsProjectNetworksNameVisualisationDashboardRouteWithChildren =
 interface ShellProjectsProjectNetworksNameRouteChildren {
   ShellProjectsProjectNetworksNameMapRoute: typeof ShellProjectsProjectNetworksNameMapRoute
   ShellProjectsProjectNetworksNameSolveRoute: typeof ShellProjectsProjectNetworksNameSolveRoute
+  ShellProjectsProjectNetworksNameStatisticsRoute: typeof ShellProjectsProjectNetworksNameStatisticsRoute
   ShellProjectsProjectNetworksNameIndexRoute: typeof ShellProjectsProjectNetworksNameIndexRoute
   ShellProjectsProjectNetworksNameComponentsTypeRoute: typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
   ShellProjectsProjectNetworksNameVersionsVersionRoute: typeof ShellProjectsProjectNetworksNameVersionsVersionRouteWithChildren
@@ -681,6 +725,8 @@ const ShellProjectsProjectNetworksNameRouteChildren: ShellProjectsProjectNetwork
       ShellProjectsProjectNetworksNameMapRoute,
     ShellProjectsProjectNetworksNameSolveRoute:
       ShellProjectsProjectNetworksNameSolveRoute,
+    ShellProjectsProjectNetworksNameStatisticsRoute:
+      ShellProjectsProjectNetworksNameStatisticsRoute,
     ShellProjectsProjectNetworksNameIndexRoute:
       ShellProjectsProjectNetworksNameIndexRoute,
     ShellProjectsProjectNetworksNameComponentsTypeRoute:

@@ -16,12 +16,13 @@ Feature: Checking a network's derived values as they are typed
       """
       {
         "derived_values": [
-          {"name": "fine", "problems": []},
+          {"name": "fine", "problems": [], "unit": "MWh"},
           {
             "name": "shape",
             "problems": [
               {"severity": "error", "message": "`supply` takes components, or nothing for all of them.", "position": 0, "end": 19}
-            ]
+            ],
+            "unit": null
           }
         ]
       }
@@ -80,7 +81,7 @@ Feature: Checking a network's derived values as they are typed
     Then the API answers 200
     And the derived values check reports
       """
-      {"derived_values": [{"name": "set", "problems": []}]}
+      {"derived_values": [{"name": "set", "problems": [], "unit": null}]}
       """
     When the derived values of the network are replaced with [{"name": "set", "expression": "sum(Generator.p_set)"}]
     Then the API answers 200

@@ -78,10 +78,10 @@ export interface TimestepsSliceWrite {
   authoring_step?: AuthoringStep | null;
   /**
      * What the version answered holds that a solve may not expect.
-     * `part-year-investment`, located at `snapshot_weightings.objective`: the
-     * objective weighting sums to less than a year's 8760 hours while a
-     * component holds an `overnight_cost`, so a solve charges that cost for
-     * those hours only.
+     * `part-year-investment`, located at `snapshot_weightings.<name>`, the
+     * weighting that counts money: it sums to less than a year's 8760 hours
+     * while a component holds an investment cost that the framework charges
+     * for those hours only.
      */
   warnings: WriteWarning[];
 }

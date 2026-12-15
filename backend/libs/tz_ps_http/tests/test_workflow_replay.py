@@ -20,7 +20,7 @@ from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_testing.workflow_runs import WIND_MW
+from tz_ps_testing.workflow_runs import WIND_MW, build_ten_years_workflow
 from tz_ps_testing.workflow_steps import Fuel, get_fuel, remove_components
 from tz_ps_workflow import (
     All,
@@ -28,6 +28,7 @@ from tz_ps_workflow import (
     Equal,
     LoopBody,
     LoopInput,
+    LoopItem,
     Not,
     Output,
     PassNumber,
@@ -45,8 +46,10 @@ from tz_ps_workflow.steps import (
     Set,
     calculate,
     check_predicate,
+    list_years,
     load,
     save,
+    slice_year,
     solve,
     update_component,
     update_constraint,
@@ -190,6 +193,23 @@ def _replay(workflow: Workflow) -> WorkflowForm:
     return build_workflow_form(build_workflow(form)._graph)
 
 
+def _build_for_each_with_the_start_by_default() -> Workflow:
+    """A loop over a list whose first pass reads the step before it, so the form leaves the
+    start out and the replay must put the same one back."""
+    return (
+        Workflow("years-by-default")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("years-of-base", list_years, Output("load"))
+        .add_step("load-again", load, Var("base"))
+        .add_for_each(
+            "years",
+            items=Output("years-of-base"),
+            body=LoopBody().add_step("cut-year", slice_year, LoopInput(), year=LoopItem()),
+        )
+    )
+
+
 @pytest.mark.parametrize(
     "build",
     [
@@ -197,8 +217,17 @@ def _replay(workflow: Workflow) -> WorkflowForm:
         _build_every_marker,
         _build_loop_arithmetic,
         _build_enum_variable,
+        build_ten_years_workflow,
+        _build_for_each_with_the_start_by_default,
     ],
-    ids=["raise-gas", "every-marker", "loop-arithmetic", "enum-variable"],
+    ids=[
+        "raise-gas",
+        "every-marker",
+        "loop-arithmetic",
+        "enum-variable",
+        "ten-years",
+        "for-each-start-by-default",
+    ],
 )
 def test_a_form_replays_into_a_workflow_whose_form_is_equal(build: object) -> None:
     workflow = build()  # type: ignore[operator]

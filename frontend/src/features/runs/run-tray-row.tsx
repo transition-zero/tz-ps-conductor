@@ -2,19 +2,21 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { Elapsed, useDuration } from "@/components/elapsed";
-import { TrayRow } from "@/components/tray-row";
+import {
+	TrayRow,
+	TrayRowSpinner,
+	trayRowActionClassName,
+} from "@/components/tray-row";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import { useFailureWords } from "@/features/runs/use-failure-words";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { isInFlight, isPartlyConverged } from "@/features/runs/utils";
 import { useRelativeTime } from "@/lib/relative-time";
-import { cn } from "@/lib/utils";
-import { Button, buttonVariants } from "@/ui/button";
 import {
 	CircleAlertIcon,
 	CircleCheckIcon,
 	CircleDashedIcon,
-	Loader2Icon,
+	CircleSlashIcon,
 } from "@/ui/icons";
 
 export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
@@ -36,13 +38,7 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 			to="/projects/$project/networks/$name/solve"
 			params={{ project: network.project, name: network.name }}
 			search={{ run: run.id }}
-			// Without cn the base's transparent border outranks the outline's.
-			className={cn(
-				buttonVariants({
-					variant: run.status === "succeeded" ? "default" : "outline",
-					size: "sm",
-				}),
-			)}
+			className={trayRowActionClassName}
 			onClick={(event) => {
 				// A modified click opens the run elsewhere and leaves this page as it is.
 				if (
@@ -52,18 +48,13 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 					event.button !== 0
 				)
 					return;
-				if (!isInFlight(run)) dismissRuns([run.id]);
 				onView();
 			}}
 		>
 			{t`View`}
 		</Link>
 	);
-	const dismiss = (
-		<Button variant="ghost" size="sm" onClick={() => dismissRuns([run.id])}>
-			{t`Dismiss`}
-		</Button>
-	);
+	const dismiss = () => dismissRuns([run.id]);
 
 	if (isInFlight(run))
 		return (
@@ -72,18 +63,16 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 					run.status === "queued" ? (
 						<CircleDashedIcon className="text-muted-foreground" />
 					) : (
-						<Loader2Icon className="animate-spin text-brand" />
+						<TrayRowSpinner />
 					)
 				}
 				title={name ? t`Solving ${name}` : t`Workflow run`}
 				action={view}
 			>
-				<span className="text-foreground-secondary tabular-nums">
+				<span className="truncate tabular-nums">
 					{labels[run.status]} · <Elapsed since={began} />
+					{project && <> · {t`in ${project}`}</>}
 				</span>
-				{project && (
-					<span className="text-muted-foreground">{t`in ${project}`}</span>
-				)}
 			</TrayRow>
 		);
 
@@ -91,18 +80,14 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 		const { title, meaning } = failures[run.failure_reason ?? "unknown"];
 		return (
 			<TrayRow
-				className="bg-destructive/5"
+				failed
 				icon={<CircleAlertIcon className="text-destructive" />}
 				title={name ? t`Couldn't solve ${name}` : t`Workflow run`}
-				action={
-					<>
-						{dismiss}
-						{view}
-					</>
-				}
+				action={view}
+				onDismiss={dismiss}
 			>
 				<span className="text-destructive">{t`${title}. ${meaning}`}</span>
-				<span className="text-muted-foreground">
+				<span className="truncate">
 					{project ? t`in ${project} · ${when}` : when}
 				</span>
 			</TrayRow>
@@ -117,14 +102,10 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 			<TrayRow
 				icon={<CircleCheckIcon className="text-success" />}
 				title={name ? t`Solved ${name}` : t`Workflow run`}
-				action={
-					<>
-						{dismiss}
-						{view}
-					</>
-				}
+				action={view}
+				onDismiss={dismiss}
 			>
-				<span className="text-foreground-secondary tabular-nums">
+				<span className="truncate tabular-nums">
 					{run.finished_at ? t`Took ${took} · ${when}` : when}
 					{isPartlyConverged(run) && (
 						<>
@@ -139,11 +120,11 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 
 	return (
 		<TrayRow
-			icon={<CircleDashedIcon className="text-muted-foreground" />}
+			icon={<CircleSlashIcon className="text-muted-foreground" />}
 			title={name ?? t`Workflow run`}
-			action={dismiss}
+			onDismiss={dismiss}
 		>
-			<span className="text-foreground-secondary">{labels.cancelled}</span>
+			<span className="truncate">{labels.cancelled}</span>
 		</TrayRow>
 	);
 }

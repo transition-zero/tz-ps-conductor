@@ -1,39 +1,45 @@
 from __future__ import annotations
 
 import concurrent.futures
+import logging
 from collections.abc import Callable, Mapping
 
-from dbos import DBOS, SetWorkflowID, WorkflowStatusString
+from dbos import DBOS, WorkflowStatusString
 from tz_ps_datawarehouse import DurableRunStore, ExportStore, ImportStore
 from tz_ps_models import RecordResult, RunInput, RunTarget
 from tz_ps_ports import (
     Executor,
     ExportExecutor,
-    FiguresWritten,
     ImportExecutor,
-    MeasuresWritten,
+    ScheduledJobSubmitter,
     WorkflowRunExecutor,
 )
 
 from tz_ps_durable_runner.config import RetryPolicy
 from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.runtime import (
-    APPLICATION_VERSION,
     EXPORT_QUEUE_NAME,
     IMPORT_QUEUE_NAME,
-    MEASURES_QUEUE_NAME,
     QUEUE_NAME,
     build_workflow_id,
     export_durably,
     import_durably,
     solve_durably,
     submit_workflow_run,
-    write_missing_figures_durably,
-    write_missing_measures_durably,
 )
 
-_MEASURES_JOB = "measures"
-_FIGURES_JOB = "figures"
+logger = logging.getLogger(__name__)
+
+
+class DbosScheduledJobSubmitter(ScheduledJobSubmitter):
+    """DBOS refuses ``trigger_schedule`` in a workflow body and allows it in a step, so a
+    caller inside a durable workflow calls this from one of its steps."""
+
+    def submit_scheduled_job(self, name: str) -> None:
+        try:
+            DBOS.trigger_schedule(name)
+        except Exception:
+            logger.warning("a firing of scheduled job %r did not start", name, exc_info=True)
 
 
 class DbosExecutor(Executor):
@@ -143,53 +149,3 @@ def submit_export_workflow(export_id: str, workflow_id: str) -> None:
     """DBOS takes the workflow id as an idempotency key, as ``submit_import_workflow``
     says."""
     submit_root_workflow(workflow_id, EXPORT_QUEUE_NAME, export_durably, export_id)
-
-
-def submit_measures_backfill() -> str:
-    """The id of the backfill that will next list the runs missing a measure: one still
-    waiting in the queue when there is one, since it has not listed them yet, and a new
-    one otherwise. One that already runs listed its runs before this call."""
-    waiting = DBOS.list_workflows(
-        name=write_missing_measures_durably.__qualname__,
-        status=WorkflowStatusString.ENQUEUED.value,
-        app_version=APPLICATION_VERSION,
-        load_input=False,
-        load_output=False,
-    )
-    if waiting:
-        return waiting[0].workflow_id
-    workflow_id = build_workflow_id(_MEASURES_JOB)
-    with SetWorkflowID(workflow_id):
-        DBOS.enqueue_workflow(MEASURES_QUEUE_NAME, write_missing_measures_durably)
-    return workflow_id
-
-
-def submit_figures_backfill() -> str:
-    """The id of the job that will next list the networks missing a figure: one still
-    waiting in the queue when there is one, and a new one otherwise, as
-    ``submit_measures_backfill`` answers for the measures."""
-    waiting = DBOS.list_workflows(
-        name=write_missing_figures_durably.__qualname__,
-        status=WorkflowStatusString.ENQUEUED.value,
-        app_version=APPLICATION_VERSION,
-        load_input=False,
-        load_output=False,
-    )
-    if waiting:
-        return waiting[0].workflow_id
-    workflow_id = build_workflow_id(_FIGURES_JOB)
-    with SetWorkflowID(workflow_id):
-        DBOS.enqueue_workflow(MEASURES_QUEUE_NAME, write_missing_figures_durably)
-    return workflow_id
-
-
-def get_figures_backfill_result(workflow_id: str) -> list[FiguresWritten]:
-    """Waits for the job to end, and answers what each network it listed gained."""
-    result: list[FiguresWritten] = DBOS.retrieve_workflow(workflow_id).get_result()
-    return result
-
-
-def get_measures_backfill_result(workflow_id: str) -> list[MeasuresWritten]:
-    """Waits for the backfill to end, and answers what each run it listed gained."""
-    result: list[MeasuresWritten] = DBOS.retrieve_workflow(workflow_id).get_result()
-    return result

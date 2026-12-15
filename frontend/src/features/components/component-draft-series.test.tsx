@@ -9,10 +9,10 @@ import {
 import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
+import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -73,11 +73,10 @@ async function open() {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 }
 
-const cell = (row: string, column: string) =>
-	screen.getByTestId(gridTestId.cell(row, column));
+const cell = (row: string, column: string) => cellOf(row, column);
 
 async function stored() {
 	await act(async () => draftsSettled());
@@ -403,11 +402,7 @@ test("Changed counts and shows the rows whose only change is a series the draft 
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
-		).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z3 solar", "name")).toBeNull());
 	expect(cell("Z1 gas", "name")).toBeVisible();
 	expect(cell("Z2 wind", "name")).toBeVisible();
 });

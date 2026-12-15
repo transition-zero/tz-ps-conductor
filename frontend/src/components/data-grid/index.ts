@@ -1,3 +1,5 @@
+export { isOpeningClick } from "@/components/data-grid/cell-control";
+export { OUTPUT_CELL_CLASS } from "@/components/data-grid/cell-range";
 export type {
 	DataGridCellProps,
 	DataGridColumn,

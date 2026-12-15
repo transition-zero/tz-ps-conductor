@@ -9,11 +9,13 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { ColumnFilterChips } from "@/components/column-filter";
 import type {
 	DataGridCellProps,
 	DataGridColumn,
@@ -22,10 +24,13 @@ import type {
 } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
 import { AddRow } from "@/features/components/add-row";
+import type { ColumnChecklistSource } from "@/features/components/column-checklist";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
+import { NoMatchingRows } from "@/features/components/no-matching-rows";
+import { useColumnFilters } from "@/features/components/use-column-filters";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useStartingValues } from "@/features/components/use-starting-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
@@ -36,6 +41,8 @@ import {
 	componentSeriesQueryOptions,
 	gridFields,
 	referenceFields,
+	savedRowId,
+	tickId,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -50,6 +57,7 @@ import {
 } from "@/features/map/constants";
 import type { Selection } from "@/features/map/selection";
 import { tableAt } from "@/features/map/selection";
+import { useMapColumnFilters } from "@/features/map/use-map-column-filters";
 import { useMapTable } from "@/features/map/use-map-table";
 import { holdsRow } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
@@ -85,6 +93,10 @@ const RowActions = createContext<MapTableRow | null>(null);
 const NO_ROWS: ComponentBody[] = [];
 
 const ROW_CLASSES = { "group/row": () => true };
+
+const NO_FIELDS: never[] = [];
+
+const isDeleted = (row: DraftRow) => row.status === "deleted";
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
@@ -195,12 +207,20 @@ export function MapTable({
 			? state.reveal.name
 			: null,
 	);
+	// The map names a row; the grid knows an added one by its create's id.
+	const gridIdOf = useRef((name: string) => name);
 	const registerGrid = useCallback(
 		(grid: DataGridHandle | null) => {
-			useMapTable.setState({ grid, shows: at });
+			const named = grid && {
+				...grid,
+				selectRow: (id: string | null) =>
+					grid.selectRow(id === null ? null : gridIdOf.current(id)),
+				scrollToRow: (id: string) => grid.scrollToRow(gridIdOf.current(id)),
+			};
+			useMapTable.setState({ grid: named, shows: at });
 			return () =>
 				useMapTable.setState((state) =>
-					state.grid === grid ? { grid: null, shows: null } : {},
+					state.grid === named ? { grid: null, shows: null } : {},
 				);
 		},
 		[at],
@@ -210,8 +230,10 @@ export function MapTable({
 		enabled: open,
 	});
 	// Read only while the table is open.
-	const { types, description, typeItems, componentType, tokens } =
-		useTypeReferences(open ? "pypsa" : "", type);
+	const { types, description, typeItems, tokens } = useTypeReferences(
+		open ? "pypsa" : "",
+		type,
+	);
 	const live = useDraft(
 		project,
 		name,
@@ -295,16 +317,15 @@ export function MapTable({
 		description.data === undefined ||
 		(drafted && typeItems === undefined) ||
 		seriesIndex.data === undefined;
-	// The views' identity columns and statistics need the types on every version.
+	// The views' identity columns need the types on every version.
 	const viewsReady = !loading && !error && typeItems !== undefined;
 	const {
 		shownFields,
 		shownSeries,
 		listed: chosen,
-		columnFields,
 		visible,
 		choose,
-		shownOutputs,
+		outputValues,
 		picker,
 		axis,
 		axisError,
@@ -314,7 +335,6 @@ export function MapTable({
 		version: pinned,
 		framework: "pypsa",
 		type,
-		componentType,
 		description: description.data,
 		typeItems,
 		fields,
@@ -416,6 +436,118 @@ export function MapTable({
 				: overlaid.filter((each) => holdsRow(members, each)),
 		[overlaid, filter, members],
 	);
+	const idOf = useCallback(
+		(name: string) => {
+			const row = listed.find((each) => each.key === name);
+			return row === undefined ? savedRowId(name) : tickId(row);
+		},
+		[listed],
+	);
+	gridIdOf.current = idOf;
+	const mapFilters = useMapColumnFilters(at, type);
+	// Every row, as the bus filter only narrows what the checklists count: a filter
+	// written from the bus's values alone would hide values other buses hold.
+	const columnFilters = useColumnFilters({
+		...mapFilters,
+		fields: loading ? NO_FIELDS : shownFields,
+		rows: overlaid,
+		series: shownSeries,
+		outputs: outputValues,
+		beside: undefined,
+	});
+	const { hidden } = columnFilters;
+	const rowFilter = useCallback(
+		(row: DraftRow) => !hidden.has(tickId(row)),
+		[hidden],
+	);
+	const countsRow = useCallback(
+		(row: DraftRow) => filter === null || holdsRow(members, row),
+		[filter, members],
+	);
+	// The grid scrolls to a row only as it arrives, so a row the filters hide is shown
+	// here once they are cleared.
+	const clearedFor = useRef<string | null>(null);
+	const revealPastFilters = useEffectEvent(
+		(reveal: string | null, hidden: ReadonlySet<string>) => {
+			if (reveal === null) return;
+			if (hidden.has(idOf(reveal))) {
+				clearedFor.current = reveal;
+				void columnFilters.clear();
+				return;
+			}
+			if (clearedFor.current !== reveal) return;
+			clearedFor.current = null;
+			if (useMapTable.getState().grid?.scrollToRow(reveal)) clearReveal();
+		},
+	);
+	useEffect(() => {
+		revealPastFilters(reveal, hidden);
+	}, [reveal, hidden]);
+	const liveRows = useMemo(
+		() => listed.filter((row) => !isDeleted(row)).length,
+		[listed],
+	);
+	const [shownRows, setShownRows] = useState(liveRows);
+	// Set when the filters that hid every row are cleared, so focus waits for the rows.
+	const focusOnRows = useRef(false);
+	const onShownChange = useCallback(
+		(count: number) => {
+			setShownRows(count);
+			const grid = useMapTable.getState().grid;
+			if (!focusOnRows.current || !grid?.hasShownRows()) return;
+			focusOnRows.current = false;
+			if (document.activeElement === container.current) grid.focus();
+		},
+		[container],
+	);
+	const checklists = useMemo<ColumnChecklistSource>(
+		() => ({
+			project,
+			name,
+			version: rows.data?.version_id,
+			earlier: pinned !== undefined,
+			columns: columnFilters.columns,
+			filters: columnFilters.filters,
+			entriesOf: (colId) => columnFilters.entriesOf(colId, countsRow),
+			cellsOf: (colId) => columnFilters.cellsOf(colId, countsRow),
+			shown: shownRows,
+			total: liveRows,
+			onTick: columnFilters.tick,
+			onOnly: columnFilters.only,
+			onClear: columnFilters.remove,
+			onSet: columnFilters.set,
+		}),
+		[
+			project,
+			name,
+			rows.data?.version_id,
+			pinned,
+			columnFilters.columns,
+			columnFilters.filters,
+			columnFilters.entriesOf,
+			columnFilters.cellsOf,
+			columnFilters.tick,
+			columnFilters.only,
+			columnFilters.remove,
+			columnFilters.set,
+			countsRow,
+			shownRows,
+			liveRows,
+		],
+	);
+	const focusPastChips = () => {
+		const grid = useMapTable.getState().grid;
+		if (grid?.hasShownRows()) {
+			grid.focus();
+			return;
+		}
+		focusOnRows.current = true;
+		container.current?.focus();
+	};
+	const focusCell = useMemo(
+		() => addedFocus && { ...addedFocus, rowId: idOf(addedFocus.rowId) },
+		[addedFocus, idOf],
+	);
 	// A re-read keeps the rows it read; a version gone since is the page's to find.
 	if (
 		rows.data === undefined &&
@@ -497,6 +629,14 @@ export function MapTable({
 						{chip}
 					</div>
 				)}
+				{open && (
+					<ColumnFilterChips
+						chips={columnFilters.chips}
+						onRemove={columnFilters.remove}
+						onClear={columnFilters.clear}
+						onEmptied={focusPastChips}
+					/>
+				)}
 				<div className="flex shrink-0 items-center gap-1">
 					{open ? (
 						<>
@@ -508,6 +648,11 @@ export function MapTable({
 												tab: "components",
 												type,
 											})}
+											search={
+												columnFilters.chips.length > 0
+													? { filter: columnFilters.filters }
+													: undefined
+											}
 											aria-label={t`Open in Components`}
 											className={buttonVariants({
 												variant: "ghost",
@@ -525,6 +670,7 @@ export function MapTable({
 							<TooltipButton
 								variant="ghost"
 								size="icon"
+								className="text-muted-foreground"
 								label={t`Close table`}
 								side="top"
 								container={container}
@@ -537,6 +683,7 @@ export function MapTable({
 						<TooltipButton
 							variant="ghost"
 							size="icon"
+							className="text-muted-foreground"
 							label={t`Show table`}
 							side="top"
 							container={container}
@@ -571,27 +718,49 @@ export function MapTable({
 							) : (
 								<ComponentGrid
 									ref={registerGrid}
+									type={type}
 									label={typeLabel(type)}
-									fields={columnFields}
+									fields={shownFields}
 									visible={visible}
 									rows={listed}
 									series={shownSeries}
 									draftSeries={draftSeries}
 									timesteps={axis}
 									timestepsFailed={axisError !== undefined}
-									outputs={shownOutputs}
+									outputs={outputValues}
 									identity={IDENTITY}
 									editing={editing}
 									rowMenuItems={rowMenuItems}
 									noun={noun}
-									selectOnArrival={picked}
-									focusCell={addedFocus}
+									selectOnArrival={picked === null ? null : idOf(picked)}
+									focusCell={focusCell}
 									onFocusCellUsed={clearAddedFocus}
-									foot={addsRows ? <AddRow onAdd={addRow} /> : undefined}
-									scrollTo={reveal}
+									foot={
+										addsRows ? <AddRow noun={noun} onAdd={addRow} /> : undefined
+									}
+									scrollTo={reveal === null ? null : idOf(reveal)}
 									onScrolledTo={clearReveal}
 									compact
 									rowClasses={ROW_CLASSES}
+									checklists={checklists}
+									rowFilter={columnFilters.chips.length > 0 ? rowFilter : null}
+									onShownChange={onShownChange}
+									onFocusCellHidden={(rowId) => {
+										if (hidden.has(rowId)) void columnFilters.clear();
+									}}
+									noMatch={
+										<NoMatchingRows
+											lower={noun.other}
+											columns={columnFilters.chips.map((each) => each.label)}
+											others={[]}
+											total={liveRows || listed.length}
+											compact
+											onClear={() => {
+												void columnFilters.clear();
+												focusPastChips();
+											}}
+										/>
+									}
 									noRows={addsRows ? undefined : null}
 								/>
 							)}

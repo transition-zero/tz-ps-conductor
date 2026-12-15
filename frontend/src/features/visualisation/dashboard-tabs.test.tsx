@@ -272,7 +272,7 @@ test("a renamed tab shows its new name at once and keeps it while the save is in
 	expect(await tab("Summary")).toBeVisible();
 });
 
-test("a rename the server refuses for another reason puts the old name back, and Retry renames", async () => {
+test("a rename the server refuses for another reason puts the old name back, and Try again renames", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	server.use(
@@ -302,7 +302,7 @@ test("a rename the server refuses for another reason puts the old name back, and
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
 	expect(await tab("Overview")).toBeVisible();
 	expect(screen.queryByRole("textbox", { name: "Dashboard name" })).toBeNull();
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	expect(await tab("Summary")).toBeVisible();
 	await waitFor(() =>
 		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),
@@ -430,7 +430,7 @@ test("a title renamed to a name in use keeps the field open and says why", async
 	expect(await tab("Overview")).toBeVisible();
 });
 
-test("a title rename the server refuses for another reason puts the old name back, with Retry", async () => {
+test("a title rename the server refuses for another reason puts the old name back, with Try again", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	server.use(
@@ -462,7 +462,7 @@ test("a title rename the server refuses for another reason puts the old name bac
 	// Assert
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
 	expect(await title()).toHaveTextContent("Overview");
-	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	expect(await title()).toHaveTextContent("Summary");
 	await waitFor(() =>
 		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),

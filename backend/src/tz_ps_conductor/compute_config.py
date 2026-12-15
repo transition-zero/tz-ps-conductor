@@ -29,8 +29,8 @@ SOLVE_LIMIT_FLOOR_BYTES = 4_294_967_296
 memory. The 80% is fixed, whatever ``solve_memory_fraction`` is."""
 
 MEASURES_BACKFILL_PROCESSES = 1
-"""The solve-sized process the measures backfill runs beside the solves, on a queue of its
-own, which each derived solve limit leaves room for."""
+"""The one solve-sized process the scheduled jobs' queue runs beside the solves, which
+each derived solve limit leaves room for."""
 
 SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"
@@ -80,6 +80,16 @@ class ComputeConfig(Config):
     """No limit on what a solve process may use: a solve larger than the machine uses swap.
     The queries still spill, at a limit worked out from the visible memory, and
     ``solve_memory_fraction`` is ignored."""
+
+    tidy_up_pause_multiple: float = Field(default=1.0, ge=0.0)
+    """How long a tidy-up job's firing leaves its queue slot free, as a multiple of the
+    time it works. At 1.0 the job works for half of ``tidy_up_seconds`` and uses half of
+    one core."""
+
+    tidy_up_seconds: float = Field(default=120.0, gt=0.0)
+    """The window one firing of a tidy-up job takes parts in, which the pause multiple
+    narrows. Below the five minutes between firings, so one firing's parts do not queue in
+    front of the next firing."""
 
     @model_validator(mode="after")
     def _validate_no_limit_without_a_solve_limit(self) -> ComputeConfig:

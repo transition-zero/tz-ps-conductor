@@ -196,6 +196,9 @@ class NetworkMirror:
     def list(self, project: str) -> list[NetworkKey]:
         return self._warehouse.list(project)
 
+    def write_missing_series_aggregates(self) -> None:
+        self._warehouse.write_missing_series_aggregates()
+
     def discard_network(self, key: NetworkKey) -> None:
         """Call under ``hold(key)``. A mirror record already absent is not a fault -
         it may never have existed on a root older than this feature. Leaves the

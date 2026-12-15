@@ -36,6 +36,11 @@ function createDouble() {
 			document.querySelector<HTMLElement>('[data-testid="map"]') ??
 			document.createElement("div"),
 		addImage: vi.fn(),
+		setMinZoom: vi.fn((zoom: number) => {
+			if (camera.zoom >= zoom) return;
+			camera.zoom = zoom;
+			fireMapEvent("onZoom", { viewState: { zoom } });
+		}),
 		keyboard: { disableRotation: vi.fn() },
 		touchZoomRotate: { disableRotation: vi.fn() },
 	};

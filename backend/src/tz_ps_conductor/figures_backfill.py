@@ -4,12 +4,12 @@ one whose write could not work it out, gains it here (#2801, decision 5)."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import NamedTuple
 
-from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse
+from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse, build_document_with_figures
 from tz_ps_expressions import (
-    build_document_with_figures,
     build_figure_key,
     find_stored_figure,
     list_framework_figures,
@@ -17,12 +17,24 @@ from tz_ps_expressions import (
 from tz_ps_models import Figure, NetworkKey, NetworkRecord, NetworkStatus, VersionId
 from tz_ps_models.run_values import RunValueKind
 from tz_ps_models.values import MetadataValue
-from tz_ps_ports import FiguresWritten, set_log_context
+from tz_ps_ports import ScheduledJob, UnknownScheduledJobError, set_log_context
 
 from tz_ps_conductor.derived_value_results import read_version_series
+from tz_ps_conductor.network_walk import iterate_network_keys, list_version_ids
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 logger = logging.getLogger(__name__)
+
+FIGURES_JOB = ScheduledJob("write-missing-figures", "0 */5 * * * *", is_due_at_start=True)
+
+
+class FiguresWritten(NamedTuple):
+    project: str
+    name: str
+    figure_count: int
+    """How many figures the network's versions gained; 0 when they lacked none, or on a
+    failure."""
+    failure: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,11 +60,37 @@ class FiguresBackfill:
         self._networks = warehouse.networks
         self._projects = warehouse.projects
         self._staging_space = staging_space
+        self._attempted: set[NetworkKey] = set()
+        """Every network a part already tried in this process, which the walk leaves out,
+        so one network no write can fill does not hold up every other network. A walk that
+        finds nothing left clears it, so a failed network is tried again after that."""
 
-    def list_networks_missing_figures(self) -> list[tuple[str, str]]:
-        return [
-            (key.project, key.name) for key in self._iterate_networks() if self._is_missing_any(key)
-        ]
+    def list_scheduled_jobs(self) -> list[ScheduledJob]:
+        return [FIGURES_JOB]
+
+    def run_scheduled_job(self, name: str) -> bool:
+        if name != FIGURES_JOB.name:
+            raise UnknownScheduledJobError(name)
+        return self._write_figures_of_next_network()
+
+    def find_next_network_missing_figures(self) -> NetworkKey | None:
+        return next(
+            (
+                key
+                for key in iterate_network_keys(self._projects)
+                if key not in self._attempted and self._is_missing_any(key)
+            ),
+            None,
+        )
+
+    def _write_figures_of_next_network(self) -> bool:
+        found = self.find_next_network_missing_figures()
+        if found is None:
+            self._attempted.clear()
+            return False
+        self._attempted.add(found)
+        self.write_missing_figures(found.project, found.name)
+        return True
 
     def write_missing_figures(self, project: str, name: str) -> FiguresWritten:
         key = NetworkKey(project=project, name=name)
@@ -70,7 +108,7 @@ class FiguresBackfill:
         versions, and the next pass reaches that one again."""
         filled = 0
         failure: str | None = None
-        for version in self._list_versions(key):
+        for version in list_version_ids(self._networks, key):
             try:
                 filled += len(self._write_figures_of_version(key, version))
             except Exception as held:
@@ -101,6 +139,7 @@ class FiguresBackfill:
                 key, query, version_id=version
             ),
             fills_results=record.version.status is NetworkStatus.SUCCEEDED,
+            limits=self._staging_space.limits,
             computed_measures=measures.computed,
         )
         figures = {
@@ -136,30 +175,12 @@ class FiguresBackfill:
             are_known=True,
         )
 
-    def _iterate_networks(self) -> Iterator[NetworkKey]:
-        for project in self._list_projects():
-            # A project the pass listed can be gone before it reads that project's
-            # networks, and one missing project must not cost the pass the rest.
-            try:
-                held = self._projects.list_network_records(project)
-            except Exception:
-                logger.warning("could not list the networks of project %r", project, exc_info=True)
-                continue
-            for summary in held:
-                yield summary.key
-
-    def _list_projects(self) -> list[str]:
-        return [record.project.name for record in self._projects.list()]
-
-    def _list_versions(self, key: NetworkKey) -> list[VersionId]:
-        return [version.version_id for version in self._networks.list_versions(key)]
-
     def _is_missing_any(self, key: NetworkKey) -> bool:
         """False for a network no read can reach, which the job cannot fill either. One
         version the read refuses must not hide the figures another version is missing, so
         each version is read on its own."""
         try:
-            versions = self._list_versions(key)
+            versions = list_version_ids(self._networks, key)
         except Exception:
             logger.warning("could not list the versions of network %r", key.name, exc_info=True)
             return False

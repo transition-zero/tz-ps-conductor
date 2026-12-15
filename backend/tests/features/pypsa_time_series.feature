@@ -29,12 +29,13 @@ Feature: Per-timestep time series in the framework models
     And "wind" carries no series and keeps its static p_max_pu of 0.8
 
   # p is a PyPSA Output attribute, written by a solve; only Input attributes carry series.
-  Scenario: Solved output series is not imported
+  Scenario: A solved output series is imported as a result
     Given a pypsa.Network with 3 hourly timesteps
     And generator "solar" has a populated input series p_max_pu
     And a populated output series p
     When the network is imported
-    Then a series exists for p_max_pu and none exists for p
+    Then a series exists for p_max_pu and for p
+    And clearing the results leaves p_max_pu and drops p
 
   Scenario: Non-finite series survives a full dump/validate round trip
     Given an imported network whose p_max_pu series contains NaN, +inf and -inf
@@ -180,11 +181,11 @@ Feature: Per-timestep time series in the framework models
   # `p2` is a solved flow on a three-port link, and no declared attribute names
   # it. Telling it apart from a column somebody added is the whole job: carried,
   # it would import a solved value as though a modeller had set it.
-  Scenario: An extra port's solved flow is left out of the import
+  Scenario: An extra port's solved flow is imported as a result
     Given a pypsa.Network with 3 hourly timesteps
     And link "electrolyser" has a populated p2 series
     When the network is imported
-    Then "electrolyser" carries no series
+    Then "electrolyser" carries the p2 series
 
   # A per-timestep value is a number. Carrying a boolean column would turn True
   # into 1.0 and change what the file said without telling anyone, so the column

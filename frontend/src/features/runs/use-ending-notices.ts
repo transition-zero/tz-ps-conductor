@@ -6,7 +6,7 @@ import { useDuration } from "@/components/elapsed";
 import { useFailureWords } from "@/features/runs/use-failure-words";
 import {
 	formatObjective,
-	isInFlight,
+	hasEndedSince,
 	isPartlyConverged,
 } from "@/features/runs/utils";
 
@@ -44,12 +44,7 @@ export function useEndingNotices(runs: readonly Run[] | undefined) {
 			return;
 		for (const run of runs) {
 			const { network } = run;
-			if (
-				!network ||
-				run.status === "cancelled" ||
-				isInFlight(run) ||
-				!isInFlight(before.find((each) => each.id === run.id))
-			)
+			if (!network || run.status === "cancelled" || !hasEndedSince(before, run))
 				continue;
 			const { name, project } = network;
 			let notice: { title: string; body: string };

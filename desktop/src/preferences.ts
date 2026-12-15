@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { Rectangle } from "electron";
 import {
 	channelOf,
 	isUpdateChannel,
@@ -11,9 +12,9 @@ const REFUSED_KEPT = 10;
 interface Stored {
 	updateChannel?: UpdateChannel;
 	productTips?: boolean;
-	productTipsNoticeShown?: boolean;
 	welcomeShown?: boolean;
 	refusedUpdates?: string[];
+	mainWindow?: Rectangle;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -56,20 +57,20 @@ export class Preferences {
 		this.#write({ productTips });
 	}
 
-	get productTipsNoticeShown(): boolean {
-		return this.#stored.productTipsNoticeShown ?? false;
-	}
-
-	set productTipsNoticeShown(productTipsNoticeShown: boolean) {
-		this.#write({ productTipsNoticeShown });
-	}
-
 	get welcomeShown(): boolean {
 		return this.#stored.welcomeShown ?? false;
 	}
 
 	set welcomeShown(welcomeShown: boolean) {
 		this.#write({ welcomeShown });
+	}
+
+	get mainWindow(): Rectangle | undefined {
+		return this.#stored.mainWindow;
+	}
+
+	set mainWindow(mainWindow: Rectangle) {
+		this.#write({ mainWindow });
 	}
 
 	get refusedUpdates(): readonly string[] {
@@ -105,9 +106,6 @@ function read(file: string): Stored {
 	if (typeof value.productTips === "boolean") {
 		stored.productTips = value.productTips;
 	}
-	if (typeof value.productTipsNoticeShown === "boolean") {
-		stored.productTipsNoticeShown = value.productTipsNoticeShown;
-	}
 	if (typeof value.welcomeShown === "boolean") {
 		stored.welcomeShown = value.welcomeShown;
 	}
@@ -116,6 +114,12 @@ function read(file: string): Stored {
 		value.refusedUpdates.every((refused) => typeof refused === "string")
 	) {
 		stored.refusedUpdates = value.refusedUpdates;
+	}
+	const window = value.mainWindow as Record<string, unknown> | undefined;
+	if (
+		["x", "y", "width", "height"].every((key) => Number.isFinite(window?.[key]))
+	) {
+		stored.mainWindow = window as unknown as Rectangle;
 	}
 	return stored;
 }

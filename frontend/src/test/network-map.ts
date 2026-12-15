@@ -188,6 +188,7 @@ export function field(
 		default_rank: 1,
 		group: "basics",
 		paired_input: null,
+		allowed_values: null,
 		...overrides,
 	};
 }

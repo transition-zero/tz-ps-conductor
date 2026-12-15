@@ -1,6 +1,7 @@
 import {
 	CellApiModule,
 	CellStyleModule,
+	ClientSideRowModelApiModule,
 	ClientSideRowModelModule,
 	ColumnApiModule,
 	ColumnAutoSizeModule,
@@ -27,6 +28,7 @@ import {
 // call the APIs these provide, and AG Grid only logs a missing one.
 export const gridModules: readonly Module[] = [
 	ClientSideRowModelModule,
+	ClientSideRowModelApiModule,
 	ColumnApiModule,
 	ColumnAutoSizeModule,
 	TextFilterModule,

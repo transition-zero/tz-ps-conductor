@@ -40,8 +40,9 @@ and delegates to them; a target for one stack goes in that stack's `Makefile`.
 checkout's `backend/.venv`.** A sync there that leaves out the `dev` group of
 `backend/pyproject.toml` removes `pre-commit`, and every commit in every worktree then
 fails with "No module named pre_commit". Three syncs do that: `--no-dev`,
-`--only-group`, and `--package <member>`. `make -C backend serve` and the root `make
-dev` run the first and the last, in `backend/scripts/serve.sh`. `make install` or `make
+`--only-group`, and `--package <member>`. `backend/scripts/serve.sh`, which `make -C
+backend serve` and the root `make dev` run, does the first and the last in
+`backend/.venv-serve` for that reason; keep it there. `make install` or `make
 -C backend install` run in a worktree repoints the hook at that worktree's venv
 instead, and removing that worktree can then block commits in every checkout. Run
 `make -C backend install` in the main checkout to put it back. Do not judge a commit by
@@ -93,6 +94,11 @@ filtering its output for `Failed` alone; check that the commit exists.
   scoped to the vulnerable range only, with a comment beside it saying why and when to
   remove it. Remove it once every parent's own range allows the fixed version (owner,
   2026-11-08).
+- **A client shows the label a solve option's choice carries, and holds no name of its
+  own** (owner, 2026-12-08). A framework declares a label for each value it knows, and its
+  solver replaces the label with the name of the build the machine installs, so `highs`
+  reads "TZ-HiGHS" where TransitionZero's build of HiGHS is installed and "HiGHS" where it
+  is not. A new mapping of a value to a name in the frontend undoes this.
 - **A fix for a layer the work does not reach is a note, not a change.** A review often
   finds work in another package, such as an HTTP error mapping for an error type no
   endpoint raises yet. Record it against the work that first reaches that package, and do

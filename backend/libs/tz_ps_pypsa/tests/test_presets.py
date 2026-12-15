@@ -87,7 +87,7 @@ _PRESETS = [
     ),
     (
         "capacity-by-bus",
-        "Capacity by bus, coloured by carrier",
+        "Installed capacity by bus, coloured by carrier",
         "Generator",
         "Generator.p_nom",
         ["bus", "carrier"],
@@ -102,8 +102,23 @@ _PRESETS = [
         ["time", "carrier"],
         "mean",
     ),
-    ("line-capacity", "Line capacity", "Line", "Line.s_nom", ["component"], "sum"),
+    (
+        "line-capacity",
+        "Line capacity, coloured by type",
+        "Line",
+        "Line.s_nom",
+        ["component", "type"],
+        "sum",
+    ),
     ("link-capacity", "Link capacity", "Link", "Link.p_nom", ["component"], "sum"),
+    (
+        "storage-dispatch",
+        "Storage dispatch over time by carrier",
+        "StorageUnit",
+        "StorageUnit.p",
+        ["time", "carrier"],
+        "sum",
+    ),
     (
         "storage-power",
         "Storage power by carrier",
@@ -136,6 +151,14 @@ _PRESETS = [
         ["carrier"],
         "mean",
     ),
+    (
+        "input-investment-cost",
+        "Planned investment cost by carrier",
+        "Generator",
+        "Generator.capital_cost * Generator.p_nom",
+        ["carrier"],
+        "sum",
+    ),
     ("co2", "CO₂", "Generator", _EMISSIONS, [], "sum"),
     ("total-curtailment", "Total curtailment", "Generator", _CURTAILED, [], "sum"),
     (
@@ -147,6 +170,14 @@ _PRESETS = [
         "sum",
     ),
     ("total-capacity", "Installed capacity", "Generator", "sum(Generator.p_nom)", [], "sum"),
+    (
+        "total-optimal-capacity",
+        "Optimal capacity",
+        "Generator",
+        "sum(Generator.p_nom_opt)",
+        [],
+        "sum",
+    ),
     (
         "total-storage-energy",
         "Storage energy",

@@ -4,6 +4,7 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentTypeDescription,
 	ConstraintCheckProblem,
+	ConstraintVocabulary,
 	ExpressionPreviewRequest,
 	FieldDescription,
 	NetworkConstraints,
@@ -89,6 +90,7 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 		field("carrier", { value_type: "string" }),
 		variable("p", "Active power", "MW"),
 		variable("p_nom", "Nominal power", "MW"),
+		field("chosen_size", { pairedInput: "p_nom" }),
 		{
 			...field("p_max_pu"),
 			display_name: "Max power",
@@ -228,6 +230,26 @@ function offered() {
 			[...option.children].map((part) => part.textContent).join(" | "),
 		);
 }
+
+test("the help links to the expression language's page in a new tab", async () => {
+	// Arrange
+	renderEditor();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "About Expression" }),
+	);
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "The expression language (opens in a new tab)",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
+});
 
 test.each([
 	["Ctrl+Space", "{Control>} {/Control}"],
@@ -580,14 +602,18 @@ function renderChecked(
 		hold = {},
 		at,
 		network,
+		vocabulary,
 	}: {
 		matches?: Record<string, string[]>;
 		hold?: Record<string, Promise<void>>;
 		at?: number;
 		network?: typeof NETWORK;
+		vocabulary?: ConstraintVocabulary;
 	} = {},
 ) {
 	serveRegistry();
+	if (vocabulary !== undefined)
+		server.use(getGetFrameworkConstraintVocabularyMockHandler(vocabulary));
 	const previewed = servePreview(matches, hold);
 	const rendered = renderWithQuery(
 		<CheckedEditor initial={initial} at={at} network={network} />,
@@ -1485,6 +1511,26 @@ test("a measure of the framework is refused in a constraint before the server an
 	).toBeVisible();
 });
 
+test("a result paired with a variable is refused in a constraint, naming the variable", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("Generator.chosen_size <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`Generator.chosen_size` is a result, which a constraint can't use. Write `Generator.p_nom`.",
+		),
+	).toBeVisible();
+});
+
 test("a built-in of the framework is refused in a constraint before the server answers", async () => {
 	// Arrange
 	const later = deferred();
@@ -1754,15 +1800,26 @@ test("on a Calliope network, an unknown component type is named in Calliope's wo
 		() => [],
 		() => later.held,
 	);
+	const keys = ["name", "nodes", "techs", "carriers"];
 
 	// Act
 	renderChecked("sum(Gen.p) <= 1", {
 		network: { ...NETWORK, framework: "calliope" },
+		vocabulary: {
+			quantities: [
+				{ name: "TechNode.flow_cap", kind: "variable", filter_keys: keys },
+				{ name: "Tech.flow_cap", kind: "variable", filter_keys: keys },
+			],
+			filter_keys: keys,
+			measure_keys: [],
+		},
 	});
 
 	// Assert
 	expect(
-		await screen.findByText("Calliope has no component type `Gen`."),
+		await screen.findByText(
+			"Calliope has no quantity on `Gen`. Use `TechNode` or `Tech`.",
+		),
 	).toBeVisible();
 });
 

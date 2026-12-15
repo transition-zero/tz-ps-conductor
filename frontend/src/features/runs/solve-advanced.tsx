@@ -52,7 +52,6 @@ export function SolveAdvanced({
 					<ToggleGroup
 						aria-label={t`Option group`}
 						className="shrink-0 bg-foreground/7"
-						size="xs"
 						value={[group]}
 						onValueChange={([next]) => {
 							if (next !== undefined) onGroupChange(String(next));

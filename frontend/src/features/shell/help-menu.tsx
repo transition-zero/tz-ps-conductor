@@ -46,7 +46,7 @@ export function HelpMenu() {
 					/>
 				}
 			>
-				<MessagesSquareIcon className="size-4" strokeWidth={1.75} />
+				<MessagesSquareIcon strokeWidth={1.75} />
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"

@@ -18,12 +18,15 @@ export interface NameEntry {
 }
 
 // A comma is a thousands separator in a number, so it never splits names.
-function pastedLines(event: ClipboardEvent<HTMLInputElement>) {
+function pastedLines(
+	event: ClipboardEvent<HTMLInputElement>,
+	nameOf: (text: string) => string,
+) {
 	const text = event.clipboardData.getData("text");
 	if (!/[\r\n\t]/.test(text)) return undefined;
 	const lines = text
 		.split(/[\r\n\t]+/)
-		.map((line) => line.trim())
+		.map(nameOf)
 		.filter((line) => line !== "");
 	if (lines.length === 0) return undefined;
 	event.preventDefault();
@@ -39,6 +42,7 @@ export function NamesField({
 	onAdd,
 	onRemove,
 	onPaste,
+	nameOf,
 }: {
 	names: readonly NameEntry[];
 	// Each name's error, as it should show now.
@@ -50,6 +54,8 @@ export function NamesField({
 	onAdd: (after: number) => void;
 	onRemove: (index: number) => void;
 	onPaste: (index: number, lines: readonly string[]) => void;
+	// Each pasted line as the type stores a name.
+	nameOf: (text: string) => string;
 }) {
 	const { t, i18n } = useLingui();
 	const prefix = useId();
@@ -74,7 +80,7 @@ export function NamesField({
 		onChange: (event: { target: { value: string } }) =>
 			onChange(index, event.target.value),
 		onPaste: (event: ClipboardEvent<HTMLInputElement>) => {
-			const lines = pastedLines(event);
+			const lines = pastedLines(event, nameOf);
 			if (lines !== undefined) onPaste(index, lines);
 		},
 	});

@@ -53,11 +53,13 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { PanelQueryAggregate } from './panelQueryAggregate.ts';
+import type { PanelQueryLimits } from './panelQueryLimits.ts';
 import type { PanelQueryOverTime } from './panelQueryOverTime.ts';
+import type { TimeWindow } from './timeWindow.ts';
 import type { ValueFilter } from './valueFilter.ts';
 
 /**
- * The part of a `ValueQuery` a saved panel fixes, under the same rules; the page supplies `time` and `page_conditions`, and the client `limits` and `split_by_sign`. Checked for its types alone when it is saved, and in full when it is sent to `values:query`.
+ * The part of a `ValueQuery` a saved panel fixes, under the same rules; the page supplies `page_conditions`. Checked for its types alone when it is saved, and in full when it is sent to `values:query`.
  */
 export interface PanelQuery {
   /**
@@ -91,4 +93,10 @@ export interface PanelQuery {
   over_time?: PanelQueryOverTime;
   /** As `ValueQuery.filter`. */
   filter?: ValueFilter | null;
+  /** As `ValueQuery.time`. */
+  time?: TimeWindow | null;
+  /** As `ValueQuery.limits`. */
+  limits?: PanelQueryLimits;
+  /** As `ValueQuery.split_by_sign`. */
+  split_by_sign?: boolean;
 }

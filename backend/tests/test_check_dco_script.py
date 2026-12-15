@@ -421,6 +421,49 @@ def test_the_address_match_ignores_case(repository: Path) -> None:
     assert completed.returncode == 0, completed.stderr
 
 
+# GitHub gives each account two noreply addresses, `<login>@` and `<id>+<login>@`, and
+# authors a squash merge from whichever the account's settings name.
+_LEGACY_NOREPLY = "Jane Developer <jane-dev@users.noreply.github.com>"
+_ID_NOREPLY = "Jane Developer <4699705+jane-dev@users.noreply.github.com>"
+
+
+@pytest.mark.parametrize(
+    ("author", "sign_off"),
+    [(_LEGACY_NOREPLY, _ID_NOREPLY), (_ID_NOREPLY, _LEGACY_NOREPLY)],
+    ids=["login address signed off by id address", "id address signed off by login address"],
+)
+def test_either_github_noreply_address_of_the_author_signs_off(
+    repository: Path, author: str, sign_off: str
+) -> None:
+    # Arrange
+    _branch(repository, _Commit("a squash merge on GitHub", author=author, sign_off=sign_off))
+
+    # Act
+    completed = _check(repository, pull_request=str(_CHECKED))
+
+    # Assert
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_another_accounts_github_noreply_address_does_not_sign_off(repository: Path) -> None:
+    # Arrange
+    _branch(
+        repository,
+        _Commit(
+            "signed off by a different account",
+            author=_LEGACY_NOREPLY,
+            sign_off="Jane Developer <4699705+jane-dev2@users.noreply.github.com>",
+        ),
+    )
+
+    # Act
+    completed = _check(repository, pull_request=str(_CHECKED))
+
+    # Assert
+    assert completed.returncode == 1
+    assert "is not signed off by its author <jane-dev@users.noreply.github.com>" in completed.stderr
+
+
 def test_a_sign_off_that_is_not_on_its_own_line_does_not_count(repository: Path) -> None:
     # Arrange
     _branch(repository, _Commit(f"work (Signed-off-by: {_JANE})"))

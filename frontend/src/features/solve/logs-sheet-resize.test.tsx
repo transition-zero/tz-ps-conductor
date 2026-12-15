@@ -23,6 +23,7 @@ import type {
 } from "react-resizable-panels";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useLogsSheetHeight } from "@/features/solve/use-logs-sheet-height";
+import { overviewReads } from "@/test/overview-reads";
 import { act, renderWithRouter, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -93,6 +94,7 @@ const OPTIMISE = {
 	preconditions: [],
 	writes: "results",
 	has_objective: true,
+	is_offered: true,
 	options: [],
 } as RunMethod;
 
@@ -110,6 +112,7 @@ const RUN = getGetRunResponseMock({
 });
 
 beforeEach(() => {
+	overviewReads();
 	panels.resize.mockClear();
 	panels.gapPx = 400;
 	panels.sheetPx = 400;
@@ -135,7 +138,13 @@ beforeEach(() => {
 		getListNetworkMethodsMockHandler({
 			version_id: "id6",
 			items: [
-				{ name: "optimize", is_available: true, reason: null, detail: "" },
+				{
+					name: "optimize",
+					is_available: true,
+					reason: null,
+					detail: "",
+					warnings: [],
+				},
 			],
 		}),
 		getListRunsMockHandler(() => ({

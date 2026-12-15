@@ -21,7 +21,7 @@ from tz_ps_http.mcp.config import (
     IMPORT_FOLDER_NAME,
     MCP_OWN_PORT,
     McpConfig,
-    is_mcp_on_its_own_port,
+    find_mcp_config,
     validate_export_folder,
     validate_import_folder,
 )
@@ -35,6 +35,9 @@ _LISTENER_START_POLLS = 1000
 _LISTENER_START_PAUSE_SECONDS = 0.01
 # uvicorn's own graceful shutdown may take GRACEFUL_SHUTDOWN_SECONDS before it returns.
 _LISTENER_STOP_SECONDS = 2 * GRACEFUL_SHUTDOWN_SECONDS
+
+
+class McpListenerError(RuntimeError): ...
 
 
 @dataclass
@@ -93,9 +96,10 @@ def build_standalone_mcp_app(settings: McpSettings) -> Starlette:
 
 
 def find_mcp_own_address() -> tuple[str, int] | None:
-    if not is_mcp_on_its_own_port():
+    config = find_mcp_config()
+    if config is None or not (config.enabled and config.own_port):
         return None
-    return get_config(McpConfig).own_host, MCP_OWN_PORT
+    return config.own_host, MCP_OWN_PORT
 
 
 def build_mcp_listener(host: str, port: int, *, chart_view: str | None = None) -> uvicorn.Server:
@@ -127,7 +131,7 @@ async def start_mcp_listener(host: str, port: int, *, chart_view: str | None = N
         if not task.done():
             await _stop_task(server, task)
         raise
-    raise RuntimeError(f"MCP did not listen on {address}")
+    raise McpListenerError(f"MCP did not listen on {address}")
 
 
 async def stop_mcp_listener(listener: McpListener) -> None:
@@ -140,12 +144,12 @@ async def _run_listener(server: uvicorn.Server, address: str) -> None:
     try:
         await server.serve()
     except SystemExit as exc:
-        raise RuntimeError(f"MCP could not listen on {address}") from exc
+        raise McpListenerError(f"MCP could not listen on {address}") from exc
 
 
 def _raise_if_the_listener_stopped(task: asyncio.Task[None], address: str) -> None:
     task.result()
-    raise RuntimeError(f"MCP stopped before it listened on {address}")
+    raise McpListenerError(f"MCP stopped before it listened on {address}")
 
 
 async def _stop_task(server: uvicorn.Server, task: asyncio.Task[None]) -> None:

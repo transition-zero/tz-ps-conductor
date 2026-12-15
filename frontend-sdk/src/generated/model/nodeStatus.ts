@@ -54,7 +54,7 @@
  */
 
 /**
- * Each value of `StepStatus`, and two more. `not_started` is a node that the run did not reach yet, or did not reach before it ended. `skipped` is a node in a branch that the run did not take, or after the finished-when test in the last pass of a loop. A condition is `succeeded` when the run went through it.
+ * Each value of `StepStatus`, and two more. `not_started` is a node that the run did not reach yet, or did not reach before it ended. `skipped` is a node in a branch that the run did not take, or after the finished-when test in the last pass of a loop. A condition is `succeeded` when the run went through it. Each node inside a `reused` pass or loop is `reused`, as is each pass of a `reused` loop.
  */
 export type NodeStatus = typeof NodeStatus[keyof typeof NodeStatus];
 
@@ -67,5 +67,7 @@ export const NodeStatus = {
   not_converged: 'not_converged',
   failed: 'failed',
   cancelled: 'cancelled',
+  stopped: 'stopped',
+  reused: 'reused',
   skipped: 'skipped',
 } as const;

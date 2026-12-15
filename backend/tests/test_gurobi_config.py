@@ -129,7 +129,7 @@ def test_a_missing_package_folder_leaves_another_gurobipy_and_an_inherited_licen
     offered = solver.build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)
 
     # Assert
-    assert "gurobi" not in (offered.get_option("solver").allowed_values or ())
+    assert "gurobi" not in offered.get_option("solver").list_allowed_values()
 
 
 @contextmanager

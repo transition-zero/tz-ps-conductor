@@ -79,6 +79,7 @@ export function wordsOf(
 		kind: field.kind,
 		overTime: field.series_support !== "none",
 		references: targetOf(field),
+		pairedInput: field.paired_input ?? undefined,
 	};
 }
 
@@ -92,3 +93,6 @@ export function spanOf(
 		? underlined(text, position)
 		: utf16Range(text, position, end);
 }
+
+// How long the text holds still before the server is asked to check it.
+export const CHECK_PAUSE_MS = 350;

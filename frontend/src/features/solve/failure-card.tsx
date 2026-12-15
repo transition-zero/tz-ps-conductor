@@ -13,7 +13,7 @@ export function FailureCard({ run }: { run: Run }) {
 	return (
 		<section
 			aria-labelledby="failure-card-title"
-			className="flex flex-col gap-1 rounded-xl border bg-card px-4 py-3"
+			className="flex flex-col gap-1 rounded-xl border border-transparent bg-card px-4 py-3"
 		>
 			<h2
 				id="failure-card-title"

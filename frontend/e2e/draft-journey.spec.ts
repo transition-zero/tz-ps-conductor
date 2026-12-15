@@ -104,7 +104,7 @@ async function expectDraftMarkDrawn(page: Page, shown: "Buses" | "Lines") {
 }
 
 async function expectDraftComparison(compare: Locator) {
-	await expect(compare.getByText("Compare · Draft")).toBeVisible();
+	await expect(compare.getByText(/^Compare Draft with v\d+$/)).toBeVisible();
 	await expect(
 		compare.getByRole("link", { name: "Open zonal Draft" }),
 	).toBeVisible();

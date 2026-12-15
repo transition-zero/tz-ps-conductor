@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	createReadStream,
@@ -114,9 +114,6 @@ highs.setOptionValue("output_flag", False)
 assert highs.setOptionValue("solver", "hipo") == highspy.HighsStatus.kOk
 `;
 
-// tz-ps-app owns `serve`. Calliope stays out, as it does from the wheel.
-const EXPORTED = ["--package", "tz-ps-app", "--extra", "postgresql"];
-
 const BUNDLED_EXTENSION =
 	"tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension";
 
@@ -211,7 +208,29 @@ function libraryIn(payload: string): string {
 		: path.join(payload, "python", "lib", "python3.13");
 }
 
-function exportRequirements(backend: string, output: string): void {
+/** The wheel installs with `--no-deps`, so each member it holds is exported too. */
+export function listExportedPackages(
+	python: string,
+	backend: string,
+): string[] {
+	const generator = path.join(
+		backend,
+		"ci_scripts",
+		"generate_release_manifest.py",
+	);
+	return execFileSync(python, ["-I", generator, "--list-released"], {
+		encoding: "utf8",
+	})
+		.trim()
+		.split(/\s+/)
+		.flatMap((name) => ["--package", name]);
+}
+
+function exportRequirements(
+	python: string,
+	backend: string,
+	output: string,
+): void {
 	run(
 		"uv",
 		[
@@ -220,7 +239,9 @@ function exportRequirements(backend: string, output: string): void {
 			"--no-dev",
 			"--no-emit-workspace",
 			"--no-header",
-			...EXPORTED,
+			...listExportedPackages(python, backend),
+			"--extra",
+			"postgresql",
 			"--output-file",
 			output,
 		],
@@ -296,7 +317,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 
 	// 3. Every third-party package from the lock, then the workspace's own wheels
 	const requirements = path.join(work, "requirements.txt");
-	exportRequirements(backend, requirements);
+	exportRequirements(python, backend, requirements);
 	const install = ["pip", "install", "--python", python, "--link-mode", "copy"];
 	run("uv", [...install, "--require-hashes", "-r", requirements]);
 	const built = readdirSync(wheels)

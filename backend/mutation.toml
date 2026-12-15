@@ -4,7 +4,7 @@
 [run]
 # Runs a command in the project's environment; the kit asks it for the project's Python.
 command = ["uv", "run", "--no-sync"]
-install = "uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras"
+install = "uv sync --locked --all-packages --all-extras"
 # The coverage run takes over three hours whole, so the workflow runs it in parts.
 coverage_shards = 4
 workers = 2
@@ -50,7 +50,9 @@ ignore_tests = [
     "tests/test_check_registry_narrowing.py",
     "tests/test_container_image.py",
     "tests/test_examples_notebooks.py",
+    "tests/test_framework_leaks.py",
     "tests/test_generate_calliope_registry.py",
+    "tests/test_generate_member_lists.py",
     "tests/test_generate_pydantic_models.py",
     "tests/test_generate_registry.py",
     "tests/test_import_contracts.py",

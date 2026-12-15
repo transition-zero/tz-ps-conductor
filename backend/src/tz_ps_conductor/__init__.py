@@ -31,9 +31,9 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_persistence,
     get_runner,
+    get_scheduled_job_submitter,
     get_series_staging_space,
     get_warehouse,
-    run_measures_backfill,
     start_root_lock,
     stop_persistence,
     stop_root_lock,
@@ -56,6 +56,7 @@ from tz_ps_conductor.errors import (
     RefusedTimestep,
     RunValuesNotHeldError,
     SeriesNotFoundError,
+    SourceNameRefusedError,
     StorageRootInUseError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
@@ -76,7 +77,14 @@ from tz_ps_conductor.seed import (
     write_demo_project,
     write_demo_project_at_first_start,
 )
-from tz_ps_conductor.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
+from tz_ps_conductor.series_patch import (
+    InlineSeriesPatch,
+    SeriesChangeTable,
+    SeriesItem,
+    SeriesSource,
+    SeriesStagingSpace,
+    SeriesWriteSummary,
+)
 
 __version__ = get_release().version
 
@@ -89,6 +97,9 @@ __all__ = [
     "Project",
     "ProjectFactory",
     "SeriesItem",
+    "SeriesSource",
+    "SeriesChangeTable",
+    "InlineSeriesPatch",
     "SeriesWriteSummary",
     "TimestepsSliceSummary",
     "SeriesStagingSpace",
@@ -106,10 +117,10 @@ __all__ = [
     "get_object_store",
     "get_persistence",
     "get_runner",
+    "get_scheduled_job_submitter",
     "get_series_staging_space",
     "get_warehouse",
     "get_config",
-    "run_measures_backfill",
     "start_root_lock",
     "stop_root_lock",
     "stop_persistence",
@@ -138,6 +149,7 @@ __all__ = [
     "ComponentHasReferrersError",
     "ComponentNotFoundError",
     "SeriesNotFoundError",
+    "SourceNameRefusedError",
     "StorageRootInUseError",
     "TimestepsHaveSeriesError",
     "TimestepsSliceRefusedError",

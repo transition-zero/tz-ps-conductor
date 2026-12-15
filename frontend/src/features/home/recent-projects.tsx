@@ -27,7 +27,7 @@ export const recentProjectsQueryOptions = () =>
 export function RecentProjects() {
 	const { t } = useLingui();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const { data, error } = useQuery({
+	const { data, error, refetch } = useQuery({
 		...recentProjectsQueryOptions(),
 		refetchInterval: pollListsWhileMcpServed(capabilities),
 	});
@@ -46,7 +46,7 @@ export function RecentProjects() {
 				</Link>
 			</HomeSectionHeader>
 			{error && !shown ? (
-				<HomeSectionError error={error} />
+				<HomeSectionError error={error} onRetry={() => void refetch()} />
 			) : (
 				<HomeSectionContent className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
 					{shown

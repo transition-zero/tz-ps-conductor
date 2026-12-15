@@ -6,7 +6,7 @@ check the change, and what the check is, are this package's business.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -20,6 +20,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     CustomConstraint,
+    NamedModel,
     NetworkKey,
     ReferenceStrength,
     SeriesIdentity,
@@ -252,12 +253,14 @@ class _ComponentEditRun:
     def __init__(self, network: Network, *, defers_held_series: bool = False) -> None:
         self._network = network
         self._defers_held_series = defers_held_series
-        self._values_set: list[_ValueSet] = []
+        self._values_set = _ValuesSetByComponent()
         self._put_keys: set[tuple[str, str]] = set()
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+        self._names = _ComponentsByName(network)
         self._read_version_id = get_read_version_id(network)
         self._deleted: list[tuple[int, str, str]] = []
         self._removed: list[ComponentModel] = []
+        self._removed_keys: set[tuple[str, str]] = set()
         self.components: list[Mapping[str, Any] | None] = []
         self.removed: list[ComponentKey] = []
         self.written_by: dict[tuple[str, str], int] = {}
@@ -349,7 +352,7 @@ class _ComponentEditRun:
         """``change`` with each put naming the attributes it holds a value the edits set for,
         in place of any series the series change removes under its name."""
         replaced: dict[tuple[str, str], set[str]] = {}
-        for named in self._values_set:
+        for named in self._values_set.list_every_value_set():
             if (identity := named.identity) is not None:
                 key = (identity.component_type, identity.component_name)
                 replaced.setdefault(key, set()).add(identity.attribute)
@@ -393,14 +396,17 @@ class _ComponentEditRun:
 
     def _holds_the_value_set(self, identity: SeriesIdentity) -> bool:
         key = (identity.component_type, identity.component_name)
-        if key in self._put_keys or identity not in {named.identity for named in self._values_set}:
+        if key in self._put_keys:
+            return False
+        identities = {named.identity for named in self._values_set.list_values_set_of(*key)}
+        if identity not in identities:
             return False
         held = self._network.find_component(*key)
         return held is not None and identity.attribute in held.list_held_attributes()
 
     def _validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
         kept: dict[int, list[_ValueSet]] = {}
-        for named in self._values_set:
+        for named in self._values_set.list_every_value_set():
             if named.is_deferred and named.identity is not None and named.identity not in removed:
                 kept.setdefault(named.index, []).append(named)
         for index, edit_named in sorted(kept.items()):
@@ -433,14 +439,15 @@ class _ComponentEditRun:
             created = _add_component_from_values(
                 self._network, edit.component_type, edit.name, dict(edit.attributes)
             )
-        self._values_set.extend(
+        self._names.add_the_name(created.component_key)
+        self._values_set.append_every_value_set(
             _ValueSet(index, created.component_type, created.name, created.name, attribute)
             for attribute in edit.attributes
         )
         return created
 
     def _update(self, index: int, edit: ComponentEdit) -> ComponentModel:
-        held = get_component(self._network, edit.component_type, edit.name)
+        held = self._names.get_component(edit.component_type, edit.name)
         _validate_no_identity_among_the_attributes(edit, held_name=held.name)
         component_type, held_name = held.component_type, held.name
         if edit.new_name is not None and edit.new_name != held_name:
@@ -468,12 +475,13 @@ class _ComponentEditRun:
             updated = self._network.update_component(
                 component_type, held_name, set=changed, clear=cleared
             )
-        for pending in self._list_values_set_of(component_type, held_name):
-            pending.component_name = updated.name
+        if updated.name != held_name:
+            self._names.set_the_component_name(component_type, held_name, updated.name)
+        self._values_set.set_the_component_name(component_type, held_name, updated.name)
         set_here = dict.fromkeys(
             [*named, *(attribute for attribute in changed if attribute != "name")]
         )
-        self._values_set.extend(
+        self._values_set.append_every_value_set(
             _ValueSet(
                 index,
                 component_type,
@@ -488,37 +496,74 @@ class _ComponentEditRun:
 
     def _is_removed(self, component_type: str, component_name: str) -> bool:
         """Whether an earlier edit's cascade in the batch took the component out."""
-        return any(
-            gone.name == component_name
-            and gone.component_type.casefold() == component_type.casefold()
-            for gone in self._removed
-        )
-
-    def _list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
-        return [
-            named
-            for named in self._values_set
-            if (named.component_type, named.component_name) == (component_type, component_name)
-        ]
+        return (_normalise_component_type(component_type), component_name) in self._removed_keys
 
     def _delete(self, index: int, edit: ComponentEdit) -> None:
         if edit.removes_dependents and self._is_removed(edit.component_type, edit.name):
             return
-        held = get_component(self._network, edit.component_type, edit.name)
+        held = self._names.get_component(edit.component_type, edit.name)
         if edit.removes_dependents:
             removed = self._network.remove_component_and_dependents(held.component_type, held.name)
         else:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
+        self._removed_keys.update(
+            (_normalise_component_type(component.component_type), component.name)
+            for component in removed
+        )
         for component in removed:
+            self._names.remove_the_name(component.component_key)
             self._set_the_mark_as_read(component.component_type, component.name, component)
-            for pending in self._list_values_set_of(component.component_type, component.name):
-                pending.component_name = None
+            self._values_set.set_the_component_name(component.component_type, component.name, None)
             self.written_by.pop((component.component_type, component.name), None)
             self._deleted.append((index, component.component_type, component.name))
             self.removed.append(
                 ComponentKey(component_type=component.component_type, name=component.name)
             )
+
+
+class _ValuesSetByComponent:
+    """Every value the edits set, in the order they set them, and by the component each one
+    now names.
+
+    The order is what a refusal is reported in. The index is what keeps a run of n edits
+    from scanning every value the earlier edits set, which costs the square of the batch
+    size.
+    """
+
+    def __init__(self) -> None:
+        self._every: list[_ValueSet] = []
+        self._by_component: dict[tuple[str, str], list[_ValueSet]] = {}
+
+    def append_every_value_set(self, values_set: Iterable[_ValueSet]) -> None:
+        """The sequence is this run's own list and not a stored one, so nothing can be
+        absent, and a second value set for one attribute is kept: the order is what a
+        refusal is reported in."""
+        for value_set in values_set:
+            self._every.append(value_set)
+            if value_set.component_name is not None:
+                key = (value_set.component_type, value_set.component_name)
+                self._by_component.setdefault(key, []).append(value_set)
+
+    def list_every_value_set(self) -> list[_ValueSet]:
+        return list(self._every)
+
+    def list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
+        return list(self._by_component.get((component_type, component_name), ()))
+
+    def set_the_component_name(
+        self, component_type: str, component_name: str, new_name: str | None
+    ) -> None:
+        """The name every value set of this component now follows, or None once an edit
+        deletes it, when the value and the series go with it."""
+        if new_name == component_name:
+            return
+        moved = self._by_component.pop((component_type, component_name), [])
+        for value_set in moved:
+            value_set.component_name = new_name
+        if new_name is None or not moved:
+            return
+        self._by_component.setdefault((component_type, new_name), []).extend(moved)
 
 
 @dataclass
@@ -630,15 +675,82 @@ def _iterate_capacity_warnings(
     )
 
 
-def get_component(network: Network, component_type: str, component_name: str) -> ComponentModel:
-    """Matched among the type's components rather than by key, so a component stored under
-    another casing of the type is found, as the listing finds it."""
-    for component in network.list_components(component_type):
-        if component.name == component_name:
-            return component
-    raise ComponentNotFoundError(
-        f"network {network.name!r} holds no {component_type} {component_name!r}"
-    )
+class _ComponentsByName:
+    """Each type's component keys by name, built from one listing of that type and read by
+    name after.
+
+    A run of n edits would otherwise scan the network n times, which costs the square of
+    the batch size.
+
+    A name answers every key the listing held under it, in the listing's order, and the
+    network answers which of them it still holds, so a name no key is left under is
+    refused. A delete takes its key out, because a create under that name again is the
+    last of its type and a listing would answer the key that stayed first.
+    """
+
+    def __init__(self, network: Network) -> None:
+        self._network = network
+        self._keys_by_type: dict[str, dict[str, list[ComponentKey]]] = {}
+
+    def get_component(self, component_type: str, component_name: str) -> ComponentModel:
+        for key in self._read_keys_of(component_type).get(component_name, ()):
+            held = self._network.find_component(key.component_type, key.name)
+            if held is not None:
+                return held
+        raise ComponentNotFoundError(
+            f"network {self._network.name!r} holds no {component_type} {component_name!r}"
+        )
+
+    def add_the_name(self, component_key: ComponentKey) -> None:
+        """A created component is the last of its type, so a listing made now would answer
+        it last under its name.
+
+        It refuses no duplicate, which its row of the verb table asks of a stored
+        container: the model refuses a duplicate key before this call. It does nothing
+        where the index holds no listing of the type yet.
+        """
+        keys = self._keys_by_type.get(_normalise_component_type(component_key.component_type))
+        if keys is not None:
+            keys.setdefault(component_key.name, []).append(component_key)
+
+    def remove_the_name(self, component_key: ComponentKey) -> None:
+        keys = self._keys_by_type.get(_normalise_component_type(component_key.component_type))
+        if keys is not None and component_key.name in keys:
+            keys[component_key.name] = [
+                key for key in keys[component_key.name] if key != component_key
+            ]
+
+    def set_the_component_name(self, component_type: str, held_name: str, new_name: str) -> None:
+        """A renamed component keeps its place among its type, so the key moves to the new
+        name only while that place cannot be in doubt: one key under the name it held, and
+        none under the name it takes. Any other rename reads the type again."""
+        keys = self._keys_by_type.get(_normalise_component_type(component_type))
+        if keys is None:
+            return
+        held = keys.get(held_name) or []
+        if len(held) != 1 or keys.get(new_name):
+            self.clear_the_names_of(component_type)
+            return
+        keys.pop(held_name)
+        keys[new_name] = [ComponentKey(name=new_name, component_type=held[0].component_type)]
+
+    def clear_the_names_of(self, component_type: str) -> None:
+        self._keys_by_type.pop(_normalise_component_type(component_type), None)
+
+    def _read_keys_of(self, component_type: str) -> Mapping[str, list[ComponentKey]]:
+        normalised = _normalise_component_type(component_type)
+        keys = self._keys_by_type.get(normalised)
+        if keys is None:
+            keys = {}
+            for component in self._network.list_components(component_type):
+                keys.setdefault(component.name, []).append(component.component_key)
+            self._keys_by_type[normalised] = keys
+        return keys
+
+
+def _normalise_component_type(component_type: str) -> str:
+    """One index for every casing of a type, because a listing of either answers both."""
+    return NamedModel.normalise_name(component_type, "component type")
 
 
 def _validate_no_identity_among_the_attributes(

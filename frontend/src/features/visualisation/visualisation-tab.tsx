@@ -30,6 +30,10 @@ import {
 	type LayoutConstraint,
 	minMaxSize,
 } from "react-grid-layout/core";
+import {
+	ErrorBoundary,
+	ErrorBoundaryFallback,
+} from "@/components/error-boundary";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
@@ -81,8 +85,10 @@ import {
 	CARD_GAP,
 	CARD_ROW,
 	GRID_HALVES,
+	NO_PERIOD,
 	SMALLEST_CHART,
 } from "@/features/visualisation/constants";
+import { CustomisePanel } from "@/features/visualisation/customise";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
 import {
 	type CardEditing,
@@ -231,7 +237,12 @@ function VisualisationTabDashboards({
 		conflicts,
 		saving,
 		unsaved,
-	} = useDashboards(project, name, network.framework);
+	} = useDashboards(
+		project,
+		name,
+		network.framework,
+		network.timesteps ?? NO_PERIOD,
+	);
 	// A version with no solve hides the dashboards that show results.
 	const solved = network.results_run_id != null;
 	const dashboards = all?.filter(
@@ -278,7 +289,7 @@ function VisualisationTabDashboards({
 	if (dashboards === undefined || shown === undefined)
 		return (
 			<>
-				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
+				<h1 className="text-title font-semibold">{t`Visualisation`}</h1>
 				{children}
 				{error && dashboards === undefined ? (
 					<ReadFailed
@@ -365,8 +376,13 @@ function VisualisationTabCover({
 }
 
 // An editor's address for a chart this version does not draw.
+// Leaves once: a navigation still in flight draws this again, and leaving on each draw
+// would never let it land.
 function VisualisationTabLeave({ onLeave }: { onLeave: () => void }) {
+	const left = useRef(false);
 	useEffect(() => {
+		if (left.current) return;
+		left.current = true;
 		onLeave();
 	});
 	return null;
@@ -472,14 +488,6 @@ function VisualisationTabCharts({
 		frame?.scrollIntoView?.({ block: "nearest" });
 		frame?.querySelector<HTMLElement>("[data-chart-menu]")?.focus();
 	}, [editing]);
-	// A card deleted has no editor to open.
-	const editedGone =
-		editing !== undefined &&
-		editing.card !== NEW_CARD &&
-		!cards.some(({ id }) => id === editing.card);
-	useEffect(() => {
-		if (editedGone) closeEditor();
-	});
 	const [grid, setGrid] = useState<HTMLDivElement | null>(null);
 	const [titleRow, setTitleRow] = useState<HTMLDivElement | null>(null);
 	// 0 until measured, when every card is drawn at its own width.
@@ -495,8 +503,6 @@ function VisualisationTabCharts({
 	// showing, Add chart takes it.
 	const [focus, setFocus] = useState<readonly string[]>();
 	const addRef = useRef<HTMLButtonElement>(null);
-	// The rows each card as tall as its content needs, as measured.
-	const [heights, setHeights] = useState<Record<string, number>>({});
 	// A card picked up with the keyboard, and the layout while it moves.
 	const [held, setHeld] = useState<{ id: string; layout: LayoutItem[] }>();
 	const [resizing, setResizing] = useState<{
@@ -693,7 +699,7 @@ function VisualisationTabCharts({
 	const page = (body?: ReactNode) => (
 		<PageFilterContext value={pageContext}>
 			<div ref={setTitleRow} className="flex flex-wrap items-center gap-2">
-				<div className="me-auto flex min-w-0 items-center gap-2 text-2xl">
+				<div className="me-auto flex min-w-0 items-center gap-2 text-title">
 					<h1 className="shrink-0 text-muted-foreground">{t`Visualisation`}</h1>
 					<span aria-hidden className="shrink-0 text-muted-foreground">
 						/
@@ -730,10 +736,18 @@ function VisualisationTabCharts({
 	);
 	if (cards.length === 0 && adding === undefined)
 		return page(
-			<AddCardBox heading={t`No cards yet`} className="h-75" onPick={add}>
+			<AddCardBox
+				heading={t`No cards yet`}
+				className="h-75"
+				size="lg"
+				onPick={add}
+			>
 				<p className="mb-2.5 text-muted-foreground text-sm">
 					{t`Add a card to start this dashboard.`}
 				</p>
+				{editing && (
+					<VisualisationTabLeave key={editing.card} onLeave={closeEditor} />
+				)}
 			</AddCardBox>,
 		);
 	if (failed.length > 0)
@@ -806,7 +820,7 @@ function VisualisationTabCharts({
 		listed.map((card) => ({
 			i: card.id,
 			w: card.cols,
-			h: (fitsContent(card) && heights[card.id]) || card.rows,
+			h: card.rows,
 			...cellOf.get(card.id),
 		})),
 	);
@@ -837,15 +851,11 @@ function VisualisationTabCharts({
 	).map((item): LayoutItem => {
 		const card = byId.get(item.i);
 		if (!card) return item;
-		// A card as tall as its content is resized across only.
-		const sized = fitsContent(card);
 		return {
 			...item,
 			minW: leastColsOf(card),
-			...(sized ? { minH: item.h, maxH: item.h } : { minH: leastRowsOf(card) }),
-			resizeHandles: sized
-				? CARD_EDGES.filter((edge) => edge !== "n" && edge !== "s")
-				: CARD_EDGES,
+			minH: leastRowsOf(card),
+			resizeHandles: CARD_EDGES,
 		};
 	});
 	const words = {
@@ -902,7 +912,7 @@ function VisualisationTabCharts({
 	// A metric is drawn at its dashboard size, not stretched.
 	const sized = (card: Card, content: ReactNode) => (
 		<ScrollArea
-			className="min-h-0 min-w-0 flex-1 rounded-lg border border-border-strong border-dashed"
+			className="min-h-0 min-w-0 flex-1 rounded-xl border border-border-strong border-dashed"
 			viewportClassName="*:flex *:min-h-full"
 		>
 			<div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
@@ -931,7 +941,34 @@ function VisualisationTabCharts({
 	};
 	let editorCard: ReactNode = null;
 	let editorPanel: ReactNode = null;
-	if (editing && editedChart)
+	// A chart draws its own settings panel, so one that throws loses it; this stands in.
+	let brokenPanel: ReactNode = null;
+	if (editing && editedChart) {
+		const onChange = (change: Partial<ChartSettings>) =>
+			changeEdited((held) =>
+				updateChart(held, editedChart.id, change, !current),
+			);
+		const onReset = () =>
+			changeEdited((held) =>
+				resetChart(held, editedChart.id, presets, !current),
+			);
+		const onHide = () => edit(editing.card, { ...search(), panel: "hidden" });
+		brokenPanel = (
+			<CustomisePanel
+				settings={editedChart}
+				catalogue={catalogue}
+				carriers={looks}
+				network={network}
+				window={null}
+				answer={undefined}
+				onChange={onChange}
+				onReset={onReset}
+				readOnly={!current}
+				tab={editing.tab ?? "chart"}
+				onTab={onEditorTab}
+				onHide={onHide}
+			/>
+		);
 		editorCard = (
 			<ChartCardFill
 				key={editedChart.id}
@@ -951,26 +988,20 @@ function VisualisationTabCharts({
 				carriers={looks}
 				catalogue={catalogue}
 				current={current}
-				onChange={(change) =>
-					changeEdited((held) =>
-						updateChart(held, editedChart.id, change, !current),
-					)
-				}
-				onReset={() =>
-					changeEdited((held) =>
-						resetChart(held, editedChart.id, presets, !current),
-					)
-				}
+				onChange={onChange}
+				onReset={onReset}
 				editor={{
 					panel: settingsPanel,
+					hidden: editing.panel === "hidden",
 					tab: editing.tab ?? "chart",
 					onTab: onEditorTab,
 					onType: setEditedType,
-					onHide: () => edit(editing.card, { ...search(), panel: "hidden" }),
+					onHide,
+					onShow: () => edit(editing.card, { ...search(), panel: undefined }),
 				}}
 			/>
 		);
-	else if (editing && target?.kind === "metric") {
+	} else if (editing && target?.kind === "metric") {
 		const label = metricLabel(i18n, target, facts);
 		editorCard = sized(
 			target,
@@ -1021,7 +1052,7 @@ function VisualisationTabCharts({
 	} else if (editing && target?.kind === "markdown")
 		editorCard = (
 			<ScrollArea
-				className="min-h-0 min-w-0 flex-1 rounded-lg border border-border-strong border-dashed"
+				className="min-h-0 min-w-0 flex-1 rounded-xl border border-border-strong border-dashed"
 				viewportClassName="*:flex *:min-h-full"
 			>
 				<div className="flex flex-1 flex-col items-center justify-center p-4">
@@ -1075,8 +1106,6 @@ function VisualisationTabCharts({
 			<VisualisationTabCover onCover={onCover} />
 			{createPortal(
 				<CardEditor
-					project={project}
-					name={name}
 					dashboardName={dashboard.name}
 					heading={
 						adding !== undefined
@@ -1109,7 +1138,24 @@ function VisualisationTabCharts({
 					panel={setPanel}
 					card={
 						<>
-							{editorCard}
+							<ErrorBoundary
+								resetKey={target}
+								fallback={(error, reset) => (
+									<>
+										<ErrorBoundaryFallback
+											title={t`This card could not be drawn`}
+											hint={t`Try again, or close the editor.`}
+											error={error}
+											onRetry={reset}
+										/>
+										{brokenPanel &&
+											settingsPanel &&
+											createPortal(brokenPanel, settingsPanel)}
+									</>
+								)}
+							>
+								{editorCard}
+							</ErrorBoundary>
 							{editorPanel &&
 								settingsPanel &&
 								createPortal(editorPanel, settingsPanel)}
@@ -1125,10 +1171,9 @@ function VisualisationTabCharts({
 			)}
 		</>
 	);
-	const leave = editing &&
-		adding === undefined &&
-		!editedGone &&
-		!editorCard && <VisualisationTabLeave onLeave={closeEditor} />;
+	const leave = editing && adding === undefined && !editorCard && (
+		<VisualisationTabLeave key={editing.card} onLeave={closeEditor} />
+	);
 	if (shown.length === 0)
 		return page(
 			<>
@@ -1235,27 +1280,20 @@ function VisualisationTabCharts({
 	const frame = (card: Card | ChartSettings) => ({
 		id: card.id,
 		cols: card.cols,
-		rows: card.rows,
 		fits,
 		sizing: resizing?.id === card.id ? resizing : undefined,
-		onRows: (rows: number) =>
-			setHeights((now) =>
-				now[card.id] === rows ? now : { ...now, [card.id]: rows },
-			),
 	});
 	const sizing = (card: Card | ChartSettings, least: number) => ({
 		cols: card.cols,
 		onWidth: (cols: ChartCardCols) => size(card.id, () => ({ cols })),
-		...(!fitsContent(card) && {
-			onTaller: () => size(card.id, (held) => ({ rows: held.rows + 1 })),
-			onShorter:
-				card.rows > least
-					? () =>
-							size(card.id, (held) => ({
-								rows: Math.max(least, held.rows - 1),
-							}))
-					: undefined,
-		}),
+		onTaller: () => size(card.id, (held) => ({ rows: held.rows + 1 })),
+		onShorter:
+			card.rows > least
+				? () =>
+						size(card.id, (held) => ({
+							rows: Math.max(least, held.rows - 1),
+						}))
+				: undefined,
 	});
 	return page(
 		<>
@@ -1359,7 +1397,7 @@ function VisualisationTabCharts({
 							const card = item && byId.get(item.i);
 							if (!item || !card) return;
 							const cols = item.w as ChartCardCols;
-							const rows = fitsContent(card) ? card.rows : item.h;
+							const rows = item.h;
 							if (cols !== card.cols || rows !== card.rows)
 								size(item.i, () => ({ cols, rows }));
 							place(next, begun.current);
@@ -1402,32 +1440,42 @@ function VisualisationTabCharts({
 								const leastCols =
 									card.kind === "table" ? TABLE_COLS : undefined;
 								const title = titled(card);
+								const grip = gripOf(card, title);
+								const menuProps: ChartCardMenuProps = {
+									title,
+									...sizing(card, least),
+									leastCols,
+									onDuplicate: () =>
+										onChange((held) => duplicateCard(held, id)),
+									onRemove: remove,
+									moved: card.kind !== "table" &&
+										card.kind !== "unreadable" && (
+											<>
+												<CardMenuItem onClick={() => edit(id)}>
+													{card.kind === "markdown" ? t`Edit` : t`Customise`}
+												</CardMenuItem>
+												<CardMenuSeparator />
+											</>
+										),
+								};
+								const menu = <ChartCardMenu {...menuProps} />;
 								return (
 									<div key={id} {...cellProps(card)}>
-										<CardFrame {...frame(card)} fitHeight={fitsContent(card)}>
+										<CardFrame
+											{...frame(card)}
+											broken={{
+												card,
+												title,
+												handle: grip,
+												menu,
+												onEdit:
+													card.kind === "metric" || card.kind === "table"
+														? () => edit(id)
+														: undefined,
+											}}
+										>
 											{() => {
 												if (editing !== undefined) return null;
-												const grip = gripOf(card, title);
-												const menuProps: ChartCardMenuProps = {
-													title,
-													...sizing(card, least),
-													leastCols,
-													onDuplicate: () =>
-														onChange((held) => duplicateCard(held, id)),
-													onRemove: remove,
-													moved: card.kind !== "table" &&
-														card.kind !== "unreadable" && (
-															<>
-																<CardMenuItem onClick={() => edit(id)}>
-																	{card.kind === "markdown"
-																		? t`Edit`
-																		: t`Customise`}
-																</CardMenuItem>
-																<CardMenuSeparator />
-															</>
-														),
-												};
-												const menu = <ChartCardMenu {...menuProps} />;
 												// A right-click on the card opens the same menu.
 												const withMenu = (body: ReactNode) => (
 													<CardContextMenu
@@ -1548,18 +1596,20 @@ function VisualisationTabCharts({
 function AddCardBox({
 	heading,
 	className,
+	size,
 	onPick,
 	children,
 }: {
 	heading: string;
 	className?: string;
+	size?: "lg";
 	onPick: (kind: CardContent["kind"]) => void;
 	children?: ReactNode;
 }) {
 	return (
 		<div
 			className={cn(
-				"flex flex-col items-center justify-center gap-1.5 rounded-lg border border-border-strong border-dashed p-6",
+				"flex flex-col items-center justify-center gap-1.5 rounded-xl border border-border-strong border-dashed p-6",
 				className,
 			)}
 		>
@@ -1570,7 +1620,12 @@ function AddCardBox({
 			/>
 			<h2 className="mt-1.5 font-semibold text-base">{heading}</h2>
 			{children}
-			<AddCardMenu variant="default" kinds={KINDS} onPick={onPick} />
+			<AddCardMenu
+				variant="default"
+				size={size}
+				kinds={KINDS}
+				onPick={onPick}
+			/>
 		</div>
 	);
 }
@@ -1582,10 +1637,6 @@ const KINDS: readonly CardContent["kind"][] = [
 	"metric",
 	"markdown",
 ];
-
-// A Markdown card is as tall as its text; the rows it stores are not read.
-const fitsContent = (card: Card | ChartSettings) =>
-	"kind" in card && card.kind === "markdown";
 
 const MarkdownCard = lazy(() =>
 	import("@/features/visualisation/markdown-card").then(({ MarkdownCard }) => ({
@@ -1635,8 +1686,8 @@ const GRID_MOTION = cn(
 	"[&_.react-grid-layout]:relative [&_.react-grid-layout]:transition-all [&_.react-grid-layout]:duration-200",
 	"[&_.react-grid-item]:transition-all [&_.react-grid-item]:duration-200 [&_.react-grid-item]:ease-out",
 	"[&_.react-grid-item.resizing]:z-10 [&_.react-grid-item.resizing]:transition-none [&_.react-grid-placeholder.placeholder-resizing]:transition-none",
-	"[&_.react-draggable-dragging]:z-30 [&_.react-draggable-dragging]:rounded-lg [&_.react-draggable-dragging]:shadow-float [&_.react-draggable-dragging]:transition-none",
-	"[&_.react-grid-placeholder]:z-0 [&_.react-grid-placeholder]:rounded-lg [&_.react-grid-placeholder]:border-2 [&_.react-grid-placeholder]:border-brand [&_.react-grid-placeholder]:border-dashed [&_.react-grid-placeholder]:bg-brand/6 [&_.react-grid-placeholder]:duration-100",
+	"[&_.react-draggable-dragging]:z-30 [&_.react-draggable-dragging]:rounded-xl [&_.react-draggable-dragging]:shadow-float [&_.react-draggable-dragging]:transition-none",
+	"[&_.react-grid-placeholder]:z-0 [&_.react-grid-placeholder]:rounded-xl [&_.react-grid-placeholder]:border-2 [&_.react-grid-placeholder]:border-brand [&_.react-grid-placeholder]:border-dashed [&_.react-grid-placeholder]:bg-brand/6 [&_.react-grid-placeholder]:duration-100",
 	"motion-reduce:[&_.react-grid-item]:transition-none motion-reduce:[&_.react-grid-layout]:transition-none",
 );
 
@@ -1749,7 +1800,7 @@ function VisualisationTabChart({
 }: Omit<ChartCardProps, "handle" | "menu" | "editor"> & {
 	/** Under the editor, the card keeps its place and draws nothing. */
 	covered: boolean;
-	frame: Omit<CardFrameProps, "children" | "onFit">;
+	frame: Omit<CardFrameProps, "children" | "onFit" | "broken">;
 	grip: ReactNode;
 	onFitted: (rows: number, cols: ChartCardCols) => void;
 	actions: Omit<ChartCardMenuProps, "title" | "onReset" | "moved" | "onFit">;
@@ -1772,7 +1823,17 @@ function VisualisationTabChart({
 		if (rows !== undefined) onFitted(rows, props.settings.cols);
 	};
 	return (
-		<CardFrame {...frame} onFit={fit}>
+		<CardFrame
+			{...frame}
+			onFit={fit}
+			broken={{
+				card: props.settings,
+				title,
+				handle: grip,
+				menu: <ChartCardMenu title={title} {...actions} />,
+				onEdit: props.onEdit,
+			}}
+		>
 			{() =>
 				!covered && (
 					<ChartCard

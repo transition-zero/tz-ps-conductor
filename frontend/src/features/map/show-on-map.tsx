@@ -49,13 +49,14 @@ export function ShowOnMap({
 					<TooltipButton
 						variant="ghost"
 						size="icon-lg"
+						className="text-muted-foreground"
 						label={t`Show on map`}
 						side="bottom"
 						container={container}
 					/>
 				}
 			>
-				<LayersIcon />
+				<LayersIcon className="size-3.75" />
 			</PopoverTrigger>
 			<PopoverContent
 				container={container}

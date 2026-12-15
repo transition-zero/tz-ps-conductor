@@ -70,7 +70,7 @@ export interface NetworkExport {
   version_id: string;
   /** The framework of the file format. */
   framework: string;
-  /** The file format the export writes, such as `pypsa-netcdf`. */
+  /** The slug of the file format the export writes. */
   format: string;
   /** The name the download offers: the network's name with the format's file extension. */
   file_name: string;

@@ -207,7 +207,9 @@ test("typing a name and pressing Create project creates it, says so and opens it
 	);
 	expect(sent).toEqual({ name: "Vietnam", description: "Coal exit" });
 	expect(await screen.findByText("Vietnam created")).toBeVisible();
-	expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull(),
+	);
 	await act(async () => router.history.back());
 	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
 });

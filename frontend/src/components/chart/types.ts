@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 
+export interface ChartReading {
+	title: string;
+	value: number | undefined;
+}
+
 export type ChartType =
 	| "column"
 	| "stacked-column"
@@ -8,7 +13,8 @@ export type ChartType =
 	| "area"
 	| "stacked-area"
 	| "stacked-line"
-	| "pie";
+	| "pie"
+	| "treemap";
 
 /**
  * One legend entry; its `id`, or else its `label`, is its identity, unique across the
@@ -105,6 +111,16 @@ export interface ChartProps extends PanelProps {
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	onHover?: (position: number | null) => void;
 	/**
+	 * Snapshots `from` up to `to`, indexes into the whole period, that a time chart
+	 * shades behind its lines.
+	 */
+	shade?: { from: number; to: number };
+	/**
+	 * Set, the chart draws no readout of its own and hands the compact one's reading here
+	 * instead, for a host to show beside the chart; null once nothing is hovered.
+	 */
+	onReading?: (reading: ChartReading | null) => void;
+	/**
 	 * False leaves out the chart's own time window control, for a caller that places
 	 * `ChartTimeWindow` beside the chart under one `ChartStoreContext`.
 	 */
@@ -124,8 +140,12 @@ export interface ChartProps extends PanelProps {
 	facets?: { panels: readonly ChartFacet[]; total: number };
 	/** A time chart shows it under the overview strip, beside Reset zoom. */
 	caption?: string;
-	/** Draws the legend and the caption whole, wrapped, for a container that scrolls. */
+	/** Draws the caption and a pie's legend whole, wrapped, for a container that scrolls. */
 	whole?: boolean;
+	/** Draws every legend entry, wrapped, with no "+N more" or filter box, for an export. */
+	exported?: boolean;
+	/** False keeps a column chart too narrow for its bars at its width, for an export. */
+	scrolls?: boolean;
 }
 
 export interface ChartPanelProps extends PanelProps {

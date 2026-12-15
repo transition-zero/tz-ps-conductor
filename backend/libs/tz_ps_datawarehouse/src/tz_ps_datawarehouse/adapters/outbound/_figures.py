@@ -87,8 +87,8 @@ class WrittenSeries:
 
     @cached_property
     def _incoming_identities(self) -> tuple[SeriesIdentity, ...]:
-        """Read once: `read_lengths` groups over the whole parquet, and the engine asks for
-        values once for each component type and attribute a figure reads."""
+        """Read once: `read_lengths` groups over the whole parquet, and a figure's statement
+        asks for values once for each component type and attribute it reads."""
         return () if self.incoming is None else tuple(self.incoming.read_lengths())
 
     def _read_inline(self) -> dict[SeriesIdentity, FloatArray]:

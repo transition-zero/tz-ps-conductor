@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, NoReturn, TypedDict, TypeVar
@@ -68,6 +68,7 @@ _BYTES_FOR_EACH_VALUE = 20
 """At full precision a number is about 18 characters of JSON. Its separator and its share
 of the page's own fields make 20."""
 POLL_SECONDS = 0.5
+_NAMED_REFUSED_SERIES = 10
 
 _Read = TypeVar("_Read")
 
@@ -231,6 +232,24 @@ class ResponseCap:
                 raise ResponseTooLargeError(size, self.max_bytes)
             count = max(1, min(count - 1, count * self.max_bytes // size))
 
+    def build_page_within_cap(
+        self, facts: Mapping[str, Any], key: str, rows: Sequence[Any], offset: int, limit: int
+    ) -> CallToolResult:
+        """One page: at most ``limit`` of ``rows`` from ``offset``, under ``key`` and
+        beside ``facts``. ``total`` counts every row."""
+        listed = rows[offset : offset + limit]
+
+        def build_page(count: int) -> dict[str, Any]:
+            return {
+                **facts,
+                "total": len(rows),
+                "offset": offset,
+                "next_offset": calculate_next_offset(offset, min(count, len(listed)), len(rows)),
+                key: listed[:count],
+            }
+
+        return self.build_result_within_cap(build_page, len(listed))
+
     def validate_value_count(self, rows: int, limit: int) -> None:
         """``rows`` is how many numbers each timestep of the window holds."""
         if rows * limit > self.max_values:
@@ -252,9 +271,19 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         raise ToolError(
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))
         ) from failure
+    if isinstance(failure, SeriesChangeRefusedError):
+        raise ToolError(_build_refused_series_message(failure)) from failure
     # str() of a KeyError quotes its message.
     if isinstance(failure, KeyError) and failure.args and isinstance(failure.args[0], str):
         message = failure.args[0]
     else:
         message = str(failure)
     raise ToolError(message) from failure
+
+
+def _build_refused_series_message(failure: SeriesChangeRefusedError) -> str:
+    """``SeriesChangeRefusedError`` names the count alone."""
+    named = failure.refused[:_NAMED_REFUSED_SERIES]
+    lines = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
+    more = len(failure.refused) - len(named)
+    return f"{failure}: {lines}" + (f"; and {more:,} more" if more else "")

@@ -19,6 +19,7 @@ import {
 	useNewNetwork,
 } from "@/features/networks/use-new-network";
 import { problemOf } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
 export type ImportFailureAction = {
@@ -34,7 +35,7 @@ export function useImportFailureAction() {
 	const retrying = useImportTray((state) => state.retrying);
 
 	const freeName = async (entry: TrayEntry) => {
-		const networks = await queryClient.fetchQuery({
+		const networks = await queryAgainIfCancelled(queryClient, {
 			...getListNetworksQueryOptions(entry.project),
 			staleTime: 0,
 		});

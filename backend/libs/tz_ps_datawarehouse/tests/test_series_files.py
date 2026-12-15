@@ -6,6 +6,7 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_files import (
     BYTES_PER_VALUE,
     TARGET_FILE_BYTES,
+    GroupPlan,
     build_document_group_plan,
     build_group_file_name,
     calculate_group,
@@ -14,9 +15,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
     is_laid_out_in_groups,
     list_group_files_holding,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_view import PART_VALUE_COUNT
 from tz_ps_models import SeriesIdentity
 
 _VALUES_FOR_ONE_FILE = TARGET_FILE_BYTES // BYTES_PER_VALUE
+_GAS_SERIES = SeriesIdentity("Generator", "gas", "p_max_pu")
 
 
 def _parameter(component_name: str, length: int) -> dict[str, object]:
@@ -43,6 +46,9 @@ class TestHowManyFilesAPartitionIsWrittenAs:
 
     def test_no_partition_asks_for_more_files_than_it_holds_series(self) -> None:
         assert calculate_group_count(series_count=3, value_count=_VALUES_FOR_ONE_FILE * 40) == 3
+
+    def test_the_shipped_target_does_not_exceed_one_write_part(self) -> None:
+        assert TARGET_FILE_BYTES <= PART_VALUE_COUNT * BYTES_PER_VALUE
 
 
 class TestWhichFileASeriesGoesIn:
@@ -114,6 +120,18 @@ class TestWhetherAPartitionIsSplitIntoFiles:
         names = [build_group_file_name(group, 2, 0) for group in range(2)]
 
         assert not is_laid_out_in_groups(names, {0, 1}, 3)
+
+
+class TestTheGroupAWriteUses:
+    def test_a_series_the_plan_names_keeps_its_group(self) -> None:
+        plan = GroupPlan(groups={_GAS_SERIES: 2}, counts={("Generator", "p_max_pu"): 3})
+
+        assert plan.get_group_or_zero(_GAS_SERIES) == 2
+
+    def test_a_series_the_plan_does_not_name_goes_in_group_zero(self) -> None:
+        plan = GroupPlan(groups={_GAS_SERIES: 2}, counts={("Generator", "p_max_pu"): 3})
+
+        assert plan.get_group_or_zero(SeriesIdentity("Generator", "wind", "p_max_pu")) == 0
 
 
 class TestTheGroupPlanOfADocument:

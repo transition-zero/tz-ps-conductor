@@ -8,6 +8,7 @@ carries no version; ``--stage`` stamps one into a copy beside the packages.
 Usage:
     uv run python ci_scripts/generate_release_manifest.py
     uv run python ci_scripts/generate_release_manifest.py --check
+    uv run python ci_scripts/generate_release_manifest.py --list-released
     uv run python ci_scripts/generate_release_manifest.py --validate-version X.Y.Z
     uv run python ci_scripts/generate_release_manifest.py --stage build/release --version X.Y.Z
 """
@@ -38,12 +39,38 @@ PyPSA.
 """
 
 DISTRIBUTION = "tz-ps-conductor"
-DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
-# tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
-# is decided; tests/test_release_manifest.py reads this set.
-_NOT_RELEASED = frozenset(
-    {"tz-ps-testing", "tz-ps-calliope", "tz-ps-files-calliope", "tz-ps-solver-calliope"}
-)
+DESCRIPTION = "Conductor: the app, its API, and the frameworks and solvers it ships with."
+README = BACKEND_DIR / "release" / "README.md"
+"""The page PyPI shows, which ``--stage`` keeps beside the packages. PyPI renders no path
+that is relative to the repository, so every link and image in it is a whole URL."""
+
+_REPOSITORY_URL = "https://github.com/transition-zero/tz-ps-conductor"
+AUTHORS = [{"name": "TransitionZero", "email": "info@transitionzero.org"}]
+KEYWORDS = [
+    "energy",
+    "energy-system-modelling",
+    "power-systems",
+    "pypsa",
+    "optimisation",
+]
+CLASSIFIERS = [
+    # A pre-release carries it too, so a release candidate uploads the metadata its
+    # release will: PyPI refuses a classifier it does not know, and a release's upload
+    # cannot be made again.
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+]
+URLS = {
+    "Homepage": _REPOSITORY_URL,
+    "Repository": _REPOSITORY_URL,
+    "Documentation": f"{_REPOSITORY_URL}/wiki",
+    "Issues": f"{_REPOSITORY_URL}/issues",
+    "Discussions": f"{_REPOSITORY_URL}/discussions",
+    "Releases": f"{_REPOSITORY_URL}/releases",
+}
 ROOT_DISTRIBUTION = "tz-ps-conductor-backend"
 PUBLISHED_EXTRAS = ("postgresql",)
 """The root package's extras the wheel offers as its own; every other extra is folded in."""
@@ -65,6 +92,7 @@ class Member:
     directory: Path
     project: dict[str, Any]
     build: dict[str, Any]
+    is_released: bool
 
     def paths(self, entries: Iterable[str]) -> list[str]:
         return [(self.directory / entry).as_posix() for entry in entries]
@@ -98,10 +126,14 @@ def read_members(backend: Path) -> dict[str, Member]:
     members = {}
     for directory in directories:
         document = _load(directory / "pyproject.toml")
-        build = document.get("tool", {}).get("hatch", {}).get("build", {})
+        tool = document.get("tool", {})
+        build = tool.get("hatch", {}).get("build", {})
+        is_released = tool.get("tz-ps-conductor", {}).get("released", True)
         project = document["project"]
+        if not isinstance(is_released, bool):
+            raise ValueError(f"{project['name']}: released must be true or false")
         members[_normalise(project["name"])] = Member(
-            directory.relative_to(backend), project, build
+            directory.relative_to(backend), project, build, is_released
         )
     return members
 
@@ -156,7 +188,7 @@ def _entry_points(shipped: list[Member]) -> dict[str, dict[str, str]]:
 
 def build_manifest(backend: Path) -> dict[str, Any]:
     members = read_members(backend)
-    shipped = [member for name, member in members.items() if name not in _NOT_RELEASED]
+    shipped = [member for member in members.values() if member.is_released]
     wheel = [path for m in shipped for path in m.paths(m.build["targets"]["wheel"]["packages"])]
     artifacts = [path for m in shipped for path in m.paths(m.build.get("artifacts", []))]
     root = _load(backend / "pyproject.toml")
@@ -165,9 +197,14 @@ def build_manifest(backend: Path) -> dict[str, Any]:
         "project": {
             "name": DISTRIBUTION,
             "description": DESCRIPTION,
+            "readme": README.name,
             "requires-python": root["project"]["requires-python"],
             "license": LICENCE,
             "license-files": list(LICENCE_FILES),
+            "authors": AUTHORS,
+            "keywords": KEYWORDS,
+            "classifiers": CLASSIFIERS,
+            "urls": URLS,
             "dependencies": _dependencies(members, shipped),
             "optional-dependencies": _optional_dependencies(members),
             "scripts": _scripts(shipped),
@@ -183,10 +220,16 @@ def _key(key: str) -> str:
     return key if _BARE_KEY.fullmatch(key) else json.dumps(key)
 
 
-def _value(value: str | list[str]) -> str:
+def _item(item: str | dict[str, str]) -> str:
+    if isinstance(item, str):
+        return json.dumps(item)
+    return "{ " + ", ".join(f"{_key(k)} = {json.dumps(v)}" for k, v in item.items()) + " }"
+
+
+def _value(value: str | list[str] | list[dict[str, str]]) -> str:
     if isinstance(value, str):
         return json.dumps(value)
-    return "[\n" + "".join(f"    {json.dumps(item)},\n" for item in value) + "]"
+    return "[\n" + "".join(f"    {_item(item)},\n" for item in value) + "]"
 
 
 def _table(path: tuple[str, ...], table: dict[str, Any]) -> Iterator[str]:
@@ -221,6 +264,7 @@ def stage(destination: Path, version: str) -> None:
         raise FileExistsError(f"stage destination is not empty: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "pyproject.toml").write_text(render(manifest), encoding="utf-8")
+    shutil.copy(README, destination / README.name)
     for name in LICENCE_FILES:
         (destination / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPOSITORY_DIR / name, destination / name)
@@ -246,6 +290,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate the release manifest.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="fail if the manifest is stale")
+    mode.add_argument(
+        "--list-released", action="store_true", help="print each distribution the wheel holds"
+    )
     mode.add_argument("--stage", type=Path, metavar="DIR", help="stage the release project")
     mode.add_argument(
         "--validate-version", type=_release_version, metavar="VERSION", help="check a version"
@@ -256,6 +303,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.validate_version is not None:
+        return 0
+
+    if args.list_released:
+        members = read_members(BACKEND_DIR)
+        print("\n".join(name for name, member in members.items() if member.is_released))
         return 0
 
     if args.stage is not None:

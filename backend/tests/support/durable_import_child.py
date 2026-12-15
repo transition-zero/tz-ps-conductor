@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_durable_runner import (
     DbosExecutor,
     DbosImportExecutor,
+    DbosScheduledJobSubmitter,
     DurableConfig,
     DurableRuntime,
     build_workflows_url,
@@ -35,7 +36,6 @@ from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_conductor import ImportStagingSpace, NetworkImports, Project
 from tz_ps_conductor.dependencies import (
     build_object_store,
-    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
@@ -84,12 +84,11 @@ class BlockingImportSteps:
 def build_network_imports(storage: StorageConfig) -> NetworkImports:
     store = build_import_store(storage)
     return NetworkImports(
-        projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-        ),
+        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
         store=store,
         staging=ImportStagingSpace(storage.resolved_root_path / "imports"),
         executor=DbosImportExecutor(store),
+        jobs=DbosScheduledJobSubmitter(),
     )
 
 

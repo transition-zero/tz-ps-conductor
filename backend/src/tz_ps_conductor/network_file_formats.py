@@ -15,7 +15,11 @@ from tz_ps_ports import (
     NetworkLoadError,
 )
 
-from tz_ps_conductor.errors import UnknownExportFormatError, UnknownFileFormatError
+from tz_ps_conductor.errors import (
+    NoResultsFormatError,
+    UnknownExportFormatError,
+    UnknownFileFormatError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +103,20 @@ def get_exportable_format(
     raise UnknownExportFormatError(slug, framework_name)
 
 
+def get_results_format(
+    formats: Iterable[NetworkFileFormat], framework_name: str
+) -> NetworkFileWriter:
+    """Raises ``NoResultsFormatError`` when no writer of the framework holds results."""
+    for found in formats:
+        if (
+            isinstance(found, NetworkFileWriter)
+            and found.holds_results
+            and is_of_framework(found, framework_name)
+        ):
+            return found
+    raise NoResultsFormatError(framework_name)
+
+
 def is_of_framework(file_format: NetworkFileFormat, framework_name: str) -> bool:
     """Matched by tidied spelling, as ``Framework.get`` matches a framework name."""
     return file_format.framework.strip().lower() == framework_name.strip().lower()
@@ -109,7 +127,7 @@ def validate_framework_has_a_reader(
 ) -> None:
     """Raises ``ImportError`` when no format reads the framework's files.
     ``Network.load_network_file`` calls it before it checks the path, so a caller that
-    installed no importer is told which extra installs one rather than told about a file
+    installed no importer is told to install one rather than told about a file
     that was never going to be read."""
     if not _list_framework_readers(formats, framework_name):
         raise _build_missing_importer_error(framework_name)
@@ -127,8 +145,8 @@ def _list_framework_readers(
 
 def _build_missing_importer_error(framework_name: str) -> ImportError:
     return ImportError(
-        f"no file importer is installed for framework {framework_name!r}; "
-        f"the '{framework_name}' extra installs it"
+        f"no file importer is installed for framework {framework_name!r}; install "
+        "a file package for that framework"
     )
 
 

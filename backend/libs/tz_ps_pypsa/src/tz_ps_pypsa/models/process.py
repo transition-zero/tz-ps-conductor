@@ -50,6 +50,10 @@ class Process(ComponentModel):
         "rate1": "p_nom",
     }
 
+    has_curve_reach_rule: ClassVar[bool] = True
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {"p_nom": "p_nom_extendable"}
+
     curve_one_sign: ClassVar[frozenset[str]] = frozenset({"rate0", "rate1"})
 
     capacities: ClassVar[frozenset[str]] = frozenset(

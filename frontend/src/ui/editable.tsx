@@ -264,7 +264,7 @@ function EditablePreview({
 			data-empty={shown === "" ? "" : undefined}
 			className={cn(
 				box,
-				"relative block max-w-full border-transparent pe-8 text-start whitespace-pre-line transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
+				"relative block max-w-full border-transparent pe-8 text-start whitespace-pre-line transition-colors outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
 				className,
 			)}
 			{...mergeProps<"button">(
@@ -282,7 +282,7 @@ function EditablePreview({
 			{text}
 			<PencilIcon
 				aria-hidden
-				className="absolute end-2 top-[calc(0.5lh-0.5rem)] size-4 text-muted-foreground opacity-0 transition-opacity group-hover/editable:opacity-100 group-focus-within/editable:opacity-100"
+				className="absolute end-2 top-[calc(0.5lh-0.5rem)] size-4 text-foreground-faint opacity-0 transition-opacity group-hover/editable:opacity-100 group-focus-within/editable:opacity-100"
 			/>
 			<span id={describedBy} hidden>
 				{t`Edit ${label}`}

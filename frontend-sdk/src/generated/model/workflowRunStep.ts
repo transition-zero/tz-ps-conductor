@@ -53,9 +53,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { StepStatus } from './stepStatus.ts';
+import type { WorkflowRunStepItem } from './workflowRunStepItem.ts';
 
 /**
- * One step, or one loop, that the run started. A step in a loop has one entry for each pass, and its key holds the loop key and the pass number before the step id, as `raise-loop/2/solve`. Passes count from 1.
+ * One step, one loop, or one pass of a loop, that the run started. A step in a loop has one entry for each pass, and its key holds the loop key and the pass number before the step id, as `raise-loop/2/solve`. The entry of the pass itself has the key `raise-loop/2`. Passes count from 1.
  */
 export interface WorkflowRunStep {
   step_key: string;
@@ -71,4 +72,14 @@ export interface WorkflowRunStep {
      * @nullable
      */
   detail: string | null;
+  /**
+     * The item of a pass of a loop over a list, as JSON, such as `2025`. Null for every other entry, and for a pass of a `loop_until`.
+     * @nullable
+     */
+  item: WorkflowRunStepItem;
+  /**
+     * The run that recorded the output that a `reused` entry reads. Null for every other status.
+     * @nullable
+     */
+  reused_from_run_id: string | null;
 }

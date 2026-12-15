@@ -16,6 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     VALUE,
     VALUE_REMOVAL,
     VERSION,
+    VERSION_QUERY_ANSWER,
 )
 
 PART_ROW_COUNT = 5_000
@@ -50,7 +51,7 @@ def _build_part_deletes(network_id: int) -> list[Delete]:
         _build_part_delete(KEYFRAME_COMPONENT, KEYFRAME_COMPONENT.c.keyframe_id.in_(keyframes)),
         *(
             _build_part_delete(table, table.c.network_id == network_id)
-            for table in (VALUE_REMOVAL, COMPONENT_REMOVAL, VALUE, COMPONENT)
+            for table in (VERSION_QUERY_ANSWER, VALUE_REMOVAL, COMPONENT_REMOVAL, VALUE, COMPONENT)
         ),
         _build_part_of_the_versions_delete(network_id),
     ]

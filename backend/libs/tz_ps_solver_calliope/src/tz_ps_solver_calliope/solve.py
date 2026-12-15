@@ -6,16 +6,20 @@ import itertools
 import logging
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 import calliope.model
 import pandas as pd
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_calliope.capacities import CAPACITY_FAMILIES
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_calliope.methods import CALLIOPE_METHODS, OPERATE
 from tz_ps_calliope.registry import load_registry
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
+from tz_ps_calliope.run_warnings import CAPACITIES_NOT_FIXED
+from tz_ps_calliope.solve_options import FIX_OPTIMAL_CAPACITIES
 from tz_ps_files_calliope.calliope_model import build_calliope_model
 from tz_ps_files_calliope.constraint_refusals import UnresolvedConstraintsError
 from tz_ps_files_calliope.custom_constraints import (
@@ -24,7 +28,16 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_data,
     build_constraint_math,
 )
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, MethodPrecondition, NetworkModel
+from tz_ps_models import (
+    HAS_RESULTS,
+    OBJECTIVE,
+    SOLVE_TIME,
+    FailureReason,
+    LogLine,
+    LogSource,
+    NetworkModel,
+    build_fix_applied_key,
+)
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
     SolvedNetwork,
@@ -38,6 +51,7 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_calliope._constraint_values import build_constraint_values
+from tz_ps_solver_calliope._fix_capacities import UnfixableCapacitiesError, build_fixed_bounds
 from tz_ps_solver_calliope._measures import (
     SolvedOutputs,
     build_measure_values,
@@ -71,6 +85,14 @@ class _Solved:
     seconds: float
     constraints: tuple[SolvedConstraint, ...]
     timesteps: pd.Index
+    capacities: xr.Dataset | None = None
+    """The capacities as solved, before Calliope's zero threshold, when the run fixes them."""
+
+
+@dataclass(frozen=True)
+class _FixedCapacities:
+    bounds: tuple[SolvedParameter, ...] = ()
+    metadata: dict[str, str] = field(default_factory=dict)
 
 
 class _WindowNotOptimalError(Exception):
@@ -120,6 +142,13 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
         solved.seconds,
     )
     placed = place_outputs(solved.results, document.model)
+    fixed = (
+        _run_capacity_fix(
+            request, document.model, place_outputs(solved.capacities, document.model).parameters
+        )
+        if solved.capacities is not None
+        else _FixedCapacities()
+    )
     output = build_output_document(
         framework_name=document.model.framework_name,
         metadata={
@@ -127,9 +156,10 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
             SOLVE_TIME: solved.seconds,
             **placed.metadata,
             **build_constraint_metadata(solved.constraints),
+            **fixed.metadata,
         },
         timesteps=document.timesteps,
-        parameters=placed.parameters,
+        parameters=[*placed.parameters, *fixed.bounds],
     )
     solved_network = SolvedNetwork(output, tuple(placed.frames))
     if request.output_handover.run_values is not None:
@@ -154,6 +184,31 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
             solved_network, run_values=run_values, measures=list_measure_names()
         )
     write_output_handover(request.output_handover, solved_network, limits)
+
+
+def _run_capacity_fix(
+    request: SolveRequest, model: NetworkModel, optima: Sequence[SolvedParameter]
+) -> _FixedCapacities:
+    """From this plan's optima, never the results the version holds. A capacity the fix
+    cannot bound keeps the plan's results and fixes nothing."""
+    _write_log(request, "Fixing each capacity at the optimum the plan found")
+    try:
+        bounds = build_fixed_bounds(model, optima)
+    except UnfixableCapacitiesError as refused:
+        _write_log(request, f"Fixed no capacity: {refused}")
+        return _FixedCapacities(metadata={CAPACITIES_NOT_FIXED: str(refused)})
+    if not bounds:
+        _write_log(request, "Fixed no capacity: each was already bounded at its optimum")
+        return _FixedCapacities()
+    noun = "bound" if len(bounds) == 1 else "bounds"
+    _write_log(request, f"Wrote {len(bounds)} capacity {noun}")
+    return _FixedCapacities(
+        tuple(bounds), {build_fix_applied_key(FIX_OPTIMAL_CAPACITIES): "capacities"}
+    )
+
+
+def _write_log(request: SolveRequest, text: str) -> None:
+    request.log.write([LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=text)])
 
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
@@ -189,8 +244,8 @@ def _validate_operable(model: NetworkModel) -> None:
     framework = CalliopeFramework()
     operate = next(method for method in CALLIOPE_METHODS if method.name == OPERATE)
     for precondition in operate.preconditions:
-        if precondition is not MethodPrecondition.HAS_RESULTS and not (
-            framework.is_precondition_met(precondition, model)
+        if precondition.name != HAS_RESULTS.name and not framework.is_precondition_met(
+            precondition, model
         ):
             raise SolveError(FailureReason.INVALID, detail=precondition.unmet_detail)
     if model.constraints:
@@ -235,7 +290,18 @@ def _run_calliope(
         seconds,
         read_solved_constraints(model, compiled),
         model.inputs.timesteps.to_index(),
+        _read_capacities(model) if parameters.fixes_capacities else None,
     )
+
+
+def _read_capacities(model: calliope.model.Model) -> xr.Dataset:
+    backend = model.backend
+    solved = {
+        name: backend.get_variable(name, as_backend_objs=False).astype(float)
+        for name in CAPACITY_FAMILIES
+        if name in backend.variables
+    }
+    return model.results.drop_vars(list(model.results.data_vars)).assign(solved)
 
 
 def _run_operate(exported: CalliopeModelDefinition, parameters: RunParameters) -> _Solved:

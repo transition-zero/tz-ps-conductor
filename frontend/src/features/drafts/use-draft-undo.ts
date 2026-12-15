@@ -192,6 +192,19 @@ export const useDraftUndo = create<{
 	};
 });
 
+/** Whether Undo still takes back `step`. */
+export function stepIsCurrent(
+	project: string,
+	network: string,
+	step: number,
+): boolean {
+	const held = useDraftUndo.getState().histories[draftKey(project, network)];
+	return (
+		held?.step === step &&
+		pastAt(held, draftRevision(project, network)).length > 0
+	);
+}
+
 // Calls `onStale` once Undo would no longer take back `step`: a later write or undo
 // replaced it, or the draft was changed another way. Answers the unsubscribe.
 export function watchStep(
@@ -201,13 +214,7 @@ export function watchStep(
 	onStale: () => void,
 ): () => void {
 	const check = () => {
-		const held = useDraftUndo.getState().histories[draftKey(project, network)];
-		if (
-			held?.step === step &&
-			pastAt(held, draftRevision(project, network)).length > 0
-		) {
-			return;
-		}
+		if (stepIsCurrent(project, network, step)) return;
 		stop();
 		onStale();
 	};

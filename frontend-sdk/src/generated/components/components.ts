@@ -927,9 +927,9 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1008,9 +1008,9 @@ export type GetComponentColumnsQueryError = ErrorType<void | Error>
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1051,9 +1051,9 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1094,9 +1094,9 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1131,9 +1131,9 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1205,9 +1205,9 @@ export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1242,9 +1242,9 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1279,9 +1279,9 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1316,9 +1316,9 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.

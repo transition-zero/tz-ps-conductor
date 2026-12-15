@@ -9,7 +9,7 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -30,6 +30,7 @@ from tz_ps_ports import (
     SolveRequestRecord,
     SolveResponse,
     SolverLog,
+    SolveStoppedError,
     TransientSolveError,
     TransientSolveErrorResponse,
     UnwritableNetworkError,
@@ -50,6 +51,7 @@ from tz_ps_runner.process_work import (
     ProcessRecord,
     SolveProcessLog,
 )
+from tz_ps_runner.solves_in_this_process import validate_the_solves_are_not_stopping
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +79,10 @@ _CONTEXT = multiprocessing.get_context("spawn")
 # At the few GiB a second a solve can write, it passes its limit by well under a GiB
 # before it is killed.
 _FOOTPRINT_POLL_SECONDS = 0.1
+
+# How often a running solve asks whether its process stops. The stop of a server waits on
+# the answer, so it is not ``SolveProcessSettings.poll_seconds``, which a config can raise.
+_STOP_POLL_SECONDS = 0.2
 
 _BYTES_PER_MIB = 1024**2
 _BYTES_PER_GIB = 1024**3
@@ -137,7 +143,12 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         return declared
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        self._run_in_a_process(request)
+        """Raises ``SolveStoppedError`` once ``stop_solves_in_this_process`` is called,
+        having killed the process."""
+        validate_the_solves_are_not_stopping()
+        _ProcessRun(self._settings, validate_the_solves_are_not_stopping).run(
+            request, request.build_record(self.framework)
+        )
         return request.output_handover
 
     def write_measures(self, request: MeasuresRequest) -> None:
@@ -191,9 +202,18 @@ class _ExportProcessRequest:
         return self.record.solve_id
 
 
+def _validate_nothing() -> None:
+    return None
+
+
 class _ProcessRun:
-    def __init__(self, settings: SolveProcessSettings) -> None:
+    def __init__(
+        self,
+        settings: SolveProcessSettings,
+        validate_not_stopping: Callable[[], None] = _validate_nothing,
+    ) -> None:
         self._settings = settings
+        self._validate_not_stopping = validate_not_stopping
 
     def run(self, request: _ProcessRequest, record: ProcessRecord) -> None:
         directory = self._settings.work_directory / uuid.uuid4().hex
@@ -215,8 +235,8 @@ class _ProcessRun:
                 process = self._start_process(directory, record, sender)
             try:
                 response = self._read_the_response(receiver, request, process)
-            except SolveCancelledError:
-                # A cancelled child is still solving, so it gets no grace to exit.
+            except (SolveCancelledError, SolveStoppedError):
+                # A cancelled or stopped child is still solving, so it gets no grace to exit.
                 process.kill()
                 raise
             finally:
@@ -249,7 +269,11 @@ class _ProcessRun:
             try:
                 # On Windows, poll raises rather than answers once the child's end has closed.
                 is_ready = receiver.poll(
-                    min(checks.calculate_seconds_to_next(), watch.calculate_seconds_to_next())
+                    min(
+                        checks.calculate_seconds_to_next(),
+                        watch.calculate_seconds_to_next(),
+                        _STOP_POLL_SECONDS,
+                    )
                 )
                 message = receiver.recv() if is_ready else None
             except (EOFError, OSError):
@@ -264,6 +288,7 @@ class _ProcessRun:
             if watch.is_over_the_ceiling():
                 return self._stop_over_the_ceiling(process, receiver, request)
             checks.validate_not_cancelled()
+            self._validate_not_stopping()
 
     def _stop_over_the_ceiling(
         self,

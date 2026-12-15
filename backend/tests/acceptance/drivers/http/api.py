@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 
 from tests.acceptance.support.server import build_server_client
 from tests.support.waits import wait_until
@@ -21,14 +21,14 @@ class HttpDriver:
         self._url_tokens: dict[str, dict[str, str]] = {}
         self._import_formats: list[dict[str, Any]] = []
 
-    def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
+    def _send(self, method: str, path: str, **arguments: Any) -> httpx2.Response:
         with build_server_client(self._api) as client:
             return client.request(method, path, **arguments)
 
     def _get_url_token(self, component_type: str) -> str:
         if self._framework not in self._url_tokens:
             response = self._send("GET", f"/frameworks/{self._framework}/component-types")
-            expect(response, httpx.codes.OK)
+            expect(response, httpx2.codes.OK)
             self._url_tokens[self._framework] = {
                 summary["component_type"]: summary["url_token"]
                 for summary in response.json()["items"]
@@ -47,13 +47,13 @@ class HttpDriver:
                 params={"name": network, "format": file_format},
                 files={"file": (path.name, file)},
             )
-        expect(response, httpx.codes.ACCEPTED)
+        expect(response, httpx2.codes.ACCEPTED)
         imported = f"/imports/{response.json()['id']}"
         ended: dict[str, Any] = {}
 
         def has_ended() -> bool:
             read = self._send("GET", imported)
-            expect(read, httpx.codes.OK)
+            expect(read, httpx2.codes.OK)
             ended.update(read.json())
             return ended["status"] in _IMPORT_ENDED
 
@@ -80,12 +80,12 @@ class HttpDriver:
     def _read_import_formats(self) -> list[dict[str, Any]]:
         if not self._import_formats:
             response = self._send("GET", "/capabilities")
-            expect(response, httpx.codes.OK)
+            expect(response, httpx2.codes.OK)
             self._import_formats = response.json()["network_files"]["formats"]
         return self._import_formats
 
 
-def expect(response: httpx.Response, status: int) -> None:
+def expect(response: httpx2.Response, status: int) -> None:
     if response.status_code != status:
         raise AssertionError(
             f"expected {response.request.method} {response.request.url.path} to answer "

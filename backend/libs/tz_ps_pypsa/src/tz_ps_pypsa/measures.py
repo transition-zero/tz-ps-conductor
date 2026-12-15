@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tz_ps_models import BuiltIn, Measure
+from tz_ps_models import BuiltIn, Measure, OnceCharge
 
 _MEGAWATT = "MW"
 _MEGAWATT_HOUR = "MWh"
@@ -77,8 +77,10 @@ MEASURES = (
         unit=MONEY_UNIT,
         is_over_time=True,
         is_money=True,
-        # A mean of opex also reads each start-up and shut-down, and its cost.
-        grids_read_in_mean=5,
+        once_charges=(
+            OnceCharge("start_up", "start_up_cost"),
+            OnceCharge("shut_down", "shut_down_cost"),
+        ),
     ),
     Measure(
         name="start_up_opex",

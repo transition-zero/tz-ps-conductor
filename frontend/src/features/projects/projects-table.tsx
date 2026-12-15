@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ListProjectsSort } from "@tz-ps-conductor/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getDeleteProjectMutationKey,
 	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
@@ -20,6 +21,7 @@ import {
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { holdProject } from "@/features/drafts/draft-lock";
 import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
 import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
@@ -120,6 +122,27 @@ export function ProjectsTable({
 		},
 	});
 
+	// Under the delete's key from the start, so the page counts a delete held for the
+	// project's lock as under way.
+	const deleteHeld = useMutation({
+		mutationKey: getDeleteProjectMutationKey(),
+		mutationFn: ({ name: project, network_count }: Project) =>
+			holdProject(project, () =>
+				deleteProject
+					.mutateAsync({
+						project,
+						params: network_count > 0 ? { cascade: true } : undefined,
+					})
+					.then(
+						() => true,
+						(error: unknown) => {
+							if (!isApiNotFound(error)) throw error;
+							return false;
+						},
+					),
+			),
+	});
+
 	const clear = () => grid.current?.deselectAll();
 
 	const remove = async (chosen: Project[]) => {
@@ -131,20 +154,17 @@ export function ProjectsTable({
 			chosen.some((project) => project.name === item.name),
 		);
 		const results = await Promise.allSettled(
-			chosen.map((project) =>
-				deleteProject
-					.mutateAsync({
-						project: project.name,
-						params: project.network_count > 0 ? { cascade: true } : undefined,
-					})
-					.then(
-						() => true,
-						(error: unknown) => {
-							if (!isApiNotFound(error)) throw error;
-							return false;
-						},
-					),
-			),
+			chosen.map(async (chosenProject) => {
+				const held = await deleteHeld.mutateAsync(chosenProject);
+				if (held.ran) return held.value;
+				const project = chosenProject.name;
+				const detail = held.why;
+				toast.add({
+					title: t`Could not delete ${project}: ${detail}`,
+					type: "error",
+				});
+				return false;
+			}),
 		);
 		const count = results.filter(
 			(r) => r.status === "fulfilled" && r.value,

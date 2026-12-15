@@ -5,10 +5,10 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
-import type { ViewPresetPage } from "@tz-ps-conductor/sdk/generated/model";
+import type { StartingViewPage } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getListFrameworkViewPresetsQueryKey,
-	getListFrameworkViewPresetsQueryOptions,
+	getListFrameworkStartingViewsQueryKey,
+	getListFrameworkStartingViewsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createNetworkView,
@@ -26,12 +26,11 @@ import {
 	dashboardsQueryOptions,
 } from "@/features/visualisation/dashboards";
 import type { Card, Dashboard } from "@/features/visualisation/model";
+import { holdsDefault, writeView } from "@/features/visualisation/saved-views";
 import {
-	defaultCards,
-	holdsDefault,
+	readStartingViews,
 	readView,
-	startingViews,
-	writeView,
+	startingCards,
 } from "@/features/visualisation/views";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -82,19 +81,19 @@ export function dashboardActions(
 	project: string,
 	name: string,
 	framework: string,
+	period: readonly string[],
 ) {
 	const keyOf = (id: string) => JSON.stringify([project, name, id]);
 	const listKey = getListNetworkViewsQueryKey(project, name);
-	const presets = () =>
-		queryClient.getQueryData<ViewPresetPage>(
-			getListFrameworkViewPresetsQueryKey(framework),
-		)?.items ?? [];
+	const starting = () =>
+		readStartingViews(
+			queryClient.getQueryData<StartingViewPage>(
+				getListFrameworkStartingViewsQueryKey(framework),
+			)?.items ?? [],
+		);
 	const stored = () => queryClient.getQueryData<DashboardList>(listKey)?.items;
 	// A network that has saved nothing shows the starting views, unsaved.
-	const served = () =>
-		stored()?.length === 0
-			? startingViews(framework, presets())
-			: (stored() ?? []);
+	const served = () => (stored()?.length === 0 ? starting() : (stored() ?? []));
 	const serve = (change: (items: Dashboard[]) => Dashboard[]) =>
 		queryClient.setQueryData<DashboardList>(
 			listKey,
@@ -139,17 +138,15 @@ export function dashboardActions(
 		const key = JSON.stringify([project, name]);
 		const flying = storing.get(key);
 		if (flying) return flying;
-		const starting = served();
+		const shown = served();
 		const owed = pending.get(key) ?? new Set();
 		// A list read since may have dropped a starting view still to be made.
 		const missing = [
-			...starting.filter(unstored),
-			...startingViews(framework, presets()).filter(
+			...shown.filter(unstored),
+			...starting().filter(
 				(view) =>
 					(owed.has(view.id) || unsavedOf(view.id) !== undefined) &&
-					!starting.some(
-						(each) => each.id === view.id || each.layout === view.id,
-					),
+					!shown.some((each) => each.id === view.id || each.layout === view.id),
 			),
 		];
 		if (missing.length === 0) return Promise.resolve();
@@ -161,15 +158,15 @@ export function dashboardActions(
 				for (const view of missing) {
 					const saved = {
 						...readView(
-							await createNetworkView(project, name, writeView(view)),
+							await createNetworkView(project, name, writeView(view, period)),
 						),
 						cards: view.cards,
 					};
 					owed.delete(view.id);
 					// A read of the list since may hold the view already, or lack the rest.
 					serve((items) => {
-						const placed = (items.length === 0 ? starting : items).map(
-							(each) => (each.id === view.id ? saved : each),
+						const placed = (items.length === 0 ? shown : items).map((each) =>
+							each.id === view.id ? saved : each,
 						);
 						return placed.some((each) => each.id === saved.id)
 							? placed
@@ -238,7 +235,7 @@ export function dashboardActions(
 			description: problemOf(error)?.detail,
 			type: "error",
 			actionProps: {
-				children: t`Retry`,
+				children: t`Try again`,
 				onClick: () => {
 					toast.close(toastId);
 					void save(id);
@@ -265,7 +262,7 @@ export function dashboardActions(
 						project,
 						name,
 						id,
-						writeView(now.draft),
+						writeView(now.draft, period),
 						ifMatch(now.draft),
 					),
 				),
@@ -340,7 +337,7 @@ export function dashboardActions(
 				description: problemOf(error)?.detail,
 				type: "error",
 				actionProps: {
-					children: t`Retry`,
+					children: t`Try again`,
 					onClick: () => {
 						toast.close(toastId);
 						void rename(id, next);
@@ -415,7 +412,9 @@ export function dashboardActions(
 				layout,
 			};
 			const created = {
-				...readView(await createNetworkView(project, name, writeView(sent))),
+				...readView(
+					await createNetworkView(project, name, writeView(sent, period)),
+				),
 				cards: sent.cards,
 			};
 			serve((items) => [...items, created]);
@@ -439,20 +438,11 @@ export function dashboardActions(
 
 		/** Whether "Restore default" would change a view made from a starting one. */
 		canRestore(view: Dashboard) {
-			const page = queryClient.getQueryData<ViewPresetPage>(
-				getListFrameworkViewPresetsQueryKey(framework),
-			);
-			return (
-				view.layout !== null &&
-				page !== undefined &&
-				!holdsDefault(
-					view.cards,
-					defaultCards(framework, page.items, view.needs_results),
-				)
-			);
+			const cards = startingCards(starting(), view.layout);
+			return cards !== undefined && !holdsDefault(view.cards, cards);
 		},
 
-		/** Puts back the cards of the starting view with the same need for results. */
+		/** Puts back the cards of the starting view of this view's layout. */
 		async restoreDefault(shown: string) {
 			await store();
 			const id = real(shown);
@@ -462,19 +452,18 @@ export function dashboardActions(
 			try {
 				await queued(id, async () => {
 					const { items } = await queryClient.fetchQuery(
-						getListFrameworkViewPresetsQueryOptions(framework),
+						getListFrameworkStartingViewsQueryOptions(framework),
 					);
+					const cards = startingCards(readStartingViews(items), view.layout);
+					if (cards === undefined) return;
 					const held = served().find((each) => each.id === id) ?? view;
-					const sent = {
-						...held,
-						cards: defaultCards(framework, items, view.needs_results),
-					};
+					const sent = { ...held, cards };
 					const restored = readView(
 						await writeNetworkView(
 							project,
 							name,
 							id,
-							writeView(sent),
+							writeView(sent, period),
 							ifMatch(held),
 						),
 					);
@@ -518,14 +507,17 @@ export function useDashboards(
 	project: string,
 	name: string,
 	framework: string,
+	period: readonly string[],
 ) {
 	const queryClient = useQueryClient();
 	const query = useQuery(dashboardsQueryOptions(project, name));
 	const empty = query.data?.items.length === 0;
-	const presets = useQuery(getListFrameworkViewPresetsQueryOptions(framework));
+	const starting = useQuery(
+		getListFrameworkStartingViewsQueryOptions(framework),
+	);
 	const unsaved = useDashboardSaves((state) => state.unsaved);
 	const items = empty
-		? presets.data && startingViews(framework, presets.data.items)
+		? starting.data && readStartingViews(starting.data.items)
 		: query.data?.items;
 	const mine = useMemo(
 		() =>
@@ -543,14 +535,14 @@ export function useDashboards(
 		[items, mine],
 	);
 	const actions = useMemo(
-		() => dashboardActions(queryClient, project, name, framework),
-		[queryClient, project, name, framework],
+		() => dashboardActions(queryClient, project, name, framework, period),
+		[queryClient, project, name, framework, period],
 	);
 	return {
 		dashboards,
-		error: query.error ?? (empty ? presets.error : null),
+		error: query.error ?? (empty ? starting.error : null),
 		refetch: () =>
-			Promise.all([query.refetch(), ...(empty ? [presets.refetch()] : [])]),
+			Promise.all([query.refetch(), ...(empty ? [starting.refetch()] : [])]),
 		actions,
 		/** The dashboards a 412 stopped saving. */
 		conflicts: mine.flatMap(({ id, state }) =>

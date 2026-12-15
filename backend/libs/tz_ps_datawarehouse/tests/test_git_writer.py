@@ -105,6 +105,36 @@ def _held_process(writer: GitWriter) -> subprocess.Popen[bytes]:
     return process
 
 
+def _record_the_starting_threads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The name of the thread that starts each child process while the test runs."""
+    names: list[str] = []
+    start = subprocess.Popen
+
+    def record(*arguments: Any, **named: Any) -> subprocess.Popen[Any]:
+        names.append(threading.current_thread().name)
+        return start(*arguments, **named)
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+    return names
+
+
+def test_the_writer_starts_its_process_on_the_starter_thread(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Linux a child process takes the nice value of the thread that starts it, and that
+    value belongs to the thread. A background job runs its part at the lowest priority, so a
+    writer it started would serve every request there."""
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    names = _record_the_starting_threads(monkeypatch)
+
+    # Act
+    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
+
+    # Assert
+    assert names == ["git-process-starter_0"]
+
+
 def test_a_transaction_moves_every_ref_it_names(repo: Path, writer: GitWriter) -> None:
     # Arrange
     first = _commit(repo, writer, b"one")

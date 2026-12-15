@@ -261,10 +261,14 @@ def _read_groups(
     keys = list(dict.fromkeys([*query.group_by, *query.filters]))
     columns = {key: f"key_{position}" for position, key in enumerate(keys)}
     timestep_count = len(document.get("timesteps") or ())
+    framework = _find_framework(document)
+    location_key = None if framework is None else framework.location_key
     with _open_connection(limits) as connection:
-        _create_component_table(connection, document, keys, columns)
+        _create_component_table(connection, document, framework, keys, columns)
         source = _build_held_source(connection, path)
-        statement, parameters = _build_group_query(source, query, columns, timestep_count)
+        statement, parameters = _build_group_query(
+            source, query, columns, location_key, timestep_count
+        )
         rows = connection.execute(statement, parameters).fetchall()
     return tuple(
         RunValueGroup(
@@ -282,6 +286,7 @@ def _read_groups(
 def _create_component_table(
     connection: duckdb.DuckDBPyConnection,
     document: Mapping[str, Any],
+    framework: Framework | None,
     keys: list[str],
     columns: Mapping[str, str],
 ) -> None:
@@ -289,7 +294,8 @@ def _create_component_table(
     keys read the component's own type and name, and another key the fields the network's
     framework names for it, or else the field of its own name."""
     declared = ["component_type", "component_name", *(columns[key] for key in keys)]
-    fields = {**_read_measure_keys(str(document.get("framework_name") or "")), **_IDENTITY_FIELDS}
+    measure_keys = {} if framework is None else framework.measure_keys
+    fields = {**measure_keys, **_IDENTITY_FIELDS}
     connection.execute(
         f"CREATE TABLE {_COMPONENTS} ({', '.join(f'{column} VARCHAR' for column in declared)})"
     )
@@ -310,10 +316,9 @@ def _create_component_table(
         )
 
 
-def _read_measure_keys(framework_name: str) -> Mapping[str, tuple[str, ...]]:
-    if not Framework.is_registered(framework_name):
-        return {}
-    return Framework.get(framework_name).measure_keys
+def _find_framework(document: Mapping[str, Any]) -> Framework | None:
+    name = str(document.get("framework_name") or "")
+    return Framework.get(name) if Framework.is_registered(name) else None
 
 
 def _read_key_text(component: Mapping[str, Any], fields: tuple[str, ...]) -> str | None:
@@ -324,7 +329,7 @@ def _read_key_text(component: Mapping[str, Any], fields: tuple[str, ...]) -> str
 
 
 def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str:
-    """A file solved before rows carried a bus reads as if each row's bus were NULL."""
+    """A file solved before rows carried a location reads as if each row's were NULL."""
     literal = encode_sql_literal(path.as_posix())
     (held,) = connection.execute(
         "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _BUS]
@@ -334,15 +339,19 @@ def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str
     return f"(SELECT *, NULL::VARCHAR AS {_BUS} FROM read_parquet({literal}))"
 
 
-def _read_key_column(key: str, columns: Mapping[str, str]) -> str:
+def _read_key_column(key: str, columns: Mapping[str, str], location_key: str | None) -> str:
     component_column = f"{_COMPONENTS}.{columns[key]}"
-    if key == _BUS:
+    if key == location_key:
         return f"coalesce(held.{_BUS}, {component_column})"
     return component_column
 
 
 def _build_group_query(
-    source: str, query: RunValuesQuery, columns: Mapping[str, str], timestep_count: int
+    source: str,
+    query: RunValuesQuery,
+    columns: Mapping[str, str],
+    location_key: str | None,
+    timestep_count: int,
 ) -> tuple[str, list[Any]]:
     """Each component's rows are summed into its group per timestep, then each group's
     timesteps are gathered in order beside its total. A group with no total row holds a
@@ -356,12 +365,13 @@ def _build_group_query(
         conditions.append("list_contains(?, held.name)")
         parameters.append(sorted(query.names))
     for key, kept in query.filters.items():
-        conditions.append(f"list_contains(?, {_read_key_column(key, columns)})")
+        conditions.append(f"list_contains(?, {_read_key_column(key, columns, location_key)})")
         parameters.append(sorted(kept))
     if not query.is_over_time:
         conditions.append("held.timestep_index IS NULL")
     selected = "".join(
-        f", {_read_key_column(key, columns)} AS {columns[key]}" for key in query.group_by
+        f", {_read_key_column(key, columns, location_key)} AS {columns[key]}"
+        for key in query.group_by
     )
     group_columns = "".join(f", {column}" for column in grouped)
     over_time_columns = "".join(f", over_time.{column}" for column in grouped)

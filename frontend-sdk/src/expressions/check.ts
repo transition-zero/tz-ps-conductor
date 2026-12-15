@@ -39,6 +39,8 @@ export interface AttributeFacts {
 	overTime: boolean;
 	/** The one component type the attribute's value names, which a step follows. */
 	references?: string;
+	/** The input a result belongs beside, which may be the variable it solves. */
+	pairedInput?: string;
 }
 
 export interface Shape {
@@ -599,14 +601,12 @@ function resultRefusal(
 	where: Span,
 ): CheckRefusal {
 	const name = `${type}.${attribute}`;
-	if (attribute.endsWith("_opt")) {
-		const stem = attribute.slice(0, -"_opt".length);
-		if (find(type, stem)?.kind === "variable") {
-			return refuse("result_of", where, {
-				name,
-				variable: `${type}.${stem}`,
-			});
-		}
+	const paired = find(type, attribute)?.pairedInput;
+	if (paired !== undefined && find(type, paired)?.kind === "variable") {
+		return refuse("result_of", where, {
+			name,
+			variable: `${type}.${paired}`,
+		});
 	}
 	return refuse("result", where, { name });
 }

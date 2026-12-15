@@ -35,9 +35,11 @@ import { seriesQueryOptions } from "@/features/series/series-read";
 import { captureResizeObservers } from "@/test/clipping";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
+import { cellOf, checkboxOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -47,6 +49,7 @@ import {
 import { server } from "@/test/server";
 import { wholeText } from "@/test/text";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -120,12 +123,12 @@ const downloads = captureDownloads();
 
 async function open(location = `${NETWORK}/components/generators`) {
 	const shown = await renderWithRouter({ initialLocation: location });
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	return shown;
 }
 
 const chip = (row: string, column = "p_max_pu") =>
-	within(screen.getByTestId(gridTestId.cell(row, column))).getByRole("button", {
+	within(cellOf(row, column)).getByRole("button", {
 		name: /^Series · [\d,]+ steps?$/,
 	});
 
@@ -181,9 +184,9 @@ test("a series cell sets its chip at the start, as the boards draw it, where a n
 
 	// Assert
 	const starts = (row: string) => {
-		const held = screen
-			.getByTestId(gridTestId.cell(row, "p_max_pu"))
-			.querySelector('[data-slot="series-cell"]');
+		const held = cellOf(row, "p_max_pu").querySelector(
+			'[data-slot="series-cell"]',
+		);
 		return (
 			held !== null &&
 			held.classList.contains("w-full") &&
@@ -396,7 +399,7 @@ test("a statistic's hover shows every digit, even when the tile shows them all",
 	);
 });
 
-test("a failed read shows the server's detail, and Retry reads it again", async () => {
+test("a failed read shows the server's detail, and Try again reads it again", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	let failing = true;
@@ -424,7 +427,7 @@ test("a failed read shows the server's detail, and Retry reads it again", async 
 	await user.click(chip("Z2 wind"));
 	const alert = await within(await panel()).findByRole("alert");
 	failing = false;
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent("Could not read the series.");
@@ -557,6 +560,33 @@ test("moving over the chart shows the step's date and value alone, and highlight
 	expect(readout).not.toHaveTextContent("p_max_pu");
 });
 
+test("the grid's selected steps shade the chart, and a selection of every step shades nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	stubPlotRect(600, 200);
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	const value = (step: string) =>
+		within(shown).getByTestId(gridTestId.cell(step, "value"));
+	const shade = () => shown.querySelector("[data-slot=chart-shade]");
+
+	// Act
+	await user.click(value("0"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	await waitFor(() => expect(shade()).not.toBeNull());
+
+	// Act
+	await user.keyboard("{Control>}a{/Control}");
+
+	// Assert
+	await waitFor(() => expect(shade()).toBeNull());
+});
+
 test("over a bucket of many hours the chart highlights one row, its first", async () => {
 	// Arrange
 	const year = Array.from({ length: 8760 }, (_, index) =>
@@ -636,9 +666,9 @@ test("Close takes the panel away and focus back to the series' cell", async () =
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
 	await waitFor(() =>
-		expect(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).toContainElement(document.activeElement as HTMLElement),
+		expect(cellOf("Z2 wind", "p_max_pu")).toContainElement(
+			document.activeElement as HTMLElement,
+		),
 	);
 });
 
@@ -647,7 +677,7 @@ test("Enter on a chip's cell opens the panel with focus in it, and Escape hands 
 	const user = userEvent.setup();
 	countReads();
 	await open();
-	await user.click(screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")));
+	await user.click(cellOf("Z2 wind", "p_nom"));
 	await user.keyboard("{ArrowRight}");
 
 	// Act
@@ -661,9 +691,9 @@ test("Enter on a chip's cell opens the panel with focus in it, and Escape hands 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
 	await waitFor(() =>
-		expect(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).toContainElement(document.activeElement as HTMLElement),
+		expect(cellOf("Z2 wind", "p_max_pu")).toContainElement(
+			document.activeElement as HTMLElement,
+		),
 	);
 });
 
@@ -675,7 +705,7 @@ test("Enter on the chip of the panel already open, from the grid, takes focus ba
 	await user.click(chip("Z2 wind"));
 	const shown = await panel();
 	await within(shown).findByRole("grid");
-	await user.click(screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")));
+	await user.click(cellOf("Z2 wind", "p_nom"));
 	expect(shown).not.toContainElement(document.activeElement as HTMLElement);
 
 	// Act
@@ -741,6 +771,44 @@ test("a draft's edit to a saved series shows in its values and its statistics", 
 		await within(values).findByTestId(gridTestId.cell("0", "value")),
 	).toHaveTextContent("0.5");
 	expect(statistic(shown, "Mean")).toBe("0.65");
+});
+
+test("a reader's series shows the writer's draft, takes no edit and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeDraft(EDITED);
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.click(chip("Z2 wind"));
+
+	// Assert
+	const shown = await panel();
+	const values = await within(shown).findByRole("grid");
+	const first = await within(values).findByTestId(
+		gridTestId.cell("0", "value"),
+	);
+	expect(first).toHaveTextContent("0.5");
+	expect(within(shown).getByText("Read-only")).toBeVisible();
+	expect(
+		within(shown).getByText("Another tab is editing this draft."),
+	).toBeVisible();
+	expect(within(shown).queryByRole("button", { name: "Load CSV" })).toBeNull();
+	await user.dblClick(first);
+	expect(within(shown).queryByRole("textbox")).toBeNull();
+	await user.click(first);
+	const copied: Record<string, string> = {};
+	fireEvent.copy(document.activeElement ?? document.body, {
+		clipboardData: {
+			setData: (type: string, text: string) => {
+				copied[type] = text;
+			},
+		},
+	});
+	expect(copied["text/plain"]).toBe("0.5");
 });
 
 test("an earlier version shows the saved values, whatever the draft edits", async () => {
@@ -984,7 +1052,7 @@ test("a time window on the chart scrolls the values to its first step, and the w
 
 // The network as the latest read and a read at a named version answer it.
 function networkReads(
-	latest: { timesteps: string[] },
+	latest: { timesteps: string[]; version_id?: string },
 	atVersion: { timesteps: string[] } | "fails",
 	extra: Record<string, unknown> = {},
 ) {
@@ -1006,7 +1074,8 @@ function networkReads(
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
-			if (asked === null) return network(latest.timesteps, "v7");
+			if (asked === null)
+				return network(latest.timesteps, latest.version_id ?? "v7");
 			if (failing)
 				throw HttpResponse.json(
 					{
@@ -1057,7 +1126,7 @@ test("a series only the draft holds runs along the time axis of the version the 
 	).toHaveTextContent("2019-01-07 00:00");
 });
 
-test("a series only the draft holds says so when its version's time axis cannot be read, and Retry reads it", async () => {
+test("a series only the draft holds says so when its version's time axis cannot be read, and Try again reads it", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
@@ -1070,7 +1139,7 @@ test("a series only the draft holds says so when its version's time axis cannot 
 	const shown = await screen.findByRole("region", { name: "Z1 gas" });
 	const alert = await within(shown).findByRole("alert");
 	failing.recover();
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	expect(alert).toHaveTextContent("The network did not answer in time.");
@@ -1154,6 +1223,40 @@ test("an output's hover card shows the latest run's figures, and its panel then 
 	expect(reads).toHaveLength(1);
 });
 
+test("an output's hover card reads the network at the rows' version, though the network has moved past it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(getGetNetworkOutputSeriesMockHandler, [100, 200, 300]);
+	networkReads(
+		{ timesteps: ["2019-01-08 00:00"], version_id: "v8" },
+		{ timesteps: LABELS },
+		{ status: "succeeded", results_run_id: "run12345678" },
+	);
+	await open();
+
+	// Act
+	await user.hover(chip("Z2 wind", "p"));
+
+	// Assert
+	const card = await waitFor(() => {
+		const found = document.querySelector<HTMLElement>(
+			"[data-slot=series-card]",
+		);
+		expect(found).not.toBeNull();
+		return found as HTMLElement;
+	});
+	await within(card).findByText("200", { selector: "dd" });
+});
+
 test("an output whose run cannot be read still shows its values", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1193,16 +1296,16 @@ test("Close hands focus back to the chip's cell, after another cell took it", as
 	await open();
 	await user.click(chip("Z2 wind"));
 	await panel();
-	await user.click(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")));
+	await user.click(cellOf("Z1 gas", "p_nom"));
 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Close" }));
 
 	// Assert
 	await waitFor(() =>
-		expect(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).toContainElement(document.activeElement as HTMLElement),
+		expect(cellOf("Z2 wind", "p_max_pu")).toContainElement(
+			document.activeElement as HTMLElement,
+		),
 	);
 });
 
@@ -1277,7 +1380,7 @@ test("a series the draft removes shows the static value in its cell, not a chip"
 	await open();
 
 	// Assert
-	const held = screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+	const held = cellOf("Z2 wind", "p_max_pu");
 	expect(held).not.toHaveTextContent("Series ·");
 	expect(within(held).queryByRole("button", { name: /^Series ·/ })).toBeNull();
 });
@@ -1295,9 +1398,9 @@ test("a removal the draft made on another version leaves the shown version's ser
 
 	// Assert
 	expect(
-		within(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).getByRole("button", { name: /^Series ·/ }),
+		within(cellOf("Z2 wind", "p_max_pu")).getByRole("button", {
+			name: /^Series ·/,
+		}),
 	).toBeVisible();
 });
 
@@ -1312,21 +1415,17 @@ test("Close leaves focus in the grid, and filters as they are, when the chip's r
 		screen.getByRole("searchbox", { name: "Filter rows" }),
 		"gas",
 	);
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z2 wind", "name")).toBeNull());
 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Close" }));
 	await user.clear(screen.getByRole("searchbox", { name: "Filter rows" }));
-	await screen.findByTestId(gridTestId.cell("Z2 wind", "name"));
+	await findCellOf("Z2 wind", "name");
 
 	// Assert
-	expect(
-		screen
-			.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"))
-			.contains(document.activeElement),
-	).toBe(false);
+	expect(cellOf("Z2 wind", "p_max_pu").contains(document.activeElement)).toBe(
+		false,
+	);
 });
 
 // A network that Save moves from v7 to v8, whose index then lists Z1 gas's series; the
@@ -1452,9 +1551,7 @@ test("a series only the draft holds stays open while Save writes it into a new v
 	);
 	await waitFor(() =>
 		expect(
-			within(
-				screen.getByTestId(gridTestId.cell("Z1 gas", "p_max_pu")),
-			).queryByText("Edited in your draft"),
+			within(cellOf("Z1 gas", "p_max_pu")).queryByText("Edited in your draft"),
 		).toBeNull(),
 	);
 	const shown = screen.getByRole("region", { name: "Z1 gas" });
@@ -1549,9 +1646,7 @@ test("a panel whose series goes while focus is in it, over a grid that shows no 
 		screen.getByRole("searchbox", { name: "Filter rows" }),
 		"zzz",
 	);
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z1 gas", "name")).toBeNull());
 	await user.click(within(shown).getByRole("heading", { name: "Z2 wind" }));
 
 	// Act
@@ -1610,9 +1705,7 @@ test("while Save lands, the panel reads afresh and offers no Download until the 
 	await saveVersion(user);
 	await waitFor(() =>
 		expect(
-			within(
-				screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-			).queryByText("Edited in your draft"),
+			within(cellOf("Z2 wind", "p_max_pu")).queryByText("Edited in your draft"),
 		).toBeNull(),
 	);
 	const reading = within(shown).queryByText("Reading the series…");
@@ -1701,14 +1794,10 @@ test("Close leaves focus where it is when the output's column is hidden", async 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Close" }));
 	await toggleP();
-	await screen.findByTestId(gridTestId.cell("Z2 wind", "p"));
+	await findCellOf("Z2 wind", "p");
 
 	// Assert
-	expect(
-		screen
-			.getByTestId(gridTestId.cell("Z2 wind", "p"))
-			.contains(document.activeElement),
-	).toBe(false);
+	expect(cellOf("Z2 wind", "p").contains(document.activeElement)).toBe(false);
 });
 
 test("a save's wait holds while the network has moved past the version the panel can show", async () => {
@@ -1928,7 +2017,7 @@ test("a series whose component the save renames stays open under its new name", 
 			screen.queryByRole("dialog", { name: "Save a new version" }),
 		).toBeNull(),
 	);
-	await screen.findByTestId(gridTestId.cell("Z2 big wind", "name"));
+	await findCellOf("Z2 big wind", "name");
 	expect(
 		await within(
 			screen.getByRole("region", { name: "Z2 big wind" }),
@@ -2023,7 +2112,7 @@ test("a series whose component is renamed after its panel opened stays open unde
 			screen.queryByRole("dialog", { name: "Save a new version" }),
 		).toBeNull(),
 	);
-	await screen.findByTestId(gridTestId.cell("Z2 big wind", "name"));
+	await findCellOf("Z2 big wind", "name");
 	expect(
 		await within(
 			screen.getByRole("region", { name: "Z2 big wind" }),
@@ -2031,7 +2120,7 @@ test("a series whose component is renamed after its panel opened stays open unde
 	).toBeVisible();
 }, 15_000);
 
-test("saving the component whose series panel is open keeps the panel on the saved row", async () => {
+test("saving the component whose series panel is open keeps the panel and its tick on the saved row", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	let latest = "v7";
@@ -2109,6 +2198,7 @@ test("saving the component whose series panel is open keeps the panel on the sav
 		},
 	});
 	await open();
+	await user.click(checkboxOf("Z9 new"));
 	await user.click(chip("Z9 new"));
 	const shown = await screen.findByRole("region", { name: "Z9 new" });
 	await within(shown).findByRole("grid");
@@ -2128,6 +2218,12 @@ test("saving the component whose series panel is open keeps the panel on the sav
 			await screen.findByRole("region", { name: "Z9 new" }),
 		).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			checkboxOf("Z9 new").closest("[row-id]")?.getAttribute("row-id"),
+		).toBe("Z9 new"),
+	);
+	expect(checkboxOf("Z9 new")).toBeChecked();
 }, 15_000);
 
 test("saving a component renamed since its series panel opened keeps the panel on the saved row", async () => {
@@ -2275,7 +2371,7 @@ test("a series whose component is renamed in the grid after its panel opened sta
 			screen.queryByRole("dialog", { name: "Save a new version" }),
 		).toBeNull(),
 	);
-	await screen.findByTestId(gridTestId.cell("Z2 big wind", "name"));
+	await findCellOf("Z2 big wind", "name");
 	expect(
 		await within(
 			screen.getByRole("region", { name: "Z2 big wind" }),
@@ -2338,6 +2434,32 @@ test("a series only the draft holds on another version of the same time axis say
 		),
 	).toBeVisible();
 	expect(within(shown).queryByText(/another time axis/)).toBeNull();
+});
+
+test("a reader's series held on another version says so, and offers Take over, not Move changes", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeDraft({
+		...DRAFT_ONLY,
+		baseVersion: "v6",
+		seriesBaseVersion: "v6",
+		seriesBaseAxis: axisFingerprint(LABELS),
+	});
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.click(chip("Z1 gas"));
+
+	// Assert
+	const shown = within(await screen.findByRole("region", { name: "Z1 gas" }));
+	expect(
+		await shown.findByText("The draft holds this series on another version."),
+	).toBeVisible();
+	expect(shown.getByRole("button", { name: "Take over" })).toBeVisible();
+	expect(shown.queryByRole("button", { name: "Move changes…" })).toBeNull();
 });
 
 test("a save whose new version cannot be read ends the panel's wait", async () => {
@@ -2478,7 +2600,7 @@ test("a save whose new version cannot be read leaves the panel showing that fail
 	await screen.findByText("Generators could not be read");
 	const shown = await panel();
 	expect(
-		await within(shown).findByRole("button", { name: "Retry" }),
+		await within(shown).findByRole("button", { name: "Try again" }),
 	).toBeVisible();
 	expect(
 		within(shown).queryByRole("button", { name: "Download CSV" }),
@@ -2525,7 +2647,7 @@ test("an output's panel closes when the draft edits its row, as its chip goes", 
 	await within(await panel()).findByRole("grid");
 
 	// Act
-	await user.dblClick(screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")));
+	await user.dblClick(cellOf("Z2 wind", "p_nom"));
 	await user.keyboard("{Control>}a{/Control}1000{Enter}");
 
 	// Assert

@@ -14,6 +14,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
+import { findBoolEditor, queryBoolEditor } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -1162,6 +1163,7 @@ test("Shift+click on a true/false cell extends the range and leaves it as it was
 				field("committable", {
 					group: "operation",
 					value_type: "bool",
+					default: false,
 					rank: 4,
 				}),
 			],
@@ -1173,12 +1175,15 @@ test("Shift+click on a true/false cell extends the range and leaves it as it was
 	await user.click(cell("Z1 gas", "p_nom"));
 
 	// Act
-	await shiftClick(user, cell("Z2 wind", "committable"));
+	await shiftClick(
+		user,
+		within(cell("Z2 wind", "committable")).getByRole("checkbox"),
+	);
 
 	// Assert
 	await waitFor(() => expect(inRange("Z2 wind", "committable")).toBe(true));
 	expect(inRange("Z1 gas", "p_nom")).toBe(true);
-	expect(screen.queryByRole("switch")).toBeNull();
+	expect(queryBoolEditor()).toBeNull();
 	expect(await stored()).toBeUndefined();
 });
 
@@ -3037,7 +3042,9 @@ test("Space on a Revert inside a range presses only that Revert", async () => {
 
 	// Assert
 	await waitFor(async () => expect(await stored()).toBeUndefined());
-	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
+	expect(
+		within(cell("Z1 gas", "p_nom_extendable")).getByRole("checkbox"),
+	).not.toBeChecked();
 });
 
 describe.each(["Control", "Meta"])(
@@ -3645,14 +3652,14 @@ test("Ctrl+click on a Mac leaves the range for the menu it opens", async () => {
 	expect(inRange("Z3 solar", "p_nom")).toBe(false);
 });
 
-test("a paste event from an open switch editor writes nothing", async () => {
+test("a paste event from an open true/false editor writes nothing", async () => {
 	// Arrange
 	withTicks();
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "p_nom_extendable"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
-	await screen.findByRole("switch");
+	await findBoolEditor();
 
 	// Act
 	await user.paste("true");

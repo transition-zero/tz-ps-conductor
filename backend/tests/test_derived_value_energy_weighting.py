@@ -4,8 +4,8 @@ import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_models import DerivedValue, NetworkModel, NetworkStatus, RunAttempt
+from tz_ps_testing.stub_framework import StubFramework
 
-from tests.conftest import StubFramework
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project

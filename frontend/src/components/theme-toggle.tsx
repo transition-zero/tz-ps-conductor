@@ -195,7 +195,7 @@ function ThemeToggle() {
 									</span>
 									<span
 										className={cn(
-											"flex items-center gap-1.5 text-xs",
+											"flex items-center gap-1.5 text-sm",
 											on
 												? "font-medium text-foreground"
 												: "text-foreground-secondary group-hover/theme:text-foreground",

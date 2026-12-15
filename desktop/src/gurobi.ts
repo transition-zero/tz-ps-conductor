@@ -118,7 +118,7 @@ export function parseGurobiFolderName(
 interface SolveOptionPage {
 	readonly items: readonly {
 		readonly name: string;
-		readonly allowed_values?: readonly string[] | null;
+		readonly allowed_values?: readonly { readonly value: string }[] | null;
 	}[];
 }
 
@@ -144,7 +144,9 @@ export async function isGurobiOffered(
 		return undefined;
 	}
 	const solver = page.items?.find((option) => option.name === "solver");
-	return solver?.allowed_values?.includes("gurobi") ?? false;
+	return (
+		solver?.allowed_values?.some((choice) => choice.value === "gurobi") ?? false
+	);
 }
 
 /** Always downloads: a folder already on disk is replaced, never trusted. One install

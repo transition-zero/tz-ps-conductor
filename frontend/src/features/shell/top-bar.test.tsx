@@ -11,10 +11,12 @@ import {
 	getListProjectsResponseMock,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({

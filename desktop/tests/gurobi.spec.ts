@@ -699,11 +699,28 @@ test("reads whether the backend offers Gurobi from the PyPSA solver's allowed va
 	const answers: Record<string, () => [number, unknown]> = {
 		"/with": () => [
 			200,
-			{ items: [{ name: "solver", allowed_values: ["highs", "gurobi"] }] },
+			{
+				items: [
+					{
+						name: "solver",
+						allowed_values: [
+							{ value: "highs", label: "TZ-HiGHS" },
+							{ value: "gurobi", label: "Gurobi" },
+						],
+					},
+				],
+			},
 		],
 		"/without": () => [
 			200,
-			{ items: [{ name: "solver", allowed_values: ["highs"] }] },
+			{
+				items: [
+					{
+						name: "solver",
+						allowed_values: [{ value: "highs", label: "TZ-HiGHS" }],
+					},
+				],
+			},
 		],
 		"/no-pypsa": () => [404, {}],
 		"/failing": () => [500, {}],

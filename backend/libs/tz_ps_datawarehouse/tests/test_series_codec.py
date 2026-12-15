@@ -1,22 +1,33 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+try:
+    import resource
+except ImportError:  # Windows has no descriptor limit of this kind.
+    resource = None  # type: ignore[assignment]
+
 import duckdb
 import numpy as np
 import pytest
+from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     IncompleteSeriesError,
+    SeriesToCopy,
     StoredSeries,
     VersionToWrite,
+    _calculate_files_to_write,
+    _calculate_open_files,
     build_version_to_write,
     parse_stored_network,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import GroupPlan
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentKey,
@@ -121,6 +132,11 @@ def _short() -> tuple[float, ...]:
 _KEEPS_A_SHORT_SERIES = 512
 """An inline limit a deployment may set. The default keeps no series in the document, so a
 test of the inline form names the limit it needs."""
+
+
+_ONLY_WITH_A_DESCRIPTOR_LIMIT = pytest.mark.skipif(
+    resource is None, reason="Windows has no descriptor limit of this kind."
+)
 
 
 class TestSplitting:
@@ -774,3 +790,192 @@ class TestStoredSeriesCompression:
         # Assert
         assert _list_codecs(dataset) == ["SNAPPY"]
         assert _list_values(values) == {_GAS_P: [1.0, 2.0]}
+
+
+class TestTheOpenFilesOfASave:
+    def test_a_save_over_more_groups_than_duckdb_holds_open_writes_one_file_for_each_group(
+        self, dataset: StoredSeries, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(f"{_CODEC}._PARTITION_FLUSH_ROWS", _FLUSH_ROWS)
+        _hold_the_write_to_one_thread(monkeypatch)
+        parent, plan, series_values = _build_parent_over_many_groups(tmp_path)
+        changed, *carried = series_values
+
+        # Act
+        dataset.write(
+            {changed: np.arange(_VALUES_FOR_EACH_SERIES, dtype=np.float64)},
+            copy_from_previous_version=SeriesToCopy(parquet=parent, series=carried),
+            group_plan=plan,
+        )
+
+        # Assert
+        assert len(dataset.list_files()) == _MANY_GROUPS
+
+    def test_a_save_with_no_plan_leaves_the_limit_alone(
+        self, dataset: StoredSeries, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        statements = _record_the_statements(monkeypatch)
+        parent, _, series_values = _build_parent_over_many_groups(tmp_path)
+        changed, *carried = series_values
+
+        # Act
+        dataset.write(
+            {changed: np.arange(_VALUES_FOR_EACH_SERIES, dtype=np.float64)},
+            copy_from_previous_version=SeriesToCopy(parquet=parent, series=carried),
+        )
+
+        # Assert
+        assert [one for one in statements if one.startswith("COPY")]
+        assert not [one for one in statements if "partitioned_write_max_open_files" in one]
+
+
+class TestTheOpenFileLimit:
+    def test_a_plan_asks_for_one_writer_for_each_file_it_writes(self) -> None:
+        plan = GroupPlan(
+            groups={
+                SeriesIdentity("Generator", "gas", "p"): 0,
+                SeriesIdentity("Generator", "wind", "p"): 1,
+                SeriesIdentity("Generator", "solar", "p"): 1,
+                SeriesIdentity("Load", "town", "p_set"): 0,
+            },
+            counts={("Generator", "p"): 2, ("Load", "p_set"): 1},
+        )
+
+        assert _calculate_files_to_write(plan, list(plan.groups)) == 3
+
+    def test_a_series_the_plan_does_not_name_shares_group_zero(self) -> None:
+        plan = GroupPlan(
+            groups={SeriesIdentity("Generator", "wind", "p"): 0},
+            counts={("Generator", "p"): 1},
+        )
+
+        assert _calculate_files_to_write(plan, [_GAS_P, *plan.groups]) == 1
+
+    @_ONLY_WITH_A_DESCRIPTOR_LIMIT
+    def test_a_plan_above_the_budget_keeps_half_the_soft_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each open writer holds a file descriptor, so a plan the process has no
+        descriptors for splits some groups rather than losing the save."""
+        # Arrange
+        _hold_the_descriptor_limit_to(monkeypatch, 256)
+        plan = _build_plan_over_groups(300)
+
+        # Act, Assert
+        assert _calculate_open_files(plan, list(plan.groups)) == 128
+
+    @_ONLY_WITH_A_DESCRIPTOR_LIMIT
+    def test_the_limit_never_goes_under_duckdbs_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        _hold_the_descriptor_limit_to(monkeypatch, 128)
+        plan = _build_plan_over_groups(300)
+
+        # Act, Assert
+        assert _calculate_open_files(plan, list(plan.groups)) == 100
+
+    @_ONLY_WITH_A_DESCRIPTOR_LIMIT
+    def test_an_unlimited_process_keeps_the_count_its_plan_asks_for(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Linux spells an unlimited soft limit as -1, which halves to a budget under one
+        file."""
+        # Arrange
+        monkeypatch.setattr(resource, "RLIM_INFINITY", -1)
+        _hold_the_descriptor_limit_to(monkeypatch, -1)
+        plan = _build_plan_over_groups(300)
+
+        # Act, Assert
+        assert _calculate_open_files(plan, list(plan.groups)) == 300
+
+
+def _hold_the_descriptor_limit_to(monkeypatch: pytest.MonkeyPatch, soft: int) -> None:
+    monkeypatch.setattr(resource, "getrlimit", lambda _: (soft, soft))
+
+
+def _record_the_statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    statements: list[str] = []
+    _wrap_the_openers(monkeypatch, lambda connection: _RecordingConnection(connection, statements))
+    return statements
+
+
+def _hold_the_write_to_one_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DuckDB's partitioned write splits its rows over its threads, and one thread leaves
+    the rows of each group spread over the whole stream, as a hash over thousands does."""
+
+    def hold(connection: Any) -> Any:
+        connection.execute("SET threads = 1")
+        return connection
+
+    _wrap_the_openers(monkeypatch, hold)
+
+
+def _wrap_the_openers(monkeypatch: pytest.MonkeyPatch, wrap: Callable[[Any], Any]) -> None:
+    for name in ("open_series_connection", "_open_connection"):
+        monkeypatch.setattr(
+            f"{_CODEC}.{name}",
+            _build_wrapping_opener(getattr(_series_codec, name), wrap),
+        )
+
+
+def _build_wrapping_opener(opener: Any, wrap: Callable[[Any], Any]) -> Callable[..., Any]:
+    @contextmanager
+    def open_and_wrap(*arguments: Any, **keywords: Any) -> Iterator[Any]:
+        with opener(*arguments, **keywords) as connection:
+            yield wrap(connection)
+
+    return open_and_wrap
+
+
+class _RecordingConnection:
+    def __init__(self, connection: Any, statements: list[str]) -> None:
+        self._connection = connection
+        self._statements = statements
+
+    def execute(self, statement: str, *arguments: Any) -> Any:
+        self._statements.append(statement)
+        return self._connection.execute(statement, *arguments)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+
+_CODEC = "tz_ps_datawarehouse.adapters.outbound._series_codec"
+
+_MANY_GROUPS = 101
+"""One more group than DuckDB holds open by default."""
+
+_SERIES_FOR_EACH_GROUP = 3
+"""A group takes rows at several points of the ``COPY``, so a group whose writer closed
+takes rows again."""
+
+_VALUES_FOR_EACH_SERIES = 50
+
+_FLUSH_ROWS = 32
+"""The shipped threshold is 122,880 rows, which a test of this size never reaches."""
+
+
+def _build_parent_over_many_groups(
+    tmp_path: Path,
+) -> tuple[StoredSeries, GroupPlan, list[SeriesIdentity]]:
+    """A parent stored in one file, as a partition stored under a larger target is, and a
+    plan that asks for more groups than DuckDB holds open."""
+    plan = _build_plan_over_groups(_MANY_GROUPS)
+    series_values = {
+        identity: np.arange(_VALUES_FOR_EACH_SERIES, dtype=np.float64) for identity in plan.groups
+    }
+    parent = StoredSeries(tmp_path / "parent", DuckdbLimits.build_default(tmp_path))
+    parent.write(series_values)
+    return parent, plan, list(series_values)
+
+
+def _build_plan_over_groups(groups: int) -> GroupPlan:
+    identities = [
+        SeriesIdentity("Generator", f"generator_{number}", "p")
+        for number in range(groups * _SERIES_FOR_EACH_GROUP)
+    ]
+    return GroupPlan(
+        groups={identity: number % groups for number, identity in enumerate(identities)},
+        counts={("Generator", "p"): groups},
+    )

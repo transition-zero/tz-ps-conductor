@@ -41,6 +41,9 @@ class NetworkFileReader(NetworkFileFormat):
 
 
 class NetworkFileWriter(NetworkFileFormat):
+    holds_results: bool = False
+    """True when the file of a solved network holds its outputs and its objective."""
+
     @abstractmethod
     def write(self, model: NetworkModel, path: Path) -> None:
         """Raises ``UnwritableNetworkError`` for a network this format cannot write, with

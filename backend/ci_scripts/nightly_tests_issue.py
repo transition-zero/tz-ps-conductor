@@ -1,4 +1,4 @@
-"""Plan the change to a backend CI tracking issue, as files in a plan folder.
+"""Plan the change to a CI tracking issue, as files in a plan folder.
 
     python3 ci_scripts/nightly_tests_issue.py issues.json plan --sha "$GITHUB_SHA" \\
         --run-url "$RUN_URL" --mac online --leg Linux=success --leg Windows=failure
@@ -53,14 +53,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--run-url", required=True)
     parser.add_argument("--kind", default="nightly", choices=["nightly", "main"])
     parser.add_argument("--mac", default="online", choices=["online", *_MAC_REASONS])
-    parser.add_argument(
-        "--leg", action="append", required=True, type=_parse_leg, help="PLATFORM=RESULT"
-    )
+    parser.add_argument("--leg", action="append", required=True, type=_parse_leg, help="LEG=RESULT")
     parser.add_argument(
         "--leg-the-release-does-not-wait-on",
         action="append",
         default=[],
-        metavar="PLATFORM",
+        metavar="LEG",
         help="A leg whose failure leaves tonight's release to go out",
     )
     args = parser.parse_args(argv)
@@ -98,7 +96,7 @@ def build_issue_plan(
         passed = (
             f"The backend CI on main passes again at {sha}"
             if kind == "main"
-            else f"The nightly backend tests of {sha} pass on every platform"
+            else f"The nightly tests of {sha} pass on every leg"
         )
         return IssuePlan("close", number, comment=f"{passed}: {run_url}")
 
@@ -108,7 +106,7 @@ def build_issue_plan(
         if kind == "main"
         else (
             _describe_a_failing_night(sha, failing, legs_the_release_does_not_wait_on),
-            "Platform",
+            "Leg",
         )
     )
     body = f"{failed}: {run_url}\n\n| {column} | Result |\n| --- | --- |\n{rows}\n\n{marker}\n"
@@ -131,16 +129,16 @@ def _describe(name: str, result: str, mac: str) -> str:
 def _describe_a_failing_night(
     sha: str, failing: Sequence[str], does_not_wait_on: Sequence[str]
 ) -> str:
-    opening = f"The nightly backend tests of {sha} did not pass"
+    opening = f"The nightly tests of {sha} did not pass"
     if any(name not in does_not_wait_on for name in failing):
-        return f"{opening} on every platform, so no nightly was released"
+        return f"{opening} on every leg, so no nightly was released"
     return f"{opening}, and only a leg the release does not wait on failed"
 
 
 def _parse_leg(text: str) -> tuple[str, str]:
     name, separator, result = text.partition("=")
     if not separator or result not in _RESULTS:
-        raise argparse.ArgumentTypeError(f"expected PLATFORM=RESULT, got {text!r}")
+        raise argparse.ArgumentTypeError(f"expected LEG=RESULT, got {text!r}")
     return name, result
 
 

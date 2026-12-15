@@ -31,6 +31,9 @@ class InvalidComponentAttributesError(ConductorError):
         self.failures = failures
 
 
+class SourceNameRefusedError(ConductorError): ...
+
+
 class DuplicateComponentError(ConductorError): ...
 
 
@@ -139,6 +142,57 @@ class MalformedSeriesChangeError(ConductorError):
         self.key = key
 
 
+class SeriesFileRefusedError(ConductorError):
+    """The message names the file by its name alone, never the folder it was read from."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"the series file {path.name!r} cannot be written: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+class UnreadableSeriesFileError(SeriesFileRefusedError): ...
+
+
+class SeriesFileTimestepsMismatchError(SeriesFileRefusedError): ...
+
+
+class SeriesFileNotANumberError(SeriesFileRefusedError): ...
+
+
+class SeriesFileComponentNotFoundError(SeriesFileRefusedError): ...
+
+
+class SeriesFileRepeatedComponentError(SeriesFileRefusedError): ...
+
+
+class ComponentFileRefusedError(ConductorError):
+    """The message names the file by its name alone, never the folder it was read from."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"the component file {path.name!r} cannot be read: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+class UnreadableComponentFileError(ComponentFileRefusedError): ...
+
+
+class ComponentFileNameMissingError(ComponentFileRefusedError): ...
+
+
+class ComponentFileUnknownAttributeError(ComponentFileRefusedError): ...
+
+
+class ComponentFileRepeatedColumnError(ComponentFileRefusedError): ...
+
+
+class ComponentFileRepeatedNameError(ComponentFileRefusedError): ...
+
+
+class ComponentFileInvalidCellError(ComponentFileRefusedError): ...
+
+
 class NetworkNotSolvedError(ConductorError):
     """No version of this network holds the results that were asked for.
 
@@ -188,6 +242,14 @@ class UnknownExportFormatError(ConductorError):
             f"this server cannot export a {framework} network in the format {file_format!r}"
         )
         self.file_format = file_format
+        self.framework = framework
+
+
+class NoResultsFormatError(ConductorError):
+    def __init__(self, framework: str) -> None:
+        super().__init__(
+            f"this server has no file format that holds the results of a {framework} network"
+        )
         self.framework = framework
 
 
@@ -255,6 +317,10 @@ class RunValuesNotHeldError(ConductorError): ...
 
 
 class QueryTooLargeError(ConductorError): ...
+
+
+class ReadBudgetFullError(ConductorError):
+    """The bytes a read asked for are not free, and the caller cannot wait for them."""
 
 
 class InvalidValueQueryError(ConductorError):

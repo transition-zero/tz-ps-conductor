@@ -66,8 +66,8 @@ STATEMENTS: Final = WorkflowRunStatements(
     build_postgresql_insert,
 )
 
-# asyncpg takes at most 32,767 parameters in one statement, and a step row takes eight.
-_STEPS_PER_STATEMENT: Final = 4_000
+# asyncpg takes at most 32,767 parameters in one statement, and a step row takes ten.
+_STEPS_PER_STATEMENT: Final = 3_000
 
 
 def build_postgresql_workflow_run_store(started: LoopBoundEngine) -> WorkflowRunStore:
@@ -199,12 +199,15 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         logger.info("workflow run %r is running", run_id)
         return WorkflowRunStatus.RUNNING
 
-    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         async with self._engine.begin() as connection:
-            await _get_run(connection, run_id)
+            if (await _get_locked_run(connection, run_id)).status.is_terminal:
+                logger.info("workflow run %r ended, so its late steps are not written", run_id)
+                return RecordResult.CONFLICT
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
+        return RecordResult.APPLIED
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         async with self._engine.connect() as connection:
@@ -228,11 +231,19 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         validate_storable_text(note)
         return await self._write_held_run(run_id, STATEMENTS.build_note(run_id, held_by, note))
 
-    async def record_cancel_request(self, run_id: str) -> RecordResult:
-        result = await self._write_held_run(run_id, STATEMENTS.build_cancel_request(run_id))
-        if result is RecordResult.APPLIED:
-            logger.info("a cancel of workflow run %r is requested", run_id)
-        return result
+    async def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        async with self._engine.begin() as connection:
+            marking = await connection.execute(STATEMENTS.build_cancel_request(run_id))
+            if not marking.rowcount:
+                await _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+            ending = await connection.execute(STATEMENTS.build_unheld_cancel(run_id, since))
+            if ending.rowcount:
+                await connection.execute(STATEMENTS.build_running_steps_cancel(run_id))
+        logger.info("a cancel of workflow run %r is requested", run_id)
+        if ending.rowcount:
+            logger.info("workflow run %r ended cancelled: no live process holds it", run_id)
+        return RecordResult.APPLIED
 
     async def _write_held_run(self, run_id: str, write: Update) -> RecordResult:
         async with self._engine.begin() as connection:
@@ -315,6 +326,16 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         statement = STATEMENTS.build_run_count_query(filter)
         async with self._engine.connect() as connection:
             return int((await connection.execute(statement)).scalar_one())
+
+
+async def _get_locked_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:
+    """Locks the run row, so a cancel cannot end the run between the read of its status and
+    the write that the read allows."""
+    locked = await connection.execute(STATEMENTS.build_run_query(run_id).with_for_update())
+    row = locked.one_or_none()
+    if row is None:
+        raise_logged(logger, WorkflowRunNotFoundError(run_id))
+    return build_workflow_run(row)
 
 
 async def _get_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:

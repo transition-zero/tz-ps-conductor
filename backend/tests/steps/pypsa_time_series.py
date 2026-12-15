@@ -128,10 +128,10 @@ def given_a_link_series(series_context: SeriesContext, name: str, attribute: str
     assert network is not None
     network.add("Bus", "zone_2")
     add: Any = network.add
-    add("Link", name, bus0="zone_1", bus1="zone_2", **{attribute: [0.1, 0.2, 0.3]})
-    # The scenario asserts that nothing is imported, so it would pass just as well if
-    # the column had never been written. Check that the setup wrote one.
+    values = [0.1, 0.2, 0.3]
+    add("Link", name, bus0="zone_1", bus1="zone_2", **{attribute: values})
     assert name in network.links_t[attribute].columns
+    series_context.attached[(name, attribute)] = values
     series_context.component_types[name] = "Link"
 
 
@@ -488,11 +488,22 @@ def then_keeps_its_scalar(
     assert component.metadata[attribute] == value
 
 
-@then("a series exists for p_max_pu and none exists for p")
-def then_input_series_only(series_context: SeriesContext) -> None:
+@then("a series exists for p_max_pu and for p")
+def then_both_series(series_context: SeriesContext) -> None:
     network = series_context.network
     assert network is not None
-    assert _series(network, "solar", "Generator", "p") is None
+    held = _series_for(network, "solar", "Generator")
+    # Not the whole list: a solved file's other result columns arrive too, whatever they
+    # hold, and the next step is what proves each of them is held as a result.
+    assert "p" in held
+    assert "p_max_pu" in held
+
+
+@then("clearing the results leaves p_max_pu and drops p")
+def then_clearing_drops_the_output(series_context: SeriesContext) -> None:
+    network = series_context.network
+    assert network is not None
+    network.model.clear_results()
     assert _series_for(network, "solar", "Generator") == ["p_max_pu"]
 
 

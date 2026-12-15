@@ -143,7 +143,7 @@ runs:
     # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
     # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
     # secrets reaching a fork's code; no pull_request run is given them.
-    # Stamped, the app shows its first-run notice, which the smoke tests do not expect.
+    # Stamped, the app loads Userpilot at launch, which the smoke tests do not expect.
     # The identity is matched as a substring of the keychain's names, so the team id
     # picks the certificate. electron-builder notarizes when APPLE_ID is set.
     # On Windows the Artifact Signing options are passed only when signing: in
@@ -204,6 +204,26 @@ runs:
         pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
           ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
           "${signing[@]}"
+
+    # The payload's own Python lists what it has installed, which is not what uv.lock
+    # names: the payload replaces upstream HiGHS with TZ-HiGHS.
+    - name: Write an SBOM for each installer
+      shell: bash
+      working-directory: desktop
+      run: |
+        version=${APP_VERSION:-$(node -p 'require("./package.json").version')}
+        python=payload/python/bin/python3
+        [[ $RUNNER_OS == Windows ]] && python=payload/python/python.exe
+        shopt -s nullglob
+        outputs=()
+        for installer in release/*.exe release/*.dmg release/*.AppImage; do
+          outputs+=(--output "$installer.cdx.json")
+        done
+        if (( ${#outputs[@]} == 0 )); then
+          echo "::error::electron-builder wrote no installer to write an SBOM for."
+          exit 1
+        fi
+        "$python" -I ../backend/ci_scripts/sbom.py installer --version "$version" "${outputs[@]}"
 
     # electron-builder names the metadata for the publish channel, `${channel}`, which
     # is the version's pre-release id (nightly, rc, beta) or latest.
@@ -277,6 +297,12 @@ runs:
         for file in LICENSE NOTICE; do
           if [[ ! -f "$resources/$file" ]]; then
             echo "::error::$resources/$file is missing. Apache-2.0 needs it with every copy of the app."
+            exit 1
+          fi
+        done
+        for file in THIRD_PARTY_NOTICES.txt payload/THIRD_PARTY_NOTICES.txt; do
+          if [[ ! -s "$resources/$file" ]]; then
+            echo "::error::$resources/$file is missing or empty."
             exit 1
           fi
         done

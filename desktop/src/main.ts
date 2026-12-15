@@ -10,6 +10,7 @@ import {
 	Menu,
 	type MenuItemConstructorOptions,
 	Notification,
+	screen,
 	session,
 	shell,
 	type WebContents,
@@ -73,6 +74,14 @@ const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
+const DEV_DOCK_ICON = path.join(
+	import.meta.dirname,
+	"..",
+	"build",
+	"icon-mac.png",
+);
+// Pixels of title bar left on a display for the user to drag.
+const GRAB_MARGIN = 100;
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const CHANNEL_NAMES: Record<UpdateChannel, string> = {
 	stable: "Stable",
@@ -145,13 +154,15 @@ function run(): void {
 		(token) => {
 			// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
 			if (token === undefined) {
-				window?.webContents.reload();
+				// Not loadingBackend: a committed page reads the token before its load finishes.
+				if (window && isBackend(window.webContents.getURL())) {
+					window.webContents.reload();
+				}
 			} else {
 				window?.webContents.send("product-tips:token", token);
 			}
 		},
 	);
-	let showingNotice = false;
 	const updater = createUpdater(desktopLog);
 	const downloadsByHand =
 		process.platform === "darwin" && updater === undefined;
@@ -282,6 +293,7 @@ function run(): void {
 			isBackend(event.senderFrame?.url ?? ""),
 		controller: settingsController,
 		preferences,
+		productTips,
 		home: homedir(),
 		ask: showMessage,
 		chooseFolder: (current) =>
@@ -314,25 +326,6 @@ function run(): void {
 			loadBackend(window, url);
 		}
 		loadPendingPages(backendOrigin);
-		void showProductTipsNotice();
-	}
-
-	async function showProductTipsNotice(): Promise<void> {
-		if (showingNotice || !productTips.needsNotice) {
-			return;
-		}
-		showingNotice = true;
-		const response = await showMessage({
-			type: "info",
-			message: "Conductor shows product tips and surveys",
-			detail:
-				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, which actions you take, such as saving a version or starting a run, with counts, the framework and the kind of component, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
-			buttons: ["OK", "Turn Off"],
-			defaultId: 0,
-			cancelId: 0,
-		});
-		showingNotice = false;
-		productTips.dismissNotice(response === 1);
 	}
 
 	async function offerLog(): Promise<void> {
@@ -966,7 +959,8 @@ function run(): void {
 	}
 
 	function showWindow(): void {
-		if (window === undefined) {
+		// Electron destroys a closing window before its `closed` handler clears `window`.
+		if (window === undefined || window.isDestroyed()) {
 			if (quitting.quitting) {
 				return;
 			}
@@ -1052,18 +1046,41 @@ function run(): void {
 	}
 
 	function createWindow(): BrowserWindow {
+		const saved = preferences.mainWindow;
+		// The title bar must be on a display, else it cannot be dragged back: e.g. on a monitor
+		// since unplugged; macOS moves it back, Windows does not.
+		const onScreen = screen
+			.getAllDisplays()
+			.some(
+				({ bounds, workArea: area }) =>
+					saved !== undefined &&
+					saved.x + GRAB_MARGIN < area.x + area.width &&
+					area.x + GRAB_MARGIN < saved.x + saved.width &&
+					bounds.y <= saved.y &&
+					saved.y < area.y + area.height - GRAB_MARGIN,
+			);
 		const created = new BrowserWindow({
 			title: PRODUCT_NAME,
-			width: 1440,
-			height: 900,
+			...(onScreen ? saved : { width: 1440, height: 900 }),
 			minWidth: 960,
 			minHeight: 600,
 			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
 		void created.loadURL(statusPage("Starting Conductor…"));
+		created.on("close", () => {
+			try {
+				preferences.mainWindow = created.getNormalBounds();
+			} catch (error) {
+				logError(
+					`The window's bounds were not saved: ${(error as Error).message}`,
+				);
+			}
+		});
 		created.on("closed", () => {
-			window = undefined;
+			if (window === created) {
+				window = undefined;
+			}
 		});
 		return created;
 	}
@@ -1089,7 +1106,7 @@ function run(): void {
 			app.setAppUserModelId("org.transitionzero.conductor");
 		}
 		if (!app.isPackaged) {
-			app.dock?.setIcon(DEV_ICON);
+			app.dock?.setIcon(DEV_DOCK_ICON);
 		}
 		session.defaultSession.webRequest.onBeforeRequest((details, callback) =>
 			callback({ cancel: !productTips.allows(details.url) }),
@@ -1098,6 +1115,11 @@ function run(): void {
 		buildMenu();
 		window = createWindow();
 		app.on("second-instance", () => showWindow());
+		app.on("activate", () => {
+			if (window === undefined) {
+				showWindow();
+			}
+		});
 		supervisor.start();
 		// Unpackaged, the app is a developer's checkout, with nothing to update to.
 		if (app.isPackaged || github !== undefined) {

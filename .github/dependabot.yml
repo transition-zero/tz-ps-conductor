@@ -51,6 +51,10 @@ updates:
       - dependency-name: "duckdb"
         versions: [">=2.0.0, <2.0.2"]
     groups:
+      # highspy-extras loads only into a highspy of its own version. A dependency
+      # joins the first group it matches, so this one stays above the others.
+      highspy:
+        patterns: ["highspy", "highspy-extras"]
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:
         dependency-type: "development"
@@ -69,6 +73,8 @@ updates:
       # types offer no API that the oldest supported runtime lacks.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Pinned to the release @tanstack/charts depends on, and moves only with it.
+      - dependency-name: "d3-hierarchy"
     groups:
       dev-dependencies:
         dependency-type: "development"

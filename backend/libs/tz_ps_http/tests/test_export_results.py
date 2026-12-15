@@ -7,11 +7,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pypsa
 import pytest
 from mcp.types import CallToolResult, TextContent
+from tz_ps_files_pypsa import PyPSANetCDF
 from tz_ps_http.mcp import export_tools
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.network_exports import NetworkExports
 
 CallTool = Callable[..., CallToolResult]
 _HANG_SECONDS = 600
@@ -62,6 +65,43 @@ def test_an_export_is_written_into_the_export_folder_under_the_server_s_name_for
     assert ended["size_bytes"] == file.stat().st_size > 0
     assert again["path"] == ended["path"]
     assert list(export_folder.rglob("*.*")) == [file]
+
+
+def test_an_export_holds_the_outputs_of_a_bus_named_as_another_but_for_its_letter_case(
+    solve_network: Callable[..., str], letter_case_network: Network, export: Callable[..., Any]
+) -> None:
+    # Arrange
+    solved = solve_network(letter_case_network)
+
+    # Act
+    ended = export(solved)
+
+    # Assert
+    prices = pypsa.Network(ended["path"]).buses_t.marginal_price
+    assert {name: list(prices[name]) for name in prices.columns} == {
+        "bus A": [10.0, 10.0, 10.0],
+        "bus B": [30.0, 30.0, 30.0],
+        "bus a": [50.0, 50.0, 50.0],
+    }
+
+
+def test_an_export_of_a_solve_with_integer_variables_holds_no_dual(
+    solve_network: Callable[..., str], letter_case_network: Network, export: Callable[..., Any]
+) -> None:
+    # Arrange
+    letter_case_network.update_component(
+        "Generator", "gas at bus B", set={"committable": True, "p_min_pu": 0.1}
+    )
+    solved = solve_network(letter_case_network)
+
+    # Act
+    ended = export(solved)
+
+    # Assert
+    exported = pypsa.Network(ended["path"])
+    assert exported.buses_t.marginal_price.empty
+    assert exported.generators_t.mu_upper.empty
+    assert list(exported.generators_t.p["gas at bus A"]) == [10.0, 20.0, 30.0]
 
 
 def test_names_no_path_can_hold_are_still_written_inside_the_folder(
@@ -127,6 +167,47 @@ def test_a_version_with_no_results_is_not_exported(
     # Assert
     assert result.is_error
     assert "no results" in _text(result)
+
+
+def test_an_export_is_submitted_in_the_framework_s_results_format(
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+    monkeypatch.setattr(PyPSANetCDF, "format", "another-slug")
+    monkeypatch.setattr(
+        NetworkExports, "_submit_to_the_executor", lambda exports, submitted: submitted
+    )
+
+    # Act
+    started = _content(
+        call_tool("export_results", {"project": "aus", "network": "grid", "version_id": solved})
+    )
+
+    # Assert
+    submitted = export_tools._build_network_exports().get(started["export_id"])
+    assert submitted.request.format == "another-slug"
+
+
+def test_a_network_whose_framework_has_no_format_that_holds_results_is_not_exported(
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+    monkeypatch.setattr(PyPSANetCDF, "holds_results", False)
+
+    # Act
+    result = call_tool(
+        "export_results", {"project": "aus", "network": "grid", "version_id": solved}
+    )
+
+    # Assert
+    assert result.is_error
+    assert "no file format that holds the results of a pypsa network" in _text(result)
 
 
 def test_an_export_whose_file_is_gone_is_refused_and_says_to_export_again(

@@ -15,7 +15,6 @@ import {
 } from "@/features/components/save-view-dialog";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { useViewLabels } from "@/features/components/use-view-labels";
-import { isStatisticName, statisticKind } from "@/features/components/utils";
 import {
 	type ColumnViewsProps,
 	ViewPicker,
@@ -43,6 +42,9 @@ export interface ColumnChooserProps {
 }
 
 const ORDER = [...Object.values(ParameterGroup), null] as const;
+
+const FOOTER_ACTION =
+	"w-full justify-start gap-2.5 rounded-lg px-2.5 font-normal text-foreground-secondary";
 
 // "Columns ·" goes first where a view is named, which then names the button alone.
 const NAMED_WORDS = "@max-6xl/toolbar:sr-only";
@@ -81,23 +83,19 @@ export function ColumnChooser({
 	const item = (field: FieldDescription): ColumnChecklistItem => {
 		const pinned = field.required === true;
 		const display = field.display_name;
-		const statistic = isStatisticName(field.name);
 		return {
 			id: field.name,
-			name: statistic ? display : field.name,
-			detail: statistic ? field.unit : display,
+			name: field.name,
+			detail: display,
 			label: pinned ? t`Show ${display} (required)` : t`Show ${display}`,
 			checked: visible.has(field.name),
 			disabled: pinned,
 			note: pinned ? t`Required` : undefined,
-			// A statistic's column name holds a prefix the list never shows.
-			search: statistic ? [display] : [field.name, display],
+			search: [field.name, display],
 		};
 	};
 	const attributes = ORDER.flatMap((group): ColumnChecklistGroup[] => {
-		const members = fields.filter(
-			(field) => !isStatisticName(field.name) && field.group === group,
-		);
+		const members = fields.filter((field) => field.group === group);
 		// Basics always holds Name while the list is unfiltered.
 		const lead: ColumnChecklistItem | undefined =
 			group === "basics"
@@ -115,17 +113,6 @@ export function ColumnChooser({
 		return members.length > 0 || lead
 			? [{ label: labels[group ?? "other"], items: members.map(item), lead }]
 			: [];
-	});
-	const statistics = (
-		[
-			["measure", t`Statistics`],
-			["custom", t`Your measures`],
-		] as const
-	).flatMap(([kind, label]): ColumnChecklistGroup[] => {
-		const members = fields.filter(
-			(field) => statisticKind(field.name) === kind,
-		);
-		return members.length > 0 ? [{ label, items: members.map(item) }] : [];
 	});
 	const show = (changed: readonly ColumnChecklistItem[], shown: boolean) => {
 		const next = new Set(visible);
@@ -166,27 +153,33 @@ export function ColumnChooser({
 				}
 				title={t`Columns`}
 				count={t`${shownCount} of ${total} shown`}
-				groups={[...attributes, ...statistics]}
+				groups={attributes}
 				onCheck={show}
 				footer={
 					<>
 						<Button
 							variant="ghost"
-							size="default"
+							size="lg"
 							onClick={onResetWidths}
-							className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+							className={FOOTER_ACTION}
 						>
-							<MoveHorizontalIcon className="text-muted-foreground" />
+							<MoveHorizontalIcon
+								strokeWidth={1.75}
+								className="size-3.75 text-muted-foreground"
+							/>
 							{t`Reset column widths`}
 						</Button>
 						{views.disabled && (
 							<Button
 								variant="ghost"
-								size="default"
+								size="lg"
 								onClick={() => views.onPick("default")}
-								className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+								className={FOOTER_ACTION}
 							>
-								<RotateCcwIcon className="text-muted-foreground" />
+								<RotateCcwIcon
+									strokeWidth={1.75}
+									className="size-3.75 text-muted-foreground"
+								/>
 								{t`Default columns`}
 							</Button>
 						)}

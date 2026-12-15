@@ -24,6 +24,7 @@ import {
 import { delay, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useNewProject } from "@/features/projects/use-new-project";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	createEvent,
@@ -45,6 +46,7 @@ const capabilities = (networkFiles: {
 	getGetCapabilitiesMockHandler({
 		network_history: { is_available: true, reason: "configured", detail: "" },
 		run_measures: { is_available: true, reason: "configured", detail: "" },
+		workflow_runs: { is_available: true, reason: "configured", detail: "" },
 		mcp_server: { is_available: false, reason: "configured", detail: "" },
 		network_files: {
 			...networkFiles,
@@ -65,6 +67,7 @@ const capabilities = (networkFiles: {
 let current: NetworkImport;
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetImportResponseMock({
 		id: "imp-1",
 		project: "vn",

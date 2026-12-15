@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon } from "@/ui/icons";
 
 const ITEM =
-	"group/context-menu-item relative flex min-h-8 cursor-default items-center gap-2.5 rounded-md px-2 py-1.5 text-[0.8125rem] [overflow-wrap:anywhere] text-foreground-secondary outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-foreground data-inset:ps-8.5 data-[variant=destructive]:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive/10 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
+	"group/context-menu-item relative flex min-h-8 cursor-default items-center gap-2.5 rounded-md px-2 py-1.5 text-sm [overflow-wrap:anywhere] text-foreground-secondary outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-foreground data-inset:ps-8.5 data-[variant=destructive]:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive/10 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
 
 function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
 	return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
@@ -57,7 +57,7 @@ function ContextMenuContent({
 				<ContextMenuPrimitive.Popup
 					data-slot="context-menu-content"
 					className={cn(
-						"z-50 flex max-h-(--available-height) max-w-(--available-width) min-w-52.5 origin-(--transform-origin) flex-col overflow-hidden rounded-lg border border-border-strong bg-popover p-1 text-popover-foreground shadow-float duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+						"z-50 flex max-h-(--available-height) max-w-(--available-width) min-w-52.5 origin-(--transform-origin) flex-col overflow-hidden rounded-lg border border-border-strong bg-popover p-1 text-popover-foreground shadow-[0_0_0_1px_rgb(255_255_255/6%),0_16px_48px_-12px_rgb(0_0_0/70%)] duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
 						className,
 					)}
 					{...props}
@@ -85,7 +85,7 @@ function ContextMenuLabel({
 			data-slot="context-menu-label"
 			data-inset={inset}
 			className={cn(
-				"-mx-1 -mt-1 mb-1 border-b px-3 py-2 [overflow-wrap:anywhere] text-xs font-medium text-muted-foreground data-inset:ps-8.5",
+				"-mx-1 -mt-1 mb-1 border-b px-3 py-2 [overflow-wrap:anywhere] text-sm font-medium text-muted-foreground data-inset:ps-8.5",
 				className,
 			)}
 			{...props}
@@ -242,7 +242,7 @@ function ContextMenuShortcut({
 		<span
 			data-slot="context-menu-shortcut"
 			className={cn(
-				"ms-auto text-xs tracking-widest text-muted-foreground",
+				"ms-auto text-2xs tracking-widest text-muted-foreground",
 				className,
 			)}
 			{...props}

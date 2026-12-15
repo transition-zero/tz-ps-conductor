@@ -14,7 +14,9 @@ class CapabilityReason(StrEnum):
 
     CONFIGURED = "configured"
     GIT_NOT_INSTALLED = "git-not-installed"
+    INVALID_CONFIG = "invalid-config"
     STORAGE_KEEPS_NO_MEASURES = "storage-keeps-no-measures"
+    WORKFLOW_ENGINE_NOT_INSTALLED = "workflow-engine-not-installed"
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ class Capabilities:
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    workflow_runs: Capability
     mcp_server: Capability
 
 
@@ -84,9 +87,18 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
     )
 
 
-def build_mcp_server_capability(serves_mcp: bool, own_port: int | None = None) -> Capability:
+def build_mcp_server_capability(
+    serves_mcp: bool, own_port: int | None = None, failure: str | None = None
+) -> Capability:
     """``own_port`` is set when MCP is configured to listen apart from the API, as in the
-    Docker image, which takes ``mcp.enabled`` from the data folder's ``config.json``."""
+    Docker image, which takes ``mcp.enabled`` from the data folder's ``config.json``.
+    ``failure`` is the error that turned MCP off at start-up."""
+    if failure is not None:
+        return Capability(
+            False,
+            CapabilityReason.INVALID_CONFIG,
+            f"This server does not serve MCP, because its start failed: {failure}",
+        )
     if serves_mcp:
         where = "" if own_port is None else f" on port {own_port}"
         return Capability(
@@ -118,8 +130,8 @@ def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCap
     return NetworkFilesCapability(
         False,
         CapabilityReason.CONFIGURED,
-        "This server reads and writes no network files. Install a file package, such as the "
-        "one the 'pypsa' extra installs.",
+        "This server reads and writes no network files. Install a file package for "
+        "the framework you use.",
         supported,
     )
 
@@ -132,4 +144,20 @@ def _build_supported_file_format(file_format: NetworkFileFormat) -> SupportedFil
         file_extension=file_format.file_extension,
         can_import=can_import_over_http(file_format),
         can_export=can_export(file_format),
+    )
+
+
+def build_workflow_runs(has_an_engine: bool) -> Capability:
+    if has_an_engine:
+        return Capability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This server shows workflow runs, and starts them with the steps that it installs.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.WORKFLOW_ENGINE_NOT_INSTALLED,
+        "This server installs no workflow engine, so a run that starts here waits and never "
+        "runs. Install the 'tz-ps-workflow' package, or read the server log for the error "
+        "that stopped an installed engine from loading.",
     )

@@ -613,7 +613,7 @@ function QueryAlert({
 				{problemOf(error)?.detail ?? fallback}
 			</span>
 			<Button type="button" variant="outline" size="sm" onClick={onRetry}>
-				{t`Retry`}
+				{t`Try again`}
 			</Button>
 		</div>
 	);

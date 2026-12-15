@@ -128,7 +128,7 @@ export const getImportNetworkUrl = (project: string,
  *
  * A missing project, a name the project already holds, and a format this
  * deployment cannot import are refused before the file is kept, and so is a
- * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+ * file over the server's size limit (`http_server.max_import_bytes`, 4 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
  */
@@ -192,7 +192,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * A missing project, a name the project already holds, and a format this
  * deployment cannot import are refused before the file is kept, and so is a
- * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+ * file over the server's size limit (`http_server.max_import_bytes`, 4 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
  */

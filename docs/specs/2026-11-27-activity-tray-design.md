@@ -78,8 +78,7 @@ one list of both.
 13. **A popover, as the import tray is.** A right-hand drawer and a dock rising from
     the bottom were drawn and turned down: the list is glanced at and left, and a dock
     would sit where the Solve tab's logs sheet does.
-14. **Header:** "Activity · 4 running · 1 failed" with **Clear finished**, which
-    removes succeeded and cancelled entries and keeps failed ones, as today.
+14. **Header:** "Activity · 4 running · 1 failed".
 15. **Order.** Running, then queued, failed and finished, newest first within each
     group. Imports and solves are mixed in one list.
 16. **A solve in flight** reads "Solving \<network\>", then "Running · \<elapsed\>" or
@@ -98,7 +97,8 @@ one list of both.
       \<time ago\>", with **Dismiss** and **View**.
     - Cancelled: the network's name and "Cancelled", with **Dismiss**.
 
-    **View** on a finished solve also dismisses it, as **Open** does for an import.
+    **View** and an import's **Open** leave the entry listed. Only its × or the
+    24 hours remove it.
 19. **A run with no network** (one that reads a handover) reads "Workflow run", as on
     Home, and has no **View**.
 20. **When the runs cannot be read.** After 3 failed reads in a row a line under the
@@ -108,7 +108,9 @@ one list of both.
     "Can't check" row.
 22. **Empty.** With no entries the popover still opens and reads "Nothing running",
     with "Imports and solves show here while they run, whichever network you are in."
-23. **Footer:** "Imports and solves carry on if you close this window. Finished ones
+23. **Footer:** **Clear finished**, shown while something has finished, which removes
+    succeeded and cancelled entries and keeps failed ones; and an info button whose
+    tooltip reads "Imports and solves carry on if you close this window. Finished ones
     clear after 24 hours."
 
 ### Toasts

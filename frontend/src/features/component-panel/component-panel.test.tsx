@@ -110,6 +110,10 @@ function stubScope(): EditScope {
 		revertCells: vi.fn(),
 		rename: vi.fn(),
 		namesInUse: () => new Set(["G1"]),
+		nameOf: (text: string) => text.trim(),
+		nameProblem: () => undefined,
+		nameKey: (text: string) => text.trim(),
+		editable: () => true,
 		coloursInUse: () => new Set(),
 		addRow: vi.fn(),
 		addComponents: vi.fn(),
@@ -192,7 +196,7 @@ test("each control shows read-only in view mode and takes input in edit mode", a
 		"aria-readonly",
 		"true",
 	);
-	expect(edit.getByText(/^Time series · \d+ steps?$/)).toBeVisible();
+	expect(edit.getByText(/^\d+ steps?$/)).toBeVisible();
 });
 
 test("view mode shows no series for a field whose series the draft removes", async () => {
@@ -258,7 +262,7 @@ test("edit mode needs no add from its host", () => {
 	const panel = show(mode, { withAdd: false });
 
 	// Assert
-	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
+	expect(panel.getByRole("form", { name: "G1" })).toBeVisible();
 });
 
 test("Close shows only where the host gives a way to close", () => {

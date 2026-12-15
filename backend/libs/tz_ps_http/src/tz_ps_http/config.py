@@ -12,7 +12,7 @@ DEFAULT_PORT = 8080
 # client forever, so the storage lock stays held. An API server with MCP on the other
 # port has no bound, so an import or save in flight is never cut off.
 GRACEFUL_SHUTDOWN_SECONDS = 5
-DEFAULT_MAX_IMPORT_BYTES = 1 << 30
+DEFAULT_MAX_IMPORT_BYTES = 1 << 32
 DEFAULT_LIVE_EVALUATION_MAX_VALUES = 250_000
 DEFAULT_LIVE_EVALUATION_MAX_COMPONENTS = 1_000
 

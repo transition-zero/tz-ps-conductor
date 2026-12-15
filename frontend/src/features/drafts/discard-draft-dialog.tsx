@@ -7,6 +7,7 @@ import { seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
 import {
 	discardDraft,
+	draftKey,
 	draftRevision,
 	subscribeDrafts,
 	type WriteOutcome,
@@ -98,6 +99,7 @@ function DiscardDraftDialogBody({
 		onDiscardingChange(false);
 		setOutcome(settled);
 		if (settled !== "stored") return;
+		useDiscardDraft.getState().discarded(draftKey(project, name));
 		track("draft_discarded");
 		onDone();
 		toast.add({ title: t`Draft discarded`, type: "success" });

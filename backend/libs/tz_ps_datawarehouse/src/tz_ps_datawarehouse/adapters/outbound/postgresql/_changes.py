@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_expressions import build_carried_figures
 from tz_ps_models import (
     ComponentKey,
     CustomConstraint,
@@ -36,6 +37,7 @@ from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     ParentHoldings,
+    build_changed_inputs,
     build_replaced_series,
     validate_components_change,
 )
@@ -53,6 +55,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     build_document_with_changed_inputs,
     build_solved_document,
+    build_solved_document_with_changed_inputs,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import list_unchanged_series
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
@@ -333,7 +336,15 @@ async def build_components_change(
     content: ComponentsChange,
 ) -> tuple[Change, VersionFields]:
     applied = await _read_applied_components_change(connection, parent, request, content)
-    return applied.build_change(frozenset(), None), applied.fields
+    # Only this write's whole content is the change, so only this one carries the parent's
+    # figures. A series write calls the same read and carries nothing.
+    fields = replace(
+        applied.fields,
+        metadata=build_carried_figures(
+            parent.row.metadata or {}, parent.row.framework_name, build_changed_inputs(content)
+        ),
+    )
+    return applied.build_change(frozenset(), None), fields
 
 
 async def _read_applied_components_change(
@@ -620,13 +631,17 @@ async def build_solved_change(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, staged: Staged
 ) -> tuple[Change, VersionFields]:
     """The parent less its outputs, with what the solve produced for the components the
-    parent holds; a series in the parquet wins over one of the same name in the
-    topology."""
+    parent holds, and the inputs it changed when the result takes them; a series in the
+    parquet wins over one of the same name in the topology."""
     assert staged.topology is not None
+    assert isinstance(request.content, SolveResult)
     in_parent = await read_version_keys(connection, parent.lineage)
-    solved = build_solved_document(
-        _build_parent_skeleton(parent, in_parent.components), staged.topology
+    build = (
+        build_solved_document_with_changed_inputs
+        if request.content.takes_changed_inputs
+        else build_solved_document
     )
+    solved = build(_build_parent_skeleton(parent, in_parent.components), staged.topology)
     written = _list_held_series(staged, in_parent)
     # A solver writes every series to the parquet, so the topology holds none.
     statics = {

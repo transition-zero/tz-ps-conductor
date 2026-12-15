@@ -1,0 +1,101 @@
+[
+  {
+    "name": "a period of half-day snapshots over ten days opens on its first week",
+    "labels": [
+      "2019-01-01T00:00", "2019-01-01T12:00", "2019-01-02T00:00", "2019-01-02T12:00",
+      "2019-01-03T00:00", "2019-01-03T12:00", "2019-01-04T00:00", "2019-01-04T12:00",
+      "2019-01-05T00:00", "2019-01-05T12:00", "2019-01-06T00:00", "2019-01-06T12:00",
+      "2019-01-07T00:00", "2019-01-07T12:00", "2019-01-08T00:00", "2019-01-08T12:00",
+      "2019-01-09T00:00", "2019-01-09T12:00", "2019-01-10T00:00", "2019-01-10T12:00"
+    ],
+    "buckets": "per-snapshot",
+    "window": { "offset": 0, "limit": 14, "bucket_starts": null }
+  },
+  {
+    "name": "a period that runs exactly one week opens on the whole week",
+    "labels": [
+      "2019-01-01T00:00", "2019-01-01T12:00", "2019-01-02T00:00", "2019-01-02T12:00",
+      "2019-01-03T00:00", "2019-01-03T12:00", "2019-01-04T00:00", "2019-01-04T12:00",
+      "2019-01-05T00:00", "2019-01-05T12:00", "2019-01-06T00:00", "2019-01-06T12:00",
+      "2019-01-07T00:00", "2019-01-07T12:00"
+    ],
+    "buckets": "per-snapshot",
+    "window": { "offset": 0, "limit": 14, "bucket_starts": null }
+  },
+  {
+    "name": "snapshots a day apart open on the whole period",
+    "labels": [
+      "2019-01-01", "2019-01-02", "2019-01-03", "2019-01-04", "2019-01-05",
+      "2019-01-06", "2019-01-07", "2019-01-08", "2019-01-09", "2019-01-10"
+    ],
+    "buckets": "per-snapshot",
+    "window": { "offset": 0, "limit": 10, "bucket_starts": null }
+  },
+  {
+    "name": "a first week of fewer than six snapshots opens on the whole period",
+    "labels": ["2019-01-01T00:00", "2019-01-01T01:00", "2019-01-10T00:00"],
+    "buckets": "per-snapshot",
+    "window": { "offset": 0, "limit": 3, "bucket_starts": null }
+  },
+  {
+    "name": "labels that are not dates open on the whole period",
+    "labels": ["winter", "spring", "summer"],
+    "buckets": "per-snapshot",
+    "window": { "offset": 0, "limit": 3, "bucket_starts": null }
+  },
+  {
+    "name": "a label that goes back in real time opens on the whole period",
+    "labels": ["2019-01-01T00:00+00:00", "2019-01-01T01:00+02:00", "2019-01-01T02:00+00:00"],
+    "buckets": "per-snapshot",
+    "window": { "offset": 0, "limit": 3, "bucket_starts": null }
+  },
+  {
+    "name": "an offset moves a label's real time but not its wall clock",
+    "labels": [
+      "2019-01-01T00:00+02:00", "2019-01-01T06:00+02:00", "2019-01-01T12:00+02:00",
+      "2019-01-01T18:00+02:00", "2019-01-02T00:00+02:00", "2019-01-02T06:00+02:00"
+    ],
+    "buckets": "daily",
+    "window": { "offset": 0, "limit": 6, "bucket_starts": [0, 4] }
+  },
+  {
+    "name": "daily points start a bucket at each calendar day",
+    "labels": [
+      "2019-01-01T00:00", "2019-01-01T06:00", "2019-01-01T12:00", "2019-01-01T18:00",
+      "2019-01-02T00:00", "2019-01-02T06:00", "2019-01-02T12:00", "2019-01-02T18:00",
+      "2019-01-03T00:00", "2019-01-03T06:00", "2019-01-03T12:00", "2019-01-03T18:00"
+    ],
+    "buckets": "daily",
+    "window": { "offset": 0, "limit": 12, "bucket_starts": [0, 4, 8] }
+  },
+  {
+    "name": "weekly points run seven days from the period's first day",
+    "labels": [
+      "2019-01-01T00:00", "2019-01-01T12:00", "2019-01-02T00:00", "2019-01-02T12:00",
+      "2019-01-03T00:00", "2019-01-03T12:00", "2019-01-04T00:00", "2019-01-04T12:00",
+      "2019-01-05T00:00", "2019-01-05T12:00", "2019-01-06T00:00", "2019-01-06T12:00",
+      "2019-01-07T00:00", "2019-01-07T12:00", "2019-01-08T00:00", "2019-01-08T12:00",
+      "2019-01-09T00:00", "2019-01-09T12:00", "2019-01-10T00:00", "2019-01-10T12:00"
+    ],
+    "buckets": "weekly",
+    "window": { "offset": 0, "limit": 20, "bucket_starts": [0, 14] }
+  },
+  {
+    "name": "monthly points start a bucket at each calendar month",
+    "labels": ["2019-01-30", "2019-01-31", "2019-02-01", "2019-02-02", "2019-03-01"],
+    "buckets": "monthly",
+    "window": { "offset": 0, "limit": 5, "bucket_starts": [0, 2, 4] }
+  },
+  {
+    "name": "wider points over labels that are not dates name no bucket",
+    "labels": ["winter", "spring", "summer"],
+    "buckets": "daily",
+    "window": { "offset": 0, "limit": 3, "bucket_starts": null }
+  },
+  {
+    "name": "a period of no snapshots has no window",
+    "labels": [],
+    "buckets": "per-snapshot",
+    "window": null
+  }
+]

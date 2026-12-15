@@ -58,7 +58,6 @@ import {
 } from 'msw';
 import type {
   HttpResponseResolver,
-  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
@@ -68,8 +67,6 @@ import type {
   NetworkDerivedValues,
   NetworkMethodPage,
   Run,
-  RunComparison,
-  RunComparisonQuery,
   RunCreate,
   RunLogPage,
   RunMeasures,
@@ -80,7 +77,6 @@ import type {
 import {
   getCalculateRunDerivedValuesResponseMock,
   getCancelRunResponseMock,
-  getCompareRunsResponseMock,
   getCreateRunResponseMock,
   getGetRunDerivedValuesResponseMock,
   getGetRunLogResponseMock,
@@ -91,7 +87,7 @@ import {
   getQueryRunMeasuresResponseMock
 } from './runs.faker.ts';
 
-export { getListNetworkMethodsResponseMock, getCreateRunResponseMock, getListRunsResponseMock, getCompareRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getCalculateRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
+export { getListNetworkMethodsResponseMock, getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getCalculateRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
 
 
 export const getListNetworkMethodsMockHandler = (overrideResponse?: NetworkMethodPage | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => Promise<NetworkMethodPage> | NetworkMethodPage), options?: RequestHandlerOptions) => {
@@ -125,18 +121,6 @@ export const getListRunsMockHandler = (overrideResponse?: RunPage | ((info: Para
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getListRunsResponseMock(),
-      { status: 200
-      })
-  }, options)
-}
-
-export const getCompareRunsMockHandler = (overrideResponse?: RunComparison | ((info: Parameters<HttpResponseResolver<PathParams, RunComparisonQuery>>[0]) => Promise<RunComparison> | RunComparison), options?: RequestHandlerOptions) => {
-  return http.post<PathParams, RunComparisonQuery>('*/runs\\:compare', async (info: Parameters<HttpResponseResolver<PathParams, RunComparisonQuery>>[0]) => {
-
-
-    return HttpResponse.json(overrideResponse !== undefined
-    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getCompareRunsResponseMock(),
       { status: 200
       })
   }, options)
@@ -229,7 +213,6 @@ export const getRunsMock = () => [
   getListNetworkMethodsMockHandler(),
   getCreateRunMockHandler(),
   getListRunsMockHandler(),
-  getCompareRunsMockHandler(),
   getGetRunMockHandler(),
   getCancelRunMockHandler(),
   getGetRunLogMockHandler(),

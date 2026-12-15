@@ -120,22 +120,23 @@ test("falls back to the version's channel when the file cannot be read", () => {
 	expect(reopened.updateChannel).toBe("stable");
 });
 
-test("turns product tips on, with the notice not yet shown, until chosen", () => {
+test("keeps product tips on until turned off, whatever the old notice stored", () => {
 	// Arrange
-	const preferences = new Preferences(file, "1.2.0");
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(file, JSON.stringify({ productTipsNoticeShown: true }));
 
 	// Act
-	const choices = [preferences.productTips, preferences.productTipsNoticeShown];
+	const preferences = new Preferences(file, "1.2.0");
 
 	// Assert
-	expect(choices).toEqual([true, false]);
+	expect(preferences.productTips).toBe(true);
 });
 
 test("keeps every choice when one changes", () => {
 	// Arrange
 	const first = new Preferences(file, "1.2.0");
 	first.updateChannel = "nightly";
-	first.productTipsNoticeShown = true;
+	first.welcomeShown = true;
 
 	// Act
 	new Preferences(file, "1.2.0").productTips = false;
@@ -144,7 +145,7 @@ test("keeps every choice when one changes", () => {
 	expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
 		updateChannel: "nightly",
 		productTips: false,
-		productTipsNoticeShown: true,
+		welcomeShown: true,
 	});
 });
 
@@ -189,4 +190,46 @@ test("keeps only the latest ten refused updates", () => {
 	expect(new Preferences(file, "1.2.0").refusedUpdates).toEqual(
 		Array.from({ length: 10 }, (_, index) => `1.3.${index + 2}`),
 	);
+});
+
+test("keeps the main window's bounds across launches", () => {
+	// Arrange
+	const first = new Preferences(file, "1.2.0");
+	const before = first.mainWindow;
+
+	// Act
+	first.mainWindow = {
+		x: 10,
+		y: 40,
+		width: 1200,
+		height: 800,
+	};
+
+	// Assert
+	expect([before, new Preferences(file, "1.2.0").mainWindow]).toEqual([
+		undefined,
+		{ x: 10, y: 40, width: 1200, height: 800 },
+	]);
+});
+
+test("ignores saved window bounds that are not numbers", () => {
+	// Arrange
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(
+		file,
+		JSON.stringify({
+			mainWindow: {
+				x: "10",
+				y: 40,
+				width: 1200,
+				height: 800,
+			},
+		}),
+	);
+
+	// Act
+	const preferences = new Preferences(file, "1.2.0");
+
+	// Assert
+	expect(preferences.mainWindow).toBeUndefined();
 });

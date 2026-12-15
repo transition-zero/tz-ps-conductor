@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import tempfile
 import warnings
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -19,7 +20,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
 import numpy as np
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
+from tz_ps_datawarehouse import (
+    DuckdbLimits,
+    ReadCells,
+    RunRequest,
+    StorageConfig,
+    build_held_aggregate_reader,
+)
 from tz_ps_datawarehouse.solved_network import (
     HandoverRunValues,
     find_handover_run_values,
@@ -30,10 +37,11 @@ from tz_ps_datawarehouse.solved_network import (
 from tz_ps_expressions import (
     Expression,
     ValueSource,
-    calculate_derived_value,
+    VersionValues,
     parse_derived_value,
 )
 from tz_ps_models import (
+    HAS_RESULTS,
     OBJECTIVE,
     AttributeFailure,
     ComponentKey,
@@ -50,6 +58,7 @@ from tz_ps_models import (
     MethodAvailability,
     MethodNotApplicableError,
     MethodPrecondition,
+    MethodWarning,
     NetworkExport,
     NetworkFileWarning,
     NetworkModel,
@@ -101,7 +110,10 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
 )
-from tz_ps_conductor.derived_value_results import build_network_values
+from tz_ps_conductor.derived_value_results import (
+    build_network_values,
+    read_derived_value_cells,
+)
 from tz_ps_conductor.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -110,6 +122,7 @@ from tz_ps_conductor.errors import (
     InvalidComponentAttributesError,
     NetworkNotSavedError,
     NetworkNotSolvedError,
+    SourceNameRefusedError,
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
@@ -128,6 +141,7 @@ from tz_ps_conductor.network_file_formats import (
     validate_framework_has_a_reader,
 )
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
@@ -240,6 +254,17 @@ def _get_registered(name: str) -> Framework:
         ) from None
 
 
+def _find_network_name_refusal(refusal: ValidationError) -> str | None:
+    # A component has a `name` field too, so the model that refused is checked as well.
+    if refusal.title != NetworkModel.__name__:
+        return None
+    for error in refusal.errors():
+        if error["loc"] == ("name",):
+            cause = error.get("ctx", {}).get("error")
+            return error["msg"] if cause is None else str(cause)
+    return None
+
+
 def _validate_registered_instance(framework: Framework) -> None:
     if _get_registered(framework.name) is not framework:
         raise UnknownFrameworkError(
@@ -303,14 +328,24 @@ class Network:
         cls, framework: Framework | str, network: Any, *, name: str | None = None
     ) -> Network:
         """Import a Network model via a framework, named ``name`` when given, else
-        after the source.
+        after the source. Raises ``SourceNameRefusedError`` when the source's own name is
+        one no network can hold.
 
         A name must be registered. An instance is used as given, registered or not, so the
         network's later edits build generic components and its `framework` raises
         UnknownFrameworkError when the instance is not registered.
         """
         framework = _get_registered(framework) if isinstance(framework, str) else framework
-        inner_model = framework.import_network(network, name=name)
+        try:
+            inner_model = framework.import_network(network, name=name)
+        except ValidationError as refusal:
+            reason = None if name is not None else _find_network_name_refusal(refusal)
+            if reason is None:
+                raise
+            raise SourceNameRefusedError(
+                f"{reason}. The name comes from the network being imported: "
+                "pass `name` to give the network another name."
+            ) from refusal
         remove_refused_constraints(inner_model)
         remove_refused_derived_values(inner_model)
         return cls._build_around(inner_model)
@@ -386,8 +421,7 @@ class Network:
         each series holds one value per timestep and each constant one, that each
         value's kind matches what the framework declares, and that each curve can be
         solved. For a loaded network whose framework is not registered, it checks only
-        the counts and the one curve rule that needs no framework: that a curve does not
-        start above 0.
+        the counts.
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
@@ -510,12 +544,16 @@ class Network:
 
     def list_method_availability(self) -> list[MethodAvailability]:
         """Whether each method the framework declares can run on the version this network
-        holds, in the framework's order. A network with unsaved edits holds no results,
-        because a solve first saves a version that holds none."""
+        holds, and what the framework warns of a run there, in the framework's order. A
+        network with unsaved edits holds no results, because a solve first saves a version
+        that holds none."""
         framework = get_framework_or_fallback(self.framework_name)
         met: dict[MethodPrecondition, bool] = {}
         return [
-            self._build_method_availability(framework, method, met) for method in framework.methods
+            self._build_method_availability(
+                framework, method, met, framework.list_method_warnings(method, self._model)
+            )
+            for method in framework.methods
         ]
 
     @property
@@ -562,7 +600,18 @@ class Network:
         # Before the result check, so that a misspelt attribute is refused as a name.
         validate_expression_names(parsed, self._model)
         self._validate_results_are_held(parsed, values, expression)
-        return calculate_derived_value(parsed, values, self._model.framework)
+        return read_derived_value_cells(
+            parsed, values, self._build_held_reader(values), self._read_limits
+        )
+
+    @property
+    def _read_limits(self) -> ReadLimits:
+        return ReadLimits() if self._projects is None else self._projects.read_limits
+
+    def _build_held_reader(self, values: VersionValues) -> ReadCells:
+        if self._projects is None:
+            return build_held_aggregate_reader(values, _UNHELD_NETWORK_LIMITS)
+        return self._projects.build_held_aggregate_reader(values)
 
     def _validate_results_are_held(
         self, parsed: Expression, values: ValueSource, expression: str
@@ -1411,7 +1460,7 @@ class Network:
         against that method's options, raising InvalidSolveParamsError, and checks that
         the version it solves meets the method's preconditions, raising
         MethodNotApplicableError. No ``method`` is the framework's default method. For a
-        method with an objective, an objective weighting of 0 at any snapshot raises
+        method with an objective, a weighting ``validate_money_weighting`` refuses raises
         InvalidSnapshotWeightingsError."""
         resolved_method = self._validate_solve(method, params, runner)
         if self.has_unsaved_changes:
@@ -1504,7 +1553,7 @@ class Network:
         resolved = framework.default_method if method is None else method
         found = framework.get_method(resolved)
         if found.has_objective:
-            self._model.validate_objective_weighting()
+            self._model.validate_money_weighting()
         if params:
             options = (runner or get_runner()).build_method_options(self.framework_name, resolved)
             options.validate_params(params)
@@ -1518,16 +1567,19 @@ class Network:
         framework: Framework,
         method: RunMethod,
         met: dict[MethodPrecondition, bool],
+        warnings: Sequence[MethodWarning] = (),
     ) -> MethodAvailability:
         for precondition in method.preconditions:
             if precondition not in met:
                 met[precondition] = self._is_precondition_met(framework, precondition)
             if not met[precondition]:
-                return MethodAvailability(method=method.name, reason=precondition)
-        return MethodAvailability(method=method.name)
+                return MethodAvailability(
+                    method=method.name, reason=precondition, warnings=tuple(warnings)
+                )
+        return MethodAvailability(method=method.name, warnings=tuple(warnings))
 
     def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
-        if precondition is MethodPrecondition.HAS_RESULTS:
+        if precondition.name == HAS_RESULTS.name:
             return not self.has_unsaved_changes and self.has_results()
         return framework.is_precondition_met(precondition, self._model)
 
@@ -1559,6 +1611,10 @@ class Network:
 
 def _build_shared_handover(keys: HandoverKeys) -> NetworkHandover:
     return NetworkHandover.build_from_record(keys, get_object_store())
+
+
+_UNHELD_NETWORK_LIMITS = DuckdbLimits.build_default(Path(tempfile.gettempdir()))
+"""What a formula over a network no project holds runs within, so that it reads no config."""
 
 
 def _read_duckdb_limits() -> DuckdbLimits:

@@ -6,9 +6,9 @@ def test_an_unreadable_stored_record_names_the_record_rather_than_crashing() -> 
     on, and the client should learn which network is unreadable. Left unmapped it
     answers the generic internal error, which names nothing at all."""
     from tz_ps_datawarehouse import CorruptRecordError
-    from tz_ps_http.app import _PROBLEM_BY_ERROR
+    from tz_ps_http.problems import PROBLEM_BY_ERROR
 
-    problem = _PROBLEM_BY_ERROR[CorruptRecordError]
+    problem = PROBLEM_BY_ERROR[CorruptRecordError]
 
     # 500: the stored data is wrong, and nothing the client sent is.
     assert problem.status == 500
@@ -25,9 +25,9 @@ def test_an_unreadable_record_does_not_publish_a_filesystem_path() -> None:
     from pathlib import Path
 
     from tz_ps_datawarehouse import CorruptRecordError
-    from tz_ps_http.app import _PROBLEM_BY_ERROR
+    from tz_ps_http.problems import PROBLEM_BY_ERROR
 
-    problem = _PROBLEM_BY_ERROR[CorruptRecordError]
+    problem = PROBLEM_BY_ERROR[CorruptRecordError]
     from_a_file = problem.detail(
         CorruptRecordError(Path("/srv/tzps/data/networks/YWNtZQ==/YmFzZWxpbmU=.json"))
     )

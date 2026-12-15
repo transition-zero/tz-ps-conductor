@@ -143,7 +143,7 @@ test("a running import shows in the top bar, and the popover names its step", as
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("SciGRID 2035")).toBeVisible();
 	expect(tray.getByText(/Saving components/)).toBeVisible();
-	expect(tray.getByText("into vn")).toBeVisible();
+	expect(tray.getByText(/· into vn$/)).toBeVisible();
 });
 
 test("Cancel cancels the import, drops it from the tray and sends network_imported as cancelled once", async () => {
@@ -347,7 +347,7 @@ test("an import that fails is counted as failed, and toasts", async () => {
 	);
 });
 
-test("a success stays in the tray until opened", async () => {
+test("a success stays in the tray until dismissed", async () => {
 	// Arrange
 	vi.useFakeTimers({
 		shouldAdvanceTime: true,
@@ -718,6 +718,7 @@ test("Try another file reopens the dialog with the name and project, and keeps t
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: available,
 			network_files: {
 				...available,

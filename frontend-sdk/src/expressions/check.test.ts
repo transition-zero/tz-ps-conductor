@@ -13,7 +13,12 @@ const CHECKS: {
 	framework: string;
 	attributes: Record<
 		string,
-		{ kind: AttributeKind; over_time: boolean; references?: string }
+		{
+			kind: AttributeKind;
+			over_time: boolean;
+			references?: string;
+			paired_input?: string;
+		}
 	>;
 	cases: Case[];
 	derived: Case[];
@@ -33,6 +38,7 @@ function findAttribute(type: string, attribute: string) {
 				kind: facts.kind,
 				overTime: facts.over_time,
 				references: facts.references,
+				pairedInput: facts.paired_input,
 			};
 }
 

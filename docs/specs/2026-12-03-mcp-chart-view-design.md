@@ -52,7 +52,7 @@ The structured content holds everything the model and the view need:
 | `chart_type`, `group_by` | What the model asked for. |
 | `values` | The `GroupedValues`, written through the schema of the REST API's response. |
 | `bucket_labels` | The label of the timestep each bucket starts at, or null with no time axis. |
-| `carriers` | Each Carrier's `color` and `nice_name`, only when a key is `carrier`. |
+| `looks` | The colour and label of a key's values, for the keys the framework's `group_looks` declares. A value that names no component has no row, and either field may be null. |
 | `notes` | What the user must know to read the chart. |
 | `client_shows_view` | True when the server holds a view and the client declared MCP Apps. |
 
@@ -152,7 +152,7 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 
 ## Validation
 
-- `libs/tz_ps_http/tests/test_chart_tools.py`: an input, a result of a named version, the refusal for a version with no results, the buckets, the limits, the split by sign, the note, the carriers, the aggregates the schema offers, the pie refusal, the same `values` as the REST API, the response cap, the view's binding and MIME type, and `client_shows_view` in each case.
+- `libs/tz_ps_http/tests/test_chart_tools.py`: an input, a result of a named version, the refusal for a version with no results, the buckets, the limits, the split by sign, the note, the looks, the aggregates the schema offers, the pie refusal, the same `values` as the REST API, the response cap, the view's binding and MIME type, and `client_shows_view` in each case.
 - `libs/tz_ps_app/tests/test_app.py`, `tests/contract/mcp_endpoint.py` and `libs/tz_ps_http/tests/test_mcp_startup.py`: how the view reaches the server, on the API's port and on MCP's own.
 - `frontend/src/features/mcp-chart/mcp-chart-view.test.tsx`: the wait, the title, the caption, the notes, the failures and the theme.
 - By hand in Claude Code: text, chart, text, chart on a solved network of 8,760 timesteps, in the light and the dark theme.

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import logging
 import os
 import re
 import signal
@@ -37,7 +38,6 @@ from tz_ps_app.__main__ import (
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.mcp import McpConfig
 from tz_ps_http.mcp import config as mcp_settings
-from tz_ps_ports import MeasuresWritten
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from uvicorn.config import STARTUP_FAILURE
 
@@ -684,6 +684,28 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
     assert "INFO uvicorn.error Application shutdown complete." in written
 
 
+def test_serve_records_its_url_while_it_runs_and_removes_it_when_it_stops(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    served = start_serve(root, "--port", "0", "--stop-on-stdin-close")
+    url = _read_listening_url(served)
+    record = root / "state" / "served-url.json"
+    written = json.loads(record.read_text(encoding="utf-8"))
+    assert written["url"] == url
+    # A venv's python.exe on Windows is a launcher, and the server is its child.
+    assert served.process.pid in {written["pid"], psutil.Process(written["pid"]).ppid()}
+    assert served.process.stdin is not None
+
+    # Act
+    served.process.stdin.close()
+    served.process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
+
+    # Assert
+    assert not record.exists()
+
+
 @contextlib.contextmanager
 def _freeze(server: PostgresServer) -> Iterator[None]:
     # The postmaster first, so it forks no backend after its children are listed.
@@ -1004,33 +1026,17 @@ def test_the_seed_refuses_a_root_a_server_holds(
     assert str(root.resolve()) in capsys.readouterr().err
 
 
-@pytest.mark.usefixtures("_unset_config_variable")
-def test_backfill_measures_reports_how_many_runs_gained_measures(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_served_url_that_cannot_be_recorded_is_logged_not_raised(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
-    written = [MeasuresWritten("run-1", ("supply",)), MeasuresWritten("run-2", ())]
-    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+    state = tmp_path / "state"
+    # A file in the state folder's place, which mkdir cannot make a folder of.
+    state.write_text("", encoding="utf-8")
 
     # Act
-    main(["backfill-measures", "--root", str(tmp_path)])
+    with caplog.at_level(logging.WARNING, logger="tz_ps_app.__main__"):
+        app_main._write_served_url_or_warn(state, "http://127.0.0.1:61234/")
 
     # Assert
-    assert capsys.readouterr().out == "Added measures to 1 run(s)\n"
-
-
-@pytest.mark.usefixtures("_unset_config_variable")
-def test_backfill_measures_names_each_run_that_failed_and_exits_1(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # Arrange
-    written = [MeasuresWritten("run-1", (), "OSError: disk full")]
-    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
-
-    # Act
-    with pytest.raises(SystemExit) as exit_info:
-        main(["backfill-measures", "--root", str(tmp_path)])
-
-    # Assert
-    assert exit_info.value.code == app_main.BACKFILL_FAILED_EXIT_CODE
-    assert "run-1 gained no measures: OSError: disk full" in capsys.readouterr().err
+    assert "was not recorded" in caplog.text

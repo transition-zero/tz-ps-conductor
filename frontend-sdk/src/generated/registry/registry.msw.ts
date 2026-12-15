@@ -72,6 +72,7 @@ import type {
   RunMethodPage,
   SolveOptionPage,
   StandardTypePage,
+  StartingViewPage,
   ViewPresetPage
 } from '../model';
 
@@ -85,11 +86,12 @@ import {
   getListFrameworkMethodsResponseMock,
   getListFrameworkSolveOptionsResponseMock,
   getListFrameworkStandardTypesResponseMock,
+  getListFrameworkStartingViewsResponseMock,
   getListFrameworkViewPresetsResponseMock,
   getListFrameworksResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkViewPresetsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock, getGetFrameworkFiguresResponseMock } from './registry.faker.ts';
+export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkViewPresetsResponseMock, getListFrameworkStartingViewsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock, getGetFrameworkFiguresResponseMock } from './registry.faker.ts';
 
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
@@ -164,6 +166,18 @@ export const getListFrameworkViewPresetsMockHandler = (overrideResponse?: ViewPr
   }, options)
 }
 
+export const getListFrameworkStartingViewsMockHandler = (overrideResponse?: StartingViewPage | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<StartingViewPage> | StartingViewPage), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework/starting-views', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListFrameworkStartingViewsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getListFrameworkSolveOptionsMockHandler = (overrideResponse?: SolveOptionPage | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<SolveOptionPage> | SolveOptionPage), options?: RequestHandlerOptions) => {
   return http.get<{ framework: string }>('*/frameworks/:framework/solve-options', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
 
@@ -230,6 +244,7 @@ export const getRegistryMock = () => [
   getGetFrameworkComponentTypeMockHandler(),
   getListFrameworkStandardTypesMockHandler(),
   getListFrameworkViewPresetsMockHandler(),
+  getListFrameworkStartingViewsMockHandler(),
   getListFrameworkSolveOptionsMockHandler(),
   getListFrameworkMethodsMockHandler(),
   getGetFrameworkConstraintVocabularyMockHandler(),

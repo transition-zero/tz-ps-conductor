@@ -1,28 +1,32 @@
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from tz_ps_models import VersionId, VersionInfo
+from mcp.types import CallToolResult
+from pydantic import Field
+from tz_ps_models import UnknownComponentTypeError, VersionId, VersionInfo
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.series_patch import SeriesItem
-from tz_ps_conductor.version_comparison import (
-    ComponentTypeComparison,
-    FieldChange,
-    SeriesComparison,
-    VersionComparison,
-)
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.version_comparison import FieldChange, VersionComparison
+from tz_ps_http.mcp.errors import UnknownChangeGroupError
+from tz_ps_http.mcp.result_tools import CUSTOM_CONSTRAINTS
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
     REMOVES,
+    ResponseCap,
     SavedVersion,
     build_saved_version,
     build_version_note,
+    get_declared_type,
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
+from tz_ps_http.schemas import MAX_PAGE_LIMIT
+
+SERIES = "series"
 
 
 class CopiedVersion(TypedDict):
@@ -44,9 +48,12 @@ class ListedVersion(TypedDict):
     copied_from: CopiedVersion | None
 
 
-class VersionList(TypedDict):
+class VersionPage(TypedDict):
     project: str
     name: str
+    total: int
+    offset: int
+    next_offset: int | None
     versions: list[ListedVersion]
 
 
@@ -56,33 +63,17 @@ class ChangedField(TypedDict):
     to_value: Any
 
 
-class ChangedComponent(TypedDict):
-    name: str
-    fields: list[ChangedField]
+class VersionChange(TypedDict):
+    """A component or a constraint answers ``name``, and a changed component its
+    ``fields``; a series answers ``type``, ``attribute`` and ``component``."""
 
-
-class ComponentDifference(TypedDict):
-    added: list[str]
-    removed: list[str]
-    changed: list[ChangedComponent]
-
-
-class SeriesName(TypedDict):
-    type: str
-    attribute: str
-    component: str
-
-
-class SeriesDifference(TypedDict):
-    added: list[SeriesName]
-    removed: list[SeriesName]
-    changed_length: list[SeriesName]
-
-
-class NamedDifference(TypedDict):
-    added: list[str]
-    removed: list[str]
-    changed: list[str]
+    group: str
+    change: str
+    name: NotRequired[str]
+    fields: NotRequired[list[ChangedField]]
+    type: NotRequired[str]
+    attribute: NotRequired[str]
+    component: NotRequired[str]
 
 
 class VersionDifference(TypedDict):
@@ -92,41 +83,67 @@ class VersionDifference(TypedDict):
     timesteps_changed: bool
     from_timestep_count: int
     to_timestep_count: int
-    components: dict[str, ComponentDifference]
-    series: SeriesDifference
-    constraints: NamedDifference
+    counts: dict[str, dict[str, int]]
+    total: int
+    offset: int
+    next_offset: int | None
+    changes: list[VersionChange]
 
 
-def add_version_tools(server: MCPServer) -> None:
+def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
     @server.tool(annotations=READ_ONLY)
-    def list_versions(project: str, network: str, solved: bool | None = None) -> VersionList:
-        """List a network's versions, oldest first. ``solved`` keeps only the versions a
-        solve wrote, or only those it did not. ``copied_from`` names the project, network
-        and version a copied network's first version came from."""
+    def list_versions(
+        project: str,
+        network: str,
+        solved: bool | None = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> Annotated[CallToolResult, VersionPage]:
+        """Read one page of a network's versions, newest first. ``solved`` keeps only the
+        versions a solve wrote, or only those it did not. ``copied_from`` names the
+        project, network and version a copied network's first version came from.
+        ``total`` counts every version it keeps; pass ``next_offset`` back as ``offset``
+        while it is not null."""
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             history = owner.list_versions(network, solved=solved)
-        return {
-            "project": owner.name,
-            "name": network,
-            "versions": [_build_listed_version(info) for info in history],
-        }
+            versions = [_build_listed_version(info) for info in reversed(history)]
+            return cap.build_page_within_cap(
+                {"project": owner.name, "name": network}, "versions", versions, offset, limit
+            )
 
     @server.tool(annotations=READ_ONLY)
     def compare_versions(
-        project: str, network: str, from_version_id: str, to_version_id: str
-    ) -> VersionDifference:
+        project: str,
+        network: str,
+        from_version_id: str,
+        to_version_id: str,
+        group: str | None = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> Annotated[CallToolResult, VersionDifference]:
         """Say what differs between two versions of a network, whichever derives from
-        which: components added, removed and changed field by field, by type; series added,
-        removed or of another length; constraints by name; the time axis and the
-        description. No series' values are compared, so a series whose values alone
-        changed is not listed.
+        which: whether the time axis and the description changed, and one page of
+        ``changes``. A component added, removed or changed field by field is in the group
+        of its type; a series added, removed or of another length is in the group
+        ``series``; a constraint, by name, is in ``custom_constraints``. No series' values
+        are compared, so a series whose values alone changed is not listed.
+
+        ``counts`` holds every group that differs, with how many of its members each
+        change holds, whatever the page. ``group`` keeps the changes of one group.
+        ``total`` counts the changes it keeps; pass ``next_offset`` back as ``offset``
+        while it is not null.
         """
         with raise_refusals_as_tool_errors():
             comparison = Project.get(project).compare_versions(
                 network, VersionId(from_version_id), VersionId(to_version_id)
             )
-        return _build_version_difference(comparison)
+            changes = _list_changes(comparison)
+            facts = _build_difference_facts(comparison, changes)
+            if group is not None:
+                kept = _get_group_name(comparison, group)
+                changes = [change for change in changes if change["group"] == kept]
+            return cap.build_page_within_cap(facts, "changes", changes, offset, limit)
 
     @server.tool(annotations=REMOVES)
     def restore_version(
@@ -179,9 +196,14 @@ def _as_text(version_id: VersionId | None) -> str | None:
     return None if version_id is None else str(version_id)
 
 
-def _build_version_difference(comparison: VersionComparison) -> VersionDifference:
+def _build_difference_facts(
+    comparison: VersionComparison, changes: list[VersionChange]
+) -> dict[str, Any]:
     before, after = comparison.from_record, comparison.to_record
-    constraints = comparison.constraints
+    counts: dict[str, dict[str, int]] = {}
+    for change in changes:
+        by_change = counts.setdefault(change["group"], {})
+        by_change[change["change"]] = by_change.get(change["change"], 0) + 1
     return {
         "from_version": _build_listed_version(before.version),
         "to_version": _build_listed_version(after.version),
@@ -189,44 +211,66 @@ def _build_version_difference(comparison: VersionComparison) -> VersionDifferenc
         "timesteps_changed": comparison.has_changed_timesteps,
         "from_timestep_count": len(before.timesteps),
         "to_timestep_count": len(after.timesteps),
-        "components": {
-            token: _build_component_difference(compared)
-            for token, compared in comparison.components.items()
-        },
-        "series": _build_series_difference(comparison.series),
-        "constraints": {
-            "added": [constraint.name for constraint in constraints.added],
-            "removed": [constraint.name for constraint in constraints.removed],
-            "changed": [changed.name for changed in constraints.changed],
-        },
+        "counts": counts,
     }
 
 
-def _build_component_difference(compared: ComponentTypeComparison) -> ComponentDifference:
-    return {
-        "added": [component.name for component in compared.added],
-        "removed": [component.name for component in compared.removed],
-        "changed": [
+def _list_changes(comparison: VersionComparison) -> list[VersionChange]:
+    """In one fixed order, so an ``offset`` names the same change on every call."""
+    changes: list[VersionChange] = []
+    for token, compared in comparison.components.items():
+        changes += [
+            {"group": token, "change": change, "name": component.name}
+            for change, held in (("added", compared.added), ("removed", compared.removed))
+            for component in held
+        ]
+        changes += [
             {
+                "group": token,
+                "change": "changed",
                 "name": component.name,
-                "fields": [_build_changed_field(change) for change in component.fields],
+                "fields": [_build_changed_field(field) for field in component.fields],
             }
             for component in compared.changed
-        ],
-    }
+        ]
+    series, constraints = comparison.series, comparison.constraints
+    changes += [
+        {
+            "group": SERIES,
+            "change": change,
+            "type": compared_series.item.url_token,
+            "attribute": compared_series.item.attribute,
+            "component": compared_series.item.component_name,
+        }
+        for change, held in (
+            ("added", series.added),
+            ("removed", series.removed),
+            ("changed_length", series.changed),
+        )
+        for compared_series in held
+    ]
+    changes += [
+        {"group": CUSTOM_CONSTRAINTS, "change": change, "name": constraint.name}
+        for change, held in (
+            ("added", constraints.added),
+            ("removed", constraints.removed),
+            ("changed", constraints.changed),
+        )
+        for constraint in held
+    ]
+    return changes
+
+
+def _get_group_name(comparison: VersionComparison, group: str) -> str:
+    other_groups = (SERIES, CUSTOM_CONSTRAINTS)
+    if group in other_groups:
+        return group
+    spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
+    try:
+        return get_declared_type(spellings, group).url_token
+    except UnknownComponentTypeError as failure:
+        raise UnknownChangeGroupError(group, other_groups) from failure
 
 
 def _build_changed_field(change: FieldChange) -> ChangedField:
     return {"field": change.field, "from_value": change.from_value, "to_value": change.to_value}
-
-
-def _build_series_difference(compared: SeriesComparison) -> SeriesDifference:
-    return {
-        "added": [_build_series_name(series.item) for series in compared.added],
-        "removed": [_build_series_name(series.item) for series in compared.removed],
-        "changed_length": [_build_series_name(series.item) for series in compared.changed],
-    }
-
-
-def _build_series_name(item: SeriesItem) -> SeriesName:
-    return {"type": item.url_token, "attribute": item.attribute, "component": item.component_name}

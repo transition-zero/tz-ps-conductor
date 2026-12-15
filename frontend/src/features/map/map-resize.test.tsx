@@ -6,13 +6,14 @@ import type {
 } from "react-resizable-panels";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import {
 	networkMap,
 	openMap,
 	serveMap,
 	serveNetwork,
 } from "@/test/network-map";
-import { act, screen, userEvent } from "@/test/render";
+import { act, fireEvent, screen, userEvent } from "@/test/render";
 
 const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
@@ -162,4 +163,66 @@ test("the map keeps at least 160 px in Split", async () => {
 
 	// Assert
 	expect(panels.mapMin).toBe(160);
+});
+
+test("the zoom floor for the new pane lands before the map refits the network", async () => {
+	// Arrange
+	await openSplit();
+	mapDouble.ref.fitBounds.mockClear();
+	mapDouble.instance.setMinZoom.mockClear();
+
+	// Act
+	act(() => {
+		fireMapEvent("onResize", {});
+	});
+
+	// Assert
+	const floored = mapDouble.instance.setMinZoom.mock.invocationCallOrder[0];
+	const fitted = mapDouble.ref.fitBounds.mock.invocationCallOrder[0];
+	expect(floored).toBeDefined();
+	expect(fitted).toBeDefined();
+	expect(floored).toBeLessThan(fitted as number);
+});
+
+test("dragging the grip up from Map opens the table at the pointer", async () => {
+	// Arrange
+	await openMap();
+	const grip = screen.getByRole("separator", { name: "Resize table" });
+
+	// Act
+	fireEvent.pointerDown(grip, { clientY: 500 });
+	fireEvent.pointerMove(window, { clientY: 200 });
+	fireEvent.pointerUp(window, { clientY: 200 });
+
+	// Assert
+	expect(useMapLayout.getState()).toMatchObject({ split: true, height: 300 });
+});
+
+test("a second pointer neither moves nor ends a grip drag", async () => {
+	// Arrange
+	await openMap();
+	const grip = screen.getByRole("separator", { name: "Resize table" });
+	fireEvent.pointerDown(grip, { clientY: 500, pointerId: 1 });
+
+	// Act
+	fireEvent.pointerMove(window, { clientY: 100, pointerId: 2 });
+	fireEvent.pointerUp(window, { clientY: 100, pointerId: 2 });
+	fireEvent.pointerMove(window, { clientY: 200, pointerId: 1 });
+
+	// Assert
+	expect(useMapLayout.getState()).toMatchObject({ split: true, height: 300 });
+});
+
+test("a drag from Map released below 180 px goes back to Map", async () => {
+	// Arrange
+	await openMap();
+	const grip = screen.getByRole("separator", { name: "Resize table" });
+
+	// Act
+	fireEvent.pointerDown(grip, { clientY: 500 });
+	fireEvent.pointerMove(window, { clientY: 400 });
+	fireEvent.pointerUp(window, { clientY: 400 });
+
+	// Assert
+	expect(useMapLayout.getState()).toMatchObject({ split: false, height: 260 });
 });

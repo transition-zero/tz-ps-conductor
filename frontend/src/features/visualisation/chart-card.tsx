@@ -29,8 +29,10 @@ import {
 	createChartStore,
 	formatWindow,
 	HEIGHT,
-	openingWindow,
+	type PlotRect,
+	POSITION_LABEL_ROOM,
 	sameWindow,
+	slantedLabelRoom,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -85,6 +87,7 @@ import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredResolution,
 	authored,
+	byCarrier,
 	type ChartSettings,
 	type ChartView,
 	captionOf,
@@ -92,6 +95,7 @@ import {
 	dataTable,
 	limitTexts,
 	nameOf,
+	openingChartWindow,
 	shapeOf,
 	titleOf,
 	typesRead,
@@ -174,12 +178,14 @@ export interface ChartCardProps {
 	menu?: (onReset: (() => void) | undefined) => ChartCardMenuProps;
 	/** Opens the card's editor; left out in the editor itself. */
 	onEdit?: (search?: CardSearch) => void;
-	/** In the editor: where its settings go, on which tab, and how to hide them. */
+	/** In the editor: where its settings go, on which tab, and how to hide and show them. */
 	editor?: {
 		panel: HTMLElement | null;
+		hidden: boolean;
 		tab: CustomiseTab;
 		onTab: (tab: CustomiseTab) => void;
 		onHide: () => void;
+		onShow: () => void;
 		/** The type the card reads, as its answer names it, for the editor's heading. */
 		onType: (type: string | undefined) => void;
 	};
@@ -280,6 +286,8 @@ export function ChartCard({
 	// The plot takes the card's height left after everything else it shows.
 	const [plot, setPlot] = useState(PREFERRED_PLOT);
 	const plotNow = useRef(plot);
+	// The width the chart draws at, wider than the card when its bars scroll.
+	const drawnWidth = useRef(0);
 
 	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
 	const [askedZoom, setAsked] = useState<ChartWindow | null>();
@@ -331,11 +339,8 @@ export function ChartCard({
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
 	const firstWeek = useMemo(
-		() =>
-			overTime && settings.resolution === "as-modelled"
-				? openingWindow(period)
-				: null,
-		[overTime, settings.resolution, period],
+		() => openingChartWindow(settings, period),
+		[settings, period],
 	);
 	const opening =
 		overTime && pageWindow
@@ -482,11 +487,15 @@ export function ChartCard({
 	}, []);
 
 	const view = useMemo(
-		() => query.data && chartView(i18n, query.data, settings, period, carriers),
+		() =>
+			query.data &&
+			chartView(i18n, query.data, settings, period, byCarrier(carriers)),
 		[i18n, query.data, settings, period, carriers],
 	);
 	const wholeView = useMemo(
-		() => whole.data && chartView(i18n, whole.data, settings, period, carriers),
+		() =>
+			whole.data &&
+			chartView(i18n, whole.data, settings, period, byCarrier(carriers)),
 		[i18n, whole.data, settings, period, carriers],
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
@@ -597,7 +606,7 @@ export function ChartCard({
 								startOver();
 								onChange({ filter: { ...settings.filter, conditions: [] } });
 								// The button goes with its state, so the focus goes to Customise, or
-								// in the editor to the header's first button.
+								// to the header's first button where there is none.
 								(
 									customiseRef.current ??
 									header.current?.querySelector<HTMLElement>("button")
@@ -673,6 +682,11 @@ export function ChartCard({
 	else if (fullHeight !== undefined)
 		height = Math.max(HEIGHT, rows, fullHeight - FULL_CHROME);
 	const stripHidden = inGrid && overTime && settings.rows < ZOOM_STRIP_ROWS;
+	// A facet's turned labels are in its panel, which the content holds already.
+	const turnable =
+		(settings.type === "column" || settings.type === "stacked-column") &&
+		positions?.kind === "groups" &&
+		!chart?.props.facets;
 	const fits = inGrid && !chart?.props.facets;
 	useLayoutEffect(() => {
 		if (!fits || body === null || content === null) return;
@@ -698,8 +712,13 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
+			const labelRoom =
+				turnable && positions?.kind === "groups"
+					? slantedLabelRoom(positions.names, drawnWidth.current)
+					: 0;
 			// The card's border, top and bottom.
-			const wanted = header.current.offsetHeight + chrome + PREFERRED_PLOT + 2;
+			const wanted =
+				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;
 			return Math.max(
 				rowsFor(wanted, SMALLEST_CHART.rows),
 				overTime ? ZOOM_STRIP_ROWS : 0,
@@ -707,8 +726,15 @@ export function ChartCard({
 		};
 	});
 	const drew = useRef(false);
+	const [plotted, setPlotted] = useState(false);
+	const notePlot = useCallback((plot: PlotRect) => {
+		drawnWidth.current = plot.x + plot.width + POSITION_LABEL_ROOM;
+		if (plot.width > 0) setPlotted(true);
+	}, []);
 	useEffect(() => {
 		if (!chart || drew.current) return;
+		// Fit height reads turned labels at the width the panel draws at.
+		if (turnable && !plotted) return;
 		drew.current = true;
 		onFirstDraw?.();
 	});
@@ -863,14 +889,14 @@ export function ChartCard({
 			data-slot="chart-card"
 			aria-labelledby={titleId}
 			className={cn(
-				"@container flex min-w-0 flex-col rounded-lg border bg-card",
+				"@container flex min-w-0 flex-col rounded-xl border border-transparent bg-card",
 				inGrid && "h-full",
 			)}
 			style={inGrid ? undefined : { minHeight: fullHeight }}
 		>
 			<header
 				ref={header}
-				className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm"
+				className="flex h-11 min-w-0 shrink-0 items-center gap-2.5 border-b ps-4 pe-2 text-sm"
 			>
 				{handle}
 				{several ? (
@@ -914,6 +940,17 @@ export function ChartCard({
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
 				<div className="ms-auto flex shrink-0 items-center gap-3 @max-2xl:gap-1">
+					{editor && (
+						<CustomiseButton
+							settings={settings}
+							catalogue={catalogue}
+							network={network}
+							folded={folded}
+							open={!editor.hidden}
+							triggerRef={customiseRef}
+							onClick={editor.hidden ? editor.onShow : editor.onHide}
+						/>
+					)}
 					{editor
 						? editor.panel &&
 							createPortal(
@@ -990,6 +1027,7 @@ export function ChartCard({
 								type={settings.type}
 								title={title}
 								{...chart.props}
+								onPlot={notePlot}
 								height={height}
 								maxHeight={inGrid ? plot : undefined}
 								period={overTime ? period : undefined}

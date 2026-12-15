@@ -92,6 +92,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     parse_project_segment,
     record_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._process_starter import (
+    start_the_process_starter,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     write_stored_aggregates,
 )
@@ -119,6 +122,14 @@ FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
 """A version's figures added after its commit (#2801): a blob of the JSON object whose
 keys are metadata keys. A commit is written once, so a figure the write could not work
 out arrives here."""
+AGGREGATES_REFS_PREFIX = f"{REF_ROOT}/aggregates/"
+"""A version's series aggregates worked out after its commit: the blob of the parquet file
+a commit written by a later release holds as ``AGGREGATES_FILE``. A commit is written once,
+so a version an earlier release wrote gains its aggregates here."""
+QUERY_ANSWERS_REFS_PREFIX = f"{REF_ROOT}/query-answers/"
+"""A version's query answers: a blob of the JSON object whose keys are request digests. It is
+read on demand and never merged into a version's document, unlike the figures ref beside it,
+which every read of the version merges."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -221,11 +232,15 @@ def _read_git_version() -> str:
 
 def build_git_reader(root: Path) -> GitReader:
     """It starts its process on the first read, so build it before ``root`` holds a
-    repository if need be."""
+    repository if need be. Build it from a thread at the priority the server serves requests
+    at, which ``start_the_process_starter`` says why."""
+    start_the_process_starter()
     return GitReader(root, _build_git_command, _REPOSITORY_SELECTION_VARIABLES)
 
 
 def build_git_writer(root: Path) -> GitWriter:
+    """Build it as ``build_git_reader`` is built, and for the same reason."""
+    start_the_process_starter()
     return GitWriter(root, _build_git_command, _REPOSITORY_SELECTION_VARIABLES)
 
 
@@ -833,6 +848,8 @@ def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
 SERIES_DIRECTORY = "series"
 """Where a version's parquet partitions sit inside its commit tree."""
 
+_PARQUET_SUFFIX = ".parquet"
+
 AGGREGATES_FILE = "series-aggregates.parquet"
 """Each aggregate of each series the version's partitions hold, worked out by the write
 that wrote them (#2801, decision 32). A commit that writes no such file is read from its
@@ -976,6 +993,15 @@ def list_blobs_under(
             header, path = entry.split("\t", 1)
             blobs.append((path, header.split(" ")[2]))
     return blobs
+
+
+def list_series_file_names(root: Path, commit_sha: str, reader: GitReader | None) -> frozenset[str]:
+    """The commit's parquet files under ``SERIES_DIRECTORY``, each relative to it."""
+    return frozenset(
+        path.removeprefix(f"{SERIES_DIRECTORY}/")
+        for path, _ in list_blobs_under(root, commit_sha, SERIES_DIRECTORY, reader=reader)
+        if path.endswith(_PARQUET_SUFFIX)
+    )
 
 
 def write_tree(root: Path, entries: Mapping[str, str], *, writer: GitWriter | None = None) -> str:
@@ -1575,12 +1601,29 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
     blob_sha = find_run_values_sha(root, commit_sha)
     if blob_sha is None:
         return None
-    destination = scratch / RUN_VALUES_FILE
+    return extract_blob(root, blob_sha, scratch / RUN_VALUES_FILE)
+
+
+def extract_blob(root: Path, blob_sha: str, destination: Path) -> Path:
     write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
     return destination
 
 
 def find_aggregates_sha(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> str | None:
+    """An empty file in the ref answers as no file: a write that could not group the
+    version's values writes one to say that it tried."""
+    in_tree = _find_aggregates_tree_sha(root, commit_sha, reader=reader)
+    if in_tree is not None:
+        return in_tree
+    held = find_aggregates_ref_sha(root, commit_sha, reader=reader)
+    if held == UNBORN or _read_object_size(root, held, reader=reader) == 0:
+        return None
+    return held
+
+
+def _find_aggregates_tree_sha(
     root: Path, commit_sha: str, *, reader: GitReader | None = None
 ) -> str | None:
     return next(
@@ -1593,15 +1636,23 @@ def find_aggregates_sha(
     )
 
 
-def find_aggregates(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+def _read_object_size(root: Path, sha: str, *, reader: GitReader | None = None) -> int:
+    """Asked of git rather than read off the object, which holds a row for every series
+    of the version. A missing object answers 0, as a version holding no aggregates does."""
+    if reader is not None:
+        return reader.find_object_size(sha) or 0
+    return int(_run_git(["cat-file", "-s", sha], cwd=root).strip())
+
+
+def find_aggregates(
+    root: Path, commit_sha: str, scratch: Path, *, reader: GitReader | None = None
+) -> Path | None:
     """The version's stored aggregates, extracted into ``scratch``, or None where the
     version holds none."""
-    blob_sha = find_aggregates_sha(root, commit_sha)
+    blob_sha = find_aggregates_sha(root, commit_sha, reader=reader)
     if blob_sha is None:
         return None
-    destination = scratch / AGGREGATES_FILE
-    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
-    return destination
+    return extract_blob(root, blob_sha, scratch / AGGREGATES_FILE)
 
 
 def build_run_values_ref(commit_sha: str) -> str:
@@ -1665,6 +1716,93 @@ def list_figures_refs_naming(
         for ref, sha in refs
         if ref.startswith(FIGURES_REFS_PREFIX)
         and ref.removeprefix(FIGURES_REFS_PREFIX) in commit_shas
+    ]
+
+
+def build_aggregates_ref(commit_sha: str) -> str:
+    return f"{AGGREGATES_REFS_PREFIX}{commit_sha}"
+
+
+def write_aggregates_ref(
+    root: Path, commit_sha: str, blob_sha: str, *, expected: str, writer: GitWriter | None = None
+) -> None:
+    """Points the version's aggregates ref at ``blob_sha``, a parquet file git already
+    holds. Raises GitCommandError when the ref no longer holds ``expected``, which the
+    caller read before it worked the aggregates out."""
+    update_refs(
+        root, [RefUpdate(build_aggregates_ref(commit_sha), blob_sha, expected)], writer=writer
+    )
+
+
+def find_aggregates_ref_sha(root: Path, commit_sha: str, *, reader: GitReader | None = None) -> str:
+    """The blob the version's aggregates ref holds, or ``UNBORN`` where it holds none."""
+    return find_ref_sha(root, build_aggregates_ref(commit_sha), reader=reader) or UNBORN
+
+
+def list_aggregates_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """As ``list_run_values_refs_naming``, for the aggregates of one of ``commit_shas``."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(AGGREGATES_REFS_PREFIX)
+        and ref.removeprefix(AGGREGATES_REFS_PREFIX) in commit_shas
+    ]
+
+
+def build_query_answers_ref(commit_sha: str) -> str:
+    return f"{QUERY_ANSWERS_REFS_PREFIX}{commit_sha}"
+
+
+def write_query_answers_ref(
+    root: Path, commit_sha: str, answers: bytes, *, expected: str, writer: GitWriter | None = None
+) -> None:
+    """Points the version's query answers ref at ``answers``' bytes. Raises GitCommandError
+    when the ref no longer holds ``expected``, which the caller read before it built them."""
+    blob_sha = write_object(root, answers, writer=writer)
+    update_refs(
+        root, [RefUpdate(build_query_answers_ref(commit_sha), blob_sha, expected)], writer=writer
+    )
+
+
+def discard_query_answers_ref(
+    root: Path, commit_sha: str, *, writer: GitWriter | None = None
+) -> None:
+    delete_refs(root, [build_query_answers_ref(commit_sha)], writer=writer)
+
+
+def find_query_answers_ref_sha(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> str:
+    return find_ref_sha(root, build_query_answers_ref(commit_sha), reader=reader) or UNBORN
+
+
+def read_added_query_answers(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> dict[str, str]:
+    sha = find_ref_sha(root, build_query_answers_ref(commit_sha), reader=reader)
+    if sha is None:
+        return {}
+    try:
+        held = json.loads(read_blob(root, sha, reader=reader))
+    except (GitCommandError, ValueError):
+        logger.warning("the query answers blob %s cannot be read, so the version holds none", sha)
+        return {}
+    if not isinstance(held, dict):
+        return {}
+    return {str(key): str(value) for key, value in held.items()}
+
+
+def list_query_answers_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """As ``list_run_values_refs_naming``, for the query answers of one of ``commit_shas``."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(QUERY_ANSWERS_REFS_PREFIX)
+        and ref.removeprefix(QUERY_ANSWERS_REFS_PREFIX) in commit_shas
     ]
 
 
@@ -1769,6 +1907,10 @@ def _read_document_blob(
 _CACHED_COMMITS = 1024
 """Per kind of read, per warehouse. A commit's metadata is a few hundred bytes, and
 listing a network's versions reads every one."""
+
+_CACHED_SERIES_LISTINGS = 64
+"""Per warehouse. A listing holds one name for each file, and a commit can hold
+thousands."""
 
 _CACHED_DOCUMENT_BYTES = 32 * 1024 * 1024
 """Per warehouse, the total size of the documents held. A network's document holds every
@@ -1879,6 +2021,9 @@ class CachedReads:
             parsed_document_bytes,
             lambda parsed: parsed.source_bytes,
         )
+        self._series_listings = lru_cache(maxsize=_CACHED_SERIES_LISTINGS)(
+            lambda commit_sha: list_series_file_names(root, commit_sha, reader)
+        )
         self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))
         self._roots: OrderedDict[str, str] = OrderedDict()
 
@@ -1912,6 +2057,9 @@ class CachedReads:
         ``json.JSONDecodeError`` for content that is not JSON.
         """
         return self._parsed_documents(commit_sha, entry_name).document
+
+    def list_series_files(self, commit_sha: str) -> frozenset[str]:
+        return self._series_listings(commit_sha)
 
     def read_commit_identity(self) -> CommitIdentity:
         return self._identity()
@@ -1959,11 +2107,27 @@ def _parse_document_blob(
     root: Path, commit_sha: str, entry_name: str, reader: GitReader | None
 ) -> ParsedDocument:
     content = _read_document_blob(root, commit_sha, entry_name, reader)
+    return ParsedDocument(parse_shared_document(content), len(content))
+
+
+def parse_shared_document(content: bytes) -> Mapping[str, Any]:
+    """A parse every reader may share. Raises ``ValueError`` for content that is not JSON."""
     # Every mapping refuses a change, because readers share this parse: a component body a
-    # caller changed in place would reach every later reader of the same commit. The lists
-    # stay lists, because a tuple would reach a caller where another backend answers a list.
+    # caller changed in place would reach every later reader of the same document. The
+    # lists stay lists, because a tuple would reach a caller where another backend answers
+    # a list.
     parsed: Mapping[str, Any] = json.loads(content, object_hook=_SharedMapping)
-    return ParsedDocument(parsed, len(content))
+    return parsed
+
+
+def build_unshared_document(shared: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy of the top level of a shared parse and of each list in it, because a caller
+    replaces one of a document's keys, and a caller that rewrites its components appends to
+    or sorts the list under that key. Each list holds the parse's own mappings, and every
+    one of those refuses a change. A list inside one of them, such as an inline series'
+    values, is the parse's own, and copying those would cost a pass over every number a
+    version holds."""
+    return {name: list(value) if type(value) is list else value for name, value in shared.items()}
 
 
 def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> StoredProject:
@@ -2429,7 +2593,12 @@ def _list_refs_a_recreated_network_replaces(
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
     added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
     figures = list_figures_refs_naming(list_refs(root, FIGURES_REFS_PREFIX), shas)
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added, *figures]]
+    answers = list_query_answers_refs_naming(list_refs(root, QUERY_ANSWERS_REFS_PREFIX), shas)
+    aggregates = list_aggregates_refs_naming(list_refs(root, AGGREGATES_REFS_PREFIX), shas)
+    return [
+        RefUpdate(ref, UNBORN, sha)
+        for ref, sha in [*versions, *attempts, *added, *figures, *answers, *aggregates]
+    ]
 
 
 def _is_network_at_git_tip(

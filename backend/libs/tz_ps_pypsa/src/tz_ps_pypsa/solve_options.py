@@ -1,7 +1,9 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from tz_ps_models import (
     SolveOption,
+    SolveOptionChoice,
     SolveOptionCondition,
     SolveOptionGroup,
     SolveOptions,
@@ -9,6 +11,11 @@ from tz_ps_models import (
 )
 
 HIGHS = "highs"
+HIGHS_LABEL = "HiGHS"
+"""The PyPSA solver replaces this with the name of the HiGHS build the machine installs."""
+
+SOLVER_LABELS: Mapping[str, str] = {"gurobi": "Gurobi", "cplex": "CPLEX"}
+"""A client shows a solver this mapping leaves out under its own value."""
 
 SOLVER = "solver"
 ALGORITHM = "algorithm"
@@ -22,6 +29,8 @@ LIMITS_AS_BOUNDS = "limits_as_bounds"
 SPARSE_KIRCHHOFF = "sparse_kirchhoff"
 INCLUDE_OBJECTIVE_CONSTANT = "include_objective_constant"
 ASSIGN_ALL_DUALS = "assign_all_duals"
+FIX_OPTIMAL_CAPACITIES = "fix_optimal_capacities"
+FIX_OPTIMAL_DISPATCH = "fix_optimal_dispatch"
 
 PYPSA_KEYWORD_OPTIONS = (
     INCLUDE_OBJECTIVE_CONSTANT,
@@ -50,18 +59,42 @@ reaches HiGHS unchecked, so an addition must meet the same bar."""
 
 HIPO = "hipo"
 
-HIGHS_ALGORITHMS = {
-    "simplex": "simplex",
-    "ipm": "interior point, HiPO where it is installed (ipm)",
-    "ipx": "the IPX interior point (ipx)",
-    HIPO: "the HiPO interior point (hipo)",
-    "pdlp": "first-order PDLP (pdlp)",
+
+@dataclass(frozen=True)
+class HighsAlgorithm:
+    label: str
+    listed_as: str
+    """How ``build_algorithm_description`` names the algorithm inside a sentence."""
+
+
+HIGHS_ALGORITHMS: Mapping[str, HighsAlgorithm] = {
+    "simplex": HighsAlgorithm("Simplex", "simplex"),
+    "ipm": HighsAlgorithm(
+        "Interior point (ipm)", "interior point, HiPO where it is installed (ipm)"
+    ),
+    "ipx": HighsAlgorithm("IPX interior point (ipx)", "the IPX interior point (ipx)"),
+    HIPO: HighsAlgorithm("HiPO interior point (hipo)", "the HiPO interior point (hipo)"),
+    "pdlp": HighsAlgorithm("First-order PDLP (pdlp)", "first-order PDLP (pdlp)"),
 }
+
+
+def build_algorithm_choices(offered: Iterable[str]) -> tuple[SolveOptionChoice, ...]:
+    return tuple(
+        SolveOptionChoice(value=algorithm, label=HIGHS_ALGORITHMS[algorithm].label)
+        for algorithm in offered
+    )
+
+
+def build_solver_description(highs_label: str) -> str:
+    return (
+        f"{highs_label} comes with Conductor. Another solver is offered only when it is "
+        "installed and licensed."
+    )
 
 
 def build_algorithm_description(offered: Iterable[str]) -> str:
     algorithms = tuple(offered)
-    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in algorithms]
+    named = [HIGHS_ALGORITHMS[algorithm].listed_as for algorithm in algorithms]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
     ending = (
         "The default is the HiPO interior point (hipo), except with a quadratic cost, where "
@@ -74,8 +107,10 @@ def build_algorithm_description(offered: Iterable[str]) -> str:
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 
-_HIGHS_GROUP = SolveOptionGroup(slug="highs", label="HiGHS")
+HIGHS_GROUP_SLUG = "highs"
+_HIGHS_GROUP = SolveOptionGroup(slug=HIGHS_GROUP_SLUG, label=HIGHS_LABEL)
 _PYPSA_GROUP = SolveOptionGroup(slug="pypsa", label="PyPSA")
+_AFTER_SOLVE_GROUP = SolveOptionGroup(slug="after-solve", label="After the solve")
 
 
 def _build_highs_option(
@@ -105,6 +140,18 @@ def _build_flag(name: str, label: str, description: str, *, default: bool = Fals
     )
 
 
+def _build_fix(name: str, label: str, description: str) -> SolveOption:
+    return SolveOption(
+        name=name,
+        label=label,
+        value_type=SolveOptionType.BOOLEAN,
+        default=False,
+        description=description,
+        group=_AFTER_SOLVE_GROUP,
+        writes_inputs=True,
+    )
+
+
 # The solver list is left open, and the algorithms are the most HiGHS can offer: what the
 # machine can solve with is a fact about it, so the PyPSA solver narrows both when it is
 # created.
@@ -116,17 +163,14 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             label="Solver",
             value_type=SolveOptionType.STRING,
             default=HIGHS,
-            description=(
-                "HiGHS comes with Conductor. Another solver is offered only when it is "
-                "installed and licensed."
-            ),
+            description=build_solver_description(HIGHS_LABEL),
         ),
         _build_highs_option(
             ALGORITHM,
             "Algorithm",
             SolveOptionType.STRING,
             build_algorithm_description(HIGHS_ALGORITHMS),
-            allowed_values=tuple(HIGHS_ALGORITHMS),
+            allowed_values=build_algorithm_choices(HIGHS_ALGORITHMS),
         ),
         _build_highs_option(
             THREADS,
@@ -230,6 +274,18 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "Whether an infeasible model's irreducible infeasible set is computed, for a "
             "solver that can.",
         ),
+        _build_fix(
+            FIX_OPTIMAL_CAPACITIES,
+            "Fix optimal capacities",
+            "Whether each extendable capacity takes the optimum the solve found and stops "
+            "being extendable, on the version that holds the results.",
+        ),
+        _build_fix(
+            FIX_OPTIMAL_DISPATCH,
+            "Fix optimal dispatch",
+            "Whether each set-point takes the dispatch the solve found, on the version that "
+            "holds the results, ready for a power flow.",
+        ),
     )
 )
 
@@ -239,7 +295,10 @@ USE_SEED = "use_seed"
 DISTRIBUTE_SLACK = "distribute_slack"
 SLACK_WEIGHTS = "slack_weights"
 
-PF_SLACK_WEIGHTS = ("p_set", "p_nom")
+PF_SLACK_WEIGHTS = (
+    SolveOptionChoice(value="p_set", label="Set point (p_set)"),
+    SolveOptionChoice(value="p_nom", label="Capacity (p_nom)"),
+)
 """PyPSA also takes ``p_nom_opt``, which a version a power flow solves need not hold, and
 refuses weights that are all zero."""
 

@@ -82,6 +82,19 @@ def test_a_failing_leg_opens_an_issue_naming_it(tmp_path: Path) -> None:
     assert "no nightly was released" in plan["body.md"]
 
 
+def test_a_failing_frontend_suite_is_reported_as_a_failing_leg_of_the_nightlys_tests(
+    tmp_path: Path,
+) -> None:
+    # Act
+    plan = _plan(tmp_path, open_issues=[], legs=_GREEN | {"End-to-end": "failure"})
+
+    # Assert
+    assert plan["body.md"].startswith(f"The nightly tests of {_SHA} did not pass")
+    assert "| Leg | Result |" in plan["body.md"]
+    assert "| End-to-end | failed |" in plan["body.md"]
+    assert "backend" not in plan["body.md"]
+
+
 def test_a_night_whose_release_went_out_anyway_does_not_say_it_was_held_back(
     tmp_path: Path,
 ) -> None:

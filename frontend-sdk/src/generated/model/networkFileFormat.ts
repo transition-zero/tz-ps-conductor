@@ -54,11 +54,11 @@
  */
 
 export interface NetworkFileFormat {
-  /** The format's slug, such as `pypsa-netcdf`. It never changes, so match on it. */
+  /** The format's slug. It never changes, so match on it. */
   format: string;
-  /** The framework whose networks the format holds, such as `PyPSA`. */
+  /** The framework whose networks the format holds. */
   framework: string;
-  /** A name a client may show a user, such as `PyPSA NetCDF`. */
+  /** A name a client may show a user. */
   title: string;
   /** The file extension, with its leading dot, such as `.nc`. */
   file_extension: string;

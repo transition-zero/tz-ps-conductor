@@ -211,6 +211,13 @@ class ComponentModel(NamedModel):
     """Attributes whose curve may not cross zero. Empty on the framework-neutral
     base; a framework's generated models override it."""
 
+    has_curve_reach_rule: ClassVar[bool] = False
+    """Whether the last breakpoint of a curve in ``curve_scaled_by`` must be 1 or more."""
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {}
+    """For each capacity in ``curve_scaled_by``, the yes/no attribute that leaves it to the
+    solve, which a curve scaled by it does not allow."""
+
     capacities: ClassVar[frozenset[str]] = frozenset()
     """Attributes that state a capacity or a bound on one, which a person is likely
     mistyping when one is below zero. Empty on the framework-neutral base; a
@@ -1129,6 +1136,9 @@ class StandardType(BaseModel):
 
 
 class TypeGlyph(StrEnum):
+    """A vocabulary every framework shares, because a client ships a drawing for each. A new
+    framework uses the members there are, and ``GENERIC`` where none fits."""
+
     NODE = "node"
     LINE = "line"
     LINK = "link"
@@ -1158,6 +1168,8 @@ class TypeVisibility(StrEnum):
 
 
 class TypeSection(StrEnum):
+    """Shared by every framework, as ``TypeGlyph`` is, with ``OTHER`` where none fits."""
+
     NODES = "nodes"
     BRANCHES = "branches"
     SUPPLY_AND_DEMAND = "supply_and_demand"
@@ -1243,6 +1255,14 @@ class ComponentType(NamedModel):
 
     display: ComponentTypeDisplay = Field(
         default=_UNDESCRIBED_DISPLAY, description="How a client draws and lists the type"
+    )
+
+    has_resolved_attributes: bool = Field(
+        default=False,
+        description="Whether an attribute can read as something other than the component's "
+        "own value or the declared default, such as one inherited from another component. A "
+        "values query grouped by an attribute then reads it through the framework's "
+        "``ValueLookup``, not from storage",
     )
 
     @model_validator(mode="after")

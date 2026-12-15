@@ -29,6 +29,8 @@ type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
 const SORTS: Cycle = { sortingOrder: ["asc", "desc", null] };
 const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
 
+const fill = (width: number) => ({ initialFlex: width, minWidth: width });
+
 const byName = (a: string, b: string) => a.localeCompare(b);
 const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 
@@ -154,8 +156,7 @@ export function NetworksTable({
 			colId: type,
 			headerName,
 			numeric: true,
-			initialWidth: width,
-			minWidth: width,
+			...fill(width),
 			valueGetter: ({ data }: { data?: NetworkSummary }) =>
 				data?.component_counts[type] ?? 0,
 			cellRenderer: CountCell,
@@ -167,7 +168,7 @@ export function NetworksTable({
 				...SORTS,
 				field: "name",
 				headerName: t`Name`,
-				initialFlex: 1,
+				initialFlex: 245,
 				minWidth: 180,
 				comparator: byName,
 				cellRenderer: (props: Cell) => (
@@ -180,7 +181,7 @@ export function NetworksTable({
 				...SORTS,
 				field: "project",
 				headerName: t`Project`,
-				initialWidth: 236,
+				initialWidth: 220,
 				hide: !showProject,
 				cellRenderer: ProjectCell,
 			},
@@ -193,7 +194,7 @@ export function NetworksTable({
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
-				initialWidth: 116,
+				...fill(116),
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
@@ -201,7 +202,7 @@ export function NetworksTable({
 				...sorts,
 				colId: "last_solve",
 				headerName: t`Last solve`,
-				initialWidth: 130,
+				...fill(130),
 				valueGetter: ({ data }) => data,
 				comparator: (a: NetworkSummary, b: NetworkSummary) =>
 					words[a.status].localeCompare(words[b.status]),
@@ -213,7 +214,7 @@ export function NetworksTable({
 				field: "updated_at",
 				comparator: byTime,
 				headerName: t`Updated`,
-				initialWidth: 120,
+				...fill(120),
 				cellRenderer: UpdatedCell,
 			},
 			{
@@ -271,7 +272,12 @@ export function NetworksTableSkeleton({
 	className?: string;
 }) {
 	return (
-		<div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+		<div
+			className={cn(
+				"overflow-hidden rounded-xl border border-transparent bg-card",
+				className,
+			)}
+		>
 			{PLACEHOLDERS.slice(0, rows).map((key) => (
 				<div
 					key={key}

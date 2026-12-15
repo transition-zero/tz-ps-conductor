@@ -1,4 +1,8 @@
 import { linkOptions } from "@tanstack/react-router";
+import {
+	type ColumnFilters,
+	readColumnFilters,
+} from "@/features/components/column-filters";
 import { pageSearch } from "@/features/visualisation/dashboards";
 
 export function tabLinks(
@@ -25,6 +29,10 @@ export function tabLinks(
 				to: "/projects/$project/networks/$name/components",
 				params,
 			}),
+			statistics: linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params,
+			}),
 			visualisation: linkOptions({
 				to: "/projects/$project/networks/$name/visualisation",
 				params,
@@ -45,6 +53,10 @@ export function tabLinks(
 		}),
 		components: linkOptions({
 			to: "/projects/$project/networks/$name/versions/$version/components",
+			params: at,
+		}),
+		statistics: linkOptions({
+			to: "/projects/$project/networks/$name/versions/$version/statistics",
 			params: at,
 		}),
 		visualisation: linkOptions({
@@ -73,6 +85,22 @@ export function componentTypeLink(
 				to: "/projects/$project/networks/$name/versions/$version/components/$type",
 				params: { project, name, version, type },
 				search,
+			});
+}
+
+export function statisticsLink(
+	project: string,
+	name: string,
+	version: string | null,
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params: { project, name },
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/statistics",
+				params: { project, name, version },
 			});
 }
 
@@ -161,12 +189,18 @@ export function seriesPageLink(
 // as it mounts anyway, so there a hand-typed number reads as JSON writes it back:
 // `1e3` as `1000`, `1.50` as `1.5`.
 // `add`, any value, opens the Add panel on the current version.
+// A malformed `filter` is undefined rather than left out, as the router would then pass
+// on the raw one.
 export function readComponentTypeSearch(search: Record<string, unknown>): {
 	only?: unknown;
 	add?: unknown;
+	filter?: ColumnFilters | undefined;
 } {
 	return {
 		...(search.only !== undefined && { only: search.only }),
 		...(search.add !== undefined && { add: search.add }),
+		...(search.filter !== undefined && {
+			filter: readColumnFilters(search.filter),
+		}),
 	};
 }

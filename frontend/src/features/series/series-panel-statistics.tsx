@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { summaryNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import type { SeriesStatistics } from "./series-read";
 
@@ -25,14 +26,7 @@ export function SeriesPanelStatistics({
 		if (value === undefined) return ["—"];
 		const kept = Math.abs(value) < scale * NOISE ? 0 : value;
 		return [
-			// Whole numbers from 1,000, four significant digits below. Not compact notation:
-			// en-GB writes a million as "m", which reads as milli beside a unit.
-			i18n.number(
-				kept,
-				Math.abs(kept) >= 1000
-					? { maximumFractionDigits: 0 }
-					: { maximumSignificantDigits: 4 },
-			),
+			summaryNumber(i18n, kept),
 			i18n.number(value, { maximumFractionDigits: 100 }),
 		];
 	};

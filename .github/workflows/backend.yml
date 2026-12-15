@@ -30,13 +30,6 @@ defaults:
   run:
     working-directory: backend
 
-# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
-# of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` leaves out the Calliope pin
-# read by generate_calliope_registry.py, but the `dev` group installs Calliope anyway, for the
-# version-skew check and the tests that compare the registry with the installed maths. No
-# test relies on Calliope being absent.
-
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
   # Python version: bumping it moves every job together.
@@ -52,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Resolve the Python version
         id: resolve
@@ -182,7 +175,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -191,7 +184,7 @@ jobs:
         run: uv python install ${{ needs.versions.outputs.version }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+        run: uv sync --locked --all-packages --all-extras
 
       - name: Build maintainability report
         run: make maintainability

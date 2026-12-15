@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import importlib.metadata
+import os
+import sys
 from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
@@ -33,6 +35,10 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.gurobi_config import GurobiConfig
 from tz_ps_conductor.logging_config import configure_forwarded_logging
 
+MEASURES_NICENESS = 19
+"""The lowest priority Linux gives a task, so a request the API serves takes the core
+first."""
+
 SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_conductor.solve_runtimes"
 """Each solver names, under its framework's name in any case, the module whose import loads
 every library its solve needs, so this process can import it before the memory limit."""
@@ -53,6 +59,7 @@ def build_prepared_measures(
     storage: StorageConfig, request: MeasuresRequestRecord, directory: Path, log: SolveProcessLog
 ) -> PreparedMeasures:
     """``build_prepared_solve``'s counterpart for the measures of a network solved before."""
+    set_low_process_priority()
     configure_forwarded_logging(build_logging_config(), log.write_log_record)
     discover_frameworks()
     dependencies = _build_solver_dependencies(storage, directory)
@@ -65,6 +72,13 @@ def build_prepared_measures(
     return PreparedMeasures(
         solver, MeasuresRequest.build_from_record(request, dependencies.object_store, log)
     )
+
+
+def set_low_process_priority() -> None:
+    """Linux alone counts a thread as a task, and Windows has no ``setpriority``, so a
+    process elsewhere keeps the priority it was started with."""
+    if sys.platform == "linux":
+        os.setpriority(os.PRIO_PROCESS, 0, MEASURES_NICENESS)
 
 
 def _build_from_the_registry(

@@ -1,8 +1,10 @@
-"""Fill a storage root through the Python API of the last published release.
+"""Fill a storage root through the Python API of a published release.
 
-The last release's interpreter runs this file, never the branch's, so the branch's
+A published release's interpreter runs this file, never the branch's, so the branch's
 formatting and type checks leave it alone and it must call only long-lived API. Keep the
 calls here to the few that `backend/tests/test_reading_the_last_release_data.py` reads back.
+The newest release and, when that is a pre-release, the newest full release both run it,
+so every call it makes must exist in both.
 
 `seed-with-the-last-release.sh` sets TZ_PS_CONDUCTOR_CONFIG and runs this; it writes a
 manifest of what it made, so the reader asserts against what the release wrote rather

@@ -195,12 +195,13 @@ export function ViewPicker({
 			>
 				{name}
 			</span>
-			<ChevronDown className="size-3.5 text-muted-foreground" />
+			<ChevronDown className="size-3.75 text-muted-foreground" />
 		</>
 	);
-	const field = "w-full justify-start gap-2 px-2.5 font-normal";
+	const field =
+		"w-full justify-start gap-2 rounded-lg bg-card px-3 font-normal hover:border-foreground/30 hover:bg-card aria-expanded:border-ring aria-expanded:bg-card aria-expanded:ring-2 aria-expanded:ring-ring/20 dark:bg-card dark:hover:bg-card";
 	return (
-		<div className="grid gap-0.5 px-1 pt-1">
+		<div className="grid gap-0.5">
 			{disabledReason === undefined ? (
 				<DropdownMenu
 					onOpenChange={(open) => {
@@ -212,6 +213,7 @@ export function ViewPicker({
 						render={
 							<Button
 								variant="outline"
+								size="lg"
 								aria-label={title}
 								title={title}
 								className={field}
@@ -249,6 +251,7 @@ export function ViewPicker({
 							render={
 								<Button
 									variant="outline"
+									size="lg"
 									disabled
 									focusableWhenDisabled
 									aria-label={title}

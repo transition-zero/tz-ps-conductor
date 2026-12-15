@@ -18,13 +18,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, cast, insert, select, text, update
+from sqlalchemy import Row, Select, cast, delete, insert, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
+from sqlalchemy.dialects.postgresql import insert as insert_or_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_expression_sql import AggregatePlan, build_series_components
-from tz_ps_expressions import build_figure_metadata
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -65,6 +65,10 @@ from tz_ps_models.references import (
     UnresolvedReference,
     build_component_reference_rules,
     normalise_type_name,
+)
+from tz_ps_models.snapshot_weightings import (
+    SnapshotWeightings,
+    normalise_snapshot_weightings,
 )
 from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
@@ -165,6 +169,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     NETWORK,
     PROJECT,
     VERSION,
+    VERSION_QUERY_ANSWER,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
 from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
@@ -195,7 +200,9 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.figure_metadata import build_figure_metadata
 from tz_ps_datawarehouse.warehouse import (
+    MAX_STORED_ANSWERS_FOR_A_VERSION,
     AsyncNetworkWarehouse,
     ComponentsChange,
     ConstraintsChange,
@@ -324,6 +331,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> None:
         self._engine = engine
         self._attempt_locks = attempt_locks
+        self._limits = limits
         self._attachment = PostgresqlAttachment.build(engine.url, limits)
         self._keyframe_interval = keyframe_interval
 
@@ -352,7 +360,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         validate_version_text(title, description)
         incoming = await asyncio.to_thread(build_incoming_model, network)
         # Off the loop, as the parse above is: this reads every series of the model.
-        metadata = await asyncio.to_thread(_build_metadata_with_figures, network, incoming.document)
+        metadata = await asyncio.to_thread(
+            _build_metadata_with_figures, network, incoming.document, self._limits
+        )
         fields = replace(
             build_fields(incoming.document, title, description),
             copied_from=copied_from,
@@ -469,7 +479,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             )
         _validate_expected_version(request.key, request.expected_version_id, network)
         written = await create_version(
-            connection, request.key, parent, against.fields, against.change
+            connection, request.key, parent, against.fields, against.change, limits=self._limits
         )
         if not await update_current_version(
             connection, network, written, network.current_version_number
@@ -531,7 +541,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             at_start = await read_inserted_row_counts(connection)
             network = await _lock_network(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
-            written = await _write_version(connection, network, parent, request, staged, prepared)
+            written = await _write_version(
+                connection, network, parent, request, staged, prepared, limits=self._limits
+            )
             if self._is_keyframe_due(written):
                 lineage = build_child_lineage(parent.lineage, written.row)
                 await write_keyframe(connection, written.row, lineage)
@@ -616,7 +628,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         )
         await self._validate_still_held(key, rows.found)
         validate_no_zero_divisor(plan, answer)
-        return ExpressionAggregate(rows.build_record(key), answer.value, answer.is_held)
+        return ExpressionAggregate(rows.build_record(key), answer.cells)
 
     async def write_output_series(
         self,
@@ -1043,6 +1055,62 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.project,
         )
 
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+        return normalise_snapshot_weightings(found.row.snapshot_weightings)
+
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        """This backend keeps no run values, so none can move under a read. It still reads
+        the version, because the port answers for a version that is there."""
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            await _get_version_at(connection, key, network, version_id)
+        return ""
+
+    async def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            # Resolved before the mapping is read, because an unknown network or version is
+            # an error whatever the mapping holds.
+            found = await _get_version_at(connection, key, network, version_id)
+            if not answers:
+                return
+            await _write_query_answer_rows(connection, found, answers)
+        logger.info(
+            "stored %d query answer(s) on version %s of network %r (project %r)",
+            len(answers),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            statement = select(VERSION_QUERY_ANSWER.c.answer).where(
+                VERSION_QUERY_ANSWER.c.network_id == found.row.network_id,
+                VERSION_QUERY_ANSWER.c.version_number == found.row.version_number,
+                VERSION_QUERY_ANSWER.c.digest == digest,
+            )
+            answer: str | None = (await connection.execute(statement)).scalar_one_or_none()
+        return answer
+
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
@@ -1246,7 +1314,7 @@ async def _read_values(
 
 
 def _build_metadata_with_figures(
-    network: NetworkModel, document: Mapping[str, Any]
+    network: NetworkModel, document: Mapping[str, Any], limits: DuckdbLimits
 ) -> dict[str, Any]:
     """A first version's metadata with each figure the model answers (#2801). The model
     holds its own series here, and no run values, so a measure reads none."""
@@ -1260,6 +1328,7 @@ def _build_metadata_with_figures(
             read_series=series.read,
             read_run_values=None,
             fills_results=network.status is NetworkStatus.SUCCEEDED,
+            limits=limits,
         ),
     }
 
@@ -1288,14 +1357,16 @@ async def _write_version(
     request: UpdateRequest,
     staged: Staged | None,
     prepared: _PreparedChange | None,
+    *,
+    limits: DuckdbLimits,
 ) -> _Written:
     if isinstance(request.content, SolveResult | InputsChange):
-        return await _write_run_version(connection, network, parent, request, staged)
+        return await _write_run_version(connection, network, parent, request, staged, limits=limits)
     if isinstance(request.content, StepSave):
-        return await _write_step_version(connection, network, parent, request)
+        return await _write_step_version(connection, network, parent, request, limits=limits)
     change, fields = await _build_person_change(connection, parent, request, staged, prepared)
     fields = replace(fields, restored_from=request.restored_from)
-    written = await create_version(connection, request.key, parent, fields, change)
+    written = await create_version(connection, request.key, parent, fields, change, limits=limits)
     expected = _build_expected_number(request.expected_version_id, network)
     if not await update_current_version(connection, network, written, expected):
         _raise_version_conflict(request.key, request.expected_version_id, network)
@@ -1391,6 +1462,8 @@ async def _write_run_version(
     parent: VersionAt,
     request: UpdateRequest,
     staged: Staged | None,
+    *,
+    limits: DuckdbLimits,
 ) -> _Written:
     """A run's save never conflicts: it takes the current version only while its parent
     still holds it, and otherwise stays in the history."""
@@ -1406,13 +1479,18 @@ async def _write_run_version(
         authoring_attempt_id=attempt.attempt_id,
         restored_from=request.restored_from,
     )
-    written = await create_version(connection, request.key, parent, authored, change)
+    written = await create_version(connection, request.key, parent, authored, change, limits=limits)
     await update_current_version(connection, network, written, parent.row.version_number)
     return _Written(written, is_new=True)
 
 
 async def _write_step_version(
-    connection: AsyncConnection, network: HeldNetwork, parent: VersionAt, request: UpdateRequest
+    connection: AsyncConnection,
+    network: HeldNetwork,
+    parent: VersionAt,
+    request: UpdateRequest,
+    *,
+    limits: DuckdbLimits,
 ) -> _Written:
     """Follows the rule of a run's save, with the step in place of the attempt."""
     assert isinstance(request.content, StepSave)
@@ -1422,7 +1500,7 @@ async def _write_step_version(
         return _Written(replayed, is_new=False)
     change, fields = await build_model_change(connection, parent, request, request.content.network)
     authored = replace(fields, authoring_step=step, restored_from=request.restored_from)
-    written = await create_version(connection, request.key, parent, authored, change)
+    written = await create_version(connection, request.key, parent, authored, change, limits=limits)
     await update_current_version(connection, network, written, parent.row.version_number)
     return _Written(written, is_new=True)
 
@@ -1457,6 +1535,55 @@ async def _find_attempt_version(
         VERSION.c.network_id == network_id, VERSION.c.authoring_attempt_id == attempt_id
     )
     return (await connection.execute(statement)).first()
+
+
+async def _write_query_answer_rows(
+    connection: AsyncConnection, found: VersionAt, answers: Mapping[str, str]
+) -> None:
+    rows = [
+        {
+            "network_id": found.row.network_id,
+            "version_number": found.row.version_number,
+            "digest": digest,
+            "answer": answer,
+        }
+        for digest, answer in answers.items()
+    ]
+    statement = insert_or_update(VERSION_QUERY_ANSWER).values(rows)
+    await connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[
+                VERSION_QUERY_ANSWER.c.network_id,
+                VERSION_QUERY_ANSWER.c.version_number,
+                VERSION_QUERY_ANSWER.c.digest,
+            ],
+            # The write order as well, so a digest written again counts as the newest.
+            set_={
+                "answer": statement.excluded.answer,
+                "write_order": statement.excluded.write_order,
+            },
+        )
+    )
+    await _delete_the_answers_over_the_cap(connection, found)
+
+
+async def _delete_the_answers_over_the_cap(connection: AsyncConnection, found: VersionAt) -> None:
+    of_this_version = (
+        VERSION_QUERY_ANSWER.c.network_id == found.row.network_id,
+        VERSION_QUERY_ANSWER.c.version_number == found.row.version_number,
+    )
+    kept = (
+        select(VERSION_QUERY_ANSWER.c.digest)
+        .where(*of_this_version)
+        .order_by(VERSION_QUERY_ANSWER.c.write_order.desc())
+        .limit(MAX_STORED_ANSWERS_FOR_A_VERSION)
+        .scalar_subquery()
+    )
+    await connection.execute(
+        delete(VERSION_QUERY_ANSWER).where(
+            *of_this_version, VERSION_QUERY_ANSWER.c.digest.not_in(kept)
+        )
+    )
 
 
 async def _get_version_at(

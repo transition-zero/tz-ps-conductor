@@ -3,11 +3,12 @@ process that holds the storage root."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+import math
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, TypedDict, TypeVar, cast
+from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
@@ -16,6 +17,7 @@ from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
     ComponentSelection,
+    ComponentType,
     ExtendedFloat,
     Framework,
     ImportStatus,
@@ -24,39 +26,58 @@ from tz_ps_models import (
     NetworkRecord,
     ProjectRecord,
     SeriesSelection,
+    TypeColumns,
     TypeVisibility,
     VersionId,
 )
+from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_conductor import (
+    InlineSeriesPatch,
     Network,
     NetworkNotFoundError,
     Project,
     ProjectFactory,
     ProjectNotFoundError,
+    SeriesSource,
     VersionNotFoundError,
 )
+from tz_ps_conductor.component_columns import ColumnsRequest
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     get_import_executor,
     get_import_staging_space,
     get_import_store,
     get_network_file_formats,
+    get_scheduled_job_submitter,
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
+from tz_ps_conductor.series_csv_file import SeriesCsvFile
+from tz_ps_conductor.series_parquet_file import SeriesParquetFile
 from tz_ps_http.mcp.chart_tools import add_chart_tools, build_chart_apps
 from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
+    EmptyPatternError,
     EmptySeriesError,
     McpError,
+    NonFiniteScaleError,
+    NoSeriesGivenError,
+    PatternLongerThanAxisError,
+    ScaleWithoutPatternError,
+    SeriesValuesAndPatternError,
+    SeriesWithoutValuesError,
+    StaleVersionError,
     UnknownImportFileTypeError,
+    UnknownSeriesFileTypeError,
     UnreadableImportFileError,
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
 from tz_ps_http.mcp.paths import validate_path_in_folder
+from tz_ps_http.mcp.prompts import add_prompts
+from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
 from tz_ps_http.mcp.result_tools import add_result_tools
 from tz_ps_http.mcp.run_tools import add_run_tools
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
@@ -76,21 +97,20 @@ from tz_ps_http.mcp.tool_support import (
     validate_current_version,
 )
 from tz_ps_http.mcp.version_tools import add_version_tools
+from tz_ps_http.schemas import MAX_PAGE_LIMIT
 
 SERVER_NAME = "TZ Power System Conductor"
-MAX_COMPONENT_PAGE = 200
-"""As the HTTP component listing caps a page."""
 MAX_SERIES_SUMMARY_PAGE = 500
 """Bounds the size of one answer; the time a call takes grows with every series selected,
 whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
 _FOLLOW_UP = (
-    "The network has no components. Set its timesteps, then add components, a bus "
-    "before any load, generator or line that names it."
+    "The network has no components. Set its timesteps, then add components, each "
+    "one in the same batch as, or before, any that requires it."
 )
 _FOLLOW_UP_READY = (
-    "The network has no components. Add components, a bus "
-    "before any load, generator or line that names it."
+    "The network has no components. Add components, each one in the same batch "
+    "as, or before, any that requires it."
 )
 _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportStatus.CANCELLED})
 
@@ -117,14 +137,15 @@ class ListedNetwork(TypedDict):
     component_counts: dict[str, int]
 
 
-class ListedProject(TypedDict):
-    name: str
-    description: str
-    networks: list[ListedNetwork]
+class NetworkFacts(ListedNetwork):
+    project: str
 
 
-class NetworkListing(TypedDict):
-    projects: list[ListedProject]
+class NetworkPage(TypedDict):
+    total: int
+    offset: int
+    next_offset: int | None
+    networks: list[NetworkFacts]
 
 
 class ProjectSummary(TypedDict):
@@ -134,12 +155,11 @@ class ProjectSummary(TypedDict):
     network_count: int
 
 
-class ProjectList(TypedDict):
+class ProjectPage(TypedDict):
+    total: int
+    offset: int
+    next_offset: int | None
     projects: list[ProjectSummary]
-
-
-class NetworkFacts(ListedNetwork):
-    project: str
 
 
 class ComponentPage(TypedDict):
@@ -197,7 +217,15 @@ class SeriesToWrite(TypedDict):
     type: str
     attribute: str
     component: str
-    values: list[ExtendedFloat] | None
+    values: NotRequired[list[ExtendedFloat] | None]
+    pattern: NotRequired[list[ExtendedFloat]]
+    scale: NotRequired[float]
+
+
+class SeriesFileToRead(TypedDict):
+    path: str
+    type: str
+    attribute: str
 
 
 class ImportState(TypedDict):
@@ -208,6 +236,9 @@ class ImportState(TypedDict):
     version_id: str | None
     failure_reason: str | None
     detail: str | None
+    problems: list[dict[str, object]]
+    warnings: list[dict[str, object]]
+    dropped_warnings: int
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
@@ -225,24 +256,40 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     takes_framework = _build_framework_choice(frameworks)
 
     @server.tool(annotations=READ_ONLY)
-    def list_networks(project: str | None = None, network: str | None = None) -> NetworkListing:
-        """List the projects and the networks in each, with no values.
+    def list_networks(
+        project: str | None = None,
+        network: str | None = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> Annotated[CallToolResult, NetworkPage]:
+        """Read one page of the networks of every project, by project then name, with no
+        values.
 
         ``project`` and ``network`` each keep only the names that hold the text, in any
-        case. A project with no network that matches ``network`` is left out.
+        case. ``total`` counts every network they keep; pass ``next_offset`` back as
+        ``offset`` while it is not null. A project with no network is not listed here;
+        list_projects lists it.
         """
-        return {"projects": _list_projects(project, network)}
+        with raise_refusals_as_tool_errors():
+            return cap.build_page_within_cap(
+                {}, "networks", _list_network_facts(project, network), offset, limit
+            )
 
     @server.tool(annotations=READ_ONLY)
-    def list_projects() -> ProjectList:
-        """List the projects, with how many networks each holds and none of those networks.
+    def list_projects(
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> Annotated[CallToolResult, ProjectPage]:
+        """Read one page of the projects, by name, with how many networks each holds and
+        none of those networks.
 
-        list_networks lists the networks.
+        ``total`` counts every project; pass ``next_offset`` back as ``offset`` while it
+        is not null. list_networks lists the networks.
         """
         factory = Project.build_default_factory()
         with raise_refusals_as_tool_errors():
             projects = [_build_project_summary(record) for record in _list_records(factory)]
-        return {"projects": projects}
+            return cap.build_page_within_cap({}, "projects", projects, offset, limit)
 
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
@@ -262,7 +309,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             )
         except (ProjectNotFoundError, NetworkNotFoundError, VersionNotFoundError) as exc:
             raise ToolError(str(exc)) from exc
-        return {"project": record.key.project, **_build_listed_network(record)}
+        return _build_network_facts(record)
 
     @server.tool(annotations=READ_ONLY)
     def list_components(
@@ -270,7 +317,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         network: str,
         type: str,
         name_prefix: str = "",
-        limit: Annotated[int, Field(ge=1, le=MAX_COMPONENT_PAGE)] = 50,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
         version_id: str | None = None,
     ) -> Annotated[CallToolResult, ComponentPage]:
@@ -470,8 +517,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 to_name, version_id=saved.version_id
             )
         return {
-            "project": record.key.project,
-            **_build_listed_network(record),
+            **_build_network_facts(record),
             "source_project": project,
             "source_name": name,
             "source_version_id": str(source.version.version_id),
@@ -514,26 +560,81 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         project: str,
         network: str,
         expected_version_id: str,
-        series: list[SeriesToWrite],
+        series: list[SeriesToWrite] | None = None,
+        files: list[SeriesFileToRead] | None = None,
     ) -> SavedVersion:
         """Write time series onto components that exist, saved as one version.
 
-        Each entry names the component's ``type``, the ``attribute``, the ``component``
-        and one value for each timestep, in the network's timestep order. ``values``
-        null removes the series; an empty list is refused, and so is a series named
-        twice. A write that changes nothing writes no version.
+        Give ``series``, ``files`` or both; every series they name is written together.
+
+        Each ``series`` entry names the component's ``type``, the ``attribute``, the
+        ``component`` and either ``values`` or ``pattern``, never both. ``values`` is one
+        value for each timestep, in the network's timestep order; null removes the series,
+        and an empty list is refused. ``pattern`` holds between one value and the number of
+        timesteps; it is repeated across the timesteps, and a final partial repeat is cut
+        off. A pattern longer than the axis is refused. ``scale`` applies only to
+        ``pattern``, multiplies it, is optional, defaults to 1 and must be finite. A
+        constant is a one-value pattern.
+
+        A file keeps the values out of the conversation, so prefer one for more than a few
+        series: write it with a script when you can run one, or pass the user's own file as it
+        stands when it already has this shape; otherwise send values inline. Use a pattern
+        only where the values truly repeat, such as a daily profile or a constant.
+
+        Each ``files`` entry names a ``path`` in the import folder, the ``type`` and the
+        ``attribute`` its columns hold. The file is a CSV or a Parquet file, by its
+        extension (``.csv`` or ``.parquet``), of the shape the UI imports: a first column of
+        timestep labels, then one column for each component, headed by its exact name. A file
+        has one row for each of the network's timesteps, in any order, labelled exactly as
+        the network labels it. A column that is blank from top to bottom writes nothing. A
+        blank cell in any other column is refused.
+
+        A CSV is split by a comma, semicolon, tab or pipe, which the first lines show, and a
+        semicolon file takes a decimal comma. From pandas ``to_csv()``, pass ``index=False``
+        when the labels are already a column.
+
+        A Parquet file's labels are text and its other columns numbers, a null being a blank
+        cell. A Parquet null is refused in a column that also holds values, and a column that
+        is null throughout writes nothing. From pandas, ``reset_index()`` and make the
+        network's exact timestep labels the first column, as text, since ``to_parquet()``
+        writes the index as the last column. A gap in a frame is a null in the file, and so
+        is a NaN, so a column that is NaN throughout writes nothing and leaves the series as
+        it was: to keep NaN, use a CSV with a literal NaN.
+
+        A series named twice, in one entry list or across ``series`` and ``files``, is
+        refused. A write that changes nothing writes no version.
         """
         with raise_refusals_as_tool_errors():
+            if not series and not files:
+                raise NoSeriesGivenError
+            located = _validate_series_files(files or [], settings.import_folder)
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+            sources: list[SeriesSource] = []
+            if series:
+                patch = _build_series_patch(spellings, series, len(record.timesteps))
+                sources.append(InlineSeriesPatch(patch))
+            declared = [get_declared_type(spellings, entry["type"]) for entry, _, _ in located]
+            names = _read_component_names(owner, network, before, declared)
+            for (entry, path, source_type), declared_type in zip(located, declared, strict=True):
+                sources.append(
+                    source_type(
+                        path=path,
+                        url_token=declared_type.url_token,
+                        attribute=entry["attribute"],
+                        timesteps=record.timesteps,
+                        component_names=names[declared_type.url_token],
+                    )
+                )
             summary = owner.write_series(
                 network,
-                _build_series_patch(spellings, series),
+                sources,
                 title="write series",
                 description=build_version_note(ctx),
                 expected_version_id=before,
+                base_version_id=before,
             )
         return {
             "project": owner.name,
@@ -580,7 +681,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         wait_seconds: Annotated[float, Field(allow_inf_nan=False)] = 30.0,
     ) -> ImportState:
         """Read an import's state, waiting up to ``wait_seconds`` (at most 50) for it to
-        end. Call again with the same id while ``status`` is queued or running."""
+        end. Call again with the same id while ``status`` is queued or running. An ended
+        import answers the problems that refused it and the warnings for what it left out."""
         imports = _build_network_imports()
         current = await read_until_ended(
             lambda: imports.get(import_id),
@@ -591,11 +693,13 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         )
         return _build_import_state(current)
 
-    add_edit_tools(server)
-    add_version_tools(server)
+    add_edit_tools(server, settings.import_folder)
+    add_version_tools(server, cap)
     add_run_tools(server, cap)
     add_result_tools(server, cap)
     add_export_tools(server, settings.export_folder)
+    add_reference_resources(server)
+    add_prompts(server, settings.import_folder)
     return server
 
 
@@ -605,11 +709,31 @@ def _build_instructions(settings: McpSettings) -> str:
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
+        "component-types: its fields, units, defaults and references, for the framework "
+        "version this server runs. The methods and constraint-vocabulary resources there "
+        "say what solve_network and update_constraints accept. Before you edit, import or "
+        f"explain a network, read {FRAMEWORKS_URI}/<framework>/guide for that network's "
+        "framework: its notes hold what is true only of that framework. "
+        "A listing answers one page: pass its next_offset back as offset until it is null. "
+        "When you show a listing to the user, name at most ten rows, say how many there "
+        "are from total, and offer the rest. Name every row when the user asks for all, "
+        "or the question needs them all. "
         "copy_component_values copies values and series between components on the "
         "server, so they never pass through you. "
         "To build a network: create_project, "
         "create_network, set_timesteps, add_components in batches, then write_series. "
-        f"A file to import or a timestep CSV must be inside {settings.import_folder}; "
+        "add_components reads components from files, a CSV file for each type with a name "
+        "column and a column for each attribute: write one with a script when you can run "
+        "one, or pass the user's own file as it stands when it already has that shape; "
+        "otherwise send components inline. "
+        "write_series reads series from files, a CSV or Parquet file for each type and "
+        "attribute, with a timestep column and a column for each component: write one "
+        "with a script when you can run one, or pass the user's own file as it stands when "
+        "it already has that shape; otherwise send values inline. Use a pattern only where "
+        "the values truly repeat, such as a daily profile or a constant. "
+        "A file to import, a timestep CSV, a component file or a series file must be inside "
+        f"{settings.import_folder}; "
         "import a network file with import_network_file, then wait for it with get_import. "
         "To edit a network: add_components, update_components, remove_components, "
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
@@ -618,9 +742,13 @@ def _build_instructions(settings: McpSettings) -> str:
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
         "a refusal names the current version. list_versions, compare_versions and "
         "restore_version work with the history. "
-        "To solve: solve_network on a version_id, then get_run until its status is "
-        "succeeded, failed or cancelled; after an answer you did not receive, find the run "
-        "with list_runs before you solve again. To read results: get_results_summary, then "
+        "To solve: solve_network on a version_id. The run continues in Conductor in the "
+        "background, so tell the user the run you started, that they can keep working "
+        "and ask you for its status, and that a quit of Conductor stops the solve. Then "
+        "stop: call get_run only when the user asks for the status, and read results only "
+        "once the run has ended. In a later chat, or after an answer you did not receive, "
+        "find the run with list_runs before you solve again. To read results: "
+        "get_results_summary, then "
         "read_output_series and read_constraint_cells with the version_id it answers. "
         "Name the version you report, and when it is not the current version say so: those "
         "results are not a solve of the current inputs. Read every page you need before you "
@@ -638,10 +766,17 @@ def _build_instructions(settings: McpSettings) -> str:
         "chart as a file, and none gives a link to a chart in Conductor's UI; the "
         "Visualisation tab of that UI exports a chart the user makes there. "
         f"export_results then get_export writes a solved version into {settings.export_folder}. "
-        "If you change incompatible timesteps to import a model, tell the user what changed "
-        "and what they can no longer model or solve. For investment periods, say what "
-        "structure was lost and that Conductor does not yet solve PyPSA "
-        "multi-investment-period models. "
+        "When an import is refused, tell the user each problem get_import answers. When a "
+        "change to the file would let it import, offer the change and say what the network "
+        "could then not model or solve, and write no file until the user answers. After an "
+        "import, tell the user each warning. create_network and set_timesteps leave each "
+        "snapshot weighting at 1, whatever the step: when you make a time axis other than "
+        "hourly, tell the user what the framework guide says that does, and what they must "
+        "set before a solve. "
+        "A field whose reference is also_catalogue may name one of the framework's "
+        "standard types of the referenced type instead of a component; "
+        f"{FRAMEWORKS_URI}/<framework>/component-types/<type>/standard-types lists them "
+        "for that type, and no component table does. "
         f"{_build_advanced_types_note()}"
     )
 
@@ -659,12 +794,9 @@ def _build_advanced_types_note() -> str:
     return (
         "Conductor's UI lists a network's component types by default, except those under "
         f"Show advanced types. Under Show advanced types: {'; '.join(by_framework)}. A field "
-        "belongs where the type holding it is listed: a line's `type` is an edit under "
-        "Line, while a LineType's own values, or a new LineType, are an edit under "
-        "Show advanced types. A line `type` naming no LineType the network holds is one of the "
-        "framework's standard types, which no table lists. When the user's words could "
-        "mean a field the UI lists by default or one under Show advanced types, such as "
-        '"change the line type", ask the user which they mean before you write.'
+        "belongs where the type holding it is listed. When the user's words could mean a "
+        "field the UI lists by default or one under Show advanced types, ask the user which "
+        "they mean before you write."
     )
 
 
@@ -708,27 +840,22 @@ def _build_project_summary(record: ProjectRecord) -> ProjectSummary:
     }
 
 
-def _list_projects(project_text: str | None, network_text: str | None) -> list[ListedProject]:
+def _list_network_facts(project_text: str | None, network_text: str | None) -> list[NetworkFacts]:
     factory = Project.build_default_factory()
-    listed: list[ListedProject] = []
-    for record in _list_records(factory):
-        name = record.project.name
-        if not _is_match(name, project_text):
-            continue
-        networks = [
-            _build_listed_network(network_record)
-            for network_record in sorted(
-                factory.get(name).list_network_records(),
-                key=lambda network_record: network_record.key.name,
-            )
-            if _is_match(network_record.key.name, network_text)
-        ]
-        if network_text is not None and not networks:
-            continue
-        listed.append(
-            {"name": name, "description": record.project.description, "networks": networks}
+    return [
+        _build_network_facts(record)
+        for project_record in _list_records(factory)
+        if _is_match(project_record.project.name, project_text)
+        for record in sorted(
+            factory.get(project_record.project.name).list_network_records(),
+            key=lambda record: record.key.name,
         )
-    return listed
+        if _is_match(record.key.name, network_text)
+    ]
+
+
+def _build_network_facts(record: NetworkRecord) -> NetworkFacts:
+    return {"project": record.key.project, **_build_listed_network(record)}
 
 
 def _build_listed_network(record: NetworkRecord) -> ListedNetwork:
@@ -763,20 +890,87 @@ def _list_component_bodies(page: NetworkNoSeries, component_type: str) -> list[d
 
 
 def _build_series_patch(
-    spellings: ComponentTypeSpellings, series: list[SeriesToWrite]
+    spellings: ComponentTypeSpellings, series: list[SeriesToWrite], timestep_count: int
 ) -> dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]]:
     patch: dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]] = {}
     for entry in series:
         declared = get_declared_type(spellings, entry["type"])
-        attribute, component, values = entry["attribute"], entry["component"], entry["values"]
-        # Project.write_series reads an empty list as a removal, as it reads null.
-        if values is not None and not values:
-            raise EmptySeriesError(declared.name, attribute, component)
+        attribute, component = entry["attribute"], entry["component"]
+        values = _build_series_values(entry, (declared.name, attribute, component), timestep_count)
         by_component = patch.setdefault(declared.url_token, {}).setdefault(attribute, {})
         if component in by_component:
             raise DuplicateSeriesError(declared.name, attribute, component)
         by_component[component] = values
     return patch
+
+
+def _build_series_values(
+    entry: SeriesToWrite, where: tuple[str, str, str], timestep_count: int
+) -> list[ExtendedFloat] | None:
+    pattern, scale = entry.get("pattern"), entry.get("scale")
+    if pattern is None:
+        if scale is not None:
+            raise ScaleWithoutPatternError(*where)
+        if "values" not in entry:
+            raise SeriesWithoutValuesError(*where)
+        values = entry["values"]
+        # Project.write_series reads an empty list as a removal, as it reads null.
+        if values is not None and not values:
+            raise EmptySeriesError(*where)
+        return values
+    if "values" in entry:
+        raise SeriesValuesAndPatternError(*where)
+    if not pattern:
+        raise EmptyPatternError(*where)
+    if len(pattern) > timestep_count:
+        raise PatternLongerThanAxisError(*where, len(pattern), timestep_count)
+    factor = 1.0 if scale is None else scale
+    if not math.isfinite(factor):
+        raise NonFiniteScaleError(*where)
+    scaled = [float(value) * factor for value in pattern]
+    return [
+        normalise_extended_float(scaled[position % len(scaled)])
+        for position in range(timestep_count)
+    ]
+
+
+_SERIES_FILE_SOURCES: dict[str, type[SeriesCsvFile] | type[SeriesParquetFile]] = {
+    ".csv": SeriesCsvFile,
+    ".parquet": SeriesParquetFile,
+}
+
+
+def _validate_series_files(
+    files: list[SeriesFileToRead], folder: Path
+) -> list[tuple[SeriesFileToRead, Path, type[SeriesCsvFile] | type[SeriesParquetFile]]]:
+    """The extension is the resolved path's, as ``import_network_file`` reads it."""
+    located = []
+    for entry in files:
+        path = validate_path_in_folder(entry["path"], folder)
+        source_type = _SERIES_FILE_SOURCES.get(path.suffix.lower())
+        if source_type is None:
+            raise UnknownSeriesFileTypeError(path, sorted(_SERIES_FILE_SOURCES))
+        located.append((entry, path, source_type))
+    return located
+
+
+def _read_component_names(
+    owner: Project, network: str, version_id: VersionId, declared_types: Sequence[ComponentType]
+) -> dict[str, frozenset[str]]:
+    if not declared_types:
+        return {}
+    request = ColumnsRequest(
+        tuple(
+            TypeColumns(name, frozenset())
+            for name in {declared.name for declared in declared_types}
+        )
+    )
+    try:
+        read = owner.read_component_columns(network, request, version_id=version_id)
+    except VersionNotFoundError as failure:
+        current = owner.get_network_record(network).version.version_id
+        raise StaleVersionError(network, str(version_id), str(current)) from failure
+    return {section.url_token: frozenset(section.names) for section in read.sections}
 
 
 def _build_network_imports() -> NetworkImports:
@@ -785,6 +979,7 @@ def _build_network_imports() -> NetworkImports:
         get_import_store(),
         get_import_staging_space(),
         get_import_executor(),
+        get_scheduled_job_submitter(),
     )
 
 
@@ -825,4 +1020,11 @@ def _build_import_state(current: NetworkImport) -> ImportState:
         if outcome is None or outcome.failure_reason is None
         else str(outcome.failure_reason),
         "detail": None if outcome is None else outcome.detail,
+        "problems": []
+        if outcome is None
+        else [problem.model_dump(mode="json") for problem in outcome.problems],
+        "warnings": []
+        if outcome is None
+        else [warning.model_dump(mode="json") for warning in outcome.warnings],
+        "dropped_warnings": 0 if outcome is None else outcome.dropped_warnings,
     }
