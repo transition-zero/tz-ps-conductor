@@ -283,6 +283,16 @@ Every number this change gives is a count across all MCP users together.
   deployments that share a token can each admit 600 requests in the same minute, and
   Userpilot answers 429 to the rest. A deployment that shares a token must set its own
   budget; nothing here coordinates one.
-- **No test forces the interleaving that `has_handled_every_event` guards against.** The
-  check of the queue and the signal now happen under one lock, and a test for the race it
-  closes would have to stop the worker between two statements.
+- **No test forces the interleavings the lock guards against.** The check of the queue and
+  the signal happen under one lock, and a test for that race would have to stop the worker
+  between two statements. The same holds for the one case the lock does not cover: a worker
+  that takes the oldest event just after a full queue refuses a new one leaves the room it
+  made, so that submit discards one more event than it had to. A full queue already drops
+  events by design, so the extra loss is one event of a burst.
+- **No test drives the relay's own message loop.** `set_client_name_on` is tested, and so are
+  the two helpers it calls, but nothing runs `_run_message_relay` against a server, so a
+  delete of that one call would pass. Such a test needs a fake MCP server and a pair of
+  pipes for the relay's standard streams.
+- **A client name that holds its product word after the fortieth character is cut.** The
+  bridge cuts the name before the server matches it, so the session reads the product and the
+  tool calls read `other`. No client tested so far sends such a name.

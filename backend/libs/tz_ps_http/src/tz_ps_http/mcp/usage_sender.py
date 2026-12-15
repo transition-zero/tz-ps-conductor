@@ -51,7 +51,12 @@ class UsageEndpoint:
 
     @property
     def track_url(self) -> str:
-        return f"{self.url.rstrip('/')}{TRACK_PATH}"
+        """Built from the parsed address: a trailing ``?`` or ``#`` in the configured value
+        would otherwise put the track path in a query or a fragment."""
+        parsed = urllib.parse.urlsplit(self.url)
+        return urllib.parse.urlunsplit(
+            (parsed.scheme, parsed.netloc, f"{parsed.path.rstrip('/')}{TRACK_PATH}", "", "")
+        )
 
 
 class SendingWindow:
@@ -149,8 +154,13 @@ class UsageSender:
             worker = self._worker
             discarded = self._discard_the_queue()
             self._queue.put_nowait(None)
-        if discarded:
-            logger.warning("the stop discarded %s usage events it had not sent", discarded)
+            dropped, self._dropped = self._dropped, 0
+        if dropped:
+            logger.warning(
+                "%s usage events were dropped before the stop, %s of them discarded by it",
+                dropped,
+                discarded,
+            )
         if worker is not None:
             worker.join(STOP_TIMEOUT_SECONDS)
 
@@ -158,8 +168,7 @@ class UsageSender:
         """The caller holds the lock. The count is its own, because the running count holds
         every earlier drop a later event would have logged."""
         discarded = 0
-        while not self._queue.empty():
-            self._discard_oldest()
+        while self._discard_oldest():
             discarded += 1
         return discarded
 
@@ -171,16 +180,18 @@ class UsageSender:
                 self._queue.put_nowait(body)
                 return
             except queue.Full:
-                self._discard_oldest()
+                self._discard_oldest()  # A worker that took one first leaves the room it made.
 
-    def _discard_oldest(self) -> None:
-        """A full queue loses its oldest event, never the tool call's thread."""
+    def _discard_oldest(self) -> bool:
+        """A full queue loses its oldest event, never the tool call's thread. False when the
+        worker took the last one first."""
         try:
             self._queue.get_nowait()
         except queue.Empty:
-            return
+            return False
         self._queue.task_done()
         self._dropped += 1
+        return True
 
     def _run_until_stopped(self) -> None:
         while True:

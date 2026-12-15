@@ -206,9 +206,10 @@ def test_the_middleware_sends_a_session_event_on_initialize(
     # Act
     with TestClient(app) as client:
         _post_to_mcp(client, _build_initialize("claude-code"), "claude-code/1.0")
+        # Inside the lifespan: the stop discards what the worker has not sent.
+        sent = posts.wait_for(1)[0]
 
     # Assert
-    sent = posts.wait_for(1)[0]
     assert sent["event_name"] == "mcp_session_started"
     assert sent["metadata"] == {"client": "claude"}
     assert sent["user_id"] == "server"
@@ -232,9 +233,10 @@ def test_the_session_event_names_the_client_as_one_of_four_values(
     # Act
     with TestClient(app) as client:
         _post_to_mcp(client, _build_initialize(client_name), "unknown-agent")
+        sent = posts.wait_for(1)
 
     # Assert
-    assert posts.wait_for(1)[0]["metadata"] == {"client": expected}
+    assert sent[0]["metadata"] == {"client": expected}
 
 
 def test_a_tool_call_sends_the_tool_the_outcome_the_time_and_the_size(
@@ -636,6 +638,15 @@ def _list_endpoint_urls(urls: Sequence[str]) -> list[str]:
 
 def test_the_track_url_holds_one_slash() -> None:
     assert _list_endpoint_urls(["https://a.example", "https://a.example/"]) == [
+        "https://a.example/v1/track",
+        "https://a.example/v1/track",
+    ]
+
+
+def test_the_track_path_is_not_swallowed_by_a_query_or_a_fragment() -> None:
+    """A trailing ? or # would otherwise put the path in a query or a fragment, and every
+    event would reach the wrong address."""
+    assert _list_endpoint_urls(["https://a.example?", "https://a.example#"]) == [
         "https://a.example/v1/track",
         "https://a.example/v1/track",
     ]
@@ -1050,9 +1061,10 @@ def test_a_tool_call_over_http_names_the_client_from_the_user_agent(
     # Act
     with TestClient(app) as client:
         _post_to_mcp(client, _build_call(0, "list_projects", {}), "cursor/1.0")
+        held = posts.wait_for(1)
 
     # Assert
-    sent = [body for body in posts.wait_for(1) if body["event_name"] == "mcp_tool_called"]
+    sent = [body for body in held if body["event_name"] == "mcp_tool_called"]
     assert sent[0]["metadata"]["client"] == "cursor"
 
 
@@ -1293,7 +1305,7 @@ def test_the_stop_logs_the_events_it_discarded(caplog: pytest.LogCaptureFixture)
         blocked.set()
 
     # Assert
-    assert "the stop discarded 3 usage events" in caplog.text
+    assert "3 usage events were dropped before the stop, 3 of them discarded by it" in caplog.text
 
 
 def test_the_stop_waits_longer_than_one_request_may_take() -> None:
@@ -1379,3 +1391,20 @@ def test_the_endpoint_keeps_the_api_key_out_of_its_own_text() -> None:
 
     # Assert
     assert MARKER not in written
+
+
+def test_the_stop_logs_a_drop_the_rate_limit_made(caplog: pytest.LogCaptureFixture) -> None:
+    """Only the worker logs a window drop, and only when it takes a later event, so a burst
+    the stop follows would otherwise leave no line at all."""
+    # Arrange
+    sender = UsageSender(_ENDPOINT, window=SendingWindow(0, _FrozenClock()))
+    sender.start()
+    sender.submit("mcp_tool_called", {"tool": "list_projects"})
+    _wait_for_the_queue(sender)
+
+    # Act
+    with caplog.at_level("WARNING"):
+        sender.stop()
+
+    # Assert
+    assert "1 usage events were dropped before the stop, 0 of them discarded by it" in caplog.text
