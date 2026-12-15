@@ -129,8 +129,12 @@ DNS-rebinding protection is on. `Host` and `Origin` must be loopback: `127.0.0.1
 `Host` is 421. A page the browser serves from any other origin cannot reach the
 endpoint.
 
-A loopback origin on another port stays accepted (owner, 2026-12-08), so a page served
-from `http://localhost:3000` reaches the endpoint and can write. A page on a loopback
+The Origin check accepts a loopback origin on any port (owner, 2026-12-08). A browser page
+served from one, such as `http://localhost:3000`, can write only when
+`http_server.allowed_origins` names its origin. The endpoint takes a POST only as
+`application/json`, so the browser sends a CORS preflight first, and the server answers
+that preflight with CORS headers only for an origin the list names. The list is empty by
+default. A page on a loopback
 port comes from a program on this machine, and that program can call the endpoint with
 no browser, so a check of the port would stop nothing it cannot do already. The check
 stops only what it can: a page from another site.
