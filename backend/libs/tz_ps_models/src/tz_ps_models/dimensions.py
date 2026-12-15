@@ -4,7 +4,7 @@ import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
-from typing import Any, Final, NamedTuple, NoReturn, Self
+from typing import Any, Final, NamedTuple, NoReturn, Self, override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -47,11 +47,12 @@ class _HeldData(dict[str, tuple[float, ...]]):
     ``NetworkModel.set_dimensions``, which drops the results; a write in place would keep
     them."""
 
-    def _refuse(self, *args: Any, **kwargs: Any) -> NoReturn:
+    @override
+    def update(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise TypeError("a dimension's data cannot change in place; set the dimensions again")
 
-    __setitem__ = __delitem__ = _refuse
-    clear = pop = popitem = setdefault = update = __ior__ = _refuse
+    __setitem__ = __delitem__ = update
+    clear = pop = popitem = setdefault = __ior__ = update
 
     def __hash__(self) -> int:  # type: ignore[override]
         return hash(tuple(sorted(self.items())))
@@ -76,8 +77,16 @@ class NetworkDimension(BaseModel):
 
     @field_validator("data", mode="after")
     @classmethod
-    def _hold_data(cls, data: dict[str, tuple[float, ...]]) -> dict[str, tuple[float, ...]]:
+    def _build_held_data(cls, data: dict[str, tuple[float, ...]]) -> dict[str, tuple[float, ...]]:
         return _HeldData(data)
+
+    @override
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        # pydantic copies without validating, so new data would stay the caller's own dict.
+        if update is not None and "data" in update:
+            held = _HeldData({name: tuple(values) for name, values in update["data"].items()})
+            update = {**update, "data": held}
+        return super().model_copy(update=update, deep=deep)
 
     def find_label(self, key: str) -> DimensionLabel | None:
         return next((label for label in self.labels if label.key == key), None)

@@ -2114,7 +2114,11 @@ class Project:
         ``parent_version_id`` is still current, and it never raises VersionConflictError. A
         replay of ``authored_by`` answers the version it saved."""
         network.validate()
-        self._validate_changed_label_counts(network, name, parent_version_id)
+        try:
+            self._validate_changed_label_counts(network, name, parent_version_id)
+        except InvalidDimensionsError:
+            if not self._holds_version_authored_by(name, authored_by):
+                raise
         return self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             StepSave(network.model, authored_by),
@@ -2128,7 +2132,13 @@ class Project:
         """Leaves ``network`` as it was. A replay of ``authored_by`` answers the version it
         saved; any other holder of ``name`` raises NetworkAlreadyExistsError."""
         network.validate()
-        self._projects.dimension_limits.validate_label_counts(network.dimensions)
+        try:
+            self._projects.dimension_limits.validate_label_counts(network.dimensions)
+        except InvalidDimensionsError:
+            # A name already held takes no write: the add below answers a replay with the
+            # version it saved, and raises for any other holder.
+            if not self._warehouse.networks.exists(NetworkKey(project=self.name, name=name)):
+                raise
         copied = network.model.model_copy()
         copied.project_name = self.name
         copied.name = name
@@ -2236,6 +2246,11 @@ class Project:
         except InvalidDimensionsError:
             if not self._holds_dimensions(network, name, parent_version_id):
                 raise
+
+    def _holds_version_authored_by(self, name: str, authored_by: AuthoringStep) -> bool:
+        if not self._warehouse.networks.exists(NetworkKey(project=self.name, name=name)):
+            return False
+        return any(version.authoring_step == authored_by for version in self.list_versions(name))
 
     def _holds_dimensions(self, network: Network, name: str, version_id: VersionId | None) -> bool:
         key = NetworkKey(project=self.name, name=name)

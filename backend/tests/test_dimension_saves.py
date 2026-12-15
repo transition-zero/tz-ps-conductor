@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 import tz_ps_pypsa
+from tz_ps_datawarehouse import NetworkAlreadyExistsError
 from tz_ps_models import (
     AuthoringStep,
     DimensionLabel,
@@ -109,6 +110,66 @@ def test_a_step_save_above_a_lowered_limit_keeps_the_labels_its_parent_holds() -
     )
 
     # Assert
+    assert len(project.list_versions("n")) == 2
+
+
+def test_a_replay_of_a_save_as_above_a_lowered_limit_answers_the_version_it_saved() -> None:
+    # Arrange
+    saved = _build_project().save_network_as(
+        _build_network("low", "high"), "raised", title="save", authored_by=_STEP
+    )
+    project = _build_project(max_labels=1)
+
+    # Act
+    replayed = project.save_network_as(
+        _build_network("low", "high"), "raised", title="save", authored_by=_STEP
+    )
+
+    # Assert
+    assert replayed.version_id == saved.version_id
+    assert len(project.list_versions("raised")) == 1
+
+
+def test_a_save_as_above_the_limit_onto_a_name_another_step_holds_names_the_holder() -> None:
+    # Arrange
+    _build_project().save_network_as(
+        _build_network("low", "high"), "raised", title="save", authored_by=_STEP
+    )
+    project = _build_project(max_labels=1)
+    other = AuthoringStep(workflow_run_id="other", step_key="save")
+
+    # Act / Assert
+    with pytest.raises(NetworkAlreadyExistsError):
+        project.save_network_as(
+            _build_network("low", "high"), "raised", title="save", authored_by=other
+        )
+    assert len(project.list_versions("raised")) == 1
+
+
+def test_a_replay_of_a_step_save_above_a_lowered_limit_answers_the_version_it_saved() -> None:
+    # Arrange
+    roomy = _build_project()
+    first = roomy.save_network(_build_network("low"), title="first")
+    saved = roomy.save_step_version(
+        _build_network("low", "high"),
+        "n",
+        parent_version_id=first.version_id,
+        title="step",
+        authored_by=_STEP,
+    )
+    project = _build_project(max_labels=1)
+
+    # Act
+    replayed = project.save_step_version(
+        _build_network("low", "high"),
+        "n",
+        parent_version_id=first.version_id,
+        title="step",
+        authored_by=_STEP,
+    )
+
+    # Assert
+    assert replayed.version_id == saved.version_id
     assert len(project.list_versions("n")) == 2
 
 

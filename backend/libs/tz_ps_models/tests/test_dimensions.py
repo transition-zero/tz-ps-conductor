@@ -200,6 +200,19 @@ class TestADimensionCannotChangeInPlace:
 
         assert dimension == _build_scenarios()
 
+    def test_a_copy_given_new_data_holds_it_apart_from_the_mapping_it_was_given(self) -> None:
+        # Arrange
+        weights = {"weight": (0.5, 0.5)}
+
+        # Act
+        copied = _build_scenarios().model_copy(update={"data": weights})
+        weights["weight"] = (0.9, 0.9)
+
+        # Assert
+        assert copied.data == {"weight": (0.5, 0.5)}
+        with pytest.raises(TypeError):
+            copied.data["weight"] = (0.9, 0.9)
+
     def test_equal_dimensions_have_one_hash(self) -> None:
         assert hash(_build_scenarios()) == hash(_build_scenarios())
         assert hash(_build_scenarios()) != hash(_build_scenarios((0.5, 0.5)))
