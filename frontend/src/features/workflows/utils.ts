@@ -7,6 +7,7 @@ import {
 	DOCK_TABS,
 	PYTHON_KEYWORDS,
 	RESERVED_WORKFLOW_NAME,
+	type StepTone,
 	SUGGESTED_WORKFLOW_NAME,
 	WORKFLOW_NAME,
 } from "@/features/workflows/constants";
@@ -191,3 +192,22 @@ export function markShown(showing: EditorShowing, succeeded = true): void {
 	if (showing.cause === "preload") return;
 	shownEditor = succeeded ? editorKey(showing) : undefined;
 }
+
+const TONE_BY_STEP: Record<string, StepTone> = {
+	"workflow.load": "store",
+	"workflow.solve": "link",
+	"workflow.save": "storage-unit",
+};
+
+const TONE_BY_GROUP: Record<string, StepTone> = {
+	Model: "brand",
+	Calculate: "generator",
+};
+
+/** The colour of a step's icon: by its name for load, solve and save, else by its catalog group. */
+export const stepTone = (step: string, group: string | null): StepTone =>
+	(Object.hasOwn(TONE_BY_STEP, step) && TONE_BY_STEP[step]) ||
+	(group !== null &&
+		Object.hasOwn(TONE_BY_GROUP, group) &&
+		TONE_BY_GROUP[group]) ||
+	"faint";
