@@ -41,3 +41,17 @@ def test_a_sum_of_total_timestep_weight_alone_is_refused() -> None:
     # Assert
     assert [refusal.name for refusal in raised.value.refusals] == ["weight_only"]
     assert "`weight_only`" in str(raised.value)
+
+
+@pytest.mark.parametrize("window", ["day", "month"])
+def test_a_window_is_refused_naming_the_window(window: str) -> None:
+    # Arrange
+    model = _load_with_constraint("windowed", f"sum(TechNode.flow_out, over={window}) <= 5")
+
+    # Act
+    with pytest.raises(UnresolvedConstraintsError) as raised:
+        build_compiled_constraints(model)
+
+    # Assert
+    assert [refusal.name for refusal in raised.value.refusals] == ["windowed"]
+    assert f"uses `over={window}`, and Calliope cannot build a window yet" in str(raised.value)

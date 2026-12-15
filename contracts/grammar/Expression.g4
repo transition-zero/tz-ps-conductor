@@ -16,7 +16,11 @@ factor : MINUS factor | NUMBER | LPAR condition RPAR | head (arguments | referen
 
 arguments : LPAR (argument (COMMA argument)*)? RPAR ;
 
-argument : OVER ASSIGN name | condition ;
+argument : OVER ASSIGN window | condition ;
+
+// A size is taken after any name, so that one after a name that takes none is refused with
+// its own message from messages.json.
+window : name (LPAR NUMBER RPAR)? ;
 
 // The grammar takes a condition wherever a value may stand, so that a condition in the wrong
 // place is refused by the check, with a message that says where one belongs. `=` is a
