@@ -141,7 +141,10 @@ class WorkflowRunRequest(BaseModel):
     the stored module does not. ``solve_params`` holds the run's solve params under the name
     that each framework registers. ``project`` and ``workflow_name`` are ``None`` on a run
     that the store held before it recorded them, and ``workflow_version_id`` is ``None``
-    on a run of a workflow that no project stores. ``up_to_step_key`` names the step, the
+    on a run of a workflow that no project stores. ``workflow_first_version_id`` is the
+    first version of that stored workflow, which no rename changes, so it keys the guard of
+    one live run for each stored workflow; it is ``None`` on a run the store held before it
+    recorded it. ``up_to_step_key`` names the step, the
     pass or the loop that the run stops after, and is ``None`` for a run of all its steps.
     ``from_run_id`` and ``from_step_key`` name the earlier run and the step, the pass or the
     loop that a run from a step starts from, and are ``None`` for a run of all its steps.
@@ -156,6 +159,7 @@ class WorkflowRunRequest(BaseModel):
     project: StorableText | None = None
     workflow_name: StorableText | None = None
     workflow_version_id: StorableText | None = None
+    workflow_first_version_id: StorableText | None = None
     code_hash: StorableText
     values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
     steps: tuple[RequiredStep, ...] = ()
@@ -171,13 +175,12 @@ class WorkflowRunRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_a_version_names_its_workflow(self) -> WorkflowRunRequest:
-        """A run of a stored workflow version is guarded by a unique index on the project
-        and the workflow name, and a unique index treats a NULL as distinct, so a version
-        without both would never be guarded."""
         if self.workflow_version_id is not None and None in (self.project, self.workflow_name):
             raise ValueError(
                 "a run that names a workflow version names its project and its workflow too"
             )
+        if self.workflow_first_version_id is not None and self.workflow_version_id is None:
+            raise ValueError("a run that names a workflow's first version names its version too")
         return self
 
 

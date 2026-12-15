@@ -9,6 +9,7 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRunStatus } from "@tz-ps-conductor/sdk/generated/model/workflowRunStatus";
 import {
 	getGetNetworkQueryKey,
@@ -41,13 +42,20 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListWorkflowsMockHandler } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
-import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import { getGetWorkflowQueryKey } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import {
+	getCopyWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { WORKFLOW_RENAMES_CHANNEL } from "@/features/workflows/constants";
+import { saveMutationKey } from "@/features/workflows/use-save-workflow";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -2924,4 +2932,225 @@ test("shows the section when the project has no networks", async () => {
 	// Assert
 	expect(await screen.findByRole("grid", { name: "Workflows" })).toBeVisible();
 	expect(screen.getByRole("heading", { name: "Workflows" })).toBeVisible();
+});
+
+test("renames a workflow from its row", async () => {
+	// Arrange
+	let listed = [storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")];
+	const form: WorkflowForm = { name: "raise-gas", variables: [], steps: [] };
+	const sent: string[] = [];
+	server.use(
+		getListWorkflowsMockHandler(() => ({ items: listed })),
+		getGetWorkflowMockHandler({
+			project: "Aurelia",
+			name: "raise-gas",
+			version: workflowVersion("raise-gas", "2026-12-01T10:00:00Z"),
+			version_count: 1,
+			code: "",
+			workflow: form,
+			unreadable_reason: null,
+		}),
+		getSaveWorkflowMockHandler(async ({ params, request }) => {
+			const body = await request.json();
+			sent.push(`${params.name} as ${body.workflow.name}`);
+			listed = [storedWorkflow(body.workflow.name, "2026-12-02T10:00:00Z")];
+			return {
+				project: "Aurelia",
+				name: body.workflow.name,
+				version: {
+					...workflowVersion(body.workflow.name, "2026-12-02T10:00:00Z"),
+					version_number: 2,
+				},
+				version_count: 2,
+				code: "",
+				workflow: body.workflow,
+				unreadable_reason: null,
+			};
+		}),
+	);
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for raise-gas" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Rename workflow" });
+	const field = within(dialog).getByRole("textbox", { name: "Name" });
+
+	// Act
+	await userEvent.clear(field);
+	await userEvent.type(field, "raise-gas-price");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(await screen.findByText("Workflow renamed")).toBeVisible();
+	expect(sent).toEqual(["raise-gas as raise-gas-price"]);
+	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-gas-price"]));
+	expect(router.state.location.pathname).toBe("/projects/Aurelia");
+});
+
+test("offers no Rename on a row while a save of its workflow is sent", async () => {
+	// Arrange
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	const { queryClient } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	void queryClient
+		.getMutationCache()
+		.build(queryClient, {
+			mutationKey: saveMutationKey("Aurelia", "raise-gas"),
+			mutationFn: () => new Promise<never>(() => {}),
+		})
+		.execute(undefined);
+
+	// Act
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for raise-gas" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("offers no Rename on an unsaved row while its first save is sent", async () => {
+	// Arrange
+	serveWorkflows([]);
+	await draftWorkflow("sweep");
+	const { queryClient } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	void queryClient
+		.getMutationCache()
+		.build(queryClient, {
+			mutationKey: saveMutationKey("Aurelia", "sweep"),
+			mutationFn: () => new Promise<never>(() => {}),
+		})
+		.execute(undefined);
+
+	// Act
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for sweep" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("offers Open, Rename and Discard on an unsaved row", async () => {
+	// Arrange
+	serveWorkflows([]);
+	await draftWorkflow("sweep");
+	await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+
+	// Act
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for sweep" }),
+	);
+
+	// Assert
+	const items = await screen.findAllByRole("menuitem");
+	expect(items.map((item) => item.textContent)).toEqual([
+		"Open",
+		"Rename…",
+		"Discard",
+	]);
+});
+
+test("makes a copy from a row", async () => {
+	// Arrange
+	const form: WorkflowForm = { name: "raise-gas", variables: [], steps: [] };
+	const head = {
+		project: "Aurelia",
+		name: "raise-gas",
+		version: workflowVersion("raise-gas", "2026-12-01T10:00:00Z"),
+		version_count: 1,
+		code: "",
+		workflow: form,
+		unreadable_reason: null,
+	};
+	const sent: (string | null)[] = [];
+	serveWorkflows([storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")]);
+	server.use(
+		getGetWorkflowMockHandler(({ params }) =>
+			params.name === "raise-gas"
+				? head
+				: {
+						...head,
+						name: params.name,
+						version: workflowVersion(params.name, "2026-12-02T10:00:00Z"),
+						workflow: { ...form, name: params.name },
+					},
+		),
+		getCopyWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push(request.headers.get("If-Match"));
+			return {
+				...head,
+				name: body.name,
+				version: workflowVersion(body.name, "2026-12-02T10:00:00Z"),
+				workflow: { ...form, name: body.name },
+			};
+		}),
+	);
+	const { router } = await openPage();
+	await screen.findByRole("grid", { name: "Workflows" });
+	await userEvent.click(
+		workflowsGrid().getByRole("button", { name: "Actions for raise-gas" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Make a copy…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Make a copy of raise-gas",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue(
+			"raise-gas-copy",
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Make a copy" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Copy saved")).toBeVisible();
+	expect(sent).toEqual(['"raise-gas-v1"']);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Aurelia/workflows/raise-gas-copy",
+		),
+	);
+});
+
+test("lists a workflow renamed in another window under its new name", async () => {
+	// Arrange
+	let listed = [storedWorkflow("raise-gas", "2026-12-01T10:00:00Z")];
+	server.use(getListWorkflowsMockHandler(() => ({ items: listed })));
+	const { queryClient } = await openPage();
+	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-gas"]));
+	queryClient.setQueryData(getGetWorkflowQueryKey("Aurelia", "raise-gas"), {});
+	const otherWindow = new BroadcastChannel(WORKFLOW_RENAMES_CHANNEL);
+	onTestFinished(() => otherWindow.close());
+
+	// Act
+	listed = [storedWorkflow("raise-gas-price", "2026-12-02T10:00:00Z")];
+	otherWindow.postMessage({
+		project: "Aurelia",
+		from: "raise-gas",
+		to: "raise-gas-price",
+		isDraft: false,
+	});
+
+	// Assert
+	await waitFor(() => expect(workflowRowNames()).toEqual(["raise-gas-price"]));
+	expect(
+		queryClient.getQueryData(getGetWorkflowQueryKey("Aurelia", "raise-gas")),
+	).toBeUndefined();
 });

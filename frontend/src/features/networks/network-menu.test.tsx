@@ -387,7 +387,7 @@ test("a rename holds its dialog open until the server accepts it, then renames t
 
 	// Assert
 	await waitFor(() =>
-		expect(dialog.getByRole("button", { name: "Rename" })).toBeDisabled(),
+		expect(dialog.getByRole("button", { name: "Renaming…" })).toBeDisabled(),
 	);
 	expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
 	expect(

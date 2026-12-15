@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from itertools import batched
 from typing import Final
 
-from sqlalchemy import Connection, Update
+from sqlalchemy import Connection, FromClause, String, Update, func, literal, select
 from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
@@ -51,10 +51,23 @@ from tz_ps_datawarehouse.workflow_run_store import (
 
 logger = logging.getLogger(__name__)
 
+
+def _build_version_names(names_json: str, name: str) -> FromClause:
+    # Materialized, SQLite indexes the rows once; inlined, it reads the whole JSON again for
+    # each run it joins.
+    entries = func.json_each(literal(names_json, String)).table_valued("key", "value")
+    return (
+        select(entries.c.key.label("version_id"), entries.c.value.label("name"))
+        .cte(name)
+        .prefix_with("MATERIALIZED")
+    )
+
+
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_RUN_SAVES),
     serialize_time,
     build_sqlite_insert,
+    _build_version_names,
 )
 
 # A step row binds 10 values, and SQLite before 3.32 takes 999 in one statement.

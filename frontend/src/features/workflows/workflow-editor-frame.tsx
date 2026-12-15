@@ -18,6 +18,7 @@ import {
 } from "@/features/workflows/constants";
 import { findNode } from "@/features/workflows/form";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
+import { useFollowWorkflowRename } from "@/features/workflows/use-follow-workflow-rename";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
 import { useShownWorkflow } from "@/features/workflows/use-shown-workflow";
 import { useViewedForm } from "@/features/workflows/use-viewed-form";
@@ -53,6 +54,10 @@ import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
 import { WorkflowOutputPane } from "@/features/workflows/workflow-output-pane";
 import { WorkflowProblemsProvider } from "@/features/workflows/workflow-problems-provider";
+import {
+	forgetRenamesFollowedTo,
+	isFollowedRename,
+} from "@/features/workflows/workflow-renames";
 import { WorkflowRunBanner } from "@/features/workflows/workflow-run-banner";
 import { WorkflowRunProvider } from "@/features/workflows/workflow-run-provider";
 import { WorkflowRunSteps } from "@/features/workflows/workflow-run-steps";
@@ -78,20 +83,41 @@ export function WorkflowEditorFrame() {
 		select: (context) => context.opens,
 	});
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	useFollowWorkflowRename(project, workflow, opens);
 	const isHandedOver = useWorkflowSaved(
 		(state) => handoverOf(state.handovers, project, workflow) !== undefined,
 	);
 	const body = JSON.stringify([project, workflow, opens]);
 	// A create opens its stored workflow in the same editor, so nothing being typed is lost.
-	const [mounted, setMounted] = useState({ body, key: body, isHandedOver });
+	// A count, not the body: a name a rename left can open another workflow, whose body
+	// would then match the key the followed editor kept.
+	const [mounted, setMounted] = useState({ body, key: 0, isHandedOver });
 	if (mounted.body !== body) {
 		const isCreated =
 			mounted.isHandedOver &&
 			opens === "stored" &&
 			mounted.body === JSON.stringify([project, workflow, "draft"]);
-		setMounted({ body, key: isCreated ? mounted.key : body, isHandedOver });
+		// A rename keeps the editor too, so the run it shows keeps its passes and outputs.
+		const [, was] = JSON.parse(mounted.body) as [string, string, string];
+		const isRenamed =
+			mounted.body === JSON.stringify([project, was, opens]) &&
+			isFollowedRename({
+				project,
+				from: was,
+				to: workflow,
+				isDraft: opens === "draft",
+			});
+		setMounted({
+			body,
+			key: isCreated || isRenamed ? mounted.key : mounted.key + 1,
+			isHandedOver,
+		});
 	} else if (isHandedOver && !mounted.isHandedOver)
 		setMounted({ ...mounted, isHandedOver });
+	useEffect(
+		() => forgetRenamesFollowedTo(project, workflow, opens === "draft"),
+		[project, workflow, opens],
+	);
 	useEffect(
 		() => () => {
 			const { handovers, forget, endHandover } = useWorkflowSaved.getState();
@@ -275,6 +301,9 @@ function EditorBody({
 						draftForm={form}
 						isReadOnly={isReadOnly}
 						viewedRun={view.kind === "run" ? { step: marked } : undefined}
+						viewedVersionId={
+							view.kind === "version" ? view.versionId : undefined
+						}
 					/>
 					{opens === "stored" && !isReadOnly && (
 						<WorkflowNewerVersionBanner project={project} workflow={workflow} />

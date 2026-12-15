@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 from itertools import batched
 from typing import Final
 
-from sqlalchemy import Update
+from sqlalchemy import FromClause, Text, Update, cast, func, literal, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as build_postgresql_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -60,10 +61,18 @@ def _serialize_time(at: datetime) -> datetime:
     return at
 
 
+def _build_version_names(names_json: str, name: str) -> FromClause:
+    entries = func.jsonb_each_text(cast(literal(names_json, Text), JSONB)).table_valued(
+        "key", "value"
+    )
+    return select(entries.c.key.label("version_id"), entries.c.value.label("name")).subquery(name)
+
+
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS, WORKFLOW_RUN_SAVES),
     _serialize_time,
     build_postgresql_insert,
+    _build_version_names,
 )
 
 # asyncpg takes at most 32,767 parameters in one statement, and a step row takes ten.

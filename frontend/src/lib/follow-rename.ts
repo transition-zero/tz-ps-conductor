@@ -18,7 +18,12 @@ export function useFollowRename() {
 	const router = useRouter();
 	const navigate = useNavigate();
 
-	return async (from: LinkOptions, to: LinkOptions, onFollow?: () => void) => {
+	return async (
+		from: LinkOptions,
+		to: LinkOptions,
+		onFollow?: () => void,
+		ignoreBlocker = false,
+	) => {
 		const old = router.buildLocation(from).pathname.split("/");
 		const { pathname, searchStr, hash } = router.state.location;
 		const here = pathname.split("/");
@@ -34,6 +39,7 @@ export function useFollowRename() {
 		await navigate({
 			href: `${publicHref}${rest.join("")}${searchStr}${hash && `#${hash}`}`,
 			replace: true,
+			ignoreBlocker,
 		});
 	};
 }

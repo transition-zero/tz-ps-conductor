@@ -54,17 +54,28 @@ export const Route = createFileRoute(
 			markShown(showing);
 			return { opens: "draft" };
 		}
+		// A draft's address left on the stored workflow would have the editor taken for the
+		// draft's, so it opens at the stored workflow's own.
+		const opensStored = () => {
+			if (search.draft)
+				throw redirect({
+					to: "/projects/$project/workflows/$workflow",
+					params,
+					search: { ...search, draft: undefined },
+					replace: true,
+				});
+			return { opens: "stored" as const };
+		};
 		const capabilities = await queryClient
 			.query(capabilitiesQuery)
 			.catch(() => undefined);
-		if (!workflowsAvailable(capabilities)) return { opens: "stored" };
+		if (!workflowsAvailable(capabilities)) return opensStored();
 		try {
 			await queryAgainIfCancelled(queryClient, {
 				...storedWorkflowQueryOptions(project, workflow),
 				staleTime: readsAgain(showing) ? 0 : "static",
 			});
-			markShown(showing);
-			return { opens: "stored" };
+			markShown({ ...showing, draft: false });
 		} catch (error) {
 			markShown(showing, false);
 			if (!isApiNotFound(error)) throw error;
@@ -78,6 +89,7 @@ export const Route = createFileRoute(
 				});
 			throw notFound();
 		}
+		return opensStored();
 	},
 	component: WorkflowEditorFrame,
 	pendingComponent: WorkflowEditorSkeleton,

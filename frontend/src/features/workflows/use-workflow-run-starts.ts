@@ -48,6 +48,7 @@ export const useWorkflowRunStarts = create<{
 	retire: (sent: string) => void;
 	keptFor: (project: string, name: string) => [string, Kept][];
 	forget: (read: [string, Kept][]) => void;
+	forgetWorkflow: (project: string, name: string) => void;
 }>((set, get) => ({
 	asking: {},
 	editing: {},
@@ -96,6 +97,11 @@ export const useWorkflowRunStarts = create<{
 		Object.entries(get().keys).filter(([sent]) => {
 			const [held, heldName] = JSON.parse(sent);
 			return held === project && heldName === name;
+		}),
+	forgetWorkflow: (project, name) =>
+		set(({ asking }) => {
+			const { [startsKey(project, name)]: _, ...rest } = asking;
+			return { asking: rest };
 		}),
 	forget: (read) => {
 		if (read.length === 0) return;

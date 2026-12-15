@@ -377,3 +377,74 @@ test("leaves the stored folds as another window wrote them when an old version i
 	).toBe(true);
 	expect(localStorage.getItem(FOLDS_STORAGE_KEY)).toBe(written);
 });
+
+test("moves a workflow's folds to its new name", () => {
+	// Arrange
+	const { setFolded } = useWorkflowFolds.getState();
+	setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
+	setFolded(
+		{ project: "Demo", name: "raise-gas", version: "v6" },
+		["raise-loop"],
+		true,
+	);
+
+	// Act
+	useWorkflowFolds.getState().moveFolds("Demo", "raise-gas", "raise-gas-price");
+
+	// Assert
+	const { folds } = useWorkflowFolds.getState();
+	const stored = JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}");
+	for (const held of [folds, stored]) {
+		expect(
+			isFoldedIn(
+				held,
+				{ project: "Demo", name: "raise-gas-price" },
+				"raise-loop",
+			),
+		).toBe(true);
+		expect(
+			isFoldedIn(held, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+		).toBe(false);
+	}
+	expect(
+		isFoldedIn(
+			folds,
+			{ project: "Demo", name: "raise-gas", version: "v6" },
+			"raise-loop",
+		),
+	).toBe(false);
+});
+
+test("keeps a move the browser would not store when another workflow's folds change", () => {
+	// Arrange
+	const { setFolded } = useWorkflowFolds.getState();
+	setFolded({ project: "Demo", name: "raise-gas" }, ["raise-loop"], true);
+	const setItem = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementationOnce(() => {
+			throw new Error("QuotaExceededError");
+		});
+	useWorkflowFolds.getState().moveFolds("Demo", "raise-gas", "raise-gas-price");
+	setItem.mockRestore();
+
+	// Act
+	setFolded({ project: "Demo", name: "other" }, ["loop"], true);
+
+	// Assert
+	const { folds } = useWorkflowFolds.getState();
+	for (const held of [
+		folds,
+		JSON.parse(localStorage.getItem(FOLDS_STORAGE_KEY) ?? "{}"),
+	]) {
+		expect(
+			isFoldedIn(
+				held,
+				{ project: "Demo", name: "raise-gas-price" },
+				"raise-loop",
+			),
+		).toBe(true);
+		expect(
+			isFoldedIn(held, { project: "Demo", name: "raise-gas" }, "raise-loop"),
+		).toBe(false);
+	}
+});

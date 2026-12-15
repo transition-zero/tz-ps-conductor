@@ -67,7 +67,23 @@ interface WorkflowDrafts {
 		found?: string,
 	) => Promise<boolean>;
 	moveProject: (from: string, to: string) => Promise<void>;
+	// The slot of `from` becomes `to`'s, its form named `to` and its undo history ended. Its
+	// base becomes `onto.to` when it was `onto.from`. "kept" when `to` already holds the slot,
+	// this tab's unwritten edits to it included, unless `replaces` answers true for that
+	// slot, which drops it; "none" when `from` holds none, whose undo history then ends too,
+	// and `to`'s slot is dropped when `replaces` answers true for it.
+	// Rejects, changing nothing, when the browser refuses it.
+	moveWorkflow: (
+		project: string,
+		from: string,
+		to: string,
+		slot: DraftSlot,
+		onto?: { from: string; to: string },
+		replaces?: (held: WorkflowDraft) => boolean,
+	) => Promise<"moved" | "kept" | "none">;
 	dropProject: (project: string) => Promise<void>;
+	// Ends the undo history this tab holds for the slot, for a name the slot has left.
+	endHistory: (project: string, name: string, slot: DraftSlot) => void;
 	// In memory only, by `historyKey`: the undo history ends with the tab.
 	history: Record<string, DraftHistory>;
 	// The slots this tab has changed since it last wrote them, by `historyKey`.
@@ -912,6 +928,98 @@ export const useWorkflowDrafts = create<WorkflowDrafts>()(
 							undone: withoutProject(undone, from),
 						});
 						publish(moved);
+					});
+				},
+				moveWorkflow: async (
+					project,
+					from,
+					to,
+					slot,
+					onto,
+					replaces = () => false,
+				) => {
+					await get().flush();
+					return underLock(() => {
+						const fromKey = historyKey(project, from, slot);
+						const toKey = historyKey(project, to, slot);
+						const { drafts: inMemory, unwritten, cleanups, fallbacks } = get();
+						const fromStorage = latestDrafts(inMemory);
+						const still = pending(fromStorage, unwritten, cleanups, fallbacks);
+						const drafts = withUnwritten(
+							fromStorage,
+							inMemory,
+							Object.fromEntries(
+								[fromKey, toKey]
+									.filter((key) => Object.hasOwn(still.unwritten, key))
+									.map((key) => [key, true]),
+							),
+							still.restored,
+						);
+						const moving = workflowDraftOf(drafts, project, from, slot);
+						const held = workflowDraftOf(drafts, project, to, slot);
+						const dropped = <T>(record: Record<string, T>) =>
+							without(without(record, fromKey), toKey);
+						const forget = () => {
+							const state = get();
+							set({
+								history: dropped(state.history),
+								unwritten: dropped(state.unwritten),
+								cleanups: dropped(state.cleanups),
+								fallbacks: dropped(state.fallbacks),
+								undone: dropped(state.undone),
+								revisions: dropped(state.revisions),
+							});
+						};
+						if (from === to) {
+							publish(drafts);
+							return "none";
+						}
+						if (moving === undefined) {
+							get().endHistory(project, from, slot);
+							if (held === undefined || !replaces(held)) {
+								publish(drafts);
+								return "none";
+							}
+							const cleared = stored(
+								withSlot(drafts, project, to, slot, undefined),
+							);
+							forget();
+							publish(cleared);
+							return "none";
+						}
+						if (held !== undefined && !replaces(held)) {
+							publish(drafts);
+							return "kept";
+						}
+						const baseVersionId =
+							onto !== undefined && moving.baseVersionId === onto.from
+								? onto.to
+								: moving.baseVersionId;
+						const moved = stored(
+							withSlot(
+								withSlot(drafts, project, from, slot, undefined),
+								project,
+								to,
+								slot,
+								{
+									form: { ...moving.form, name: to },
+									edits: moving.edits,
+									...(baseVersionId !== undefined && { baseVersionId }),
+								},
+							),
+						);
+						forget();
+						publish(moved);
+						return "moved";
+					});
+				},
+				endHistory: (project, name, slot) => {
+					const key = historyKey(project, name, slot);
+					const { history, undone, revisions } = get();
+					set({
+						history: without(history, key),
+						undone: without(undone, key),
+						revisions: without(revisions, key),
 					});
 				},
 				dropProject: async (project) => {

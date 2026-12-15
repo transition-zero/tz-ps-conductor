@@ -4681,7 +4681,9 @@ components:
         id: {type: string}
         name:
           type: [string, 'null']
-          description: The name of the workflow, as the notebook gave it.
+          description: >-
+            The name the run's stored workflow has now; for a run of no stored version, the
+            name it started with.
         project:
           type: [string, 'null']
           description: >-
@@ -5038,7 +5040,9 @@ components:
         id: {type: string}
         name:
           type: [string, 'null']
-          description: The name of the workflow, as the notebook gave it.
+          description: >-
+            The name the run's stored workflow has now; for a run of no stored version, the
+            name it started with.
         project:
           type: [string, 'null']
           description: >-
@@ -10834,7 +10838,10 @@ paths:
         One page of the workflow runs that name the project, newest first. A run keeps
         the project name that it started with. So a name that the server holds no project
         for, such as the old name of a renamed project, lists the runs that name it, and
-        is not a 404. A run that names no project is in no list.
+        is not a 404. A run that names no project is in no list. A run of a version of a
+        stored workflow reads under the name that workflow has now, in `name` and for
+        `workflow`, so a renamed workflow keeps its runs. Any other run reads under the
+        name it started with.
       parameters:
         - name: workflow
           in: query
@@ -10869,6 +10876,7 @@ paths:
         workflow is in no workflow. As for list_workflow_runs, a name that the server
         holds no project for lists the workflows of the runs that name it, and is not a
         404; it stores no workflow, so every item of such a listing has a `latest_run`.
+        A run names its workflow as list_workflow_runs reads it.
       responses:
         '200':
           description: The workflows of the project.

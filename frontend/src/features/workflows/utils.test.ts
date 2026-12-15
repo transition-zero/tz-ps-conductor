@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { workflowExpressionNetwork } from "@/features/workflows/utils";
+import {
+	suggestCopyName,
+	workflowExpressionNetwork,
+} from "@/features/workflows/utils";
 import { RAISE_GAS } from "@/test/workflows";
 
 test.each([
@@ -24,3 +27,16 @@ test.each([
 		expect(network?.version_id).toBe(version);
 	},
 );
+
+test("suggests a copy's name, then the next free one", () => {
+	// Act
+	const first = suggestCopyName("raise-gas", new Set(["raise-gas"]));
+	const next = suggestCopyName(
+		"raise-gas",
+		new Set(["raise-gas", "raise-gas-copy", "raise-gas-copy-2"]),
+	);
+
+	// Assert
+	expect(first).toBe("raise-gas-copy");
+	expect(next).toBe("raise-gas-copy-3");
+});

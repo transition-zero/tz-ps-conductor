@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
     ExecutorHeartbeatStore,
@@ -23,6 +24,12 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     IDEMPOTENCY_KEY_BYTES,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
+    PostgresqlWorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+    SqliteWorkflowRunStore,
 )
 from tz_ps_models import (
     NetworkRef,
@@ -698,7 +705,12 @@ def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_i
 
 
 _STORED = _REQUEST.model_copy(
-    update={"project": "Demo", "workflow_name": "raise-gas", "workflow_version_id": "c41d07"}
+    update={
+        "project": "Demo",
+        "workflow_name": "raise-gas",
+        "workflow_version_id": "c41d07",
+        "workflow_first_version_id": "a07e11",
+    }
 )
 
 
@@ -784,7 +796,7 @@ def test_a_live_run_of_another_workflow_of_the_project_is_not_refused(
     _create_stored(store, "first")
 
     # Act
-    _create_stored(store, "second", workflow_name="price-check")
+    _create_stored(store, "second", workflow_name="price-check", workflow_first_version_id="b19f02")
 
     # Assert
     assert store.get("second").status is WorkflowRunStatus.QUEUED
@@ -797,7 +809,7 @@ def test_a_live_run_of_the_same_workflow_name_in_another_project_is_not_refused(
     _create_stored(store, "first")
 
     # Act
-    _create_stored(store, "second", project="Other")
+    _create_stored(store, "second", project="Other", workflow_first_version_id="b19f02")
 
     # Assert
     assert store.get("second").status is WorkflowRunStatus.QUEUED
@@ -805,10 +817,94 @@ def test_a_live_run_of_the_same_workflow_name_in_another_project_is_not_refused(
 
 def test_a_run_that_names_no_workflow_version_takes_no_guard(store: WorkflowRunStore) -> None:
     # Arrange
-    _create_stored(store, "first", workflow_version_id=None)
+    _create_stored(store, "first", workflow_version_id=None, workflow_first_version_id=None)
 
     # Act
-    _create_stored(store, "second", workflow_version_id=None)
+    _create_stored(store, "second", workflow_version_id=None, workflow_first_version_id=None)
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_live_run_holds_its_stored_workflow_against_a_start_under_a_new_name(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        _create_stored(
+            store, "second", workflow_name="raise-gas-price", workflow_version_id="d52e18"
+        )
+
+    # Assert
+    assert refused.value.run_id == "first"
+
+
+def test_a_live_run_does_not_hold_another_stored_workflow_that_took_its_name(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    _create_stored(
+        store, "second", workflow_version_id="d52e18", workflow_first_version_id="b19f02"
+    )
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_run_of_a_stored_version_that_names_no_first_version_takes_no_guard(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first", workflow_first_version_id=None)
+
+    # Act
+    _create_stored(store, "second", workflow_first_version_id=None)
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+@pytest.fixture
+def first_run_write_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuses the first write of a run row with a constraint failure, as a write that lost
+    a race to a run that has since ended would be."""
+    refused = IntegrityError("INSERT INTO workflow_runs", {}, Exception("refused"))
+    sqlite_write = SqliteWorkflowRunStore._write_the_run_row
+    postgresql_write = PostgresqlWorkflowRunStore._write_the_run_row
+    calls = []
+
+    def write_sqlite(self: SqliteWorkflowRunStore, *args: Any) -> None:
+        calls.append(args)
+        if len(calls) == 1:
+            raise refused
+        sqlite_write(self, *args)
+
+    async def write_postgresql(self: PostgresqlWorkflowRunStore, *args: Any) -> None:
+        calls.append(args)
+        if len(calls) == 1:
+            raise refused
+        await postgresql_write(self, *args)
+
+    monkeypatch.setattr(SqliteWorkflowRunStore, "_write_the_run_row", write_sqlite)
+    monkeypatch.setattr(PostgresqlWorkflowRunStore, "_write_the_run_row", write_postgresql)
+
+
+def test_a_refused_write_of_a_run_that_names_no_first_version_is_not_taken_for_a_live_run(
+    store: WorkflowRunStore,
+    write_workflow_run_row: Callable[[dict[str, Any]], None],
+    first_run_write_refused: None,
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("notebook", "raise-gas", 0))
+
+    # Act
+    _create_stored(store, "second", workflow_version_id=None, workflow_first_version_id=None)
 
     # Assert
     assert store.get("second").status is WorkflowRunStatus.QUEUED
@@ -835,6 +931,45 @@ def test_two_creates_at_one_time_for_one_stored_workflow_make_one_run(
     # Assert
     assert len(created) == 1
     assert [run.run_id for run in store.list(_DEMO)] == created
+
+
+@pytest.mark.parametrize("ended", [WorkflowRunStatus.SUCCEEDED, WorkflowRunStatus.CANCELLED])
+def test_a_filter_of_live_runs_keeps_the_queued_and_the_running_runs_and_no_ended_one(
+    store: WorkflowRunStore,
+    write_workflow_run_row: Callable[[dict[str, Any]], None],
+    ended: WorkflowRunStatus,
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("queued", "raise-gas", 0))
+    running = {**_build_workflow_row("running", "raise-gas", 1), "status": "running"}
+    write_workflow_run_row(running)
+    write_workflow_run_row({**_build_workflow_row("ended", "raise-gas", 2), "status": ended.value})
+    live = WorkflowRunFilter(project="Demo", is_live=True)
+
+    # Act
+    listed = store.list(live)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["running", "queued"]
+    assert store.read_count(live) == 2
+
+
+def test_a_filter_without_a_first_version_keeps_the_runs_that_name_none(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("legacy", "raise-gas", 0))
+    write_workflow_run_row(
+        {**_build_workflow_row("first", "raise-gas", 1), "workflow_first_version_id": "a07e11"}
+    )
+    legacy = WorkflowRunFilter(is_without_first_version=True)
+
+    # Act
+    listed = store.list(legacy)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["legacy"]
+    assert store.read_count(legacy) == 1
 
 
 _RAISE_GAS_IN_DEMO = WorkflowRunFilter(project="Demo", workflow_name="raise-gas")
@@ -871,6 +1006,181 @@ def test_the_count_of_the_runs_of_one_workflow_holds_every_window(
     # Assert
     assert count == 2
     assert [run.run_id for run in store.list(_RAISE_GAS_IN_DEMO, offset=1, limit=1)] == ["raise-1"]
+
+
+_RENAMED_IN_DEMO = {"v1": "raise-gas-price", "v2": "raise-gas-price", "v9": "price-check"}
+
+
+def _write_runs_of_a_renamed_workflow(write_row: Callable[[dict[str, Any]], None]) -> None:
+    write_row({**_build_workflow_row("before", "raise-gas", 0), "workflow_version_id": "v1"})
+    write_row(_build_workflow_row("notebook", "raise-gas", 1))
+    write_row({**_build_workflow_row("after", "raise-gas-price", 2), "workflow_version_id": "v2"})
+    write_row({**_build_workflow_row("price", "price-check", 3), "workflow_version_id": "v9"})
+    write_row({**_build_workflow_row("gone", "raise-gas", 4), "workflow_version_id": "v0"})
+
+
+def test_a_run_of_a_stored_version_reads_under_the_name_its_workflow_has_now(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_renamed_workflow(write_workflow_run_row)
+    renamed = WorkflowRunFilter(
+        project="Demo", workflow_name="raise-gas-price", workflow_names_by_version=_RENAMED_IN_DEMO
+    )
+
+    # Act
+    listed = store.list(renamed)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["after", "before"]
+    assert store.read_count(renamed) == 2
+
+
+def test_a_name_a_stored_workflow_left_keeps_the_runs_of_no_stored_version(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_renamed_workflow(write_workflow_run_row)
+    left = WorkflowRunFilter(
+        project="Demo", workflow_name="raise-gas", workflow_names_by_version=_RENAMED_IN_DEMO
+    )
+
+    # Act
+    listed = store.list(left)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["gone", "notebook"]
+    assert store.read_count(left) == 2
+
+
+def test_the_latest_run_of_each_workflow_reads_under_the_name_it_has_now(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_renamed_workflow(write_workflow_run_row)
+    write_workflow_run_row(
+        {**_build_workflow_row("late", "raise-gas", 5), "workflow_version_id": "v1"}
+    )
+    latest = WorkflowRunFilter(
+        project="Demo", is_latest_of_each_workflow=True, workflow_names_by_version=_RENAMED_IN_DEMO
+    )
+
+    # Act
+    listed = store.list(latest)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["late", "gone", "price"]
+
+
+# More versions than either database takes bound values in one statement, at one value each.
+_MANY_VERSIONS = {f"v{number}": "raise-gas-price" for number in range(40_000)}
+
+
+def _write_runs_of_a_workflow_with_many_versions(
+    write_row: Callable[[dict[str, Any]], None],
+) -> None:
+    write_row({**_build_workflow_row("before", "raise-gas", 0), "workflow_version_id": "v1"})
+    write_row(_build_workflow_row("notebook", "raise-gas", 1))
+    write_row(
+        {**_build_workflow_row("after", "raise-gas-price", 2), "workflow_version_id": "v39999"}
+    )
+
+
+def test_the_runs_of_a_workflow_with_more_versions_than_a_statement_binds_are_listed(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_workflow_with_many_versions(write_workflow_run_row)
+    renamed = WorkflowRunFilter(
+        project="Demo", workflow_name="raise-gas-price", workflow_names_by_version=_MANY_VERSIONS
+    )
+
+    # Act
+    listed = store.list(renamed)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["after", "before"]
+    assert store.read_count(renamed) == 2
+
+
+def test_a_filter_of_versions_keeps_the_runs_of_those_versions_under_any_project_name(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(
+        {**_build_workflow_row("demo", "raise-gas", 0), "workflow_version_id": "v1"}
+    )
+    write_workflow_run_row(
+        {
+            **_build_workflow_row("renamed", "raise-gas", 1),
+            "project": "Other",
+            "workflow_version_id": "v2",
+        }
+    )
+    write_workflow_run_row(
+        {**_build_workflow_row("price", "price-check", 2), "workflow_version_id": "v9"}
+    )
+    write_workflow_run_row(_build_workflow_row("notebook", "raise-gas", 3))
+    versions = WorkflowRunFilter(workflow_version_ids=frozenset({"v1", "v2"}))
+
+    # Act
+    listed = store.list(versions)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["renamed", "demo"]
+    assert store.read_count(versions) == 2
+    assert store.list(WorkflowRunFilter(workflow_version_ids=frozenset())) == []
+
+
+def test_a_filter_of_names_and_versions_together_keeps_the_runs_of_both(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_renamed_workflow(write_workflow_run_row)
+    both = WorkflowRunFilter(
+        project="Demo",
+        workflow_name="raise-gas-price",
+        workflow_names_by_version=_RENAMED_IN_DEMO,
+        workflow_version_ids=frozenset({"v1", "v9"}),
+    )
+
+    # Act
+    listed = store.list(both)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["before"]
+    assert store.read_count(both) == 1
+
+
+def test_a_filter_of_more_versions_than_a_statement_binds_keeps_their_runs(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_workflow_with_many_versions(write_workflow_run_row)
+    versions = WorkflowRunFilter(workflow_version_ids=frozenset(_MANY_VERSIONS))
+
+    # Act
+    listed = store.list(versions)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["after", "before"]
+
+
+def test_the_latest_runs_of_workflows_with_more_versions_than_a_statement_binds_are_listed(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    _write_runs_of_a_workflow_with_many_versions(write_workflow_run_row)
+    latest = WorkflowRunFilter(
+        project="Demo", is_latest_of_each_workflow=True, workflow_names_by_version=_MANY_VERSIONS
+    )
+
+    # Act
+    listed = store.list(latest)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["after", "notebook"]
+    assert store.read_count(latest) == 2
 
 
 def test_a_second_run_with_one_id_is_refused_though_the_workflow_has_a_live_run(
@@ -1117,6 +1427,32 @@ def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_
 
     # Assert
     assert retried == created
+
+
+def test_a_retry_under_a_key_after_a_rename_of_its_stored_workflow_answers_the_first_run(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    created = store.create(_RUN, _STORED, executor_id="executor-1", idempotency_key=_KEY)
+    renamed = _STORED.model_copy(update={"workflow_name": "raise-gas-price"})
+
+    # Act
+    retried = store.create("another", renamed, executor_id="executor-1", idempotency_key=_KEY)
+
+    # Assert
+    assert retried == created
+
+
+def test_a_retry_under_a_key_of_another_stored_workflow_under_its_name_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _STORED, executor_id="executor-1", idempotency_key=_KEY)
+    replacement = _STORED.model_copy(update={"workflow_first_version_id": "b19f02"})
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        store.create("another", replacement, executor_id="executor-1", idempotency_key=_KEY)
 
 
 _NOW = 1_800_000_000.0
@@ -1515,6 +1851,58 @@ def _build_save(step_key: str, name: str, run_id: str = _RUN) -> SavedStepOutput
         network=NetworkRef(project="Demo", name=name, version_id=VersionId("3f2c")),
         saved_at=_STARTED,
     )
+
+
+def test_a_save_of_a_stored_version_reads_under_the_name_its_workflow_has_now(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    for run_id in ("before", "notebook"):
+        _end_run(store, run_id)
+    renamed = _build_save("solve", "data-centre-160", run_id="before").model_copy(
+        update={"workflow_name": "raise-gas", "workflow_version_id": "v1"}
+    )
+    notebook = _build_save("solve", "data-centre-170", run_id="notebook").model_copy(
+        update={"workflow_name": "raise-gas"}
+    )
+    for saved in (renamed, notebook):
+        store.record_saved_step_output(saved)
+
+    # Act
+    listed = {
+        name: store.list_saved_step_outputs(
+            SavedStepOutputFilter(
+                project="Demo", workflow_name=name, workflow_names_by_version=_RENAMED_IN_DEMO
+            )
+        )
+        for name in ("raise-gas-price", "raise-gas")
+    }
+
+    # Assert
+    assert listed == {"raise-gas-price": [renamed], "raise-gas": [notebook]}
+
+
+def test_the_saves_of_a_workflow_with_more_versions_than_a_statement_binds_are_listed(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _end_run(store)
+    saved = _build_save("solve", "data-centre-160").model_copy(
+        update={"workflow_name": "raise-gas", "workflow_version_id": "v39999"}
+    )
+    store.record_saved_step_output(saved)
+
+    # Act
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(
+            project="Demo",
+            workflow_name="raise-gas-price",
+            workflow_names_by_version=_MANY_VERSIONS,
+        )
+    )
+
+    # Assert
+    assert listed == [saved]
 
 
 def test_a_recorded_save_reads_back_with_its_run_its_step_and_its_version(

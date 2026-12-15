@@ -12,12 +12,15 @@ import {
 } from "@/ui/dialog";
 import { Input } from "@/ui/input";
 
+// A string is a refusal of the name, shown under the field.
+export type RenameRefusal = string | { aboveField: string } | undefined;
+
 interface RenameDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	kind: "network" | "project";
+	kind: "network" | "project" | "workflow";
 	name: string;
-	onRename: (name: string) => Promise<string | undefined>;
+	onRename: (name: string) => Promise<RenameRefusal>;
 }
 
 export function RenameDialog({
@@ -56,15 +59,18 @@ function RenameForm({
 }) {
 	const { t } = useLingui();
 	const [refusal, setRefusal] = useState<string>();
+	const [problem, setProblem] = useState<string>();
 	const form = useForm({
 		defaultValues: { name },
 		onSubmit: async ({ value }) => {
 			setRefusal(undefined);
+			setProblem(undefined);
 			onSubmittingChange(true);
 			try {
 				const refused = await onRename(value.name.trim());
 				if (refused === undefined) onDone();
-				else setRefusal(refused);
+				else if (typeof refused === "string") setRefusal(refused);
+				else setProblem(refused.aboveField);
 			} finally {
 				onSubmittingChange(false);
 			}
@@ -85,9 +91,21 @@ function RenameForm({
 		>
 			<DialogHeader>
 				<DialogTitle>
-					{kind === "network" ? t`Rename network` : t`Rename project`}
+					{kind === "network"
+						? t`Rename network`
+						: kind === "project"
+							? t`Rename project`
+							: t`Rename workflow`}
 				</DialogTitle>
 			</DialogHeader>
+			{problem !== undefined && (
+				<p
+					role="alert"
+					className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+				>
+					{problem}
+				</p>
+			)}
 			<form.Field name="name">
 				{(field) => (
 					<FloatingField
@@ -119,6 +137,7 @@ function RenameForm({
 							onBlur={field.handleBlur}
 							onChange={(event) => {
 								setRefusal(undefined);
+								setProblem(undefined);
 								field.handleChange(event.target.value);
 							}}
 						/>
@@ -142,7 +161,7 @@ function RenameForm({
 							{t`Cancel`}
 						</Button>
 						<Button type="submit" size="lg" disabled={same || submitting}>
-							{t`Rename`}
+							{submitting ? t`Renaming…` : t`Rename`}
 						</Button>
 					</DialogFooter>
 				)}

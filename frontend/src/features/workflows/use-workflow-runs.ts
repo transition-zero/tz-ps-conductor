@@ -27,6 +27,7 @@ import {
 } from "@/features/workflows/constants";
 import { isRunLive } from "@/features/workflows/run-keys";
 import { useWorkflowRunStarts } from "@/features/workflows/use-workflow-run-starts";
+import { isRunOfWorkflow } from "@/features/workflows/workflow-renames";
 import { isClientError } from "@/lib/errors";
 
 // The most a page of a run's steps may hold.
@@ -221,7 +222,8 @@ export function useWorkflowRuns(
 				: false,
 	});
 	const viewed =
-		viewedQuery.data?.project === project && viewedQuery.data.name === name
+		viewedQuery.data !== undefined &&
+		isRunOfWorkflow(viewedQuery.data, project, name)
 			? viewedQuery.data
 			: undefined;
 	const base = isViewing ? viewed : runs?.[0];

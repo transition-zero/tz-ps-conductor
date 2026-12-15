@@ -8,6 +8,7 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
+import { renameMutationKey } from "@/features/workflows/use-workflow-rename";
 import { storedWorkflowQueryOptions } from "@/features/workflows/utils";
 import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
@@ -181,6 +182,32 @@ const editStored = (price: number) =>
 beforeEach(() => {
 	current = V7;
 	serve();
+});
+
+test("offers no restore while the workflow is renamed", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	await banner();
+
+	// Act
+	act(() => {
+		void queryClient
+			.getMutationCache()
+			.build(queryClient, {
+				mutationKey: renameMutationKey("Demo", "raise-gas"),
+				mutationFn: () => new Promise<never>(() => {}),
+			})
+			.execute(undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(
+				screen.getByRole("status", { name: /^Viewing version/ }),
+			).getByRole("button", { name: "Restore this version…" }),
+		).toBeDisabled(),
+	);
 });
 
 test("restores a version as a new one", async () => {

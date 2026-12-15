@@ -45,7 +45,10 @@ from tz_ps_http.segments import (
 )
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import NESTED_TOO_DEEP, build_workflow
-from tz_ps_http.workflow_run_resources import build_workflow_run_resource
+from tz_ps_http.workflow_run_resources import (
+    build_workflow_run_resource,
+    read_run_workflow_name,
+)
 
 router = APIRouter()
 
@@ -189,7 +192,8 @@ def create_workflow_run(
     asked = body or schemas.WorkflowRunCreate()
     run = _create_run(stored, asked, idempotency_key)
     response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
-    return build_workflow_run_resource(store.get(run.run_id))
+    record = store.get(run.run_id)
+    return build_workflow_run_resource(record, read_run_workflow_name(record))
 
 
 def _create_run(

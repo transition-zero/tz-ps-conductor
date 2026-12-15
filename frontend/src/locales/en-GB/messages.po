@@ -2359,6 +2359,10 @@ msgstr "{title}. {meaning}"
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 
+#: src/features/workflows/use-workflow-rename.ts
+msgid "{to} already holds unsaved changes in another window."
+msgstr "{to} already holds unsaved changes in another window."
+
 #: src/features/components/use-type-edit-scope.ts
 msgid "{to} is already in use, so the rename of {from} was not kept."
 msgstr "{to} is already in use, so the rename of {from} was not kept."
@@ -2491,6 +2495,11 @@ msgstr "{word}, current version, {date}"
 #: src/features/workflows/workflow-step-summary.tsx
 msgid "{words}, optional"
 msgstr "{words}, optional"
+
+#. placeholder {0}: renamed.to
+#: src/features/workflows/use-follow-workflow-rename.ts
+msgid "{workflow} was renamed to {0} in another window."
+msgstr "{workflow} was renamed to {0} in another window."
 
 #: src/features/expressions/names-check.ts
 msgid "{written} is a result, which a constraint can't use."
@@ -3668,6 +3677,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/visualisation/customise.tsx
 #: src/features/welcome/welcome-dialog.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflow-make-copy-dialog.tsx
 #: src/features/workflows/workflow-restore-dialog.tsx
 #: src/features/workflows/workflow-run-values-dialog.tsx
 msgid "Cancel"
@@ -4406,6 +4416,7 @@ msgstr "Copy prompt"
 
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/workflows/workflow-make-copy-dialog.tsx
 msgid "Copy saved"
 msgstr "Copy saved"
 
@@ -4421,6 +4432,10 @@ msgstr "Copy the log"
 #: src/features/solve/run-card.tsx
 msgid "Copy the run id"
 msgstr "Copy the run id"
+
+#: src/features/workflows/use-follow-workflow-rename.ts
+msgid "Copy what you need from the changes made here, then discard them."
+msgstr "Copy what you need from the changes made here, then discard them."
 
 #: src/components/data-grid/range-menu.tsx
 msgid "Copy with headers"
@@ -4459,6 +4474,10 @@ msgstr "Could not check the latest version. Your draft is kept."
 #: src/features/workflows/new-workflow-dialog.tsx
 msgid "Could not check the project. Try again."
 msgstr "Could not check the project. Try again."
+
+#: src/features/workflows/workflow-rename-dialog.tsx
+msgid "Could not check the workflow names. Try again."
+msgstr "Could not check the workflow names. Try again."
 
 #: src/features/workflows/workflow-problems-pill.tsx
 msgid "Could not check the workflow."
@@ -4628,6 +4647,7 @@ msgstr "Could not load your networks"
 
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
+#: src/features/workflows/workflow-make-copy-dialog.tsx
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
 
@@ -4724,6 +4744,10 @@ msgstr "Could not rename the network. Try again."
 #: src/features/projects/project-page.tsx
 msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
+
+#: src/features/workflows/use-workflow-rename.ts
+msgid "Could not rename the workflow. Try again."
+msgstr "Could not rename the workflow. Try again."
 
 #: src/features/networks/restore-version-dialog.tsx
 #: src/features/workflows/use-restore-workflow.ts
@@ -7345,14 +7369,25 @@ msgstr "Maintenance"
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/quick-look.tsx
+#: src/features/workflows/workflow-make-copy-dialog.tsx
 msgid "Make a copy"
 msgstr "Make a copy"
+
+#: src/features/workflows/workflow-make-copy-dialog.tsx
+msgid "Make a copy of {name}"
+msgstr "Make a copy of {name}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/network-menu.tsx
+#: src/features/workflows/workflow-menu.tsx
+#: src/features/workflows/workflows-table.tsx
 msgid "Make a copy…"
 msgstr "Make a copy…"
+
+#: src/features/workflows/workflow-make-copy-dialog.tsx
+msgid "Making a copy…"
+msgstr "Making a copy…"
 
 #: src/features/map/map-canvas.tsx
 #: src/features/map/map-controls.tsx
@@ -7634,6 +7669,7 @@ msgstr "name"
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflow-make-copy-dialog.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Name"
 msgstr "Name"
@@ -9269,9 +9305,15 @@ msgstr "Rename project"
 msgid "Rename view"
 msgstr "Rename view"
 
+#: src/features/forms/rename-dialog.tsx
+msgid "Rename workflow"
+msgstr "Rename workflow"
+
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
 #: src/features/shell/network-menu.tsx
+#: src/features/workflows/workflow-menu.tsx
+#: src/features/workflows/workflows-table.tsx
 msgid "Rename…"
 msgstr "Rename…"
 
@@ -9284,6 +9326,10 @@ msgstr "Renamed from {0}"
 #: src/features/projects/project-menu.tsx
 msgid "Renamed to {to}"
 msgstr "Renamed to {to}"
+
+#: src/features/forms/rename-dialog.tsx
+msgid "Renaming…"
+msgstr "Renaming…"
 
 #: src/features/components/save-view-dialog.tsx
 #: src/features/networks/import-network-panel.tsx
@@ -10532,6 +10578,14 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this, and it could not be read."
 msgstr "Someone saved a newer version since you opened this, and it could not be read."
 
+#: src/features/workflows/workflow-make-copy-dialog.tsx
+msgid "Someone saved a newer version since you opened this. Make the copy again to copy it."
+msgstr "Someone saved a newer version since you opened this. Make the copy again to copy it."
+
+#: src/features/workflows/use-workflow-rename.ts
+msgid "Someone saved a newer version since you opened this. Rename again to rename it."
+msgstr "Someone saved a newer version since you opened this. Rename again to rename it."
+
 #: src/features/networks/restore-version-dialog.tsx
 #: src/features/workflows/use-restore-workflow.ts
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
@@ -11704,6 +11758,10 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
+#: src/features/workflows/use-workflow-rename.ts
+msgid "They stay in this browser under the old name, {from}."
+msgstr "They stay in this browser under the old name, {from}."
+
 #: src/features/drafts/draft-lock.ts
 msgid "This browser could not check the project's networks. Try again."
 msgstr "This browser could not check the project's networks. Try again."
@@ -11728,6 +11786,10 @@ msgstr "This browser could not reserve the name {to}, so the network was not ren
 #: src/features/components/use-saved-views.ts
 msgid "This browser did not save the view."
 msgstr "This browser did not save the view."
+
+#: src/features/workflows/use-workflow-rename.ts
+msgid "This browser would not move your changes to {to}."
+msgstr "This browser would not move your changes to {to}."
 
 #: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft of {network} to {to}."
@@ -11931,6 +11993,7 @@ msgstr "This version holds no results."
 msgid "This version is not in the workflow's history."
 msgstr "This version is not in the workflow's history."
 
+#: src/features/workflows/use-workflow-rename.ts
 #: src/features/workflows/workflow-editor-frame.tsx
 msgid "This workflow cannot be shown as steps."
 msgstr "This workflow cannot be shown as steps."
@@ -12898,6 +12961,14 @@ msgstr "Work with an AI agent"
 #: src/features/shell/crumbs.tsx
 msgid "Workflow {name}, switch network or workflow"
 msgstr "Workflow {name}, switch network or workflow"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Workflow menu"
+msgstr "Workflow menu"
+
+#: src/features/workflows/use-workflow-rename.ts
+msgid "Workflow renamed"
+msgstr "Workflow renamed"
 
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx
