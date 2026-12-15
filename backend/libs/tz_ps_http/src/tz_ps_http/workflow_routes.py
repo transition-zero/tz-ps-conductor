@@ -11,7 +11,6 @@ whose body names the version it takes.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from enum import Enum
 from typing import Annotated
 
@@ -25,16 +24,14 @@ from tz_ps_workflow import (
     WorkflowRun,
     get_workflow_run,
 )
-from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
+from tz_ps_workflow.errors import WorkflowError
 
 from tz_ps_http import schemas
 from tz_ps_http.errors import (
     InvalidWorkflowError,
     PreconditionRequiredError,
-    UnconvertibleGraphError,
     UnreadableWorkflowError,
 )
-from tz_ps_http.problems import build_placed_error
 from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
 from tz_ps_http.segments import (
     WorkflowNameSegment,
@@ -43,7 +40,12 @@ from tz_ps_http.segments import (
     parse_stored_version_query,
     parse_version_segment,
 )
-from tz_ps_http.workflow_forms import WorkflowForm, build_function_signatures, build_workflow_form
+from tz_ps_http.workflow_reads import (
+    build_workflow_check,
+    read_stored_workflow,
+    run_and_locate_document_refusals,
+    run_and_locate_name_refusals,
+)
 from tz_ps_http.workflow_replay import NESTED_TOO_DEEP, build_workflow
 from tz_ps_http.workflow_run_resources import (
     build_workflow_run_resource,
@@ -87,7 +89,7 @@ def create_workflow(
     workflows: _Workflows, body: schemas.StoredWorkflowCreate, response: Response
 ) -> schemas.StoredWorkflow:
     workflow = build_workflow(body.workflow)
-    stored = _run_and_locate_document_refusals(
+    stored = run_and_locate_document_refusals(
         lambda: workflows.add(workflow, title=body.title, description=body.description)
     )
     return _build_answer(workflows, stored, response)
@@ -107,14 +109,7 @@ def create_workflow(
 def check_workflow(
     workflows: _Workflows, body: schemas.WorkflowCheckRequest
 ) -> schemas.WorkflowCheck:
-    try:
-        workflow = build_workflow(body.workflow)
-        code = _run_and_locate_document_refusals(lambda: workflows.build_stored_code(workflow))
-    except InvalidWorkflowError as refusal:
-        return schemas.WorkflowCheck(code=None, refusal=build_placed_error(refusal), functions=None)
-    return schemas.WorkflowCheck(
-        code=code, refusal=None, functions=build_function_signatures(workflow)
-    )
+    return build_workflow_check(workflows, body.workflow)
 
 
 @router.put(
@@ -145,7 +140,7 @@ def save_workflow(
     # writes nothing.
     workflow = build_workflow(body.workflow)
 
-    stored = _run_and_locate_document_refusals(
+    stored = run_and_locate_document_refusals(
         lambda: workflows.save(
             workflow,
             title=body.title,
@@ -331,42 +326,6 @@ def copy_workflow(
     return _build_answer(workflows, stored, response)
 
 
-def _run_and_locate_name_refusals[T](write: Callable[[], T], location: str) -> T:
-    """A name a stored workflow cannot take, such as the editor's own route name, is
-    refused with the workflow package's own error. The problem mapping holds no entry for
-    it, so the request would answer 500 for a name the client sent. ``location`` is the
-    field that carried the name."""
-    try:
-        return write()
-    except (MalformedNameError, ReservedNameError) as refusal:
-        raise InvalidWorkflowError(location, str(refusal)) from refusal
-
-
-def _run_and_locate_document_refusals[T](work: Callable[[], T]) -> T:
-    """A check, a create and a save each generate the module and have Python read it, so a
-    module nested deeper than Python reads is refused at the steps before anything is
-    stored."""
-    try:
-        return _run_and_locate_name_refusals(
-            lambda: _run_and_locate_step_name_refusals(work), "name"
-        )
-    except RecursionError as refusal:
-        raise InvalidWorkflowError("steps", NESTED_TOO_DEEP) from refusal
-    except SyntaxError as refusal:
-        raise InvalidWorkflowError("steps", refusal.msg) from refusal
-
-
-def _run_and_locate_step_name_refusals[T](work: Callable[[], T]) -> T:
-    try:
-        return work()
-    except ReservedNameError as refusal:
-        if refusal.step_id is None:
-            raise
-        raise InvalidWorkflowError(
-            "steps", str(refusal), refusal.step_id, refusal.parameter
-        ) from refusal
-
-
 def _copy_under_a_named_destination(
     workflows: ProjectWorkflows,
     name: str,
@@ -377,7 +336,7 @@ def _copy_under_a_named_destination(
     answers 422 at that field. A source whose stored code does not read back answers 409,
     because the copy has to write that code under its own name."""
     try:
-        return _run_and_locate_name_refusals(
+        return run_and_locate_name_refusals(
             lambda: workflows.copy(
                 name,
                 to_name=body.name,
@@ -428,33 +387,9 @@ def _build_answer(
 def _read(
     workflows: ProjectWorkflows, name: str, version_id: VersionId, response: Response
 ) -> schemas.StoredWorkflow:
-    record = workflows.get_record(name, version_id=version_id)
-    form, reason = _build_form_or_reason(workflows, name, record.version.version_id)
-    response.headers["ETag"] = f'"{record.version.version_id}"'
-    return schemas.StoredWorkflow(
-        project=workflows.project,
-        name=record.key.name,
-        version=schemas.build_stored_workflow_version(record.version),
-        version_count=record.version_count,
-        code=workflows.read_code(name, version_id=record.version.version_id),
-        workflow=form,
-        unreadable_reason=reason,
-    )
-
-
-def _build_form_or_reason(
-    workflows: ProjectWorkflows, name: str, version_id: VersionId
-) -> tuple[WorkflowForm | None, str | None]:
-    """The JSON form of the stored code, or the reason it does not read back. The code is
-    the source of truth, so a step package this server lacks costs the form, not the
-    read: decision 11 of #1438."""
-    try:
-        stored = workflows.open(name, version_id=version_id)
-        return build_workflow_form(stored.workflow._graph), None
-    except (WorkflowError, UnconvertibleGraphError) as unreadable:
-        # The conversion is inside the guard: a graph the form cannot hold, such as one
-        # with a step two packages announce, costs the form and not the read.
-        return None, str(unreadable)
+    body = read_stored_workflow(workflows, name, version_id)
+    response.headers["ETag"] = f'"{body.version.version_id}"'
+    return body
 
 
 def _get_if_match(name: str, if_match: VersionId | None) -> VersionId:

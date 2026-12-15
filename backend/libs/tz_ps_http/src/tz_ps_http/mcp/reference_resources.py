@@ -17,6 +17,12 @@ from tz_ps_http.framework_bodies import (
     build_run_method_page,
     build_standard_type_page,
 )
+from tz_ps_http.mcp.workflow_guide import WORKFLOW_GUIDE, WORKFLOWS_URI
+from tz_ps_http.workflow_reads import (
+    build_workflow_parameter_type_page,
+    build_workflow_step_page,
+    build_workflow_variable_type_page,
+)
 
 FRAMEWORKS_URI = "conductor://frameworks"
 _JSON = "application/json"
@@ -112,6 +118,55 @@ def add_reference_resources(server: MCPServer) -> None:
     )
     def get_guide(framework: str) -> str:
         return _serialize(_get_framework(framework).guide)
+
+    @server.resource(
+        f"{WORKFLOWS_URI}/steps",
+        name="workflow_steps",
+        title="Workflow steps",
+        description=(
+            "Every step a workflow on this server can run, by name, with the type of each "
+            "parameter and of its output."
+        ),
+        mime_type=_JSON,
+    )
+    def serialize_workflow_steps() -> str:
+        return _serialize(build_workflow_step_page())
+
+    @server.resource(
+        f"{WORKFLOWS_URI}/variable-types",
+        name="workflow_variable_types",
+        title="Workflow input types",
+        description="Every type a workflow's input may take, with the label the editor shows.",
+        mime_type=_JSON,
+    )
+    def serialize_workflow_variable_types() -> str:
+        return _serialize(build_workflow_variable_type_page())
+
+    @server.resource(
+        f"{WORKFLOWS_URI}/parameter-types",
+        name="workflow_parameter_types",
+        title="Workflow function parameter types",
+        description=(
+            "Every type a parameter of a workflow's function may take, with the label the "
+            "editor shows."
+        ),
+        mime_type=_JSON,
+    )
+    def serialize_workflow_parameter_types() -> str:
+        return _serialize(build_workflow_parameter_type_page())
+
+    @server.resource(
+        f"{WORKFLOWS_URI}/guide",
+        name="workflow_guide",
+        title="Workflow guide",
+        description=(
+            "How a workflow's form is written: its nodes, how a node reads by position, its "
+            "values, functions and calls, and worked forms."
+        ),
+        mime_type="text/markdown",
+    )
+    def get_workflow_guide() -> str:
+        return WORKFLOW_GUIDE
 
 
 def _get_framework(name: str) -> Framework:

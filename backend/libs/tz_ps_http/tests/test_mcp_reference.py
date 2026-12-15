@@ -80,6 +80,50 @@ def test_the_methods_resource_is_the_described_methods_route(
     assert read == route.json()
 
 
+@pytest.mark.parametrize(
+    ("resource", "route"),
+    [
+        ("steps", "workflow-steps"),
+        ("variable-types", "workflow-variable-types"),
+        ("parameter-types", "workflow-parameter-types"),
+    ],
+)
+def test_a_workflow_catalogue_resource_is_its_route(
+    ask_mcp: Ask, resource: str, route: str
+) -> None:
+    # Arrange
+    expected = TestClient(build_app()).get(f"/api/{route}").json()
+
+    # Act
+    read = _read_json(ask_mcp, f"conductor://workflows/{resource}")
+
+    # Assert
+    assert read == expected
+
+
+@pytest.mark.usefixtures("registered_frameworks")
+def test_each_worked_form_of_the_workflow_guide_passes_the_check(ask_mcp: Ask) -> None:
+    # Arrange
+    Project.create("Demo")
+
+    async def check_each_form(client: Client) -> list[dict[str, Any]]:
+        [content] = (await client.read_resource("conductor://workflows/guide")).contents
+        assert isinstance(content, TextResourceContents)
+        forms = re.findall(r"```json\n(.*?)\n```", content.text, flags=re.DOTALL)
+        checked = [
+            await client.call_tool("check_workflow", {"project": "Demo", "form": json.loads(form)})
+            for form in forms
+        ]
+        return [result.structured_content or {} for result in checked]
+
+    # Act
+    checked = ask_mcp(check_each_form)
+
+    # Assert
+    assert len(checked) == 4
+    assert [result["refusal"] for result in checked] == [None, None, None, None]
+
+
 def test_the_guide_resource_is_the_framework_s_own_guide(ask_mcp: Ask) -> None:
     # Act
     guide = _read_json(ask_mcp, "conductor://frameworks/PyPSA/guide")
@@ -284,6 +328,7 @@ def test_the_instructions_send_the_client_to_the_resources_and_hold_no_framework
     # Assert
     assert "conductor://frameworks/<framework>/component-types" in instructions
     assert "conductor://frameworks/<framework>/guide" in instructions
+    assert "conductor://workflows/guide" in instructions
     assert not [note for note in _list_every_note(Framework.get("PyPSA")) if note in instructions]
 
 
@@ -311,16 +356,21 @@ def test_no_framework_s_guide_names_a_conductor_tool_prompt_or_resource(ask_mcp:
 
 def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: Ask) -> None:
     # Arrange
-    async def read(client: Client) -> tuple[str, list[str]]:
+    async def read(client: Client) -> tuple[str, list[str], list[str]]:
         templates = (await client.list_resource_templates()).resource_templates
-        return client.instructions or "", [template.uri_template for template in templates]
+        resources = (await client.list_resources()).resources
+        return (
+            client.instructions or "",
+            [template.uri_template for template in templates],
+            [str(resource.uri) for resource in resources],
+        )
 
-    instructions, templates = ask_mcp(read)
+    instructions, templates, resources = ask_mcp(read)
     prompt = _render(ask_mcp, "build_network_from_csvs", {"files": "a.csv", "framework": "PyPSA"})
     served = [
         re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(template)) + "$")
         for template in templates
-    ]
+    ] + [re.compile(re.escape(resource) + "$") for resource in resources]
 
     # Act
     named = {
