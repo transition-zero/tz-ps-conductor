@@ -61,6 +61,7 @@ from tz_ps_http.workflow_reads import (
     read_latest_run_name,
     read_stored_workflow,
     run_and_locate_document_refusals,
+    run_and_locate_name_refusals,
 )
 from tz_ps_http.workflow_replay import build_workflow
 from tz_ps_http.workflow_writes import copy_under_a_named_destination, read_the_copy_precondition
@@ -428,12 +429,15 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                 # The parsed code, not its form: the form writes an Enum given to a parameter
                 # that also takes a str as the bare value, so the step would receive the str.
                 stored = run_and_locate_document_refusals(
-                    lambda: workflows.save(
-                        read.workflow.copy(name=to_name),
-                        title=f"rename to {to_name}",
-                        description=build_version_note(ctx),
-                        expected_version_id=current,
-                        moved_from=workflow,
+                    lambda: run_and_locate_name_refusals(
+                        lambda: workflows.save(
+                            read.workflow.copy(name=to_name),
+                            title=f"rename to {to_name}",
+                            description=build_version_note(ctx),
+                            expected_version_id=current,
+                            moved_from=workflow,
+                        ),
+                        "to_name",
                     )
                 )
         return _build_write_answer(cap, project, stored)

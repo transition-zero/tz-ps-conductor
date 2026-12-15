@@ -904,3 +904,21 @@ def test_a_write_whose_form_reason_is_over_the_cap_still_answers_the_version_wit
     assert tool_support.calculate_response_bytes(saved) <= 500
     assert saved["form_omitted"] is True
     assert saved["version_id"] == _workflows().get_record(_NAME).version.version_id
+
+
+@pytest.mark.parametrize("to_name", ["Bad_Name", "new"])
+def test_rename_workflow_places_a_refused_name_at_to_name(
+    call_tool: CallTool, to_name: str
+) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _rename(call_tool, stored.version.version_id, to_name=to_name)
+
+    # Assert
+    refusal = _read_refusal(result)
+    assert "would be refused at to_name:" in refusal
+    assert refusal.endswith("nothing was saved")
+    assert [record.key.name for record in _workflows().list()] == [_NAME]
+    assert _count_versions() == 1
