@@ -2,9 +2,16 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { PlacedError } from "@tz-ps-conductor/sdk/generated/model/placedError";
 import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import { checkWorkflow } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CHECK_PAUSE_MS } from "@/features/workflows/constants";
+
+export interface CheckedFunctions {
+	signatures: readonly WorkflowFunctionSignature[];
+	// The form, as JSON, whose check gave `signatures`.
+	form: string;
+}
 
 export interface WorkflowCheckState {
 	refusal: PlacedError | null | undefined;
@@ -12,6 +19,8 @@ export interface WorkflowCheckState {
 	code: string | undefined;
 	// Whether `code` is the code of the form as it stands.
 	isCodeCurrent: boolean;
+	// The signatures the last check that passed gave, so a refusal does not lose them.
+	functions: CheckedFunctions | undefined;
 	// Whether `code` is the stored code of the stored form, unchanged, with no check passed.
 	isStoredCode: boolean;
 	// Whether the last check got no answer, as when the server went away.
@@ -60,11 +69,26 @@ export function useWorkflowCheck(
 	useEffect(() => {
 		if (answered != null) setPassed(answered);
 	}, [answered]);
+	const answeredSignatures = isCurrent
+		? (check.data?.functions ?? undefined)
+		: undefined;
+	const answeredFunctions = useMemo(
+		() =>
+			answeredSignatures === undefined || text === undefined
+				? undefined
+				: { signatures: answeredSignatures, form: text },
+		[answeredSignatures, text],
+	);
+	const [passedFunctions, setPassedFunctions] = useState<CheckedFunctions>();
+	useEffect(() => {
+		if (answeredFunctions !== undefined) setPassedFunctions(answeredFunctions);
+	}, [answeredFunctions]);
 	if (text === undefined)
 		return {
 			refusal: null,
 			code: seedCode,
 			isCodeCurrent: true,
+			functions: undefined,
 			isStoredCode: seedCode !== undefined,
 			hasFailed: false,
 			isChecking: false,
@@ -74,6 +98,7 @@ export function useWorkflowCheck(
 		refusal: isCurrent ? check.data?.refusal : undefined,
 		code: answered ?? passed ?? seedCode,
 		isCodeCurrent: answered != null,
+		functions: answeredFunctions ?? passedFunctions,
 		isStoredCode:
 			answered == null &&
 			passed === undefined &&

@@ -1,7 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { ON_MAC } from "@/features/drafts/constants";
-import { findNode } from "@/features/workflows/form";
-import { hasOutput } from "@/features/workflows/run-keys";
+import {
+	findPathNode,
+	hasOutput,
+	isUse,
+	splitPath,
+} from "@/features/workflows/run-keys";
 import { useStartWorkflowRun } from "@/features/workflows/use-start-workflow-run";
 import { useWorkflowNodeActions } from "@/features/workflows/use-workflow-node-actions";
 import { useWorkflowNodeRun } from "@/features/workflows/use-workflow-node-run";
@@ -29,25 +33,32 @@ import { Kbd } from "@/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 /**
- * A node's hover toolbar: Run to here and Run from here, a step's Output, then its ⋯
- * menu, which moves, duplicates and deletes it, and which a viewed run leaves out.
+ * The hover toolbar of the use `path`: Run to here and Run from here, a step's Output,
+ * then its ⋯ menu, which moves, duplicates and deletes it, makes a workflow's step or
+ * frame a function and inlines a call, and which a viewed run leaves out.
  */
 export function WorkflowNodeToolbar({
-	id,
+	path,
 	className,
 }: {
-	id: string;
+	path: string;
 	className?: string;
 }) {
 	const { t } = useLingui();
-	const actions = useWorkflowNodeActions(id);
+	const { id } = splitPath(path);
+	const actions = useWorkflowNodeActions(path);
 	const { live, form, shown, drawsStatuses } = useWorkflowRunContext();
-	const run = useWorkflowNodeRun(id);
-	const isOutputShown = useWorkflowOutputShown(id);
+	const run = useWorkflowNodeRun(path);
+	const isOutputShown = useWorkflowOutputShown(path);
 	const showOutput = useWorkflowPasses((state) => state.showOutput);
-	const hasStepOutput = hasOutput(run?.node?.status);
+	// A function's step in its own frame is no use, so it has no output.
+	const kind =
+		form === null || !isUse(form, path)
+			? undefined
+			: findPathNode(form, path)?.kind;
+	const hasStepOutput = hasOutput(run?.node?.status, kind, run?.isStopped);
 	const { start, isBusy } = useStartWorkflowRun();
-	const target = useWorkflowRunTarget(id);
+	const target = useWorkflowRunTarget(path);
 	const { key, from, isUnstored } = target;
 	const keys = {
 		up: ON_MAC ? t`⌥↑` : t`Alt+↑`,
@@ -103,31 +114,29 @@ export function WorkflowNodeToolbar({
 					</Tooltip>
 				</>
 			)}
-			{shown !== undefined &&
-				form !== null &&
-				findNode(form, id)?.kind === "step" && (
-					<Tooltip disabled={hasStepOutput}>
-						<TooltipTrigger
-							render={
-								<Button
-									variant="ghost"
-									size="xs"
-									aria-pressed={hasStepOutput && isOutputShown}
-									disabled={!hasStepOutput}
-									// A native disabled button takes no pointer or focus, so its tooltip
-									// could not show.
-									focusableWhenDisabled
-									className="aria-disabled:opacity-50"
-									onClick={() => showOutput(id, !isOutputShown)}
-								/>
-							}
-						>
-							<TableIcon />
-							{t`Output`}
-						</TooltipTrigger>
-						<TooltipContent>{t`No output in this run`}</TooltipContent>
-					</Tooltip>
-				)}
+			{shown !== undefined && (kind === "step" || kind === "call") && (
+				<Tooltip disabled={hasStepOutput}>
+					<TooltipTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="xs"
+								aria-pressed={hasStepOutput && isOutputShown}
+								disabled={!hasStepOutput}
+								// A native disabled button takes no pointer or focus, so its tooltip
+								// could not show.
+								focusableWhenDisabled
+								className="aria-disabled:opacity-50"
+								onClick={() => showOutput(path, !isOutputShown)}
+							/>
+						}
+					>
+						<TableIcon />
+						{t`Output`}
+					</TooltipTrigger>
+					<TooltipContent>{t`No output in this run`}</TooltipContent>
+				</Tooltip>
+			)}
 			{!actions.isReadOnly && (
 				<DropdownMenu>
 					<DropdownMenuTrigger
@@ -166,6 +175,17 @@ export function WorkflowNodeToolbar({
 						<DropdownMenuItem onClick={actions.addAfter}>
 							{t`Add a step after`}
 						</DropdownMenuItem>
+						<WorkflowNodeToolbarMakeFunction actions={actions} />
+						{actions.canInline && (
+							<DropdownMenuItem
+								disabled={!actions.hasCatalog}
+								onClick={actions.inline}
+							>
+								{actions.isInFunction
+									? t`Inline this call`
+									: t`Inline this use`}
+							</DropdownMenuItem>
+						)}
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
 							variant="destructive"
@@ -179,5 +199,24 @@ export function WorkflowNodeToolbar({
 				</DropdownMenu>
 			)}
 		</div>
+	);
+}
+
+// Rendered only while the menu is open, so only an open menu works out whether the node
+// can become a function.
+function WorkflowNodeToolbarMakeFunction({
+	actions,
+}: {
+	actions: ReturnType<typeof useWorkflowNodeActions>;
+}) {
+	const { t } = useLingui();
+	if (!actions.canMakeFunction()) return null;
+	return (
+		<DropdownMenuItem
+			disabled={!actions.hasCatalog}
+			onClick={actions.makeFunction}
+		>
+			{t`Make a function`}
+		</DropdownMenuItem>
 	);
 }

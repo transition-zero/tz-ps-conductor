@@ -27,17 +27,20 @@ const NODE_SENSORS = [
 	}),
 ];
 
-/** Makes a node draggable by its handle, and moves it to the gap it is dropped on. */
-export function useWorkflowNodeDrag(id: string) {
-	const actions = useWorkflowNodeActions(id);
+/**
+ * Makes the use `path` draggable by its handle, and moves its node to the gap it is
+ * dropped on. The drag's id is the path, so two uses of one node drag apart.
+ */
+export function useWorkflowNodeDrag(path: string) {
+	const actions = useWorkflowNodeActions(path);
 	const { ref, handleRef, isDragSource } = useDraggable({
-		id,
+		id: path,
 		sensors: NODE_SENSORS,
 		disabled: actions.isReadOnly,
 	});
 	useDragDropMonitor({
 		onDragEnd: ({ operation: { source, target }, canceled }) => {
-			if (canceled || source?.id !== id) return;
+			if (canceled || source?.id !== path) return;
 			const gap = (target?.data as { gap?: Gap } | undefined)?.gap;
 			if (gap !== undefined) actions.moveTo(gap);
 		},

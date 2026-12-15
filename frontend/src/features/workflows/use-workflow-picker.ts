@@ -13,6 +13,17 @@ export const useWorkflowPicker = create<WorkflowPicker>()((set) => ({
 	setOpenAt: (openAt) => set({ openAt }),
 }));
 
-// A gap's own identity, which holds while steps come and go around it.
-export const gapKey = (gap: Gap) =>
-	JSON.stringify([gap.block.owner, gap.block.branch, gap.after]);
+// A gap's own identity, which holds while steps come and go around it; `prefix` is the
+// path of the calls around its block, since each use of a function draws its gaps.
+export const gapKey = (gap: Gap, prefix = "") =>
+	JSON.stringify(
+		gap.block.function === undefined && prefix === ""
+			? [gap.block.owner, gap.block.branch, gap.after]
+			: [
+					gap.block.owner,
+					gap.block.branch,
+					gap.after,
+					gap.block.function,
+					prefix,
+				],
+	);

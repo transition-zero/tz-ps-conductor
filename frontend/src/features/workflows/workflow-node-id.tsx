@@ -1,15 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import { getRouteApi } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { RESERVED_IN_FUNCTION } from "@/features/workflows/constants";
 import {
 	findNameClash,
 	findNode,
+	functionOf,
 	isStepId,
 	listIds,
 	listTakenIds,
 	type NameHolder,
 	renameNode,
 } from "@/features/workflows/form";
+import { splitPath } from "@/features/workflows/run-keys";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { useWorkflowFolds } from "@/features/workflows/use-workflow-folds";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
@@ -48,6 +51,15 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 				const loop = holder.loop;
 				return t`In the generated code, ${name} would name both this step and a value the test of ${loop} reads from the pass before.`;
 			}
+			case "function": {
+				const held = holder.name;
+				return t`In the generated code, ${name} would name both this step and the function ${held}.`;
+			}
+			case "parameter": {
+				const parameter = holder.name;
+				const held = holder.function;
+				return t`In the generated code, ${name} would name both this step and the parameter ${parameter} of the function ${held}.`;
+			}
 		}
 	};
 	const rename = (next: string) => {
@@ -57,6 +69,11 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 			const clash = findNameClash(current, next, kind, id);
 			if (!isStepId(next))
 				refused = t`Use lower-case letters, digits and single hyphens, starting with a letter.`;
+			else if (
+				functionOf(current, id) !== undefined &&
+				RESERVED_IN_FUNCTION.includes(next)
+			)
+				refused = t`A step in a function cannot be named recorded or output.`;
 			else if (listIds(current).includes(next))
 				refused = t`Another step is called ${next}.`;
 			else if (listTakenIds(current).has(next))
@@ -73,7 +90,13 @@ export function WorkflowNodeId({ id, label }: { id: string; label: string }) {
 			.getState()
 			.renameFolded({ project, name: workflow }, id, next);
 		void navigate({
-			search: (prev) => ({ ...prev, step: next }),
+			search: (prev) => ({
+				...prev,
+				step:
+					prev.step === undefined
+						? next
+						: [...splitPath(prev.step).calls, next].join("/"),
+			}),
 			replace: true,
 		});
 	};

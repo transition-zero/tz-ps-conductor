@@ -12,6 +12,7 @@ import {
 	getGetWorkflowQueryOptions,
 	getWorkflow,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import type { KeyboardEvent } from "react";
 import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
 import { searchText } from "@/features/projects/utils";
 import {
@@ -299,6 +300,8 @@ export type DockTab = (typeof DOCK_TABS)[number];
 export type EditorSearch = {
 	tab?: DockTab;
 	step?: string;
+	// A function's name, selected in place of a step.
+	function?: string;
 	run?: string;
 	version?: string;
 	// Opens the unsaved draft of this name, not the stored workflow.
@@ -308,11 +311,12 @@ export type EditorSearch = {
 export function validateEditorSearch(
 	search: Record<string, unknown>,
 ): EditorSearch {
-	const { tab, step, run, version, draft } = search;
+	const { tab, step, function: fn, run, version, draft } = search;
 	return {
 		draft: draft === true || undefined,
 		tab: DOCK_TABS.find((value) => value === tab),
 		step: searchText(step),
+		function: searchText(fn),
 		run: searchText(run),
 		version: searchText(version),
 	};
@@ -482,4 +486,39 @@ export function attributeNameFault(
 	if (name === "__debug__") return "unassignable";
 	if (name.normalize("NFKC") !== name) return "normalised";
 	return undefined;
+}
+
+/**
+ * A tree's keys: ↓ and ↑ move the focus between its treeitems, and Escape calls
+ * `onEscape`. A key with a modifier, or one already handled, is left alone.
+ */
+export function moveInTree(
+	event: KeyboardEvent<HTMLElement>,
+	onEscape: () => void,
+) {
+	// A popover's keys bubble here through the portal.
+	if (
+		!(event.target instanceof Node) ||
+		!event.currentTarget.contains(event.target)
+	)
+		return;
+	if (
+		event.defaultPrevented ||
+		event.altKey ||
+		event.metaKey ||
+		event.ctrlKey ||
+		event.shiftKey
+	)
+		return;
+	if (event.key === "Escape") onEscape();
+	if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+	const items = [
+		...event.currentTarget.querySelectorAll<HTMLElement>("[role=treeitem]"),
+	];
+	const active = document.activeElement;
+	const at = active instanceof HTMLElement ? items.indexOf(active) : -1;
+	const next = items[at + (event.key === "ArrowDown" ? 1 : -1)];
+	if (at === -1 || next === undefined) return;
+	event.preventDefault();
+	next.focus();
 }

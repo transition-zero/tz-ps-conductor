@@ -27,6 +27,7 @@ import {
 	pressOpen,
 	RAISE_GAS,
 	storedWorkflow,
+	TOP_UP_GAS,
 	typeIn,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
@@ -2606,4 +2607,29 @@ test("refuses a rename whose loop test's read of the pass before would take an i
 		),
 	).toBeVisible();
 	expect(draftForm()).toBeUndefined();
+});
+
+test("refuses to delete a step a function gives", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(
+			storedWorkflow("raise-gas", { ...TOP_UP_GAS, name: "raise-gas" }),
+		),
+	);
+	await open("add-gas-change");
+
+	// Act
+	await userEvent.click(
+		await (await pane()).findByRole("button", { name: "Delete step" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"add-gas-change cannot be deleted: the function add-gas gives it.",
+		),
+	).toBeVisible();
+	expect(
+		useWorkflowDrafts.getState().drafts.Demo?.["raise-gas"]?.stored,
+	).toBeUndefined();
 });

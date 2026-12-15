@@ -4,6 +4,7 @@ import { i18n } from "@/i18n";
 
 export type Reference =
 	| { kind: "var"; name: string }
+	| { kind: "param"; name: string }
 	| { kind: "output"; step: string; attributes: string[] }
 	| { kind: "loop_input" }
 	| { kind: "loop_item" }
@@ -34,6 +35,8 @@ export function readReference(value: unknown): Reference | undefined {
 	if (!isValueObject(value)) return undefined;
 	if (typeof value.$var === "string" && hasOnly(value, "$var"))
 		return { kind: "var", name: value.$var };
+	if (typeof value.$param === "string" && hasOnly(value, "$param"))
+		return { kind: "param", name: value.$param };
 	if (
 		typeof value.$output === "string" &&
 		hasOnly(value, "$output", "attributes")
@@ -81,6 +84,8 @@ export function buildReferenceValue(reference: Reference): WorkflowValue {
 	switch (reference.kind) {
 		case "var":
 			return { $var: reference.name };
+		case "param":
+			return { $param: reference.name };
 		case "output":
 			return reference.attributes.length > 0
 				? { $output: reference.step, attributes: reference.attributes }
@@ -265,6 +270,7 @@ export function formatValue(value: unknown, isCode = false): string {
 export function formatReference(reference: Reference): string {
 	switch (reference.kind) {
 		case "var":
+		case "param":
 			return reference.name;
 		case "output":
 			return [reference.step, ...reference.attributes].join(".");

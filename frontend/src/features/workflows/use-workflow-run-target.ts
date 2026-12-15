@@ -7,11 +7,11 @@ import { useWorkflowPasses } from "@/features/workflows/use-workflow-passes";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 
 /**
- * What a run to or from the node `id` sends: its step key in the shown pass, and the shown run it reuses
+ * What a run to or from the use `path` sends: its step key in the shown pass, and the shown run it reuses
  * for the steps above it, which only an ended run can give. Until the shown run's nodes
  * are read, a key inside a loop names no pass, and the run gives none.
  */
-export function useWorkflowRunTarget(id: string | undefined): {
+export function useWorkflowRunTarget(path: string | undefined): {
 	key: string | undefined;
 	loops: TargetLoop[];
 	from: { runId: string; stepKey: string } | undefined;
@@ -25,9 +25,9 @@ export function useWorkflowRunTarget(id: string | undefined): {
 	);
 	const isPending = shown !== undefined && nodes === undefined;
 	const place =
-		form === null || id === undefined || !isRunTarget(form, id)
+		form === null || path === undefined || !isRunTarget(form, path)
 			? undefined
-			: findRunTarget(form, nodes, id, picked);
+			: findRunTarget(form, nodes, path, picked);
 	const key =
 		place === undefined || (isPending && place.loops.length > 0)
 			? undefined

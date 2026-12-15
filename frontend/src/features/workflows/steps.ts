@@ -1,10 +1,13 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
+import type { WorkflowFunctionSignature } from "@tz-ps-conductor/sdk/generated/model/workflowFunctionSignature";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { getListWorkflowStepsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { NETWORK_TYPE } from "@/features/workflows/constants";
 import {
 	buildFrameNode,
 	buildNodeId,
@@ -20,8 +23,11 @@ import {
 	listIds,
 	listOwners,
 	listShown,
+	listTakenIds,
 	type NameClash,
 	type Place,
+	readCallInput,
+	readsCallByPosition,
 	SAVE_STEP,
 	setArgument,
 	setFinishedWhen,
@@ -38,6 +44,7 @@ import {
 	isLoopKeyword,
 	referenceType,
 	type Scope,
+	type Signatures,
 } from "@/features/workflows/scope";
 import { type Reference, readReference } from "@/features/workflows/values";
 
@@ -96,13 +103,32 @@ const SOLVE_STEP = "workflow.solve";
 
 export type PickerEntry =
 	| { kind: "step"; step: WorkflowStepDescription }
-	| { kind: "frame"; frame: FrameKind };
+	| { kind: "frame"; frame: FrameKind }
+	| {
+			kind: "function";
+			fn: WorkflowFunction;
+			signature: WorkflowFunctionSignature | undefined;
+	  }
+	| { kind: "new-function" };
+
+export interface PickerFunctions {
+	callable: readonly {
+		fn: WorkflowFunction;
+		signature: WorkflowFunctionSignature | undefined;
+	}[];
+	// Absent inside a function, whose steps cannot add one.
+	newLabel?: string;
+	// A function's body, where the server refuses a Load.
+	isInFunction?: true;
+}
 
 export interface PickerGroup {
-	// Null for the steps the catalog gives no group, shown as "Other", and for Flow.
+	// Null for the steps the catalog gives no group, shown as "Other", for Functions and
+	// for Flow.
 	name: string | null;
 	// The loops and the If, which the catalog does not list.
 	isFlow?: true;
+	isFunctions?: true;
 	entries: PickerEntry[];
 }
 
@@ -115,15 +141,21 @@ const FRAME_KINDS: readonly FrameKind[] = [
 /**
  * The steps a search finds, those this editor can add grouped by their group in
  * alphabetical order with the ungrouped last, apart from those it cannot. In an empty
- * workflow Load and its group come first. The frames, found by `frameLabels`, follow
- * as the Flow group.
+ * workflow Load and its group come first. The callable functions and New function, found
+ * by name, follow as the Functions group, then the frames, found by `frameLabels`, as
+ * the Flow group. Inside a function a Load is `barred`, not grouped.
  */
 export function listPickerSteps(
 	steps: readonly WorkflowStepDescription[],
 	query: string,
 	isEmpty: boolean,
 	frameLabels: Readonly<Record<FrameKind, string>>,
-): { groups: PickerGroup[]; unaddable: WorkflowStepDescription[] } {
+	functions: PickerFunctions = { callable: [] },
+): {
+	groups: PickerGroup[];
+	unaddable: WorkflowStepDescription[];
+	barred: WorkflowStepDescription[];
+} {
 	const wanted = query.trim().toLowerCase();
 	const found = steps.filter(
 		(step) =>
@@ -132,8 +164,13 @@ export function listPickerSteps(
 				.toLowerCase()
 				.includes(wanted),
 	);
+	const barred = functions.isInFunction
+		? found.filter((step) => step.is_editable && step.name === LOAD_STEP)
+		: [];
 	const byGroup = new Map<string | null, WorkflowStepDescription[]>();
-	for (const step of found.filter((held) => held.is_editable))
+	for (const step of found.filter(
+		(held) => held.is_editable && !barred.includes(held),
+	))
 		byGroup.set(step.group, [...(byGroup.get(step.group) ?? []), step]);
 	const sorted = [...byGroup]
 		.map(([name, held]) => ({ name, steps: held }))
@@ -160,6 +197,22 @@ export function listPickerSteps(
 		name,
 		entries: held.map((step) => ({ kind: "step", step })),
 	}));
+	const isFound = (text: string) =>
+		wanted === "" || text.toLowerCase().includes(wanted);
+	const functionEntries: PickerEntry[] = [
+		...functions.callable
+			.filter(({ fn }) => isFound(fn.name))
+			.map(({ fn, signature }) => ({
+				kind: "function" as const,
+				fn,
+				signature,
+			})),
+		...(functions.newLabel !== undefined && isFound(functions.newLabel)
+			? [{ kind: "new-function" as const }]
+			: []),
+	];
+	if (functionEntries.length > 0)
+		groups.push({ name: null, isFunctions: true, entries: functionEntries });
 	const frames = FRAME_KINDS.filter(
 		(kind) => wanted === "" || frameLabels[kind].toLowerCase().includes(wanted),
 	);
@@ -169,7 +222,11 @@ export function listPickerSteps(
 			isFlow: true,
 			entries: frames.map((frame) => ({ kind: "frame", frame })),
 		});
-	return { groups, unaddable: found.filter((step) => !step.is_editable) };
+	return {
+		groups,
+		unaddable: found.filter((step) => !step.is_editable),
+		barred,
+	};
 }
 
 /**
@@ -181,9 +238,16 @@ export function matchInput(
 	type: WorkflowStepValueType,
 ): { via?: string } | undefined {
 	const input = findInputParameter(step);
-	if (input === undefined) return undefined;
-	if (isFitting(type, input.type)) return {};
-	const field = type.fields?.find((held) => isFitting(held.type, input.type));
+	return input === undefined ? undefined : matchType(type, input.type);
+}
+
+/** How a value of `type` fills `wants`: itself (`{}`), the field named `via`, else undefined. */
+export function matchType(
+	type: WorkflowStepValueType,
+	wants: WorkflowStepValueType,
+): { via?: string } | undefined {
+	if (isFitting(type, wants)) return {};
+	const field = type.fields?.find((held) => isFitting(held.type, wants));
 	return field === undefined ? undefined : { via: field.name };
 }
 
@@ -259,15 +323,27 @@ export function readsByPosition(
 	);
 }
 
-// What a node reading by position at `place` reads, named: the node above, else the
-// loop's input at a loop body's start, else what flows into the If at a branch's start.
-function nameFlowing(
+/**
+ * What a node reading by position at `place` reads, named: the node above, else the
+ * loop's input at a loop body's start, else what flows into the If at a branch's start,
+ * else a function's first parameter at its body's start, where that is a `Network`.
+ */
+export function nameFlowing(
 	form: WorkflowForm,
 	place: Place,
-): { $output: string } | { $loop_input: Record<string, never> } | undefined {
+):
+	| { $output: string }
+	| { $loop_input: Record<string, never> }
+	| { $param: string }
+	| undefined {
 	const above = listShown(getBlock(form, place.block))[place.index - 1];
 	if (above !== undefined) return { $output: above.id };
-	if (place.block.owner === null) return undefined;
+	if (place.block.owner === null) {
+		const first = form.functions?.find(
+			(held) => held.name === place.block.function,
+		)?.parameters[0];
+		return first?.type === NETWORK_TYPE ? { $param: first.name } : undefined;
+	}
 	if (findNode(form, place.block.owner)?.kind !== "condition")
 		return { $loop_input: {} };
 	const owner = findPlace(form, place.block.owner);
@@ -362,12 +438,15 @@ export interface Blocked {
 	reason: "reads" | "carries" | "branches" | "follows";
 }
 
-// Whether each step first in a block of the frame `id` that reads by position takes
-// what flows into it.
+const NETWORK: WorkflowStepValueType = { kind: "network", is_nullable: false };
+
+// Whether each step or call first in a block of the frame `id` that reads by position
+// takes what flows into it.
 function isReadKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): boolean {
 	const node = findNode(form, id);
 	const branches =
@@ -377,12 +456,20 @@ function isReadKept(
 	return branches.every((branch) => {
 		const block = { owner: id, branch };
 		const first = listShown(getBlock(form, block))[0];
-		if (first?.kind !== "step" || !readsByPosition(first, steps)) return true;
-		const wants = findInputParameter(findStep(steps, first.step));
-		const { type } = findFlowingAt(form, steps, { block, index: 0 });
-		return (
-			wants === undefined || type === undefined || isFitting(type, wants.type)
+		const wants =
+			first?.kind === "step" && readsByPosition(first, steps)
+				? findInputParameter(findStep(steps, first.step))?.type
+				: first?.kind === "call" && readsCallByPosition(form, first)
+					? NETWORK
+					: undefined;
+		if (wants === undefined) return true;
+		const { type } = findFlowingAt(
+			form,
+			steps,
+			{ block, index: 0 },
+			signatures,
 		);
+		return type === undefined || isFitting(type, wants);
 	});
 }
 
@@ -390,10 +477,11 @@ function findFrameBreak(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): Blocked["reason"] | undefined {
-	if (!isReadKept(form, steps, id)) return "reads";
-	if (!isLoopKept(form, steps, id)) return "carries";
-	if (!isIfKept(form, steps, id)) return "branches";
+	if (!isReadKept(form, steps, id, signatures)) return "reads";
+	if (!isLoopKept(form, steps, id, signatures)) return "carries";
+	if (!isIfKept(form, steps, id, signatures)) return "branches";
 	return undefined;
 }
 
@@ -406,34 +494,54 @@ function findBroken(
 	steps: readonly WorkflowStepDescription[],
 	frames: readonly string[],
 	original: (id: string) => string = (id) => id,
+	signatures?: Signatures,
 ): Blocked | undefined {
 	for (const frame of frames) {
 		const blockedBy = original(frame);
-		if (findFrameBreak(form, steps, blockedBy) !== undefined) continue;
-		const reason = findFrameBreak(next, steps, frame);
+		if (findFrameBreak(form, steps, blockedBy, signatures) !== undefined)
+			continue;
+		const reason = findFrameBreak(next, steps, frame, signatures);
 		if (reason !== undefined) return { blockedBy, reason };
 	}
 	return undefined;
 }
 
-// Whether the step `id` reads, by position or by name, what it takes, or what it reads is
-// unknown.
+// Whether the step `id`, or the call `id` reading by position, reads what it takes, or what
+// it reads is unknown.
 function isInputKept(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): boolean {
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
-	if (node?.kind !== "step" || place === undefined) return true;
+	if (place === undefined) return true;
+	if (node?.kind === "call") {
+		if (!readsCallByPosition(form, node)) {
+			const scope = findScope(form, steps, id, signatures);
+			const type =
+				scope === undefined
+					? undefined
+					: referenceType(
+							readReference(readCallInput(form, node)),
+							scope,
+							form.variables,
+						);
+			return type === undefined || isFitting(type, NETWORK);
+		}
+		const { type } = findFlowingAt(form, steps, place, signatures);
+		return type === undefined || isFitting(type, NETWORK);
+	}
+	if (node?.kind !== "step") return true;
 	const wants = findInputParameter(findStep(steps, node.step));
 	if (wants === undefined) return true;
 	const scope = readsByPosition(node, steps)
 		? undefined
-		: findScope(form, steps, id);
+		: findScope(form, steps, id, signatures);
 	const type =
 		scope === undefined
-			? findFlowingAt(form, steps, place).type
+			? findFlowingAt(form, steps, place, signatures).type
 			: referenceType(
 					readReference(readInputValue(node, wants)),
 					scope,
@@ -442,8 +550,8 @@ function isInputKept(
 	return type === undefined || isFitting(type, wants.type);
 }
 
-// The frame whose output the step `id` reads: the one above it when it reads by position,
-// else the one its input names.
+// The frame whose output the step `id` reads: the one above it when it, or a call, reads by
+// position, else the one a step's input names.
 function findReadFrame(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
@@ -451,7 +559,18 @@ function findReadFrame(
 ): string | undefined {
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
-	if (node?.kind !== "step" || place === undefined) return undefined;
+	if (place === undefined) return undefined;
+	if (node?.kind === "call") {
+		const named = readReference(readCallInput(form, node));
+		const read = readsCallByPosition(form, node)
+			? listShown(getBlock(form, place.block))[place.index - 1]?.id
+			: named?.kind === "output"
+				? named.step
+				: undefined;
+		const frame = read === undefined ? undefined : findNode(form, read);
+		return frame === undefined || frame.kind === "step" ? undefined : frame.id;
+	}
+	if (node?.kind !== "step") return undefined;
 	const wants = findInputParameter(findStep(steps, node.step));
 	const named =
 		wants === undefined
@@ -474,6 +593,7 @@ function findFollowerBroken(
 	steps: readonly WorkflowStepDescription[],
 	around: readonly string[],
 	original: (id: string) => string,
+	signatures?: Signatures,
 ): Blocked | undefined {
 	for (const id of listIds(next)) {
 		const frame = findReadFrame(next, steps, id);
@@ -483,7 +603,10 @@ function findFollowerBroken(
 			findNode(form, original(id)) === undefined
 		)
 			continue;
-		if (isInputKept(form, steps, original(id)) && !isInputKept(next, steps, id))
+		if (
+			isInputKept(form, steps, original(id), signatures) &&
+			!isInputKept(next, steps, id, signatures)
+		)
 			return { blockedBy: original(frame), reason: "follows" };
 	}
 	return undefined;
@@ -535,16 +658,17 @@ export function findFrameEditBreak(
  * taking it. The frames around `place` are the ones being edited, so the check reports
  * theirs. `original` is as `findBroken` takes it.
  */
-function keepLowerReading(
+export function keepLowerReading(
 	form: WorkflowForm,
 	next: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	gives: WorkflowStepValueType | undefined,
 	original: (id: string) => string = (id) => id,
+	signatures?: Signatures,
 ): WorkflowForm | Blocked {
 	const lower = listShown(getBlock(form, place.block))[place.index];
-	const { type } = findFlowingAt(form, steps, place);
+	const { type } = findFlowingAt(form, steps, place, signatures);
 	const read = nameFlowing(form, place);
 	let kept = next;
 	switch (lower?.kind) {
@@ -559,6 +683,14 @@ function keepLowerReading(
 				kept = setArgument(next, lower.id, wants.name, read, true);
 			break;
 		}
+		case "call":
+			if (
+				readsCallByPosition(form, lower) &&
+				!isFitting(gives, NETWORK) &&
+				read !== undefined
+			)
+				kept = updateNode(next, lower.id, (node) => ({ ...node, input: read }));
+			break;
 		case "for_each":
 			if (lower.start != null || type === undefined || isFitting(gives, type))
 				break;
@@ -581,8 +713,8 @@ function keepLowerReading(
 		),
 	];
 	return (
-		findBroken(form, kept, steps, frames, original) ??
-		findFollowerBroken(form, kept, steps, around, original) ??
+		findBroken(form, kept, steps, frames, original, signatures) ??
+		findFollowerBroken(form, kept, steps, around, original, signatures) ??
 		kept
 	);
 }
@@ -600,9 +732,10 @@ export function insertStep(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	step: WorkflowStepDescription,
+	signatures?: Signatures,
 ): { form: WorkflowForm; id: string } | Blocked {
-	const id = buildNodeId(form, step.name);
-	const flowing = findFlowingAt(form, steps, place);
+	const id = buildNodeId(form, step.name, listTakenIds(form, place.block));
+	const flowing = findFlowingAt(form, steps, place, signatures);
 	const { type } = flowing;
 	const defaults = buildDefaults(form, steps, step, place, flowing);
 	const read = nameFlowing(form, place);
@@ -626,6 +759,8 @@ export function insertStep(
 		steps,
 		place,
 		step.output,
+		undefined,
+		signatures,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id };
 }
@@ -665,17 +800,20 @@ export function insertFrame(
 	steps: readonly WorkflowStepDescription[],
 	place: Place,
 	kind: FrameKind,
+	signatures?: Signatures,
 ): { form: WorkflowForm; id: string } | Blocked | { clash: NameClash } {
 	const clash = findFrameNameClash(form, kind);
 	if (clash !== undefined) return { clash };
 	const frame = buildFrameNode(form, kind);
-	const { type } = findFlowingAt(form, steps, place);
+	const { type } = findFlowingAt(form, steps, place, signatures);
 	const kept = keepLowerReading(
 		form,
 		insertNode(form, place, frame),
 		steps,
 		place,
 		type,
+		undefined,
+		signatures,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id: frame.id };
 }
@@ -694,6 +832,10 @@ function pinCopy(
 				? setArgument(form, node.id, wants.name, read, true)
 				: form;
 		}
+		case "call":
+			return readsCallByPosition(form, node)
+				? updateNode(form, node.id, (held) => ({ ...held, input: read }))
+				: form;
 		case "for_each":
 			return node.start == null
 				? updateNode(form, node.id, (held) => ({ ...held, start: read }))
@@ -719,6 +861,7 @@ export function insertCopy(
 	form: WorkflowForm,
 	steps: readonly WorkflowStepDescription[],
 	id: string,
+	signatures?: Signatures,
 ): { form: WorkflowForm; id: string } | Blocked | undefined {
 	const place = findPlace(form, id);
 	const original = findNode(form, id);
@@ -741,11 +884,13 @@ export function insertCopy(
 				);
 	const copy = findNode(pinned, duplicated.id);
 	const at = { ...place, index: place.index + 1 };
-	const copied = listIds({ ...form, steps: [original] });
+	const copied = listIds({ ...form, steps: [original], functions: [] });
 	const originals = new Map(
-		listIds({ ...pinned, steps: copy === undefined ? [] : [copy] }).map(
-			(held, index) => [held, copied[index] ?? held],
-		),
+		listIds({
+			...pinned,
+			steps: copy === undefined ? [] : [copy],
+			functions: [],
+		}).map((held, index) => [held, copied[index] ?? held]),
 	);
 	const broken = findBroken(
 		form,
@@ -753,6 +898,7 @@ export function insertCopy(
 		steps,
 		listReachedFrames(copy).map((frame) => frame.id),
 		(held) => originals.get(held) ?? held,
+		signatures,
 	);
 	if (broken !== undefined) return broken;
 	const kept = keepLowerReading(
@@ -760,8 +906,14 @@ export function insertCopy(
 		pinned,
 		steps,
 		at,
-		findFlowingAt(pinned, steps, { ...place, index: place.index + 2 }).type,
+		findFlowingAt(
+			pinned,
+			steps,
+			{ ...place, index: place.index + 2 },
+			signatures,
+		).type,
 		(held) => originals.get(held) ?? held,
+		signatures,
 	);
 	return "blockedBy" in kept ? kept : { form: kept, id: duplicated.id };
 }

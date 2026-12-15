@@ -1,4 +1,5 @@
 import { getRouteApi } from "@tanstack/react-router";
+import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/workflowCallNode";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import { create } from "zustand";
 import {
@@ -40,14 +41,18 @@ useWorkflowDrafts.subscribe(({ drafts }, previous) => {
  * The keywords a step has held with no input, kept for the session across the canvas
  * and the dock. The form holds a variadic first parameter's values there, and the
  * catalog cannot tell that parameter from an input, so a write to one of these names
- * stays a keyword once it is cleared. A step given an input holds none.
+ * stays a keyword once it is cleared. A step given an input holds none, and so does a
+ * call, whose arguments are all named.
  */
-export function useNamedArguments(node: WorkflowStepNode): ReadonlySet<string> {
+export function useNamedArguments(
+	node: WorkflowStepNode | WorkflowCallNode,
+): ReadonlySet<string> {
 	const project = routeApi.useParams({ select: (params) => params.project });
 	const workflow = routeApi.useParams({ select: (params) => params.workflow });
 	const { slot, baseVersionId, isReadOnly } = useWorkflowEditing();
 	const slotKey = historyKey(project, workflow, slot);
 	const nodeKey = JSON.stringify([baseVersionId ?? null, node.id]);
+	if (node.kind === "call") return NONE_HELD;
 	const explicit = Object.keys(node.keywords ?? {});
 	// An earlier version's node is not the edited one, so it holds nothing for it.
 	if (isReadOnly)

@@ -1,11 +1,14 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import {
 	findNode,
 	hasId,
 	listBlocks,
+	listNodes,
 	listOwners,
 } from "@/features/workflows/form";
+import { findFunction } from "@/features/workflows/functions";
 
 const sortKeys = (_: string, value: unknown): unknown =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
@@ -20,15 +23,32 @@ interface Entry {
 	signature: string;
 }
 
+// The function a call calls, and every function that one calls, each once.
+function listCalled(form: WorkflowForm, name: string): WorkflowFunction[] {
+	const found: WorkflowFunction[] = [];
+	const visit = (held: string) => {
+		const fn = findFunction(form, held);
+		if (fn === undefined || found.includes(fn)) return;
+		found.push(fn);
+		for (const node of listNodes({ ...form, steps: fn.steps, functions: [] }))
+			if (node.kind === "call") visit(node.function);
+	};
+	visit(name);
+	return found.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
 // A frame's signature leaves out its nodes, which have entries of their own, but keeps
 // a loop's finished-when test and the step it follows, which the canvas draws on the frame.
+// A call's keeps every function it reaches, whose steps have no entries of their own.
 function flatten(
+	form: WorkflowForm,
 	nodes: readonly WorkflowNode[],
 	parent: string | null = null,
 ): Entry[] {
 	return nodes.flatMap((node) => {
 		if (!hasId(node)) return [];
 		const own: Record<string, unknown> = { ...node };
+		if (node.kind === "call") own.$functions = listCalled(form, node.function);
 		for (const [branch, inside] of listBlocks(node))
 			own[branch] = inside.flatMap((held, at) =>
 				hasId(held)
@@ -43,7 +63,7 @@ function flatten(
 		return [
 			{ id: node.id, parent, signature: JSON.stringify(own, sortKeys) },
 			...listBlocks(node).flatMap(([branch, inside]) =>
-				flatten(inside, `${node.id}/${branch}`),
+				flatten(form, inside, `${node.id}/${branch}`),
 			),
 		];
 	});
@@ -69,8 +89,8 @@ export function findStaleSteps(
 	draft: WorkflowForm,
 	ran: WorkflowForm,
 ): Map<string, string> {
-	const before = flatten(ran.steps);
-	const after = flatten(draft.steps);
+	const before = flatten(ran, ran.steps);
+	const after = flatten(draft, draft.steps);
 	const ranById = new Map(
 		before.map((entry, index) => [entry.id, { entry, index }]),
 	);
@@ -112,3 +132,9 @@ export function findStaleSteps(
 	const { from, edit } = first;
 	return new Map(after.slice(from).map((entry) => [entry.id, edit]));
 }
+
+/** Out of date as `findStaleSteps` gives it, for the use `path`: a node inside a call is as its outermost call is. */
+export const staleOf = (
+	stale: ReadonlyMap<string, string>,
+	path: string,
+): string | undefined => stale.get(path.split("/")[0] ?? path);

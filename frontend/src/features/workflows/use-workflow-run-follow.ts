@@ -1,7 +1,7 @@
 import { getRouteApi } from "@tanstack/react-router";
 import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
 import { useEffect, useRef } from "react";
-import { findNode } from "@/features/workflows/form";
+import { isUse, pathOfKey } from "@/features/workflows/run-keys";
 import { useWorkflowReveal } from "@/features/workflows/use-workflow-reveal";
 import type { WorkflowRunContextValue } from "@/features/workflows/use-workflow-run-context";
 
@@ -15,9 +15,10 @@ const GAVE_OUTPUT: ReadonlySet<NodeStatus> = new Set([
 ]);
 
 /**
- * While the shown run is live, selects the step it runs, else the last that gave an
- * output, unfolding and scrolling to it, until the user selects another node. The next
- * run seen live is followed again. A step the draft no longer holds is passed over.
+ * While the shown run is live, selects the use it runs, else the last that gave an
+ * output, unfolding and opening the frames and calls around it and scrolling to it,
+ * until the user selects another node or a function. The next run seen live is followed
+ * again. A step the draft no longer holds is passed over.
  */
 export function useWorkflowRunFollow({
 	form,
@@ -28,6 +29,9 @@ export function useWorkflowRunFollow({
 }: WorkflowRunContextValue): void {
 	const reveal = useWorkflowReveal();
 	const step = routeApi.useSearch({ select: (search) => search.step });
+	const selectedFunction = routeApi.useSearch({
+		select: (search) => search.function,
+	});
 	const following = useRef<{
 		runId: string;
 		set: string | undefined;
@@ -35,9 +39,13 @@ export function useWorkflowRunFollow({
 	}>(undefined);
 	useEffect(() => {
 		const held = following.current;
-		if (held !== undefined && step !== undefined && step !== held.set)
+		if (
+			held !== undefined &&
+			((step !== undefined && step !== held.set) ||
+				selectedFunction !== undefined)
+		)
 			held.isStopped = true;
-	}, [step]);
+	}, [step, selectedFunction]);
 	const pick = (wanted: (status: NodeStatus) => boolean) =>
 		nodes?.nodes.filter((node) => wanted(node.status)).at(-1);
 	const node =
@@ -45,9 +53,10 @@ export function useWorkflowRunFollow({
 			? (pick((status) => status === "running") ??
 				pick((status) => GAVE_OUTPUT.has(status)))
 			: undefined;
-	const id =
-		node !== undefined && form !== null && findNode(form, node.step_id)
-			? node.step_id
+	const running = node === undefined ? undefined : pathOfKey(node.step_key);
+	const path =
+		running !== undefined && form !== null && isUse(form, running)
+			? running
 			: undefined;
 	const runId = isLive ? shown?.id : undefined;
 	useEffect(() => {
@@ -55,8 +64,8 @@ export function useWorkflowRunFollow({
 		if (following.current?.runId !== runId)
 			following.current = { runId, set: undefined, isStopped: false };
 		const held = following.current;
-		if (id === undefined || held.isStopped || held.set === id) return;
-		held.set = id;
-		reveal(id);
-	}, [runId, id, reveal]);
+		if (path === undefined || held.isStopped || held.set === path) return;
+		held.set = path;
+		reveal(path);
+	}, [runId, path, reveal]);
 }

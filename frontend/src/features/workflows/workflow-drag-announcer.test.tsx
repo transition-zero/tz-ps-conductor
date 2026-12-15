@@ -1,16 +1,25 @@
 import type { DragDropEventHandlers } from "@dnd-kit/react";
-import { getGetWorkflowMockHandler } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import {
+	getCheckWorkflowMockHandler,
+	getGetWorkflowMockHandler,
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import type { ComponentProps } from "react";
 import { expect, test, vi } from "vitest";
+import { functionBlock, type Gap } from "@/features/workflows/form";
 import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { act, renderWithRouter, screen } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	ADD_GAS,
 	afterLoad,
 	EACH_YEAR,
 	SOLVE_CHECK,
 	SOLVE_STEP,
 	storedWorkflow,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
 	YEARS_STEP,
 } from "@/test/workflows";
 
@@ -44,13 +53,15 @@ vi.mock("@dnd-kit/react", async (importOriginal) => {
 	};
 });
 
-const drop = (id: string, after: string) => {
+const drop = (
+	id: string,
+	after: string | null,
+	block: Gap["block"] = { owner: null, branch: "steps" },
+) => {
 	const end = {
 		operation: {
 			source: { id },
-			target: {
-				data: { gap: { block: { owner: null, branch: "steps" }, after } },
-			},
+			target: { data: { gap: { block, after } } },
 		},
 		canceled: false,
 	};
@@ -128,3 +139,41 @@ test.each([
 		expect(draftForm()).toBeUndefined();
 	},
 );
+
+const CHANGE: WorkflowNode = {
+	kind: "step",
+	id: "add-gas-change",
+	step: "workflow.change",
+};
+
+const TWO_STEPS: WorkflowForm = {
+	...TOP_UP_GAS,
+	functions: [
+		{
+			...ADD_GAS,
+			steps: [{ ...CHANGE, id: "add-gas-first" }, CHANGE],
+		},
+	],
+};
+
+test("announces a step dropped within a call as moved", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowMockHandler(storedWorkflow("top-up-gas", TWO_STEPS)),
+		getCheckWorkflowMockHandler({
+			code: "# checked",
+			refusal: null,
+			functions: TOP_UP_GAS_SIGNATURES,
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Demo/workflows/top-up-gas",
+	});
+	await screen.findAllByText(/head-start/);
+
+	// Act
+	drop("head-start/add-gas-change", null, functionBlock("add-gas"));
+
+	// Assert
+	expect(await screen.findByText(/was moved\./)).toBeVisible();
+});

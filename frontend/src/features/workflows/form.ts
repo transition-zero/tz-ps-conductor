@@ -1,11 +1,17 @@
+import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/workflowCallNode";
 import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/model/workflowFinishedWhenNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
-import { STEP_ID } from "@/features/workflows/constants";
+import {
+	NETWORK_TYPE,
+	RESERVED_IN_FUNCTION,
+	STEP_ID,
+} from "@/features/workflows/constants";
 import {
 	listReads,
 	readReference,
@@ -14,10 +20,11 @@ import {
 
 export type Branch = "steps" | "body" | "then" | "otherwise";
 
-/** A list of nodes: the workflow's own, or one of a frame's. */
+/** A list of nodes: the workflow's own, a function's, or one of a frame's. `function` names the function that holds it. */
 export interface BlockRef {
 	owner: string | null;
 	branch: Branch;
+	function?: string;
 }
 
 /** A place in a block, counted over the nodes the canvas draws. */
@@ -29,6 +36,66 @@ export interface Place {
 export type IdNode = Exclude<WorkflowNode, WorkflowFinishedWhenNode>;
 
 export const ROOT: BlockRef = { owner: null, branch: "steps" };
+
+export const functionBlock = (name: string): BlockRef => ({
+	function: name,
+	owner: null,
+	branch: "steps",
+});
+
+const readFunctionList = (form: WorkflowForm): readonly WorkflowFunction[] =>
+	form.functions ?? [];
+
+// The name of the call's function's first parameter, when it is a `Network`.
+const findFirstNetworkName = (
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): string | undefined => {
+	const [first] =
+		readFunctionList(form).find((held) => held.name === node.function)
+			?.parameters ?? [];
+	return first?.type === NETWORK_TYPE ? first.name : undefined;
+};
+
+/**
+ * The name under which a call gives its function's first `Network` in `arguments`
+ * rather than by `input`.
+ */
+export function findNamedCallInput(
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): string | undefined {
+	const first = findFirstNetworkName(form, node);
+	return node.input === undefined &&
+		first !== undefined &&
+		Object.hasOwn(node.arguments ?? {}, first)
+		? first
+		: undefined;
+}
+
+/** What a call gives its function's first `Network`, by `input` or by name. */
+export function readCallInput(
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): WorkflowValue | undefined {
+	const named = findNamedCallInput(form, node);
+	return named === undefined ? node.input : node.arguments?.[named];
+}
+
+/**
+ * Whether the call reads by position what flows in: its function takes a `Network`
+ * first, and the call gives it by neither `input` nor its name in `arguments`.
+ */
+export function readsCallByPosition(
+	form: WorkflowForm,
+	node: WorkflowCallNode,
+): boolean {
+	return (
+		node.input === undefined &&
+		findFirstNetworkName(form, node) !== undefined &&
+		findNamedCallInput(form, node) === undefined
+	);
+}
 
 export function hasId(node: WorkflowNode): node is IdNode {
 	return node.kind !== "finished_when";
@@ -62,13 +129,31 @@ function walk(
 	listShown(nodes).forEach((node, index) => {
 		visit(node, block, index);
 		for (const [branch, inner] of listBlocks(node))
-			walk(inner, { owner: node.id, branch }, visit);
+			walk(
+				inner,
+				{
+					owner: node.id,
+					branch,
+					...(block.function !== undefined && { function: block.function }),
+				},
+				visit,
+			);
 	});
+}
+
+// The workflow's own nodes first, then each function's.
+function walkForm(
+	form: WorkflowForm,
+	visit: (node: IdNode, block: BlockRef, index: number) => void,
+) {
+	walk(form.steps, ROOT, visit);
+	for (const held of readFunctionList(form))
+		walk(held.steps, functionBlock(held.name), visit);
 }
 
 export function findNode(form: WorkflowForm, id: string): IdNode | undefined {
 	let found: IdNode | undefined;
-	walk(form.steps, ROOT, (node) => {
+	walkForm(form, (node) => {
 		if (found === undefined && node.id === id) found = node;
 	});
 	return found;
@@ -76,20 +161,28 @@ export function findNode(form: WorkflowForm, id: string): IdNode | undefined {
 
 export function findPlace(form: WorkflowForm, id: string): Place | undefined {
 	let found: Place | undefined;
-	walk(form.steps, ROOT, (node, block, index) => {
+	walkForm(form, (node, block, index) => {
 		if (found === undefined && node.id === id) found = { block, index };
 	});
 	return found;
 }
 
-/** Every id of the form, in the order the canvas draws them. */
-export function listIds(form: WorkflowForm): string[] {
-	const ids: string[] = [];
-	walk(form.steps, ROOT, (node) => {
-		ids.push(node.id);
+export const functionOf = (
+	form: WorkflowForm,
+	id: string,
+): string | undefined => findPlace(form, id)?.block.function;
+
+/** Every node of the form, the workflow's in the order the canvas draws them, then each function's. */
+export function listNodes(form: WorkflowForm): IdNode[] {
+	const nodes: IdNode[] = [];
+	walkForm(form, (node) => {
+		nodes.push(node);
 	});
-	return ids;
+	return nodes;
 }
+
+export const listIds = (form: WorkflowForm): string[] =>
+	listNodes(form).map((node) => node.id);
 
 /** The frames around a node, the innermost first. */
 export function listOwners(form: WorkflowForm, id: string): string[] {
@@ -116,21 +209,28 @@ export function countSteps(node: WorkflowNode): number {
 	);
 }
 
-export function holdsFunctions(form: WorkflowForm): boolean {
-	let found = (form.functions?.length ?? 0) > 0;
-	walk(form.steps, ROOT, (node) => {
-		if (node.kind === "call") found = true;
-	});
-	return found;
-}
+// Every value of the form a read can sit in: the workflow's nodes, and each function's
+// nodes and result.
+const listValues = (form: WorkflowForm): unknown[] => [
+	form.steps,
+	...readFunctionList(form).flatMap((held) => [held.steps, held.result]),
+];
 
 export const isStepId = (id: string) => STEP_ID.test(id);
 
-/** The ids a new node may not take: every node's, and every id a `$output` still names. */
-export function listTakenIds(form: WorkflowForm): Set<string> {
+/**
+ * The ids a new node may not take: every node's, every id a `$output` still names, and
+ * in a function's `block`, the folders a call keeps its own objects in.
+ */
+export function listTakenIds(
+	form: WorkflowForm,
+	block?: BlockRef,
+): Set<string> {
 	const taken = new Set(listIds(form));
-	for (const read of listReads(form.steps))
+	for (const read of listReads(listValues(form)))
 		if (read.kind === "output") taken.add(read.step);
+	if (block?.function !== undefined)
+		for (const id of RESERVED_IN_FUNCTION) taken.add(id);
 	return taken;
 }
 
@@ -141,12 +241,29 @@ export type NameHolder =
 	| { kind: "workflow" }
 	| { kind: "node"; id: string }
 	| { kind: "pass" }
-	| { kind: "previous"; loop: string };
+	| { kind: "previous"; loop: string }
+	| { kind: "function"; name: string }
+	| { kind: "parameter"; name: string; function: string };
 
 export interface NameClash {
 	name: string;
 	holder: NameHolder;
 }
+
+const holdFunctionNames = (
+	form: WorkflowForm,
+	held: Map<string, NameHolder>,
+) => {
+	for (const { name, parameters } of readFunctionList(form)) {
+		held.set(pythonName(name), { kind: "function", name });
+		for (const parameter of parameters)
+			held.set(parameter.name, {
+				kind: "parameter",
+				name: parameter.name,
+				function: name,
+			});
+	}
+};
 
 const isLoop = (kind: IdNode["kind"]) =>
 	kind === "loop_until" || kind === "for_each";
@@ -168,6 +285,15 @@ function listPreviousReads(
 	}
 	return Object.values(value).flatMap(listPreviousReads);
 }
+
+/** The id of the node the generated module gives `name`, a Python name, for its output or its pass. */
+export const findNodeGenerating = (
+	form: WorkflowForm,
+	name: string,
+): string | undefined =>
+	listNodes(form).find((node) =>
+		listGeneratedNames(node.id, node.kind).includes(name),
+	)?.id;
 
 const previousName = (step: string, attributes: readonly string[]) =>
 	[`previous_${pythonName(step)}`, ...attributes].join("_");
@@ -199,9 +325,10 @@ export function findNameClash(
 	held.set(pythonName(form.name), { kind: "workflow" });
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
+	holdFunctionNames(form, held);
 	let hasLoopUntil = kind === "loop_until";
 	const introduced = listIntroducedNames(id, kind, previous);
-	walk(form.steps, ROOT, (node) => {
+	walkForm(form, (node) => {
 		if (node.kind === "loop_until") {
 			hasLoopUntil = true;
 			for (const read of listPreviousReads(listFinishedWhen(node))) {
@@ -277,9 +404,10 @@ const FRAME_NAMES: Record<IdNode["kind"], readonly string[]> = {
 };
 
 /**
- * The name a new frame of `kind` needs, whatever its id, that the workflow, an input or
- * a node's own names already hold, as the server's `validate_module_names` rules. A
- * name a frame of the form already needs is not new, so it does not count.
+ * The name a new frame of `kind` needs, whatever its id, that the workflow, an input, a
+ * function's parameter or a node's own names already hold, as the server's
+ * `validate_module_names` rules. A name a frame of the form already needs is not new, so
+ * it does not count.
  */
 export function findFrameNameClash(
 	form: WorkflowForm,
@@ -291,7 +419,8 @@ export function findFrameNameClash(
 	]);
 	for (const variable of form.variables)
 		held.set(variable.name, { kind: "input", name: variable.name });
-	walk(form.steps, ROOT, (node) => {
+	holdFunctionNames(form, held);
+	walkForm(form, (node) => {
 		for (const name of FRAME_NAMES[node.kind]) needed.add(name);
 		for (const name of listGeneratedNames(node.id, node.kind))
 			held.set(name, { kind: "node", id: node.id });
@@ -332,7 +461,7 @@ function withBlock(
 	return node;
 }
 
-function mapNodes(
+export function mapNodes(
 	nodes: readonly WorkflowNode[],
 	change: (node: WorkflowNode) => WorkflowNode,
 ): WorkflowNode[] {
@@ -347,7 +476,31 @@ function mapNodes(
 const mapForm = (
 	form: WorkflowForm,
 	change: (node: WorkflowNode) => WorkflowNode,
-): WorkflowForm => ({ ...form, steps: mapNodes(form.steps, change) });
+): WorkflowForm => ({
+	...form,
+	steps: mapNodes(form.steps, change),
+	...(form.functions !== undefined && {
+		functions: form.functions.map((held) => ({
+			...held,
+			steps: mapNodes(held.steps, change),
+		})),
+	}),
+});
+
+// The form with the steps of the function `name` changed; the same form when it has none.
+function changeFunctionSteps(
+	form: WorkflowForm,
+	name: string,
+	change: (nodes: WorkflowNode[]) => WorkflowNode[],
+): WorkflowForm {
+	if (form.functions === undefined) return form;
+	return {
+		...form,
+		functions: form.functions.map((held) =>
+			held.name === name ? { ...held, steps: change(held.steps) } : held,
+		),
+	};
+}
 
 export function updateNode(
 	form: WorkflowForm,
@@ -360,7 +513,11 @@ export function updateNode(
 }
 
 export function getBlock(form: WorkflowForm, block: BlockRef): WorkflowNode[] {
-	if (block.owner === null) return form.steps;
+	if (block.owner === null)
+		return block.function === undefined
+			? form.steps
+			: (readFunctionList(form).find((held) => held.name === block.function)
+					?.steps ?? []);
 	const owner = findNode(form, block.owner);
 	return owner === undefined
 		? []
@@ -373,7 +530,10 @@ function changeBlock(
 	block: BlockRef,
 	change: (nodes: WorkflowNode[]) => WorkflowNode[],
 ): WorkflowForm {
-	if (block.owner === null) return { ...form, steps: change(form.steps) };
+	if (block.owner === null)
+		return block.function === undefined
+			? { ...form, steps: change(form.steps) }
+			: changeFunctionSteps(form, block.function, change);
 	return updateNode(form, block.owner, (node) =>
 		withBlock(node, block.branch, change(getBlock(form, block))),
 	);
@@ -417,14 +577,29 @@ export function insertNode(
 	});
 }
 
-// Takes a node out and leaves every read of it as it was, as a move does.
-function takeOut(form: WorkflowForm, id: string): WorkflowForm {
+/** Takes a node out and leaves every read of it as it was, as a move does. */
+export function takeOut(form: WorkflowForm, id: string): WorkflowForm {
 	const place = findPlace(form, id);
 	if (place === undefined) return form;
 	return changeBlock(form, place.block, (nodes) =>
 		rebuild(
 			listShown(nodes).filter((node) => node.id !== id),
 			nodes,
+		),
+	);
+}
+
+/** Puts `nodes` in place of the node `id`; a loop's test that followed it follows the last of them. */
+export function replaceNode(
+	form: WorkflowForm,
+	id: string,
+	nodes: readonly IdNode[],
+): WorkflowForm {
+	const place = findPlace(form, id);
+	if (place === undefined) return form;
+	return changeBlock(form, place.block, (held) =>
+		held.flatMap((node): WorkflowNode[] =>
+			hasId(node) && node.id === id ? [...nodes] : [node],
 		),
 	);
 }
@@ -446,9 +621,11 @@ export function moveTo(
 		inside.add(held.id);
 	});
 	if (place.block.owner !== null && inside.has(place.block.owner)) return form;
+	if (place.block.function !== from.block.function) return form;
 	const isSameBlock =
 		from.block.owner === place.block.owner &&
-		from.block.branch === place.block.branch;
+		from.block.branch === place.block.branch &&
+		from.block.function === place.block.function;
 	if (
 		isSameBlock &&
 		(place.index === from.index || place.index === from.index + 1)
@@ -474,11 +651,17 @@ export interface Gap {
 /** The place a gap stands for in `form`; undefined once its block or its node above is gone. */
 export function resolveGap(form: WorkflowForm, gap: Gap): Place | undefined {
 	const { owner, branch } = gap.block;
+	if (
+		gap.block.function !== undefined &&
+		!readFunctionList(form).some((held) => held.name === gap.block.function)
+	)
+		return undefined;
 	if (owner !== null) {
 		const frame = findNode(form, owner);
 		if (
 			frame === undefined ||
-			!listBlocks(frame).some(([held]) => held === branch)
+			!listBlocks(frame).some(([held]) => held === branch) ||
+			functionOf(form, owner) !== gap.block.function
 		)
 			return undefined;
 	}
@@ -493,7 +676,7 @@ export function resolveGap(form: WorkflowForm, gap: Gap): Place | undefined {
  * The next gap up or down from the node `id`, in the order the canvas draws them, as
  * Move up and Move down take it: past a step beside it, into the nearest block of a
  * frame beside it, across to an If's other branch, or out of its block past its frame.
- * Undefined at the workflow's ends.
+ * Undefined at the ends of the workflow and of a function, whose edge no move crosses.
  */
 export function findMoveGap(
 	form: WorkflowForm,
@@ -515,7 +698,7 @@ export function findMoveGap(
 			};
 		const [branch, nodes] = inner;
 		return {
-			block: { owner: beside.id, branch },
+			block: { ...block, owner: beside.id, branch },
 			after: delta === -1 ? (listShown(nodes).at(-1)?.id ?? null) : null,
 		};
 	}
@@ -527,7 +710,7 @@ export function findMoveGap(
 	if (across !== undefined) {
 		const [branch, nodes] = across;
 		return {
-			block: { owner: block.owner, branch },
+			block: { ...block, branch },
 			after: delta === -1 ? (listShown(nodes).at(-1)?.id ?? null) : null,
 		};
 	}
@@ -559,7 +742,17 @@ export function renameNode(
 	to: string,
 ): WorkflowForm {
 	const renamed = updateNode(form, from, (node) => ({ ...node, id: to }));
-	return { ...renamed, steps: renameOutputReads(renamed.steps, from, to) };
+	return {
+		...renamed,
+		steps: renameOutputReads(renamed.steps, from, to),
+		...(renamed.functions !== undefined && {
+			functions: renamed.functions.map((held) => ({
+				...held,
+				steps: renameOutputReads(held.steps, from, to),
+				result: renameOutputReads(held.result, from, to),
+			})),
+		}),
+	};
 }
 
 /**
@@ -573,7 +766,7 @@ export function duplicateNode(
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
 	if (node === undefined || place === undefined) return { form, id: undefined };
-	const taken = listTakenIds(form);
+	const taken = listTakenIds(form, place.block);
 	const previous = new Map<string, string[][]>();
 	walk([node], ROOT, (held) => {
 		if (held.kind !== "loop_until") return;
@@ -816,21 +1009,28 @@ export function setArgument(
 
 export type StepRemoval = { form: WorkflowForm } | { blockedBy: string };
 
-// A condition hands what flows in to the first node of each branch, and an empty branch
-// gives it on.
-function readsPreviousIn(
+/**
+ * Whether `node` reads what flows into it. A condition hands what flows in to the first
+ * node of each branch, and an empty branch gives it on.
+ */
+export function readsPreviousIn(
+	form: WorkflowForm,
 	node: WorkflowNode,
 	readsPrevious: (node: WorkflowStepNode) => boolean,
 ): boolean {
 	switch (node.kind) {
 		case "step":
 			return node.input === undefined && readsPrevious(node);
+		case "call":
+			return readsCallByPosition(form, node);
 		case "for_each":
 			return node.start == null;
 		case "condition":
 			return [node.then, node.otherwise].some((branch) => {
 				const [first] = branch;
-				return first === undefined || readsPreviousIn(first, readsPrevious);
+				return (
+					first === undefined || readsPreviousIn(form, first, readsPrevious)
+				);
 			});
 		default:
 			return true;
@@ -839,7 +1039,8 @@ function readsPreviousIn(
 
 /**
  * The form without the node `id` and everything it holds. The node after it that read it by naming no input,
- * a step for which `readsPrevious` holds or a for each with no start, now names it, so
+ * a step for which `readsPrevious` holds, a for each with no start, or a call of a
+ * function that takes a network first, now names it, so
  * the read is shown as needing a source rather than moving to the node before. A loop
  * after it, or a condition with a branch that reads it, reads it with no value to name
  * it in, so the step stays and `blockedBy` names that node.
@@ -874,18 +1075,34 @@ export function removeNode(
 		if (reader !== undefined) {
 			if (reader.kind === "step" && reader.input === undefined) {
 				if (readsPrevious(reader)) inner[next] = { ...reader, input: named };
+			} else if (reader.kind === "call") {
+				if (readsCallByPosition(form, reader))
+					inner[next] = { ...reader, input: named };
 			} else if (reader.kind === "for_each" && reader.start == null)
 				inner[next] = { ...reader, start: named };
 			else if (
 				reader.kind === "loop_until" ||
-				(reader.kind === "condition" && readsPreviousIn(reader, readsPrevious))
+				(reader.kind === "condition" &&
+					readsPreviousIn(form, reader, readsPrevious))
 			)
 				blockedBy = reader.id;
 		}
 		return inner.filter((_, index) => index !== at);
 	};
 	const steps = without(form.steps);
-	return blockedBy === undefined ? { form: { ...form, steps } } : { blockedBy };
+	const functions = form.functions?.map((held) => ({
+		...held,
+		steps: without(held.steps),
+	}));
+	return blockedBy === undefined
+		? {
+				form: {
+					...form,
+					steps,
+					...(functions !== undefined && { functions }),
+				},
+			}
+		: { blockedBy };
 }
 
 export function setVariables(

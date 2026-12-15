@@ -2,8 +2,12 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import { expect, test } from "vitest";
 import { setArgument, updateNode } from "@/features/workflows/form";
-import { findStaleSteps } from "@/features/workflows/stale";
-import { RAISE_GAS } from "@/test/workflows";
+import {
+	setCallArgument,
+	setParameterDefault,
+} from "@/features/workflows/functions";
+import { findStaleSteps, staleOf } from "@/features/workflows/stale";
+import { RAISE_GAS, TOP_UP_GAS } from "@/test/workflows";
 
 const withFinishedWhen = (form: WorkflowForm, value: boolean): WorkflowForm =>
 	updateNode(form, "raise-loop", (node) =>
@@ -340,4 +344,34 @@ test("marks a loop when its finished-when test moves past a step", () => {
 
 	// Assert
 	expect(stale.get("raise-loop")).toBe("raise-loop");
+});
+
+test("marks every call of an edited function and what follows it", () => {
+	// Arrange
+	const draft = setParameterDefault(TOP_UP_GAS, "add-gas", "mw", 30);
+
+	// Act
+	const stale = findStaleSteps(draft, TOP_UP_GAS);
+
+	// Assert
+	expect([...stale]).toEqual([
+		["head-start", "head-start"],
+		["top-up-loop", "head-start"],
+		["top-up-solve", "head-start"],
+		["top-up", "head-start"],
+	]);
+});
+
+test("marks a step inside a call as its outermost call is", () => {
+	// Arrange
+	const draft = setCallArgument(TOP_UP_GAS, "top-up", "mw", 25);
+
+	// Act
+	const stale = findStaleSteps(draft, TOP_UP_GAS);
+
+	// Assert
+	expect(staleOf(stale, "top-up/add-gas-change")).toBe("top-up");
+	expect(staleOf(stale, "head-start/add-gas-change")).toBeUndefined();
+	expect(staleOf(stale, "top-up-solve")).toBe("top-up");
+	expect(staleOf(stale, "add-gas-change")).toBeUndefined();
 });

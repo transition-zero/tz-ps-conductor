@@ -223,7 +223,7 @@ msgstr "{0, plural, one {# more component is deleted with it.} other {# more com
 msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 
-#. placeholder {0}: unaddable.length
+#. placeholder {0}: unaddable.length + barred.length
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{0, plural, one {# more this editor cannot add} other {# more this editor cannot add}}"
 msgstr "{0, plural, one {# more this editor cannot add} other {# more this editor cannot add}}"
@@ -364,6 +364,11 @@ msgstr "{0, plural, one {pass, then} other {passes, then}}"
 #: src/features/series/series-panel.tsx
 msgid "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+
+#. placeholder {0}: calls.length
+#: src/features/workflows/workflow-function-delete.tsx
+msgid "{0, plural, one {Remove its # call step, then delete the function.} other {Remove its # call steps, then delete the function.}}"
+msgstr "{0, plural, one {Remove its # call step, then delete the function.} other {Remove its # call steps, then delete the function.}}"
 
 #. placeholder {0}: cells.length
 #: src/features/components/use-range-writes.tsx
@@ -1354,6 +1359,11 @@ msgstr "{from}–{to} of {count}"
 msgid "{full} MW"
 msgstr "{full} MW"
 
+#. placeholder {0}: node.id
+#: src/features/workflows/workflow-call.tsx
+msgid "{function_} {0}"
+msgstr "{function_} {0}"
+
 #: src/features/series/fit.ts
 msgid "{gaps, plural, one {# timestep has no row in the file, so it is filled the same way.} other {# timesteps have no row in the file, so they are filled the same way.}}"
 msgstr "{gaps, plural, one {# timestep has no row in the file, so it is filled the same way.} other {# timesteps have no row in the file, so they are filled the same way.}}"
@@ -1378,6 +1388,10 @@ msgstr "{head} {unit}"
 #: src/features/component-panel/form-panel.tsx
 msgid "{head} and {last}"
 msgstr "{head} and {last}"
+
+#: src/features/workflows/workflow-function-frame.tsx
+msgid "{heading} → {result}"
+msgstr "{heading} → {result}"
 
 #: src/features/series/fit.ts
 msgid "{held, plural, =1 {The file ends at {end}, so the last timestep holds its last value.} one {The file ends at {end}, so the last # timestep holds its last value.} other {The file ends at {end}, so the last # timesteps hold its last value.}}"
@@ -1441,6 +1455,10 @@ msgid "{id} cannot be deleted: the condition of {frame} reads it."
 msgstr "{id} cannot be deleted: the condition of {frame} reads it."
 
 #: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be deleted: the function {reader} gives it."
+msgstr "{id} cannot be deleted: the function {reader} gives it."
+
+#: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be deleted: the items of {frame} read it."
 msgstr "{id} cannot be deleted: the items of {frame} read it."
 
@@ -1483,6 +1501,34 @@ msgstr "{id} cannot be duplicated: the first step of {frame} would read what it 
 #: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot be duplicated: the first step of its copy would read what it gives."
 msgstr "{id} cannot be duplicated: the first step of its copy would read what it gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {frame} would give the last step of {fn}, not what {fn} gives."
+msgstr "{id} cannot be inlined: {frame} would give the last step of {fn}, not what {fn} gives."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {loop} in {fn} would read a value from outside the loop."
+msgstr "{id} cannot be inlined: {loop} in {fn} would read a value from outside the loop."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {reader} after it reads it."
+msgstr "{id} cannot be inlined: {reader} after it reads it."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: {value} would read a plain value where only a reference can be read."
+msgstr "{id} cannot be inlined: {value} would read a plain value where only a reference can be read."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: a step of {fn} would take a name the workflow's code already uses."
+msgstr "{id} cannot be inlined: a step of {fn} would take a name the workflow's code already uses."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: it gives no value for a parameter of {fn} that has no default."
+msgstr "{id} cannot be inlined: it gives no value for a parameter of {fn} that has no default."
+
+#: src/features/workflows/use-workflow-node-actions.ts
+msgid "{id} cannot be inlined: the first step of {fn} would read another network."
+msgstr "{id} cannot be inlined: the first step of {fn} would read another network."
 
 #: src/features/workflows/use-workflow-node-actions.ts
 msgid "{id} cannot move there: the condition of {frame} reads it."
@@ -1594,16 +1640,24 @@ msgid "{label} between {from} and {to}"
 msgstr "{label} between {from} and {to}"
 
 #: src/features/workflows/workflow-step-picker.tsx
-msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which {node} holds."
-msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which {node} holds."
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which {node} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which {node} holds."
 
 #: src/features/workflows/workflow-step-picker.tsx
-msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
-msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the input {input} holds."
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the function {held} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the function {held} holds."
 
 #: src/features/workflows/workflow-step-picker.tsx
-msgid "{label} cannot be added: in the generated code, a loop needs the name {name}, which the workflow holds."
-msgstr "{label} cannot be added: in the generated code, a loop needs the name {name}, which the workflow holds."
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the input {input} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the input {input} holds."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the parameter {parameter} of the function {held} holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the parameter {parameter} of the function {held} holds."
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the workflow holds."
+msgstr "{label} cannot be added: in the generated code, {needs} needs the name {name}, which the workflow holds."
 
 #: src/features/workflows/workflow-step-picker.tsx
 msgid "{label} cannot go here: {frame} would start from what it gives, and its passes give something else."
@@ -1887,6 +1941,14 @@ msgstr "{name} and {count} more by {rows}"
 msgid "{name} by {rows}"
 msgstr "{name} by {rows}"
 
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "{name} cannot be removed: {owner} gives it."
+msgstr "{name} cannot be removed: {owner} gives it."
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "{name} cannot be removed: {reader} reads it."
+msgstr "{name} cannot be removed: {reader} reads it."
+
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 msgid "{name} changed since you opened it."
@@ -1978,6 +2040,10 @@ msgstr "{name} is required"
 msgid "{name} is reserved for the step's id."
 msgstr "{name} is reserved for the step's id."
 
+#: src/features/workflows/workflow-function-delete.tsx
+msgid "{name} is still called"
+msgstr "{name} is still called"
+
 #: src/features/networks/utils.ts
 msgid "{name} isn't a .nc file. Drop only .nc files."
 msgstr "{name} isn't a .nc file. Drop only .nc files."
@@ -2006,6 +2072,7 @@ msgid "{name} takes only its listed values"
 msgstr "{name} takes only its listed values"
 
 #. placeholder {0}: status.words
+#: src/features/workflows/workflow-call.tsx
 #: src/features/workflows/workflow-frame.tsx
 #: src/features/workflows/workflow-step-pill.tsx
 msgid "{name}, {0}"
@@ -2444,6 +2511,10 @@ msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgid "{used} of {most} characters"
 msgstr "{used} of {most} characters"
 
+#: src/features/workflows/workflow-functions-strip.tsx
+msgid "{uses, plural, =0 {unused} one {# use} other {# uses}}"
+msgstr "{uses, plural, =0 {unused} one {# use} other {# uses}}"
+
 #: src/features/visualisation/filters.ts
 msgid "{value} {unit}"
 msgstr "{value} {unit}"
@@ -2629,6 +2700,10 @@ msgstr "3/4"
 msgid "99+"
 msgstr "99+"
 
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "a call"
+msgstr "a call"
+
 #: src/features/expressions/names-check.ts
 msgid "A Calliope constraint can't follow a reference."
 msgstr "A Calliope constraint can't follow a reference."
@@ -2668,6 +2743,10 @@ msgstr "A description cannot hold the NUL character"
 msgid "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
 msgstr "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
 
+#: src/features/workflows/workflow-output-pane.tsx
+msgid "A function's step gives an output only inside a call."
+msgstr "A function's step gives an output only inside a call."
+
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
 msgstr "A larger draft can slow this tab. Save it soon."
@@ -2683,6 +2762,10 @@ msgstr "A line along the bottom of the card. The card grows to 3 rows."
 #: src/features/workflows/use-type-words.ts
 msgid "a list"
 msgstr "a list"
+
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "a loop"
+msgstr "a loop"
 
 #: src/features/forms/names.ts
 msgid "A name cannot be . or .."
@@ -2705,6 +2788,7 @@ msgid "A name is required."
 msgstr "A name is required."
 
 #: src/features/workflows/use-type-words.ts
+#: src/features/workflows/workflow-step-summary.tsx
 msgid "a network"
 msgstr "a network"
 
@@ -2767,6 +2851,10 @@ msgstr "A result."
 #: src/features/workflows/use-start-workflow-run.ts
 msgid "A run of this workflow is in progress"
 msgstr "A run of this workflow is in progress"
+
+#: src/features/workflows/workflow-node-id.tsx
+msgid "A step in a function cannot be named recorded or output."
+msgstr "A step in a function cannot be named recorded or output."
 
 #: src/features/workflows/workflow-node-id.tsx
 msgid "A step still reads the deleted step {next}. Choose another source for it first."
@@ -2898,6 +2986,10 @@ msgstr "Add a field, e.g. ramp, reactance, MW"
 #: src/features/visualisation/chart-card.tsx
 msgid "Add a filter"
 msgstr "Add a filter"
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "Add a parameter"
+msgstr "Add a parameter"
 
 #: src/features/components/add-menu.tsx
 #: src/features/workflows/workflow-mapping-rows.tsx
@@ -3250,9 +3342,17 @@ msgstr "and their networks"
 msgid "Another dashboard has this name"
 msgstr "Another dashboard has this name"
 
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "Another function is called {next}."
+msgstr "Another function is called {next}."
+
 #: src/features/workflows/workflow-input-name.tsx
 msgid "Another input is named {next}."
 msgstr "Another input is named {next}."
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "Another parameter is called {next}."
+msgstr "Another parameter is called {next}."
 
 #. placeholder {0}: row.name
 #: src/features/workflows/workflow-mapping-rows.tsx
@@ -3632,6 +3732,14 @@ msgstr "Calliope has no quantity {held}."
 msgid "Calliope has no quantity on {named}. Use {list}."
 msgstr "Calliope has no quantity on {named}. Use {list}."
 
+#: src/features/workflows/use-call-signature-words.ts
+msgid "calls {name}({parameters}) → {result}"
+msgstr "calls {name}({parameters}) → {result}"
+
+#: src/features/workflows/use-call-signature-words.ts
+msgid "calls a function this workflow does not have"
+msgstr "calls a function this workflow does not have"
+
 #: src/features/shell/activity-tray.tsx
 msgid "Can't check on solves. Trying again."
 msgstr "Can't check on solves. Trying again."
@@ -3945,9 +4053,17 @@ msgstr "Choose the network this step saves to."
 msgid "Choose what {0} reads"
 msgstr "Choose what {0} reads"
 
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "Choose what {name} gives"
+msgstr "Choose what {name} gives"
+
 #: src/features/workflows/workflow-condition-test.tsx
 msgid "Choose what {named} reads"
 msgstr "Choose what {named} reads"
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "Choose what it gives"
+msgstr "Choose what it gives"
 
 #: src/features/workflows/workflow-step-field.tsx
 msgid "Choose what it reads"
@@ -5156,6 +5272,10 @@ msgstr "Default columns"
 msgid "Default of {0}"
 msgstr "Default of {0}"
 
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "Default of {name}"
+msgstr "Default of {name}"
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Default:"
 msgstr "Default:"
@@ -5217,6 +5337,10 @@ msgstr "Delete custom statistic {statistic}"
 msgid "Delete for each"
 msgstr "Delete for each"
 
+#: src/features/workflows/workflow-function-delete.tsx
+msgid "Delete function"
+msgstr "Delete function"
+
 #: src/features/workflows/workflow-frame-pane.tsx
 msgid "Delete If"
 msgstr "Delete If"
@@ -5229,6 +5353,7 @@ msgstr "Delete loop"
 msgid "Delete project…"
 msgstr "Delete project…"
 
+#: src/features/workflows/workflow-call-pane.tsx
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "Delete step"
 msgstr "Delete step"
@@ -5674,6 +5799,10 @@ msgstr "Edit custom statistic {0}"
 msgid "Edit formula"
 msgstr "Edit formula"
 
+#: src/features/workflows/workflow-call-pane.tsx
+msgid "Edit function"
+msgstr "Edit function"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Edit snapshot weightings"
 msgstr "Edit snapshot weightings"
@@ -5797,6 +5926,7 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 #: src/features/runs/utils.ts
 #: src/features/series/cell-edits.ts
 #: src/features/workflows/workflow-change-fields.tsx
+#: src/features/workflows/workflow-function-parameters.tsx
 #: src/features/workflows/workflow-list-items.tsx
 #: src/features/workflows/workflow-run-values-dialog.tsx
 #: src/features/workflows/workflow-step-field.tsx
@@ -5839,6 +5969,7 @@ msgstr "Enter a whole number of years of at least 1."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
+#: src/features/workflows/workflow-function-parameters.tsx
 #: src/features/workflows/workflow-run-values-dialog.tsx
 #: src/features/workflows/workflow-value-control.tsx
 msgid "Enter a whole number."
@@ -6244,6 +6375,7 @@ msgid "Flow"
 msgstr "Flow"
 
 #. placeholder {0}: node.id
+#: src/features/workflows/workflow-call.tsx
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "Fold {0}"
 msgstr "Fold {0}"
@@ -6348,9 +6480,14 @@ msgctxt "a completion's kind"
 msgid "function"
 msgstr "function"
 
-#: src/features/workflows/workflow-functions-banner.tsx
-msgid "Functions are edited in code for now."
-msgstr "Functions are edited in code for now."
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "Function"
+msgstr "Function"
+
+#: src/features/workflows/workflow-functions-strip.tsx
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "Functions"
+msgstr "Functions"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -6742,12 +6879,48 @@ msgid "In the generated code, {name} would name both this step and a value the t
 msgstr "In the generated code, {name} would name both this step and a value the test of {loop} reads from the pass before."
 
 #: src/features/workflows/workflow-node-id.tsx
+msgid "In the generated code, {name} would name both this step and the function {held}."
+msgstr "In the generated code, {name} would name both this step and the function {held}."
+
+#: src/features/workflows/workflow-node-id.tsx
 msgid "In the generated code, {name} would name both this step and the input {input}."
 msgstr "In the generated code, {name} would name both this step and the input {input}."
 
 #: src/features/workflows/workflow-node-id.tsx
+msgid "In the generated code, {name} would name both this step and the parameter {parameter} of the function {held}."
+msgstr "In the generated code, {name} would name both this step and the parameter {parameter} of the function {held}."
+
+#: src/features/workflows/workflow-node-id.tsx
 msgid "In the generated code, {name} would name both this step and the workflow."
 msgstr "In the generated code, {name} would name both this step and the workflow."
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "In the generated code, {next} already names the pass of a loop."
+msgstr "In the generated code, {next} already names the pass of a loop."
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "In the generated code, {next} would name both this function and a parameter of {holder}."
+msgstr "In the generated code, {next} would name both this function and a parameter of {holder}."
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "In the generated code, {next} would name both this function and the input {input}."
+msgstr "In the generated code, {next} would name both this function and the input {input}."
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "In the generated code, {next} would name both this function and the step {generator}."
+msgstr "In the generated code, {next} would name both this function and the step {generator}."
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "In the generated code, {next} would name both this function and the workflow."
+msgstr "In the generated code, {next} would name both this function and the workflow."
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "In the generated code, {next} would name both this parameter and the function {holder}."
+msgstr "In the generated code, {next} would name both this parameter and the function {holder}."
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "In the generated code, {next} would name both this parameter and the step {generator}."
+msgstr "In the generated code, {next} would name both this parameter and the step {generator}."
 
 #: src/features/visualisation/table-settings.tsx
 msgid "In the table"
@@ -6778,6 +6951,14 @@ msgstr "Infeasible · {detail}"
 #: src/features/solve/solver-log.tsx
 msgid "Info"
 msgstr "Info"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Inline this call"
+msgstr "Inline this call"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Inline this use"
+msgstr "Inline this use"
 
 #: src/features/expressions/expression-editor.tsx
 msgctxt "an attribute's kind"
@@ -7258,6 +7439,10 @@ msgstr "Load into draft"
 msgid "Load into the form"
 msgstr "Load into the form"
 
+#: src/features/workflows/workflow-step-picker.tsx
+msgid "Load the network in the workflow and pass it in as a Network parameter."
+msgstr "Load the network in the workflow and pass it in as a Network parameter."
+
 #: src/features/statistics/utils.ts
 msgid "Load-weighted price"
 msgstr "Load-weighted price"
@@ -7388,6 +7573,10 @@ msgstr "Make a copy of {name}"
 #: src/features/workflows/workflows-table.tsx
 msgid "Make a copy…"
 msgstr "Make a copy…"
+
+#: src/features/workflows/workflow-node-toolbar.tsx
+msgid "Make a function"
+msgstr "Make a function"
 
 #: src/features/workflows/workflow-make-copy-dialog.tsx
 msgid "Making a copy…"
@@ -7673,6 +7862,7 @@ msgstr "name"
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflow-function-pane.tsx
 #: src/features/workflows/workflow-make-copy-dialog.tsx
 #: src/features/workflows/workflows-table.tsx
 msgid "Name"
@@ -7715,6 +7905,10 @@ msgstr "Name is {text}"
 #: src/features/workflows/workflow-input-name.tsx
 msgid "Name of {0}"
 msgstr "Name of {0}"
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "Name of {name}"
+msgstr "Name of {name}"
 
 #: src/features/workflows/workflows-table.tsx
 msgid "Name taken"
@@ -7838,6 +8032,12 @@ msgstr "New chart"
 msgid "New dashboard"
 msgstr "New dashboard"
 
+#: src/features/workflows/workflow-functions-strip.tsx
+#: src/features/workflows/workflow-step-picker.tsx
+#: src/features/workflows/workflow-step-summary.tsx
+msgid "New function"
+msgstr "New function"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "New Markdown"
 msgstr "New Markdown"
@@ -7906,6 +8106,7 @@ msgstr "Next page"
 
 #: src/features/visualisation/filters.ts
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-function-parameters.tsx
 #: src/features/workflows/workflow-list-items.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx
@@ -8010,6 +8211,10 @@ msgstr "No custom statistics"
 #: src/features/workflows/workflow-inputs.tsx
 msgid "no default"
 msgstr "no default"
+
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "No default"
+msgstr "No default"
 
 #. placeholder {0}: variable.name
 #: src/features/workflows/workflow-inputs.tsx
@@ -8813,6 +9018,11 @@ msgstr "Pagination"
 msgid "Paragraph"
 msgstr "Paragraph"
 
+#: src/features/workflows/workflow-function-parameters.tsx
+#: src/features/workflows/workflow-reference-menu.tsx
+msgid "Parameters"
+msgstr "Parameters"
+
 #: src/features/shell/error-page.tsx
 msgid "Part of Conductor couldn't be loaded"
 msgstr "Part of Conductor couldn't be loaded"
@@ -9210,6 +9420,10 @@ msgstr "Remove {0} from {label}"
 msgid "Remove {fileName}"
 msgstr "Remove {fileName}"
 
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "Remove {name}"
+msgstr "Remove {name}"
+
 #: src/features/workflows/workflow-input-name.tsx
 msgid "Remove input"
 msgstr "Remove input"
@@ -9491,6 +9705,10 @@ msgstr "retries exhausted"
 msgid "Retries exhausted"
 msgstr "Retries exhausted"
 
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "Returns"
+msgstr "Returns"
+
 #: src/features/workflows/use-workflow-node-status-labels.ts
 msgid "Reused"
 msgstr "Reused"
@@ -9633,13 +9851,13 @@ msgstr "Run {run} was cancelled before {label} ended."
 msgid "Run fact"
 msgstr "Run fact"
 
-#: src/features/workflows/workflow-run-actions.tsx
-msgid "Run from {key}"
-msgstr "Run from {key}"
-
 #: src/features/workflows/workflow-run-button.tsx
-msgid "Run from {stepId}"
-msgstr "Run from {stepId}"
+msgid "Run from {step}"
+msgstr "Run from {step}"
+
+#: src/features/workflows/workflow-run-actions.tsx
+msgid "Run from {target}"
+msgstr "Run from {target}"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 msgid "Run from here"
@@ -9659,8 +9877,8 @@ msgid "Run summary"
 msgstr "Run summary"
 
 #: src/features/workflows/workflow-run-actions.tsx
-msgid "Run to {key}"
-msgstr "Run to {key}"
+msgid "Run to {target}"
+msgstr "Run to {target}"
 
 #: src/features/workflows/workflow-node-toolbar.tsx
 #: src/features/workflows/workflow-output-pane.tsx
@@ -9977,6 +10195,7 @@ msgstr "Select a step inside {0} to see its output."
 msgid "Select a step to see what it gave in the run."
 msgstr "Select a step to see what it gave in the run."
 
+#: src/features/workflows/workflow-function-pane.tsx
 #: src/features/workflows/workflow-step-pane.tsx
 msgid "Select a step."
 msgstr "Select a step."
@@ -10281,6 +10500,10 @@ msgstr "Show options"
 msgid "Show table"
 msgstr "Show table"
 
+#: src/features/workflows/workflow-function-delete.tsx
+msgid "Show the calls"
+msgstr "Show the calls"
+
 #: src/features/components/type-card.tsx
 msgid "Show the filter"
 msgstr "Show the filter"
@@ -10288,6 +10511,10 @@ msgstr "Show the filter"
 #: src/features/components/type-card.tsx
 msgid "Show the filter, rows filtered"
 msgstr "Show the filter, rows filtered"
+
+#: src/features/workflows/workflow-problems-pill.tsx
+msgid "Show the function"
+msgstr "Show the function"
 
 #: src/features/solve/earlier-run.tsx
 msgid "Show the latest run"
@@ -10724,6 +10951,10 @@ msgstr "Step id"
 #: src/features/workflows/workflow-reference-menu.tsx
 msgid "Steps above"
 msgstr "Steps above"
+
+#: src/features/workflows/workflow-function-frame.tsx
+msgid "Steps of {name}"
+msgstr "Steps of {name}"
 
 #: src/features/workflows/workflow-run-steps.tsx
 msgid "Steps of the run"
@@ -11448,6 +11679,10 @@ msgstr "The map could not be drawn"
 msgid "The map didn't refresh"
 msgstr "The map didn't refresh"
 
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "the network after {resultStep}"
+msgstr "the network after {resultStep}"
+
 #: src/features/runs/use-failure-words.ts
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
@@ -12010,10 +12245,6 @@ msgstr "This workflow changed since you opened it."
 msgid "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
 msgstr "This workflow changed since you opened it. Go back to editing to choose what to do with your changes."
 
-#: src/features/workflows/workflow-functions-banner.tsx
-msgid "This workflow has functions, so it opens read-only."
-msgstr "This workflow has functions, so it opens read-only."
-
 #: src/features/workflows/workflow-output-pane.tsx
 msgid "This workflow has not run yet."
 msgstr "This workflow has not run yet."
@@ -12343,6 +12574,10 @@ msgstr "Type {typed} to confirm"
 msgid "Type # and a space for a heading, or - and a space for a list"
 msgstr "Type # and a space for a heading, or - and a space for a list"
 
+#: src/features/workflows/workflow-function-parameters.tsx
+msgid "Type of {name}"
+msgstr "Type of {name}"
+
 #: src/features/series/series-page-values.tsx
 msgid "Type or paste to give {name} a series."
 msgstr "Type or paste to give {name} a series."
@@ -12381,6 +12616,7 @@ msgid "Undo last edit"
 msgstr "Undo last edit"
 
 #. placeholder {0}: node.id
+#: src/features/workflows/workflow-call.tsx
 #: src/features/workflows/workflow-frame-header.tsx
 msgid "Unfold {0}"
 msgstr "Unfold {0}"
@@ -12512,10 +12748,12 @@ msgstr "Use letters, digits and underscores, starting with a letter or underscor
 msgid "Use lower-case letters, digits and hyphens."
 msgstr "Use lower-case letters, digits and hyphens."
 
+#: src/features/workflows/workflow-function-pane.tsx
 #: src/features/workflows/workflow-node-id.tsx
 msgid "Use lower-case letters, digits and single hyphens, starting with a letter."
 msgstr "Use lower-case letters, digits and single hyphens, starting with a letter."
 
+#: src/features/workflows/workflow-function-parameters.tsx
 #: src/features/workflows/workflow-input-name.tsx
 msgid "Use lower-case letters, digits and single underscores, starting with a letter."
 msgstr "Use lower-case letters, digits and single underscores, starting with a letter."
@@ -12527,6 +12765,10 @@ msgstr "Use the default"
 #: src/features/workflows/workflow-frame-pane.tsx
 msgid "Use what flows in"
 msgstr "Use what flows in"
+
+#: src/features/workflows/workflow-function-pane.tsx
+msgid "Used by"
+msgstr "Used by"
 
 #: src/features/shell/crumbs.tsx
 msgid "V…"
@@ -12717,6 +12959,10 @@ msgstr "View all"
 #: src/features/visualisation/customise.tsx
 msgid "View formula"
 msgstr "View formula"
+
+#: src/features/workflows/workflow-call-pane.tsx
+msgid "View function"
+msgstr "View function"
 
 #: src/features/solve/run-card.tsx
 msgid "View log"
@@ -13060,6 +13306,7 @@ msgstr "Years differ"
 
 #: src/features/visualisation/filters.ts
 #: src/features/workflows/values.ts
+#: src/features/workflows/workflow-function-parameters.tsx
 #: src/features/workflows/workflow-list-items.tsx
 #: src/features/workflows/workflow-step-field.tsx
 #: src/features/workflows/workflow-value-control.tsx

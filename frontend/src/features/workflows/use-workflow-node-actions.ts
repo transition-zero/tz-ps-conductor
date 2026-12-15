@@ -5,6 +5,7 @@ import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/work
 import { useContext } from "react";
 import {
 	findMoveGap,
+	findNode,
 	findPlace,
 	type Gap,
 	getBlock,
@@ -13,6 +14,14 @@ import {
 	moveToGap,
 	removeNode,
 } from "@/features/workflows/form";
+import {
+	findFunction,
+	findResultReader,
+	type InlineBlocked,
+	inlineCall,
+	makeFunction,
+} from "@/features/workflows/functions";
+import { joinPath, splitPath } from "@/features/workflows/run-keys";
 import { findReadBreak, type ReadBreak } from "@/features/workflows/scope";
 import {
 	type Blocked,
@@ -21,8 +30,10 @@ import {
 	readsByPosition,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useFunctionSignatures } from "@/features/workflows/use-function-signatures";
 import { useWorkflowAnnouncer } from "@/features/workflows/use-workflow-announcer";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
+import { useWorkflowFunctionSelection } from "@/features/workflows/use-workflow-function-selection";
 import {
 	gapKey,
 	useWorkflowPicker,
@@ -33,28 +44,38 @@ import { toast } from "@/ui/toast";
 const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
 
 /**
- * What the menu, the shortcuts, the drag and the Step tab do to the node `id`. Each
- * change works from the form it is given; a duplicate or a move selects and focuses the
- * node, and a delete focuses the node after it, else the one before.
+ * What the menu, the shortcuts, the drag and the Step tab do to the node the use `path`
+ * draws. Each change works from the form it is given; a duplicate or a move selects and
+ * focuses the node in the same use, and a delete focuses the node after it, else the one
+ * before, else what holds it.
  */
-export function useWorkflowNodeActions(id: string) {
+export function useWorkflowNodeActions(path: string) {
+	const { calls, id } = splitPath(path);
+	const prefix = calls.map((call) => `${call}/`).join("");
 	const { t } = useLingui();
 	const { form, edit, isReadOnly } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
 	const navigate = routeApi.useNavigate();
 	const selected = routeApi.useSearch({ select: (search) => search.step });
 	const stop = useContext(WorkflowTreeStop);
+	const signatures = useFunctionSignatures();
+	const { select: selectFunction } = useWorkflowFunctionSelection();
 	const place = form === null ? undefined : findPlace(form, id);
+	const node = form === null ? undefined : findNode(form, id);
 	const shown =
 		form === null || place === undefined
 			? []
 			: listShown(getBlock(form, place.block));
+	// An unused function's frame is drawn only while it is selected, so a change that
+	// clears the selection of a step in it selects the function.
+	const frame = calls.length === 0 ? place?.block.function : undefined;
 	const select = (next: string) => {
+		const at = joinPath(prefix, next);
 		void navigate({
-			search: (prev) => ({ ...prev, step: next }),
+			search: (prev) => ({ ...prev, step: at, function: undefined }),
 			replace: true,
 		});
-		stop.focus(next);
+		stop.focus(at);
 	};
 	const move = (change: Parameters<typeof edit>[0]) => {
 		let broken: ReadBreak | undefined;
@@ -115,6 +136,69 @@ export function useWorkflowNodeActions(id: string) {
 		canMoveUp: form !== null && findMoveGap(form, id, -1) !== undefined,
 		canMoveDown: form !== null && findMoveGap(form, id, 1) !== undefined,
 		hasCatalog: steps !== undefined,
+		canMakeFunction: () =>
+			calls.length === 0 &&
+			place?.block.function === undefined &&
+			node !== undefined &&
+			node.kind !== "call" &&
+			(form === null ||
+				steps === undefined ||
+				makeFunction(form, steps, id, signatures) !== undefined),
+		canInline:
+			form !== null &&
+			node?.kind === "call" &&
+			findFunction(form, node.function) !== undefined,
+		isInFunction: place?.block.function !== undefined,
+		makeFunction: () => {
+			if (steps === undefined) return;
+			let name: string | undefined;
+			edit((current) => {
+				const made = makeFunction(current, steps, id, signatures);
+				name = made?.name;
+				return made?.form ?? current;
+			});
+			if (name !== undefined) selectFunction(name);
+		},
+		inline: () => {
+			if (steps === undefined) return;
+			let blocked: InlineBlocked | undefined;
+			edit((current) => {
+				const inlined = inlineCall(current, steps, id);
+				if ("blockedBy" in inlined) {
+					blocked = inlined;
+					return current;
+				}
+				return inlined.form;
+			});
+			if (blocked !== undefined) {
+				const fn = node?.kind === "call" ? node.function : id;
+				const reader = blocked.blockedBy;
+				const frame = blocked.blockedBy;
+				const loop = blocked.blockedBy;
+				const value = blocked.blockedBy;
+				const titles: Record<InlineBlocked["reason"], string> = {
+					entry: t`${id} cannot be inlined: the first step of ${fn} would read another network.`,
+					reader: t`${id} cannot be inlined: ${reader} after it reads it.`,
+					last: t`${id} cannot be inlined: ${frame} would give the last step of ${fn}, not what ${fn} gives.`,
+					loop: t`${id} cannot be inlined: ${loop} in ${fn} would read a value from outside the loop.`,
+					value: t`${id} cannot be inlined: ${value} would read a plain value where only a reference can be read.`,
+					name: t`${id} cannot be inlined: a step of ${fn} would take a name the workflow's code already uses.`,
+					unbound: t`${id} cannot be inlined: it gives no value for a parameter of ${fn} that has no default.`,
+				};
+				toast.add({ title: titles[blocked.reason], type: "error" });
+				return;
+			}
+			const held = selected === undefined ? undefined : splitPath(selected);
+			if (held !== undefined && (held.id === id || held.calls.includes(id)))
+				void navigate({
+					search: (prev) => ({
+						...prev,
+						step: undefined,
+						...(frame !== undefined && { function: frame }),
+					}),
+					replace: true,
+				});
+		},
 		// Resolved in the form the edit is given, so a gap another tab's write removed
 		// moves nothing.
 		moveUp: () => moveBy(-1),
@@ -126,14 +210,14 @@ export function useWorkflowNodeActions(id: string) {
 			if (place !== undefined)
 				useWorkflowPicker
 					.getState()
-					.setOpenAt(gapKey({ block: place.block, after: id }));
+					.setOpenAt(gapKey({ block: place.block, after: id }, prefix));
 		},
 		duplicate: () => {
 			if (steps === undefined) return;
 			let copy: string | undefined;
 			let blocked: Blocked | undefined;
 			edit((current) => {
-				const copied = insertCopy(current, steps, id);
+				const copied = insertCopy(current, steps, id, signatures);
 				if (copied === undefined) return current;
 				if ("blockedBy" in copied) {
 					blocked = copied;
@@ -154,6 +238,11 @@ export function useWorkflowNodeActions(id: string) {
 			let refusal: string | undefined;
 			let isRemoved = false;
 			edit((current) => {
+				const reader = findResultReader(current, id);
+				if (reader !== undefined) {
+					refusal = t`${id} cannot be deleted: the function ${reader} gives it.`;
+					return current;
+				}
 				const removed = removeNode(current, id, readsPrevious);
 				if ("blockedBy" in removed) {
 					const { blockedBy } = removed;
@@ -183,15 +272,23 @@ export function useWorkflowNodeActions(id: string) {
 			const index = place?.index ?? 0;
 			const next =
 				shown[index + 1]?.id ?? shown[index - 1]?.id ?? place?.block.owner;
+			const held = selected === undefined ? undefined : splitPath(selected);
 			if (
-				selected !== undefined &&
-				(selected === id || listOwners(form, selected).includes(id))
+				held !== undefined &&
+				[...held.calls, held.id].some(
+					(segment) => segment === id || listOwners(form, segment).includes(id),
+				)
 			)
 				void navigate({
-					search: (prev) => ({ ...prev, step: undefined }),
+					search: (prev) => ({
+						...prev,
+						step: undefined,
+						...(frame !== undefined && { function: frame }),
+					}),
 					replace: true,
 				});
-			if (next != null) stop.focus(next);
+			if (next != null) stop.focus(joinPath(prefix, next));
+			else if (calls.length > 0) stop.focus(prefix.slice(0, -1));
 		},
 	};
 }

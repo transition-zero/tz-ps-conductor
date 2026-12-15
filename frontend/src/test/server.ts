@@ -29,6 +29,7 @@ import {
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworkStartingViewsMockHandler,
 	getListFrameworkViewPresetsMockHandler,
+	getListWorkflowParameterTypesMockHandler,
 	getListWorkflowStepsMockHandler,
 	getListWorkflowVariableTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -51,6 +52,7 @@ import {
 import { setupServer } from "msw/node";
 import { buildColumnsBody, networkMap } from "@/test/network-map";
 import {
+	PARAMETER_TYPES,
 	RAISE_GAS_CODE,
 	stepPreview,
 	WORKFLOW_STEPS,
@@ -203,6 +205,7 @@ export const server = setupServer(
 	),
 	getListWorkflowStepsMockHandler({ items: WORKFLOW_STEPS }),
 	getListWorkflowVariableTypesMockHandler({ items: WORKFLOW_VARIABLE_TYPES }),
+	getListWorkflowParameterTypesMockHandler({ items: PARAMETER_TYPES }),
 	getCheckWorkflowMockHandler({
 		code: RAISE_GAS_CODE,
 		refusal: null,

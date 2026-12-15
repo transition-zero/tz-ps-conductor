@@ -20,25 +20,25 @@ export const WorkflowTreeStop = createContext<{
 }>({ id: undefined, move: () => {}, focus: () => {} });
 
 /**
- * Whether a node is the one `?step` names, the handlers that select it, and its place
- * in the tree's one tab stop.
+ * Whether the use `path` is the one `?step` names, the handlers that select it, and its
+ * place in the tree's one tab stop.
  */
-export function useWorkflowSelection(id: string) {
+export function useWorkflowSelection(path: string) {
 	const stop = useContext(WorkflowTreeStop);
 	const isSelected = routeApi.useSearch({
-		select: (search) => search.step === id,
+		select: (search) => search.step === path,
 	});
 	const navigate = routeApi.useNavigate();
 	const select = () =>
 		void navigate({
-			search: (prev) => ({ ...prev, step: id }),
+			search: (prev) => ({ ...prev, step: path, function: undefined }),
 			replace: true,
 		});
 	return {
 		isSelected,
-		tabIndex: stop.id === id ? 0 : -1,
+		tabIndex: stop.id === path ? 0 : -1,
 		onFocus: (event: FocusEvent) => {
-			if (event.target === event.currentTarget) stop.move(id);
+			if (event.target === event.currentTarget) stop.move(path);
 		},
 		// A click on a value's control, or inside the popover it opens, edits the value
 		// and leaves the selection as it is; so does a click inside a step's output.

@@ -7,6 +7,7 @@ import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/
 import {
 	getCheckWorkflowMockHandler,
 	getGetWorkflowMockHandler,
+	getSaveWorkflowMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -28,6 +29,8 @@ import {
 	EXTRA_STEPS,
 	RAISE_GAS,
 	storedWorkflow,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
@@ -819,31 +822,71 @@ test("draws a network the step reads from nowhere as an empty field", async () =
 	expect(screen.queryByText("Choose what it reads")).toBeNull();
 });
 
-test("opens a workflow with functions read-only, and says they are edited in code", async () => {
+test("edits a workflow with functions", async () => {
 	// Arrange
-	const withFunctions: WorkflowForm = {
-		...RAISE_GAS,
-		functions: [
-			{
-				name: "add-gas",
-				parameters: [{ name: "net", type: "Network" }],
-				steps: [],
-				result: { $param: "net" },
-			},
-		],
-	};
+	const withFunctions: WorkflowForm = { ...TOP_UP_GAS, name: "raise-gas" };
 	serveVersions({}, storedWorkflow("raise-gas", withFunctions, 2));
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: "# checked",
+			refusal: null,
+			functions: TOP_UP_GAS_SIGNATURES,
+		}),
+	);
+	const sent: WorkflowForm[] = [];
+	server.use(
+		getSaveWorkflowMockHandler(async ({ request }) => {
+			const body = await request.json();
+			sent.push(body.workflow);
+			return storedWorkflow("raise-gas", body.workflow, 3);
+		}),
+	);
+	await open("");
+	const head = await pill("add-gas head-start");
 
 	// Act
-	await open("");
+	await userEvent.click(within(head).getByRole("button", { name: "Mw" }));
+	const field = await screen.findByRole("textbox", { name: "Mw" });
+	await userEvent.clear(field);
+	await userEvent.type(field, "15{Enter}");
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Save version/ }),
+	);
 
 	// Assert
-	const solve = await pill("Solve step solve");
 	expect(
-		await screen.findByText("Functions are edited in code for now."),
+		screen.queryByText("Functions are edited in code for now."),
+	).toBeNull();
+	await waitFor(() => expect(sent).toHaveLength(1));
+	const call = sent[0]?.steps[1];
+	expect(call?.kind === "call" ? call.arguments : undefined).toEqual({
+		mw: 15,
+	});
+});
+
+test("offers to view, not edit, a call's function in a version", async () => {
+	// Arrange
+	const v1 = storedWorkflow(
+		"raise-gas",
+		{ ...TOP_UP_GAS, name: "raise-gas" },
+		1,
+	);
+	serveVersions({ [v1.version.version_id]: v1 });
+	server.use(
+		getCheckWorkflowMockHandler({
+			code: "# checked",
+			refusal: null,
+			functions: TOP_UP_GAS_SIGNATURES,
+		}),
+	);
+
+	// Act
+	await open(`?version=${v1.version.version_id}&tab=step&step=head-start`);
+
+	// Assert
+	const shown = within(await screen.findByRole("tabpanel"));
+	expect(
+		await shown.findByRole("button", { name: "View function" }),
 	).toBeVisible();
-	expect(screen.queryByRole("button", { name: /^Add a step/ })).toBeNull();
-	expect(screen.queryByRole("button", { name: /Add input/ })).toBeNull();
-	expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();
-	expect(within(solve).queryAllByRole("combobox")).toHaveLength(0);
+	expect(shown.queryByRole("button", { name: "Edit function" })).toBeNull();
 });

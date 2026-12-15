@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { type Gap, moveToGap } from "@/features/workflows/form";
+import { splitPath } from "@/features/workflows/run-keys";
 import { findReadBreak } from "@/features/workflows/scope";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import { useWorkflowAnnouncer } from "@/features/workflows/use-workflow-announcer";
@@ -25,7 +26,7 @@ export function WorkflowDragAnnouncer() {
 		},
 		onDragEnd: ({ operation: { source, target }, canceled }) => {
 			if (!source) return;
-			const id = String(source.id);
+			const id = splitPath(String(source.id)).id;
 			const gap = (target?.data as { gap?: Gap } | undefined)?.gap;
 			// The form as last rendered, which the drop's move starts from: the store may
 			// already hold the moved form, in which the move would change nothing.

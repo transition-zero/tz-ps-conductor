@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { FRAME_ICONS, STEP_ICONS } from "@/features/workflows/constants";
-import { findNode } from "@/features/workflows/form";
+import { findPathNode } from "@/features/workflows/run-keys";
 import {
 	findStep,
 	stepLabel,
@@ -10,15 +10,15 @@ import {
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import { stepTone } from "@/features/workflows/utils";
 import { WorkflowStepIcon } from "@/features/workflows/workflow-step-icon";
-import { BoxIcon } from "@/ui/icons";
+import { BoxIcon, FunctionSquareIcon } from "@/ui/icons";
 
-/** The node being dragged, drawn as a pill under the pointer. */
-export function WorkflowDragPreview({ id }: { id: string }) {
+/** The use `path` being dragged, drawn as a pill under the pointer. */
+export function WorkflowDragPreview({ path }: { path: string }) {
 	const { t } = useLingui();
 	const { form } = useWorkflowEditing();
 	const steps = useQuery(stepListQueryOptions()).data?.items;
-	const node = form === null ? undefined : findNode(form, id);
-	if (node === undefined || node.kind === "call") return null;
+	const node = form === null ? undefined : findPathNode(form, path);
+	if (node === undefined) return null;
 	const labels = {
 		loop_until: t`Loop until`,
 		for_each: t`For each`,
@@ -32,6 +32,8 @@ export function WorkflowDragPreview({ id }: { id: string }) {
 					tone={stepTone(node.step, step?.group ?? null)}
 					icon={STEP_ICONS.get(node.step) ?? BoxIcon}
 				/>
+			) : node.kind === "call" ? (
+				<WorkflowStepIcon tone="info" icon={FunctionSquareIcon} />
 			) : (
 				<WorkflowStepIcon tone="node" icon={FRAME_ICONS[node.kind]} />
 			)}
@@ -40,7 +42,9 @@ export function WorkflowDragPreview({ id }: { id: string }) {
 					? step === undefined
 						? node.step
 						: stepLabel(step)
-					: labels[node.kind]}
+					: node.kind === "call"
+						? node.function
+						: labels[node.kind]}
 			</span>
 			<span className="ms-0.5 font-mono text-xs text-foreground-faint">
 				{node.id}

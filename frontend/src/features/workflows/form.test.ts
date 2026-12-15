@@ -7,11 +7,18 @@ import {
 	buildFrameNode,
 	buildNodeId,
 	duplicateNode,
+	findFrameNameClash,
+	findMoveGap,
 	findNameClash,
 	findNode,
+	findPlace,
+	functionBlock,
+	functionOf,
+	type Gap,
 	insertNode,
 	listIds,
 	moveTo,
+	moveToGap,
 	ROOT,
 	removeFinishedWhen,
 	removeNode,
@@ -21,8 +28,14 @@ import {
 	setArgument,
 	setFinishedWhen,
 	setFrameField,
+	updateNode,
 } from "@/features/workflows/form";
-import { conditionNode, RAISE_GAS } from "@/test/workflows";
+import {
+	ADD_GAS,
+	conditionNode,
+	RAISE_GAS,
+	TOP_UP_GAS,
+} from "@/test/workflows";
 
 test("names the deleted step as the start of a for each whose start is null", () => {
 	// Arrange
@@ -234,6 +247,30 @@ test("refuses to remove a node a loop after it reads by position", () => {
 	expect(removal).toEqual({ blockedBy: "raise-loop" });
 });
 
+test("removes a node before an If whose branches read an earlier step by name", () => {
+	// Arrange
+	const reading = (id: string): WorkflowNode => ({
+		kind: "call",
+		id,
+		function: "add-gas",
+		arguments: { net: { $output: "load" }, mw: 1 },
+	});
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			TOP_UP_GAS.steps[0] as WorkflowNode,
+			step("change", "workflow.change"),
+			conditionNode("choose", true, [reading("a")], [reading("b")]),
+		],
+	};
+
+	// Act
+	const removal = removeNode(form, "change", () => true);
+
+	// Assert
+	expect("form" in removal).toBe(true);
+});
+
 test("renames a node and every read of it", () => {
 	// Act
 	const next = renameNode(RAISE_GAS, "solve", "run");
@@ -301,6 +338,59 @@ test("finds the place of a gap by the node above it, and no place once that node
 		undefined,
 		undefined,
 	]);
+});
+
+test("finds no place for a gap whose owner lies outside its function", () => {
+	// Arrange
+	const gap: Gap = {
+		block: { function: "add-gas", owner: "top-up-loop", branch: "body" },
+		after: null,
+	};
+	const moved = moveToGap(TOP_UP_GAS, "add-gas-change", gap);
+
+	// Act
+	const place = resolveGap(TOP_UP_GAS, gap);
+
+	// Assert
+	expect(place).toBeUndefined();
+	expect(moved).toEqual(TOP_UP_GAS);
+});
+
+test("moves a function's step into a loop beside it and stops at the function's edge", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				steps: [
+					...ADD_GAS.steps,
+					{
+						kind: "loop_until",
+						id: "add-gas-loop",
+						max_passes: 2,
+						on_limit: "stop",
+						body: [
+							{ kind: "step", id: "add-gas-solve", step: "workflow.solve" },
+						],
+					},
+				],
+			},
+		],
+	};
+	const down = findMoveGap(form, "add-gas-change", 1);
+
+	// Act
+	const moved =
+		down === undefined ? form : moveToGap(form, "add-gas-change", down);
+
+	// Assert
+	expect(findPlace(moved, "add-gas-change")?.block).toEqual({
+		function: "add-gas",
+		owner: "add-gas-loop",
+		branch: "body",
+	});
+	expect(findMoveGap(form, "add-gas-change", -1)).toBeUndefined();
 });
 
 test("names a new node apart from an id a read still names", () => {
@@ -747,4 +837,183 @@ test("removes a test, but not the last one", () => {
 		{ kind: "finished_when", condition: null, value: null },
 	]);
 	expect(removeFinishedWhen(RAISE_GAS, "raise-loop", 0)).toEqual(RAISE_GAS);
+});
+
+test("finds a node inside a function", () => {
+	// Act
+	const node = findNode(TOP_UP_GAS, "add-gas-change");
+	const place = findPlace(TOP_UP_GAS, "add-gas-change");
+
+	// Assert
+	expect(node?.kind).toBe("step");
+	expect(place?.block).toEqual({
+		function: "add-gas",
+		owner: null,
+		branch: "steps",
+	});
+	expect(functionOf(TOP_UP_GAS, "add-gas-change")).toBe("add-gas");
+	expect(functionOf(TOP_UP_GAS, "top-up")).toBeUndefined();
+});
+
+test("lists a function's ids after the workflow's", () => {
+	// Act
+	const ids = listIds(TOP_UP_GAS);
+
+	// Assert
+	expect(ids).toEqual([
+		"load",
+		"head-start",
+		"top-up-loop",
+		"top-up-solve",
+		"top-up",
+		"add-gas-change",
+	]);
+});
+
+test("updates and removes a node inside a function", () => {
+	// Act
+	const updated = updateNode(TOP_UP_GAS, "add-gas-change", (node) => ({
+		...node,
+		id: "grow",
+	}));
+	const removal = removeNode(updated, "grow", () => true);
+
+	// Assert
+	expect(updated.functions?.[0]?.steps[0]).toMatchObject({ id: "grow" });
+	expect(updated.steps).toEqual(TOP_UP_GAS.steps);
+	expect(removal).toEqual({
+		form: {
+			...TOP_UP_GAS,
+			functions: [{ ...ADD_GAS, steps: [] }],
+		},
+	});
+});
+
+test("names a call that read the removed node", () => {
+	// Act
+	const removal = removeNode(TOP_UP_GAS, "load", () => true);
+
+	// Assert
+	expect(removal).toMatchObject({
+		form: {
+			steps: [
+				{ id: "head-start", input: { $output: "load" } },
+				{ id: "top-up-loop" },
+			],
+		},
+	});
+});
+
+test("leaves a call that names its network without an input when the node above goes", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: TOP_UP_GAS.steps.map((node) =>
+			node.kind === "call"
+				? {
+						...node,
+						arguments: { net: { $output: "load" }, mw: 10 },
+					}
+				: node,
+		),
+	};
+
+	// Act
+	const removal = removeNode(form, "load", () => true);
+
+	// Assert
+	if (!("form" in removal)) throw new Error("the delete was refused");
+	expect(findNode(removal.form, "head-start")).not.toHaveProperty("input");
+});
+
+test("takes a function step's id as taken", () => {
+	// Act
+	const id = buildNodeId(TOP_UP_GAS, "add-gas-change");
+
+	// Assert
+	expect(id).toBe("add-gas-change-2");
+});
+
+test("finds a clash with a function's name", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [{ ...ADD_GAS, name: "seed-output" }],
+	};
+
+	// Act
+	const clash = findNameClash(form, "seed", "step");
+
+	// Assert
+	expect(clash).toEqual({
+		name: "seed_output",
+		holder: { kind: "function", name: "seed-output" },
+	});
+});
+
+test("finds a clash with a function's parameter", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...ADD_GAS,
+				parameters: [
+					...ADD_GAS.parameters,
+					{ name: "change_output", type: "float" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const clash = findNameClash(form, "change", "step");
+	const id = buildNodeId(form, "workflow.change");
+
+	// Assert
+	expect(clash).toEqual({
+		name: "change_output",
+		holder: { kind: "parameter", name: "change_output", function: "add-gas" },
+	});
+	expect(id).toBe("change-2");
+});
+
+test("finds a frame's name that a function's parameter holds", () => {
+	// Arrange
+	const form = {
+		...TOP_UP_GAS,
+		steps: [],
+		functions: [
+			{
+				...ADD_GAS,
+				parameters: [{ name: "loop_input", type: "float" }],
+				steps: [],
+			},
+		],
+	};
+
+	// Act
+	const clash = findFrameNameClash(form, "loop_until");
+
+	// Assert
+	expect(clash).toEqual({
+		name: "loop_input",
+		holder: { kind: "parameter", name: "loop_input", function: "add-gas" },
+	});
+});
+
+test("moves no node across a function's edge", () => {
+	// Act
+	const into = moveTo(TOP_UP_GAS, "load", {
+		block: functionBlock("add-gas"),
+		index: 0,
+	});
+	const out = moveTo(TOP_UP_GAS, "add-gas-change", {
+		block: ROOT,
+		index: 0,
+	});
+
+	// Assert
+	expect(into).toBe(TOP_UP_GAS);
+	expect(out).toBe(TOP_UP_GAS);
 });

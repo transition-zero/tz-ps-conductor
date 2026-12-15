@@ -8,7 +8,7 @@ import {
 	problemSpan,
 	type WorkflowProblem,
 } from "@/features/workflows/problems";
-import { RAISE_GAS } from "@/test/workflows";
+import { RAISE_GAS, TOP_UP_GAS } from "@/test/workflows";
 
 const refusal = (fields: Partial<PlaceableError>): PlaceableError => ({
 	location: "",
@@ -138,6 +138,90 @@ describe("placeProblem", () => {
 	});
 });
 
+describe("placeProblem inside functions", () => {
+	test("places a refusal inside a function on its step", () => {
+		// Act
+		const problem = placeProblem(
+			refusal({
+				location: "body.workflow.functions.0.steps.0.keywords.p_nom",
+			}),
+			TOP_UP_GAS,
+			"check",
+		);
+
+		// Assert
+		expect(problem).toEqual({
+			message: "refused",
+			stepId: "add-gas-change",
+			parameter: "p_nom",
+			source: "check",
+		});
+	});
+
+	test("places a refusal on a call's argument", () => {
+		// Act
+		const problem = placeProblem(
+			refusal({ location: "body.workflow.steps.1.arguments.mw" }),
+			TOP_UP_GAS,
+			"check",
+		);
+
+		// Assert
+		expect(problem).toEqual({
+			message: "refused",
+			stepId: "head-start",
+			parameter: "mw",
+			source: "check",
+		});
+	});
+
+	test("places a refusal on a call's input on its first parameter", () => {
+		// Act
+		const problem = placeProblem(
+			refusal({ location: "body.workflow.steps.2.body.2.input" }),
+			TOP_UP_GAS,
+			"check",
+		);
+
+		// Assert
+		expect(problem).toEqual({
+			message: "refused",
+			stepId: "top-up",
+			parameter: "net",
+			source: "check",
+		});
+	});
+
+	test("places a refusal on the function itself", () => {
+		// Act
+		const onResult = placeProblem(
+			refusal({ location: "body.workflow.functions.0.result" }),
+			TOP_UP_GAS,
+			"check",
+		);
+		const onParameter = placeProblem(
+			refusal({ location: "body.workflow.functions.0.parameters.1" }),
+			TOP_UP_GAS,
+			"check",
+		);
+
+		// Assert
+		expect(onResult).toEqual({
+			message: "refused",
+			functionName: "add-gas",
+			field: "result",
+			source: "check",
+		});
+		expect(onParameter).toEqual({
+			message: "refused",
+			functionName: "add-gas",
+			field: "parameters",
+			parameter: "mw",
+			source: "check",
+		});
+	});
+});
+
 describe("problemSpan", () => {
 	const problem = (fields: Partial<WorkflowProblem>): WorkflowProblem => ({
 		message: "refused",
@@ -217,6 +301,32 @@ test("finds a Save step that saves to no network, and one that saves to both", (
 		{ stepId: "save", parameter: "as_new_version_of", kind: "both" },
 	]);
 	expect(one).toEqual([]);
+});
+
+test("finds a Save step with no target inside a function", () => {
+	// Arrange
+	const [addGas] = TOP_UP_GAS.functions ?? [];
+	if (addGas === undefined) throw new Error("No add-gas");
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			{
+				...addGas,
+				steps: [
+					...addGas.steps,
+					{ kind: "step", id: "add-gas-save", step: "workflow.save" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const problems = findSaveTargetProblems(form);
+
+	// Assert
+	expect(problems).toEqual([
+		expect.objectContaining({ stepId: "add-gas-save", kind: "none" }),
+	]);
 });
 
 test("shows a save problem the check also found once", () => {

@@ -95,6 +95,7 @@ export function WorkflowReferenceMenu({
 			describedBy={describedBy}
 			groups={[
 				{ heading: t`Inputs`, items: group("inputs") },
+				{ heading: t`Parameters`, items: group("parameters") },
 				{ heading: t`Steps above`, items: group("steps") },
 				{ heading: t`This loop`, items: group("loop") },
 			]}

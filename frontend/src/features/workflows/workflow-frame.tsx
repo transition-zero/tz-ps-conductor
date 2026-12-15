@@ -22,21 +22,21 @@ import { cn } from "@/lib/utils";
 /** A loop or a condition: its header, then its blocks inside a card on a rail of their own. */
 export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 	const { t } = useLingui();
-	const { node } = item;
+	const { node, path } = item;
 	const { isSelected, tabIndex, onFocus, onClick, onKeyDown } =
-		useWorkflowSelection(node.id);
+		useWorkflowSelection(path);
 	const label = useFrameWords().labels[node.kind];
 	const problems = useStepProblems(node.id);
 	const isRefused = problems.length > 0;
 	const problemsId = useId();
-	const shortcuts = useWorkflowNodeShortcuts(node.id);
-	const drag = useWorkflowNodeDrag(node.id);
-	const status = useWorkflowNodeStatus(node.id);
+	const shortcuts = useWorkflowNodeShortcuts(path);
+	const drag = useWorkflowNodeDrag(path);
+	const status = useWorkflowNodeStatus(path);
 	const name = t`${label} ${node.id}`;
 	const scope = useFoldScope();
-	const isFolded = useIsFolded(scope, node.id);
+	const isFolded = useIsFolded(scope, path);
 	const fold = (next: boolean) =>
-		useWorkflowFolds.getState().setFolded(scope, [node.id], next);
+		useWorkflowFolds.getState().setFolded(scope, [path], next);
 	return (
 		<div
 			ref={drag.ref}
@@ -49,7 +49,7 @@ export function WorkflowFrame({ item }: { item: ColumnFrame }) {
 			aria-describedby={
 				isRefused ? `${problemsId} ${DRAG_HELP_ID}` : DRAG_HELP_ID
 			}
-			data-workflow-node={node.id}
+			data-workflow-node={path}
 			onFocus={onFocus}
 			onClick={onClick}
 			onKeyDown={(event) => {

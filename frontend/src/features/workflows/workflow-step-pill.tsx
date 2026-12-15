@@ -19,16 +19,16 @@ import { BoxIcon } from "@/ui/icons";
 
 export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 	const { t } = useLingui();
-	const { node, step } = item;
+	const { node, step, path } = item;
 	const { isSelected, tabIndex, onFocus, onClick, onKeyDown } =
-		useWorkflowSelection(node.id);
+		useWorkflowSelection(path);
 	const label = step === undefined ? node.step : stepLabel(step);
 	const problems = useStepProblems(node.id);
 	const isRefused = problems.length > 0;
 	const problemsId = useId();
-	const shortcuts = useWorkflowNodeShortcuts(node.id);
-	const drag = useWorkflowNodeDrag(node.id);
-	const status = useWorkflowNodeStatus(node.id);
+	const shortcuts = useWorkflowNodeShortcuts(path);
+	const drag = useWorkflowNodeDrag(path);
+	const status = useWorkflowNodeStatus(path);
 	const name = t`${label} step ${node.id}`;
 	return (
 		<div
@@ -44,7 +44,7 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 			aria-describedby={
 				isRefused ? `${problemsId} ${DRAG_HELP_ID}` : DRAG_HELP_ID
 			}
-			data-workflow-node={node.id}
+			data-workflow-node={path}
 			onFocus={onFocus}
 			onClick={onClick}
 			onKeyDown={(event) => {
@@ -75,7 +75,7 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 				/>
 				<span className="text-sm font-semibold">{label}</span>
 				<WorkflowStepSentence item={item} problemsId={problemsId} />
-				<WorkflowNodeStatus id={node.id} />
+				<WorkflowNodeStatus path={path} />
 			</div>
 			<div
 				className={cn(
@@ -83,7 +83,7 @@ export function WorkflowStepPill({ item }: { item: ColumnStep }) {
 					isSelected && "visible",
 				)}
 			>
-				<WorkflowNodeToolbar id={node.id} />
+				<WorkflowNodeToolbar path={path} />
 			</div>
 			{isRefused && (
 				<div className="flex">

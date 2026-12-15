@@ -2,8 +2,18 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { describe, expect, test } from "vitest";
-import { moveToGap, ROOT, removeNode } from "@/features/workflows/form";
+
 import {
+	functionBlock,
+	moveToGap,
+	ROOT,
+	removeNode,
+} from "@/features/workflows/form";
+
+import {
+	buildSignatures,
+	describeSignature,
+	findFlowingAt,
 	findScope,
 	findStopTestBreak,
 	findTestScope,
@@ -16,9 +26,12 @@ import {
 } from "@/features/workflows/scope";
 import { formatReference } from "@/features/workflows/values";
 import {
+	ADD_GAS,
 	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
 
@@ -239,6 +252,243 @@ describe("findScope", () => {
 
 		// Assert
 		expect(ids(scope)).toEqual([]);
+	});
+});
+
+describe("inside a function", () => {
+	const signatures = buildSignatures(TOP_UP_GAS, TOP_UP_GAS_SIGNATURES);
+
+	test("reads a function's parameters from the form when its last signature is stale", () => {
+		// Arrange
+		const form = {
+			...TOP_UP_GAS,
+			functions: (TOP_UP_GAS.functions ?? []).map((held) => ({
+				...held,
+				parameters: held.parameters.map((parameter) =>
+					parameter.name === "mw" ? { ...parameter, name: "power" } : parameter,
+				),
+			})),
+		};
+
+		// Act
+		const signature = describeSignature(form, "add-gas", signatures);
+
+		// Assert
+		expect(signature?.parameters.map((parameter) => parameter.name)).toEqual([
+			"net",
+			"power",
+		]);
+		expect(signature?.parameters[0]?.is_keyword_only).toBe(false);
+		expect(signature?.parameters[1]?.type.kind).toBe("number");
+		expect(signature?.output.kind).toBe("unknown");
+	});
+
+	test("types a parameter retyped since the last check by the form", () => {
+		// Arrange
+		const form = {
+			...TOP_UP_GAS,
+			functions: (TOP_UP_GAS.functions ?? []).map((held) => ({
+				...held,
+				parameters: held.parameters.map((parameter) =>
+					parameter.name === "net"
+						? { ...parameter, type: "float" }
+						: parameter,
+				),
+			})),
+		};
+
+		// Act
+		const signature = describeSignature(form, "add-gas", signatures);
+
+		// Assert
+		expect(signature?.parameters[0]?.type.kind).toBe("number");
+		expect(signature?.parameters[0]?.is_keyword_only).toBe(true);
+		expect(signature?.output.kind).toBe("unknown");
+	});
+
+	test("gives a new function no signature of a function that held its name", () => {
+		// Arrange
+		const form = {
+			...TOP_UP_GAS,
+			functions: [
+				{
+					name: "add-gas",
+					parameters: ADD_GAS.parameters,
+					steps: [],
+					result: null,
+				},
+			],
+		};
+
+		// Act
+		const signature = describeSignature(form, "add-gas", signatures);
+
+		// Assert
+		expect(signature?.output.kind).toBe("unknown");
+	});
+
+	test("keeps the checked signature of a function unchanged since that check", () => {
+		// Act
+		const signature = describeSignature(TOP_UP_GAS, "add-gas", signatures);
+
+		// Assert
+		expect(signature).toBe(TOP_UP_GAS_SIGNATURES[0]);
+	});
+
+	test("scopes a function's step to its parameters", () => {
+		// Act
+		const scope = findScope(TOP_UP_GAS, STEPS, "add-gas-change", signatures);
+
+		// Assert
+		expect(scope?.params?.map((param) => param.name)).toEqual(["net", "mw"]);
+		expect(scope?.outputs).toEqual([]);
+	});
+
+	test("offers parameters, never inputs, inside a function", () => {
+		// Arrange
+		const scope = findScope(TOP_UP_GAS, STEPS, "add-gas-change", signatures);
+		if (scope === undefined) throw new Error("No add-gas-change");
+
+		// Act
+		const { fitting, other } = listReferenceOffers(scope, TOP_UP_GAS.variables);
+
+		// Assert
+		const offers = [...fitting, ...other];
+		expect(offers).toContainEqual(
+			expect.objectContaining({
+				reference: { kind: "param", name: "mw" },
+				group: "parameters",
+			}),
+		);
+		expect(offers.some((offer) => offer.reference.kind === "var")).toBe(false);
+	});
+
+	test("refuses a parameter named for a keyword of the loop its step is in", () => {
+		// Arrange
+		const form: WorkflowForm = {
+			...TOP_UP_GAS,
+			functions: [
+				{
+					name: "add-gas",
+					parameters: [
+						{ name: "net", type: "Network" },
+						{ name: "max_passes", type: "int" },
+						{ name: "mw", type: "float" },
+					],
+					steps: [
+						{
+							kind: "loop_until",
+							id: "fn-loop",
+							max_passes: 3,
+							on_limit: "stop",
+							body: [
+								{ kind: "step", id: "fn-change", step: "workflow.change" },
+							],
+						},
+					],
+					result: null,
+				},
+			],
+		};
+		const scope = findScope(form, STEPS, "fn-change", signatures);
+		if (scope === undefined) throw new Error("No fn-change");
+
+		// Act
+		const { fitting, other } = listReferenceOffers(scope, form.variables);
+
+		// Assert
+		const takenBy = Object.fromEntries(
+			[...fitting, ...other]
+				.filter((offer) => offer.group === "parameters")
+				.map((offer) => [formatReference(offer.reference), offer.takenBy]),
+		);
+		expect(takenBy).toEqual({
+			net: undefined,
+			max_passes: "fn-loop",
+			mw: undefined,
+		});
+		expect(
+			isReadable(scope, form.variables, { kind: "param", name: "max_passes" }),
+		).toBe(false);
+		expect(
+			isReadable(scope, form.variables, { kind: "param", name: "mw" }),
+		).toBe(true);
+	});
+
+	test("flows a first Network parameter into a function's first step", () => {
+		// Act
+		const { type } = findFlowingAt(
+			TOP_UP_GAS,
+			STEPS,
+			{ block: functionBlock("add-gas"), index: 0 },
+			signatures,
+		);
+
+		// Assert
+		expect(type).toEqual(NETWORK);
+	});
+
+	test("types a call's output by its signature", () => {
+		// Act
+		const { scope } = findFlowingAt(
+			TOP_UP_GAS,
+			STEPS,
+			{ block: ROOT, index: 3 },
+			signatures,
+		);
+
+		// Assert
+		expect(
+			scope.outputs.find((output) => output.id === "head-start")?.type,
+		).toEqual(NETWORK);
+	});
+
+	test("types a call with no signature as unknown", () => {
+		// Act
+		const { scope } = findFlowingAt(
+			TOP_UP_GAS,
+			STEPS,
+			{ block: ROOT, index: 3 },
+			new Map(),
+		);
+
+		// Assert
+		expect(
+			scope.outputs.find((output) => output.id === "head-start")?.type,
+		).toEqual(UNKNOWN_TYPE);
+	});
+
+	test("types a function by the form once a function it calls changes", () => {
+		// Arrange
+		const outer = {
+			name: "outer",
+			parameters: [{ name: "net", type: "Network" }],
+			steps: [{ kind: "call" as const, id: "outer-add", function: "add-gas" }],
+			result: { $output: "outer-add" },
+		};
+		const form: WorkflowForm = {
+			...TOP_UP_GAS,
+			functions: [...(TOP_UP_GAS.functions ?? []), outer],
+		};
+		const checked = buildSignatures(form, [
+			...TOP_UP_GAS_SIGNATURES,
+			...TOP_UP_GAS_SIGNATURES.map((held) => ({ ...held, name: "outer" })),
+		]);
+		const changed: WorkflowForm = {
+			...form,
+			functions: (form.functions ?? []).map((held) =>
+				held.name === "add-gas" ? { ...held, result: null } : held,
+			),
+		};
+
+		// Act
+		const signature = describeSignature(changed, "outer", checked);
+
+		// Assert
+		expect(describeSignature(form, "outer", checked)?.output.kind).toBe(
+			"network",
+		);
+		expect(signature?.output.kind).toBe("unknown");
 	});
 });
 

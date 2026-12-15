@@ -16,7 +16,7 @@ import {
 	DOCK_WIDTH_DEFAULT,
 	DOCK_WIDTH_MIN,
 } from "@/features/workflows/constants";
-import { findNode, holdsFunctions } from "@/features/workflows/form";
+import { findPathNode, splitPath } from "@/features/workflows/run-keys";
 import { useEditedSlot } from "@/features/workflows/use-edited-slot";
 import { useFollowWorkflowRename } from "@/features/workflows/use-follow-workflow-rename";
 import { useSaveWorkflow } from "@/features/workflows/use-save-workflow";
@@ -49,7 +49,6 @@ import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
 import { WorkflowCodePane } from "@/features/workflows/workflow-code-pane";
 import { WorkflowDock } from "@/features/workflows/workflow-dock";
 import { WorkflowEditorNotice } from "@/features/workflows/workflow-editor-notice";
-import { WorkflowFunctionsBanner } from "@/features/workflows/workflow-functions-banner";
 import { WorkflowLeaveDialog } from "@/features/workflows/workflow-leave-dialog";
 import { WorkflowNewerVersionBanner } from "@/features/workflows/workflow-newer-version-banner";
 import { WorkflowNotFound } from "@/features/workflows/workflow-not-found";
@@ -178,8 +177,8 @@ function EditorBody({
 	const marked =
 		step === undefined ||
 		(isReadOnly
-			? shownForm != null && findNode(shownForm, step) !== undefined
-			: form == null || findNode(form, step) !== undefined)
+			? shownForm != null && findPathNode(shownForm, step) !== undefined
+			: form == null || findPathNode(form, step) !== undefined)
 			? step
 			: undefined;
 	const check = useWorkflowCheck(project, shown?.form ?? null, shown?.stored);
@@ -189,6 +188,7 @@ function EditorBody({
 		refusal: null,
 		code: viewedStored?.code,
 		isCodeCurrent: true,
+		functions: undefined,
 		isStoredCode: viewedStored !== undefined,
 		hasFailed: false,
 		isChecking: false,
@@ -309,9 +309,6 @@ function EditorBody({
 					{opens === "stored" && !isReadOnly && (
 						<WorkflowNewerVersionBanner project={project} workflow={workflow} />
 					)}
-					{!isReadOnly && form != null && holdsFunctions(form) && (
-						<WorkflowFunctionsBanner />
-					)}
 					{view.kind === "version" && <WorkflowVersionBanner view={view} />}
 					{view.kind === "run" && <WorkflowRunBanner view={view} />}
 					<ResizablePanelGroup
@@ -415,7 +412,9 @@ function EditorBody({
 												!isReadOnly &&
 												(opens === "draft" || (isEdited && form != null))
 											}
-											selectedStep={marked}
+											selectedStep={
+												marked === undefined ? undefined : splitPath(marked).id
+											}
 										/>
 									)
 								}

@@ -1,15 +1,18 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowFunction } from "@tz-ps-conductor/sdk/generated/model/workflowFunction";
 import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import { expect, test } from "vitest";
 import {
 	findNode,
+	functionBlock,
 	listFinishedWhen,
 	ROOT,
 	removeNode,
 	setFrameField,
 } from "@/features/workflows/form";
+import { buildSignatures } from "@/features/workflows/scope";
 import {
 	findFrameEditBreak,
 	insertCopy,
@@ -18,9 +21,12 @@ import {
 	listPickerSteps,
 } from "@/features/workflows/steps";
 import {
+	ADD_GAS,
 	conditionNode,
 	EXTRA_STEPS,
 	RAISE_GAS,
+	TOP_UP_GAS,
+	TOP_UP_GAS_SIGNATURES,
 	UNADDABLE_STEP,
 	WORKFLOW_STEPS,
 } from "@/test/workflows";
@@ -52,7 +58,11 @@ const names = (groups: ReturnType<typeof listPickerSteps>["groups"]) =>
 		.map((group) => [
 			group.name,
 			group.entries.map((entry) =>
-				entry.kind === "step" ? entry.step.label : entry.frame,
+				entry.kind === "step"
+					? entry.step.label
+					: entry.kind === "frame"
+						? entry.frame
+						: entry.kind,
 			),
 		]);
 
@@ -140,6 +150,25 @@ test("folds away the steps this editor cannot add", () => {
 			.flatMap((group) => group.entries)
 			.map((entry) => entry.kind === "step" && entry.step),
 	).not.toContain(UNADDABLE_STEP);
+});
+
+test("holds Load back inside a function", () => {
+	// Act
+	const { groups, barred } = listPickerSteps(
+		WORKFLOW_STEPS,
+		"",
+		false,
+		FRAME_LABELS,
+		{ callable: [], isInFunction: true },
+	);
+
+	// Assert
+	expect(barred.map((step) => step.name)).toEqual(["workflow.load"]);
+	expect(
+		groups
+			.flatMap((group) => group.entries)
+			.map((entry) => entry.kind === "step" && entry.step.name),
+	).not.toContain("workflow.load");
 });
 
 test("puts the Flow group after the catalog's groups, and finds its frames by label", () => {
@@ -1751,4 +1780,298 @@ test("refuses a step before an If whose output a later step reads by name and wo
 		step: "workflow.save",
 		input: { $output: "check" },
 	});
+});
+
+// Load, then a use of add-gas that reads the loaded network by position.
+const LOAD_THEN_CALL: WorkflowForm = {
+	...TOP_UP_GAS,
+	steps: TOP_UP_GAS.steps.slice(0, 2),
+};
+
+test("keeps a call below a new Solve reading the network it read", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			LOAD_THEN_CALL,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, "head-start")).toHaveProperty("input", {
+		$output: "load",
+	});
+});
+
+test("gives a copy of a call what flows into the original", () => {
+	// Act
+	const { form, id } = inserted(
+		insertCopy(LOAD_THEN_CALL, WORKFLOW_STEPS, "head-start"),
+	);
+
+	// Assert
+	expect(findNode(form, id)).toHaveProperty("input", { $output: "load" });
+});
+
+test("keeps the first step of a function's body reading its network under a new Solve", () => {
+	// Act
+	const { form } = inserted(
+		insertStep(
+			TOP_UP_GAS,
+			WORKFLOW_STEPS,
+			{ block: functionBlock("add-gas"), index: 0 },
+			named("workflow.solve"),
+		),
+	);
+
+	// Assert
+	expect(findNode(form, "add-gas-change")).toHaveProperty("input", {
+		$param: "net",
+	});
+});
+
+test("gives a copy of a function's first call the function's network", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [
+			ADD_GAS,
+			{
+				name: "outer",
+				parameters: [{ name: "net", type: "Network" }],
+				steps: [{ kind: "call", id: "outer-add", function: "add-gas" }],
+				result: { $output: "outer-add" },
+			},
+		],
+	};
+
+	// Act
+	const { form: copied, id } = inserted(
+		insertCopy(form, WORKFLOW_STEPS, "outer-add"),
+	);
+
+	// Assert
+	expect(findNode(copied, id)).toHaveProperty("input", { $param: "net" });
+});
+
+test("gives a Change after a call the network the call's SolveResult holds", () => {
+	// Arrange
+	const solving: WorkflowFunction = {
+		name: "solving",
+		parameters: [{ name: "net", type: "Network" }],
+		steps: [{ kind: "step", id: "solving-solve", step: "workflow.solve" }],
+		result: { $output: "solving-solve" },
+	};
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		functions: [ADD_GAS, solving],
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			{ kind: "call", id: "solved", function: "solving" },
+		],
+	};
+	const signatures = buildSignatures(form, [
+		{
+			name: "solving",
+			parameters: [
+				{
+					name: "net",
+					type: { kind: "network", is_nullable: false },
+					is_required: true,
+					is_keyword_only: false,
+				},
+			],
+			output: named("workflow.solve").output,
+		},
+	]);
+
+	// Act
+	const { form: added, id } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.change"),
+			signatures,
+		),
+	);
+
+	// Assert
+	expect(findNode(added, id)).toHaveProperty("input", {
+		$output: "solved",
+		attributes: ["network"],
+	});
+});
+
+test("pins a for each after a call to the network the call gives when a Solve goes between them", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			{
+				kind: "for_each",
+				id: "each",
+				items: [1, 2],
+				body: [
+					{
+						kind: "call",
+						id: "inner",
+						function: "add-gas",
+						arguments: { mw: 5 },
+					},
+				],
+			},
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const { form: next } = inserted(
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 2 },
+			named("workflow.solve"),
+			signatures,
+		),
+	);
+
+	// Assert
+	expect(findNode(next, "each")).toMatchObject({
+		start: { $output: "head-start" },
+	});
+});
+
+test("refuses a Solve above an If whose branches start with calls that read the network by position", () => {
+	// Arrange
+	const call = (id: string): WorkflowNode => ({
+		kind: "call",
+		id,
+		function: "add-gas",
+		arguments: { mw: 5 },
+	});
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			conditionNode("check", true, [call("then-add")], [call("else-add")]),
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const added = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		named("workflow.solve"),
+		signatures,
+	);
+
+	// Assert
+	expect(added).toEqual({ blockedBy: "check", reason: "reads" });
+});
+
+test("refuses a Solve above an If with empty branches when a call after it reads the network by position", () => {
+	// Arrange
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 1),
+			conditionNode("check", true, [], []),
+			{
+				kind: "call",
+				id: "after",
+				function: "add-gas",
+				arguments: { mw: 5 },
+			},
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const added = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 1 },
+		named("workflow.solve"),
+		signatures,
+	);
+
+	// Assert
+	expect(added).toEqual({ blockedBy: "check", reason: "follows" });
+});
+
+test("refuses a Solve above an If with empty branches when a call after it names the If's output as its network", () => {
+	// Arrange
+	const call = (given: object): WorkflowNode => ({
+		kind: "call",
+		id: "after",
+		function: "add-gas",
+		arguments: { mw: 5 },
+		...given,
+	});
+	const forms = [
+		{ input: { $output: "check" } },
+		{ arguments: { net: { $output: "check" }, mw: 5 } },
+	].map(
+		(given): WorkflowForm => ({
+			...TOP_UP_GAS,
+			steps: [
+				...TOP_UP_GAS.steps.slice(0, 1),
+				conditionNode("check", true, [], []),
+				call(given),
+			],
+		}),
+	);
+
+	// Act
+	const added = forms.map((form) =>
+		insertStep(
+			form,
+			WORKFLOW_STEPS,
+			{ block: ROOT, index: 1 },
+			named("workflow.solve"),
+			buildSignatures(form, TOP_UP_GAS_SIGNATURES),
+		),
+	);
+
+	// Assert
+	expect(added).toEqual([
+		{ blockedBy: "check", reason: "follows" },
+		{ blockedBy: "check", reason: "follows" },
+	]);
+});
+
+test("inserts a Solve above an If whose branches start with calls that name their network", () => {
+	// Arrange
+	const call = (id: string): WorkflowNode => ({
+		kind: "call",
+		id,
+		function: "add-gas",
+		arguments: { net: { $output: "load" }, mw: 5 },
+	});
+	const form: WorkflowForm = {
+		...TOP_UP_GAS,
+		steps: [
+			...TOP_UP_GAS.steps.slice(0, 2),
+			conditionNode("check", true, [call("then-add")], [call("else-add")]),
+		],
+	};
+	const signatures = buildSignatures(form, TOP_UP_GAS_SIGNATURES);
+
+	// Act
+	const added = insertStep(
+		form,
+		WORKFLOW_STEPS,
+		{ block: ROOT, index: 2 },
+		named("workflow.solve"),
+		signatures,
+	);
+
+	// Assert
+	expect(added).not.toHaveProperty("blockedBy");
 });

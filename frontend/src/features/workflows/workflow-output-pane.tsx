@@ -7,14 +7,19 @@ import type { ReactNode } from "react";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { shortId } from "@/features/runs/utils";
 import { PREVIEW_REFUSALS } from "@/features/workflows/constants";
-import { findNode, type IdNode, listOwners } from "@/features/workflows/form";
+import type { IdNode } from "@/features/workflows/form";
 import {
+	findPathNode,
 	hasOutput,
 	hasStartedPass,
+	isUse,
+	listPathOwners,
 	nodePlaceOf,
 	placingForm,
 	shownPass,
+	splitPath,
 } from "@/features/workflows/run-keys";
+import { staleOf } from "@/features/workflows/stale";
 import {
 	findStep,
 	stepLabel,
@@ -93,18 +98,19 @@ function Skeletons() {
 	);
 }
 
-/** The status, out-of-date note and pass rows over a node's output. */
+/** The status, out-of-date note and pass rows over the output of the use `path`. */
 function NodeHead({
 	form,
-	id,
+	path,
 	label,
 	canRunTo,
 }: {
 	form: WorkflowForm;
-	id: string;
+	path: string;
 	label: string;
 	canRunTo: boolean;
 }) {
+	const { id } = splitPath(path);
 	const { t, i18n } = useLingui();
 	const number = (held: number) => i18n.number(held, { useGrouping: false });
 	const { ran, nodes, shown, isLive, stale } = useWorkflowRunContext();
@@ -116,10 +122,10 @@ function NodeHead({
 	const picked = useWorkflowPasses((state) =>
 		state.runId === shown?.id ? state.picked : undefined,
 	);
-	const run = useWorkflowNodeRun(id);
+	const run = useWorkflowNodeRun(path);
 	const labels = useWorkflowNodeStatusLabels();
 	const { start, isBusy } = useStartWorkflowRun();
-	const { key: target, loops } = useWorkflowRunTarget(id);
+	const { key: target, loops } = useWorkflowRunTarget(path);
 	const runsTo = loops.at(-1);
 	const targetLoop = runsTo?.id;
 	const loopPass = runsTo?.pass === undefined ? undefined : number(runsTo.pass);
@@ -127,13 +133,13 @@ function NodeHead({
 		runsTo === undefined || run === undefined || run.key === target
 			? undefined
 			: t`Runs to pass ${loopPass} of ${targetLoop}`;
-	const staleFrom = stale.get(id);
-	const held = placingForm(form, ran, id);
+	const staleFrom = staleOf(stale, path);
+	const held = placingForm(form, ran, path);
 	const isLoop = (kind: string | undefined) =>
 		kind === "loop_until" || kind === "for_each";
-	const passNumber = isLoop(findNode(held, id)?.kind)
+	const passNumber = isLoop(findPathNode(held, path)?.kind)
 		? undefined
-		: nodePlaceOf(held, nodes, id, picked)?.passes.at(-1);
+		: nodePlaceOf(held, nodes, path, picked)?.passes.at(-1);
 	const pass = passNumber === undefined ? undefined : number(passNumber);
 	const status =
 		run?.node === undefined
@@ -199,31 +205,31 @@ function NodeHead({
 					)}
 				</div>
 			)}
-			<PassRows form={form} id={id} />
+			<PassRows form={form} path={path} />
 		</div>
 	);
 }
 
-/** A row of pass circles for each loop around the node, and the node's own when it is one, where the run ran it. */
-function PassRows({ form, id }: { form: WorkflowForm; id: string }) {
+/** A row of pass circles for each loop around the use, and its own when it is one, where the run ran it. */
+function PassRows({ form, path }: { form: WorkflowForm; path: string }) {
 	const { t, i18n } = useLingui();
 	const { ran, nodes, shown } = useWorkflowRunContext();
 	const picked = useWorkflowPasses((state) =>
 		state.runId === shown?.id ? state.picked : undefined,
 	);
-	const held = placingForm(form, ran, id);
+	const held = placingForm(form, ran, path);
 	const isLoop = (owner: string) => {
-		const kind = findNode(held, owner)?.kind;
+		const kind = findPathNode(held, owner)?.kind;
 		return kind === "loop_until" || kind === "for_each";
 	};
-	const place = nodePlaceOf(held, nodes, id, picked);
+	const place = nodePlaceOf(held, nodes, path, picked);
 	const rows = [
-		...listOwners(held, id)
-			.reverse()
+		...listPathOwners(held, path)
+			.map((owner) => owner.path)
 			.filter(isLoop)
 			.map((loop, at) => ({ loop, pass: place?.passes[at] })),
-		...(isLoop(id) && place !== undefined
-			? [{ loop: id, pass: shownPass(nodes, place.key, picked ?? {}) }]
+		...(isLoop(path) && place !== undefined
+			? [{ loop: path, pass: shownPass(nodes, place.key, picked ?? {}) }]
 			: []),
 	].filter(({ loop }) => {
 		const key = nodePlaceOf(held, nodes, loop, picked)?.key;
@@ -240,17 +246,25 @@ function PassRows({ form, id }: { form: WorkflowForm; id: string }) {
 				className="flex flex-wrap items-center gap-2 text-sm text-foreground-secondary"
 			>
 				{rows.length > 1 && <span className="font-mono text-xs">{loop}</span>}
-				<WorkflowPassCircles loopId={loop} />
+				<WorkflowPassCircles path={loop} />
 				{showing !== undefined && <span>{t`showing pass ${showing}`}</span>}
 			</div>
 		);
 	});
 }
 
-function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
+function StepOutput({
+	form,
+	node,
+	path,
+}: {
+	form: WorkflowForm;
+	node: IdNode;
+	path: string;
+}) {
 	const { t } = useLingui();
 	const label = useNodeLabel(node);
-	const preview = useWorkflowStepPreview(node.id);
+	const preview = useWorkflowStepPreview(path);
 	const { isLive, shown, nodesError } = useWorkflowRunContext();
 	const queryClient = useQueryClient();
 	if (preview === undefined) {
@@ -288,13 +302,13 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	const run = shortId(runId);
 	const notice = (body: ReactNode) => (
 		<div className="grid gap-2.5">
-			<PassRows form={form} id={node.id} />
+			<PassRows form={form} path={path} />
 			<WorkflowOutputNotice title={<NoticeTitle label={label} runId={runId} />}>
 				{body}
 			</WorkflowOutputNotice>
 		</div>
 	);
-	if (!hasOutput(status)) {
+	if (!hasOutput(status, node.kind, preview.isStopped)) {
 		const detail = preview.node?.detail;
 		switch (status) {
 			case "not_started":
@@ -351,19 +365,27 @@ function StepOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 	const detail = preview.node?.detail;
 	return (
 		<div className="grid gap-5">
-			<NodeHead form={form} id={node.id} label={label} canRunTo />
+			<NodeHead form={form} path={path} label={label} canRunTo />
 			{data.value !== null && data.value !== undefined && (
 				<WorkflowOutputValue value={data.value} isCut={data.is_cut} />
 			)}
 			{detail != null && <p className="text-sm">{detail}</p>}
 			{data.tables.length > 0 && (
-				<WorkflowOutputTables id={node.id} preview={data} />
+				<WorkflowOutputTables id={path} preview={data} />
 			)}
 		</div>
 	);
 }
 
-function FrameOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
+function FrameOutput({
+	form,
+	node,
+	path,
+}: {
+	form: WorkflowForm;
+	node: IdNode;
+	path: string;
+}) {
 	const { t } = useLingui();
 	const label = useNodeLabel(node);
 	const { shown } = useWorkflowRunContext();
@@ -383,7 +405,7 @@ function FrameOutput({ form, node }: { form: WorkflowForm; node: IdNode }) {
 		);
 	return (
 		<div className="grid gap-5">
-			<NodeHead form={form} id={node.id} label={label} canRunTo={false} />
+			<NodeHead form={form} path={path} label={label} canRunTo={false} />
 			<p className="text-sm text-foreground-secondary">
 				{t`Select a step inside ${node.id} to see its output.`}
 			</p>
@@ -417,7 +439,7 @@ export function WorkflowOutputPane({
 	const node =
 		selected === undefined || form === null
 			? undefined
-			: findNode(form, selected);
+			: findPathNode(form, selected);
 	const sentence = (text: string) => (
 		<p className="p-4 text-sm text-muted-foreground">{text}</p>
 	);
@@ -440,6 +462,8 @@ export function WorkflowOutputPane({
 		);
 	if (node === undefined || form === null)
 		return sentence(t`Select a step to see what it gave in the run.`);
+	if (!isUse(form, selected ?? node.id))
+		return sentence(t`A function's step gives an output only inside a call.`);
 	// A run view reads its own run, so it waits on that, not on the workflow's runs.
 	if (viewing === undefined && runs === undefined && isListError)
 		return (
@@ -458,10 +482,10 @@ export function WorkflowOutputPane({
 		);
 	return (
 		<div className="p-4">
-			{node.kind === "step" ? (
-				<StepOutput form={form} node={node} />
+			{node.kind === "step" || node.kind === "call" ? (
+				<StepOutput form={form} node={node} path={selected ?? node.id} />
 			) : (
-				<FrameOutput form={form} node={node} />
+				<FrameOutput form={form} node={node} path={selected ?? node.id} />
 			)}
 		</div>
 	);

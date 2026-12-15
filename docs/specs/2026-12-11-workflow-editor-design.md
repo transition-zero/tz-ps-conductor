@@ -875,9 +875,10 @@ names, values, code and server sentences are placeholders.
     function's body, what flows in is the function's first `Network` parameter.
   - Load is not offered in a function's body: "Load the network in the workflow and pass
     it in as a Network parameter."
-  - **Ruled:** no control for an empty text default; blank is unset (as in 4b). A shut
-    call, and its function's chip in the strip, marks a refusal placed on a node of its
-    function.
+  - A shut call, and its function's chip in the Functions strip, show a problem mark
+    when a refusal sits on the function or on a node of it, or of a function a call
+    inside it names. Opening the call shows the refusal on the node.
+  - **Ruled:** no control for an empty text default; blank is unset (as in 4b).
 
 ## API needs log
 

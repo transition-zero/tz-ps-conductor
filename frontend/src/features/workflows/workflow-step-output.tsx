@@ -1,4 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
+import { splitPath } from "@/features/workflows/run-keys";
+import { staleOf } from "@/features/workflows/stale";
 import { useWorkflowOutputShown } from "@/features/workflows/use-workflow-output-shown";
 import { useWorkflowRunContext } from "@/features/workflows/use-workflow-run-context";
 import { useWorkflowStepPreview } from "@/features/workflows/use-workflow-step-preview";
@@ -6,12 +8,13 @@ import { WorkflowOutputTablesMenu } from "@/features/workflows/workflow-output-t
 import { WorkflowOutputValue } from "@/features/workflows/workflow-output-value";
 import { cn } from "@/lib/utils";
 
-/** The card under a step with its output in the shown pass. */
-export function WorkflowStepOutput({ id }: { id: string }) {
+/** The card under the use `path` of a step or a call, with its output in the shown pass. */
+export function WorkflowStepOutput({ path }: { path: string }) {
 	const { t } = useLingui();
-	const preview = useWorkflowStepPreview(id);
-	const isShown = useWorkflowOutputShown(id);
-	const staleFrom = useWorkflowRunContext().stale.get(id);
+	const { id } = splitPath(path);
+	const preview = useWorkflowStepPreview(path);
+	const isShown = useWorkflowOutputShown(path);
+	const staleFrom = staleOf(useWorkflowRunContext().stale, path);
 	const data = preview?.query.data;
 	if (preview === undefined || data === undefined || !isShown) return null;
 	const hasValue = data.value !== null && data.value !== undefined;
@@ -37,7 +40,7 @@ export function WorkflowStepOutput({ id }: { id: string }) {
 					)}
 					<span className="grow" />
 					{data.tables.length > 0 && (
-						<WorkflowOutputTablesMenu id={id} preview={data} />
+						<WorkflowOutputTablesMenu id={path} preview={data} />
 					)}
 				</div>
 				{hasValue && (

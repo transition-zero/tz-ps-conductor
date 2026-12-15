@@ -21,6 +21,40 @@ export const WORKFLOW_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 // What the server's `validate_step_id` takes.
 export const STEP_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
+// The folders a call keeps its own objects in, beside its function's steps.
+export const RESERVED_IN_FUNCTION: readonly string[] = ["recorded", "output"];
+
+export const NEW_FUNCTION_NAME = "function";
+
+export const NEW_PARAMETER_NAME = "value";
+
+export const NEW_PARAMETER_TYPE = "float";
+
+export const NETWORK_TYPE = "Network";
+
+// The names, with "-" for "_", of the loops a generated module imports.
+export const LOOP_FUNCTION_NAMES: readonly string[] = [
+	"loop-until",
+	"for-each",
+];
+
+// The names the generated module gives the input, the item and the pass number of a
+// loop's body.
+export const LOOP_BODY_NAMES: readonly string[] = [
+	"loop_input",
+	"loop_item",
+	"current_pass",
+];
+
+// The parameter type a function takes for a value of each catalog kind.
+export const PARAMETER_TYPE_OF_KIND: Readonly<Record<string, string>> = {
+	network: NETWORK_TYPE,
+	number: "float",
+	integer: "int",
+	boolean: "bool",
+	string: "str",
+};
+
 // Python's lower-case keywords: a workflow's name, with "_" for "-", names its function.
 export const PYTHON_KEYWORDS: ReadonlySet<string> = new Set([
 	"and",
@@ -113,6 +147,7 @@ export type StepTone =
 	| "generator"
 	| "brand"
 	| "node"
+	| "info"
 	| "faint";
 
 // Whole class strings, so Tailwind finds them.
@@ -123,6 +158,7 @@ export const STEP_TONE_CLASSES: Record<StepTone, string> = {
 	generator: "bg-type-generator",
 	brand: "bg-brand",
 	node: "bg-type-node",
+	info: "bg-info",
 	faint: "bg-foreground-faint",
 };
 
@@ -133,6 +169,7 @@ export const STEP_TONE_TEXT_CLASSES: Record<StepTone, string> = {
 	generator: "text-type-generator",
 	brand: "text-brand",
 	node: "text-type-node",
+	info: "text-info",
 	faint: "text-foreground-faint",
 };
 
