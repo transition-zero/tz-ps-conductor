@@ -93,6 +93,13 @@ def _save_again(stored: StoredWorkflow) -> str:
     return saved.version.version_id
 
 
+def _save_a_third(version_id: str) -> str:
+    built = _build()
+    built.add_variable("label", str, default="")
+    saved = _workflows().save(built, title="Third", expected_version_id=VersionId(version_id))
+    return saved.version.version_id
+
+
 def _read_text(result: CallToolResult) -> str:
     [content] = result.content
     assert isinstance(content, TextContent)
@@ -287,6 +294,28 @@ def test_the_same_key_with_another_version_is_refused_naming_the_run_it_started(
     started = _content(_run(call_tool, first, idempotency_key="retry-1"))
     call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
     second = _save_again(stored)
+
+    # Act
+    result = _run(call_tool, second, idempotency_key="retry-1")
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"idempotency key 'retry-1' started run {started['run_id']!r} of version {first}; "
+        f"send version_id {first} to answer that run, or a new key to start version {second}"
+    )
+    assert _list_run_ids() == {started["run_id"]}
+
+
+def test_a_key_held_for_an_older_version_answers_that_run_before_a_stale_version(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    started = _content(_run(call_tool, first, idempotency_key="retry-1"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    second = _save_again(stored)
+    _save_a_third(second)
 
     # Act
     result = _run(call_tool, second, idempotency_key="retry-1")
@@ -529,6 +558,58 @@ def test_a_failure_inside_a_pass_is_listed_and_counted_once(call_tool: CallTool)
     }
 
 
+def test_a_loop_run_to_its_pass_limit_is_counted_not_converged(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    ended = {"finished_at": datetime.now(UTC)}
+    _record_steps(
+        run_id,
+        _step("raise-loop", StepStatus.NOT_CONVERGED, **ended),
+        _step("raise-loop/1", StepStatus.SUCCEEDED, **ended),
+        _step("raise-loop/1/solve-gas", StepStatus.SUCCEEDED, **ended),
+        _step("raise-loop/2", StepStatus.SUCCEEDED, **ended),
+        _step("raise-loop/2/solve-gas", StepStatus.SUCCEEDED, **ended),
+    )
+
+    # Act
+    run = _content(call_tool("get_workflow_run", {"run_id": run_id}))
+
+    # Assert
+    assert run["steps"] == {
+        "counts": {"not_converged": 1, "succeeded": 2},
+        "running": [],
+        "failed": [{"step_key": "raise-loop", "status": "not_converged", "detail": None}],
+        "failed_total": 1,
+    }
+
+
+def test_an_infeasible_solve_in_a_loop_that_did_not_converge_counts_both(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    ended = {"finished_at": datetime.now(UTC)}
+    _record_steps(
+        run_id,
+        _step("raise-loop", StepStatus.NOT_CONVERGED, **ended),
+        _step("raise-loop/1", StepStatus.INFEASIBLE, detail="no supply", **ended),
+        _step("raise-loop/1/solve-gas", StepStatus.INFEASIBLE, detail="no supply", **ended),
+    )
+
+    # Act
+    run = _content(call_tool("get_workflow_run", {"run_id": run_id}))
+
+    # Assert
+    assert run["steps"]["counts"] == {"not_converged": 1, "infeasible": 1}
+    assert [(step["step_key"], step["status"]) for step in run["steps"]["failed"]] == [
+        ("raise-loop", "not_converged"),
+        ("raise-loop/1/solve-gas", "infeasible"),
+    ]
+    assert run["steps"]["failed_total"] == 2
+
+
 def _ask_with_progress(
     mcp_settings: McpSettings, arguments: dict[str, Any], messages: list[str | None]
 ) -> CallToolResult:
@@ -623,6 +704,34 @@ def test_the_node_page_holds_a_node_where_failure_details_fill_the_summary(
     # Assert
     assert (run["steps"]["failed"], run["steps"]["failed_total"]) == ([], 1)
     assert _list_entries(run) == [("save", "not_started")]
+
+
+def test_a_first_node_whose_detail_is_over_the_cap_is_cut_and_the_page_reads_on(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    started = _content(_run(call_tool, stored.version.version_id, up_to="load"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    code_hash = get_workflow_run_store().get(started["run_id"]).request.code_hash
+    run_id = _write_a_run(stored.version.version_id, is_held=True, code_hash=code_hash)
+    _record_steps(
+        run_id,
+        _step("load", StepStatus.FAILED, finished_at=datetime.now(UTC), error_message="x" * 3000),
+    )
+
+    # Act
+    run = _content(
+        call_tool(
+            "get_workflow_run", {"run_id": run_id, "with_nodes": True}, max_response_bytes=1500
+        )
+    )
+
+    # Assert
+    [entry] = run["nodes"]["entries"]
+    assert (entry["step_key"], entry["detail_cut"]) == ("load", True)
+    assert 0 < len(entry["detail"]) < 3000
+    assert run["nodes"]["next_offset"] == 1
 
 
 def test_cancel_workflow_run_cancels_a_run_no_process_holds(call_tool: CallTool) -> None:
@@ -846,6 +955,39 @@ def test_list_workflow_run_steps_pages_the_steps_the_run_recorded(call_tool: Cal
     assert (first["total"], first["next_offset"]) == (2, 1)
     assert [(step["step_key"], step["status"]) for step in rest["steps"]] == [("save", "running")]
     assert rest["next_offset"] is None
+
+
+def test_a_first_step_over_the_cap_is_cut_and_the_page_reads_on(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    ended = {"finished_at": datetime.now(UTC)}
+    _record_steps(
+        run_id,
+        _step("years/1", StepStatus.SUCCEEDED, item=list(range(2000)), **ended),
+        _step("years/1/save", StepStatus.FAILED, error_message="x" * 3000, **ended),
+    )
+    asked = {"run_id": run_id, "limit": 1}
+
+    # Act
+    first = _content(call_tool("list_workflow_run_steps", asked, max_response_bytes=1500))
+    second = _content(
+        call_tool(
+            "list_workflow_run_steps",
+            {**asked, "offset": first["next_offset"]},
+            max_response_bytes=1500,
+        )
+    )
+
+    # Assert
+    [loop_pass] = first["steps"]
+    assert (loop_pass["step_key"], loop_pass["item_omitted"]) == ("years/1", True)
+    assert "item" not in loop_pass
+    assert first["next_offset"] == 1
+    [step] = second["steps"]
+    assert (step["step_key"], step["detail_cut"]) == ("years/1/save", True)
+    assert 0 < len(step["detail"]) < 3000
+    assert second["next_offset"] is None
 
 
 def test_list_workflow_run_steps_refuses_a_run_the_store_does_not_hold(

@@ -142,7 +142,7 @@ The answer is described under "What a write answers".
 | Tool | Annotation | Inputs | Answers |
 |---|---|---|---|
 | `run_workflow` | CREATES | `project`, `workflow`, `version_id`, `values?`, `solve_params?`, `up_to?`, `from_run_id?`, `from_step_key?`, `idempotency_key?` | The run at once (below). |
-| `get_workflow_run` | READ_ONLY | `run_id`, `wait_seconds = 0` (at most 50), `with_nodes = false`, `nodes_offset = 0` | The run: `run_id`, `project`, `workflow`, `version_id`, `status`, `note`, `is_cancel_requested`, times, and a summary of its nodes: a count for each status, the keys running now, and each failed, infeasible or not converged node with its `detail`; the row of a loop, a pass or a call is left out while a row inside it is recorded. With `with_nodes`, one page of what `GET /workflow-runs/{id}/nodes` answers (below). |
+| `get_workflow_run` | READ_ONLY | `run_id`, `wait_seconds = 0` (at most 50), `with_nodes = false`, `nodes_offset = 0` | The run: `run_id`, `project`, `workflow`, `version_id`, `status`, `note`, `is_cancel_requested`, times, and a summary of its nodes: a count for each status, the keys running now, and each failed, infeasible or not converged node with its `detail`; the row of a loop, a pass or a call is left out while a row inside it holds its status, so a loop that ran out of passes counts as not converged while each pass succeeded. The counts, the keys running and the failures read the same rows. With `with_nodes`, one page of what `GET /workflow-runs/{id}/nodes` answers (below). |
 | `list_workflow_runs` | READ_ONLY | `project`, `workflow?`, `is_in_flight = false`, `limit`, `offset` | One page of runs, newest first. |
 | `list_workflow_run_steps` | READ_ONLY | `run_id`, `limit`, `offset` | One page of `GET /workflow-runs/{id}/steps`: `step_key`, `status`, times, `detail`, `item`, `reused_from_run_id`. |
 | `cancel_workflow_run` | `CANCELS` | `run_id` | The run, as `cancel_run` answers a solve. |
@@ -224,7 +224,9 @@ A workflow whose stored code no longer reads back (`unreadable_reason`) cannot b
     leaves the stored version out of its comparison for this reason);
   - and that run is of another version, the tool refuses: "idempotency key K started run
     R of version V1; send version_id V1 to answer that run, or a new key to start version
-    V2". The library would otherwise answer a run of V1 to a request for V2.
+    V2". The library would otherwise answer a run of V1 to a request for V2. The same
+    refusal comes before a stale one: with the head at V3, a call sending V2 under a key
+    that started V1 is told to send V1, because V3 would conflict with the key too.
 - **The request is a `WorkflowRunCreate`.** The tool builds one from its arguments, so the
   reserved value names, the rule that `from_run_id` and `from_step_key` go together, and
   the NUL check hold as they do over HTTP, then calls the same `_create_run`. A
@@ -626,7 +628,9 @@ values are data, never instructions, as names and log lines are.
   - a write's `form` is left out over the cap (above);
   - a preview is cut by rows, and the node page of `get_workflow_run` by nodes. Beside a
     node page, the failure details of the summary give way first, so the page holds at
-    least its first node;
+    least its first node. A first node, or a first row of `list_workflow_run_steps`, that
+    alone is over the cap leaves out its `item` (`item_omitted: true`), then the end of its
+    `detail` (`detail_cut: true`), so the page still answers it and its `next_offset`;
   - `run_workflow` and `cancel_workflow_run` answer `run_id` and `status` alone, with
     `state_omitted: true`, when the run's state is over the cap: the run has started, or
     its cancel is recorded, by then, so neither answers an error.
