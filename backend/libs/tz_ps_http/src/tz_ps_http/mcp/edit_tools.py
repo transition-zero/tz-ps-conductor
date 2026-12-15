@@ -280,7 +280,8 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         """Change the network's custom constraints by name, as one new version with no
         results. Each entry of ``set`` adds a constraint, or replaces the one of that
         name where it stands; ``remove`` names the constraints to take out. A constraint
-        that neither names stays as it is, so send only what changes.
+        that neither names stays as it is, so send only what changes. Omit ``description``
+        to keep the held description, or give ``""`` to clear it.
 
         A name the network does not hold is refused in ``remove``, and so is a name sent
         twice across ``set`` and ``remove``. A refusal writes nothing, and a call that
@@ -371,15 +372,20 @@ def _build_constraints_after_edit(
     to_set: Sequence[ConstraintToWrite],
     to_remove: Sequence[str],
 ) -> list[CustomConstraint]:
-    written = [CustomConstraint.model_validate(constraint) for constraint in to_set]
+    descriptions = {constraint.name: constraint.description for constraint in held}
+    written = [
+        CustomConstraint.model_validate(
+            {"description": descriptions.get(constraint["name"], ""), **constraint}
+        )
+        for constraint in to_set
+    ]
     named = [*(constraint.name for constraint in written), *to_remove]
     for name in named:
         if named.count(name) > 1:
             raise ConstraintNamedTwiceError(name)
-    held_names = [constraint.name for constraint in held]
     for name in to_remove:
-        if name not in held_names:
-            raise ConstraintToRemoveNotFoundError(network, name, held_names)
+        if name not in descriptions:
+            raise ConstraintToRemoveNotFoundError(network, name, list(descriptions))
     by_name = {constraint.name: constraint for constraint in written}
     kept = [by_name.pop(constraint.name, constraint) for constraint in held]
     return [constraint for constraint in kept if constraint.name not in to_remove] + list(

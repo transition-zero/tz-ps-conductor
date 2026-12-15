@@ -1085,6 +1085,29 @@ def test_compare_versions_compares_the_values_of_only_the_components_named(
     assert [change["component"] for change in difference["changes"]] == ["wind"]
 
 
+def test_compare_versions_refuses_an_unknown_series_attribute(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = _write_p_max_pu(call_tool, {"solar": [0.1, 0.2, 0.3]})
+    second = _write_p_max_pu(call_tool, {"solar": [0.1, 0.5, 0.6]})
+
+    # Act
+    result = call_tool(
+        "compare_versions",
+        {
+            **_NETWORK,
+            "from_version_id": first,
+            "to_version_id": second,
+            "series_values": {"type": "Generator", "attribute": "pmax_pu"},
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "Generator declares no attribute 'pmax_pu'" in _text(result)
+
+
 def test_compare_versions_refuses_to_compare_values_over_two_time_axes(
     call_tool: CallTool, held_network: Project
 ) -> None:

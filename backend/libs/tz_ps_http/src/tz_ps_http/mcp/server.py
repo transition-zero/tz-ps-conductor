@@ -14,7 +14,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
-from pydantic import Field
+from pydantic import Field, with_config
 from tz_ps_models import (
     ComponentSelection,
     ComponentType,
@@ -223,6 +223,7 @@ class SeriesToWrite(TypedDict):
     scale: NotRequired[float]
 
 
+@with_config(extra="forbid")
 class SeriesFileToRead(TypedDict):
     path: str
     type: str
