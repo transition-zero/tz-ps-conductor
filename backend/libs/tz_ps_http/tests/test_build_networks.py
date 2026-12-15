@@ -267,6 +267,10 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         if tool.annotations is not None and tool.annotations.read_only_hint
     }
     assert read_only == {
+        "check_workflow",
+        "get_workflow",
+        "list_workflow_versions",
+        "list_workflows",
         "list_networks",
         "list_projects",
         "get_network",
