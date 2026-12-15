@@ -246,8 +246,14 @@ def add_workflow_run_tools(server: MCPServer, cap: ResponseCap) -> None:
             stored = _open_the_version_to_run(
                 workflows, workflow, VersionId(version_id), idempotency_key
             )
-            run = create_run(stored, asked, idempotency_key)
             store = get_workflow_run_store()
+            if idempotency_key is not None:
+                held_by_key = store.find_by_idempotency_key(idempotency_key)
+                if held_by_key is not None:
+                    _validate_the_run_is_of_the_version(
+                        workflows, workflow, held_by_key, VersionId(version_id), idempotency_key
+                    )
+            run = create_run(stored, asked, idempotency_key)
             record = store.get(run.run_id)
             if idempotency_key is not None:
                 _validate_the_run_is_of_the_version(
@@ -536,7 +542,9 @@ def _validate_the_run_is_of_the_version(
     idempotency_key: str,
 ) -> None:
     """The library leaves the version out of a retry's comparison, so a key another caller
-    claims for another version between the lookups answers that caller's run."""
+    claims for another version between the lookups answers that caller's run. Called before
+    the library too: a run from a step compares its step and source run first, and refuses
+    a key held for another version as a conflict that names neither."""
     started = record.request.workflow_version_id
     if started == version_id:
         return

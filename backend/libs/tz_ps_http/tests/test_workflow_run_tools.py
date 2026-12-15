@@ -1133,6 +1133,42 @@ def test_a_retry_of_a_run_from_a_step_answers_the_first_run_after_the_head_moved
     assert _list_run_ids() == {earlier, started["run_id"]}
 
 
+@pytest.mark.parametrize(
+    "from_run_id, from_step_key",
+    [("earlier", "save"), ("earlier", "load"), ("no-such-run", "save")],
+    ids=["the original step", "another step", "an unknown run"],
+)
+def test_a_run_from_a_step_under_a_key_held_for_another_version_is_refused_naming_its_run(
+    call_tool: CallTool,
+    call_until_ended: CallTool,
+    from_run_id: str,
+    from_step_key: str,
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    earlier = _run_to_end(call_tool, call_until_ended, first)
+    started = _content(_run_from(call_tool, first, earlier, "save", idempotency_key="from-1"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    second = _save_again(stored)
+
+    # Act
+    result = _run_from(
+        call_tool,
+        second,
+        earlier if from_run_id == "earlier" else from_run_id,
+        from_step_key,
+        idempotency_key="from-1",
+    )
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"idempotency key 'from-1' started run {started['run_id']!r} of version {first}; "
+        f"send version_id {first} to answer that run, or a new key to start version {second}"
+    )
+    assert _list_run_ids() == {earlier, started["run_id"]}
+
+
 def test_a_run_from_a_step_key_the_workflow_does_not_hold_is_refused(
     call_tool: CallTool, call_until_ended: CallTool
 ) -> None:
