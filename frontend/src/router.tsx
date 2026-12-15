@@ -10,10 +10,16 @@ import { routeTree } from "@/routeTree.gen";
 
 const parseJson = parseSearchWith(JSON.parse);
 
+// Typed text, which JSON would read as a number or a boolean.
+const TEXT_PARAMS = ["search", "wsearch"];
+
 const parseSearch = (text: string) => {
 	const query: Record<string, unknown> = parseJson(text);
-	const raw = new URLSearchParams(text).get("search");
-	if (raw !== null && typeof query.search !== "string") query.search = raw;
+	const params = new URLSearchParams(text);
+	for (const key of TEXT_PARAMS) {
+		const raw = params.get(key);
+		if (raw !== null && typeof query[key] !== "string") query[key] = raw;
+	}
 	return query;
 };
 

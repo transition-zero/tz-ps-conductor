@@ -16,6 +16,7 @@ import { ShellNotFound } from "@/features/shell/shell-not-found";
 import { CustomStatisticPanel } from "@/features/statistics/custom-statistic-panel";
 import { DeleteCustomStatisticDialog } from "@/features/statistics/delete-custom-statistic-dialog";
 import { WelcomeDialog } from "@/features/welcome/welcome-dialog";
+import { NewWorkflowDialog } from "@/features/workflows/new-workflow-dialog";
 
 // The router draws a not-found in place of this route's component, so it draws the
 // frame again around it.
@@ -30,6 +31,7 @@ export const Route = createFileRoute("/_shell")({
 			<NewNetworkDialog />
 			<RestoreVersionDialog />
 			<NewProjectDialog />
+			<NewWorkflowDialog />
 			<ProjectMenuDialogs />
 			<ComponentInspector />
 			<CancelSolve />
@@ -46,6 +48,7 @@ export const Route = createFileRoute("/_shell")({
 			<ExportTrackers />
 			<NewNetworkDialog />
 			<NewProjectDialog />
+			<NewWorkflowDialog />
 		</ShellFrame>
 	),
 });

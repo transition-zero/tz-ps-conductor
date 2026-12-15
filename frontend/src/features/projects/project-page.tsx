@@ -53,6 +53,7 @@ import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRenameProject } from "@/features/projects/use-rename-project";
+import { WorkflowsSection } from "@/features/workflows/workflows-section";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import { FieldError } from "@/ui/field";
@@ -226,7 +227,10 @@ export function ProjectPage() {
 					{project && <NewNetworkButton size="lg" project={name} />}
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="mx-auto max-w-310 px-4 pb-28">{body}</div>
+			<div className="mx-auto max-w-310 px-4 pb-28">
+				{body}
+				<WorkflowsSection project={name} />
+			</div>
 			<p role="status" className="sr-only">
 				{rows?.length !== 0 && matches?.length === 0 && (
 					<>

@@ -6,17 +6,20 @@ import { WindowDrop } from "@/features/shell/window-drop";
 import { WorkspaceTabs } from "@/features/shell/workspace-tabs";
 
 export function ShellFrame({ children }: { children: ReactNode }) {
-	const { name } = useParams({ strict: false });
+	const { name, workflow } = useParams({ strict: false });
+	const inEditor = workflow !== undefined;
 	return (
 		<WindowDrop>
 			<NetworkFileDrop />
 			<div
 				className="flex min-h-svh flex-col"
-				style={{ "--shell-height": "5.875rem" } as CSSProperties}
+				style={
+					{ "--shell-height": inEditor ? "3rem" : "5.875rem" } as CSSProperties
+				}
 			>
 				<div className="sticky top-0 z-40">
 					<TopBar />
-					{name === undefined && <WorkspaceTabs />}
+					{name === undefined && !inEditor && <WorkspaceTabs />}
 				</div>
 				<main className="flex flex-1 flex-col">{children}</main>
 			</div>

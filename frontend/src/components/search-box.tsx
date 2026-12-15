@@ -10,7 +10,7 @@ export function SearchBox({
 	onType,
 	ref,
 }: {
-	kind: "projects" | "networks";
+	kind: "projects" | "networks" | "workflows";
 	search: string | undefined;
 	onSearch: (next: string | undefined) => void;
 	onType?: () => void;
@@ -37,7 +37,11 @@ export function SearchBox({
 		return () => clearTimeout(timer);
 	}, [typed, search]);
 
-	const label = kind === "projects" ? t`Search projects` : t`Search networks`;
+	const label = {
+		projects: t`Search projects`,
+		networks: t`Search networks`,
+		workflows: t`Search workflows`,
+	}[kind];
 	return (
 		<InputGroup
 			variant="filled"

@@ -11,8 +11,10 @@ import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useProjectsView } from "@/features/projects/use-projects-view";
+import { useWorkflowDrafts } from "@/features/workflows/use-workflow-drafts";
 import { clipEvery } from "@/test/clipping";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { refuseLocalStorageWrites } from "@/test/local-storage";
 import {
 	act,
 	fireEvent,
@@ -24,6 +26,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { withoutWebLocks } from "@/test/web-locks";
 
 const projects: Project[] = [
 	getGetProjectResponseMock({ name: "alpha", network_count: 0 }),
@@ -289,4 +292,151 @@ test("a project already gone counts as deleted, with no error, and its drafts go
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("alpha", "base")),
 	).toBeUndefined();
+}, 15000);
+
+test("deleting several projects drops the unsaved workflows of each that went", async () => {
+	// Arrange
+	const form = { name: "raise-gas", variables: [], steps: [] };
+	for (const project of ["alpha", "beta", "gamma"])
+		await useWorkflowDrafts.getState().create(project, "raise-gas", form);
+
+	// Act
+	await deleteBoth(["beta"]);
+
+	// Assert
+	await screen.findByText(/Could not delete beta/);
+	await waitFor(() =>
+		expect(Object.keys(useWorkflowDrafts.getState().drafts)).toEqual([
+			"beta",
+			"gamma",
+		]),
+	);
+}, 15000);
+
+test("deleting several projects whose unsaved workflows cannot be dropped says so once, without Web Locks", async () => {
+	// Arrange
+	withoutWebLocks();
+	const form = { name: "raise-gas", variables: [], steps: [] };
+	for (const project of ["alpha", "beta"])
+		await useWorkflowDrafts.getState().create(project, "raise-gas", form);
+	refuseLocalStorageWrites("conductor:workflow-drafts");
+	const stale = [
+		"/projects/alpha/networks/base",
+		"/projects/beta/networks/base",
+	];
+
+	// Act
+	const { queryClient, track } = await deleteBoth([], (queryClient) => {
+		for (const key of stale) queryClient.setQueryData([key], "old");
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getAllByText(
+				"Could not remove these projects' unsaved workflows in this browser.",
+			),
+		).toHaveLength(1),
+	);
+	for (const key of stale)
+		expect(queryClient.getQueryData([key])).toBeUndefined();
+}, 15000);
+
+test("deleting a project whose unsaved workflows cannot be dropped still deletes it", async () => {
+	// Arrange
+	const dropProject = useWorkflowDrafts.getState().dropProject;
+	useWorkflowDrafts.setState({
+		dropProject: (project) =>
+			project === "alpha"
+				? Promise.reject(new Error("The lock was lost."))
+				: dropProject(project),
+	});
+
+	// Act
+	const { track } = await deleteBoth([]);
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
+	);
+	expect(
+		await screen.findAllByText(
+			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).toHaveLength(1);
+}, 15000);
+
+test("overlapping deletes each report the unsaved workflows they could not drop", async () => {
+	// Arrange
+	const listed = ["alpha", "beta", "gamma", "delta"].map((name) =>
+		getGetProjectResponseMock({ name, network_count: 0 }),
+	);
+	let answerGamma = () => {};
+	const gammaHeld = new Promise<void>((resolve) => {
+		answerGamma = resolve;
+	});
+	server.use(
+		getListRunsMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+		getListProjectsMockHandler({
+			items: listed,
+			total: listed.length,
+			limit: listed.length,
+			offset: 0,
+		}),
+		getListAllNetworksMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+		http.delete("*/projects/:project", async ({ params }) => {
+			if (params.project === "gamma") await gammaHeld;
+			return new HttpResponse(null, { status: 204 });
+		}),
+	);
+	const dropped: string[] = [];
+	useWorkflowDrafts.setState({
+		dropProject: async (project) => {
+			dropped.push(project);
+			if (project !== "gamma") throw new Error("The lock was lost.");
+		},
+	});
+	const track = startUserpilot();
+	useProjectsView.setState({ view: "table" });
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: "/projects" });
+	const deleteTicked = async (names: string[], title: string) => {
+		for (const name of names)
+			await user.click(
+				await screen.findByTestId(gridTestId.selectionColumnCheckbox(name)),
+			);
+		await user.click(
+			within(screen.getByRole("toolbar")).getByRole("button", {
+				name: "Delete…",
+			}),
+		);
+		const dialog = within(await screen.findByRole("dialog", { name: title }));
+		await user.click(dialog.getByRole("button", { name: "Delete" }));
+	};
+	await deleteTicked(["alpha", "gamma"], "Delete 2 projects");
+	await waitFor(() => expect(dropped).toEqual(["alpha"]));
+
+	// Act
+	await deleteTicked(["beta", "delta"], "Delete 2 projects");
+	await waitFor(() => expect(dropped).toEqual(["alpha", "beta", "delta"]));
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 2 }),
+	);
+	answerGamma();
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(2));
+	expect(
+		screen.getAllByText(
+			"Could not remove this project's unsaved workflows in this browser.",
+		),
+	).toHaveLength(1);
+	expect(
+		screen.getAllByText(
+			"Could not remove these projects' unsaved workflows in this browser.",
+		),
+	).toHaveLength(1);
 }, 15000);

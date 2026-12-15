@@ -1,0 +1,193 @@
+import { t } from "@lingui/core/macro";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
+import type { Workflow } from "@tz-ps-conductor/sdk/generated/model/workflow";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import { searchText } from "@/features/projects/utils";
+import {
+	DOCK_TABS,
+	PYTHON_KEYWORDS,
+	RESERVED_WORKFLOW_NAME,
+	SUGGESTED_WORKFLOW_NAME,
+	WORKFLOW_NAME,
+} from "@/features/workflows/constants";
+import {
+	type Drafts,
+	projectDraftsOf,
+} from "@/features/workflows/use-workflow-drafts";
+
+/** The names of a project's drafts that no stored version underlies. */
+export const unversionedDraftNames = (drafts: Drafts, project: string) =>
+	Object.entries(projectDraftsOf(drafts, project)).flatMap(([name, draft]) =>
+		draft.baseVersionId === undefined ? [name] : [],
+	);
+
+// A pending or failed read counts as available; only the server's own no withholds them.
+export const workflowsAvailable = (capabilities: Capabilities | undefined) =>
+	capabilities?.workflow_runs.is_available !== false;
+
+export const storedWorkflowNames = (workflows: readonly Workflow[]) =>
+	workflows.flatMap(({ name, version }) => (version === null ? [] : [name]));
+
+type NameFault = "start" | "characters" | "hyphen" | "keyword" | "reserved";
+
+/** Why the backend would refuse `name` for a stored workflow, as `_names.py` rules. */
+function workflowNameFault(name: string): NameFault | undefined {
+	if (!/^[a-z]/.test(name)) return "start";
+	if (!/^[a-z0-9-]*$/.test(name)) return "characters";
+	if (!WORKFLOW_NAME.test(name)) return "hyphen";
+	if (PYTHON_KEYWORDS.has(name)) return "keyword";
+	if (name === RESERVED_WORKFLOW_NAME) return "reserved";
+	return undefined;
+}
+
+export const isWorkflowName = (name: string) =>
+	workflowNameFault(name) === undefined;
+
+export function suggestWorkflowName(taken: ReadonlySet<string>) {
+	let suggestion = SUGGESTED_WORKFLOW_NAME;
+	for (let count = 2; taken.has(suggestion); count += 1)
+		suggestion = `${SUGGESTED_WORKFLOW_NAME}-${count}`;
+	return suggestion;
+}
+
+export interface WorkflowRow {
+	id: string;
+	project: string;
+	name: string;
+	unsaved: boolean;
+	// An unsaved draft whose name a stored workflow has too.
+	nameTaken: boolean;
+	run: WorkflowRun | null;
+	updated: string | null;
+}
+
+export function workflowRows(
+	project: string,
+	stored: readonly Workflow[],
+	drafts: Drafts,
+): WorkflowRow[] {
+	const storedNames = new Set(storedWorkflowNames(stored));
+	const saved = stored.flatMap(({ name, version, latest_run }) =>
+		version === null
+			? []
+			: [
+					{
+						id: name,
+						project,
+						name,
+						unsaved: false,
+						nameTaken: false,
+						run: latest_run,
+						updated: version.created_at,
+					},
+				],
+	);
+	const unsaved = unversionedDraftNames(drafts, project).map((name) => ({
+		id: `unsaved/${name}`,
+		project,
+		name,
+		unsaved: true,
+		nameTaken: storedNames.has(name),
+		run: null,
+		updated: null,
+	}));
+	return [...unsaved, ...saved];
+}
+
+const byName = (a: WorkflowRow, b: WorkflowRow) => a.name.localeCompare(b.name);
+const byUpdated = (a: WorkflowRow, b: WorkflowRow) =>
+	Date.parse(a.updated ?? "") - Date.parse(b.updated ?? "");
+
+export function sortWorkflowRows(
+	rows: readonly WorkflowRow[],
+	sort = "-updated",
+): WorkflowRow[] {
+	const compare = sort.endsWith("name") ? byName : byUpdated;
+	const sign = sort.startsWith("-") ? -1 : 1;
+	const sorted = (list: WorkflowRow[]) =>
+		list.sort((a, b) => sign * compare(a, b));
+	return [
+		...rows.filter((row) => row.unsaved).sort(byName),
+		...sorted(rows.filter((row) => !row.unsaved)),
+	];
+}
+
+export function workflowNameProblem(
+	name: string,
+	taken: ReadonlySet<string>,
+): string | undefined {
+	switch (workflowNameFault(name)) {
+		case "start":
+			return t`Start with a lower-case letter.`;
+		case "characters":
+			return t`Use lower-case letters, digits and hyphens.`;
+		case "hyphen":
+			return t`Put a letter or digit on each side of every hyphen.`;
+		case "keyword":
+			return t`“${name}” is a Python keyword. Choose another name.`;
+		case "reserved":
+			return t`“${name}” is reserved. Choose another name.`;
+	}
+	if (taken.has(name))
+		return t`This project already has a workflow named ${name}.`;
+	return undefined;
+}
+
+export type DockTab = (typeof DOCK_TABS)[number];
+
+export type EditorSearch = {
+	tab?: DockTab;
+	step?: string;
+	run?: string;
+	version?: string;
+	// Opens the unsaved draft of this name, not the stored workflow.
+	draft?: true;
+};
+
+export function validateEditorSearch(
+	search: Record<string, unknown>,
+): EditorSearch {
+	const { tab, step, run, version, draft } = search;
+	return {
+		draft: draft === true || undefined,
+		tab: DOCK_TABS.find((value) => value === tab),
+		step: searchText(step),
+		run: searchText(run),
+		version: searchText(version),
+	};
+}
+
+interface EditorShowing {
+	project: string;
+	workflow: string;
+	draft: boolean;
+	cause: "enter" | "stay" | "preload";
+}
+
+// A move between workflows of the editor's route is a "stay", so the cause alone
+// cannot say when the page starts showing another one.
+let shownEditor: string | undefined;
+
+const editorKey = ({ project, workflow, draft }: EditorShowing) =>
+	JSON.stringify([project, workflow, draft]);
+
+/**
+ * Whether the editor's route reads the stored workflow afresh rather than from the
+ * cache: on entering it, and on showing another workflow than the last one it read,
+ * since another tab or person may have deleted or renamed it. Entering forgets what
+ * was shown, so a failed read on entering is read again on Try again.
+ */
+export function readsAgain(showing: EditorShowing): boolean {
+	if (showing.cause === "preload") return false;
+	if (showing.cause === "enter") shownEditor = undefined;
+	return editorKey(showing) !== shownEditor;
+}
+
+/**
+ * Records what the editor's route shows once its read has succeeded, or forgets it
+ * once a read has failed, so only the last successful match is read from the cache.
+ */
+export function markShown(showing: EditorShowing, succeeded = true): void {
+	if (showing.cause === "preload") return;
+	shownEditor = succeeded ? editorKey(showing) : undefined;
+}
