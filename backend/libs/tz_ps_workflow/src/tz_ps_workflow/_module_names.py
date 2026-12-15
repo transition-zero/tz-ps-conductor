@@ -71,6 +71,11 @@ def validate_module_names(graph: WorkflowGraph, previous: WorkflowGraph | None =
     _validate_parameter_names(graph)
 
 
+def list_claimed_names(graph: WorkflowGraph) -> set[str]:
+    """Each name that the generated module already gives a meaning."""
+    return {claim.name for claim in _iterate_claims(graph)}
+
+
 def _build_clash(
     held: _Claim, claim: _Claim, own_owner: str, held_before: set[tuple[str, str]]
 ) -> ReservedNameError:
