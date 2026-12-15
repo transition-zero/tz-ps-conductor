@@ -3,6 +3,7 @@ import type { ColumnBlock } from "@/features/workflows/layout";
 import { gapKey } from "@/features/workflows/use-workflow-picker";
 import { WorkflowAddGap } from "@/features/workflows/workflow-add-gap";
 import { WorkflowFrame } from "@/features/workflows/workflow-frame";
+import { WorkflowNodeIdGutter } from "@/features/workflows/workflow-node-id-gutter";
 import { WorkflowStepPill } from "@/features/workflows/workflow-step-pill";
 
 /** One block's nodes on the rail, each joined to the one above it, with a place to add a step between and after them. */
@@ -27,30 +28,42 @@ export function WorkflowBlock({ block }: { block: ColumnBlock }) {
 					const above = items[index - 1];
 					const gap = { block: ref, after: above?.id ?? null };
 					return [
-						<WorkflowAddGap
-							key={gapKey(gap)}
-							gap={gap}
-							label={
-								above === undefined
-									? undefined
-									: t`Add a step after ${above.id}`
-							}
-							isEnd={false}
-						/>,
-						item.kind === "step" ? (
-							<WorkflowStepPill key={item.id} item={item} />
-						) : (
-							<WorkflowFrame key={item.id} item={item} />
-						),
+						<div key={gapKey(gap)} className="flex w-full">
+							<WorkflowNodeIdGutter />
+							<WorkflowAddGap
+								gap={gap}
+								label={
+									above === undefined
+										? undefined
+										: t`Add a step after ${above.id}`
+								}
+								isEnd={false}
+							/>
+						</div>,
+						<div key={item.id} className="flex w-full min-w-0 items-start">
+							{item.kind === "step" ? (
+								<>
+									<WorkflowNodeIdGutter id={item.id} className="h-8.5" />
+									<WorkflowStepPill item={item} />
+								</>
+							) : (
+								<>
+									<WorkflowNodeIdGutter id={item.id} className="mt-2.25 h-7" />
+									<WorkflowFrame item={item} />
+								</>
+							)}
+						</div>,
 					];
 				}),
-				<WorkflowAddGap
-					key={gapKey(end)}
-					gap={end}
-					label={endLabel}
-					isEnd
-					isTabStop={items.length === 0}
-				/>,
+				<div key={gapKey(end)} className="flex w-full">
+					<WorkflowNodeIdGutter />
+					<WorkflowAddGap
+						gap={end}
+						label={endLabel}
+						isEnd
+						isTabStop={items.length === 0}
+					/>
+				</div>,
 			]}
 		</div>
 	);

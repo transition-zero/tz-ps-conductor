@@ -344,13 +344,9 @@ export function WorkflowFrameHeader({
 				{!isFolded && more}
 			</div>
 			<span className="flex h-7 shrink-0 items-center gap-1.5">
-				{isFolded ? (
+				{isFolded && (
 					<span className="text-sm text-foreground-secondary">
 						{plural(countSteps(node), { one: "# step", other: "# steps" })}
-					</span>
-				) : (
-					<span className="font-mono text-xs text-foreground-faint">
-						{node.id}
 					</span>
 				)}
 				<WorkflowNodeStatus id={node.id} />
