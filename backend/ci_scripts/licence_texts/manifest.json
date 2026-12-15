@@ -65,6 +65,11 @@
 			"version": "fffea30e4a339a7f7d69a3391314b72548d209bd",
 			"sha256": "06f00c29595c864a5520a83ad77c4e02aca0b2479544a2344ec4e6fa38130656"
 		},
+		"LicenseRef-Windows-SDK": {
+			"source": "https://learn.microsoft.com/legal/windows-sdk/license",
+			"version": "EULAID:WIN10SDK.RTM.AUG_2018_en-US, read on 2026-12-15",
+			"sha256": "5f7dc600a87e51f0b7e88956be4e2df9299ed0b7e494680adc797ab06c189367"
+		},
 		"LicenseRef-com_err": {
 			"source": "https://github.com/tytso/e2fsprogs/blob/v1.42.9/lib/et/com_err.c#L2-L11",
 			"version": "v1.42.9",
@@ -174,11 +179,19 @@
 			"copyright": "2013 GitHub",
 			"source": "https://github.com/Squirrel/Squirrel.Mac/blob/fffea30e4a339a7f7d69a3391314b72548d209bd/LICENSE",
 			"files": { "darwin": ["Squirrel.framework"] }
+		},
+		{
+			"name": "Direct3D HLSL Compiler",
+			"version": "10.0.28000.2270",
+			"licence": "LicenseRef-Windows-SDK",
+			"copyright": "Microsoft Corporation. All rights reserved.",
+			"source": "https://learn.microsoft.com/legal/windows-sdk/redist",
+			"files": {
+				"win32": ["d3dcompiler_47.dll"]
+			}
 		}
 	],
-	"unresolved": {
-		"win32": ["d3dcompiler_47.dll"]
-	},
+	"unresolved": {},
 	"appimage": {
 		"electron_builder": "26.18.0",
 		"components": [
@@ -203,7 +216,7 @@
 				"version": "12.10.1+13.10.20130920-0ubuntu4",
 				"licence": "(LGPL-2.1-only OR LGPL-3.0-only) AND GPL-3.0-only",
 				"copyright": "2009, 2010 Canonical Ltd.",
-				"source": "https://launchpad.net/ubuntu/+source/libappindicator/12.10.1+13.10.20130920-0ubuntu4",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
 				"files": ["usr/lib/libappindicator.so.1"]
 			},
 			{
@@ -211,7 +224,7 @@
 				"version": "3.2.6-0ubuntu2",
 				"licence": "LGPL-2.0-or-later",
 				"copyright": "1999, 2000, 2001, 2002, 2005 Red Hat Inc.; 2000-2008 Free Software Foundation, Inc.; 2008 Matthias Clasen; 2005 Novell, Inc; 2005 Mark McLoughlin; 2001 Sun Microsystems, Inc.",
-				"source": "https://launchpad.net/ubuntu/+source/gconf/3.2.6-0ubuntu2",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
 				"files": ["usr/lib/libgconf-2.so.4"]
 			},
 			{
@@ -219,7 +232,7 @@
 				"version": "12.10.2+14.04.20140402-0ubuntu1",
 				"licence": "GPL-3.0-only",
 				"copyright": "2009-2010 Ted Gould, Canonical Ltd.",
-				"source": "https://launchpad.net/ubuntu/+source/libindicator/12.10.2+14.04.20140402-0ubuntu1",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
 				"files": ["usr/lib/libindicator.so.7"]
 			},
 			{
@@ -227,7 +240,7 @@
 				"version": "0.7.6-1ubuntu3",
 				"licence": "LGPL-2.1-or-later",
 				"copyright": "2004-2006 Christian Hammond; 2006 John Palmieri; 2010 Christian Persch; 2004-2006 Mike Hearn; 2010 Red Hat, Inc",
-				"source": "https://launchpad.net/ubuntu/+source/libnotify/0.7.6-1ubuntu3",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
 				"files": ["usr/lib/libnotify.so.4"]
 			},
 			{

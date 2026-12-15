@@ -31,13 +31,16 @@ file prints each text it needs once, and each entry names the id it uses.
   line of that text. A package of any other version gets no text from the entry.
 - `electron`: the Electron version, and the files beside Electron that Electron's own
   licence files cover, by platform.
-- `native`: each other native file beside Electron, with its project, the commit it was
-  built from, its licence, its copyright holder and its source.
+- `native`: each other native file beside Electron, with its project, the version or
+  commit it was built from, its licence, its copyright holder and its source.
 - `unresolved`: native files that ship with no recorded licence text, by platform.
 - `appimage`: the files electron-builder's AppImage target adds after `afterPack` runs,
   and the electron-builder version they come with. Each component has its project, the
   Ubuntu package version or commit it was built from, its licence as its authors wrote
   it, its copyright holders, its source and, for the runtime, the code built into it.
+  The source of each GPL or LGPL component is the release `appimage-sources-eb<version>`
+  of this repository, named for the electron-builder version. It holds the Ubuntu source
+  package of each component.
 - `duckdb_extensions`: DuckDB's postgres extension, keyed by the extension version that
   DuckDB writes into the extension's footer, with the DuckDB version and what it includes.
 
@@ -91,6 +94,21 @@ payload, and before it signs the app, so the file is part of the signed app. It 
 - **The AppImage files**, each with its licence, from the manifest when the build has the
   AppImage target.
 
+## The AppImage sources release
+
+An electron-builder upgrade needs a new sources release before it merges:
+
+1. Find the Ubuntu version of each GPL and LGPL library in the new AppImage toolset.
+2. Download each source package (`.dsc`, `.orig.tar.*` and the Debian changes) from
+   Launchpad, and check it against the digests in its `.dsc`.
+3. Create the release `appimage-sources-eb<version>` with those files and a `SHA256SUMS`
+   file. Pass `--latest=false`, so that GitHub's latest release stays the newest version
+   of Conductor.
+4. Update the `appimage` entries in the manifest.
+
+Keep the sources releases of earlier versions, because AppImages already published link
+to them.
+
 ## How a version change is caught
 
 `backend/tests/test_licence_texts_manifest.py` fails when:
@@ -100,6 +118,8 @@ payload, and before it signs the app, so the file is part of the signed app. It 
 - a recorded package text is for a version the lock files do not hold
   (`backend/uv.lock`, `desktop/pnpm-lock.yaml`, `frontend/pnpm-lock.yaml`);
 - the Electron or electron-builder version differs from `desktop/package.json`;
+- a GPL or LGPL AppImage component links to the sources release of another
+  electron-builder version;
 - the DuckDB version of an extension entry differs from `backend/uv.lock`.
 
 At build time the writers fail, or list the component as unresolved, on any version the

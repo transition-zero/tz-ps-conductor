@@ -117,6 +117,27 @@ def test_the_desktop_entries_are_for_the_pinned_electron_and_electron_builder() 
     )
 
 
+def test_each_gpl_or_lgpl_appimage_component_links_the_sources_of_this_electron_builder() -> None:
+    # Arrange
+    appimage = _manifest()["appimage"]
+    release = (
+        "https://github.com/transition-zero/tz-ps-conductor/releases/tag/"
+        f"appimage-sources-eb{appimage['electron_builder']}"
+    )
+
+    # Act
+    sources = {
+        component["name"]: component["source"]
+        for component in appimage["components"]
+        if "GPL" in component["licence"]
+    }
+
+    # Assert
+    assert sources == dict.fromkeys(
+        ("libappindicator", "GConf", "libindicator", "libnotify"), release
+    )
+
+
 def test_a_duckdb_extension_entry_is_for_the_locked_duckdb() -> None:
     # Arrange
     extensions = _manifest()["duckdb_extensions"].values()
