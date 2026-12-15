@@ -20,15 +20,20 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import {
+	afterLoad,
 	conditionNode,
+	EACH_YEAR,
 	GENERATOR_HANDLERS,
 	pressOpen,
 	RAISE_GAS,
 	RUN_ID,
 	runNodes,
 	runPage,
+	SOLVE_CHECK,
+	SOLVE_STEP,
 	storedWorkflow,
 	workflowRun,
+	YEARS_STEP,
 } from "@/test/workflows";
 
 const madeFunctions = vi.hoisted(() => ({ count: 0 }));
@@ -287,6 +292,70 @@ test("says why a step a loop's stop test reads cannot be deleted", async () => {
 	expect(screen.getByRole("treeitem", { name: "Solve step solve" }));
 	expect(draftForm()).toBeUndefined();
 });
+
+test.each([
+	{
+		form: afterLoad(SOLVE_STEP, SOLVE_CHECK),
+		id: "solve",
+		says: "solve cannot move there: the condition of check reads it.",
+	},
+	{
+		form: afterLoad(SOLVE_STEP, YEARS_STEP, EACH_YEAR),
+		id: "years",
+		says: "years cannot move there: the items of each read it.",
+	},
+	{
+		form: afterLoad(YEARS_STEP, SOLVE_STEP, EACH_YEAR),
+		id: "solve",
+		says: "solve cannot move there: the start of each reads it.",
+	},
+])(
+	"refuses a move that leaves a frame reading what it cannot: $says",
+	async ({ form, id, says }) => {
+		// Arrange
+		serve(form);
+		await open();
+
+		// Act
+		await choose(id, /^Move down/);
+
+		// Assert
+		expect(await screen.findByText(says)).toBeVisible();
+		expect(draftForm()).toBeUndefined();
+	},
+);
+
+test.each([
+	{
+		form: afterLoad(SOLVE_STEP, YEARS_STEP, SOLVE_CHECK),
+		id: "solve",
+		says: "solve cannot be deleted: the condition of check reads it.",
+	},
+	{
+		form: afterLoad(SOLVE_STEP, YEARS_STEP, EACH_YEAR),
+		id: "years",
+		says: "years cannot be deleted: the items of each read it.",
+	},
+	{
+		form: afterLoad(SOLVE_STEP, YEARS_STEP, EACH_YEAR),
+		id: "solve",
+		says: "solve cannot be deleted: the start of each reads it.",
+	},
+])(
+	"refuses a delete that leaves a frame reading what it cannot: $says",
+	async ({ form, id, says }) => {
+		// Arrange
+		serve(form);
+		await open();
+
+		// Act
+		await choose(id, /^Delete/);
+
+		// Assert
+		expect(await screen.findByText(says)).toBeVisible();
+		expect(draftForm()).toBeUndefined();
+	},
+);
 
 test("moves, duplicates and deletes with the keys on the focused step", async () => {
 	// Arrange
