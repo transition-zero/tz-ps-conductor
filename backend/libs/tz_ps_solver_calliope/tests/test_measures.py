@@ -349,7 +349,9 @@ def _set_recording_window_builder(
 
 
 def test_every_text_column_of_a_part_holds_each_name_once_as_a_category(
-    store: InMemoryObjectStore, monkeypatch: pytest.MonkeyPatch
+    store: InMemoryObjectStore,
+    solved: NetworkHandover,  # writes the solve into `store`, which this test reads
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
     version = _write_solved_version(store)
