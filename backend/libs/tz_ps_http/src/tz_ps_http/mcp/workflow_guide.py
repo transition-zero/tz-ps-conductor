@@ -288,11 +288,29 @@ skipped and one the run has not reached. list_workflow_run_steps lists what the 
 recorded, and list_workflow_runs finds a run whose id you do not hold.
 cancel_workflow_run stops a run before its next step.
 
+A run from a step starts from a step of an ended run of the same workflow, and reuses what
+that run recorded before the step: send `from_run_id` and `from_step_key` together, with the
+key from list_workflow_run_steps on that run. An input left out takes that run's value.
+`solve_params` left out takes that run's, and `{{}}` clears them.
+
+read_workflow_step_output reads the first rows of one step's output, as the editor's Output
+tab shows them: `value` holds its plain values, and `tables` each network it holds. A
+solve step's `value` holds the `run_id` of its solve, whose log get_run reads; a save
+step's names the network version it wrote, whose results get_results_summary reads. A step
+that did not end with an output has none: get_workflow_run with `with_nodes` says whether
+the step ran, and list_workflow_run_steps gives the detail of a step the run recorded,
+which for a failed solve may name its solve, and get_run reads that run only then;
+otherwise the recorded failure is the answer. A response too large for the server skips the
+tables that do not fit, in order, and leaves out the last rows of the rest, and `is_cut`
+says so; `tables_omitted` names the skipped tables as far as the response has room. A
+run's outputs are deleted a cache time after their last read; run the workflow again to
+read them.
+
 ## Step keys
 
 `up_to` names the step, the pass or the loop a run stops after, by its step key; the run
-then ends `stopped`. A key is built from the form, so you can name one before any run has
-recorded it:
+then ends `stopped`. `from_step_key` and read_workflow_step_output take a key too. A key
+is built from the form, so you can name one before any run has recorded it:
 
 - a node's key is its id, preceded by `<loop id>/<pass>/` for each loop around it and by
   `<call key>/` for each call around it, as `top-up-loop/2/top-up/add-gas-change`;

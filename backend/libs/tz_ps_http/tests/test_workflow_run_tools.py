@@ -16,6 +16,8 @@ from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_datawarehouse import WorkflowRunFilter
 from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support, workflow_run_tools
 from tz_ps_models import (
+    PreviewTable,
+    StepPreview,
     StepRecord,
     StepStatus,
     VersionId,
@@ -23,7 +25,8 @@ from tz_ps_models import (
     WorkflowRunRequest,
 )
 from tz_ps_workflow import Branch, Equal, ProjectWorkflows, StoredWorkflow, Var, Workflow
-from tz_ps_workflow.steps import load, save
+from tz_ps_workflow._step_previews import StepPreviews
+from tz_ps_workflow.steps import load, save, solve
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.capabilities import build_workflow_runs
@@ -1021,3 +1024,544 @@ def test_the_run_tools_carry_their_annotations_and_the_reads_their_output_shape(
     for name in ("get_workflow_run", "list_workflow_runs", "list_workflow_run_steps"):
         assert tools[name].annotations == tool_support.READ_ONLY
         assert tools[name].output_schema is not None
+
+
+def _run_to_end(
+    call_tool: CallTool, call_until_ended: CallTool, version_id: str, **arguments: Any
+) -> str:
+    started = _content(_run(call_tool, version_id, **arguments))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    return str(started["run_id"])
+
+
+def _run_from(
+    call_tool: CallTool, version_id: str, earlier: str, step_key: str, **arguments: Any
+) -> CallToolResult:
+    sent = {
+        "project": _PROJECT,
+        "workflow": _NAME,
+        "version_id": version_id,
+        "from_run_id": earlier,
+        "from_step_key": step_key,
+        **arguments,
+    }
+    return call_tool("run_workflow", sent)
+
+
+def _read_output(call_tool: CallTool, run_id: str, step_key: str, **options: Any) -> CallToolResult:
+    return call_tool(
+        "read_workflow_step_output", {"run_id": run_id, "step_key": step_key}, **options
+    )
+
+
+def _add_buses(count: int) -> None:
+    network = Project.get(_PROJECT).get_network(_NETWORK)
+    for number in range(count):
+        network.add_component("Bus", f"bus-{number}")
+    network.save(title="more buses")
+
+
+def test_run_workflow_from_a_step_reuses_what_the_earlier_run_recorded_before_it(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    version_id = stored.version.version_id
+    earlier = _run_to_end(call_tool, call_until_ended, version_id)
+
+    # Act
+    started = _content(_run_from(call_tool, version_id, earlier, "save"))
+    ended = _content(call_until_ended("get_workflow_run", {"run_id": started["run_id"]}))
+
+    # Assert
+    assert ended["status"] == "succeeded"
+    reused = {
+        step.step_key: step.reused_from_run_id
+        for step in get_workflow_run_store().list_steps(started["run_id"])
+    }
+    assert reused == {"load": earlier, "save": None}
+
+
+def test_a_run_from_a_step_without_solve_params_reuses_the_earlier_run_s(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    version_id = stored.version.version_id
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+    earlier = _run_to_end(call_tool, call_until_ended, version_id, solve_params=given)
+
+    # Act
+    started = _content(_run_from(call_tool, version_id, earlier, "save"))
+
+    # Assert
+    assert get_workflow_run_store().get(started["run_id"]).request.solve_params == given
+
+
+def test_a_run_from_a_step_with_empty_solve_params_clears_the_earlier_run_s(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    version_id = stored.version.version_id
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+    earlier = _run_to_end(call_tool, call_until_ended, version_id, solve_params=given)
+
+    # Act
+    started = _content(_run_from(call_tool, version_id, earlier, "save", solve_params={}))
+
+    # Assert
+    assert get_workflow_run_store().get(started["run_id"]).request.solve_params == {}
+
+
+def test_a_retry_of_a_run_from_a_step_answers_the_first_run_after_the_head_moved(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    earlier = _run_to_end(call_tool, call_until_ended, first)
+    started = _content(_run_from(call_tool, first, earlier, "save", idempotency_key="from-1"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    _save_again(stored)
+
+    # Act
+    retried = _content(_run_from(call_tool, first, earlier, "save", idempotency_key="from-1"))
+
+    # Assert
+    assert retried["run_id"] == started["run_id"]
+    assert _list_run_ids() == {earlier, started["run_id"]}
+
+
+@pytest.mark.parametrize(
+    "from_run_id, from_step_key",
+    [("earlier", "save"), ("earlier", "load"), ("no-such-run", "save")],
+    ids=["the original step", "another step", "an unknown run"],
+)
+def test_a_run_from_a_step_under_a_key_held_for_another_version_is_refused_naming_its_run(
+    call_tool: CallTool,
+    call_until_ended: CallTool,
+    from_run_id: str,
+    from_step_key: str,
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    earlier = _run_to_end(call_tool, call_until_ended, first)
+    started = _content(_run_from(call_tool, first, earlier, "save", idempotency_key="from-1"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    second = _save_again(stored)
+
+    # Act
+    result = _run_from(
+        call_tool,
+        second,
+        earlier if from_run_id == "earlier" else from_run_id,
+        from_step_key,
+        idempotency_key="from-1",
+    )
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"idempotency key 'from-1' started run {started['run_id']!r} of version {first}; "
+        f"send version_id {first} to answer that run, or a new key to start version {second}"
+    )
+    assert _list_run_ids() == {earlier, started["run_id"]}
+
+
+def test_a_run_from_a_step_key_the_workflow_does_not_hold_is_refused(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    version_id = stored.version.version_id
+    earlier = _run_to_end(call_tool, call_until_ended, version_id)
+
+    # Act
+    result = _run_from(call_tool, version_id, earlier, "no-such-step")
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"the workflow {_NAME!r} has no step, loop or pass with the key 'no-such-step'"
+    )
+    assert _list_run_ids() == {earlier}
+
+
+def test_a_run_from_a_run_the_store_does_not_hold_is_refused(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _run_from(call_tool, stored.version.version_id, "no-such-run", "save")
+
+    # Assert
+    assert _read_refusal(result) == "no workflow run with id 'no-such-run'"
+    assert _list_run_ids() == set()
+
+
+def test_a_run_from_a_run_of_another_workflow_is_refused(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    other = _workflows().add(_build("other"), title="First")
+    earlier = _run_to_end(call_tool, call_until_ended, other.version.version_id, workflow="other")
+    stored = _store()
+
+    # Act
+    result = _run_from(call_tool, stored.version.version_id, earlier, "save")
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"the earlier run {earlier!r} is a run of the workflow 'other' of the project "
+        f"{_PROJECT!r} at the version {other.version.version_id!r}, and a run from a step "
+        f"reuses the outputs of a run of a version of {_NAME!r} of {_PROJECT!r}"
+    )
+    assert _list_run_ids() == {earlier}
+
+
+def test_a_run_from_a_run_that_has_not_ended_is_refused(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    earlier = _write_a_run(stored.version.version_id, is_held=True)
+
+    # Act
+    result = _run_from(call_tool, stored.version.version_id, earlier, "save")
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"the earlier run {earlier!r} is queued, and a run from a step reuses the outputs of "
+        "a run that has ended"
+    )
+    assert _list_run_ids() == {earlier}
+
+
+def test_a_run_from_an_earlier_run_without_a_step_key_is_refused(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _run(call_tool, stored.version.version_id, from_run_id="any-run")
+
+    # Assert
+    assert "from_run_id and from_step_key are given together or not at all" in _read_text(result)
+    assert result.is_error
+    assert _list_run_ids() == set()
+
+
+def test_read_workflow_step_output_answers_the_step_s_preview(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+
+    # Act
+    loaded = _content(_read_output(call_tool, run_id, "load"))
+    saved = _content(_read_output(call_tool, run_id, "save"))
+
+    # Assert
+    assert (loaded["run_id"], loaded["step_key"], loaded["is_cut"]) == (run_id, "load", False)
+    [table] = loaded["tables"]
+    assert (table["name"], table["rows"][0][0], table["row_count"]) == ("Bus", "bus", 1)
+    assert loaded["tables_total"] == 1
+    assert (saved["value"]["project"], saved["value"]["name"]) == (_PROJECT, _NETWORK)
+    assert saved["tables"] == []
+
+
+def test_read_workflow_step_output_cuts_table_rows_to_the_cap_and_says_so(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    _add_buses(4)
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    whole = _read_output(call_tool, run_id, "load")
+    cap = len(_read_text(whole).encode()) - 1
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    [whole_table] = _content(whole)["tables"]
+    [table] = cut["tables"]
+    assert len(whole_table["rows"]) == 5
+    assert 0 < len(table["rows"]) < 5
+    assert table["rows"] == whole_table["rows"][: len(table["rows"])]
+    assert table["row_count"] == 5
+    assert (_content(whole)["is_cut"], cut["is_cut"]) == (False, True)
+
+
+def _build_table(name: str, columns: int, rows: int) -> PreviewTable:
+    return PreviewTable(
+        name=name,
+        columns=tuple(f"{name}-{column}" for column in range(columns)),
+        rows=tuple(tuple(float(row + column) for column in range(columns)) for row in range(rows)),
+        row_count=rows * 3,
+    )
+
+
+def _serve_preview(monkeypatch: pytest.MonkeyPatch, tables: tuple[PreviewTable, ...]) -> None:
+    monkeypatch.setattr(
+        StepPreviews,
+        "read_preview",
+        lambda self, step_key: StepPreview(
+            step_key=step_key, value={"note": "x"}, is_cut=False, tables=tables
+        ),
+    )
+
+
+def _build_answer_of(
+    full: dict[str, Any],
+    kept: list[dict[str, Any]],
+    is_cut: bool,
+    omitted: list[str] | None = None,
+) -> dict[str, Any]:
+    answer = {**full, "tables": kept, "is_cut": is_cut}
+    if omitted is not None:
+        answer["tables_omitted"] = omitted
+    return answer
+
+
+def test_read_workflow_step_output_skips_a_table_too_wide_for_the_cap_and_keeps_the_rest(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(
+        monkeypatch,
+        (_build_table("Bus", 3, 5), _build_table("Wide", 300, 10), _build_table("Load", 3, 5)),
+    )
+    full = _content(_read_output(call_tool, run_id, "load"))
+    first, wide, last = full["tables"]
+    uncut = _build_answer_of(full, [first, last], False, ["Wide"])
+    cap = tool_support.calculate_response_bytes(uncut)
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    assert cut == _build_answer_of(full, [first, last], True, ["Wide"])
+    assert wide["name"] == "Wide"
+    assert (cut["tables_total"], cut["is_cut"]) == (3, True)
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_gives_the_rows_back_to_each_kept_table_in_turn(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(monkeypatch, (_build_table("Bus", 3, 10), _build_table("Load", 3, 10)))
+    full = _content(_read_output(call_tool, run_id, "load"))
+    cap = tool_support.calculate_response_bytes(full) - 1
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    kept = {table["name"]: table["rows"] for table in cut["tables"]}
+    assert {name: len(rows) for name, rows in kept.items()} == {"Bus": 10, "Load": 9}
+    assert kept["Load"] == full["tables"][1]["rows"][:9]
+    assert (cut["tables_total"], cut["is_cut"]) == (2, True)
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_cuts_thousands_of_tables_quickly(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(
+        monkeypatch,
+        tuple(_build_table(f"Generator.series-{number}", 3, 10) for number in range(4000)),
+    )
+    cap = 200_000
+
+    # Act
+    started = time.monotonic()
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+    elapsed = time.monotonic() - started
+
+    # Assert
+    assert elapsed < 5
+    assert (cut["tables_total"], cut["is_cut"]) == (4000, True)
+    assert 0 < len(cut["tables"]) <= 4000
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_lists_the_skipped_tables_as_far_as_they_fit(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    names = [f"Generator.series-{number}" for number in range(400)]
+    _serve_preview(monkeypatch, tuple(_build_table(name, 20, 10) for name in names))
+    cap = 20_000
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    kept = [table["name"] for table in cut["tables"]]
+    skipped = [name for name in names if name not in kept]
+    listed = cut["tables_omitted"]
+    assert kept == names[: len(kept)]
+    assert 0 < len(listed) < len(skipped)
+    assert listed == skipped[: len(listed)]
+    assert tool_support.calculate_response_bytes(cut) <= cap
+
+
+def test_read_workflow_step_output_cuts_a_large_preview_without_serialising_it_whole(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    names = [f"Generator.series-{number}" for number in range(20)]
+    tables = tuple(_build_table(name, 5000, 10) for name in names)
+    _serve_preview(monkeypatch, tables)
+    cap = 1_000_000
+    longest: list[int] = []
+    serialize = tool_support.serialize_response
+
+    def spy(page: Any) -> str:
+        text = serialize(page)
+        longest.append(len(text))
+        return text
+
+    monkeypatch.setattr(tool_support, "serialize_response", spy)
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    kept = cut["tables"]
+    assert [table["name"] for table in kept] == names[: len(kept)]
+    assert 0 < len(kept) < 20
+    assert (cut["tables_total"], cut["is_cut"]) == (20, True)
+    assert kept[0]["rows"] == [list(row) for row in tables[0].rows[: len(kept[0]["rows"])]]
+    assert max(longest) <= cap
+
+
+def test_read_workflow_step_output_answers_a_cut_that_leaves_no_table_when_it_fits_exactly(
+    call_tool: CallTool, call_until_ended: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    _serve_preview(monkeypatch, (_build_table("Wide", 300, 10),))
+    full = _content(_read_output(call_tool, run_id, "load"))
+    bare = _build_answer_of(full, [], True)
+    cap = tool_support.calculate_response_bytes(bare)
+
+    # Act
+    cut = _content(_read_output(call_tool, run_id, "load", max_response_bytes=cap))
+
+    # Assert
+    assert cut == bare
+
+
+def test_read_workflow_step_output_refuses_an_output_no_table_cut_brings_under_the_cap(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+
+    # Act
+    result = _read_output(call_tool, run_id, "save", max_response_bytes=40)
+
+    # Assert
+    text = _read_refusal(result)
+    assert text.startswith("the output of step 'save' is ")
+    assert text.endswith(
+        " bytes without its tables, over the 40 a response may hold; raise mcp.max_response_bytes"
+    )
+
+
+def test_read_workflow_step_output_refuses_a_step_the_run_did_not_reach(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id, up_to="load")
+
+    # Act
+    result = _read_output(call_tool, run_id, "save")
+
+    # Assert
+    assert _read_refusal(result) == (
+        "the preview of the step 'save' is absent: the run did not reach the step, the step "
+        "failed, or its preview could not be written; the status of the run's nodes says "
+        "whether the step ran, and the step's detail, when the run recorded one, says why it "
+        "failed. get_workflow_run with with_nodes gives the status of each node, and "
+        "list_workflow_run_steps the detail of each step."
+    )
+
+
+def test_read_workflow_step_output_refuses_a_run_whose_outputs_were_deleted(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+    store = get_workflow_run_store()
+    store.mark_outputs_deleted(run_id, store.get(run_id).outputs_used_at)
+
+    # Act
+    result = _read_output(call_tool, run_id, "load")
+
+    # Assert
+    assert _read_refusal(result) == (
+        "the outputs of this run were deleted a cache time after their last use; run the "
+        "workflow again to read it"
+    )
+
+
+def test_read_workflow_step_output_refuses_a_run_the_store_does_not_hold(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = _read_output(call_tool, "no-such-run", "load")
+
+    # Assert
+    assert _read_refusal(result) == "no workflow run with id 'no-such-run'"
+
+
+def test_a_solve_step_s_output_names_the_solve_run_get_run_reads(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    network = Project.get(_PROJECT).get_network(_NETWORK)
+    network.timesteps = ("t0", "t1")
+    network.add_component("Load", "demand", bus="bus", p_set=[1.0, 2.0])
+    network.add_component("Generator", "gas", bus="bus", p_nom=5.0, marginal_cost=10.0)
+    network.save(title="solvable")
+    solving = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve)
+    )
+    stored = _store(solving)
+    run_id = _run_to_end(call_tool, call_until_ended, stored.version.version_id)
+
+    # Act
+    output = _content(_read_output(call_tool, run_id, "solve"))
+    solve_run = _content(call_tool("get_run", {"run_id": output["value"]["run_id"]}))
+
+    # Assert
+    assert solve_run["status"] == "succeeded"
+    assert output["value"]["objective"] == pytest.approx(30.0)
+
+
+def test_read_workflow_step_output_is_read_only_and_answers_its_shape(
+    tools: dict[str, Tool],
+) -> None:
+    # Assert
+    assert tools["read_workflow_step_output"].annotations == tool_support.READ_ONLY
+    assert tools["read_workflow_step_output"].output_schema is not None

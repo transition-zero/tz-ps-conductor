@@ -37,10 +37,18 @@ from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
 from tz_ps_workflow import (
     DuplicateStepNameError,
+    EarlierOutputNotFoundError,
+    EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
+    EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
+    LoopItemChangedError,
     ProjectWorkflows,
     StepKeyNotFoundError,
+    StepOutputExpiredError,
+    StepOutputNotKeptError,
     StepPackageBrokenError,
+    StepPreviewNotFoundError,
     UnannouncedStepModuleError,
     UnknownStepError,
 )
@@ -64,6 +72,7 @@ from tz_ps_http.mcp.errors import (
     StorageTooSlowError,
     TooManyValuesError,
 )
+from tz_ps_http.problems import find_problem
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CREATES = ToolAnnotations(
@@ -126,6 +135,14 @@ _REFUSALS = (
     WorkflowRunNotFoundError,
     InvalidRunValuesError,
     StepKeyNotFoundError,
+    EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
+    EarlierRunOfAnotherWorkflowError,
+    EarlierOutputNotFoundError,
+    LoopItemChangedError,
+    StepPreviewNotFoundError,
+    StepOutputNotKeptError,
+    StepOutputExpiredError,
 )
 
 
@@ -231,11 +248,11 @@ def calculate_next_offset(offset: int, held: int, total: int) -> int | None:
     return following if following < total else None
 
 
-def serialize_response(page: Mapping[str, Any]) -> str:
+def serialize_response(page: Any) -> str:
     return json.dumps(page, ensure_ascii=False, separators=(",", ":"))
 
 
-def calculate_response_bytes(page: Mapping[str, Any]) -> int:
+def calculate_response_bytes(page: Any) -> int:
     return len(serialize_response(page).encode())
 
 
@@ -323,6 +340,15 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         ) from failure
     if isinstance(failure, InvalidRunValuesError):
         raise ToolError(_build_run_values_message(failure)) from failure
+    if isinstance(failure, StepOutputExpiredError):
+        raise ToolError(
+            f"{_build_problem_detail(failure)}; run the workflow again to read it"
+        ) from failure
+    if isinstance(failure, StepPreviewNotFoundError):
+        raise ToolError(
+            f"{failure}. get_workflow_run with with_nodes gives the status of each node, and "
+            "list_workflow_run_steps the detail of each step."
+        ) from failure
     if isinstance(failure, WorkflowRunInProgressError):
         raise ToolError(
             f"{failure} get_workflow_run follows it, and cancel_workflow_run stops it."
@@ -333,6 +359,11 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
     else:
         message = str(failure)
     raise ToolError(message) from failure
+
+
+def _build_problem_detail(failure: Exception) -> str:
+    problem = find_problem(failure)
+    return str(failure) if problem is None else problem.detail(failure)
 
 
 def _build_run_values_message(failure: InvalidRunValuesError) -> str:

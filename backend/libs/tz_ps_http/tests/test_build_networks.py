@@ -274,6 +274,7 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         "get_workflow_run",
         "list_workflow_runs",
         "list_workflow_run_steps",
+        "read_workflow_step_output",
         "list_networks",
         "list_projects",
         "get_network",
