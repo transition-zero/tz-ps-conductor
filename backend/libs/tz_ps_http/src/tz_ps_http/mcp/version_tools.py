@@ -8,17 +8,17 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
-from tz_ps_models import UnknownComponentTypeError, VersionId, VersionInfo
+from tz_ps_models import UnknownAttributeError, UnknownComponentTypeError, VersionId, VersionInfo
 from tz_ps_models.series_table import SeriesValueDifference
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import Project, SeriesTimestepsMismatchError
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.version_comparison import (
     FieldChange,
     VersionComparison,
-    WeightingSummary,
 )
 from tz_ps_http.mcp.errors import UncomparedSeriesValuesError, UnknownChangeGroupError
+from tz_ps_http.mcp.input_tools import build_weighting_counts
 from tz_ps_http.mcp.result_tools import CUSTOM_CONSTRAINTS
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
@@ -276,8 +276,6 @@ def _read_value_differences(
 ) -> tuple[tuple[SeriesValueDifference, ...], str | None]:
     if compared is None:
         return (), None
-    if comparison.has_changed_timesteps:
-        raise UncomparedSeriesValuesError
     before, after = (
         ComponentTypeSpellings.build_for_framework(
             record.framework_name
@@ -288,20 +286,26 @@ def _read_value_differences(
         raise UnknownComponentTypeError(f"no component type {compared['type']!r}")
     if before is None or after is None or before.url_token != after.url_token:
         return (), "The selected component type has no common URL token across the two versions."
+    attribute = compared["attribute"]
+    if after.find_parameter_type(attribute) is None:
+        raise UnknownAttributeError(f"{after.name} declares no attribute {attribute!r}")
     names = set(compared.get("components", ()))
     if not any(
         item.url_token == after.url_token
-        and item.attribute == compared["attribute"]
+        and item.attribute == attribute
         and (not names or item.component_name in names)
         for item in comparison.series.shared
     ):
         return (), "No series matches the selected type, attribute and components in both versions."
-    differences = owner.read_series_value_differences(
-        comparison,
-        url_tokens=(after.url_token,),
-        attributes=(compared["attribute"],),
-        component_names=names,
-    )
+    try:
+        differences = owner.read_series_value_differences(
+            comparison,
+            url_tokens=(after.url_token,),
+            attributes=(attribute,),
+            component_names=names,
+        )
+    except SeriesTimestepsMismatchError as error:
+        raise UncomparedSeriesValuesError from error
     return differences, None
 
 
@@ -391,8 +395,8 @@ def _list_changes(
             "fields": [
                 {
                     "field": "values",
-                    "from_value": _build_weighting_counts(weighting.from_summary),
-                    "to_value": _build_weighting_counts(weighting.to_summary),
+                    "from_value": build_weighting_counts(weighting.from_summary),
+                    "to_value": build_weighting_counts(weighting.to_summary),
                 }
             ],
         }
@@ -400,15 +404,6 @@ def _list_changes(
         if weighting.changed
     ]
     return changes
-
-
-def _build_weighting_counts(summary: WeightingSummary) -> dict[str, Any]:
-    return {
-        "counts": [
-            {"value": counted.value, "count": counted.snapshots} for counted in summary.values
-        ],
-        "other_count": summary.other_snapshots,
-    }
 
 
 def _get_group_name(comparison: VersionComparison, group: str) -> str:

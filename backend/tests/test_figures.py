@@ -38,6 +38,7 @@ from tz_ps_models import (
     Aggregate,
     ComponentKey,
     ComponentModel,
+    ConstraintCheckError,
     DerivedValue,
     Figure,
     NetworkModel,
@@ -708,3 +709,25 @@ def test_a_write_whose_model_holds_a_generic_component_stores_the_parsed_figures
 
     # Assert
     assert from_the_model == from_the_document
+
+
+@pytest.mark.parametrize("window", ["day", "month", "rolling(24)"])
+def test_a_window_in_a_derived_value_is_refused_before_anything_is_read(
+    window: str, limits: DuckdbLimits
+) -> None:
+    # Arrange
+    values = _build_values(_build_pypsa_network())
+    expression = parse_derived_value(f"sum(Generator.p_nom, over={window})")
+
+    # Act
+    with pytest.raises(ConstraintCheckError) as raised:
+        read_derived_value_cells(
+            expression,
+            values,
+            lambda plan: pytest.fail("a refused derived value reads nothing"),
+            ReadLimits(),
+        )
+
+    # Assert
+    assert raised.value.message == f"A window such as `over={window}` works only in a constraint."
+    assert (raised.value.position, raised.value.end) == (26, 26 + len(window))

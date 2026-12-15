@@ -62,6 +62,14 @@ def test_a_network_object_cut_to_a_week_warns_that_the_capital_cost_is_charged_i
         pytest.param({"p_nom_extendable": True}, id="no capital cost"),
         pytest.param({"p_nom_extendable": True, "capital_cost": 0.0}, id="a capital cost of 0"),
         pytest.param({"capital_cost": 90_000.0}, id="a capacity the solve does not choose"),
+        pytest.param(
+            {"p_nom_extendable": True, "capital_cost": 90_000.0, "overnight_cost": 1e6},
+            id="an overnight cost, which the solve charges instead",
+        ),
+        pytest.param(
+            {"p_nom_extendable": True, "capital_cost": 90_000.0, "active": False},
+            id="an asset that is not active",
+        ),
     ],
 )
 def test_a_year_cut_to_a_week_does_not_warn_where_the_solve_charges_no_capital_cost(

@@ -181,8 +181,9 @@ class SeriesValueDifference:
     first_changed_index: int
     last_changed_index: int
     max_absolute_difference: float | None
-    """Over the timesteps at which both versions hold a finite value, as
-    ``mean_difference`` is, which is the second version's value less the first's. None
+    """The largest absolute difference over timesteps with two finite values, or None
     when no timestep holds two."""
 
     mean_difference: float | None
+    """The mean of the second version's value less the first's over timesteps with two
+    finite values, or None when no timestep holds two."""
