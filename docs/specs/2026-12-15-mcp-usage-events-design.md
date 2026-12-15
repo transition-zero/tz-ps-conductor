@@ -66,8 +66,10 @@ each HTTP request, with `Connection.from_envelope(protocol_version_hint, None, N
 two `None` arguments are the client's info and the client's capabilities. So:
 
 - The server handles one `initialize` request for each client connection, in a POST of its
-  own. **One `mcp_session_started` therefore counts one `initialize` request, which is one
-  client connection.**
+  own. **One `mcp_session_started` therefore counts one answered `initialize` request.** A
+  dashboard reads the number as answered handshakes, not as people and not as connections
+  the server can tell apart: the stateless transport holds no identity, so a client that
+  sends `initialize` twice counts twice.
 - `ctx.session.client_params` is `None` on every other request, a tool call included. A
   probe over the stateless app confirmed it: `client_params` was `None` while the client
   had sent `clientInfo` in its `initialize`.
@@ -76,7 +78,13 @@ two `None` arguments are the client's info and the client's capabilities. So:
 carries it, and from the HTTP `User-Agent` header where it does not.** The declared name is
 the client's own statement of what it is, so it wins over a header any library may set. The
 in-process client and the standard input transport carry `client_params`; the stateless HTTP
-transport carries the header alone. Both forms are matched against fixed markers, so the value that leaves the
+transport carries the header alone.
+
+**The `tz-ps-conductor mcp` bridge names its client in that header.** A client such as
+Claude Desktop starts the bridge as a command, and the bridge relays each message to the
+HTTP server, so without this every tool call from it would read `other` while its session
+read `claude`. The bridge reads the name from the `initialize` it relays and puts it in its
+own `User-Agent`, cut to printable characters because the client chose it. Both forms are matched against fixed markers, so the value that leaves the
 process is always one of the four closed values.
 
 A client on the 2026-07-28 protocol sends no `initialize` at all, so it sends no
@@ -135,7 +143,7 @@ The source is the `_REFUSALS` tuple in `tool_support.py` and the `McpError` subc
 
 | Kind | Classes |
 | --- | --- |
-| `not_found` | `ProjectNotFoundError`, `NetworkNotFoundError`, `VersionNotFoundError`, `ImportNotFoundError`, `ExportNotFoundError`, `RunNotFoundError`, `ConstraintNotFoundError`, `ConstraintRowsNotFoundError`, `ConstraintToRemoveNotFoundError`, `LogAttemptNotFoundError`, `FileNotFoundError` |
+| `not_found` | `ProjectNotFoundError`, `NetworkNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`, `SeriesNotFoundError`, `SeriesFileComponentNotFoundError`, `ImportNotFoundError`, `ExportNotFoundError`, `RunNotFoundError`, `ConstraintNotFoundError`, `ConstraintRowsNotFoundError`, `ConstraintToRemoveNotFoundError`, `LogAttemptNotFoundError`, `FileNotFoundError` |
 | `stale_version` | `StaleVersionError`, `VersionConflictError` |
 | `too_large` | `ResponseTooLargeError`, `TooManyValuesError`, `TooManyConstraintRowsError`, `NoRoomForLogError` |
 | `too_slow` | `StorageTooSlowError` |
@@ -183,9 +191,12 @@ and one daemon worker posts it.
 - **No redirect carries the request.** urllib's own handler forwards the `Authorization`
   header to wherever a redirect points, and turns the POST into a GET, so the opener
   refuses a redirect and the status code is logged instead.
-- **A stop drops what is still queued, and waits only for the request in flight.** The join
-  is bounded, so an event the stop started to send would reach Userpilot after the server
-  said it had shut down.
+- **A stop drops what is still queued, and waits only for the request in flight.** The worker
+  checks the stopped state again just before it sends, so an event the stop overtook is
+  dropped rather than sent. The join is 4 seconds, longer than the 3 the request may take.
+  urllib's timeout does not cover the name lookup, so one request already begun can still
+  outlive the stop; nothing here bounds that, and a transport with a deadline of its own
+  would.
 - The worker posts with `urllib.request`, as `update_check.py` does, so the change adds no
   runtime dependency.
 
@@ -215,7 +226,9 @@ comes from the environment alone.**
 The server reads the word itself, and takes `1`, `true`, `yes` and `on` for true and `0`,
 `false`, `no` and `off` for false. **A word it cannot read is dropped with one warning, and
 the document's own value stands.** A refused `mcp` section turns every MCP tool off, so a
-mistake in a telemetry switch must never reach pydantic.
+mistake in a telemetry switch must never reach pydantic. The same holds for the document:
+`usage_events`, `usage_endpoint` and `usage_user_id` are each dropped when they hold a value
+of the wrong kind, so the default stands and every MCP tool stays on.
 
 The API key must hold only the characters a header can carry. A key with a carriage return,
 a newline or a tab is refused with one warning that names the variable and never the value.

@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email.message import Message as HTTPMessage
 from typing import IO, Any, override
 
@@ -46,7 +46,7 @@ class UsageEndpoint:
     email address and no machine name."""
 
     url: str
-    api_key: str
+    api_key: str = field(repr=False)
     user_id: str
 
     @property
@@ -112,10 +112,10 @@ class UsageSender:
         with self._lock:
             return self._dropped
 
-    def has_handled_every_event(self, timeout_seconds: float) -> bool:
-        """Waits up to ``timeout_seconds`` for the worker to finish what it holds, so a
-        caller that must know the queue is handled does not wait for a fixed time."""
-        return self._handled.wait(timeout_seconds)
+    @property
+    def is_every_event_handled(self) -> bool:
+        """True while the worker holds no event it has not sent or dropped."""
+        return self._handled.is_set()
 
     def start(self) -> None:
         with self._lock:
@@ -147,18 +147,21 @@ class UsageSender:
                 return
             self._is_stopped = True
             worker = self._worker
-            self._discard_the_queue()
+            discarded = self._discard_the_queue()
             self._queue.put_nowait(None)
-            dropped, self._dropped = self._dropped, 0
-        if dropped:
-            logger.warning("%s usage events were dropped, the last of them by the stop", dropped)
+        if discarded:
+            logger.warning("the stop discarded %s usage events it had not sent", discarded)
         if worker is not None:
             worker.join(STOP_TIMEOUT_SECONDS)
 
-    def _discard_the_queue(self) -> None:
-        """The caller holds the lock."""
+    def _discard_the_queue(self) -> int:
+        """The caller holds the lock. The count is its own, because the running count holds
+        every earlier drop a later event would have logged."""
+        discarded = 0
         while not self._queue.empty():
             self._discard_oldest()
+            discarded += 1
+        return discarded
 
     def _add_with_room_made(self, body: Mapping[str, Any] | None) -> None:
         """The caller holds the lock. Only the worker takes an event off, so a put that

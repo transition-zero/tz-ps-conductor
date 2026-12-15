@@ -15,7 +15,7 @@ import tz_ps_pypsa  # noqa: F401
 from mcp import Client
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import CallToolResult, InputRequiredResult, Tool
+from mcp.types import CallToolResult, Implementation, InputRequiredResult, Tool
 from pydantic import ValidationError
 from starlette.testclient import TestClient
 from tz_ps_http.mcp import MCP_PATH, McpConfig, McpSettings, build_mcp_server
@@ -44,6 +44,7 @@ from tz_ps_http.mcp.usage_events import (
     normalise_client,
 )
 from tz_ps_http.mcp.usage_recorder import (
+    ToolCall,
     ToolCallTimer,
     UsageRecorder,
     calculate_failure_bytes,
@@ -123,10 +124,9 @@ def _wait_for_the_queue(sender: UsageSender) -> None:
     every queued event is handled. A fixed wait would pass on a loaded machine whatever the
     server sent."""
     deadline = time.monotonic() + _WAIT_SECONDS
-    while sender.queued_event_count:
-        assert time.monotonic() < deadline, "the worker never emptied its queue"
+    while not sender.is_every_event_handled:
+        assert time.monotonic() < deadline, "the worker never handled its queue"
         time.sleep(_POLL_SECONDS)
-    assert sender.has_handled_every_event(_WAIT_SECONDS)
 
 
 @pytest.fixture
@@ -256,6 +256,7 @@ def test_a_tool_call_sends_the_tool_the_outcome_the_time_and_the_size(
     assert metadata["error_kind"] == "none"
     assert metadata["size"] == "under_1k"
     assert 0 <= metadata["milliseconds"] <= MAX_MILLISECONDS
+    assert metadata["client"] == "other"
 
 
 def test_a_refused_tool_call_sends_the_error_kind_and_no_text(
@@ -797,6 +798,10 @@ def test_an_elicitation_records_no_event(
         return InputRequiredResult(request_state="waiting")
 
     monkeypatch.setattr(MCPServer, "call_tool", ask_for_input)
+    recorded: list[ToolCall] = []
+    monkeypatch.setattr(
+        UsageRecorder, "record_tool_call", lambda _self, call: recorded.append(call)
+    )
 
     # Act
     try:
@@ -809,6 +814,8 @@ def test_an_elicitation_records_no_event(
     # Assert
     assert isinstance(answered, InputRequiredResult)
     assert held == []
+    # Without this the test passes when the recorder is called and raises on the answer.
+    assert recorded == []
 
 
 class _TrackRequest:
@@ -1084,7 +1091,7 @@ def test_a_stop_sends_no_event_that_is_still_queued(posts: _CapturedPosts) -> No
         sender.stop()
     finally:
         blocked.set()
-    assert sender.has_handled_every_event(_WAIT_SECONDS)
+    _wait_for_the_queue(sender)
 
     # Assert
     assert written == ["list_projects"]
@@ -1253,15 +1260,16 @@ def test_an_event_taken_off_the_queue_is_not_sent_after_a_stop(posts: _CapturedP
     # Act
     sender.stop()
     window.released.set()
-    assert sender.has_handled_every_event(_WAIT_SECONDS)
+    _wait_for_the_queue(sender)
 
     # Assert
     assert posts.bodies == []
 
 
-def test_the_stop_logs_the_events_it_dropped(caplog: pytest.LogCaptureFixture) -> None:
-    """The count reaches the log only when the worker takes a later event, so a last burst
-    would otherwise go unreported."""
+def test_the_stop_logs_the_events_it_discarded(caplog: pytest.LogCaptureFixture) -> None:
+    """A drop reaches the log only when the worker takes a later event, so a last burst would
+    otherwise go unreported. The count is the stop's own, so it claims nothing about an
+    earlier drop."""
     # Arrange
     blocked = threading.Event()
     entered = threading.Event()
@@ -1285,9 +1293,89 @@ def test_the_stop_logs_the_events_it_dropped(caplog: pytest.LogCaptureFixture) -
         blocked.set()
 
     # Assert
-    assert "3 usage events were dropped" in caplog.text
+    assert "the stop discarded 3 usage events" in caplog.text
 
 
 def test_the_stop_waits_longer_than_one_request_may_take() -> None:
     """A shorter join would let the one request in flight outlive the stop."""
     assert STOP_TIMEOUT_SECONDS > POST_TIMEOUT_SECONDS
+
+
+def test_a_tool_call_names_the_client_the_transport_declares(
+    usage_settings: McpSettings, usage_sender: UsageSender, posts: _CapturedPosts
+) -> None:
+    """The in-process and standard input transports carry the name the client declares, and
+    nothing else proves that branch runs."""
+    # Arrange
+    usage_sender.start()
+
+    async def call() -> CallToolResult:
+        async with Client(
+            build_mcp_server(usage_settings), client_info=Implementation(name="Cursor", version="1")
+        ) as client:
+            return await client.call_tool("list_projects", {})
+
+    # Act
+    anyio.run(call)
+
+    # Assert
+    assert posts.wait_for(1)[0]["metadata"]["client"] == "cursor"
+
+
+def test_a_successful_answer_over_a_kilobyte_moves_the_bucket(
+    call_tracked_tool: Callable[..., CallToolResult], posts: _CapturedPosts
+) -> None:
+    """A size of zero for every answer would read as under_1k whatever the client got."""
+    # Arrange
+    for index in range(60):
+        Project.create(f"a-project-named-for-the-size-of-its-own-row-{index}")
+
+    # Act
+    answered = call_tracked_tool("list_projects")
+
+    # Assert
+    assert not answered.is_error
+    assert posts.wait_for(1)[0]["metadata"]["size"] == "under_10k"
+
+
+def test_the_time_of_a_call_is_the_time_the_clock_moved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing else proves the measurement, because a fast call answers zero either way."""
+    # Arrange
+    seconds = iter([100.0, 102.5])
+    monkeypatch.setattr("tz_ps_http.mcp.usage_recorder.time.monotonic", lambda: next(seconds))
+    recorded: list[ToolCall] = []
+    monkeypatch.setattr(
+        UsageRecorder, "record_tool_call", lambda _self, call: recorded.append(call)
+    )
+    timer = ToolCallTimer(
+        UsageRecorder(UsageSender(_ENDPOINT), ["list_projects"]), "list_projects", None
+    )
+
+    # Act
+    timer.record_result(CallToolResult(content=[]))
+
+    # Assert
+    assert recorded[0].seconds == pytest.approx(2.5)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("usage_events", "yes"), ("usage_endpoint", None), ("usage_user_id", 7)],
+)
+def test_a_usage_value_the_document_cannot_carry_leaves_mcp_on(key: str, value: Any) -> None:
+    """A refused mcp section turns every MCP tool off, which no telemetry mistake may do."""
+    # Act
+    config = McpConfig.model_validate({"enabled": True, key: value})
+
+    # Assert
+    assert config.enabled is True
+    assert getattr(config, key) == McpConfig(enabled=True).__getattribute__(key)
+
+
+def test_the_endpoint_keeps_the_api_key_out_of_its_own_text() -> None:
+    """A repr reaches a log line, a traceback and a debugger."""
+    # Act
+    written = repr(UsageEndpoint(url="https://a.example", api_key=MARKER, user_id="server"))
+
+    # Assert
+    assert MARKER not in written

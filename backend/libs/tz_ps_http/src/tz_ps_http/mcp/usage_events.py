@@ -27,6 +27,7 @@ from tz_ps_conductor import (
     SeriesNotFoundError,
     VersionNotFoundError,
 )
+from tz_ps_conductor.errors import SeriesFileComponentNotFoundError
 from tz_ps_http.mcp.errors import (
     ConstraintNotFoundError,
     ConstraintRowsNotFoundError,
@@ -97,6 +98,7 @@ _KIND_BY_CLASSES: tuple[tuple[ErrorKind, tuple[type[BaseException], ...]], ...] 
             VersionNotFoundError,
             ComponentNotFoundError,
             SeriesNotFoundError,
+            SeriesFileComponentNotFoundError,
             ImportNotFoundError,
             ExportNotFoundError,
             RunNotFoundError,

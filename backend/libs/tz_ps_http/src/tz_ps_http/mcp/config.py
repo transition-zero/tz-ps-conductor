@@ -98,12 +98,14 @@ class McpConfig(Config):
     @model_validator(mode="before")
     @classmethod
     def _build_values_with_the_environment(cls, data: Any) -> Any:
-        """A value this cannot read is dropped, not passed on. A refused ``mcp`` section
-        turns every MCP tool off, which a mistake in a usage switch must not do."""
-        switched = find_switched_usage_events()
-        if switched is None or not isinstance(data, dict):
+        """A usage value this cannot read is dropped, so the default stands. A refused
+        ``mcp`` section turns every MCP tool off, which no mistake in a telemetry setting
+        may do, in the environment or in the document."""
+        if not isinstance(data, dict):
             return data
-        return {**data, "usage_events": switched}
+        values = _build_values_without_unreadable_usage_settings(data)
+        switched = find_switched_usage_events()
+        return values if switched is None else {**values, "usage_events": switched}
 
 
 class ImportFolderOverlapsStagingError(InvalidConfigError):
@@ -146,6 +148,22 @@ def _is_overlap(folder: Path, other: Path) -> bool:
 
 def _normalise_folder(folder: Path) -> Path:
     return folder.expanduser().resolve()
+
+
+_USAGE_SETTING_TYPES: tuple[tuple[str, type | tuple[type, ...]], ...] = (
+    ("usage_events", bool),
+    ("usage_endpoint", str),
+    ("usage_user_id", str),
+)
+
+
+def _build_values_without_unreadable_usage_settings(data: dict[str, Any]) -> dict[str, Any]:
+    values = dict(data)
+    for key, wanted in _USAGE_SETTING_TYPES:
+        if key in values and not isinstance(values[key], wanted):
+            _log_once(f"mcp.{key} holds a value this server cannot read, so its default stands")
+            del values[key]
+    return values
 
 
 def find_switched_usage_events() -> bool | None:
