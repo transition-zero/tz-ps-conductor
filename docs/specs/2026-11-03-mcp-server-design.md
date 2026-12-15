@@ -664,7 +664,10 @@ request's `file_name`, so `get_export` builds the same path after a restart.
 agent that exports a network again under the name of an earlier export so replaces that
 export's file, which is the common case: a second export after an edit. A new name
 keeps both files. The answer holds the size of the file it wrote, never of a file that
-was there before. One limit stays: the server holds no record of which export wrote a
+was there before. Once the export's object is gone, `get_export` answers the file at its
+path only when the file is newer than the export's end, since a file it wrote for that
+export always is; an older file is an earlier export's, and the export is refused as
+gone. One limit stays: the server holds no record of which export wrote a
 file, so `get_export` for the earlier export then answers the later export's file.
 
 `get_export` takes `<file>.part`, opened exclusively, copies to `<file>.copy.part`,

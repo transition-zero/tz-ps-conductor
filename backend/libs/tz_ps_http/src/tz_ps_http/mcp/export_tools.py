@@ -32,6 +32,7 @@ from tz_ps_models import (
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import build_network_exports, get_export_executor
+from tz_ps_conductor.errors import ExportFileGoneError
 from tz_ps_conductor.network_exports import NetworkExports
 from tz_ps_conductor.network_file_formats import get_results_format
 from tz_ps_http.mcp.component_table import build_component_table
@@ -337,14 +338,11 @@ def _write_export_file(
     exports: NetworkExports, exported: NetworkExport, folder: Path
 ) -> Path | None:
     """None while another call writes a file to the export's path. The file replaces any
-    file at that path.
-
-    The export's object is deleted only after its file is whole, so a file at the path
-    while the object is gone is taken as the one an earlier call wrote."""
+    file at that path."""
     request = exported.request
     file = folder / _build_safe_name(request.project) / _build_safe_name(request.file_name)
-    if file.exists() and not exports.has_file(exported):
-        return file
+    if not exports.has_file(exported):
+        return _get_written_file(file, exported)
     file.parent.mkdir(exist_ok=True)
     part = file.with_name(file.name + _PART_SUFFIX)
     try:
@@ -355,15 +353,30 @@ def _write_export_file(
         return None
     copy = part.with_name(f"{file.name}.copy{_PART_SUFFIX}")
     try:
-        if not file.exists() or exports.has_file(exported):
-            _, stream = exports.open_file(exported.export_id)
-            with stream, copy.open("wb") as target:
-                shutil.copyfileobj(stream, target, _FILE_CHUNK_BYTES)
-            copy.replace(file)
-            exports.discard_file(exported.export_id)
+        if not exports.has_file(exported):
+            return _get_written_file(file, exported)
+        _, stream = exports.open_file(exported.export_id)
+        with stream, copy.open("wb") as target:
+            shutil.copyfileobj(stream, target, _FILE_CHUNK_BYTES)
+        copy.replace(file)
+        exports.discard_file(exported.export_id)
     finally:
         copy.unlink(missing_ok=True)
         part.unlink(missing_ok=True)
+    return file
+
+
+def _get_written_file(file: Path, exported: NetworkExport) -> Path:
+    """The file this export wrote, once its object is gone. Two exports can name one file,
+    so a file older than this export's end is another export's: this one's object is
+    deleted only after its file is whole, and the file is written after the export ends."""
+    finished = exported.finished_at
+    try:
+        modified = file.stat().st_mtime
+    except FileNotFoundError:
+        modified = None
+    if finished is None or modified is None or modified <= finished.timestamp():
+        raise ExportFileGoneError(exported.export_id)
     return file
 
 
