@@ -297,6 +297,20 @@ def test_a_label_holding_a_nul_is_refused_by_its_row(tmp_path: Path) -> None:
     assert "Row 3" in str(refused.value)
 
 
+def test_blank_lines_after_the_last_label_do_not_count_against_the_row_limit(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text("timestep\nt1\nt2\nt3\n" + "\n" * MAX_TIMESTEPS, encoding="utf-8")
+
+    # Act
+    labels = read_csv_labels(file, "timestep")
+
+    # Assert
+    assert labels == ["t1", "t2", "t3"]
+
+
 def test_a_csv_with_more_rows_than_an_axis_takes_is_refused_before_it_is_parsed(
     tmp_path: Path,
 ) -> None:
