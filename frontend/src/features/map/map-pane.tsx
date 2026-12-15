@@ -8,7 +8,7 @@ import { useInspector } from "@/features/inspector/use-inspector";
 import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { settleTable } from "@/features/map/utils";
-import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { FullViewBar } from "@/features/shell/full-view-bar";
 import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,10 @@ import {
 import { useToastContainer } from "@/ui/toast";
 
 const resized = (reset: boolean) =>
-	track("panel_resized", { panel: "map_table", reset: reset ? "yes" : "no" });
+	trackSettled("panel_resized", {
+		panel: "map_table",
+		reset: reset ? "yes" : "no",
+	});
 
 export function MapPane({
 	project,

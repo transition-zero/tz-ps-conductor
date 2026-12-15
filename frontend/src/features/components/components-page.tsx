@@ -152,6 +152,7 @@ import {
 	typeNounOne,
 } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { addSeries } from "@/features/series/add-series";
 import type { SeriesHoverCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
@@ -1957,7 +1958,7 @@ export function ComponentsPageCard({
 									: 360
 						}
 						onResized={(reset) =>
-							track("panel_resized", {
+							trackSettled("panel_resized", {
 								panel: "side_panel",
 								reset: reset ? "yes" : "no",
 							})

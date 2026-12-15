@@ -13,7 +13,7 @@ import {
 	serveMap,
 	serveNetwork,
 } from "@/test/network-map";
-import { act, fireEvent, screen, userEvent } from "@/test/render";
+import { act, fireEvent, screen, userEvent, waitFor } from "@/test/render";
 import { startUserpilot } from "@/test/usage-events";
 
 const panels = vi.hoisted(() => ({
@@ -114,6 +114,27 @@ test("releasing below 180 px closes to Map, resets the height and keeps focus on
 	expect(useMapLayout.getState()).toMatchObject({ split: false, height: 260 });
 	expect(panels.resize).toHaveBeenCalledWith(260);
 	expect(screen.getByRole("region", { name: "Network map" })).toHaveFocus();
+});
+
+test("a run of resizes is sent as one panel_resized", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSplit();
+	track.mockClear();
+
+	// Act
+	settle(40);
+	settle(45);
+	settle(50);
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(resizes(track)).toEqual([
+				["panel_resized", { panel: "map_table", reset: "no" }],
+			]),
+		SETTLED,
+	);
 });
 
 test("a layout change the user did not make is not saved", async () => {
@@ -230,6 +251,9 @@ test("a drag from Map released below 180 px goes back to Map", async () => {
 
 // A pointer test above leaves its drag open, which the next click's pointerup ends:
 // each test counts from after its page is open.
+// Past the settle time, after which a resize is sent.
+const SETTLED = { timeout: 3000 };
+
 const resizes = (track: ReturnType<typeof startUserpilot>) =>
 	track.mock.calls.filter(([event]) => event === "panel_resized");
 
@@ -243,9 +267,13 @@ test("a resize the user settles sends panel_resized once, not as a reset", async
 	settle(40);
 
 	// Assert
-	expect(resizes(track)).toEqual([
-		["panel_resized", { panel: "map_table", reset: "no" }],
-	]);
+	await waitFor(
+		() =>
+			expect(resizes(track)).toEqual([
+				["panel_resized", { panel: "map_table", reset: "no" }],
+			]),
+		SETTLED,
+	);
 });
 
 test("a layout change the user did not make sends no panel_resized", async () => {
@@ -278,9 +306,13 @@ test("a double-click on the handle sends panel_resized as a reset", async () => 
 	);
 
 	// Assert
-	expect(resizes(track)).toEqual([
-		["panel_resized", { panel: "map_table", reset: "yes" }],
-	]);
+	await waitFor(
+		() =>
+			expect(resizes(track)).toEqual([
+				["panel_resized", { panel: "map_table", reset: "yes" }],
+			]),
+		SETTLED,
+	);
 });
 
 test("a double-click on the grip in Map sends panel_resized as a reset", async () => {
@@ -295,9 +327,13 @@ test("a double-click on the grip in Map sends panel_resized as a reset", async (
 	);
 
 	// Assert
-	expect(resizes(track)).toEqual([
-		["panel_resized", { panel: "map_table", reset: "yes" }],
-	]);
+	await waitFor(
+		() =>
+			expect(resizes(track)).toEqual([
+				["panel_resized", { panel: "map_table", reset: "yes" }],
+			]),
+		SETTLED,
+	);
 });
 
 test("a grip drag from Map sends panel_resized once, as it ends", async () => {
@@ -315,7 +351,11 @@ test("a grip drag from Map sends panel_resized once, as it ends", async () => {
 	fireEvent.pointerUp(window, { clientY: 200 });
 
 	// Assert
-	expect(resizes(track)).toEqual([
-		["panel_resized", { panel: "map_table", reset: "no" }],
-	]);
+	await waitFor(
+		() =>
+			expect(resizes(track)).toEqual([
+				["panel_resized", { panel: "map_table", reset: "no" }],
+			]),
+		SETTLED,
+	);
 });
