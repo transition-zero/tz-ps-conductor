@@ -6,7 +6,6 @@ import logging
 import threading
 from collections.abc import Iterable
 from concurrent.futures import Future
-from datetime import datetime
 from typing import NamedTuple
 
 from tz_ps_datawarehouse import (
@@ -14,7 +13,6 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     RunFilter,
-    RunNameSpan,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -62,6 +60,11 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.run_names import (
+    RunNetworkNames,
+    build_spans_since_creation,
+    build_spans_since_creation_date,
+)
 from tz_ps_runner.worker import (
     LocalSolveWorker,
     find_run_method,
@@ -200,6 +203,11 @@ class Runner:
         bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
+    def read_run_network_names(self) -> RunNetworkNames:
+        return RunNetworkNames(
+            self.projects.list_aliases(), self.networks.list_aliases(), self.networks
+        )
+
     def read_run_count(self, filter: RunFilter | None = None) -> int:
         return self.runs.read_count(self._build_filter_across_renames(filter))
 
@@ -212,20 +220,11 @@ class Runner:
             filter.project,
             filter.network,
         )
-        created_at = (
-            None
-            if filter.network is None
-            else self._find_creation_date(NetworkKey(project=filter.project, name=filter.network))
-        )
-        if created_at is not None:
-            spans = _build_spans_since_creation(spans, created_at)
+        if filter.network is not None:
+            spans = build_spans_since_creation(
+                spans, NetworkKey(project=filter.project, name=filter.network), self.networks
+            )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
-
-    def _find_creation_date(self, key: NetworkKey) -> datetime | None:
-        try:
-            return self.networks.get_record(key).created_at
-        except NetworkNotFoundError:
-            return None
 
     def read_latest_run_statuses(
         self, networks: Iterable[NetworkSummary]
@@ -243,7 +242,7 @@ class Runner:
         network_aliases = self.networks.list_aliases()
         spans_by_network = {
             key: tuple(
-                _build_spans_since_creation(
+                build_spans_since_creation_date(
                     list_name_spans(project_aliases, network_aliases, key.project, key.name),
                     created_at[key],
                 )
@@ -467,14 +466,3 @@ def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:
     future: Future[Outcome] = Future()
     future.set_result(outcome)
     return future
-
-
-def _build_spans_since_creation(
-    spans: list[RunNameSpan], created_at: datetime
-) -> list[RunNameSpan]:
-    return [
-        span
-        if span.created_from is not None and span.created_from >= created_at
-        else span.model_copy(update={"created_from": created_at})
-        for span in spans
-    ]
