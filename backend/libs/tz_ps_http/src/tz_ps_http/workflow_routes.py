@@ -19,7 +19,12 @@ from fastapi import APIRouter, Depends, Header, Response, status
 from fastapi import Body as RequestBody
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowRunStore
 from tz_ps_models import VersionId
-from tz_ps_workflow import ProjectWorkflows, StoredWorkflow, WorkflowRun, get_workflow_run
+from tz_ps_workflow import (
+    ProjectWorkflows,
+    StoredWorkflow,
+    WorkflowRun,
+    get_workflow_run,
+)
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
 
 from tz_ps_http import schemas
@@ -29,6 +34,7 @@ from tz_ps_http.errors import (
     UnconvertibleGraphError,
     UnreadableWorkflowError,
 )
+from tz_ps_http.problems import build_placed_error
 from tz_ps_http.routes import API_PREFIX, get_workflow_run_store_dependency
 from tz_ps_http.segments import (
     WorkflowNameSegment,
@@ -38,7 +44,7 @@ from tz_ps_http.segments import (
     parse_version_segment,
 )
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
-from tz_ps_http.workflow_replay import build_workflow
+from tz_ps_http.workflow_replay import NESTED_TOO_DEEP, build_workflow
 from tz_ps_http.workflow_run_resources import build_workflow_run_resource
 
 router = APIRouter()
@@ -77,13 +83,33 @@ _Workflows = Annotated[ProjectWorkflows, Depends(build_project_workflows)]
 def create_workflow(
     workflows: _Workflows, body: schemas.StoredWorkflowCreate, response: Response
 ) -> schemas.StoredWorkflow:
-    stored = _run_and_locate_name_refusals(
-        lambda: workflows.add(
-            build_workflow(body.workflow), title=body.title, description=body.description
-        ),
-        "name",
+    workflow = build_workflow(body.workflow)
+    stored = _run_and_locate_document_refusals(
+        lambda: workflows.add(workflow, title=body.title, description=body.description)
     )
     return _build_answer(workflows, stored, response)
+
+
+@router.post(
+    "/projects/{project}/workflows:check",
+    operation_id="check_workflow",
+    response_model=schemas.WorkflowCheck,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=_TAGS,
+    description=(
+        "Answer the module a save of this document would store, or the one refusal it "
+        "would answer, with the step and parameter it belongs to. Nothing is written."
+    ),
+)
+def check_workflow(
+    workflows: _Workflows, body: schemas.WorkflowCheckRequest
+) -> schemas.WorkflowCheck:
+    try:
+        workflow = build_workflow(body.workflow)
+        code = _run_and_locate_document_refusals(lambda: workflows.build_stored_code(workflow))
+    except InvalidWorkflowError as refusal:
+        return schemas.WorkflowCheck(code=None, refusal=build_placed_error(refusal))
+    return schemas.WorkflowCheck(code=code, refusal=None)
 
 
 @router.put(
@@ -114,15 +140,14 @@ def save_workflow(
     # writes nothing.
     workflow = build_workflow(body.workflow)
 
-    stored = _run_and_locate_name_refusals(
+    stored = _run_and_locate_document_refusals(
         lambda: workflows.save(
             workflow,
             title=body.title,
             description=body.description,
             expected_version_id=expected,
             moved_from=name,
-        ),
-        "name",
+        )
     )
     return _build_answer(workflows, stored, response)
 
@@ -300,17 +325,40 @@ def copy_workflow(
     return _build_answer(workflows, stored, response)
 
 
-def _run_and_locate_name_refusals(
-    write: Callable[[], StoredWorkflow], location: str
-) -> StoredWorkflow:
+def _run_and_locate_name_refusals[T](write: Callable[[], T], location: str) -> T:
     """A name a stored workflow cannot take, such as the editor's own route name, is
-    refused by ``ProjectWorkflows`` with the workflow package's own error. The problem
-    mapping holds no entry for it, so the request would answer 500 for a name the client
-    sent. ``location`` is the field that carried the name."""
+    refused with the workflow package's own error. The problem mapping holds no entry for
+    it, so the request would answer 500 for a name the client sent. ``location`` is the
+    field that carried the name."""
     try:
         return write()
     except (MalformedNameError, ReservedNameError) as refusal:
         raise InvalidWorkflowError(location, str(refusal)) from refusal
+
+
+def _run_and_locate_document_refusals[T](work: Callable[[], T]) -> T:
+    """A check, a create and a save each generate the module and have Python read it, so a
+    module nested deeper than Python reads is refused at the steps before anything is
+    stored."""
+    try:
+        return _run_and_locate_name_refusals(
+            lambda: _run_and_locate_step_name_refusals(work), "name"
+        )
+    except RecursionError as refusal:
+        raise InvalidWorkflowError("steps", NESTED_TOO_DEEP) from refusal
+    except SyntaxError as refusal:
+        raise InvalidWorkflowError("steps", refusal.msg) from refusal
+
+
+def _run_and_locate_step_name_refusals[T](work: Callable[[], T]) -> T:
+    try:
+        return work()
+    except ReservedNameError as refusal:
+        if refusal.step_id is None:
+            raise
+        raise InvalidWorkflowError(
+            "steps", str(refusal), refusal.step_id, refusal.parameter
+        ) from refusal
 
 
 def _copy_under_a_named_destination(
@@ -335,6 +383,10 @@ def _copy_under_a_named_destination(
         )
     except WorkflowError as unreadable:
         raise UnreadableWorkflowError(name, str(unreadable)) from unreadable
+    except SyntaxError as unreadable:
+        raise UnreadableWorkflowError(name, unreadable.msg) from unreadable
+    except RecursionError as unreadable:
+        raise UnreadableWorkflowError(name, NESTED_TOO_DEEP) from unreadable
 
 
 def _read_the_copy_precondition(

@@ -103,9 +103,17 @@ class InvalidWorkflowError(HttpError):
     of #1438. A location that starts with ``body.`` is taken as it stands, for a field of
     a request whose body is not a document, such as the destination name of a copy."""
 
-    def __init__(self, location: str, detail: str) -> None:
+    def __init__(
+        self,
+        location: str,
+        detail: str,
+        step_id: str | None = None,
+        parameter: str | None = None,
+    ) -> None:
         super().__init__(detail)
         self.location = location
+        self.step_id = step_id
+        self.parameter = parameter
 
 
 class PreconditionRequiredError(HttpError):

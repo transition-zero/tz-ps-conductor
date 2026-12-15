@@ -1,18 +1,36 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from typing import NamedTuple
 
 from tz_ps_models import UnknownFrameworkError as ModelsUnknownFrameworkError
 
 
-class WorkflowError(ValueError): ...
+class WorkflowError(ValueError):
+    step_id: str | None = None
+    parameter: str | None = None
+
+
+@contextmanager
+def locate_refusal(step_id: str, parameter: str | None = None) -> Iterator[None]:
+    """Leaves a refusal that already names a step as it is, so the innermost place wins."""
+    try:
+        yield
+    except WorkflowError as refusal:
+        if refusal.step_id is None:
+            refusal.step_id = step_id
+            refusal.parameter = parameter
+        raise
 
 
 class MalformedNameError(WorkflowError): ...
 
 
 class ReservedNameError(WorkflowError): ...
+
+
+class WorkflowNameClashError(ReservedNameError): ...
 
 
 class DuplicateStepError(WorkflowError): ...

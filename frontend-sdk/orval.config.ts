@@ -75,6 +75,11 @@ export default defineConfig({
 							},
 						},
 					},
+					// Exactly one of code and refusal is null, which a mock of each field on
+					// its own breaks.
+					check_workflow: {
+						mock: { data: { code: "# example", refusal: null } },
+					},
 					get_run_log: {
 						query: { useInfinite: true, useInfiniteQueryParam: "after" },
 					},
