@@ -217,7 +217,20 @@ def _build_with_conductor_list() -> pypsa.Network:
     return network
 
 
+def _build_solved_network() -> pypsa.Network:
+    """Solved by HiGHS here: the import reads a file as solved only when it holds an
+    output a solve wrote, so a hand-written number would not do."""
+    network = pypsa.Network(name="solved")
+    network.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", "b0")
+    network.add("Load", "demand", bus="b0", p_set=[10.0, 20.0, 15.0])
+    network.add("Generator", "g0", bus="b0", p_nom=100.0, marginal_cost=7.0)
+    network.optimize(solver_name="highs")
+    return network
+
+
 _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
+    "solved-network.nc": _build_solved_network,
     "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
     "null-constraints.nc": lambda: _build_with_constraints(None),
     "conductor-not-an-object.nc": _build_with_conductor_list,

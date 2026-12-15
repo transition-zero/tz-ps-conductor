@@ -43,7 +43,7 @@ function network(project: string): NetworkSummary {
 		updated_at: "2026-11-01T00:00:00Z",
 		version_id: "id2",
 		status: "not_run",
-		unfinished_run_status: null,
+		latest_run_status: null,
 		component_counts: {},
 		snapshot_count: 24,
 	};
