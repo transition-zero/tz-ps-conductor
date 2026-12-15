@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 	useBlocker,
 	useMatches,
@@ -34,7 +34,19 @@ export function ProductTips() {
 	const [userpilot, setUserpilot] = useState<Promise<Userpilot>>();
 	const appVersion = useQuery({
 		...getGetVersionQueryOptions(),
+		retry: false,
 		enabled: token !== undefined,
+	});
+	const { mutate: takeStartFailure } = useMutation({
+		mutationKey: ["desktop", "product-tips", "start-failure"],
+		mutationFn: async () => bridge?.takeStartFailure?.(),
+		networkMode: "always",
+		retry: false,
+		onSuccess: (stage) => {
+			if (stage !== undefined) {
+				track("last_start_failed", { stage });
+			}
+		},
 	});
 	const safe = useRef<Promise<unknown>>(undefined);
 	// A ref, not state, so the blocker holds a move made before React renders again.
@@ -176,7 +188,7 @@ export function ProductTips() {
 		}
 		let current = true;
 		userpilot
-			.then(async () => {
+			.then(() => {
 				if (!current) {
 					return;
 				}
@@ -184,16 +196,13 @@ export function ProductTips() {
 					turnedOn.current = false;
 					track("usage_data_turned_on");
 				}
-				const stage = await bridge?.takeStartFailure?.();
-				if (stage !== undefined) {
-					track("last_start_failed", { stage });
-				}
+				takeStartFailure();
 			})
 			.catch(noop);
 		return () => {
 			current = false;
 		};
-	}, [userpilot, bridge]);
+	}, [userpilot, takeStartFailure]);
 
 	useEffect(() => {
 		if (token === undefined || page === undefined || visit === undefined) {
