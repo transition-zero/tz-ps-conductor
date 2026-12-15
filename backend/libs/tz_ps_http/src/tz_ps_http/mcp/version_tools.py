@@ -6,17 +6,17 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
-from tz_ps_models import UnknownComponentTypeError, VersionId, VersionInfo
+from tz_ps_models import UnknownAttributeError, UnknownComponentTypeError, VersionId, VersionInfo
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import Project, SeriesTimestepsMismatchError
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_read import SeriesValueDifference
 from tz_ps_conductor.version_comparison import (
     FieldChange,
     VersionComparison,
-    WeightingSummary,
 )
 from tz_ps_http.mcp.errors import UncomparedSeriesValuesError, UnknownChangeGroupError
+from tz_ps_http.mcp.input_tools import build_weighting_counts
 from tz_ps_http.mcp.result_tools import CUSTOM_CONSTRAINTS
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
@@ -256,15 +256,20 @@ def _read_value_differences(
 ) -> tuple[SeriesValueDifference, ...]:
     if compared is None:
         return ()
-    if comparison.has_changed_timesteps:
-        raise UncomparedSeriesValuesError
     spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
-    return owner.read_series_value_differences(
-        comparison,
-        url_tokens=(get_declared_type(spellings, compared["type"]).url_token,),
-        attributes=(compared["attribute"],),
-        component_names=compared.get("components", ()),
-    )
+    declared = get_declared_type(spellings, compared["type"])
+    attribute = compared["attribute"]
+    if declared.find_parameter_type(attribute) is None:
+        raise UnknownAttributeError(f"{declared.name} declares no attribute {attribute!r}")
+    try:
+        return owner.read_series_value_differences(
+            comparison,
+            url_tokens=(declared.url_token,),
+            attributes=(attribute,),
+            component_names=compared.get("components", ()),
+        )
+    except SeriesTimestepsMismatchError as error:
+        raise UncomparedSeriesValuesError from error
 
 
 def _list_changes(
@@ -353,8 +358,8 @@ def _list_changes(
             "fields": [
                 {
                     "field": "values",
-                    "from_value": _build_weighting_counts(weighting.from_summary),
-                    "to_value": _build_weighting_counts(weighting.to_summary),
+                    "from_value": build_weighting_counts(weighting.from_summary),
+                    "to_value": build_weighting_counts(weighting.to_summary),
                 }
             ],
         }
@@ -362,15 +367,6 @@ def _list_changes(
         if weighting.changed
     ]
     return changes
-
-
-def _build_weighting_counts(summary: WeightingSummary) -> dict[str, Any]:
-    return {
-        "counts": [
-            {"value": counted.value, "count": counted.snapshots} for counted in summary.values
-        ],
-        "other_count": summary.other_snapshots,
-    }
 
 
 def _get_group_name(comparison: VersionComparison, group: str) -> str:

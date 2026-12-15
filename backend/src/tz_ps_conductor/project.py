@@ -140,6 +140,7 @@ from tz_ps_conductor.errors import (
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
+    SeriesTimestepsMismatchError,
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
@@ -411,7 +412,10 @@ class Project:
         PostgreSQL a network deleted and created again under its name reuses its version
         ids, so a read of another network than the one compared raises
         VersionNotFoundError. A url token only one version's framework declares names no
-        series both hold. Raises what ``read_series`` raises."""
+        series both hold. Raises SeriesTimestepsMismatchError when the versions hold
+        different timesteps, and what ``read_series`` raises."""
+        if comparison.has_changed_timesteps:
+            raise SeriesTimestepsMismatchError("the two versions hold different timesteps")
         records = (comparison.from_record, comparison.to_record)
         kept = _list_tokens_both_or_neither_declare(url_tokens, records)
         if url_tokens and not kept:

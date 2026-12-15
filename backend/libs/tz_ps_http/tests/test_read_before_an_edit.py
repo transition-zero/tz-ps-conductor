@@ -90,6 +90,20 @@ def test_update_constraints_changes_one_constraint_and_keeps_the_others(
     assert _held_constraints(held_network) == [{**changed, "description": ""}, _WIND_CAP]
 
 
+@pytest.mark.parametrize("fields, expected", [({}, "W"), ({"description": ""}, "")])
+def test_update_constraints_keeps_a_description_unless_explicitly_cleared(
+    call_tool: CallTool, held_network: Project, fields: dict[str, str], expected: str
+) -> None:
+    # Arrange
+    changed = {"name": "wind_cap", "expression": "sum(Generator.p_nom) <= 900", **fields}
+
+    # Act
+    _content(_edit(call_tool, "update_constraints", {**_NETWORK, "set": [changed]}))
+
+    # Assert
+    assert _held_constraints(held_network)[1] == {**changed, "description": expected}
+
+
 def test_update_constraints_adds_a_new_name_after_the_constraints_held(
     call_tool: CallTool, held_network: Project
 ) -> None:
@@ -270,6 +284,32 @@ def test_read_timesteps_answers_an_equal_weighting_as_one_value_and_a_count(
         "values": [1.0, 2.0],
     }
     assert page["default_weightings"] == ["generators", "stores"]
+
+
+def test_read_timesteps_counts_all_weights_but_returns_only_the_requested_window(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    built = Network(name="zonal", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = [f"t{i}" for i in range(7)]
+    built.snapshot_weightings = {"objective": [1, 2, 3, 4, 5, 6, 6]}
+    Project.create("iberia").save_network(built, title="create network")
+
+    # Act
+    page = _content(call_tool("read_timesteps", {**_NETWORK, "offset": 4, "limit": 2}))
+
+    # Assert
+    assert page["weightings"]["objective"] == {
+        "counts": [
+            {"value": 6, "count": 2},
+            {"value": 1, "count": 1},
+            {"value": 2, "count": 1},
+            {"value": 3, "count": 1},
+            {"value": 4, "count": 1},
+        ],
+        "other_count": 1,
+        "values": [5, 6],
+    }
 
 
 def test_read_timesteps_of_a_network_with_no_time_axis_answers_no_label(
