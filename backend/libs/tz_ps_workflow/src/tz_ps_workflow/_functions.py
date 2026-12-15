@@ -7,6 +7,7 @@ from typing import ClassVar, Final, Self
 
 from tz_ps_conductor import Network
 from tz_ps_workflow._blocks import StepBlock, validate_new_ids
+from tz_ps_workflow._folder_ids import validate_step_ids_beside_folders
 from tz_ps_workflow._graph import (
     CallStep,
     FunctionDefinition,
@@ -18,7 +19,6 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._names import validate_variable_name, validate_workflow_name
 from tz_ps_workflow._references import Reference, Var
-from tz_ps_workflow._step_objects import OUTPUT_FOLDER, RECORDED_FOLDER
 from tz_ps_workflow._types import build_type_text, validate_variable_type
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
@@ -37,10 +37,6 @@ from tz_ps_workflow.errors import (
 )
 
 RUN_FUNCTION_NAME: Final = "run_function"
-
-# A step of a function lives under <call key>/<step id>/, beside the call's own folders, so a
-# step that took one of their names would sit inside the objects the call owns.
-_CALL_FOLDERS: Final = frozenset({RECORDED_FOLDER, OUTPUT_FOLDER})
 
 
 class FunctionBody(StepBlock):
@@ -88,7 +84,7 @@ class FunctionBody(StepBlock):
 
     def _add_built_step(self, step: Step) -> None:
         validate_new_ids("the function body", self._steps, step)
-        _validate_step_ids_in_function(step)
+        validate_step_ids_beside_folders((step,), "a function", "a call")
         self._steps = (*self._steps, step)
 
 
@@ -156,16 +152,6 @@ def list_call_arguments(
 
 def iterate_function_calls(steps: Sequence[Step]) -> Iterator[CallStep]:
     return (step for step in iterate_steps(steps) if isinstance(step, CallStep))
-
-
-def _validate_step_ids_in_function(step: Step) -> None:
-    for held in iterate_steps((step,)):
-        if held.step_id in _CALL_FOLDERS:
-            with locate_refusal(held.step_id):
-                raise ReservedNameError(
-                    f"a step of a function may not take the id {held.step_id!r}, which a call "
-                    "keeps its own objects under"
-                )
 
 
 def _validate_called(function: FunctionDefinition, call: CallStep, known: set[str]) -> None:

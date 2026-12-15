@@ -221,7 +221,7 @@ test("makes a copy of the current version and opens it", async () => {
 	);
 	expect(
 		await screen.findByRole("button", {
-			name: "Workflow raise-gas-copy, switch workflow",
+			name: "Workflow raise-gas-copy, switch network or workflow",
 		}),
 	).toBeVisible();
 });
@@ -272,7 +272,7 @@ test("leaves the unsaved changes with the original", async () => {
 	// Assert
 	await screen.findByText("Copy saved");
 	await screen.findByRole("button", {
-		name: "Workflow raise-gas-copy, switch workflow",
+		name: "Workflow raise-gas-copy, switch network or workflow",
 	});
 	expect(screen.queryByText(/^Unsaved/)).toBeNull();
 	expect(

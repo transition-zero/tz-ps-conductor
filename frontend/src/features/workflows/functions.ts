@@ -26,6 +26,7 @@ import {
 	findNode,
 	findPlace,
 	functionBlock,
+	functionOf,
 	getBlock,
 	hasId,
 	type IdNode,
@@ -93,6 +94,23 @@ const listCallNodes = (form: WorkflowForm, name?: string) =>
 		(node): node is WorkflowCallNode =>
 			node.kind === "call" && (name === undefined || node.function === name),
 	);
+
+/** `name` and every function a call inside it, or inside one of those, names. */
+export function listFunctionsWithin(
+	form: WorkflowForm,
+	name: string,
+): string[] {
+	const reached = [name];
+	for (let at = 0; at < reached.length; at++) {
+		for (const node of listCallNodes(form))
+			if (
+				functionOf(form, node.id) === reached[at] &&
+				!reached.includes(node.function)
+			)
+				reached.push(node.function);
+	}
+	return reached;
+}
 
 /** The ids of the calls of `name`, the workflow's in canvas order, then those inside functions. */
 export const listCalls = (form: WorkflowForm, name: string): string[] =>
