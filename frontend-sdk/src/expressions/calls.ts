@@ -1,7 +1,7 @@
 import { type ParseTree, TerminalNode, Token } from "antlr4ng";
 import { ExpressionParser, FactorContext } from "./generated/ExpressionParser";
 import type { NameAt } from "./names";
-import { tokenStream } from "./syntax";
+import { ROLLING, tokenStream } from "./syntax";
 
 // The token index of each keyword the parser reads as a call's name, as in `like(…)`;
 // in `x in (…)` or `[like in (…)]` it reads a filter's operator or key.
@@ -16,6 +16,11 @@ function keywordHeads(node: ParseTree, found: Set<number>) {
 		const child = node.getChild(index);
 		if (child !== null) keywordHeads(child, found);
 	}
+}
+
+// `rolling(24)` after `over=` is a window, whose size is no argument.
+function isWindow(token: Token, before: Token | undefined) {
+	return token.text === ROLLING && before?.type === ExpressionParser.ASSIGN;
 }
 
 /**
@@ -34,6 +39,7 @@ export function namedCalls(text: string): NameAt[] {
 	return tokens.flatMap((token, index) =>
 		tokens[index + 1]?.type === ExpressionParser.LPAR &&
 		(token.type === ExpressionParser.WORD || heads.has(token.tokenIndex)) &&
+		!isWindow(token, tokens[index - 1]) &&
 		token.text != null
 			? [{ name: token.text, position: token.start, end: token.stop + 1 }]
 			: [],

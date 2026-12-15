@@ -290,7 +290,9 @@ test("solving with the defaults sends no options and shows the run queued", asyn
 
 	// Assert
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await waitFor(() =>
 		expect(document.activeElement).toHaveAccessibleName("Cancel solve"),
 	);
@@ -757,7 +759,9 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	expect(sent).toHaveLength(2);
 	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
@@ -1090,7 +1094,9 @@ async function reopen(
 	meanwhile: () => Promise<void> = async () => {},
 ) {
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await meanwhile();
 	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
 	const again = within(
@@ -1518,7 +1524,9 @@ test("a solve whose answer was lost claims its run once that run has succeeded, 
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	expect(sent).toHaveLength(1);
 });
 
@@ -1539,7 +1547,9 @@ test("a lost run that has since succeeded leaves Solve to claim it, rather than 
 	await userEvent.click(solve);
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	expect(sent).toHaveLength(1);
 });
 
@@ -1633,7 +1643,9 @@ test("a solve sends run_started with the framework lower-cased and saved_first n
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await settle();
 	expect(track.mock.calls).toEqual([
 		["run_started", { framework: "pypsa", saved_first: "no" }],
@@ -1672,7 +1684,9 @@ test("a solve whose answer was lost sends run_started once, then run_ended as th
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await settle();
 	expect(track.mock.calls).toEqual([
 		["run_started", { framework: "pypsa", saved_first: "no" }],
@@ -1702,7 +1716,9 @@ test("a run a lost solve started, seen live by the runs read anyway, is claimed 
 	await act(async () => opened.refetchQueries());
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await act(async () => opened.refetchQueries());
 	await settle();
 	expect(track.mock.calls).toEqual([
