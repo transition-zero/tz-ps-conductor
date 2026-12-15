@@ -89,7 +89,6 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummary,
     Outcome,
-    PartYearInvestment,
     PreviewTable,
     ProjectRecord,
     ReferenceStrength,
@@ -97,7 +96,6 @@ from tz_ps_models import (
     RunInput,
     SavedStepOutput,
     SeriesAggregate,
-    SeriesIdentity,
     SeriesIndex,
     StepPreview,
     StepRecord,
@@ -165,6 +163,7 @@ from tz_ps_conductor import (
     SeriesItem,
     SeriesStagingSpace,
     SeriesWriteSummary,
+    TimestepsSliceSummary,
     get_config,
     get_import_executor,
     get_import_staging_space,
@@ -228,6 +227,7 @@ from tz_ps_conductor.version_comparison import (
     WeightingSummary,
 )
 from tz_ps_http import schemas
+from tz_ps_http.column_bodies import build_columns_body
 from tz_ps_http.component_checks import (
     get_held_component,
     list_numbers_json_cannot_carry,
@@ -337,6 +337,7 @@ def build_capabilities_dependency(request: Request) -> Capabilities:
         serves_mcp=state.serves_mcp,
         mcp_own_port=state.mcp_own_port,
         mcp_failure=state.mcp_failure,
+        mcp_allows_deletes=state.mcp_allows_deletes,
     )
 
 
@@ -809,7 +810,9 @@ def _update_network_description(
         "not count, and the results of the previous version are dropped, as they are for "
         "any other edit. The axis it already holds writes nothing. A new axis weighs each "
         "snapshot 1 unless `snapshot_weightings` names other values; with the axis already "
-        "held, they replace its weightings."
+        "held, they replace its weightings. A custom constraint the new axis breaks, such "
+        "as a calendar period over labels that are not dates, refuses the write as "
+        "`/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def write_network_timesteps(
@@ -1210,7 +1213,10 @@ def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
         "Keep only the timesteps named, in axis order, and cut every series and snapshot "
         "weighting to them, saving one new version that holds no results. Keeping every "
         "label writes nothing. `warnings` names what the version answered holds that a "
-        "solve may not expect."
+        "solve may not expect: a `part-year-investment`, and a `constraint-warning` for "
+        "each warning of a custom constraint on the kept timesteps, located by the "
+        "constraint's name. A custom constraint the kept timesteps break refuses the "
+        "slice as `/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def slice_network_timesteps(
@@ -1233,17 +1239,28 @@ def slice_network_timesteps(
     _set_etag(response, sliced.version.version_id)
     return schemas.TimestepsSliceWrite(
         **_build_version_resource(sliced.version).model_dump(),
-        warnings=_list_part_year_warnings(sliced.part_year_investment),
+        warnings=[
+            *_list_slice_warnings(sliced),
+            *(
+                schemas.WriteWarning(
+                    type="constraint-warning", location=found.name, message=found.message
+                )
+                for found in sliced.constraint_warnings
+            ),
+        ],
     )
 
 
-def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.WriteWarning]:
-    if found is None:
-        return []
+def _list_slice_warnings(sliced: TimestepsSliceSummary) -> list[schemas.WriteWarning]:
+    found_by_type = {
+        "part-year-investment": sliced.part_year_investment,
+        "unscaled-investment": sliced.unscaled_investment,
+        "timestep-gaps": sliced.gaps,
+    }
     return [
-        schemas.WriteWarning(
-            type="part-year-investment", location=found.location, message=found.message
-        )
+        schemas.WriteWarning(type=slug, location=found.location, message=found.message)
+        for slug, found in found_by_type.items()
+        if found is not None
     ]
 
 
@@ -3344,20 +3361,7 @@ def get_component_columns(
     # No `immutable` header, although the client names a version: the framework also shapes
     # the body, and its revision moves while the stored version stays.
     response.headers.update(_build_validators(etag))
-    return schemas.ComponentColumns(
-        version_id=columns.version_id,
-        types={
-            section.url_token: schemas.ComponentTypeColumns(
-                name=list(section.names), columns=dict(section.columns), total=section.total
-            )
-            for section in columns.sections
-        },
-        limit=limit,
-        offset=offset,
-        aggregates=(
-            _build_aggregates_body(columns.aggregates, spellings) if request.aggregates else None
-        ),
-    )
+    return build_columns_body(columns, request, spellings)
 
 
 def _build_type_columns(
@@ -3427,26 +3431,6 @@ def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRe
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
     return _build_etag(_hash_revisions([build_version_revision(record), revision, *selection]))
-
-
-_AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
-
-
-def _build_aggregates_body(
-    aggregates: Mapping[SeriesIdentity, Mapping[SeriesAggregate, float | None]],
-    spellings: ComponentTypeSpellings,
-) -> _AggregatesBody:
-    """A series whose component type the framework no longer declares is left out, as the
-    series index leaves it out."""
-    body: _AggregatesBody = {}
-    for identity, found in aggregates.items():
-        declared = spellings.find_declared_type(identity.component_type)
-        if declared is None:
-            continue
-        for aggregate, value in found.items():
-            by_type = body.setdefault(aggregate.value, {}).setdefault(declared.url_token, {})
-            by_type.setdefault(identity.attribute, {})[identity.component_name] = value
-    return body
 
 
 @router.get(

@@ -27,6 +27,10 @@ class McpConfig(Config):
     ``own_port`` is true. Strict, so a string such as ``"on"`` cannot turn on a server
     with no sign-in."""
 
+    allow_deletes: StrictBool = False
+    """True adds the tools that delete what no version brings back, which is
+    delete_network. Read at start, as ``enabled`` is."""
+
     own_port: bool = False
     """True listens on ``own_host:MCP_OWN_PORT`` instead of mounting on the API."""
 
@@ -113,6 +117,11 @@ def is_mcp_served(host: str) -> bool:
     """True when ``/api/mcp`` is mounted on the API's own server."""
     config = find_mcp_config()
     return config is not None and config.enabled and not config.own_port and is_loopback_host(host)
+
+
+def is_mcp_delete_allowed() -> bool:
+    config = find_mcp_config()
+    return config is not None and config.allow_deletes
 
 
 def is_mcp_on_its_own_port() -> bool:

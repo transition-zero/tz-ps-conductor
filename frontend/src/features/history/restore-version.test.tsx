@@ -187,7 +187,7 @@ beforeEach(() => {
 				run_measures: kept,
 				network_files: { ...kept, formats: [] },
 				workflow_runs: kept,
-				mcp_server: kept,
+				mcp_server: { ...kept, allows_deletes: false },
 			};
 		}),
 	);

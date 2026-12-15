@@ -568,7 +568,8 @@ test("the grid's selected steps shade the chart, and a selection of every step s
 	await open();
 	await user.click(chip("Z2 wind"));
 	const shown = await panel();
-	await within(shown).findByRole("grid");
+	// AG Grid draws its rows after the grid itself.
+	await within(shown).findByTestId(gridTestId.cell("0", "value"));
 	const value = (step: string) =>
 		within(shown).getByTestId(gridTestId.cell(step, "value"));
 	const shade = () => shown.querySelector("[data-slot=chart-shade]");
