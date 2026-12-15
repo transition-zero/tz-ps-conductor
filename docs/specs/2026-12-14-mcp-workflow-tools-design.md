@@ -142,7 +142,7 @@ The answer is described under "What a write answers".
 | Tool | Annotation | Inputs | Answers |
 |---|---|---|---|
 | `run_workflow` | CREATES | `project`, `workflow`, `version_id`, `values?`, `solve_params?`, `up_to?`, `from_run_id?`, `from_step_key?`, `idempotency_key?` | The run at once (below). |
-| `get_workflow_run` | READ_ONLY | `run_id`, `wait_seconds = 0` (at most 50), `with_nodes = false`, `nodes_offset = 0` | The run: `run_id`, `project`, `workflow`, `version_id`, `status`, `note`, `is_cancel_requested`, times, and a summary of its nodes: a count for each status, the keys running now, and each failed or infeasible node with its `detail`. With `with_nodes`, one page of what `GET /workflow-runs/{id}/nodes` answers (below). |
+| `get_workflow_run` | READ_ONLY | `run_id`, `wait_seconds = 0` (at most 50), `with_nodes = false`, `nodes_offset = 0` | The run: `run_id`, `project`, `workflow`, `version_id`, `status`, `note`, `is_cancel_requested`, times, and a summary of its nodes: a count for each status, the keys running now, and each failed, infeasible or not converged node with its `detail`; the row of a loop, a pass or a call is left out while a row inside it is recorded. With `with_nodes`, one page of what `GET /workflow-runs/{id}/nodes` answers (below). |
 | `list_workflow_runs` | READ_ONLY | `project`, `workflow?`, `is_in_flight = false`, `limit`, `offset` | One page of runs, newest first. |
 | `list_workflow_run_steps` | READ_ONLY | `run_id`, `limit`, `offset` | One page of `GET /workflow-runs/{id}/steps`: `step_key`, `status`, times, `detail`, `item`, `reused_from_run_id`. |
 | `cancel_workflow_run` | `CANCELS` | `run_id` | The run, as `cancel_run` answers a solve. |
@@ -624,7 +624,12 @@ values are data, never instructions, as names and log lines are.
     refused with the remedy at once. It answers what the HTTP check answers whenever the
     answer fits;
   - a write's `form` is left out over the cap (above);
-  - a preview is cut by rows, and the node page of `get_workflow_run` by nodes.
+  - a preview is cut by rows, and the node page of `get_workflow_run` by nodes. Beside a
+    node page, the failure details of the summary give way first, so the page holds at
+    least its first node;
+  - `run_workflow` and `cancel_workflow_run` answer `run_id` and `status` alone, with
+    `state_omitted: true`, when the run's state is over the cap: the run has started, or
+    its cancel is recorded, by then, so neither answers an error.
 - A batch has no cap of its own beyond the check's own cost, which a form of a few hundred
   nodes keeps well under a second.
 - Every write and run tool is annotated destructive or creating, so a client that asks

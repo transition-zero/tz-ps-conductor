@@ -11,12 +11,15 @@ import anyio
 import pytest
 import tz_ps_pypsa
 from mcp import Client
+from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, TextContent, Tool
+from tz_ps_datawarehouse import WorkflowRunFilter
 from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support, workflow_run_tools
 from tz_ps_models import (
     StepRecord,
     StepStatus,
     VersionId,
+    WorkflowRunRecord,
     WorkflowRunRequest,
 )
 from tz_ps_workflow import Branch, Equal, ProjectWorkflows, StoredWorkflow, Var, Workflow
@@ -35,6 +38,7 @@ _NAME = "load-base"
 _NETWORK = "base"
 _BASE = {"project": _PROJECT, "name": _NETWORK}
 _EXECUTOR = "notebook"
+_HANG_SECONDS = 600
 _CODE_HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 
@@ -123,10 +127,19 @@ def _list_run_ids() -> set[str]:
     return {record.run_id for record in get_workflow_run_store().list()}
 
 
-def _write_a_run(version_id: str, *, is_held: bool, workflow_name: str = _NAME) -> str:
-    """A queued run of a stored workflow's first version, written as the process that
-    starts one writes it. Without ``is_held`` its executor has no beat, as a process that
-    stopped leaves it."""
+def _write_a_run(
+    version_id: str,
+    *,
+    is_held: bool,
+    workflow_name: str = _NAME,
+    first_version_id: str | None = None,
+    code_hash: str = _CODE_HASH,
+    idempotency_key: str | None = None,
+) -> str:
+    """A queued run of a stored workflow's version, written as the process that starts one
+    writes it. Without ``is_held`` its executor has no beat, as a process that stopped leaves
+    it. With ``idempotency_key`` it is the run another caller started under that key with
+    the value ``base``."""
     run_id = uuid4().hex
     if is_held:
         get_persistence().heartbeat_store.record_beat(_EXECUTOR, time.time())
@@ -136,13 +149,59 @@ def _write_a_run(version_id: str, *, is_held: bool, workflow_name: str = _NAME) 
             project=_PROJECT,
             workflow_name=workflow_name,
             workflow_version_id=version_id,
-            workflow_first_version_id=version_id,
-            code_hash=_CODE_HASH,
+            workflow_first_version_id=first_version_id or version_id,
+            code_hash=code_hash,
             values={},
+            given_variable_names=() if idempotency_key is None else ("base",),
         ),
         executor_id=_EXECUTOR,
+        idempotency_key=idempotency_key,
     )
     return run_id
+
+
+class _KeyClaimedAfterTheFirstLookup:
+    """The run store the tools read, whose first lookup of a key misses while another
+    caller then claims the key for ``claimed_version``. The library reads the store itself,
+    so it finds the claimed run."""
+
+    def __init__(self, claimed_version: str, first_version: str) -> None:
+        self._claimed_version = claimed_version
+        self._first_version = first_version
+        self._store = get_workflow_run_store()
+        self.claimed_run_id: str | None = None
+
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        if self.claimed_run_id is not None:
+            return self._store.find_by_idempotency_key(idempotency_key)
+        self.claimed_run_id = _write_a_run(
+            self._claimed_version,
+            is_held=True,
+            first_version_id=self._first_version,
+            idempotency_key=idempotency_key,
+        )
+        return None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+
+class _UnreadableRunsLeftOut:
+    """The run store the tools read, which leaves ``unreadable`` out of each window after
+    taking it, as a store leaves out a run that a newer vocabulary wrote."""
+
+    def __init__(self, unreadable: set[str]) -> None:
+        self._unreadable = unreadable
+        self._store = get_workflow_run_store()
+
+    def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        window = self._store.list(filter, offset=offset, limit=limit)
+        return [record for record in window if record.run_id not in self._unreadable]
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
 
 
 def _record_steps(run_id: str, *steps: StepRecord) -> None:
@@ -238,6 +297,57 @@ def test_the_same_key_with_another_version_is_refused_naming_the_run_it_started(
         f"send version_id {first} to answer that run, or a new key to start version {second}"
     )
     assert _list_run_ids() == {started["run_id"]}
+
+
+def test_a_key_another_caller_claims_for_another_version_between_the_lookups_is_refused(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    second = _save_again(stored)
+    claiming = _KeyClaimedAfterTheFirstLookup(first, first)
+    monkeypatch.setattr(workflow_run_tools, "get_workflow_run_store", lambda: claiming)
+
+    # Act
+    result = _run(call_tool, second, idempotency_key="retry-1")
+
+    # Assert
+    assert _read_refusal(result) == (
+        f"idempotency key 'retry-1' started run {claiming.claimed_run_id!r} of version {first}; "
+        f"send version_id {first} to answer that run, or a new key to start version {second}"
+    )
+    assert _list_run_ids() == {claiming.claimed_run_id}
+
+
+def test_a_retry_whose_key_lands_before_the_head_check_answers_the_first_run(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    first = stored.version.version_id
+    _save_again(stored)
+    claiming = _KeyClaimedAfterTheFirstLookup(first, first)
+    monkeypatch.setattr(workflow_run_tools, "get_workflow_run_store", lambda: claiming)
+
+    # Act
+    retried = _content(_run(call_tool, first, idempotency_key="retry-1"))
+
+    # Assert
+    assert retried["run_id"] == claiming.claimed_run_id
+    assert _list_run_ids() == {claiming.claimed_run_id}
+
+
+def test_run_workflow_refuses_a_key_longer_than_the_store_holds(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    result = _run(call_tool, stored.version.version_id, idempotency_key="k" * 2001)
+
+    # Assert
+    assert _read_refusal(result) == "idempotency_key holds 2001 bytes, and a key holds 2000 at most"
+    assert _list_run_ids() == set()
 
 
 def test_run_workflow_names_each_refused_value_and_its_problem(call_tool: CallTool) -> None:
@@ -389,34 +499,130 @@ def test_get_workflow_run_answers_each_failed_step_with_its_detail(call_tool: Ca
     }
 
 
+def test_a_failure_inside_a_pass_is_listed_and_counted_once(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    failed = {"finished_at": datetime.now(UTC), "error_message": "the network moved on"}
+    _record_steps(
+        run_id,
+        _step("raise-loop", StepStatus.FAILED, **failed),
+        _step("raise-loop/1", StepStatus.FAILED, **failed),
+        _step("raise-loop/1/solve-gas", StepStatus.FAILED, error_type="ValueError", **failed),
+    )
+
+    # Act
+    run = _content(call_tool("get_workflow_run", {"run_id": run_id}))
+
+    # Assert
+    assert run["steps"] == {
+        "counts": {"failed": 1},
+        "running": [],
+        "failed": [
+            {
+                "step_key": "raise-loop/1/solve-gas",
+                "status": "failed",
+                "detail": "the network moved on",
+            }
+        ],
+        "failed_total": 1,
+    }
+
+
+def _ask_with_progress(
+    mcp_settings: McpSettings, arguments: dict[str, Any], messages: list[str | None]
+) -> CallToolResult:
+    async def record(progress: float, total: float | None, message: str | None) -> None:
+        messages.append(message)
+
+    async def ask() -> CallToolResult:
+        with anyio.fail_after(_HANG_SECONDS):
+            async with Client(build_mcp_server(mcp_settings)) as client:
+                return await client.call_tool(
+                    "get_workflow_run", arguments, progress_callback=record
+                )
+
+    return anyio.run(ask)
+
+
 def test_get_workflow_run_waits_and_sends_progress_naming_the_steps_running_now(
     mcp_settings: McpSettings,
 ) -> None:
     # Arrange
     stored = _store()
     run_id = _write_a_run(stored.version.version_id, is_held=True)
-    _record_steps(run_id, _step("raise-loop/2/solve-gas", StepStatus.RUNNING))
+    finished = {"finished_at": datetime.now(UTC)}
+    _record_steps(
+        run_id,
+        _step("raise-loop", StepStatus.RUNNING),
+        _step("raise-loop/1", StepStatus.SUCCEEDED, **finished),
+        _step("raise-loop/1/solve-gas", StepStatus.SUCCEEDED, **finished),
+        _step("raise-loop/2", StepStatus.RUNNING),
+        _step("raise-loop/2/solve-gas", StepStatus.RUNNING),
+    )
     messages: list[str | None] = []
 
-    async def record(progress: float, total: float | None, message: str | None) -> None:
-        messages.append(message)
-
-    async def ask() -> CallToolResult:
-        async with Client(build_mcp_server(mcp_settings)) as client:
-            return await client.call_tool(
-                "get_workflow_run",
-                {"run_id": run_id, "wait_seconds": 1.2},
-                progress_callback=record,
-            )
-
     # Act
-    run = _content(anyio.run(ask))
+    run = _content(
+        _ask_with_progress(mcp_settings, {"run_id": run_id, "wait_seconds": 1.2}, messages)
+    )
 
     # Assert
     assert run["status"] == "running"
     assert run["steps"]["running"] == ["raise-loop/2/solve-gas"]
+    assert run["steps"]["counts"] == {"running": 1, "succeeded": 1}
     assert messages
     assert set(messages) == {"running raise-loop/2/solve-gas"}
+
+
+def test_a_progress_send_that_stalls_does_not_hold_the_answer_past_the_wait(
+    mcp_settings: McpSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=True)
+    _record_steps(run_id, _step("load", StepStatus.RUNNING))
+
+    async def stall(*arguments: object) -> None:
+        await anyio.sleep_forever()
+
+    monkeypatch.setattr(Context, "report_progress", stall)
+
+    # Act
+    result = _ask_with_progress(mcp_settings, {"run_id": run_id, "wait_seconds": 1.0}, [])
+
+    # Assert
+    assert _content(result)["status"] == "running"
+
+
+def test_the_node_page_holds_a_node_where_failure_details_fill_the_summary(
+    call_tool: CallTool, call_until_ended: CallTool
+) -> None:
+    # Arrange
+    stored = _store()
+    started = _content(_run(call_tool, stored.version.version_id, up_to="load"))
+    call_until_ended("get_workflow_run", {"run_id": started["run_id"]})
+    code_hash = get_workflow_run_store().get(started["run_id"]).request.code_hash
+    run_id = _write_a_run(stored.version.version_id, is_held=True, code_hash=code_hash)
+    _record_steps(
+        run_id,
+        _step("load", StepStatus.FAILED, finished_at=datetime.now(UTC), error_message="x" * 3000),
+    )
+    summary = call_tool("get_workflow_run", {"run_id": run_id})
+    cap = len(_read_text(summary).encode())
+
+    # Act
+    run = _content(
+        call_tool(
+            "get_workflow_run",
+            {"run_id": run_id, "with_nodes": True, "nodes_offset": 1},
+            max_response_bytes=cap,
+        )
+    )
+
+    # Assert
+    assert (run["steps"]["failed"], run["steps"]["failed_total"]) == ([], 1)
+    assert _list_entries(run) == [("save", "not_started")]
 
 
 def test_cancel_workflow_run_cancels_a_run_no_process_holds(call_tool: CallTool) -> None:
@@ -430,6 +636,50 @@ def test_cancel_workflow_run_cancels_a_run_no_process_holds(call_tool: CallTool)
     # Assert
     assert run["run_id"] == run_id
     assert run["status"] == "cancelled"
+    assert get_workflow_run_store().get(run_id).status == "cancelled"
+
+
+def test_a_start_whose_state_is_over_the_cap_answers_the_run_it_started(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+
+    # Act
+    started = _content(
+        call_tool(
+            "run_workflow",
+            {
+                "project": _PROJECT,
+                "workflow": _NAME,
+                "version_id": stored.version.version_id,
+                "values": {"base": dict(_BASE)},
+            },
+            max_response_bytes=100,
+        )
+    )
+
+    # Assert
+    assert started == {
+        "run_id": started["run_id"],
+        "status": "queued",
+        "state_omitted": True,
+    }
+    assert _list_run_ids() == {started["run_id"]}
+
+
+def test_a_cancel_whose_state_is_over_the_cap_answers_the_run_it_cancelled(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store()
+    run_id = _write_a_run(stored.version.version_id, is_held=False)
+
+    # Act
+    run = _content(call_tool("cancel_workflow_run", {"run_id": run_id}, max_response_bytes=100))
+
+    # Assert
+    assert run == {"run_id": run_id, "status": "cancelled", "state_omitted": True}
     assert get_workflow_run_store().get(run_id).status == "cancelled"
 
 
@@ -517,6 +767,60 @@ def test_list_workflow_runs_keeps_the_runs_in_flight(call_tool: CallTool) -> Non
     # Assert
     assert [run["run_id"] for run in page["runs"]] == [live]
     assert page["total"] == 1
+
+
+def _write_runs_newest_first(count: int) -> list[str]:
+    stored = _store()
+    for _ in range(count):
+        ended = _write_a_run(stored.version.version_id, is_held=False)
+        get_workflow_run_store().record_cancel(ended, time.time())
+    return [record.run_id for record in get_workflow_run_store().list()]
+
+
+def test_list_workflow_runs_reads_past_a_window_of_unreadable_runs(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    newest, older, oldest = _write_runs_newest_first(3)
+    store = _UnreadableRunsLeftOut({newest, older})
+    monkeypatch.setattr(workflow_run_tools, "get_workflow_run_store", lambda: store)
+
+    # Act
+    first = _content(call_tool("list_workflow_runs", {"project": _PROJECT, "limit": 2}))
+    rest = _content(
+        call_tool(
+            "list_workflow_runs",
+            {"project": _PROJECT, "limit": 2, "offset": first["next_offset"]},
+        )
+    )
+
+    # Assert
+    assert (first["runs"], first["next_offset"]) == ([], 2)
+    assert [run["run_id"] for run in rest["runs"]] == [oldest]
+    assert rest["next_offset"] is None
+
+
+def test_list_workflow_runs_cut_by_the_cap_reads_on_from_the_first_run_left_out(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    unreadable, newest, middle, oldest = _write_runs_newest_first(4)
+    store = _UnreadableRunsLeftOut({unreadable})
+    monkeypatch.setattr(workflow_run_tools, "get_workflow_run_store", lambda: store)
+    asked = {"project": _PROJECT, "limit": 3}
+    whole = call_tool("list_workflow_runs", asked)
+    one_fewer = len(_read_text(whole).encode()) - 1
+
+    # Act
+    first = _content(call_tool("list_workflow_runs", asked, max_response_bytes=one_fewer))
+    rest = _content(
+        call_tool("list_workflow_runs", {"project": _PROJECT, "offset": first["next_offset"]})
+    )
+
+    # Assert
+    assert [run["run_id"] for run in _content(whole)["runs"]] == [newest, middle]
+    assert [run["run_id"] for run in first["runs"]] == [newest]
+    assert [run["run_id"] for run in rest["runs"]] == [middle, oldest]
 
 
 def test_list_workflow_run_steps_pages_the_steps_the_run_recorded(call_tool: CallTool) -> None:
