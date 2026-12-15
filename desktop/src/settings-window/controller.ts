@@ -10,6 +10,7 @@ import {
 	DEFAULT_ROOT,
 	describeSolvesRange,
 	expandHome,
+	findMeasuresLimit,
 	isOvercommitted,
 	isProgram,
 	type Machine,
@@ -27,6 +28,7 @@ import {
 	parseGurobiFolderName,
 	type WheelPin,
 } from "../gurobi.ts";
+import type { ServedMcp } from "../mcp.ts";
 import { ROOT_VARIABLE, readStorageRoot } from "../settings.ts";
 import {
 	type ApplyResult,
@@ -70,6 +72,7 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 	"telemetry.enabled",
 	"telemetry.endpoint",
 	"mcp.enabled",
+	"mcp.allow_deletes",
 	"durable.max_attempts",
 	"durable.backoff_seconds",
 	"durable.backoff_rate",
@@ -94,6 +97,7 @@ const SETTING_NAMES: Record<OwnedKey, string> = {
 	"telemetry.enabled": "Send telemetry",
 	"telemetry.endpoint": "Telemetry endpoint",
 	"mcp.enabled": "Let AI agents connect",
+	"mcp.allow_deletes": "Let AI agents delete networks",
 	"durable.max_attempts": "Tries",
 	"durable.backoff_seconds": "First wait",
 	"durable.backoff_rate": "Multiply each wait by",
@@ -130,8 +134,8 @@ export interface SettingsControllerOptions {
 	onPending: PendingListener;
 	/** The running backend's origin; `undefined` while it is down. */
 	backendOrigin(): string | undefined;
-	/** Whether the running backend serves MCP; `undefined` while it is down. */
-	servesMcp(): Promise<boolean | undefined>;
+	/** What the running backend serves of MCP; `undefined` while it is down. */
+	readServedMcp(): Promise<ServedMcp | undefined>;
 	/** How often a pending restart counts the runs; 10 s by default. */
 	readonly pollMs?: number;
 }
@@ -206,7 +210,7 @@ export class SettingsController {
 				? {}
 				: {
 						mcpUrl: `${origin}/api/mcp`,
-						mcpServed: (await this.#options.servesMcp()) === true,
+						...(await this.#readMcpView()),
 					}),
 		};
 	}
@@ -216,21 +220,23 @@ export class SettingsController {
 		const document =
 			source.kind === "unreadable" ? {} : (source.document ?? {});
 		const settings = readOwnedSettings(this.#apply(document, changes));
-		const { memoryBytes } = this.#options.machine;
 		const limit = settings["compute.solve_memory_limit_bytes"];
-		const solves = settings["durable.worker_concurrency"];
+		const plan = {
+			memoryBytes: this.#options.machine.memoryBytes,
+			solves: settings["durable.worker_concurrency"],
+			measuresBytes: findMeasuresLimit(document),
+		};
 		const memory =
 			settings["compute.solve_memory_unlimited"] === true
 				? { solveBytes: undefined, overcommitted: false }
 				: limit === undefined
 					? calculateSolveMemory(
-							memoryBytes,
+							plan,
 							settings["compute.solve_memory_fraction"],
-							solves,
 						)
 					: {
 							solveBytes: limit,
-							overcommitted: isOvercommitted(memoryBytes, solves, limit),
+							overcommitted: isOvercommitted(plan, limit),
 						};
 		return {
 			errors: this.#errors(document, changes),
@@ -543,6 +549,16 @@ export class SettingsController {
 		return gurobi?.pin === undefined || gurobi.python === undefined
 			? undefined
 			: { ...gurobi, pin: gurobi.pin, python: gurobi.python };
+	}
+
+	async #readMcpView(): Promise<{
+		mcpServed: boolean;
+		mcpAllowsDeletes?: boolean;
+	}> {
+		const served = await this.#options.readServedMcp();
+		return served === undefined
+			? { mcpServed: false }
+			: { mcpServed: served.isServed, mcpAllowsDeletes: served.allowsDeletes };
 	}
 
 	async #gurobiView(settings: OwnedSettings): Promise<GurobiView> {

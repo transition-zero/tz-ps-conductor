@@ -271,7 +271,12 @@ const NO_MEASURES: Capabilities = {
 		formats: [],
 	},
 	workflow_runs: { is_available: true, reason: "configured", detail: "" },
-	mcp_server: { is_available: false, reason: "configured", detail: "" },
+	mcp_server: {
+		is_available: false,
+		reason: "configured",
+		detail: "",
+		allows_deletes: false,
+	},
 };
 
 const EMISSIONS =
@@ -6346,8 +6351,9 @@ test("a table's grid filters in full view open over the editor, narrow its rows 
 			{ column: "attribute:Generator.p_nom", operator: "=", values: ["20"] },
 		],
 	});
+	// The save makes the grid draw its header again, so the button is gone for a moment.
 	await userEvent.click(
-		within(grid).getByTestId(
+		await within(grid).findByTestId(
 			gridTestId.headerFilterButton("attribute:Generator.p_nom"),
 		),
 	);

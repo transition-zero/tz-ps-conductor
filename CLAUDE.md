@@ -179,6 +179,9 @@ shape of another response or from the config.
   `tz_ps_models`: they describe the server, not the domain.
 - **Exception: chart filters are gated on the network's `framework`, PyPSA only,** until
   a capability for them exists.
+- **Exception: `mcp_server` also carries `allows_deletes`,** whether `delete_network` is
+  a tool (#3187). The desktop compares it with the saved `mcp.allow_deletes`, which a
+  save that waits for solves writes before the server applies it.
 
 ## Decisions
 
