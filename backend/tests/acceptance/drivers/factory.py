@@ -7,16 +7,19 @@ from pathlib import Path
 
 import pytest
 
+from tests.acceptance.drivers.http.component import HttpComponentDriver
 from tests.acceptance.drivers.http.import_ import HttpImportDriver
 from tests.acceptance.drivers.http.network import HttpNetworkDriver
 from tests.acceptance.drivers.http.project import HttpProjectDriver
 from tests.acceptance.drivers.http.run import HttpRunDriver
 from tests.acceptance.drivers.interfaces import (
+    ComponentDriver,
     ImportDriver,
     NetworkDriver,
     ProjectDriver,
     RunDriver,
 )
+from tests.acceptance.drivers.python_api.component import PythonComponentDriver
 from tests.acceptance.drivers.python_api.import_ import PythonImportDriver
 from tests.acceptance.drivers.python_api.network import PythonNetworkDriver
 from tests.acceptance.drivers.python_api.project import PythonProjectDriver
@@ -34,6 +37,7 @@ class AcceptanceProtocol(StrEnum):
 class Drivers:
     project: ProjectDriver
     network: NetworkDriver
+    component: ComponentDriver
     import_: ImportDriver
     run: RunDriver
 
@@ -59,6 +63,7 @@ def build_drivers(
         return Drivers(
             PythonProjectDriver(),
             PythonNetworkDriver(),
+            PythonComponentDriver(),
             PythonImportDriver(files),
             PythonRunDriver(),
         )
@@ -66,6 +71,7 @@ def build_drivers(
     return Drivers(
         HttpProjectDriver(url),
         HttpNetworkDriver(url),
+        HttpComponentDriver(url),
         HttpImportDriver(url, files),
         HttpRunDriver(url),
     )
