@@ -331,6 +331,24 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | a leap year weighted to 8760 hours reads as 1 day for each day | 8784 | ["2032-01-01 00:00"] | [0.9972677595628415] | sum(Generator.p, over=day) <= 1600 | [] |
       | months of that leap year differ by more than a timestep, and show by how much | 8784 | ["2032-01-01 00:00"] | [0.9972677595628415] | sum(Generator.p, over=month) <= 1600 | ["Months sum 694 to 742 weighted hours, not 696 to 744, so the limit covers about 0.997 months of dispatch."] |
 
+  # A first or last period short by one timestep or less is not cut, and the total leaves
+  # it out too. A sum that would read the same as the length shows the figures that tell
+  # the two apart.
+  Scenario Outline: On timesteps of <minutes> minutes, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are <count> timesteps of <minutes> minutes from each of ["<start>"], weighted [<weight>]
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=<period>) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check's warnings are <warnings>
+
+    Examples:
+      | case | count | minutes | start | weight | period | warnings |
+      | a week sliced one timestep in at both ends has weightings that add up | 54 | 180 | 2030-01-01 03:00 | 3 | day | [] |
+      | a day's sum that rounds to its length shows more figures | 96 | 15 | 2030-01-01 00:00 | 0.245 | day | ["Days sum 23.5 weighted hours, not 24, so the limit covers about 0.98 days of dispatch."] |
+      | a total that rounds to the length shows more figures | 192 | 15 | 2030-01-01 00:00 | 0.2475 | day | ["Days sum 47.5 weighted hours in total, not 48, so each limit covers about 0.99 days of dispatch."] |
+      | a month's sum that rounds to its length shows a decimal | 2976 | 15 | 2030-01-01 00:00 | 0.2499 | month | ["Months sum 743.7 weighted hours, not 744, so the limit covers about 0.9996 months of dispatch."] |
+
   Scenario: A save keeps a calendar period that the timesteps cut short
     Given a running API against an empty warehouse
     And project "acme" holds the battery network "baseline"
