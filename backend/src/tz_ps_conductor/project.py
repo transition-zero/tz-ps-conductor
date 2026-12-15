@@ -1801,10 +1801,10 @@ class Project:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
         # Not pinned to ``current``: a warehouse that keeps one version answers a pinned
         # read of a replaced version as a version it never held, not as a conflict.
-        stored = self._warehouse.networks.get_version(index.record.key)
-        if stored.version.version_id != current:
-            raise VersionConflictError(index.record.key, current, stored.version.version_id)
-        network = self._build_network(stored)
+        network = self.get_network(name)
+        read = network.version_info
+        if read is not None and read.version_id != current:
+            raise VersionConflictError(index.record.key, current, read.version_id)
         network.timesteps = timesteps
         if snapshot_weightings is not None:
             network.snapshot_weightings = snapshot_weightings
