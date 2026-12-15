@@ -573,6 +573,33 @@ test("shows a list's whole numbers as written, and says when it was cut", async 
 	).toBeVisible();
 });
 
+test("links a saved network to the version the run saved", async () => {
+	// Arrange
+	serveRun(
+		{
+			...ENDED,
+			nodes: ENDED.nodes.map((node) =>
+				node.step_key === "save" ? { ...node, status: "succeeded" } : node,
+			),
+		},
+		(key) =>
+			key === "save"
+				? stepPreview(key, {
+						value: { project: "Demo", name: "raised", version_id: "v-9" },
+					})
+				: stepPreview(key),
+	);
+
+	// Act
+	await open();
+	const save = await card("save");
+
+	// Assert
+	expect(
+		within(save).getByRole("link", { name: "Demo / raised" }),
+	).toHaveAttribute("href", "/projects/Demo/networks/raised/versions/v-9");
+});
+
 test("leaves the selection alone when plain text in a looped step's output is clicked", async () => {
 	// Arrange
 	serveRun();

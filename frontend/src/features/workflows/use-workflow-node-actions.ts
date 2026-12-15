@@ -4,12 +4,12 @@ import { getRouteApi } from "@tanstack/react-router";
 import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import { useContext } from "react";
 import {
+	findMoveGap,
 	findPlace,
 	type Gap,
 	getBlock,
 	listOwners,
 	listShown,
-	moveNode,
 	moveToGap,
 	removeNode,
 } from "@/features/workflows/form";
@@ -21,6 +21,7 @@ import {
 	readsByPosition,
 	stepListQueryOptions,
 } from "@/features/workflows/steps";
+import { useWorkflowAnnouncer } from "@/features/workflows/use-workflow-announcer";
 import { useWorkflowEditing } from "@/features/workflows/use-workflow-editing";
 import {
 	gapKey,
@@ -57,9 +58,11 @@ export function useWorkflowNodeActions(id: string) {
 	};
 	const move = (change: Parameters<typeof edit>[0]) => {
 		let broken: ReadBreak | undefined;
+		let isMoved = false;
 		edit((current) => {
 			const next = change(current);
 			broken = findReadBreak(current, next, steps);
+			isMoved = broken === undefined && next !== current;
 			return broken === undefined ? next : current;
 		});
 		if (broken !== undefined) {
@@ -73,6 +76,17 @@ export function useWorkflowNodeActions(id: string) {
 			toast.add({ title: reasons[broken.reason], type: "error" });
 		}
 		select(id);
+		return isMoved;
+	};
+	// A drag's own announcer says what its drop did.
+	const moveBy = (delta: -1 | 1) => {
+		const isMoved = move((current) => {
+			const gap = findMoveGap(current, id, delta);
+			return gap === undefined ? current : moveToGap(current, id, gap);
+		});
+		useWorkflowAnnouncer
+			.getState()
+			.say(isMoved ? t`${id} was moved.` : t`${id} was put back.`);
 	};
 	const describeCopyRefusal = ({ blockedBy: frame, reason }: Blocked) => {
 		if (frame !== id) {
@@ -98,14 +112,16 @@ export function useWorkflowNodeActions(id: string) {
 		findStep(steps, held.step) === undefined || readsByPosition(held, steps);
 	return {
 		isReadOnly,
-		canMoveUp: place !== undefined && place.index > 0,
-		canMoveDown: place !== undefined && place.index < shown.length - 1,
+		canMoveUp: form !== null && findMoveGap(form, id, -1) !== undefined,
+		canMoveDown: form !== null && findMoveGap(form, id, 1) !== undefined,
 		hasCatalog: steps !== undefined,
-		moveUp: () => move((current) => moveNode(current, id, -1)),
-		moveDown: () => move((current) => moveNode(current, id, 1)),
 		// Resolved in the form the edit is given, so a gap another tab's write removed
 		// moves nothing.
-		moveTo: (gap: Gap) => move((current) => moveToGap(current, id, gap)),
+		moveUp: () => moveBy(-1),
+		moveDown: () => moveBy(1),
+		moveTo: (gap: Gap) => {
+			move((current) => moveToGap(current, id, gap));
+		},
 		addAfter: () => {
 			if (place !== undefined)
 				useWorkflowPicker
