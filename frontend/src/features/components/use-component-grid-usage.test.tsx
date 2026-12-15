@@ -56,6 +56,9 @@ async function openFilter(column: string) {
 	);
 }
 
+// Past the settle time, after which a burst of events is sent.
+const SETTLED = { timeout: 3000 };
+
 const filtered = (track: ReturnType<typeof startUserpilot>) =>
 	track.mock.calls.filter(([event]) => event === "grid_filtered");
 
@@ -175,4 +178,28 @@ test("a header click on the grid is sent as a sort", async () => {
 			direction: "asc",
 		}),
 	);
+});
+
+test("a search the page clears to show a new row is not sent as the person's", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await open();
+	const search = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.type(search, "G3");
+	await waitFor(() => expect(filtered(track)).toHaveLength(1));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	await waitFor(() => expect(search).toHaveValue(""));
+	await waitFor(
+		() =>
+			expect(
+				track.mock.calls.filter(([event]) => event === "components_added"),
+			).toHaveLength(1),
+		SETTLED,
+	);
+	await new Promise((resolve) => setTimeout(resolve, SETTLED.timeout));
+	expect(filtered(track)).toHaveLength(1);
 });

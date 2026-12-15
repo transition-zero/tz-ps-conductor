@@ -10,6 +10,7 @@ import {
 	createContext,
 	type ReactNode,
 	type Ref,
+	type RefObject,
 	use,
 	useLayoutEffect,
 	useMemo,
@@ -141,6 +142,7 @@ export interface ComponentGridProps
 	timestepsFailed?: boolean;
 	outputs?: OutputValues;
 	quickFilter?: string;
+	searchCleared?: RefObject<boolean>;
 	rowFilter?: ((row: DraftRow) => boolean) | null;
 	// The page's column filters, in place of the grid's own; `rowFilter` applies them.
 	checklists?: ColumnChecklistSource;
@@ -704,6 +706,7 @@ export function ComponentGrid({
 	timestepsFailed = false,
 	outputs = NO_OUTPUTS,
 	quickFilter,
+	searchCleared,
 	rowFilter,
 	checklists,
 	noRows,
@@ -769,6 +772,7 @@ export function ComponentGrid({
 		grid: type === CUSTOM_CONSTRAINTS ? "constraints" : editGrid,
 		checklists,
 		quickFilter,
+		searchCleared,
 		onShownChange,
 	});
 	const writes = useRangeWrites({

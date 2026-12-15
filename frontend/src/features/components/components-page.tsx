@@ -359,6 +359,11 @@ export function ComponentsPageCard({
 	// A confirmed delete hands focus on once it is written; the dialog then moves none.
 	const confirmed = useRef(false);
 	const [quickFilter, setQuickFilter] = useState("");
+	const searchCleared = useRef(false);
+	const clearSearch = useCallback(() => {
+		searchCleared.current = true;
+		setQuickFilter("");
+	}, []);
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
 	const [view, setView] = useState<{
@@ -776,10 +781,10 @@ export function ComponentsPageCard({
 			useSaveVersion.getState().focus !== null
 		)
 			clearedFilters.current = true;
-		setQuickFilter("");
+		clearSearch();
 		if (targetColumn !== "name" && !visible.has(targetColumn))
 			reveal(targetColumn);
-	}, [target, targetColumn, visible, reveal, quickFilter]);
+	}, [target, targetColumn, visible, reveal, quickFilter, clearSearch]);
 	const [addedFocus, setAddedFocus] = useState<{
 		rowId: string;
 		colId: string;
@@ -1006,7 +1011,7 @@ export function ComponentsPageCard({
 		"generic";
 	// Clears what would hide the new row, and answers whether anything was set.
 	const unhide = () => {
-		setQuickFilter("");
+		clearSearch();
 		if (only.size > 0)
 			void navigate({
 				to: ".",
@@ -1976,7 +1981,10 @@ export function ComponentsPageCard({
 									counts={shownCounts}
 									{...(hidesRows && { shown: shownRows })}
 									quickFilter={quickFilter}
-									onQuickFilterChange={setQuickFilter}
+									onQuickFilterChange={(text) => {
+										searchCleared.current = false;
+										setQuickFilter(text);
+									}}
 									listCovered={full}
 									filterEnd={
 										<>
@@ -2222,6 +2230,7 @@ export function ComponentsPageCard({
 											})}
 											{...(globals && { nameNote: globals.nameNote })}
 											quickFilter={quickFilter}
+											searchCleared={searchCleared}
 											rowFilter={filtersRows ? rowFilter : null}
 											onShownChange={(count, filtered) => {
 												onShownChange(count, filtered);

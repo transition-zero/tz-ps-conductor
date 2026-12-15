@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type { DataGridUsage } from "@/components/data-grid";
 import type { ColumnChecklistSource } from "@/features/components/column-checklist";
 import {
@@ -34,11 +34,14 @@ export function useComponentGridUsage({
 	grid,
 	checklists,
 	quickFilter,
+	searchCleared,
 	onShownChange,
 }: {
 	grid: UsageGrid;
 	checklists: ColumnChecklistSource | undefined;
 	quickFilter: string | undefined;
+	// True once the page, not the person, last emptied the search.
+	searchCleared: RefObject<boolean> | undefined;
 	onShownChange: ((count: number, filtered: boolean) => void) | undefined;
 }) {
 	const report = trackGrid(grid);
@@ -87,11 +90,18 @@ export function useComponentGridUsage({
 	);
 	return {
 		onShownChange: heard,
-		onUsage: (usage: DataGridUsage) =>
+		onUsage: (usage: DataGridUsage) => {
+			if (
+				usage.event === "filtered" &&
+				usage.kind === "search" &&
+				searchCleared?.current
+			)
+				return;
 			report(
 				usage.event === "filtered"
 					? { ...usage, filters: usage.filters + held }
 					: usage,
-			),
+			);
+		},
 	};
 }
