@@ -574,6 +574,31 @@ test("shows the server's detail when the run's nodes are refused", async () => {
 	expect(within(pane()).getByText("· run 3f9a2c71")).toBeVisible();
 });
 
+test("offers Try again when the run's nodes could not be read", async () => {
+	// Arrange
+	let fails = true;
+	serveRun();
+	server.use(
+		getListWorkflowRunNodesMockHandler(() => {
+			if (fails) throw refusal(500, "internal-error", "boom");
+			return ended();
+		}),
+	);
+	await open();
+	const again = await within(pane()).findByRole("button", {
+		name: "Try again",
+	});
+	expect(within(pane()).getByText("Could not load the output.")).toBeVisible();
+	expect(within(pane()).queryByText("boom")).toBeNull();
+
+	// Act
+	fails = false;
+	await userEvent.click(again);
+
+	// Assert
+	expect(await within(pane()).findByText("is feasible")).toBeVisible();
+});
+
 test("shows skeletons while the run's nodes are first read", async () => {
 	// Arrange
 	serveRun();
