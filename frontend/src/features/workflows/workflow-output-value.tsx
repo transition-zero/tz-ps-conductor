@@ -67,17 +67,32 @@ export function WorkflowOutputValue({
 		isRecord(value) &&
 		typeof value.project === "string" &&
 		typeof value.name === "string"
-	)
-		body = (
-			<Link
-				to="/projects/$project/networks/$name"
-				params={{ project: value.project, name: value.name }}
-				className="font-medium text-brand hover:underline"
-			>
-				{`${value.project} / ${value.name}`}
-			</Link>
-		);
-	else if (isRecord(value))
+	) {
+		const label = `${value.project} / ${value.name}`;
+		const className = "font-medium text-brand hover:underline";
+		body =
+			typeof value.version_id === "string" ? (
+				<Link
+					to="/projects/$project/networks/$name/versions/$version"
+					params={{
+						project: value.project,
+						name: value.name,
+						version: value.version_id,
+					}}
+					className={className}
+				>
+					{label}
+				</Link>
+			) : (
+				<Link
+					to="/projects/$project/networks/$name"
+					params={{ project: value.project, name: value.name }}
+					className={className}
+				>
+					{label}
+				</Link>
+			);
+	} else if (isRecord(value))
 		body = (
 			<dl className="grid gap-y-1.5">
 				{Object.entries(value).map(([name, field]) => (
