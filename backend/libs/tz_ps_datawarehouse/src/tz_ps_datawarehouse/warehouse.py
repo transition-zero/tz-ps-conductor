@@ -1325,8 +1325,8 @@ class NetworkWarehouse(Protocol):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
-        """Delete a network record and all its version history. Given,
+    ) -> int:
+        """Delete the network and return the number of versions removed. Given,
         ``expected_version_id`` must still name the current version, and
         ``expected_import_id`` must be the current version's ``authoring_import_id``, both
         checked under the delete's own lock. Only the import id tells a network deleted and
@@ -1607,7 +1607,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None: ...
+    ) -> int: ...
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None: ...
 

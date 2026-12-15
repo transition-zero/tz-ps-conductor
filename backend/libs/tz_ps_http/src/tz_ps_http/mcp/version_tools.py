@@ -164,34 +164,29 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
     ) -> Annotated[CallToolResult, VersionDifference]:
         """Say what differs between two versions of a network, whichever derives from
         which: whether the time axis and the description changed, and one page of
-        ``changes``. A component added, removed or changed field by field is in the group
-        of its type; a series added, removed or of another length is in the group
-        ``series``; a constraint, by name, is in ``custom_constraints``, and a derived
-        value in ``derived_values``. A snapshot weighting with another value at a
-        timestep both versions hold is in ``snapshot_weightings``, with the count of
-        timesteps at each of its values, at most five, in each version.
+        ``changes`` by group. A component is in the group of its type, a series added,
+        removed or of another length in ``series``, a constraint in
+        ``custom_constraints``, a derived value in ``derived_values``, and a changed
+        snapshot weighting in ``snapshot_weightings``, with the count of timesteps at
+        each of its values, at most five.
 
-        No series' values are compared unless ``series_values`` names one ``type`` and
-        ``attribute``, and the ``components`` to keep if not all. Each of those series
-        whose values differ is then in ``series`` as ``changed_values``, with its
-        ``difference``: how many timesteps changed, the first and the last of them, and
-        the largest absolute difference and the mean of the second value less the first.
-        Both use every timestep with two finite values, including unchanged values.
-        If no series matches in both versions, ``series_values_note`` explains why. It
-        answers no value: read_input_series does. Two versions with different timesteps
-        are refused.
+        ``series_values`` compares the values of one ``type`` and ``attribute``, for the
+        ``components`` it names or all. A series whose values differ is in ``series`` as
+        ``changed_values``: how many timesteps changed, the first and the last, and the
+        largest and the mean of the second value less the first, over every timestep
+        both hold. If no series matches in both versions, ``series_values_note`` says
+        why. No value is answered: read_input_series reads them. Two versions with
+        different timesteps are refused.
 
-        ``counts`` holds every group that differs, with how many of its members each
-        change holds, whatever the page. ``group`` keeps the changes of one group.
-        ``total`` counts the changes it keeps; pass ``next_offset`` back as ``offset``
-        while it is not null.
+        ``counts`` holds every group that differs, whatever the page. ``group`` keeps one
+        group. Pass ``next_offset`` back as ``offset`` while it is not null.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             comparison = owner.compare_versions(
                 network, VersionId(from_version_id), VersionId(to_version_id)
             )
-            differences, note = _read_value_differences(owner, network, comparison, series_values)
+            differences, note = _read_value_differences(owner, comparison, series_values)
             changes = _list_changes(comparison, differences)
             facts = _build_difference_facts(comparison, changes, owner.list_versions(network))
             if note is not None:
@@ -276,7 +271,6 @@ def _build_difference_facts(
 
 def _read_value_differences(
     owner: Project,
-    network: str,
     comparison: VersionComparison,
     compared: SeriesToCompare | None,
 ) -> tuple[tuple[SeriesValueDifference, ...], str | None]:
@@ -303,9 +297,7 @@ def _read_value_differences(
     ):
         return (), "No series matches the selected type, attribute and components in both versions."
     differences = owner.read_series_value_differences(
-        network,
-        comparison.from_record.version.version_id,
-        comparison.to_record.version.version_id,
+        comparison,
         url_tokens=(after.url_token,),
         attributes=(compared["attribute"],),
         component_names=names,

@@ -1353,11 +1353,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         with self._hold_existing_record(key) as path:
             self._delete_held_record(path, key, expected_version_id, expected_import_id)
             discard_views(path)
         logger.info("deleted network %r (project %r)", key.name, key.project)
+        return 1
 
     def _delete_held_record(
         self,

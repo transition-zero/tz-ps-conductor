@@ -187,8 +187,9 @@ A refusal says what to change, in the client's own words (#3254, #3258):
   `limit: Input should be less than or equal to 200`, joined by `; `. The SDK's own
   answer is pydantic's report, which names a model no client sent, repeats the input and
   links to pydantic's site; `RefusalServer.call_tool` writes the answer again from the
-  same failures. A validator's own sentence stands alone, because it names its argument:
-  `name must be non-empty`.
+  same failures. A validator's sentence that starts with its argument's name stands
+  alone, as `name must be non-empty`. Any other keeps its argument in front, as
+  `description: 'a\x00b' holds the NUL character, which no text may hold`.
 - A tool passes a framework or a method on as plain text. Its schema makes each an enum
   member, whose repr a refusal would print.
 - A refused series change names the cause of each of its first ten series, as
@@ -255,7 +256,8 @@ registers, read when the server is built.
   before it is parsed. A label named twice in `timesteps` is refused by name. A CSV
   column is refused when each of its cells is a number and one or more is not whole,
   because that is a column of values named as the timesteps by mistake; a column of whole
-  numbers, as 1, 2, 3, is an axis. A first cell of text above a column of numbers is a
+  numbers, as 1, 2, 3, is an axis. A file split by semicolons reads `0,5` as a number, as
+  the page does. A first cell of text above a column of numbers is a
   header, not a timestep (owner, 2026-12-08). It answers what `get_network` reads of the
   stored network, plus what to do next.
 - `copy_network` copies one version of a network as version 1 of a new one, and answers
@@ -378,17 +380,21 @@ The owner chose each shape on 2026-12-08.
   count. A weighting that is not equal also answers its values over the window.
 - `export_series` writes one input attribute's series as the wide CSV of
   `POST …/series:csv` into the export folder, and answers the file's path. The file is
-  specific to the project, network version, type, attribute and ordered component selection.
-  The same selection replaces the file, and a different selection writes another file.
-- `write_series` takes `csv` in place of `series`: one attribute's series in such a file
-  in the import folder, as `set_timesteps` takes `csv`. The first column must hold the
-  network's timestep labels in order, so a file made for another time axis writes
-  nothing. A column with no value writes nothing; a column with a value in some rows only
-  is refused. The values of the file become Python floats, as the values of `series` do.
+  named for the network, its version number, the type and the attribute, then 8 hex
+  digits of a digest of the project and network names, so two networks never share a
+  file, even on a disk that ignores case. A later call for the same four replaces it. The
+  agent names the file to the user by the readable part, and gives the path only when
+  the user asks where the file is (owner, 2026-12-09).
+- `write_series` reads such a file through `files`, the CSV and Parquet input of
+  `docs/specs/2026-12-10-mcp-writes-from-files-design.md`, which drops a final unit in
+  square brackets from a header that names no component whole (owner, 2026-12-14).
 - `compare_versions` takes `series_values`: one type and attribute, and the components
   to keep if not all. `Project.read_series_value_differences` stages that selection of
-  both versions and one DuckDB query joins them by timestep index, so only the five
-  numbers of each series that differs become Python floats. The answer names each such
+  both versions and one DuckDB query joins them by url token and timestep index, each
+  version's series under the spelling of its type that a read of that version answers,
+  so only the five numbers of each series that differs become Python floats. It takes the
+  comparison itself, and refuses a network deleted and created again since the
+  comparison. The answer names each such
   series as `changed_values` with how many timesteps changed, the first and the last of
   them, the largest absolute difference and the mean signed difference across all timesteps
   with two finite values. If no series matches in both versions, the answer gives a
@@ -560,12 +566,13 @@ investment period.
   prompt have the client tell the user each problem, offer a change to the file, and
   write no file until the user answers. After an import, they tell the user each warning.
   That refusal's text stays as it is (owner, 2026-12-08, #3181).
-- An import says what it left out and what it kept (#3253). The PyPSA reader keeps the results
-  of a solve that it can read. It gives one warning for each type and attribute that holds a value
-  that is not finite, with the count, and keeps each value. These warnings reach the UI's import
-  too. A value the framework's models accept, such as an unknown `control`, is kept and
-  not named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an
-  import leaves out only what the framework's models refuse.
+- An import says what it kept that is not finite (#3253). The PyPSA reader gives one
+  warning for each type and attribute that holds a value that is not finite, with the
+  count, and keeps each value. The warning reaches the UI's import too. An import keeps
+  the results of a solve that a file holds (#3334), so it gives no warning of them. A
+  value the framework's models accept, such as an unknown `control`, is kept and not
+  named (owner, 2026-12-08): PyPSA's registry types `control` as a string, and an import
+  leaves out only what the framework's models refuse.
 - `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
   makes an axis other than hourly, the instructions send it to the framework guide for
   what that does and what the user must set before a solve.
@@ -708,9 +715,6 @@ says a deleted network cannot be brought back.
   costs. The two caps are estimates until then.
 - A cancel of an export, and a file name of the user's own for it.
 - Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
-- A write of series from a CSV that decodes no value. `write_series` reads the file's
-  values as Python floats; `Project.write_series` takes a stream of JSON that DuckDB
-  reads, which a CSV could be turned into.
 - A comparison of series values between two versions with different timesteps, by label.
 - An export of an output series to a CSV in the export folder.
 - A refusal of a series for an attribute its type does not declare. `write_series`

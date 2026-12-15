@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from tz_ps_models import NetworkFileWarning, NetworkModel
+from tz_ps_models import NetworkFileWarning, NetworkModel, NetworkStatus
 from tz_ps_pypsa.statics import import_pypsa_network
 
 _SNAPSHOTS = pd.Index(["s0", "s1", "s2"])
@@ -44,7 +44,7 @@ def _import(
     return model, [(warning.location, warning.message) for warning in found if warning is not None]
 
 
-def test_a_file_that_holds_solved_series_keeps_the_values_without_a_warning(
+def test_a_file_that_holds_solved_series_keeps_its_results(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Arrange
@@ -55,6 +55,7 @@ def test_a_file_that_holds_solved_series_keeps_the_values_without_a_warning(
 
     # Assert
     assert warnings == []
+    assert model.status is NetworkStatus.SUCCEEDED
     result = model.components[0].find_parameter("p")
     assert result is not None
     assert result.values.tolist() == [10.0, 20.0, 30.0]
@@ -108,13 +109,21 @@ def test_one_value_that_is_not_finite_is_counted_in_the_singular(
     ]
 
 
-def test_an_unmapped_infinite_value_is_kept_and_counted(caplog: pytest.LogCaptureFixture) -> None:
-    model, warnings = _import(_build_generators({"gas": {"custom_cost": float("inf")}}), caplog)
-    assert model.components[0].unmapped["custom_cost"] == float("inf")
+def test_a_value_that_is_not_finite_in_an_undeclared_column_is_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    generators = _build_generators({"gas": {"custom_limit": float("inf")}})
+
+    # Act
+    model, warnings = _import(generators, caplog)
+
+    # Assert
     assert (
-        "Generator..custom_cost",
+        "Generator..custom_limit",
         "1 value is not finite (NaN or infinite). The import kept it.",
     ) in warnings
+    assert model.components[0].unmapped["custom_limit"] == float("inf")
 
 
 def test_a_value_that_is_its_default_of_infinity_is_not_counted(

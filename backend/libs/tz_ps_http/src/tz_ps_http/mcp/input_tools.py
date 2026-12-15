@@ -101,7 +101,8 @@ def add_input_tools(server: MCPServer, cap: ResponseCap) -> None:
 
         ``version_id`` omitted reads the current version. ``total`` counts every
         constraint; pass ``next_offset`` back as ``offset`` while it is not null.
-        update_constraints changes them by name.
+        update_constraints changes them by name. read_constraint_cells reads the cells a
+        solve gave a constraint, not its expression.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -130,8 +131,9 @@ def add_input_tools(server: MCPServer, cap: ResponseCap) -> None:
         version_id: str | None = None,
     ) -> Annotated[CallToolResult, InputSeriesPage]:
         """Read the values of one input ``attribute`` of up to 20 named components of one
-        ``component_type``, over one window of timesteps. summarise_series answers the
-        statistics of a series without its values.
+        ``component_type``, over one window of timesteps. For the statistics of a series
+        use summarise_series, for a whole series export_series, and for an output of a
+        solve read_output_series.
 
         ``values`` holds one list for each component, in the order of ``timesteps``.
         ``missing_components`` names each component that holds no series for the
@@ -190,6 +192,7 @@ def add_input_tools(server: MCPServer, cap: ResponseCap) -> None:
     ) -> Annotated[CallToolResult, TimestepsPage]:
         """Read a network's time axis and snapshot weightings, solved or not: the count of
         timesteps as ``total``, the ``first`` and ``last`` label, and one window of labels.
+        get_network answers the count of timesteps alone.
 
         ``limit`` is how many labels to read from ``offset``, at most 500; 0, the
         default, reads none, and ``next_offset`` is then null. A label is the text

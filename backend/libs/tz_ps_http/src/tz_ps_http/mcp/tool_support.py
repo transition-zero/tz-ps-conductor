@@ -126,8 +126,8 @@ class RefusalServer(MCPServer):
 
 
 def build_validation_text(failure: ValidationError) -> str:
-    """Each failure as its argument and what that argument takes. A validator's own
-    sentence stands alone, because it names its argument."""
+    """Each failure as its argument and what that argument takes. A sentence that starts
+    with its argument's name stands alone."""
     return "; ".join(
         _build_failure_text(error)
         for error in failure.errors(include_url=False, include_input=False, include_context=False)
@@ -135,11 +135,11 @@ def build_validation_text(failure: ValidationError) -> str:
 
 
 def _build_failure_text(error: Mapping[str, Any]) -> str:
-    message = str(error["msg"])
-    if message.startswith(_VALUE_ERROR_PREFIX):
-        return message.removeprefix(_VALUE_ERROR_PREFIX)
-    location = ".".join(str(part) for part in error["loc"])
-    return f"{location}: {message}" if location else message
+    message = str(error["msg"]).removeprefix(_VALUE_ERROR_PREFIX)
+    location = [str(part) for part in error["loc"]]
+    if not location or message.startswith(f"{location[-1]} "):
+        return message
+    return f"{'.'.join(location)}: {message}"
 
 
 class NamedVersion(TypedDict):
@@ -189,6 +189,16 @@ def build_saved_version(
         **build_named_version(saved, history),
         "created": saved.version_id != before,
     }
+
+
+def _get_saved_version(version_id: VersionId, history: Sequence[VersionInfo]) -> VersionInfo:
+    for info in history:
+        if info.version_id == version_id:
+            return info
+    raise ToolError(
+        f"The edit saved version {version_id}, and another write replaced it before this "
+        "answer. Read the network again with get_network before the next edit."
+    )
 
 
 def build_version_description(ctx: Context, description: str) -> str:
@@ -385,4 +395,4 @@ def _build_series_refusal_text(failure: SeriesChangeRefusedError) -> str:
     named = failure.refused[:_NAMED_SERIES_REFUSALS]
     causes = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
     left = len(failure.refused) - len(named)
-    return f"{failure}: {causes}" + (f"; and {left} more" if left else "")
+    return f"{failure}: {causes}" + (f"; and {left:,} more" if left else "")
