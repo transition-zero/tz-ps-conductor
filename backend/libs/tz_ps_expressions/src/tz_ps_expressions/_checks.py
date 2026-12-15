@@ -16,6 +16,7 @@ from tz_ps_models.expressions import (
     ExpressionLookup,
     Filter,
     FilterOperator,
+    Period,
     Quantity,
     Reference,
     ReferenceRules,
@@ -44,7 +45,6 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
     ParsedConstraint,
-    RollingWindow,
     Window,
     build_window_text,
     find_start,
@@ -267,16 +267,28 @@ def _find_shared_window(left: Shape, right: Shape, position: int, end: int) -> W
             "window_and_window",
             position,
             end,
-            left=build_window_text(left.window),
-            right=build_window_text(right.window),
+            left=_build_window_noun(left.window),
+            right=_build_window_noun(right.window),
         )
     windowed, other = (left, right) if left.window is not None else (right, left)
     assert windowed.window is not None
     if other.has_time:
         raise _build_error(
-            "window_and_timesteps", position, end, window=build_window_text(windowed.window)
+            "window_and_timesteps",
+            position,
+            end,
+            each=_build_window_noun(windowed.window),
+            window=build_window_text(windowed.window),
         )
     return windowed.window
+
+
+def _build_window_noun(window: Window) -> str:
+    """What follows "for each" in a message."""
+    text = build_window_text(window)
+    return (
+        text if isinstance(window, Period) else build_check_message("rolling_window", window=text)
+    )
 
 
 def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
@@ -319,7 +331,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
             "window_reduced",
             node.position,
             node.end,
-            window=build_window_text(shape.window),
+            each=_build_window_noun(shape.window),
             function=function,
         )
     if collapses_time and function in _WEIGHTED and argument.hours not in (0, 1):
@@ -346,8 +358,6 @@ def _validate_over(node: Call, rules: _Rules) -> None:
         return
     if rules.is_derived:
         raise _build_over_error("window_in_derived", node, window=build_window_text(node.window))
-    if isinstance(node.window, RollingWindow):
-        raise _build_over_error("rolling_not_yet", node)
 
 
 def _validate_arity(node: Call) -> None:

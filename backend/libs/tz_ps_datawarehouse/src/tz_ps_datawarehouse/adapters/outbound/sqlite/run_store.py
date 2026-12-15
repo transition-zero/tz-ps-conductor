@@ -8,17 +8,18 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Insert, func, literal, select, true
+from sqlalchemy import Connection, Insert, Row, func, literal, select, true
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
     JobAttempt,
     JobStatus,
     LogLine,
+    NetworkKey,
     Outcome,
     RecordResult,
     Run,
@@ -54,6 +55,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_statements import (
     NewRun,
     RunClosing,
     RunStatements,
+    build_newest_run_rows,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, migrate
 from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
@@ -70,7 +72,13 @@ from tz_ps_datawarehouse.errors import (
     UnknownJobError,
 )
 from tz_ps_datawarehouse.log_cap import LogCap
-from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import (
+    DurableRunStore,
+    RunFilter,
+    RunNameSpan,
+    RunRequest,
+    RunSubmission,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -301,6 +309,20 @@ class SqliteRunStore(DurableRunStore):
             dispatches = [build_job(row) for row in rows]
         logger.debug("listed pending dispatches: %d found", len(dispatches))
         return dispatches
+
+    def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]:
+        rows: list[tuple[NetworkKey, Row[Any]]] = []
+        for query in _STATEMENTS.build_latest_run_queries(spans_by_network):
+            with self._engine.connect() as connection:
+                rows.extend(
+                    (query.networks[row.network_place], row)
+                    for row in connection.execute(query.statement)
+                )
+        latest = {key: build_run_view(row) for key, row in build_newest_run_rows(rows).items()}
+        logger.debug("read the latest run of each network: %d found", len(latest))
+        return latest
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.

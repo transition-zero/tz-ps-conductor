@@ -75,7 +75,7 @@ def test_the_newest_first_page_uses_the_current_created_at_index(
 ) -> None:
     # Arrange
     query = build_summary_page_query(
-        NetworkOrder.LAST_UPDATED_FIRST, search="", limit=PAGE_SIZE, offset=0
+        NetworkOrder.LAST_UPDATED_FIRST, project=None, search="", limit=PAGE_SIZE, offset=0
     )
     compiled = query.compile(
         dialect=create_async_engine(postgresql_url).dialect, compile_kwargs={"literal_binds": True}
@@ -104,7 +104,7 @@ def test_local_casefold_pages_through_the_matching_names(
         try:
             async with engine.connect() as connection:
                 page = await read_casefolded_summary_page(
-                    connection, NetworkOrder.NAME, "STRASSE", 1, 1
+                    connection, NetworkOrder.NAME, None, "STRASSE", 1, 1
                 )
                 assert page.total == 2
                 assert [item.key.name for item in page.items] == ["Straße2"]
@@ -122,10 +122,43 @@ def test_a_large_page_binds_its_network_ids_as_one_array(
         try:
             async with engine.connect() as connection:
                 query = build_summary_page_query(
-                    NetworkOrder.NAME, search="", limit=32768, offset=0, network_ids=range(1, 32769)
+                    NetworkOrder.NAME,
+                    project=None,
+                    search="",
+                    limit=32768,
+                    offset=0,
+                    network_ids=range(1, 32769),
                 )
                 rows = (await connection.execute(query)).all()
                 assert [row.name for row in rows] == ["first", "second"]
+        finally:
+            await engine.dispose()
+
+    asyncio.run(check())
+
+
+def test_local_casefold_reads_one_project_alone(
+    postgresql_networks: Warehouse, postgresql_url: str
+) -> None:
+    # Arrange
+    postgresql_networks.projects.create(ProjectModel(name="other"))
+    for project in ("acme", "other"):
+        postgresql_networks.networks.add(
+            NetworkModel(project_name=project, name="Straße", framework_name="pypsa"), "create"
+        )
+
+    async def check() -> None:
+        engine = create_async_engine(postgresql_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                # Act
+                page = await read_casefolded_summary_page(
+                    connection, NetworkOrder.NAME, "other", "STRASSE", 10, 0
+                )
+
+                # Assert
+                assert page.total == 1
+                assert [item.key.project for item in page.items] == ["other"]
         finally:
             await engine.dispose()
 

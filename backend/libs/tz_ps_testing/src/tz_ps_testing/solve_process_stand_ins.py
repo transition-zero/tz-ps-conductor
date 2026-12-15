@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import override
+from typing import NoReturn, override
 
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import (
@@ -37,6 +37,7 @@ from tz_ps_runner import (
     PreparedMeasures,
     PreparedSolve,
     PreparedSolveFactory,
+    ProcessRecord,
     SolveProcessLog,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -254,8 +255,8 @@ def build_a_solve_that_forks_then_goes_over_its_limit(
 
 
 def exit_without_a_response(
-    exit_code: int, request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> PreparedSolve:
+    exit_code: int, request: ProcessRecord, directory: Path, log: SolverLog
+) -> NoReturn:
     os._exit(exit_code)
 
 
@@ -381,6 +382,21 @@ class _KeepingMeasuresWriter:
         self._kept.write_bytes(pickle.dumps((os.getpid(), request.solve_id, request.measures)))
 
 
+class _HoldingMeasuresWriter:
+    measures_revision = "stand-in"
+
+    def __init__(self, touched_bytes: int, hold_seconds: float) -> None:
+        self._touched_bytes = touched_bytes
+        self._hold_seconds = hold_seconds
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        held = [
+            b"\x01" * _TOUCH_BLOCK_BYTES for _ in range(self._touched_bytes // _TOUCH_BLOCK_BYTES)
+        ]
+        time.sleep(self._hold_seconds)
+        del held
+
+
 class _RefusingMeasuresWriter:
     measures_revision = "stand-in"
 
@@ -396,6 +412,19 @@ def build_measures_that_keep_their_request(
 ) -> PreparedMeasures:
     return PreparedMeasures(
         _KeepingMeasuresWriter(kept),
+        MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
+    )
+
+
+def build_measures_that_hold_a_footprint(
+    touched_bytes: int,
+    hold_seconds: float,
+    request: MeasuresRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedMeasures:
+    return PreparedMeasures(
+        _HoldingMeasuresWriter(touched_bytes, hold_seconds),
         MeasuresRequest.build_from_record(request, InMemoryObjectStore(), log),
     )
 

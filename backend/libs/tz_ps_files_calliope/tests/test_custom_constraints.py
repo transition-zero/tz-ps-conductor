@@ -43,7 +43,7 @@ def test_a_sum_of_total_timestep_weight_alone_is_refused() -> None:
     assert "`weight_only`" in str(raised.value)
 
 
-@pytest.mark.parametrize("window", ["day", "month"])
+@pytest.mark.parametrize("window", ["day", "month", "rolling(2)"])
 def test_a_window_is_refused_naming_the_window(window: str) -> None:
     # Arrange
     model = _load_with_constraint("windowed", f"sum(TechNode.flow_out, over={window}) <= 5")

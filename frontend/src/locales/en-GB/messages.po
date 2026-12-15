@@ -1847,6 +1847,15 @@ msgstr "{rest} and {last}"
 msgid "{rest} or {last}"
 msgstr "{rest} or {last}"
 
+#: src/features/expressions/expression-reference.tsx
+msgid "{rolling, plural, one {# timestep.} other {# timesteps.}}"
+msgstr "{rolling, plural, one {# timestep.} other {# timesteps.}}"
+
+#. placeholder {0}: Math.round(rolling * hours * 100) / 100
+#: src/features/expressions/expression-reference.tsx
+msgid "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."
+msgstr "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."
+
 #: src/features/series/fit.ts
 msgid "{rows, plural, one {# row} other {# rows}}"
 msgstr "{rows, plural, one {# row} other {# rows}}"
@@ -2402,6 +2411,10 @@ msgstr "A view named {name} exists now, so Undo was not applied."
 #: src/features/components/save-view-dialog.tsx
 msgid "A view named {taken} already exists."
 msgstr "A view named {taken} already exists."
+
+#: src/features/expressions/expression-reference.tsx
+msgid "A window starts at each timestep, and one that the last timestep cuts short has no row."
+msgstr "A window starts at each timestep, and one that the last timestep cuts short has no row."
 
 #: src/features/forms/field-help.tsx
 msgid "About {label}"
@@ -3131,6 +3144,7 @@ msgstr "Cancel solve"
 
 #: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-tray-row.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
 #: src/features/solve/run-timeline.tsx
 msgid "Cancelled"
@@ -5168,6 +5182,7 @@ msgid "Facts"
 msgstr "Facts"
 
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/networks/use-results-words.ts
 #: src/features/runs/use-run-status-labels.ts
 #: src/features/solve/run-timeline.tsx
 msgid "Failed"
@@ -5775,6 +5790,7 @@ msgid "infeasible"
 msgstr "infeasible"
 
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/networks/use-results-words.ts
 #: src/features/runs/use-failure-words.ts
 msgid "Infeasible"
 msgstr "Infeasible"
@@ -5834,6 +5850,7 @@ msgid "Into <0>{attribute}</0> of <1>{componentName}</1>, in the form."
 msgstr "Into <0>{attribute}</0> of <1>{componentName}</1>, in the form."
 
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/networks/use-results-words.ts
 msgid "Invalid"
 msgstr "Invalid"
 
@@ -6919,6 +6936,10 @@ msgstr "No projects yet"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no repeats"
 msgstr "no repeats"
+
+#: src/features/networks/use-results-words.ts
+msgid "No results"
+msgstr "No results"
 
 #: src/features/palette/command-palette.tsx
 msgid "No results found."
@@ -8062,6 +8083,7 @@ msgstr "result"
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 #: src/features/components/use-view-labels.ts
+#: src/features/networks/use-results-words.ts
 #: src/features/visualisation/views.ts
 #: src/ui/command.tsx
 msgid "Results"
@@ -8091,6 +8113,10 @@ msgstr "Results could not be read. {0}"
 #: src/features/solve/run-outcome.tsx
 msgid "Results in"
 msgstr "Results in"
+
+#: src/features/networks/use-last-solve-words.ts
+msgid "Results, no run"
+msgstr "Results, no run"
 
 #: src/features/runs/use-failure-words.ts
 msgid "retries exhausted"

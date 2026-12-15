@@ -9,6 +9,7 @@ import { getGetComponentColumnsQueryOptions } from "@tz-ps-conductor/sdk/generat
 import type {
 	ComponentTypeSummary,
 	Network,
+	NetworkStatus,
 	NetworkSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -35,10 +36,12 @@ import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { useResultsWords } from "@/features/networks/use-results-words";
 import {
 	filterByName,
 	lastUpdatedFirst,
 	networkOverviewQueryOptions,
+	readLastSolve,
 	typeLabel,
 } from "@/features/networks/utils";
 import {
@@ -138,22 +141,41 @@ const BEFORE_TYPING = 4;
 const NOTHING = "\u0000";
 
 function NetworkRow({ network }: { network: Network | NetworkSummary }) {
-	const status =
-		("unfinished_run_status" in network
-			? network.unfinished_run_status
-			: null) ??
-		network.status ??
-		"not_run";
-	const words = useLastSolveWords();
 	return (
 		<>
 			<CustomNetwork />
 			<span className="min-w-0 truncate">{network.name}</span>
-			<LastSolveDot status={status} />
-			<span className="sr-only">{words[status]}</span>
+			{"latest_run_status" in network ? (
+				<LastSolveFacts network={network} />
+			) : (
+				<ResultsFacts status={network.status ?? "not_run"} />
+			)}
 			<span className="min-w-0 truncate text-sm text-muted-foreground">
 				{network.project}
 			</span>
+		</>
+	);
+}
+
+/** A row the networks listing answered, which carries the network's latest run. */
+function LastSolveFacts({ network }: { network: NetworkSummary }) {
+	const shown = readLastSolve(network);
+	const words = useLastSolveWords();
+	return (
+		<>
+			<LastSolveDot status={shown} />
+			<span className="sr-only">{words[shown]}</span>
+		</>
+	);
+}
+
+/** A row read from one network's own body, which says nothing about its runs. */
+function ResultsFacts({ status }: { status: NetworkStatus }) {
+	const words = useResultsWords();
+	return (
+		<>
+			<LastSolveDot status={status} />
+			<span className="sr-only">{words[status]}</span>
 		</>
 	);
 }
