@@ -374,9 +374,12 @@ class UnknownLabelError(ModelsError):
 
 
 class LabelRequiredError(ModelsError):
-    def __init__(self, attribute: str, dimension: str) -> None:
+    """``attribute`` is None for a read of every result of a version."""
+
+    def __init__(self, attribute: str | None, dimension: str) -> None:
+        subject = "a result" if attribute is None else repr(attribute)
         super().__init__(
-            f"{attribute!r} has no value of its own, so a read of it must name a label of the "
+            f"{subject} has no value of its own, so a read of it must name a label of the "
             f"dimension {dimension!r}"
         )
         self.attribute = attribute

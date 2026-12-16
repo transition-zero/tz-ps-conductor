@@ -1682,28 +1682,34 @@ class Project:
         )
 
     def read_single_value_outputs(
-        self, index: SeriesIndex
+        self, index: SeriesIndex, *, coordinates: Mapping[str, str] | None = None
     ) -> dict[str, dict[str, dict[str, float]]]:
         """Each output series of one value, as its value, keyed url token, attribute,
         component name, with any that is not a finite number left out.
 
         ``index`` is the version's output series index, as ``get_output_series_index``
         answers it, narrowed however the caller narrowed it: the series it lists that hold
-        one value are the series this reads.
+        one value are the series this reads. ``coordinates`` is what that index was read
+        with, because an index read by label names a member by its attribute alone.
         """
-        return self._read_single_value_outputs(index, NetworkSeriesRead.read_finite_single_values)
+        return self._read_single_value_outputs(
+            index, NetworkSeriesRead.read_finite_single_values, coordinates
+        )
 
     def read_single_value_outputs_as_stored(
-        self, index: SeriesIndex
+        self, index: SeriesIndex, *, coordinates: Mapping[str, str] | None = None
     ) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
         """``read_single_value_outputs``, with a value that is not a finite number kept, as
         its ``ExtendedFloat`` spelling."""
-        return self._read_single_value_outputs(index, NetworkSeriesRead.read_single_values)
+        return self._read_single_value_outputs(
+            index, NetworkSeriesRead.read_single_values, coordinates
+        )
 
     def _read_single_value_outputs[Value](
         self,
         index: SeriesIndex,
         read_values: Callable[[NetworkSeriesRead], Mapping[str, Mapping[str, Mapping[str, Value]]]],
+        coordinates: Mapping[str, str] | None,
     ) -> dict[str, dict[str, dict[str, Value]]]:
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
         wanted = _build_single_value_keys(index, spellings)
@@ -1721,6 +1727,7 @@ class Project:
             window=WHOLE_AXIS,
             staging_id=None,
             are_outputs=True,
+            coordinates=coordinates,
         )
         return _build_wanted_single_values(read_values(read), wanted)
 

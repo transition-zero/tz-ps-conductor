@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { SeriesCsvSelectionCoordinates } from './seriesCsvSelectionCoordinates.ts';
 
 export interface SeriesCsvSelection {
   /**
@@ -71,4 +72,6 @@ export interface SeriesCsvSelection {
      * @minLength 1
      */
   version: string;
+  /** The key of one label for each dimension named, by the dimension's name. The file then holds the series the attribute takes at those labels: the member where a component holds one, else the attribute's own series. Left out, the file holds what is stored under the attribute's name. */
+  coordinates?: SeriesCsvSelectionCoordinates;
 }

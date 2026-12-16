@@ -21,7 +21,14 @@ def build_columns_body(
         version_id=columns.version_id,
         types={
             section.url_token: schemas.ComponentTypeColumns(
-                name=list(section.names), columns=dict(section.columns), total=section.total
+                name=list(section.names),
+                columns=dict(section.columns),
+                total=section.total,
+                members=(
+                    {attribute: list(names) for attribute, names in section.members.items()}
+                    if request.coordinates
+                    else None
+                ),
             )
             for section in columns.sections
         },

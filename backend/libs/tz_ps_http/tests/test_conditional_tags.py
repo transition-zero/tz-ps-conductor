@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tz_ps_http.routes import _is_any_tag_offered, _is_unchanged
+from tz_ps_http.routes import _is_any_tag_offered, _is_unchanged, _SeriesRequest
 
 _TAG = '"a-digest"'
 
@@ -39,3 +39,27 @@ def test_a_list_holding_an_unquoted_member_does_not_match() -> None:
 
 def test_a_tag_holding_a_comma_matches() -> None:
     assert _is_unchanged('"a,digest"', '"another", "a,digest"') is True
+
+
+def test_a_series_read_that_names_no_label_digests_what_it_digested_before_labels() -> None:
+    wanted = _SeriesRequest.build("inputs", ["generators"], ["p_max_pu"], ["gas"], 2, 5)
+
+    assert wanted.digest_parts == [
+        "inputs",
+        "2",
+        "5",
+        "1",
+        "10:generators",
+        "1",
+        "8:p_max_pu",
+        "1",
+        "3:gas",
+    ]
+
+
+def test_a_series_read_digests_each_label_it_names() -> None:
+    low = _SeriesRequest.build("inputs", coordinates={"scenario": "low"})
+    high = _SeriesRequest.build("inputs", coordinates={"scenario": "high"})
+
+    assert low.digest_parts[-3:] == ["coordinates", "1", "12:scenario=low"]
+    assert low.digest_parts != high.digest_parts

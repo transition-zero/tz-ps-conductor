@@ -571,6 +571,9 @@ class SeriesCsvSelection(BaseModel):
     attribute: Annotated[str, Field(min_length=1)]
     components: list[str]
     version: Annotated[str, Field(min_length=1)]
+    coordinates: dict[Annotated[str, Field(min_length=1)], Annotated[str, Field(min_length=1)]] = (
+        Field(default_factory=dict)
+    )
 
 
 class NetworkVersionPage(BaseModel):
@@ -802,6 +805,10 @@ class ComponentPage(BaseModel):
     outputs: Annotated[
         ComponentOutputs | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
     ] = None
+    members: Annotated[
+        dict[str, list[str]] | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+    ] = None
+    """Absent where the request named no coordinate."""
 
 
 ColumnValues = list[bool | int | float | str | None]
@@ -819,6 +826,10 @@ class ComponentTypeColumns(BaseModel):
     name: list[str]
     columns: dict[str, ColumnValues]
     total: int
+    members: Annotated[
+        dict[str, list[str]] | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+    ] = None
+    """Absent where the request named no coordinate."""
 
 
 class ComponentColumns(BaseModel):

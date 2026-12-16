@@ -302,6 +302,26 @@ components:
       description: >-
         The ETag a previous response carried. While it is still current the
         answer is 304 with no body. Compared weakly, so a `W/` form matches.
+    Coordinate:
+      name: coordinate
+      in: query
+      required: false
+      schema:
+        type: array
+        items: {type: string, pattern: '^[^=]+=.+$'}
+      style: form
+      explode: true
+      description: >-
+        One label of a dimension the network holds, as `{dimension}={key}`. It may be
+        repeated, once for each dimension. The read then
+        answers, under each attribute's own name, the value the attribute takes at that
+        label: the member where the component holds one, else the attribute's own value.
+        A member of a named dimension is not answered under its own name. Without it, the
+        read answers what is stored under each name. A dimension the network does not hold
+        is refused with 422 `unknown-dimension`, and a key its dimension does not hold
+        with 422 `unknown-label`. A value that is not `dimension=key`, and a dimension
+        named twice, are refused with 422 `validation-failed`. The `ETag` of a read
+        digests it, so two reads that differ only in it never share one.
     RunId:
       name: id
       in: path
@@ -2406,6 +2426,15 @@ components:
           description: >-
             The version to read, so the file holds what a page showing that version
             shows, whatever was saved since.
+        coordinates:
+          type: object
+          additionalProperties: {type: string, minLength: 1}
+          propertyNames: {minLength: 1}
+          description: >-
+            The key of one label for each dimension named, by the dimension's name.
+            The file then holds the series the attribute takes at those labels: the
+            member where a component holds one, else the attribute's own series. Left
+            out, the file holds what is stored under the attribute's name.
     SeriesAggregate:
       type: string
       enum: [mean, min, max]
@@ -2454,6 +2483,16 @@ components:
           type: integer
           minimum: 0
           description: How many components the type holds, before `offset` and `limit`.
+        members:
+          type: object
+          description: >-
+            Present only when the read is sent a `coordinate`. Each column that answers
+            a member for a component of the page, with the names of those components in
+            the order of `name`. Every other entry of a column is the attribute's own
+            value.
+          additionalProperties:
+            type: array
+            items: {type: string}
     ComponentColumns:
       type: object
       required: [version_id, types, limit, offset]
@@ -3208,6 +3247,15 @@ components:
         outputs:
           $ref: '#/components/schemas/ComponentOutputs'
           description: Present only when the read is sent `outputs=true`.
+        members:
+          type: object
+          description: >-
+            Present only when the read is sent a `coordinate`. Each attribute that an
+            item answers from a member, with the names of those components in the
+            order of `items`. Every other value of an item is the attribute's own.
+          additionalProperties:
+            type: array
+            items: {type: string}
 
     ComponentOutputs:
       type: object
@@ -7866,6 +7914,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -7911,6 +7960,13 @@ paths:
             A `type` names no component type the framework declares
             (`unknown-component-type`), or `offset` or `limit` is out of range
             (`validation-failed`).
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8081,6 +8137,7 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -8125,6 +8182,13 @@ paths:
           description: |
             A `type` names no component type the framework declares
             (`unknown-component-type`).
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8197,6 +8261,10 @@ paths:
             (`unknown-component-type`). Or a validation error (`validation-failed`):
             a field is missing, empty or of the wrong kind, or the body names another
             field.
+            A dimension of `coordinates` that the network does not hold answers
+            `unknown-dimension`, and a key its dimension does not hold answers
+            `unknown-label`. An `attribute` that names a label of a dimension that
+            `coordinates` names too answers `validation-failed`: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8255,6 +8323,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -8300,6 +8369,13 @@ paths:
         '422':
           description: |
             `offset` or `limit` is out of range (`validation-failed`).
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8963,6 +9039,7 @@ paths:
             `outputs` then holds the constants, the curves and each series of one value as
             a constant, and the rest of the body is as it is whole. The output series are
             read from `GET …/results/series`, and counted by `GET …/results/series:index`.
+        - $ref: '#/components/parameters/Coordinate'
       responses:
         '200':
           description: The version's results.
@@ -8981,6 +9058,18 @@ paths:
             changed since it, as a slice changes it, or once a restore lies between it
             and the current version, so a sliced or restored network answers this
             until it is solved again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            On a network that holds a dimension, the results are held once for each
+            label, so a read that leaves out a `coordinate` for a dimension answers
+            `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9221,6 +9310,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9274,8 +9364,18 @@ paths:
             (`unknown-component-type`), or `offset` or `limit` is out of range
             (`validation-failed`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `p[scenario=low]`.
+            So does a read that names no `attribute` and leaves out a dimension the
+            network holds.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9342,6 +9442,7 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9394,8 +9495,18 @@ paths:
             A `type` names no component type the framework declares
             (`unknown-component-type`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `p[scenario=low]`.
+            So does a read that names no `attribute` and leaves out a dimension the
+            network holds.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9464,8 +9575,13 @@ paths:
             a field is missing, empty or of the wrong kind, or the body names another
             field.
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: name each dimension in `coordinates`,
+            or name the member in full, as
             `p[scenario=low]`.
+            A dimension of `coordinates` that the network does not hold answers
+            `unknown-dimension`, and a key its dimension does not hold answers
+            `unknown-label`. An `attribute` that names a label of a dimension that
+            `coordinates` names too answers `validation-failed`: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9526,6 +9642,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9579,8 +9696,16 @@ paths:
           description: |
             `offset` or `limit` is out of range (`validation-failed`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `p[scenario=low]`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9704,6 +9829,7 @@ paths:
           required: false
           schema: {type: integer, minimum: 0, default: 0}
           description: Skip this many components of each type before the page.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9740,8 +9866,16 @@ paths:
             names nothing its type has (`unknown-attribute`); or the network's framework is
             not registered in this deployment (`unknown-framework`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `p_nom_opt[scenario=low]`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9792,6 +9926,7 @@ paths:
           description: >-
             Answer `outputs` beside the items. Without it `outputs` is left out
             of the body, and the ETag differs from the one this answers.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9821,6 +9956,10 @@ paths:
           description: |
             The network's framework is not registered in this deployment, or a
             paging query is outside its bounds.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10799,6 +10938,8 @@ paths:
       tags: [runs]
       operationId: get_run_results
       summary: Get a completed run's objective and output series.
+      parameters:
+        - $ref: '#/components/parameters/Coordinate'
       responses:
         '200':
           description: The results.
@@ -10824,6 +10965,18 @@ paths:
             either. It writes its result to a handover, not to a network version, so
             no result is stored for this route to read, in any state of the run
             (`/problems/result-not-stored`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            On a network that holds a dimension, the results are held once for each
+            label, so a read that leaves out a `coordinate` for a dimension answers
+            `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

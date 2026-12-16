@@ -46,7 +46,9 @@ from tz_ps_models import (
     MethodNotApplicableError,
     UnknownAttributeError,
     UnknownComponentTypeError,
+    UnknownDimensionError,
     UnknownFrameworkError,
+    UnknownLabelError,
     UnknownMethodError,
     ValueCountError,
     ValueShapeError,
@@ -683,6 +685,8 @@ PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     UnknownAttributeError: Problem(422, "unknown-attribute", "Unknown attribute"),
     LabelRequiredError: Problem(422, "label-required", "Label required"),
+    UnknownDimensionError: Problem(422, "unknown-dimension", "Unknown dimension"),
+    UnknownLabelError: Problem(422, "unknown-label", "Unknown label"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
