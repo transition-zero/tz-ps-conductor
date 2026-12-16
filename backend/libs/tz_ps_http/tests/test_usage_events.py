@@ -986,6 +986,20 @@ def test_the_channel_joins_identifies_and_tracks() -> None:
     assert "auto" in tracked["properties"], "the ingest closes the channel without it"
 
 
+def test_the_identify_names_the_browser_the_ingest_requires() -> None:
+    """Userpilot closes the channel on an identify that carries no ``autoParameters.browser``,
+    rather than answering an error, so the user is never made and every event is lost."""
+    # Arrange
+    with _FakeIngest() as ingest:
+        # Act
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+    # Assert
+    identified = json.loads(ingest.requests[-2].body)[4]
+    assert identified["act"] == "identify"
+    assert identified["autoParameters"]["browser"] == USER_AGENT
+
+
 def test_one_event_costs_the_requests_the_window_budgets_for() -> None:
     """The sending window divides Userpilot's limit by REQUESTS_EACH_EVENT, so a sequence
     that makes more requests than that would admit events whose requests go over it."""

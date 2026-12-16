@@ -50,14 +50,23 @@ metadata as a JSON string.
 
 **Userpilot publishes no contract for any of this.** The frames were read from the SDK
 running in a browser, with `WebSocket.send` recorded, against the token of the installed
-desktop app. Three findings of that capture are load-bearing:
+desktop app. Four findings of that capture are load-bearing:
 
 - **Every `events:user` message must carry `properties.auto`.** Without it the ingest closes
   the channel with `phx_error` rather than answering an error, so the send looks like a
   transport fault.
+- **Every identify must carry `autoParameters.browser`.** Without it the ingest closes the
+  channel the same way, so no user is made and every event of that session is lost. The
+  server sends its own name there, as the page sends the browser's.
 - **The edge answers 403 to urllib's own user agent.** The client names itself instead.
 - **The identify makes the server's own user hold.** Userpilot accepts an event only for a
   user it has, so nobody has to create that user by hand.
+
+**A push is answered on the next read, which the sender does not make.** The POST that
+carries a frame answers `{"status": 200}` whether the ingest accepts the frame or closes the
+channel: the channel's own `phx_reply` waits on a later GET. So the sender cannot tell an
+accepted event from a refused one, and a frame the ingest rejects looks like a clean send.
+Draining that answer is what proved the frames above, and the sender does not drain it.
 
 The cost of an unpublished protocol is that a change at Userpilot stops the events with no
 failing test here, and the sender logs a class name alone. A live check against the staging

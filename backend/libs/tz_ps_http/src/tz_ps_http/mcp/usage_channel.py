@@ -182,14 +182,19 @@ class _Session:
         )
 
     def _build_common_fields(self) -> dict[str, Any]:
-        """``properties.auto`` is read by the ingest for every ``events:user`` message, and a
-        message without it closes the channel rather than answering an error."""
+        """``properties.auto`` is read by the ingest for every ``events:user`` message, and
+        ``autoParameters.browser`` for every identify. A message without either closes the
+        channel rather than answering an error, and the user is never made."""
         return {
             "app_token": self._address.app_token,
             "userid": self._address.user_id,
             "exists": 0,
             "properties": {"auto": self._marks},
-            "autoParameters": {"host name": self._build_host(), **self._marks},
+            "autoParameters": {
+                "browser": USER_AGENT,
+                "host name": self._build_host(),
+                **self._marks,
+            },
             "page": self._address.page,
             "host": self._build_host(),
             "version": SDK_VERSION,
