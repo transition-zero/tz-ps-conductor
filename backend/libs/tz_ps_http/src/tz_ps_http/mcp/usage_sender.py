@@ -95,6 +95,13 @@ class UsageSender:
         self._handled.set()
 
     @property
+    def is_worker_running(self) -> bool:
+        """False when no thread carries the events, so a caller pays for no thread of its
+        own to stop one: a stop is blocking only while a worker runs."""
+        with self._lock:
+            return self._worker is not None
+
+    @property
     def queued_event_count(self) -> int:
         return self._queue.qsize()
 
@@ -149,9 +156,9 @@ class UsageSender:
                 dropped,
                 discarded,
             )
-        self._log_the_failed_sends(is_stopping=True)
         if worker is not None:
             worker.join(STOP_TIMEOUT_SECONDS)
+        self._log_the_failed_count()
 
     def _discard_the_queue(self) -> int:
         """The caller holds the lock. The count is its own, because the running count holds
@@ -221,20 +228,30 @@ class UsageSender:
         with self._lock:
             self._failed += 1
             self._failure_kind = failure_kind
+        self._log_the_failed_sends()
 
-    def _log_the_failed_sends(self, *, is_stopping: bool = False) -> None:
-        """A desktop app that is offline fails every event, so the count is logged at most
-        once a minute, as the dropped events are. The stop logs what is left, and so does
-        the next event, so no failure stays only in the count."""
+    def _log_the_failed_sends(self) -> None:
+        """The first failure is written at once, and the count once a minute after it: a
+        desktop app that is offline fails every event, and would otherwise write one line
+        for each tool call."""
         with self._lock:
             now = _clock()
-            waited = self._logged_failures_at is None or now - self._logged_failures_at >= (
-                _DROP_LOG_SECONDS
-            )
-            if not self._failed or not (waited or is_stopping):
+            if not self._failed or (
+                self._logged_failures_at is not None
+                and now - self._logged_failures_at < _DROP_LOG_SECONDS
+            ):
+                return
+            self._logged_failures_at = now
+        self._log_the_failed_count()
+
+    def _log_the_failed_count(self) -> None:
+        """What the minute's bound held back. The stop writes it after the join, so a
+        request that fails inside the join is written too."""
+        with self._lock:
+            if not self._failed:
                 return
             failed, kind = self._failed, self._failure_kind
-            self._failed, self._logged_failures_at = 0, now
+            self._failed = 0
         logger.warning("%s usage events were not sent, the last of them with %s", failed, kind)
 
     def _log_the_dropped_events(self) -> None:

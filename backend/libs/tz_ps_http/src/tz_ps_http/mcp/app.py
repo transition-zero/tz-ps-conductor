@@ -47,7 +47,16 @@ class McpApp:
                 yield
         finally:
             if self.usage_sender is not None:
-                await asyncio.to_thread(self.usage_sender.stop)
+                await _stop_the_usage_sender(self.usage_sender)
+
+
+async def _stop_the_usage_sender(sender: UsageSender) -> None:
+    """A stop is blocking only while a worker runs, so a sender whose worker never started
+    needs no thread of its own: a machine with no thread left would raise for one."""
+    if sender.is_worker_running:
+        await asyncio.to_thread(sender.stop)
+    else:
+        sender.stop()
 
 
 def build_mcp_app(settings: McpSettings) -> McpApp:

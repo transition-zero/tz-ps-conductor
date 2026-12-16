@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -64,11 +65,26 @@ def _build_user_id() -> str:
 def _write_user_id(state_path: Path, user_id: str) -> None:
     """Replaces the record whole, so a reader never sees half of one. The temporary name is
     its own, because two starts reach here before either holds the root lock."""
+    temporary: str | None = None
     try:
         state_path.mkdir(parents=True, exist_ok=True)
-        handle, temporary = tempfile.mkstemp(dir=state_path, suffix=".tmp")
-        with os.fdopen(handle, "w", encoding="utf-8") as writing:
-            writing.write(json.dumps({"user_id": user_id}))
+        temporary = _write_the_temporary_record(state_path, user_id)
         os.replace(temporary, state_path / USAGE_ID_FILENAME)
     except OSError:
         logger.warning("the record of the usage user id was not written")
+        _discard_the_temporary_record(temporary)
+
+
+def _write_the_temporary_record(state_path: Path, user_id: str) -> str:
+    handle, temporary = tempfile.mkstemp(dir=state_path, suffix=".tmp")
+    with os.fdopen(handle, "w", encoding="utf-8") as writing:
+        writing.write(json.dumps({"user_id": user_id}))
+    return temporary
+
+
+def _discard_the_temporary_record(temporary: str | None) -> None:
+    """A unique name is left behind by every failed write, where one fixed name was not."""
+    if temporary is None:
+        return
+    with contextlib.suppress(OSError):
+        os.unlink(temporary)

@@ -142,8 +142,7 @@ class McpSettings:
     the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``.
     ``chart_view`` is the HTML of the view show_chart binds, and ``map_view`` of the view
     show_map binds; None is no view. ``allows_deletes`` is ``mcp.allow_deletes``:
-    delete_network is a tool only while it is true. ``usage_sender`` sends the usage events;
-    None sends none."""
+    delete_network is a tool only while it is true."""
 
     import_folder: Path
     export_folder: Path

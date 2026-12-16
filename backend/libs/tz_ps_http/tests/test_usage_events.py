@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -1218,6 +1219,23 @@ def test_building_the_sender_writes_the_id_the_events_go_under(
     monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "s3cret")
     config = _build_config(usage_events=True, usage_endpoint="https://track.example/")
 
+    held: list[ChannelSettings] = []
+
+    class _CapturingChannel:
+        def __init__(
+            self,
+            settings: ChannelSettings,
+            is_stopped: Callable[[], bool],  # noqa: ARG002  The channel's own argument.
+        ) -> None:
+            held.append(settings)
+
+        def write_event(  # noqa: ARG002  The sender calls this with both.
+            self, event_name: str, metadata: Mapping[str, Any]
+        ) -> None:
+            return
+
+    monkeypatch.setattr(listener_module, "UsageChannel", _CapturingChannel)
+
     # Act
     sender = build_usage_sender(config, tmp_path)
 
@@ -1225,6 +1243,7 @@ def test_building_the_sender_writes_the_id_the_events_go_under(
     assert sender is not None
     written = json.loads((tmp_path / USAGE_ID_FILENAME).read_text(encoding="utf-8"))
     assert written["user_id"].startswith(f"{USER_ID_PREFIX}-")
+    assert [settings.user_id for settings in held] == [written["user_id"]]
 
 
 def test_the_user_id_is_kept_so_a_restart_is_one_user(tmp_path: Path) -> None:
@@ -1290,6 +1309,27 @@ def test_a_record_longer_than_the_bound_is_written_again(tmp_path: Path) -> None
 
     # Act / Assert
     assert read_usage_user_id(tmp_path) != held
+
+
+def test_a_record_that_cannot_be_replaced_leaves_no_temporary_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Each start names its temporary file its own, so a failed write would leave one
+    behind for every start, where one fixed name was written over."""
+
+    # Arrange
+    def raise_for_the_replace(source: object, target: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "replace", raise_for_the_replace)
+
+    # Act
+    with caplog.at_level("WARNING"):
+        read_usage_user_id(tmp_path)
+
+    # Assert
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert "the record of the usage user id was not written" in caplog.text
 
 
 def test_the_record_decides_which_id_a_start_sends_under(
@@ -1653,6 +1693,29 @@ def test_the_stop_logs_the_events_it_discarded(caplog: pytest.LogCaptureFixture)
 
     # Assert
     assert "3 usage events were dropped before the stop, 3 of them discarded by it" in caplog.text
+
+
+def test_the_first_failed_send_is_written_at_once(caplog: pytest.LogCaptureFixture) -> None:
+    """An operator must see the first failure while the server runs. One tool call and no
+    other event would otherwise leave the only warning until the stop."""
+
+    # Arrange
+    def raise_always(event_name: str, metadata: Mapping[str, Any]) -> None:
+        raise ValueError(MARKER)
+
+    sender = UsageSender(raise_always)
+    sender.start()
+
+    # Act
+    try:
+        with caplog.at_level("WARNING"):
+            sender.submit("mcp_tool_called", {"tool": "list_projects"})
+            _wait_for_the_queue(sender)
+
+            # Assert: before the stop, which writes what the minute's bound held back.
+            assert "1 usage events were not sent" in caplog.text
+    finally:
+        sender.stop()
 
 
 def test_a_run_of_failed_sends_logs_one_line_a_minute(caplog: pytest.LogCaptureFixture) -> None:

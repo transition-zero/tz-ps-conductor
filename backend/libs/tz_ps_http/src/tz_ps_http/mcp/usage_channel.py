@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import http.client
 import json
-import logging
 import random
 import time
 import urllib.error
@@ -23,8 +22,6 @@ from dataclasses import dataclass, field
 from email.message import Message as HTTPMessage
 from functools import partial
 from typing import IO, Any, Final, override
-
-logger = logging.getLogger(__name__)
 
 LOOKUP_PATH = "/v1/lookups/"
 SOCKET_VERSION: Final = "2.0.0"
