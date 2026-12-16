@@ -1,0 +1,162 @@
+"""Change the finished-when tests that the loops of an open graph hold."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from dataclasses import dataclass, field
+from typing import assert_never, cast
+
+from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._edit_operations import (
+    AddFinishCheck,
+    FinishCheckField,
+    FinishCheckId,
+    FinishCheckOperation,
+    FrameBlock,
+    MoveFinishCheck,
+    Position,
+    RemoveFinishCheck,
+    UpdateFinishCheck,
+)
+from tz_ps_workflow._graph import FinishCheck, LoopStep, WorkflowGraph
+from tz_ps_workflow._graph_blocks import (
+    BODY,
+    Items,
+    Place,
+    build_graph_with_block,
+    get_position_place,
+    get_step,
+    read_blocks,
+)
+from tz_ps_workflow._loop_steps import build_finish_check
+from tz_ps_workflow._references import Reference
+from tz_ps_workflow._source_text import build_kind_text
+from tz_ps_workflow.errors import NodeNotFoundError, NodePositionError, locate_refusal
+
+
+@dataclass(eq=False)
+class NewFinishCheck:
+    """One test that an edit added. It has no id, so this object stands for it while other
+    operations move it."""
+
+
+@dataclass
+class FinishCheckEditor:
+    """``_marks`` holds an entry for each test of a loop, in order: the new test that it is,
+    or None for one that the edit did not add."""
+
+    _marks: dict[str, list[NewFinishCheck | None]] = field(default_factory=dict)
+
+    def build_graph(
+        self, graph: WorkflowGraph, operation: FinishCheckOperation, new: NewFinishCheck
+    ) -> WorkflowGraph:
+        """``new`` stands for the test that an ``AddFinishCheck`` adds."""
+        match operation:
+            case AddFinishCheck():
+                place = _get_new_place(graph, operation.position)
+                with locate_refusal(_get_loop_id(place)):
+                    check = build_finish_check(operation.condition, operation.value)
+                return self._build_with_check(graph, place, check, new)
+            case UpdateFinishCheck():
+                return _build_with_values(graph, operation)
+            case MoveFinishCheck():
+                place = _get_check_place(graph, operation.check)
+                check = cast(FinishCheck, read_blocks(graph)[place.block][place.index])
+                graph, mark = self._build_without_check(graph, operation.check, place)
+                target = _get_new_place(graph, operation.position)
+                return self._build_with_check(graph, target, check, mark)
+            case RemoveFinishCheck():
+                place = _get_check_place(graph, operation.check)
+                return self._build_without_check(graph, operation.check, place)[0]
+            case _:
+                assert_never(operation)
+
+    def record_rename(self, old_id: str, new_id: str) -> None:
+        if old_id in self._marks:
+            self._marks[new_id] = self._marks.pop(old_id)
+
+    def find_id(self, new: NewFinishCheck, step_ids: Collection[str]) -> FinishCheckId | None:
+        """None where the test, or the loop that held it, is no longer among ``step_ids``."""
+        return next(
+            (
+                FinishCheckId(loop_id, marks.index(new))
+                for loop_id, marks in self._marks.items()
+                if new in marks and loop_id in step_ids
+            ),
+            None,
+        )
+
+    def _build_with_check(
+        self, graph: WorkflowGraph, place: Place, check: FinishCheck, mark: NewFinishCheck | None
+    ) -> WorkflowGraph:
+        items = read_blocks(graph)[place.block]
+        index = sum(isinstance(item, FinishCheck) for item in items[: place.index])
+        self._get_marks(graph, _get_loop_id(place)).insert(index, mark)
+        return build_graph_with_block(
+            graph, place.block, (*items[: place.index], check, *items[place.index :])
+        )
+
+    def _build_without_check(
+        self, graph: WorkflowGraph, check: FinishCheckId, place: Place
+    ) -> tuple[WorkflowGraph, NewFinishCheck | None]:
+        mark = self._get_marks(graph, check.loop_id).pop(check.index)
+        items = read_blocks(graph)[place.block]
+        left = (*items[: place.index], *items[place.index + 1 :])
+        return build_graph_with_block(graph, place.block, left), mark
+
+    def _get_marks(self, graph: WorkflowGraph, loop_id: str) -> list[NewFinishCheck | None]:
+        """Called before the change, while the graph holds the tests that the marks count."""
+        loop = cast(LoopStep, get_step(graph, loop_id))
+        return self._marks.setdefault(loop_id, [None] * len(loop.finish_checks))
+
+
+def _build_with_values(graph: WorkflowGraph, operation: UpdateFinishCheck) -> WorkflowGraph:
+    place = _get_check_place(graph, operation.check)
+    items: Items = read_blocks(graph)[place.block]
+    held = cast(FinishCheck, items[place.index])
+    condition = operation.set.get(FinishCheckField.CONDITION, held.condition)
+    value = operation.set.get(FinishCheckField.VALUE, held.value)
+    with locate_refusal(operation.check.loop_id):
+        check = build_finish_check(cast("Condition | Reference", condition), value)
+    return build_graph_with_block(
+        graph, place.block, (*items[: place.index], check, *items[place.index + 1 :])
+    )
+
+
+def _get_check_place(graph: WorkflowGraph, check: FinishCheckId) -> Place:
+    loop = get_step(graph, check.loop_id)
+    if not isinstance(loop, LoopStep):
+        raise NodePositionError(
+            f"the node {check.loop_id!r} is a {build_kind_text(loop)}, and only a loop until "
+            "holds finished-when tests"
+        )
+    held = [index for index, item in enumerate(loop.body) if isinstance(item, FinishCheck)]
+    if not 0 <= check.index < len(held):
+        raise NodeNotFoundError(
+            f"the loop until {check.loop_id!r} has no test {check.index}; it holds {len(held)}, "
+            "and their indexes start at 0"
+        )
+    return Place(FrameBlock(check.loop_id, BODY), held[check.index])
+
+
+def _get_new_place(graph: WorkflowGraph, position: Position) -> Place:
+    place = get_position_place(graph, position)
+    if not isinstance(place.block, FrameBlock):
+        raise _build_position_refusal("no loop")
+    frame = get_step(graph, place.block.frame_id)
+    if not isinstance(frame, LoopStep):
+        raise _build_position_refusal(
+            f"the {place.block.branch} of the {build_kind_text(frame)} {frame.step_id!r}"
+        )
+    return place
+
+
+def _build_position_refusal(found: str) -> NodePositionError:
+    return NodePositionError(
+        f"a finished-when test stands in the body of a loop until, and this position is in "
+        f'{found}; name a step of the body, or {{"frame": "<loop id>", "branch": "body"}}'
+    )
+
+
+def _get_loop_id(place: Place) -> str:
+    return cast(FrameBlock, place.block).frame_id

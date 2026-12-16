@@ -5,11 +5,14 @@ or changed, so an add and an update are built from the workflow as it stands at 
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from typing import assert_never
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Final, assert_never
 
 from pydantic import MISSING, JsonValue
 from tz_ps_workflow.edits import (
+    AddFinishCheck,
     AddNode,
     After,
     Before,
@@ -18,14 +21,19 @@ from tz_ps_workflow.edits import (
     DuplicateNode,
     EditOperation,
     End,
+    FinishCheckField,
+    FinishCheckId,
     FrameBlock,
     FunctionBlock,
+    MoveFinishCheck,
     MoveNode,
     NodeSlot,
     Position,
+    RemoveFinishCheck,
     RemoveNode,
     SlotField,
     Start,
+    UpdateFinishCheck,
     UpdateNode,
     WorkflowBlock,
     WorkflowSoFar,
@@ -35,7 +43,12 @@ from tz_ps_workflow.graph import CallStep, Step, StepCall
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.mcp.workflow_edit_entries import (
     AddedCall,
+    AddedCondition,
+    AddedFinishedWhen,
+    AddedForEach,
+    AddedLoopUntil,
     AddedNode,
+    AddedStep,
     AddNodeEntry,
     AfterEntry,
     BeforeEntry,
@@ -48,14 +61,31 @@ from tz_ps_http.mcp.workflow_edit_entries import (
     EndEntry,
     FunctionBlockEntry,
     MoveNodeEntry,
+    MoveTestEntry,
     NodeValues,
     OperationEntry,
     PositionEntry,
     RemoveNodeEntry,
+    RemoveTestEntry,
     StartEntry,
+    TestEntry,
     UpdateNodeEntry,
+    UpdateTestEntry,
+)
+from tz_ps_http.workflow_forms import (
+    WorkflowConditionNode,
+    WorkflowForEachNode,
+    WorkflowLoopUntilNode,
+    WorkflowNode,
 )
 from tz_ps_http.workflow_replay import GraphReplay
+
+# The names the workflow editor builds an id from.
+_FRAME_NAMES: Final[Mapping[str, str]] = {
+    "condition": "branch",
+    "loop_until": "loop",
+    "for_each": "each",
+}
 
 
 def build_operations(
@@ -78,6 +108,12 @@ def _build_operation(entry: OperationEntry, place: str) -> EditOperation | Build
             return DuplicateNode(entry.id, position, entry.readers)
         case RemoveNodeEntry():
             return RemoveNode(entry.id)
+        case UpdateTestEntry():
+            return lambda so_far: _build_test_update(entry, so_far, place)
+        case MoveTestEntry():
+            return MoveFinishCheck(_build_check_id(entry.test), _build_position(entry.position))
+        case RemoveTestEntry():
+            return RemoveFinishCheck(_build_check_id(entry.test))
         case _:
             assert_never(entry)
 
@@ -102,28 +138,124 @@ def _build_block(entry: BlockEntry) -> Block:
     return FrameBlock(entry.frame, entry.branch)
 
 
-def _build_add(entry: AddNodeEntry, so_far: WorkflowSoFar, place: str) -> AddNode:
+def _build_check_id(entry: TestEntry) -> FinishCheckId:
+    return FinishCheckId(entry.loop, entry.index)
+
+
+def _build_add(entry: AddNodeEntry, so_far: WorkflowSoFar, place: str) -> AddNode | AddFinishCheck:
     position = _build_position(entry.position)
     replay = GraphReplay.build(so_far.graph, so_far.find_function_at(position))
-    node = _build_identified(entry.node, so_far)
+    if isinstance(entry.node, AddedFinishedWhen):
+        return AddFinishCheck(
+            replay.build_value(entry.node.condition, None, f"{place}.node.condition"),
+            replay.build_value(entry.node.value, None, f"{place}.node.value"),
+            position,
+        )
+    node = _NodeNaming(so_far, set(_iterate_given_ids([entry.node]))).build_node(entry.node)
     return AddNode(replay.build_node(node, f"{place}.node"), position, entry.readers)
 
 
-def _build_identified(node: AddedNode, so_far: WorkflowSoFar) -> AddedNode:
-    if node.id:
-        return node
-    name = node.function if isinstance(node, AddedCall) else node.step
-    return node.model_copy(update={"id": so_far.build_free_id(name)})
+def _iterate_given_ids(nodes: Sequence[AddedNode]) -> Iterator[str]:
+    for node in nodes:
+        if isinstance(node, AddedFinishedWhen):
+            continue
+        yield node.id
+        yield from _iterate_given_ids(_list_inner_nodes(node))
+
+
+def _list_inner_nodes(node: AddedNode) -> list[AddedNode]:
+    match node:
+        case AddedCondition():
+            return [*node.then, *node.otherwise]
+        case AddedLoopUntil() | AddedForEach():
+            return node.body
+        case _:
+            return []
+
+
+@dataclass(frozen=True)
+class _NodeNaming:
+    """Gives each added node that has no id one that no other node holds. ``_taken`` holds the
+    ids of the nodes added with it."""
+
+    _so_far: WorkflowSoFar
+    _taken: set[str]
+
+    def build_node(self, node: AddedNode) -> WorkflowNode:
+        match node:
+            case AddedStep():
+                return node.model_copy(update={"id": self._build_id(node.id, node.step)})
+            case AddedCall():
+                return node.model_copy(update={"id": self._build_id(node.id, node.function)})
+            case AddedFinishedWhen():
+                return node
+            case AddedCondition():
+                return WorkflowConditionNode(
+                    kind=node.kind,
+                    id=self._build_id(node.id, _FRAME_NAMES[node.kind]),
+                    condition=node.condition,
+                    then=self._build_nodes(node.then),
+                    otherwise=self._build_nodes(node.otherwise),
+                )
+            case AddedLoopUntil():
+                return WorkflowLoopUntilNode(
+                    kind=node.kind,
+                    id=self._build_id(node.id, _FRAME_NAMES[node.kind]),
+                    max_passes=node.max_passes,
+                    on_limit=node.on_limit,
+                    body=self._build_nodes(node.body),
+                )
+            case AddedForEach():
+                return WorkflowForEachNode(
+                    kind=node.kind,
+                    id=self._build_id(node.id, _FRAME_NAMES[node.kind]),
+                    start=node.start,
+                    items=node.items,
+                    body=self._build_nodes(node.body),
+                )
+
+    def _build_nodes(self, nodes: Sequence[AddedNode]) -> list[WorkflowNode]:
+        return [self.build_node(node) for node in nodes]
+
+    def _build_id(self, given: str, name: str) -> str:
+        if given:
+            return given
+        built = self._so_far.build_free_id(name, self._taken)
+        self._taken.add(built)
+        return built
+
+
+def _build_test_update(
+    entry: UpdateTestEntry, so_far: WorkflowSoFar, place: str
+) -> UpdateFinishCheck:
+    replay = GraphReplay.build(so_far.graph, so_far.find_function_around(entry.test.loop))
+    given = (
+        (FinishCheckField.CONDITION, entry.set.condition),
+        (FinishCheckField.VALUE, entry.set.value),
+    )
+    with _locate_refusal(entry.test.loop):
+        values = {
+            field: replay.build_value(value, None, f"{place}.set.{field}")
+            for field, value in given
+            if value is not MISSING
+        }
+    return UpdateFinishCheck(_build_check_id(entry.test), values)
+
+
+@contextmanager
+def _locate_refusal(step_id: str) -> Iterator[None]:
+    try:
+        yield
+    except InvalidWorkflowError as refusal:
+        refusal.step_id = refusal.step_id or step_id
+        raise
 
 
 def _build_update(entry: UpdateNodeEntry, so_far: WorkflowSoFar, place: str) -> UpdateNode:
     step = so_far.get_step(entry.id)
     replay = GraphReplay.build(so_far.graph, so_far.find_function_around(entry.id))
-    try:
+    with _locate_refusal(entry.id):
         values = dict(_iterate_values(entry.set, step, replay, f"{place}.set"))
-    except InvalidWorkflowError as refusal:
-        refusal.step_id = refusal.step_id or entry.id
-        raise
     return UpdateNode(
         entry.id, values, tuple(_build_cleared(held) for held in entry.clear), entry.new_id
     )

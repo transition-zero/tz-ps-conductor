@@ -4,23 +4,33 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_datawarehouse import WorkflowChangedError
-from tz_ps_testing.workflow_runs import RUN_PROJECT
+from tz_ps_testing.workflow_runs import RUN_PROJECT, build_raise_gas_workflow
 from tz_ps_testing.workflow_steps import set_marginal_cost
-from tz_ps_workflow import Output, ProjectWorkflows, Var, Workflow
+from tz_ps_workflow import LoopInput, Output, PassNumber, ProjectWorkflows, Var, Workflow
 from tz_ps_workflow._project_workflows import StoredWorkflow
 from tz_ps_workflow.edits import (
+    AddFinishCheck,
     AddNode,
     Before,
     Branch,
+    End,
+    FinishCheckField,
+    FinishCheckId,
+    FrameBlock,
+    MoveFinishCheck,
     NodeSlot,
     Pin,
     Readers,
+    RemoveFinishCheck,
     RemoveNode,
     RewiredRead,
     SlotField,
     Source,
+    Start,
+    UpdateFinishCheck,
     UpdateNode,
 )
+from tz_ps_workflow.graph import FinishCheck, LoopStep
 from tz_ps_workflow.steps import load, save
 
 _NAME = "raise-gas"
@@ -100,3 +110,30 @@ def test_an_edit_of_a_version_the_workflow_has_left_stores_nothing(
             title="Third",
         )
     assert len(workflows.list_versions(_NAME)) == 2
+
+
+def test_an_edit_replaces_the_finished_when_test_of_a_loop(workflows: ProjectWorkflows) -> None:
+    # Arrange
+    stored = workflows.add(build_raise_gas_workflow(_NAME), title="First")
+    of_the_loop = FrameBlock("raise-loop", "body")
+
+    # Act
+    edited = workflows.edit(
+        _NAME,
+        [
+            AddFinishCheck(PassNumber() >= 2, Output("raise"), End(of_the_loop)),
+            RemoveFinishCheck(FinishCheckId("raise-loop", 0)),
+            UpdateFinishCheck(
+                FinishCheckId("raise-loop", 0), {FinishCheckField.VALUE: LoopInput()}
+            ),
+            MoveFinishCheck(FinishCheckId("raise-loop", 0), Start(of_the_loop)),
+        ],
+        expected_version_id=stored.version.version_id,
+        title="Stop after two passes",
+    )
+
+    # Assert
+    [loop] = [step for step in edited.stored.workflow._graph.steps if isinstance(step, LoopStep)]
+    assert loop.body[0] == FinishCheck(PassNumber() >= 2, LoopInput())
+    assert len(loop.finish_checks) == 1
+    assert edited.given_ids == (FinishCheckId("raise-loop", 0),)

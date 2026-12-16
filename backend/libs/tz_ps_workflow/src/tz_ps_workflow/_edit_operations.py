@@ -8,6 +8,8 @@ from enum import StrEnum
 from typing import TypeAlias
 
 from tz_ps_workflow._blocks import Branch
+from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._references import Reference
 
 
 class SlotField(StrEnum):
@@ -36,6 +38,21 @@ class NodeSlot:
     field: SlotField
     key: str | None = None
     index: int | None = None
+
+
+class FinishCheckField(StrEnum):
+    CONDITION = "condition"
+    VALUE = "value"
+
+
+@dataclass(frozen=True)
+class FinishCheckId:
+    """``index`` counts the finished-when tests of one loop from 0, as the operations before
+    left them. Only a loop with exactly one can be stored, but an edit may add a test before it
+    removes another."""
+
+    loop_id: str
+    index: int
 
 
 class Readers(StrEnum):
@@ -137,4 +154,36 @@ class RemoveNode:
     step_id: str
 
 
-EditOperation: TypeAlias = AddNode | UpdateNode | MoveNode | DuplicateNode | RemoveNode
+@dataclass(frozen=True)
+class AddFinishCheck:
+    """``position`` is in the body of a loop until, beside one of its steps or at either end."""
+
+    condition: Condition | Reference
+    value: object
+    position: Position
+
+
+@dataclass(frozen=True)
+class UpdateFinishCheck:
+    check: FinishCheckId
+    set: Mapping[FinishCheckField, object]
+
+
+@dataclass(frozen=True)
+class MoveFinishCheck:
+    check: FinishCheckId
+    position: Position
+
+
+@dataclass(frozen=True)
+class RemoveFinishCheck:
+    check: FinishCheckId
+
+
+FinishCheckOperation: TypeAlias = (
+    AddFinishCheck | UpdateFinishCheck | MoveFinishCheck | RemoveFinishCheck
+)
+
+EditOperation: TypeAlias = (
+    AddNode | UpdateNode | MoveNode | DuplicateNode | RemoveNode | FinishCheckOperation
+)

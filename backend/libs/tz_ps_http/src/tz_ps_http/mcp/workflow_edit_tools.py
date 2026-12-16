@@ -10,7 +10,7 @@ from mcp.types import CallToolResult
 from pydantic import Field, JsonValue
 from tz_ps_models import StorableText
 from tz_ps_workflow import ProjectWorkflows
-from tz_ps_workflow.edits import EditedWorkflow, NodeSlot, SlotField, Source
+from tz_ps_workflow.edits import EditedWorkflow, FinishCheckId, NodeSlot, SlotField, Source
 from tz_ps_workflow.errors import (
     DuplicateStepNameError,
     StepPackageBrokenError,
@@ -30,7 +30,14 @@ from tz_ps_http.mcp.tool_support import (
     raise_refusals_as_tool_errors,
     validate_current_workflow_version,
 )
-from tz_ps_http.mcp.workflow_edit_entries import OperationEntry
+from tz_ps_http.mcp.workflow_edit_entries import (
+    AddedFinishedWhen,
+    AddNodeEntry,
+    MoveTestEntry,
+    OperationEntry,
+    RemoveTestEntry,
+    UpdateTestEntry,
+)
 from tz_ps_http.mcp.workflow_edit_operations import build_operations
 from tz_ps_http.mcp.workflow_write_answers import (
     StoredVersionId,
@@ -61,12 +68,13 @@ _STEP_NOT_AVAILABLE = (
 
 
 class WorkflowEditWrite(WorkflowWrite):
-    """``ids`` holds the id of each node an add_node or a duplicate_node put in, in the order
-    of the operations. ``rewired`` holds each read that changed, as ``{node, read, was,
+    """``ids`` holds, in the order of the operations, the id of each node an add_node or a
+    duplicate_node put in, and ``{loop, index}`` of each finished-when test, as ``form`` holds
+    them. ``rewired`` holds each read that changed, as ``{node, read, was,
     now}``, with ``function`` in place of ``node`` for a function's result, and ``pinned``
     each read the edit wrote out to keep, as ``{node, read, to}``."""
 
-    ids: NotRequired[list[str]]
+    ids: NotRequired[list[str | dict[str, Any]]]
     rewired: NotRequired[list[dict[str, Any]]]
     pinned: NotRequired[list[dict[str, Any]]]
 
@@ -82,9 +90,9 @@ def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
         title: StorableText | None = None,
     ) -> Annotated[CallToolResult, WorkflowEditWrite]:
         """Change nodes of a workflow without sending its whole form: add, update, move,
-        duplicate or remove steps, calls and frames. The operations apply in order to
-        ``expected_version_id``, the version_id you last read, are checked once, and save one
-        version; a refusal of any of them saves nothing.
+        duplicate or remove steps, calls, Ifs, loops and finished-when tests. The operations
+        apply in order to ``expected_version_id``, the version_id you last read, are checked
+        once, and save one version; a refusal of any of them saves nothing.
 
         A node added between two joins the chain: the node below, when it names no input,
         reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
@@ -124,10 +132,20 @@ def _run_and_locate_edit_refusals(edit: Callable[[], EditedWorkflow]) -> EditedW
 
 
 def _build_title(operations: Sequence[OperationEntry]) -> str:
-    counts = Counter(_OPERATION_TITLES[operation.op] for operation in operations)
-    return ", ".join(
-        f"{verb} {count} node{'' if count == 1 else 's'}" for verb, count in counts.items()
+    counts = Counter(
+        (_OPERATION_TITLES[operation.op], "test" if _is_of_a_test(operation) else "node")
+        for operation in operations
     )
+    return ", ".join(
+        f"{verb} {count} {noun}{'' if count == 1 else 's'}"
+        for (verb, noun), count in counts.items()
+    )
+
+
+def _is_of_a_test(operation: OperationEntry) -> bool:
+    if isinstance(operation, AddNodeEntry):
+        return isinstance(operation.node, AddedFinishedWhen)
+    return isinstance(operation, UpdateTestEntry | MoveTestEntry | RemoveTestEntry)
 
 
 def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
@@ -145,7 +163,12 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
         return build_form_read(source.reference, is_in_function=is_in_function)
 
     return {
-        "ids": list(edited.given_ids),
+        "ids": [
+            {"loop": given.loop_id, "index": given.index}
+            if isinstance(given, FinishCheckId)
+            else given
+            for given in edited.given_ids
+        ],
         "rewired": [
             {
                 "function" if read.slot.field is SlotField.RESULT else "node": read.owner,

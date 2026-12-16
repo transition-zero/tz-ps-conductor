@@ -16,7 +16,7 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
-from tz_ps_workflow._edit_operations import EditOperation
+from tz_ps_workflow._edit_operations import EditOperation, FinishCheckId
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._graph_editor import Pin
@@ -149,12 +149,13 @@ class StoredWorkflow:
 
 @dataclass(frozen=True)
 class EditedWorkflow:
-    """``given_ids`` holds the id of each node that an ``AddNode`` or a ``DuplicateNode`` put
-    in, in the order of the operations. ``rewired`` holds each read that another node supplies
-    now, and ``pinned`` each read that the edit wrote out to keep."""
+    """``given_ids`` holds the id of each node and each finished-when test that the edit added
+    and ``stored`` holds, in the order of the operations that added them. ``rewired`` holds
+    each read that another node supplies now, and ``pinned`` each read that the edit wrote out
+    to keep."""
 
     stored: StoredWorkflow
-    given_ids: tuple[str, ...]
+    given_ids: tuple[str | FinishCheckId, ...]
     rewired: tuple[RewiredRead, ...]
     pinned: tuple[Pin, ...]
 

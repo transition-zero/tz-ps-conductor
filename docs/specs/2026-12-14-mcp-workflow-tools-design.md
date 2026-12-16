@@ -253,7 +253,9 @@ HTTP. That is row 8 of the API needs log, not something this epic changes.
   - a for each holds no tests, so a test whose `loop` names a for each, or whose position
     is outside a loop until's body, is refused;
   - an `add_node` of a test answers its `{loop, index}` as the form stands after the whole
-    batch.
+    batch;
+  - a loop until is stored with exactly one test, so an index above 0 names a test only
+    inside a batch that adds one before it removes the other.
 - **A function** is named by its `name`, **an input** by its `name`, and **a parameter**
   by its `name` inside its function's entry.
 - **A position** is exactly one of:
@@ -311,7 +313,8 @@ So a field goes back to reading by position with `clear`, not by setting it to n
 
 A node an agent adds without an `id` gets the id the editor would build: the step's name
 in kebab case, with `-2`, `-3` … when taken (`buildNodeId`'s rule, written once on the
-server). `set_inputs` puts the inputs that have no default first, keeping each part's
+server). An If is `branch`, a loop until `loop` and a for each `each`, as in the editor, and
+a node inside an added frame may leave its `id` out too. `set_inputs` puts the inputs that have no default first, keeping each part's
 order, as the server requires and the editor does.
 
 ### The sources of a read
@@ -456,7 +459,8 @@ committed version is never turned into an error by what follows it.
   `created_at`, from the `StoredWorkflow` or `WorkflowRecord` the library's write
   returned.
 - **`ids`:** for an `edit_workflow`, the id each `add_node` and `duplicate_node` gave, in
-  operation order, and the `{loop, index}` of each test added.
+  operation order, and the `{loop, index}` of each test added. A node or a test that a later
+  operation of the batch removed is left out.
 - **`rewired` and `pinned`,** as above.
 - **`form`:** the form the tool built in memory from the returned `StoredWorkflow`'s graph
   (`build_workflow_form`), when the whole answer fits the response cap. When it does not,

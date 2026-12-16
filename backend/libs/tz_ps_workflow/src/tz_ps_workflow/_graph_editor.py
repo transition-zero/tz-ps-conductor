@@ -5,15 +5,17 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from typing import assert_never, cast
+from typing import cast
 
 from tz_ps_workflow._edit_operations import (
+    AddFinishCheck,
     AddNode,
     After,
     Before,
     DuplicateNode,
     EditOperation,
     End,
+    FinishCheckId,
     FrameBlock,
     MoveNode,
     NodeSlot,
@@ -23,6 +25,7 @@ from tz_ps_workflow._edit_operations import (
     Start,
     UpdateNode,
 )
+from tz_ps_workflow._finish_check_edits import FinishCheckEditor, NewFinishCheck
 from tz_ps_workflow._graph import Step, WorkflowGraph, iterate_graph_steps, iterate_steps
 from tz_ps_workflow._graph_blocks import (
     Items,
@@ -84,7 +87,7 @@ class EditNotes:
     """The id a node had before the edit, to the one it has now, for each node renamed."""
 
     pins: list[Pin] = field(default_factory=list)
-    given_ids: list[str] = field(default_factory=list)
+    given: list[str | NewFinishCheck] = field(default_factory=list)
 
     def record_rename(self, old_id: str, new_id: str, originals: Iterable[str]) -> None:
         names = {old_id: new_id}
@@ -105,7 +108,9 @@ class EditNotes:
             Pin(names.get(pin.step_id, pin.step_id), pin.slot, _rename(pin.to, names))
             for pin in self.pins
         ]
-        self.given_ids = [names.get(given, given) for given in self.given_ids]
+        self.given = [
+            names.get(given, given) if isinstance(given, str) else given for given in self.given
+        ]
 
 
 def _rename(source: Source, names: Names) -> Source:
@@ -120,6 +125,7 @@ class GraphEditor:
     def __init__(self, graph: WorkflowGraph) -> None:
         self.graph = graph
         self.notes = EditNotes()
+        self._checks = FinishCheckEditor()
         self._original_ids = frozenset(step.step_id for step in iterate_graph_steps(graph))
 
     def read_so_far(self) -> WorkflowSoFar:
@@ -138,7 +144,21 @@ class GraphEditor:
             case RemoveNode():
                 self._remove(operation.step_id)
             case _:
-                assert_never(operation)
+                new = NewFinishCheck()
+                self.graph = self._checks.build_graph(self.graph, operation, new)
+                if isinstance(operation, AddFinishCheck):
+                    self.notes.given.append(new)
+
+    def list_given_ids(self) -> list[str | FinishCheckId]:
+        """The id of each node and each test that an operation put in and a later one left."""
+        step_ids = {step.step_id for step in iterate_graph_steps(self.graph)}
+        ids = (
+            self._checks.find_id(given, step_ids)
+            if isinstance(given, NewFinishCheck)
+            else (given if given in step_ids else None)
+            for given in self.notes.given
+        )
+        return [given for given in ids if given is not None]
 
     def _add(self, operation: AddNode) -> None:
         steps = build_open_steps(operation.node._list_steps())
@@ -153,7 +173,7 @@ class GraphEditor:
         held = {held.step_id for held in iterate_steps((step,))}
         self.notes.added |= held
         self.notes.named |= held
-        self.notes.given_ids.append(step.step_id)
+        self.notes.given.append(step.step_id)
 
     def _validate_free_ids(self, step: Step) -> None:
         taken = {held.step_id for held in iterate_graph_steps(self.graph)}
@@ -224,6 +244,7 @@ class GraphEditor:
         self._validate_free_id(new_id, {step.step_id for step in iterate_graph_steps(self.graph)})
         self.graph = build_renamed_graph(self.graph, {old_id: new_id})
         self.notes.record_rename(old_id, new_id, self._original_ids)
+        self._checks.record_rename(old_id, new_id)
 
     def _update_place(self, operation: MoveNode) -> None:
         step = get_step(self.graph, operation.step_id)

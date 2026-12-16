@@ -11,7 +11,7 @@ from tz_ps_workflow._call_arguments import read_call_arguments
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import iterate_condition_sides
-from tz_ps_workflow._edit_operations import NodeSlot, SlotField
+from tz_ps_workflow._edit_operations import FinishCheckField, NodeSlot, SlotField
 from tz_ps_workflow._functions import find_call_input_parameter
 from tz_ps_workflow._graph import (
     CallStep,
@@ -143,8 +143,12 @@ def _iterate_loop_sources(
     yield carry, (build_source(carried, loop.step_id),)
     checks: tuple[FinishCheck, ...] = loop.finish_checks if isinstance(loop, LoopStep) else ()
     for index, check in enumerate(checks):
-        for key, value in (("condition", check.condition), ("value", check.value)):
-            slot = OwnedSlot(loop.step_id, NodeSlot(SlotField.TEST, key, index))
+        parts = (
+            (FinishCheckField.CONDITION, check.condition),
+            (FinishCheckField.VALUE, check.value),
+        )
+        for part, value in parts:
+            slot = OwnedSlot(loop.step_id, NodeSlot(SlotField.TEST, part, index))
             yield slot, _build_sources_of(value, loop.step_id)
 
 

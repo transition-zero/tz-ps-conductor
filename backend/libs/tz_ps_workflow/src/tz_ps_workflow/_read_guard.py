@@ -53,15 +53,18 @@ def _validate_no_read_of_a_removed_node(sources: Sources, notes: EditNotes) -> N
                 refusal = RemovedNodeReadError(
                     f"{_build_owner_text(slot)} reads {build_sources_text((source,))} by name "
                     f"as {build_slot_text(slot.slot)}, and this edit removes "
-                    f"{source.step_id!r}; update {slot.owner!r} to read another node, or "
-                    "remove it too, in the same edit"
+                    f"{source.step_id!r}; update {_build_holder_text(slot)} to read another "
+                    "node, or remove it too, in the same edit"
                 )
                 raise _locate(refusal, slot)
 
 
 def _validate_unnamed_reads(was: Sources, now: Sources, notes: EditNotes) -> None:
     for slot, (before, after) in _iterate_changes(was, now, notes):
-        is_named = slot.owner in notes.named and slot.slot.field is not SlotField.RESULT
+        # Only an operation that names a finished-when test changes what it reads.
+        is_named = slot.slot.field is SlotField.TEST or (
+            slot.owner in notes.named and slot.slot.field is not SlotField.RESULT
+        )
         if is_named or _is_allowed(before, after, notes):
             continue
         refusal = ReadMovedError(
@@ -128,6 +131,12 @@ def _list_held_pins(now: Sources, notes: EditNotes) -> tuple[Pin, ...]:
 def _build_owner_text(slot: OwnedSlot) -> str:
     kind = "function" if slot.slot.field is SlotField.RESULT else "node"
     return f"the {kind} {slot.owner!r}"
+
+
+def _build_holder_text(slot: OwnedSlot) -> str:
+    if slot.slot.field is SlotField.TEST:
+        return f"test {slot.slot.index} of {slot.owner!r}"
+    return repr(slot.owner)
 
 
 def _locate[E: RemovedNodeReadError | ReadMovedError](refusal: E, slot: OwnedSlot) -> E:
