@@ -263,8 +263,8 @@ class AddFunctionEntry(_Entry):
 
 class UpdateFunctionEntry(_Entry):
     """``new_name`` renames the function in every call. ``parameters`` is the whole list, in
-    order, and a parameter it leaves out goes from each call too. ``result`` is what the
-    function gives back; the node operations edit its steps."""
+    order, and a parameter it leaves out goes from each call too, with what the call gave it.
+    ``result`` is what the function gives back; the node operations edit its steps."""
 
     op: Literal["update_function"]
     name: str

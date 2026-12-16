@@ -295,7 +295,9 @@ def _(mcp_context: McpContext, workflow: str, project: str, capacity_mw: int) ->
     form = read["form"]
     [step_id] = [node["id"] for node in form["steps"] if node["id"] not in ("load", "save")]
     network = {"name": "net", "type": "Network"}
-    capacity = {"name": "capacity_mw", "type": "float", "default": capacity_mw}
+    # With no default, so a call that loses its argument is refused.
+    parameter = {"name": "capacity_mw", "type": "float"}
+    capacity = {**parameter, "default": capacity_mw}
     given = {"capacity_mw": {"$var": "capacity_mw"}}
     reads_capacity = {"p_nom": {"$set": {"$param": "capacity_mw"}}}
     _call(
@@ -310,7 +312,7 @@ def _(mcp_context: McpContext, workflow: str, project: str, capacity_mw: int) ->
                 {
                     "op": "add_function",
                     "name": "set-capacity",
-                    "parameters": [network, capacity],
+                    "parameters": [network, parameter],
                     "result": {"$param": "net"},
                 },
                 {

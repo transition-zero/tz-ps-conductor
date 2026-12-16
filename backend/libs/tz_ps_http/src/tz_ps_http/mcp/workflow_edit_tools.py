@@ -88,11 +88,13 @@ class WorkflowEditWrite(WorkflowWrite):
     ``function`` in place of ``node`` for a function's result. Null is an end that no node and
     no input supplies. An end holds ``loop`` or ``function`` beside the read where both ends
     read the same otherwise. ``pinned`` holds each input the edit wrote out, as ``{node, read,
-    to}``."""
+    to}``. ``dropped`` holds each plain value that a call gave a parameter that the edit
+    removed, as ``{node, parameter, value}``, and is left out when there is none."""
 
     ids: NotRequired[list[str | dict[str, Any]]]
     rewired: NotRequired[list[dict[str, Any]]]
     pinned: NotRequired[list[dict[str, Any]]]
+    dropped: NotRequired[list[dict[str, Any]]]
 
 
 def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
@@ -114,7 +116,8 @@ def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
         A node added between two joins the chain: the node below, when it names no input,
         reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
         removed node leaves its readers what it read. A rename is written in every read.
-        Check ``rewired``, which names every read that changed.
+        Check ``rewired``, which names every read that changed, and ``dropped``, which names
+        each plain value that went with a parameter you removed.
         """
         with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
             validate_the_receipt_fits(cap, workflow)
@@ -176,6 +179,14 @@ def _is_of_a_test(operation: OperationEntry) -> bool:
 
 
 def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
+    dropped = [
+        {
+            "node": value.step_id,
+            "parameter": value.parameter,
+            "value": build_form_read(value.value, is_in_function=False),
+        }
+        for value in edited.dropped
+    ]
     return {
         "ids": [
             {"loop": given.loop_id, "index": given.index}
@@ -199,6 +210,7 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
             }
             for pin in edited.pinned
         ],
+        **({"dropped": dropped} if dropped else {}),
     }
 
 

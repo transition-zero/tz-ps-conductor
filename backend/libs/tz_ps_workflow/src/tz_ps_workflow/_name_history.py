@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._reference_names import Names
@@ -84,9 +84,29 @@ class NameHistory:
         )
 
 
+def build_names_with_removed_marked(names: Names) -> Names:
+    """A read of what is gone takes a name that no later definition can have."""
+    return replace(
+        names,
+        variables=_build_marked(names.variables),
+        parameters={
+            function_name: _build_marked(parameters)
+            for function_name, parameters in names.parameters.items()
+        },
+    )
+
+
+def _build_marked(renames: Mapping[str, str | None]) -> dict[str, str]:
+    return {name: now or _build_removed_name(name) for name, now in renames.items()}
+
+
+def _build_removed_name(name: str) -> str:
+    return f"{name} (removed)"
+
+
 def _build_shown(renames: _Renames, taken: Collection[str]) -> dict[str, str]:
     return {
-        original: now or (f"{original} (removed)" if original in taken else original)
+        original: now or (_build_removed_name(original) if original in taken else original)
         for original, now in renames.items()
     }
 

@@ -3,12 +3,13 @@ nodes around it, which ``_read_guard`` judges once the last is applied."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import cast
 
 from tz_ps_workflow._definition_edits import (
     DefinitionChange,
+    DroppedValue,
     build_function_change,
     build_function_removal,
     build_variables_change,
@@ -32,6 +33,7 @@ from tz_ps_workflow._edit_operations import (
     RemoveFunction,
     RemoveNode,
     SetVariables,
+    SlotField,
     Start,
     UpdateFunction,
     UpdateNode,
@@ -40,12 +42,22 @@ from tz_ps_workflow._expected_reads import (
     ExpectedReads,
     SlotsNow,
     Taken,
+    build_call_slot,
     build_renamed_source,
     build_slots_now,
+    get_parameter_name,
 )
 from tz_ps_workflow._finish_check_edits import FinishCheckEditor, NewFinishCheck
-from tz_ps_workflow._functions import build_function_graph
-from tz_ps_workflow._graph import LoopStep, Step, WorkflowGraph, iterate_graph_steps, iterate_steps
+from tz_ps_workflow._functions import build_function_graph, find_call_input_parameter
+from tz_ps_workflow._graph import (
+    CallStep,
+    FunctionDefinition,
+    LoopStep,
+    Step,
+    WorkflowGraph,
+    iterate_graph_steps,
+    iterate_steps,
+)
 from tz_ps_workflow._graph_blocks import (
     Items,
     Place,
@@ -68,7 +80,7 @@ from tz_ps_workflow._kept_reads import (
 )
 from tz_ps_workflow._name_history import NameHistory
 from tz_ps_workflow._node_values import build_step_with_values, normalise_slot
-from tz_ps_workflow._open_graph import build_bound_graph, build_open_steps, is_by_position
+from tz_ps_workflow._open_graph import build_bound_graph, build_open_steps
 from tz_ps_workflow._read_sources import (
     PlainValue,
     Scope,
@@ -137,6 +149,10 @@ class EditNotes:
     named: set[str] = field(default_factory=set)
     """The nodes whose reads an operation states, which the guard does not judge."""
 
+    given_inputs: set[str] = field(default_factory=set)
+    """The calls whose input, or whose function, an operation states for the function as it is
+    now."""
+
     given_results: set[str] = field(default_factory=set)
     """The functions whose result an operation states."""
 
@@ -153,6 +169,7 @@ class EditNotes:
     again when a node is put directly above it."""
 
     given: list[str | NewFinishCheck] = field(default_factory=list)
+    dropped: list[DroppedValue] = field(default_factory=list)
 
     @classmethod
     def build(cls, graph: WorkflowGraph) -> EditNotes:
@@ -169,13 +186,17 @@ class EditNotes:
             original = old_id
         if original is not None:
             self.new_ids[original] = new_id
-        for ids in (self.named, self.added):
+        for ids in (self.named, self.added, self.given_inputs):
             if old_id in ids:
                 ids.remove(old_id)
                 ids.add(new_id)
         self.bridged = {(names.get(step_id, step_id), slot) for step_id, slot in self.bridged}
         self.given = [
             names.get(given, given) if isinstance(given, str) else given for given in self.given
+        ]
+        self.dropped = [
+            replace(value, step_id=names.get(value.step_id, value.step_id))
+            for value in self.dropped
         ]
         self._update_names(Names(names), graph)
 
@@ -206,6 +227,22 @@ class EditNotes:
 
     def build_slots_now(self, graph: WorkflowGraph) -> SlotsNow:
         return build_slots_now(self.before, graph, self.definitions, self.build_names(graph))
+
+    def update_pin_slots(
+        self, names: Names, before: FunctionDefinition, graph: WorkflowGraph
+    ) -> None:
+        """Once an operation has led ``before`` to the function that ``graph`` holds. A pin goes
+        with the parameter that it feeds, and one in an argument is no read by position."""
+        after = get_function_named(graph, names.functions.get(before.name) or before.name)
+        renames = names.parameters.get(before.name, {})
+        pins: dict[NodeRead, Pin] = {}
+        for read, pin in self.pins.items():
+            slot = _find_slot_now(pin, before, after, renames, graph)
+            if slot != pin.slot:
+                self.bridged.discard(read)
+            if slot is not None:
+                pins[pin.step_id, slot] = replace(pin, slot=slot)
+        self.pins = pins
 
     def discard_pins(self, reads: Iterable[NodeRead]) -> None:
         for read in reads:
@@ -262,6 +299,11 @@ class GraphEditor:
         )
         return [given for given in ids if given is not None]
 
+    def list_dropped_values(self) -> list[DroppedValue]:
+        """Those of each call that the edit leaves."""
+        step_ids = {step.step_id for step in iterate_graph_steps(self.graph)}
+        return [value for value in self.notes.dropped if value.step_id in step_ids]
+
     def _update_definitions(self, change: DefinitionChange) -> None:
         self.graph = change.graph
         self.notes.record_definitions(change.names, change.graph)
@@ -276,17 +318,18 @@ class GraphEditor:
         self._record_new_nodes(steps)
 
     def _update_function(self, operation: UpdateFunction) -> None:
-        self._update_definitions(
-            build_function_change(self.graph, operation, self.notes.definitions)
-        )
-        # The change can take the input of a call away, and what the edit wrote there with it.
-        self.notes.discard_pins(
-            [
-                read
-                for read in self.notes.pins
-                if is_by_position(get_input_value(get_step(self.graph, read[0])))
-            ]
-        )
+        before = get_function_named(self.graph, operation.name)
+        change = build_function_change(self.graph, operation, self.notes.definitions)
+        self._update_definitions(change)
+        self.notes.update_pin_slots(change.names, before, change.graph)
+        self.notes.dropped.extend(change.dropped)
+        for call_id, written in change.moved_inputs.items():
+            self.notes.given_inputs.discard(call_id)
+            if written is not None:
+                parameter, reference = written
+                scope = self._build_scope(get_place(self.graph, call_id).block)
+                read = (call_id, NodeSlot(SlotField.ARGUMENT, parameter))
+                self._record_pins((read,), build_source(reference, scope))
         if operation.result is not None:
             self.notes.given_results.add(operation.new_name or operation.name)
 
@@ -406,6 +449,8 @@ class GraphEditor:
         self.notes.discard_pins((operation.step_id, slot) for slot in slots)
         if slots:
             self.notes.named.add(operation.step_id)
+        if any(slot.field in (SlotField.INPUT, SlotField.FUNCTION) for slot in slots):
+            self.notes.given_inputs.add(operation.step_id)
         if operation.new_id is not None and operation.new_id != operation.step_id:
             self._rename(operation.step_id, operation.new_id)
 
@@ -525,6 +570,27 @@ class GraphEditor:
 
     def _set_items(self, place: Place, items: Items) -> None:
         self.graph = build_graph_with_block(self.graph, place.block, items)
+
+
+def _find_slot_now(
+    pin: Pin,
+    before: FunctionDefinition,
+    after: FunctionDefinition,
+    renames: Mapping[str, str | None],
+    graph: WorkflowGraph,
+) -> NodeSlot | None:
+    """None for a pin in a parameter that is gone."""
+    call = get_step(graph, pin.step_id)
+    is_input = pin.slot.field is SlotField.INPUT
+    if (
+        not isinstance(call, CallStep)
+        or call.function_name != after.name
+        or (is_input and find_call_input_parameter(before) is None)
+    ):
+        return pin.slot
+    old_name = get_parameter_name(before, pin.slot)
+    name = renames.get(old_name, old_name)
+    return None if name is None else build_call_slot(after, name)
 
 
 def _find_anchor(position: Position) -> str | None:

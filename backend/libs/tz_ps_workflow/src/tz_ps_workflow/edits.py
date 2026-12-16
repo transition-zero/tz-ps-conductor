@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from tz_ps_workflow._blocks import Branch
+from tz_ps_workflow._definition_edits import DroppedValue
 from tz_ps_workflow._edit_operations import (
     AddFinishCheck,
     AddFunction,
@@ -47,6 +48,7 @@ __all__ = [
     "Block",
     "Branch",
     "BuildOperation",
+    "DroppedValue",
     "DuplicateNode",
     "EditOperation",
     "EditedWorkflow",

@@ -9,7 +9,7 @@ from typing import TypeAlias, cast
 from tz_ps_workflow._edit_operations import NodeSlot, SlotField
 from tz_ps_workflow._functions import find_call_input_parameter
 from tz_ps_workflow._graph import CallStep, FunctionDefinition, WorkflowGraph, iterate_graph_steps
-from tz_ps_workflow._name_history import NameHistory
+from tz_ps_workflow._name_history import NameHistory, build_names_with_removed_marked
 from tz_ps_workflow._read_sources import OwnedSlot, PlainValue, Source, Sources, build_sources
 from tz_ps_workflow._reference_names import Names
 from tz_ps_workflow._references import Output
@@ -59,8 +59,9 @@ class ExpectedReads:
     def record_names(self, names: Names, slots: SlotsNow) -> None:
         """``names`` leads from the names before the last operation to those after it."""
         self._slots = slots
+        marked = build_names_with_removed_marked(names)
         self._expected = {
-            slot: tuple(build_renamed_source(held, names) for held in expected)
+            slot: tuple(build_renamed_source(held, marked) for held in expected)
             for slot, expected in self._expected.items()
         }
 
@@ -108,11 +109,11 @@ def build_slots_now(
         if function is None or now is None or names.functions.get(function.name) != now.name:
             slots[slot] = SlotNow(OwnedSlot(owner, slot.slot))
             continue
-        name = history.find_parameter(function.name, _get_parameter_name(function, slot.slot))
+        name = history.find_parameter(function.name, get_parameter_name(function, slot.slot))
         slots[slot] = (
             SlotNow(OwnedSlot(owner, slot.slot), is_gone=True)
             if name is None
-            else SlotNow(OwnedSlot(owner, _build_call_slot(now, name)))
+            else SlotNow(OwnedSlot(owner, build_call_slot(now, name)))
         )
     return slots
 
@@ -126,14 +127,14 @@ def _list_called(graph: WorkflowGraph) -> dict[str, FunctionDefinition | None]:
     }
 
 
-def _get_parameter_name(function: FunctionDefinition, slot: NodeSlot) -> str:
+def get_parameter_name(function: FunctionDefinition, slot: NodeSlot) -> str:
     """Only a call of a function that takes a network first has an input."""
     if slot.field is SlotField.INPUT:
         return function.parameters[0].name
     return cast(str, slot.key)
 
 
-def _build_call_slot(function: FunctionDefinition, name: str) -> NodeSlot:
+def build_call_slot(function: FunctionDefinition, name: str) -> NodeSlot:
     taken = find_call_input_parameter(function)
     is_input = taken is not None and taken.name == name
     return NodeSlot(SlotField.INPUT) if is_input else NodeSlot(SlotField.ARGUMENT, name)

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from tz_ps_workflow._definition_edits import DroppedValue
 from tz_ps_workflow._edit_operations import EditOperation, FinishCheckId
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._graph_editor import GraphEditor
@@ -18,6 +19,7 @@ class WorkflowEdit:
     workflow: Workflow
     given_ids: tuple[str | FinishCheckId, ...]
     reads: ReadChanges
+    dropped: tuple[DroppedValue, ...]
 
 
 def build_edited_workflow(
@@ -30,4 +32,6 @@ def build_edited_workflow(
         editor.run(operation(editor.read_so_far()) if callable(operation) else operation)
     reads = build_read_changes(editor.graph, editor.notes)
     workflow = build_workflow(build_bound_graph(editor.graph))
-    return WorkflowEdit(workflow, tuple(editor.list_given_ids()), reads)
+    return WorkflowEdit(
+        workflow, tuple(editor.list_given_ids()), reads, tuple(editor.list_dropped_values())
+    )

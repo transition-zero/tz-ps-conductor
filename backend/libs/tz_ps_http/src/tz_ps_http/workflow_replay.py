@@ -1238,8 +1238,8 @@ class GraphReplay:
     @classmethod
     def build(cls, graph: WorkflowGraph, function: FunctionDefinition | None) -> GraphReplay:
         catalog = _StepCatalog.build(is_of_an_edit=True)
-        # An operation can leave a function before one that it calls.
-        for held in list_functions_in_call_order(graph):
+        # An operation can leave a function before one that it calls, or in a cycle of calls.
+        for held in list_functions_in_call_order(graph, allows_cycles=True):
             parameters = {parameter.name: parameter.value_type for parameter in held.parameters}
             with catalog.set_function_scope(parameters):
                 _record_outputs(catalog, held.steps, next(iter(parameters.values()), None))
@@ -1298,7 +1298,7 @@ class GraphReplay:
         for index, variable in enumerate(variables):
             alone = Workflow(workflow_name)
             _add_variable(alone, variable, self.catalog, f"{place}.{index}")
-            built.extend(alone._graph.variables)
+            built.extend(alone.variables)
         return tuple(built)
 
     def build_parameters(
@@ -1306,7 +1306,7 @@ class GraphReplay:
     ) -> tuple[Variable, ...]:
         body = FunctionBody()
         _add_parameters(body, parameters, self.catalog, place)
-        return body._parameters
+        return body.parameters
 
     def build_function(self, function: WorkflowFunction, place: str) -> FunctionBody:
         self.validate_function_name(function.name, f"{place}.name")

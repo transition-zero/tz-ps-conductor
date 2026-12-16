@@ -23,6 +23,7 @@ from tz_ps_workflow.edits import (
     AddNode,
     Before,
     Branch,
+    DroppedValue,
     End,
     FinishCheckField,
     FinishCheckId,
@@ -243,3 +244,35 @@ def test_an_edit_sets_the_variables_and_the_functions_of_a_workflow(
     assert edited.given_ids == ("first",)
     read = RewiredRead("save", _INPUT, Source(Output("raise")), Source(Output("first")))
     assert edited.rewired == (read,)
+
+
+def test_an_edit_answers_the_plain_value_that_goes_with_a_parameter(
+    workflows: ProjectWorkflows,
+) -> None:
+    # Arrange
+    body = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("cost", float, default=10.0)
+        .set_result(Var("net"))
+    )
+    built = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("top-up", body)
+        .add_step("load", load, Var("base"))
+        .add_call("first", "top-up", cost=40.0)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = workflows.add(built, title="First")
+
+    # Act
+    edited = workflows.edit(
+        _NAME,
+        [UpdateFunction("top-up", parameters=(Variable("net", Network),))],
+        expected_version_id=stored.version.version_id,
+        title="Take the cost out",
+    )
+
+    # Assert
+    assert edited.dropped == (DroppedValue("first", "cost", 40.0),)

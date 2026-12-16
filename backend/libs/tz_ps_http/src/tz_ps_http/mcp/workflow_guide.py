@@ -324,11 +324,23 @@ The operations on inputs and functions stand in the same list:
   by its `id`.
 - `remove_function`: `{{"op": "remove_function", "name": ...}}`, once no call uses it.
 
-To give a function a required parameter, send update_function and, in the same edit, an
-update_node with the argument for each call. Where the edit changes which parameter takes
-the network first, do the same for each call that does not give that one by name. A removed
-input or parameter that something still reads is refused: update its reader in the same
-edit. A function's `result` reads a node by name, so to remove that node, set another
+Put `set_inputs` and `update_function` before the operations that give values to what they
+add or change, because a value is read by the type that its parameter has at that point. To
+give a function a required parameter, send update_function and then, in the same edit, an
+update_node with the argument for each call.
+
+A parameter that changes its place keeps what each call gives it, so a call needs no update: a
+network that the call read by position is written as its argument, and `pinned` names it. A
+first node of the function that names no input reads the parameter that is first, so name its
+input where that parameter changes. A call gives a new first `Network` parameter nothing until
+you say so: set or clear the call's `input`, or give the parameter by name, after the
+update_function.
+
+A removed input or parameter that something still reads is refused: update its reader in the
+same edit, or send `renamed_from` if you renamed it. A definition does not take the name of a
+removed one that is still read. A removed parameter takes what each call gave it: `rewired`
+names each read that goes and `dropped` each plain value. Functions cannot call each other in
+a circle. A function's `result` reads a node by name, so to remove that node, set another
 `result` with update_function in the same edit.
 
 What an edit does to the reads around it:
@@ -353,8 +365,10 @@ The answer's `rewired` names each read that changed, with what it `was` and is `
 is a side that reads no node and no input. Where both sides would read the same, such as the
 `$loop_input` of two loops, each also names its `loop` or its `function`. A read of a
 removed input or parameter whose name another one now has is written `"<name> (removed)"`.
-`pinned` names each input the edit wrote out, with the read or the plain value it wrote. A
-loop's `carry` is what each pass passes on, and an If's `branch` what it gives out.
+`pinned` names each input the edit wrote out, with the read or the plain value it wrote.
+`dropped` names each plain value that a call gave a parameter you removed, as `{{"node",
+"parameter", "value"}}`, and is left out when there is none. A loop's `carry` is what each
+pass passes on, and an If's `branch` what it gives out.
 restore_workflow_version undoes an edit.
 
 ## Running a workflow

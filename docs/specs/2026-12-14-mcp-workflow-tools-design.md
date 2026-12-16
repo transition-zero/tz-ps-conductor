@@ -398,7 +398,8 @@ the source it had before, after any rename the batch made, unless:
 Anything else is refused, naming the node, the slot, and what it read before and would
 read after. "A node the batch did not name" means no operation names its id; a node that
 an operation names, adds, moves or removes is the agent's stated intent, and the guard
-does not judge it.
+does not judge it. One read is judged in a named node too: the network that a call starts to
+give a parameter it gave none, under "Inputs and functions".
 
 **Every changed read is reported,** for named nodes too: `rewired`, a list of `{node,
 read, was, now}`, where `read` names the slot (`"input"`, `{"keyword": "limit"}`,
@@ -408,8 +409,10 @@ where no node and no input supplies the read. `$param` and `$loop_input` name no
 no loop, so where both ends would be written alike, each also holds `function` or `loop`: a
 step moved from one loop to another reads `{"$loop_input": {}, "loop": "a"}` and then
 `{"$loop_input": {}, "loop": "b"}`. A read that a node gains or loses, such as a call's
-argument set for the first time, is reported too. A pin is reported in `pinned`, a list of
-`{node, read, to}`, when the stored workflow writes it out. An agent that did not mean a
+argument set for the first time, is reported too. Where a removed parameter's slot now feeds
+another parameter, the read that went and the one that came are two entries, each with a null
+end. A pin is reported in `pinned`, a list of `{node, read, to}`, when the stored workflow
+writes it out, at the parameter that it feeds by the end of the batch. An agent that did not mean a
 rewire reads it there and restores the version.
 
 **An operation that sets nothing names nothing.** An `update_node` with no `set` and no
@@ -475,20 +478,28 @@ the definition of its name, or adds one; a definition that no entry keeps is rem
 - **A read of a removed input or parameter is refused,** by name or by position, in a node,
   a test or a function's result. It is judged at the end of the batch, as a read of a removed
   node is, so the operation that updates the reader can stand before or after.
+  The refusal also says to send `renamed_from` if the definition was renamed, because a client
+  that points the reader elsewhere instead loses what each call gave.
 - **A removed parameter takes what each call gave it,** as the editor does. That is also so
   of a network a call gave as its `input`, which never goes to the parameter that is now
-  first. `rewired` reports each read that goes, with `now` null; a plain value is no read,
-  so nothing reports it.
+  first. `rewired` reports each read that goes, with `now` null. `dropped` reports each plain
+  value, which is no read (**new in rung 6, for the owner to confirm**).
 - **A parameter that only moves keeps what each call gave it.** Where it no longer takes the
-  network first, a call's `input` becomes its argument.
-- **A renamed definition does not take the name of a removed one that is still read.** The
-  reader would read the other definition with nothing in `rewired` to show it. The refusal
+  network first, a call's `input` becomes its argument. A call that read that network by
+  position gets it written as the argument, from the node that stood above the call before the
+  operation, and `pinned` reports it.
+- **No other definition takes the name of a removed one that is still read,** renamed to it or
+  added under it, also in a later operation. The reader would read the other definition
+  without being asked to. The refusal
   asks for the reader's update in an operation before. Once the batch has updated that
   reader, `rewired` writes the old name as `"<name> (removed)"`, because the plain name now
   means the other definition.
-- **A call that the batch does not name never starts to give a network,** or another one. Where
-  the first `Network` parameter changes, each call that does not give the new first one by
-  name therefore needs an operation of its own in the batch.
+- **A call never starts to give a network that no operation asks for.** Where a new parameter
+  takes the network first, each call that does not give it by name needs an operation that sets
+  or clears its `input`, after the one that changes the function. An operation that names the
+  call for another field, such as a cost, does not excuse it.
+- **Functions that call each other are refused as that,** at the end of the batch, with the
+  calls that close the circle.
 - **`remove_function` is judged in its turn:** no call may use the function when the batch
   reaches it.
 - **A function's result is a read by name.** To remove the node it reads, set the `result`
@@ -520,6 +531,11 @@ committed version is never turned into an error by what follows it.
   listed while it is in that loop, and is once an operation moves it to another. The nodes
   inside an added frame or function are in the form alone.
 - **`rewired` and `pinned`,** as above.
+- **`dropped`:** a list of `{node, parameter, value}`, for each plain value that a call gave a
+  parameter that the batch removed, with `value` as the form writes it. `node` is the id the
+  call has now, and `parameter` the name the parameter had when it was removed. It is left out
+  when there is none, and gives way to the response cap with `rewired`. **New in rung 6, for
+  the owner to confirm.**
 - **`form`:** the form the tool built in memory from the returned `StoredWorkflow`'s graph
   (`build_workflow_form`), when the whole answer fits the response cap. When it does not,
   or the conversion fails, the answer holds `form_omitted: true` (with `form_reason` for a
@@ -742,7 +758,7 @@ what the run store holds.
   `tz_ps_workflow`, `ProjectWorkflows.edit(name, operations, *, expected_version_id,
   title)`, over the library's own graph and its binding of a by-position read. It applies
   the operations, works out the sources, pins and guards, runs the check, saves, and
-  returns the stored workflow with the new ids, `rewired` and `pinned`. The operations are
+  returns the stored workflow with the new ids, `rewired`, `pinned` and `dropped`. The operations are
   library types in library terms (node ids, positions, the library's values). The MCP
   tool translates each JSON entry into one, building its values with
   `workflow_replay.py`'s value builders, and turns the returned graph into a form with
@@ -991,6 +1007,11 @@ built on the option marked **(drafts)**.
       form's JSON Schema in each write tool's input (drafts).**
     - B. The JSON Schema alone. Its values are `JsonValue`, so it says nothing of the
       markers.
+18. **The plain value a call gave a parameter that an edit removes.** Rung 6. New, **for the
+    owner to confirm.**
+    - **A. The value goes and the answer names it in `dropped` (drafts).** `rewired` holds
+      reads alone, and a plain value is none.
+    - B. The edit is refused until an operation clears each argument.
 
 ### Claude's calls
 
