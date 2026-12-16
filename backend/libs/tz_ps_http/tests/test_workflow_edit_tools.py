@@ -2896,7 +2896,7 @@ def test_a_copy_put_where_its_read_means_another_value_is_refused_until_the_edit
 
     # Act
     refused = _edit(call_tool, stored, copy)
-    renamed = _edit(call_tool, stored, copy, _build_rename("first-2", "again"))
+    renamed = _edit(call_tool, stored, copy, _build_rename("first-2", "the-copy"))
     beside = _edit(call_tool, stored, copy, update)
 
     # Assert
@@ -2910,7 +2910,7 @@ def test_a_copy_put_where_its_read_means_another_value_is_refused_until_the_edit
             "update 'first-2' in the same edit to name what it reads"
         )
     )
-    assert "'again' would read 'work' as its input where the node that it copies" in _read_text(
+    assert "'the-copy' would read 'work' as its input where the node that it copies" in _read_text(
         renamed
     )
     assert "first-2" in str(_read_answer(beside)["form"])
