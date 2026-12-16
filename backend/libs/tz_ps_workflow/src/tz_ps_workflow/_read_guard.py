@@ -1,4 +1,4 @@
-"""Judge what an edit did to the reads of the nodes it does not name."""
+"""Judge what an edit did to the reads of the workflow, and report it."""
 
 from __future__ import annotations
 
@@ -7,13 +7,20 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import TypeAlias
 
+from tz_ps_workflow._bridges import build_reader_slot
 from tz_ps_workflow._edit_operations import NodeSlot, SlotField
 from tz_ps_workflow._graph import WorkflowGraph, iterate_graph_steps
 from tz_ps_workflow._graph_editor import EditNotes, Pin
 from tz_ps_workflow._open_graph import build_bound_graph
 from tz_ps_workflow._read_remedies import build_moved_read_remedy, build_removed_read_remedy
-from tz_ps_workflow._read_sources import OwnedSlot, PlainValue, Source, build_sources
-from tz_ps_workflow._reader_pins import is_given_by_place
+from tz_ps_workflow._read_sources import (
+    OwnedSlot,
+    PlainValue,
+    Source,
+    Sources,
+    build_sources,
+)
+from tz_ps_workflow._reader_pins import find_held_input, is_given_by_place
 from tz_ps_workflow._reference_names import build_renamed_graph
 from tz_ps_workflow._source_text import build_slot_text, build_sources_text
 from tz_ps_workflow.errors import ReadMovedError, RemovedNodeReadError
@@ -41,11 +48,18 @@ class ReadChanges:
 def build_read_changes(
     before: WorkflowGraph, after: WorkflowGraph, notes: EditNotes
 ) -> ReadChanges:
-    """Both graphs are open. Refuses a read of a removed node, and a read that the edit would
-    move in a node it does not name."""
+    """Both graphs are open, and ``after`` holds what the bridges gave. Refuses a read of a
+    removed node, and a read whose node left it an input that it cannot hold, or none."""
     _validate_no_read_of_a_removed_node(after, notes)
-    changes = _build_changes(build_renamed_graph(before, notes.new_ids), after, notes.added)
-    _validate_unnamed_reads(changes, after, notes)
+    renamed = build_renamed_graph(before, notes.new_ids)
+    was, now = build_sources(build_bound_graph(renamed)), build_sources(build_bound_graph(after))
+    by_position = {
+        step.step_id
+        for step in iterate_graph_steps(renamed)
+        if find_held_input(renamed, step) is None
+    }
+    _validate_every_bridge_is_held(was, now, after, notes, by_position)
+    changes = _build_changes(renamed, after, was, now, notes.added)
     return ReadChanges(tuple(_iterate_rewired(changes)), _list_held_pins(after, notes))
 
 
@@ -61,17 +75,25 @@ def _validate_no_read_of_a_removed_node(graph: WorkflowGraph, notes: EditNotes) 
                 raise _locate(refusal, slot)
 
 
-def _validate_unnamed_reads(changes: _Changes, graph: WorkflowGraph, notes: EditNotes) -> None:
-    for slot, (was, now) in changes.items():
-        is_named = slot.owner in notes.named and slot.slot.field is not SlotField.RESULT
-        pin = notes.pins.get((slot.owner, slot.slot))
-        if is_named or notes.expected.is_met(slot, now, None if pin is None else pin.to):
+def _validate_every_bridge_is_held(
+    was: Sources, now: Sources, graph: WorkflowGraph, notes: EditNotes, by_position: set[str]
+) -> None:
+    """``by_position`` holds each node that named no input before the edit. A node that held a
+    plain value there read nothing either."""
+    for slot in (build_reader_slot(graph, reader) for reader in notes.bridges):
+        read, reads = was.get(slot, ()), now.get(slot, ())
+        if read == reads and (read or slot.owner in by_position):
+            # The node that left came in this edit too, so the read is as it was.
             continue
+        moved = f"{_build_owner_text(slot)} would read {build_sources_text(reads)} as "
+        moved += build_slot_text(slot.slot)
+        if slot.owner in notes.named:
+            why = "in place of a node that left, and no operation says what it reads instead"
+        else:
+            why = f"where it read {build_sources_text(read)}, and no operation names it"
         refusal = ReadMovedError(
-            f"{_build_owner_text(slot)} would read {build_sources_text(now)} as "
-            f"{build_slot_text(slot.slot)} where it read {build_sources_text(was)}, and no "
-            f"operation names it; {build_moved_read_remedy(graph, slot)}, or leave the nodes "
-            "that it reads in place"
+            f"{moved} {why}; {build_moved_read_remedy(graph, slot)}, or leave the nodes that it "
+            "reads in place"
         )
         raise _locate(refusal, slot)
 
@@ -83,10 +105,11 @@ def _iterate_rewired(changes: _Changes) -> Iterator[RewiredRead]:
                 yield RewiredRead(slot.owner, slot.slot, old, new)
 
 
-def _build_changes(before: WorkflowGraph, after: WorkflowGraph, added: set[str]) -> _Changes:
+def _build_changes(
+    before: WorkflowGraph, after: WorkflowGraph, was: Sources, now: Sources, added: set[str]
+) -> _Changes:
     """Each read that changed of a node that stands both before and after the edit, also of one
     that read nothing on one side."""
-    was, now = build_sources(build_bound_graph(before)), build_sources(build_bound_graph(after))
     nodes = (_list_ids(before) & _list_ids(after)) - added
     functions = {held.name for held in before.functions} & {held.name for held in after.functions}
     return {

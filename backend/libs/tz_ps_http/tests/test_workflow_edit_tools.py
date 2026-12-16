@@ -1789,3 +1789,609 @@ def test_a_node_whose_input_is_null_leaves_the_node_below_the_null_as_the_first_
     assert answer["rewired"] == [
         {"node": "second", "read": "input", "was": _build_read("first"), "now": None}
     ]
+
+
+def _build_removal(node_id: str) -> dict[str, Any]:
+    return {"op": "remove_node", "id": node_id}
+
+
+def _build_move(node_id: str, **position: Any) -> dict[str, Any]:
+    return {"op": "move_node", "id": node_id, "position": position}
+
+
+def _build_objective_add(
+    node_id: str, *, readers: str = "follow", **position: Any
+) -> dict[str, Any]:
+    node = {
+        "kind": "step",
+        "step": "testing.carry_objective",
+        "id": node_id,
+        "keywords": {"amount": 1},
+    }
+    return {"op": "add_node", "node": node, "position": position, "readers": readers}
+
+
+def _read_rewired(answer: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
+    return {read["node"]: (read["was"], read["now"]) for read in answer["rewired"]}
+
+
+def _build_chain(steps: Any, *nodes: str) -> Workflow:
+    """A node whose id starts with ``aside`` takes no input. The first of the others names its
+    own, and each one after it reads by position."""
+    workflow = Workflow(_NAME)
+    given: tuple[float, ...] = (9.0,)
+    for node in nodes:
+        if node.startswith("aside"):
+            workflow.add_step(node, steps.build_amount, amount=3.0)
+        else:
+            workflow.add_step(node, read_objective, *given, amount=2.0)
+            given = ()
+    return workflow
+
+
+def _list_orders(*operations: Any) -> list[Any]:
+    """The operations, in both orders, as the cases of a test."""
+    return [
+        pytest.param(list(operations), id="in-order"),
+        pytest.param(list(reversed(operations)), id="reversed"),
+    ]
+
+
+@pytest.mark.parametrize("value", [7.0, None], ids=["literal", "null"])
+@pytest.mark.parametrize("order", [("aside", "first"), ("first", "aside")], ids="-".join)
+@pytest.mark.parametrize("leave", ["remove", "move"])
+def test_a_plain_value_is_not_handed_past_a_node_that_takes_no_input(
+    call_tool: CallTool,
+    other_input_steps: Any,
+    value: float | None,
+    order: tuple[str, str],
+    leave: str,
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow(_NAME)
+        .add_step("base", read_objective, 9.0, amount=2.0)
+        .add_step("first", read_objective, value, amount=2.0)
+        .add_step("aside", other_input_steps.build_amount, amount=3.0)
+        .add_step("coal", read_objective, amount=2.0)
+    )
+    stored = _store(workflow)
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        *(
+            _build_removal(node) if leave == "remove" else _build_move(node, after="coal")
+            for node in order
+        ),
+    )
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'coal' would read 'base' as its input where it read 'aside', and no operation "
+        "names it; update 'coal' in the same edit to name what it reads"
+    )
+
+
+def _build_pick(steps: Any, *, is_named: bool) -> Workflow:
+    """An If that takes nothing from ``aside`` above it: each branch starts with a node that
+    names its own input, or with one that takes none."""
+    workflow = _build_chain(steps, "gas", "aside").add_variable("is_gas", bool, default=True)
+    then, otherwise = Branch(), Branch()
+    if is_named:
+        then.add_step("first", read_objective, 5.0, amount=2.0)
+        otherwise.add_step("second", read_objective, 6.0, amount=2.0)
+    else:
+        then.add_step("first", steps.build_amount, amount=2.0)
+        otherwise.add_step("second", steps.build_amount, amount=2.0)
+    return workflow.add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise).add_step(
+        "coal", read_objective, amount=2.0
+    )
+
+
+@pytest.mark.parametrize(
+    "operations",
+    [
+        *_list_orders(_build_removal("aside"), _build_removal("pick")),
+        pytest.param([_build_removal("pick")], id="remove-alone"),
+        pytest.param([_build_move("pick", after="coal")], id="move-alone"),
+        pytest.param([_build_removal("aside"), _build_move("pick", after="coal")], id="move"),
+    ],
+)
+@pytest.mark.parametrize("is_named", [True, False], ids=["named", "no-input"])
+def test_an_if_that_reads_nothing_from_above_hands_nothing_to_the_node_below(
+    call_tool: CallTool, other_input_steps: Any, is_named: bool, operations: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    stored = _store(_build_pick(other_input_steps, is_named=is_named))
+
+    # Act
+    result = _edit(call_tool, stored, *operations)
+
+    # Assert
+    refusal = _read_refusal(result)
+    assert refusal.startswith("the node 'coal' would read ")
+    assert "as its input where it read 'pick', and no operation names it" in refusal
+
+
+def _build_half_pick(steps: Any) -> Workflow:
+    """An If that takes ``gas`` in ``otherwise`` alone."""
+    then = (
+        Branch()
+        .add_step("aside", steps.build_amount, amount=2.0)
+        .add_step("first", read_objective, amount=2.0)
+    )
+    otherwise = Branch().add_step("second", read_objective, amount=2.0)
+    return (
+        _build_chain(steps, "gas")
+        .add_variable("is_gas", bool, default=True)
+        .add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise)
+        .add_step("coal", read_objective, amount=2.0)
+        .add_step("last", read_objective, amount=2.0)
+    )
+
+
+def test_an_if_hands_on_what_one_branch_takes_after_the_other_lost_its_input(
+    call_tool: CallTool, other_input_steps: Any
+) -> None:
+    # Arrange
+    stored = _store(_build_half_pick(other_input_steps))
+    remove, move = _build_removal("aside"), _build_move("pick", after="last")
+
+    # Act
+    moved_first = _edit(call_tool, stored, move, remove)
+    removed_first = _edit(call_tool, stored, remove, move)
+
+    # Assert
+    assert moved_first.is_error
+    assert "the node 'first' would read 'last' as its input" in _read_text(moved_first)
+    reads = _read_rewired(_read_answer(removed_first))
+    assert reads["coal"] == (_build_read("pick"), _build_read("gas"))
+    assert reads["first"] == (_build_read("aside"), _build_read("last"))
+
+
+@pytest.mark.parametrize("is_aside_first", [True, False])
+def test_an_if_removed_after_a_node_left_its_branch_leaves_what_its_other_branch_took(
+    call_tool: CallTool, other_input_steps: Any, is_aside_first: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_half_pick(other_input_steps))
+    aside = [_build_removal("aside")] if is_aside_first else []
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *aside, _build_removal("pick")))
+
+    # Assert
+    assert _read_rewired(answer) == {"coal": (_build_read("pick"), _build_read("gas"))}
+
+
+@pytest.mark.parametrize("explicit", [True, False], ids=["its-own-input", "what-flows-in"])
+def test_an_if_does_not_hand_on_an_input_that_came_from_inside_its_branch(
+    call_tool: CallTool, other_input_steps: Any, explicit: bool
+) -> None:
+    # Arrange
+    then = (
+        Branch()
+        .add_step("cut", read_objective, *((5.0,) if explicit else ()), amount=2.0)
+        .add_step("first", read_objective, amount=2.0)
+    )
+    otherwise = Branch().add_step("second", other_input_steps.build_amount, amount=2.0)
+    workflow = (
+        _build_chain(other_input_steps, "gas")
+        .add_variable("is_gas", bool, default=True)
+        .add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise)
+        .add_step("coal", read_objective, amount=2.0)
+    )
+    stored = _store(workflow)
+
+    # Act
+    result = _edit(call_tool, stored, _build_removal("cut"), _build_removal("pick"))
+
+    # Assert
+    if explicit:
+        assert "the node 'coal' would read 'gas' as its input" in _read_refusal(result)
+    else:
+        assert _read_rewired(_read_answer(result))["coal"][1] == _build_read("gas")
+
+
+def _build_cut_pick(steps: Any, *, is_read_twice: bool) -> Workflow:
+    """``cut``, above the If, names ``gas`` as its input, past ``aside``. Both branches read
+    ``cut``, or ``then`` alone."""
+    then = (
+        Branch()
+        .add_step("first", read_objective, amount=2.0)
+        .add_step("next", read_objective, amount=2.0)
+    )
+    otherwise = Branch()
+    if is_read_twice:
+        otherwise.add_step("second", read_objective, amount=2.0)
+    else:
+        otherwise.add_step("second", steps.build_amount, amount=2.0)
+    return (
+        _build_chain(steps, "gas", "aside")
+        .add_variable("is_gas", bool, default=True)
+        .add_step("cut", read_objective, Output("gas"), amount=2.0)
+        .add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise)
+        .add_step("coal", read_objective, amount=2.0)
+    )
+
+
+@pytest.mark.parametrize("order", [("cut", "first", "pick"), ("first", "cut", "pick")])
+def test_an_if_hands_on_what_flowed_into_it_after_the_first_node_of_its_branch_left(
+    call_tool: CallTool, other_input_steps: Any, order: tuple[str, ...]
+) -> None:
+    # Arrange
+    stored = _store(_build_cut_pick(other_input_steps, is_read_twice=False))
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *(_build_removal(node) for node in order)))
+
+    # Assert
+    assert _read_rewired(answer) == {"coal": (_build_read("pick"), _build_read("gas"))}
+
+
+def test_an_if_whose_branches_came_to_read_two_things_hands_on_neither(
+    call_tool: CallTool, other_input_steps: Any
+) -> None:
+    # Arrange
+    stored = _store(_build_cut_pick(other_input_steps, is_read_twice=True))
+    start = {"frame": "pick", "branch": "then"}
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        _build_removal("cut"),
+        _build_objective_add("new", start=start),
+        _build_removal("pick"),
+    )
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'coal' would read 'aside' as its input where it read 'pick', and no operation "
+        "names it"
+    )
+
+
+@pytest.mark.parametrize("is_moved_first", [True, False])
+def test_a_moved_node_that_then_loses_the_node_above_it_hands_nothing_on(
+    call_tool: CallTool, other_input_steps: Any, is_moved_first: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "mid", "aside", "coal", "save-it"))
+    move, remove = _build_move("mid", before="coal"), _build_removal("aside")
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        *((move, remove) if is_moved_first else (remove, move)),
+        _build_removal("mid"),
+    )
+
+    # Assert
+    if is_moved_first:
+        assert "the node 'coal' would read 'gas' as its input" in _read_refusal(result)
+    else:
+        # Here ``mid`` reads ``gas`` by position at the place it was put, and hands that on.
+        assert _read_rewired(_read_answer(result))["coal"][1] == _build_read("gas")
+
+
+@pytest.mark.parametrize("is_removed_first", [True, False])
+def test_readers_keep_is_refused_where_the_node_that_left_took_no_input(
+    call_tool: CallTool, other_input_steps: Any, is_removed_first: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "aside", "mid", "coal"))
+    remove = _build_removal("aside")
+    keep = _build_objective_add("new", readers="keep", before="mid")
+    rest = ({"op": "update_node", "id": "gas", "new_id": "gas-2"}, _build_removal("mid"))
+
+    # Act
+    result = _edit(
+        call_tool, stored, *((remove, keep) if is_removed_first else (keep, remove)), *rest
+    )
+
+    # Assert
+    refusal = _read_refusal(result)
+    if is_removed_first:
+        assert refusal.startswith(
+            "the step 'mid' stood below a node that took no input, so it reads nothing that it "
+            "could keep; send readers \"follow\" to let it read 'new'"
+        )
+    else:
+        assert refusal.startswith("the node 'new' would read 'gas-2' as its input")
+
+
+def test_a_node_moved_away_from_its_gap_takes_and_hands_on_what_stands_at_its_new_place(
+    call_tool: CallTool, other_input_steps: Any
+) -> None:
+    # Arrange
+    chain = _build_chain(other_input_steps, "gas", "aside", "mid", "coal", "oil", "wind")
+    stored = _store(chain)
+    remove, remove_mid = _build_removal("aside"), _build_removal("mid")
+    add_x = _build_objective_add("x", before="wind")
+    add_y = _build_objective_add("y", before="coal")
+    move = _build_move("mid", before="wind")
+
+    # Act
+    added_below_the_gap = _edit(call_tool, stored, remove, add_x, add_y, move, remove_mid)
+    answer = _read_answer(_edit(call_tool, stored, remove, add_x, move, add_y, remove_mid))
+
+    # Assert
+    assert added_below_the_gap.is_error
+    assert "the node 'y' would read 'gas' as its input" in _read_text(added_below_the_gap)
+    assert _list_ids(answer["form"]["steps"]) == ["gas", "y", "coal", "oil", "x", "wind"]
+    assert _read_rewired(answer) == {
+        "coal": (_build_read("mid"), _build_read("y")),
+        "wind": (_build_read("oil"), _build_read("x")),
+    }
+    assert answer["pinned"] == []
+
+
+@pytest.mark.parametrize(
+    "release",
+    [
+        pytest.param({"op": "update_node", "id": "mid", "clear": [{"field": "input"}]}, id="clear"),
+        pytest.param(_build_move("mid", after="gas"), id="move-to-its-place"),
+    ],
+)
+def test_a_node_told_to_read_by_position_hands_on_what_stands_above_it(
+    call_tool: CallTool, other_input_steps: Any, release: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "aside", "mid", "coal"))
+    remove = [_build_removal("aside"), release]
+
+    # Act
+    kept = _edit(call_tool, stored, _build_removal("aside"), _build_removal("mid"))
+    answer = _read_answer(_edit(call_tool, stored, *remove, _build_removal("mid")))
+
+    # Assert
+    assert "the node 'coal' would read 'gas' as its input" in _read_text(kept)
+    assert _read_rewired(answer) == {"coal": (_build_read("mid"), _build_read("gas"))}
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        pytest.param(
+            {"op": "update_node", "id": "mid", "set": {"keywords": {"amount": 5}}}, id="keyword"
+        ),
+        pytest.param({"op": "update_node", "id": "coal", "new_id": "coal-2"}, id="another-node"),
+    ],
+)
+@pytest.mark.parametrize("is_last", [True, False])
+def test_an_operation_that_leaves_the_input_out_does_not_fill_a_gap(
+    call_tool: CallTool, other_input_steps: Any, operation: dict[str, Any], is_last: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "aside", "mid", "coal"))
+    remove = _build_removal("aside")
+
+    # Act
+    result = _edit(call_tool, stored, *((remove, operation) if is_last else (operation, remove)))
+
+    # Assert
+    refusal = _read_refusal(result)
+    assert refusal.startswith("the node 'mid' would read 'gas' as its input ")
+    assert "update 'mid' in the same edit to name what it reads" in refusal
+
+
+@pytest.mark.parametrize("is_replaced", [True, False])
+def test_a_first_node_whose_input_has_a_default_is_not_left_to_it_unseen(
+    call_tool: CallTool, other_input_steps: Any, is_replaced: bool
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow(_NAME)
+        .add_step("aside", other_input_steps.build_amount, amount=3.0)
+        .add_step("first", other_input_steps.add_amount, amount=2.0)
+    )
+    stored = _store(workflow)
+    node = {"kind": "step", "step": "inputs.build_amount", "id": "new", "keywords": {"amount": 5}}
+    add = {"op": "add_node", "node": node, "position": {"before": "first"}}
+
+    # Act
+    result = _edit(call_tool, stored, _build_removal("aside"), *([add] if is_replaced else []))
+
+    # Assert
+    if is_replaced:
+        assert _read_rewired(_read_answer(result)) == {
+            "first": (_build_read("aside"), _build_read("new"))
+        }
+    else:
+        assert _read_refusal(result).startswith(
+            "the node 'first' would read nothing as its input where it read 'aside'"
+        )
+
+
+@pytest.mark.parametrize("order", [("cut", "carry-on"), ("carry-on", "cut")], ids="-".join)
+def test_the_end_of_a_loop_s_body_loses_what_it_passes_on_in_either_order(
+    call_tool: CallTool, other_input_steps: Any, order: tuple[str, str]
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("kept", read_objective, amount=1.0)
+        .add_step("cut", other_input_steps.build_amount, amount=1.0)
+        .add_step("carry-on", read_objective, amount=1.0)
+    )
+    workflow = (
+        _build_years()
+        .add_step("objective", read_objective, 9.0, amount=2.0)
+        .add_for_each("add-up", items=Output("years-of-base"), body=body)
+    )
+    stored = _store(workflow)
+    end = {"frame": "add-up", "branch": "body"}
+
+    # Act
+    refused = _edit(call_tool, stored, *(_build_removal(node) for node in order))
+    replaced = _edit(
+        call_tool,
+        stored,
+        *(_build_removal(node) for node in order),
+        {"op": "update_node", "id": "add-up", "new_id": "add-up-2"},
+        _build_objective_add("new", end=end | {"frame": "add-up-2"}),
+    )
+
+    # Assert
+    assert refused.is_error
+    assert (
+        "the node 'add-up' would read 'kept' as what each pass passes on where it read 'carry-on'"
+    ) in _read_text(refused)
+    assert _read_rewired(_read_answer(replaced))["add-up-2"] == (
+        _build_read("carry-on"),
+        _build_read("new"),
+    )
+
+
+def test_a_copy_of_a_node_with_no_input_left_needs_one_too(
+    call_tool: CallTool, other_input_steps: Any
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "aside", "mid", "coal"))
+    operations = [
+        _build_removal("aside"),
+        {"op": "duplicate_node", "id": "mid"},
+        {"op": "update_node", "id": "mid", "set": {"input": _build_read("gas")}},
+    ]
+    update = {"op": "update_node", "id": "mid-2", "set": {"input": _build_read("gas")}}
+
+    # Act
+    refused = _edit(call_tool, stored, *operations)
+    taken = _edit(call_tool, stored, *operations, update)
+
+    # Assert
+    assert refused.is_error
+    assert (
+        "the node 'mid-2' would read 'mid' as its input in place of a node that left, and no "
+        "operation says what it reads instead; update 'mid-2'"
+    ) in _read_text(refused)
+    _read_answer(taken)
+
+
+def test_a_node_added_and_removed_in_one_edit_leaves_the_read_below_as_it_was(
+    call_tool: CallTool, other_input_steps: Any
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "coal"))
+    node = {"kind": "step", "step": "inputs.build_amount", "id": "new", "keywords": {"amount": 5}}
+    add = {"op": "add_node", "node": node, "position": {"before": "coal"}}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, add, _build_removal("new")))
+
+    # Assert
+    assert answer["rewired"] == answer["pinned"] == []
+
+
+def test_a_stored_null_that_the_edit_cleared_is_not_left_to_a_default(
+    call_tool: CallTool, other_input_steps: Any
+) -> None:
+    # Arrange
+    workflow = Workflow(_NAME).add_step("first", other_input_steps.add_amount, None, amount=2.0)
+    stored = _store(workflow)
+    node = {"kind": "step", "step": "inputs.build_amount", "id": "new", "keywords": {"amount": 5}}
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        {"op": "add_node", "node": node, "position": {"before": "first"}},
+        {"op": "update_node", "id": "first", "clear": [{"field": "input"}]},
+        _build_removal("new"),
+    )
+
+    # Assert
+    assert "the node 'first' would read nothing as its input" in _read_refusal(result)
+
+
+@pytest.mark.parametrize("is_direct", [True, False], ids=["itself", "through-another"])
+def test_a_removed_node_that_an_update_made_to_read_itself_hands_nothing_on(
+    call_tool: CallTool, other_input_steps: Any, is_direct: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "mid", "coal", "last"))
+    reads = {"mid": "mid", "coal": "mid"} if is_direct else {"mid": "coal", "coal": "mid"}
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        *(
+            {"op": "update_node", "id": node, "set": {"input": _build_read(read)}}
+            for node, read in reads.items()
+        ),
+        _build_removal("mid"),
+        _build_removal("coal"),
+    )
+
+    # Assert
+    assert "the node 'last' would read 'gas' as its input" in _read_refusal(result)
+
+
+@pytest.mark.parametrize("order", [("cut", "aside"), ("aside", "cut")], ids="-".join)
+def test_a_loop_until_starts_from_what_its_place_came_to_give_in_either_order(
+    call_tool: CallTool, order: tuple[str, str]
+) -> None:
+    # Arrange
+    stored = _store(_build_aside(reader="raise-loop"))
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *(_build_removal(node) for node in order)))
+
+    # Assert
+    assert _read_rewired(answer) == {"raise-loop": (_build_read("cut"), _build_read("load"))}
+
+
+@pytest.mark.parametrize("order", [("cut", "each"), ("each", "cut")], ids="-".join)
+def test_two_removals_leave_a_reader_past_a_loop_the_same_in_either_order(
+    call_tool: CallTool, order: tuple[str, str]
+) -> None:
+    # Arrange
+    body = LoopBody().add_step("in-each", read_objective, amount=1.0)
+    workflow = (
+        _build_years()
+        .add_step("objective", read_objective, 9.0, amount=2.0)
+        .add_step("aside", read_objective, amount=2.0)
+        .add_step("cut", read_objective, 7.0, amount=2.0)
+        .add_for_each("each", items=Output("years-of-base"), body=body)
+        .add_step("last", read_objective, amount=2.0)
+    )
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *(_build_removal(node) for node in order)))
+
+    # Assert
+    assert _get_node(answer["form"]["steps"], "last")["input"] == 7.0
+
+
+def test_readers_keep_is_refused_where_the_node_below_cannot_hold_a_plain_value(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = LoopBody().add_step("in-each", read_objective, amount=1.0)
+    workflow = (
+        _build_years()
+        .add_step("objective", read_objective, 9.0, amount=2.0)
+        .add_step("cut", read_objective, 7.0, amount=2.0)
+        .add_for_each("each", items=Output("years-of-base"), body=body)
+    )
+    stored = _store(workflow)
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        _build_removal("cut"),
+        _build_objective_add("new", readers="keep", before="each"),
+    )
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the for each 'each' holds a read alone as its input, so it cannot keep the value 7.0; "
+        "send readers \"follow\" to let it read 'new'"
+    )

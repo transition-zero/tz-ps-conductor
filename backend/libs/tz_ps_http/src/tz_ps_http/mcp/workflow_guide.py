@@ -308,7 +308,12 @@ What an edit does to the reads around it:
   plain value it held as its input. Where the place does not give that already, the edit
   writes it into the node below; a node put directly above that one later in the same edit is
   read in its place. A node that takes no input read nothing there, so removing or moving it
-  hands nothing on: update the node below in the same edit, or add a node in that place.
+  hands nothing on, and neither does an If whose branches each start with such a node or with
+  one that names its input. The node below then needs an input, also after later operations of
+  the edit: set or clear its `input`, move it, or add a node in that place. Until then
+  `"readers": "keep"` above it is refused, and a node that reads it gets nothing from it when it
+  leaves too.
+- A moved node that names no input reads what stands above its new place.
 - To replace a node, add the new one after it and then remove the old one, in one edit. The
   new node takes what the old one read, and the node below reads the new one.
 - A read by name of a removed node is refused: update its reader in the same edit. An input

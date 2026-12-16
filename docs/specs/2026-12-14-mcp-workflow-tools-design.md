@@ -391,7 +391,9 @@ the source it had before, after any rename the batch made, unless:
 Anything else is refused, naming the node, the slot, and what it read before and would
 read after. "A node the batch did not name" means no operation names its id; a node that
 an operation names, adds, moves or removes is the agent's stated intent, and the guard
-does not judge it.
+does not judge it. One read is judged in every node: one that lost the node above it, where
+the input that node left cannot be written into it, or where that node left none. An operation
+that names the node for something else, such as a keyword, does not say what it reads instead.
 
 **Every changed read is reported,** for named nodes too: `rewired`, a list of `{node,
 read, was, now}`, where `read` names the slot (`"input"`, `{"keyword": "limit"}`,
@@ -436,8 +438,30 @@ Decision 4, decided: A.
   `remove_node` in the same batch, or a call of its own), then remove. The guide teaches
   the same path.
 
-A node that takes no input read nothing there, so removing or moving it bridges nothing, and
-the node below is refused unless the batch names it or adds a node in that place.
+A node that takes no input read nothing there, so removing or moving it bridges nothing. **An
+If takes what its branches read from above it.** One whose branches each start with a node that
+takes no input, or that names its own, took nothing and bridges nothing either. One branch that
+reads from above is enough for the If to hand that on, and an If whose branches come to read two
+things there hands on nothing. A first node whose input fell to its default took nothing too.
+
+**A node that is left with nothing needs an input.** The need stays with the node through the
+later operations of the batch:
+
+- setting or clearing its `input` or `start`, moving it, also to the place it has, or putting a
+  node directly above it with `readers: "follow"` meets the need. For an If, the last two meet
+  that of the first node of each branch;
+- `readers: "keep"` above it is refused, because it reads nothing to keep;
+- when it leaves too, its own reader is left with nothing, so two removals give the same in
+  either order;
+- a copy of it needs an input as well, except a loop until's, which starts from what stands
+  above the copy.
+
+A batch that ends with the need unmet is refused, naming the node. The one exception is a read
+that is the same as before the batch, such as after adding a node and removing it again.
+
+**A moved node takes what stands above its new place,** and what it read at the old one goes to
+the node below that. The end of an If's branch and of a loop's body follow the same rules, with
+no field to write in.
 
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure
