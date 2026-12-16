@@ -3743,6 +3743,36 @@ def test_a_test_that_replaces_one_that_reads_the_same_reports_nothing(
     assert answer["rewired"] == []
 
 
+def test_a_test_can_read_another_value_than_the_one_that_moved_out_of_its_loop(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_two_loops().add_variable("is_done", bool, default=True))
+    added = _build_test_node(condition={"$var": "is_done"}, value={"$loop_input": {}})
+    position = {"start": {"frame": "first", "branch": "body"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _REMOVE_SECOND_TEST,
+            _build_moved_test("first", "second"),
+            {"op": "add_node", "node": added, "position": position},
+        )
+    )
+
+    # Assert
+    assert [read for read in answer["rewired"] if read["node"] == "first"] == [
+        {
+            "node": "first",
+            "read": {"test": 0, "field": "condition"},
+            "was": {"$pass_number": {}},
+            "now": {"$var": "is_done"},
+        }
+    ]
+
+
 def test_a_malformed_value_of_an_added_test_names_its_loop(call_tool: CallTool) -> None:
     # Arrange
     stored = _store(build_raise_gas_workflow(_NAME))
