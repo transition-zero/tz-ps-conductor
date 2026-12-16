@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from types import UnionType
-from typing import Any, Final, Union, assert_never, get_args, get_origin
+from typing import Any, Final, Union, assert_never, cast, get_args, get_origin
 
 from pydantic import MISSING, BaseModel, JsonValue, TypeAdapter, ValidationError
 from tz_ps_models import NetworkRef
@@ -43,6 +43,7 @@ from tz_ps_workflow import (
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
+from tz_ps_workflow.edits import Reference
 from tz_ps_workflow.errors import UnresolvedAnnotationError, WorkflowError, WorkflowNameClashError
 from tz_ps_workflow.graph import (
     Absolute,
@@ -57,6 +58,7 @@ from tz_ps_workflow.graph import (
     Step,
     StepCall,
     Subtraction,
+    Variable,
     WorkflowGraph,
     find_input_name,
     get_annotations,
@@ -169,23 +171,41 @@ def _replay_function(
 ) -> None:
     """A function's name that clashes with the workflow's is placed on the function, which
     joins the workflow after the workflow is named."""
+    body = _build_function_body(function, catalog, place)
+    try:
+        _run_builder_call(lambda: workflow.add_function(function.name, body), place)
+    except WorkflowNameClashError as refusal:
+        raise InvalidWorkflowError(f"{place}.name", str(refusal)) from refusal
+
+
+def _build_function_body(
+    function: WorkflowFunction, catalog: _StepCatalog, place: str
+) -> FunctionBody:
     body = FunctionBody()
-    parameters: dict[str, Any] = {}
-    for index, parameter in enumerate(function.parameters):
-        parameter_place = f"{place}.parameters.{index}"
-        value_type = _get_parameter_type(parameter.type, catalog, f"{parameter_place}.type")
-        parameters[parameter.name] = value_type
-        _add_parameter(body, parameter, value_type, parameter_place, catalog)
+    parameters = _add_parameters(body, function.parameters, catalog, f"{place}.parameters")
     with catalog.set_function_scope(parameters):
         _replay_block(body, function.steps, catalog, f"{place}.steps")
         result = _build_value(function.result, None, f"{place}.result", catalog)
         result_type = catalog.find_declared_type(result)
     _run_builder_call(lambda: body.set_result(result), f"{place}.result")
     catalog.record_function(function.name, parameters, result_type)
-    try:
-        _run_builder_call(lambda: workflow.add_function(function.name, body), place)
-    except WorkflowNameClashError as refusal:
-        raise InvalidWorkflowError(f"{place}.name", str(refusal)) from refusal
+    return body
+
+
+def _add_parameters(
+    body: FunctionBody,
+    parameters: Sequence[WorkflowFunctionParameter],
+    catalog: _StepCatalog,
+    place: str,
+) -> dict[str, Any]:
+    """Answers the type of each parameter, by its name."""
+    types: dict[str, Any] = {}
+    for index, parameter in enumerate(parameters):
+        parameter_place = f"{place}.{index}"
+        value_type = _get_parameter_type(parameter.type, catalog, f"{parameter_place}.type")
+        types[parameter.name] = value_type
+        _add_parameter(body, parameter, value_type, parameter_place, catalog)
+    return types
 
 
 def _get_parameter_type(name: str, catalog: _StepCatalog, place: str) -> type:
@@ -1242,6 +1262,37 @@ class GraphReplay:
     ) -> Any:
         parameters = self.catalog.function_parameters.get(function_name, {})
         return _build_value(given, parameters.get(name), place, self.catalog)
+
+    def build_variables(
+        self, workflow_name: str, variables: Sequence[WorkflowVariable], place: str
+    ) -> tuple[Variable, ...]:
+        """In the order given, which need not put those with no default first."""
+        built: list[Variable] = []
+        for index, variable in enumerate(variables):
+            alone = Workflow(workflow_name)
+            _add_variable(alone, variable, self.catalog, f"{place}.{index}")
+            built.extend(alone._graph.variables)
+        return tuple(built)
+
+    def build_parameters(
+        self, parameters: Sequence[WorkflowFunctionParameter], place: str
+    ) -> tuple[Variable, ...]:
+        body = FunctionBody()
+        _add_parameters(body, parameters, self.catalog, place)
+        return body._parameters
+
+    def build_function(self, function: WorkflowFunction, place: str) -> FunctionBody:
+        self.validate_function_name(function.name, f"{place}.name")
+        return _build_function_body(function, self.catalog, place)
+
+    def build_result(self, given: JsonValue, place: str) -> Reference:
+        result = self.build_value(given, None, place)
+        _run_builder_call(lambda: FunctionBody().set_result(result), place)
+        return cast(Reference, result)
+
+    def validate_function_name(self, name: str, place: str) -> None:
+        # A function and a workflow take the same names.
+        _run_builder_call(lambda: Workflow(name), place)
 
 
 def _record_outputs(catalog: _StepCatalog, steps: Iterable[Step], given: Any) -> Any:

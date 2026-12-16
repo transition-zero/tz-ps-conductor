@@ -150,9 +150,13 @@ def get_block_function(graph: WorkflowGraph, block: Block) -> FunctionDefinition
         block = get_place(graph, block.frame_id).block
     if isinstance(block, WorkflowBlock):
         return None
-    function = graph.find_function(block.name)
+    return get_function_named(graph, block.name)
+
+
+def get_function_named(graph: WorkflowGraph, name: str) -> FunctionDefinition:
+    function = graph.find_function(name)
     if function is None:
-        raise BlockNotFoundError(f"the workflow {graph.name!r} has no function {block.name!r}")
+        raise BlockNotFoundError(f"the workflow {graph.name!r} has no function {name!r}")
     return function
 
 

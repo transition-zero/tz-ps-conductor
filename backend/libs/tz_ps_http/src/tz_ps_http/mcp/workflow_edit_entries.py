@@ -10,7 +10,13 @@ from pydantic import MISSING, BaseModel, ConfigDict, Discriminator, Field, JsonV
 from tz_ps_workflow import OnLimit
 from tz_ps_workflow.edits import Readers
 
-from tz_ps_http.workflow_forms import WorkflowCallNode, WorkflowFinishedWhenNode, WorkflowStepNode
+from tz_ps_http.workflow_forms import (
+    WorkflowCallNode,
+    WorkflowFinishedWhenNode,
+    WorkflowFunctionParameter,
+    WorkflowStepNode,
+    WorkflowVariable,
+)
 
 
 class _Entry(BaseModel):
@@ -210,6 +216,63 @@ class RemoveTestEntry(_Entry):
     test: TestEntry
 
 
+class InputEntry(WorkflowVariable):
+    """``renamed_from`` is the name the input had before this operation; send it to rename an
+    input in every read, because an input of a new name is a new one."""
+
+    model_config = ConfigDict(extra="forbid")
+    renamed_from: str | None = None
+
+
+class ParameterEntry(WorkflowFunctionParameter):
+    """``renamed_from`` is the name the parameter had before this operation; send it to rename
+    a parameter in every read and every call."""
+
+    model_config = ConfigDict(extra="forbid")
+    renamed_from: str | None = None
+
+
+class SetInputsEntry(_Entry):
+    """``inputs`` is the whole list: an input it leaves out is removed. Those with no default
+    are put first."""
+
+    op: Literal["set_inputs"]
+    inputs: list[InputEntry]
+
+
+class AddedParameter(WorkflowFunctionParameter):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AddFunctionEntry(_Entry):
+    """The shape of a function of the form, where a node without an ``id`` gets one built."""
+
+    op: Literal["add_function"]
+    name: str
+    parameters: list[AddedParameter]
+    steps: list[AddedNode] = []
+    result: JsonValue
+
+
+class UpdateFunctionEntry(_Entry):
+    """``new_name`` renames the function in every call. ``parameters`` is the whole list, in
+    order, and a parameter it leaves out goes from each call too. ``result`` is what the
+    function gives back; the node operations edit its steps."""
+
+    op: Literal["update_function"]
+    name: str
+    new_name: str | None = None
+    parameters: list[ParameterEntry] | None = None
+    result: JsonValue | MISSING = MISSING
+
+
+class RemoveFunctionEntry(_Entry):
+    """A function goes with its steps, once no call uses it."""
+
+    op: Literal["remove_function"]
+    name: str
+
+
 _TEST_OPERATIONS = ("update_node", "move_node", "remove_node")
 
 
@@ -228,6 +291,10 @@ OperationEntry = Annotated[
     | Annotated[RemoveNodeEntry, Tag("remove_node")]
     | Annotated[UpdateTestEntry, Tag("update_node:test")]
     | Annotated[MoveTestEntry, Tag("move_node:test")]
-    | Annotated[RemoveTestEntry, Tag("remove_node:test")],
+    | Annotated[RemoveTestEntry, Tag("remove_node:test")]
+    | Annotated[SetInputsEntry, Tag("set_inputs")]
+    | Annotated[AddFunctionEntry, Tag("add_function")]
+    | Annotated[UpdateFunctionEntry, Tag("update_function")]
+    | Annotated[RemoveFunctionEntry, Tag("remove_function")],
     Discriminator(_find_operation_tag),
 ]

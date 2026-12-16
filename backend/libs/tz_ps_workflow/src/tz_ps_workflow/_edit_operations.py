@@ -9,6 +9,8 @@ from typing import TypeAlias
 
 from tz_ps_workflow._blocks import Branch
 from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._functions import FunctionBody
+from tz_ps_workflow._graph import Variable
 from tz_ps_workflow._references import Reference
 
 
@@ -184,6 +186,50 @@ FinishCheckOperation: TypeAlias = (
     AddFinishCheck | UpdateFinishCheck | MoveFinishCheck | RemoveFinishCheck
 )
 
+
+@dataclass(frozen=True)
+class SetVariables:
+    """``variables`` is the whole list, so a variable it leaves out is removed. Those with no
+    default go first, and each part keeps its order. ``renamed_from`` holds the old name of
+    each variable that has a new one, by the new one."""
+
+    variables: tuple[Variable, ...]
+    renamed_from: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class AddFunction:
+    name: str
+    body: FunctionBody
+
+
+@dataclass(frozen=True)
+class UpdateFunction:
+    """``parameters`` is the whole list, in the order a call takes them, and ``renamed_from``
+    is as in ``SetVariables``. A parameter that goes takes what each call gave it."""
+
+    name: str
+    new_name: str | None = None
+    parameters: tuple[Variable, ...] | None = None
+    renamed_from: Mapping[str, str] = field(default_factory=dict)
+    result: Reference | None = None
+
+
+@dataclass(frozen=True)
+class RemoveFunction:
+    """A function goes with every node it holds, and only when no call uses it."""
+
+    name: str
+
+
+DefinitionOperation: TypeAlias = SetVariables | AddFunction | UpdateFunction | RemoveFunction
+
 EditOperation: TypeAlias = (
-    AddNode | UpdateNode | MoveNode | DuplicateNode | RemoveNode | FinishCheckOperation
+    AddNode
+    | UpdateNode
+    | MoveNode
+    | DuplicateNode
+    | RemoveNode
+    | FinishCheckOperation
+    | DefinitionOperation
 )

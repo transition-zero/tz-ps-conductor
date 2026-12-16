@@ -3,6 +3,7 @@ from __future__ import annotations
 from tz_ps_workflow._blocks import Branch
 from tz_ps_workflow._edit_operations import (
     AddFinishCheck,
+    AddFunction,
     AddNode,
     After,
     Before,
@@ -20,10 +21,13 @@ from tz_ps_workflow._edit_operations import (
     Position,
     Readers,
     RemoveFinishCheck,
+    RemoveFunction,
     RemoveNode,
+    SetVariables,
     SlotField,
     Start,
     UpdateFinishCheck,
+    UpdateFunction,
     UpdateNode,
     WorkflowBlock,
 )
@@ -31,10 +35,12 @@ from tz_ps_workflow._graph_editor import Pin
 from tz_ps_workflow._project_workflows import EditedWorkflow
 from tz_ps_workflow._read_guard import RewiredRead
 from tz_ps_workflow._read_sources import Source
+from tz_ps_workflow._references import Reference
 from tz_ps_workflow._workflow_so_far import BuildOperation, WorkflowSoFar
 
 __all__ = [
     "AddFinishCheck",
+    "AddFunction",
     "AddNode",
     "After",
     "Before",
@@ -55,13 +61,17 @@ __all__ = [
     "Pin",
     "Position",
     "Readers",
+    "Reference",
     "RemoveFinishCheck",
+    "RemoveFunction",
     "RemoveNode",
     "RewiredRead",
+    "SetVariables",
     "SlotField",
     "Source",
     "Start",
     "UpdateFinishCheck",
+    "UpdateFunction",
     "UpdateNode",
     "WorkflowBlock",
     "WorkflowSoFar",

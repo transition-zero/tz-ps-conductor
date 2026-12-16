@@ -19,7 +19,6 @@ from tz_ps_workflow.errors import (
     WorkflowEditError,
     WorkflowError,
 )
-from tz_ps_workflow.graph import iterate_graph_steps
 
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.mcp.errors import WorkflowEditRefusedError
@@ -32,10 +31,14 @@ from tz_ps_http.mcp.tool_support import (
 )
 from tz_ps_http.mcp.workflow_edit_entries import (
     AddedFinishedWhen,
+    AddFunctionEntry,
     AddNodeEntry,
     MoveTestEntry,
     OperationEntry,
+    RemoveFunctionEntry,
     RemoveTestEntry,
+    SetInputsEntry,
+    UpdateFunctionEntry,
     UpdateTestEntry,
 )
 from tz_ps_http.mcp.workflow_edit_operations import build_operations
@@ -56,6 +59,10 @@ _OPERATION_TITLES = {
     "move_node": "move",
     "duplicate_node": "duplicate",
     "remove_node": "remove",
+    "set_inputs": "set the inputs",
+    "add_function": "add",
+    "update_function": "update",
+    "remove_function": "remove",
 }
 
 # Each says that this server lacks a step, and not that the edit is wrong.
@@ -89,15 +96,16 @@ def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
         operations: Annotated[list[OperationEntry], Field(min_length=1)],
         title: StorableText | None = None,
     ) -> Annotated[CallToolResult, WorkflowEditWrite]:
-        """Change nodes of a workflow without sending its whole form: add, update, move,
-        duplicate or remove steps, calls, Ifs, loops and finished-when tests. The operations
+        """Change part of a workflow without sending its whole form: add, update, move,
+        duplicate or remove steps, calls, Ifs, loops and finished-when tests, set the inputs,
+        and add, update or remove functions. The operations
         apply in order to ``expected_version_id``, the version_id you last read, are checked
         once, and save one version; a refusal of any of them saves nothing.
 
         A node added between two joins the chain: the node below, when it names no input,
         reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
-        removed node leaves its readers what it read. Check ``rewired``, which names every
-        read that changed.
+        removed node leaves its readers what it read. A rename is written in every read.
+        Check ``rewired``, which names every read that changed.
         """
         with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
             validate_the_receipt_fits(cap, workflow)
@@ -133,13 +141,23 @@ def _run_and_locate_edit_refusals(edit: Callable[[], EditedWorkflow]) -> EditedW
 
 def _build_title(operations: Sequence[OperationEntry]) -> str:
     counts = Counter(
-        (_OPERATION_TITLES[operation.op], "test" if _is_of_a_test(operation) else "node")
-        for operation in operations
+        (_OPERATION_TITLES[operation.op], _find_noun(operation)) for operation in operations
     )
     return ", ".join(
-        f"{verb} {count} {noun}{'' if count == 1 else 's'}"
+        verb if noun is None else f"{verb} {count} {noun}{'' if count == 1 else 's'}"
         for (verb, noun), count in counts.items()
     )
+
+
+def _find_noun(operation: OperationEntry) -> str | None:
+    """None for an operation on the whole list of inputs, which is not counted."""
+    match operation:
+        case SetInputsEntry():
+            return None
+        case AddFunctionEntry() | UpdateFunctionEntry() | RemoveFunctionEntry():
+            return "function"
+        case _:
+            return "test" if _is_of_a_test(operation) else "node"
 
 
 def _is_of_a_test(operation: OperationEntry) -> bool:
@@ -149,19 +167,6 @@ def _is_of_a_test(operation: OperationEntry) -> bool:
 
 
 def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
-    graph = edited.stored.workflow._graph
-    in_functions = {
-        step.step_id
-        for function in graph.functions
-        for step in iterate_graph_steps(function.build_graph())
-    }
-
-    def build_read(owner: str, slot: NodeSlot, source: Source | None) -> JsonValue:
-        is_in_function = slot.field is SlotField.RESULT or owner in in_functions
-        if source is None:
-            return None
-        return build_form_read(source.reference, is_in_function=is_in_function)
-
     return {
         "ids": [
             {"loop": given.loop_id, "index": given.index}
@@ -173,8 +178,8 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
             {
                 "function" if read.slot.field is SlotField.RESULT else "node": read.owner,
                 "read": _build_slot(read.slot),
-                "was": build_read(read.owner, read.slot, read.was),
-                "now": build_read(read.owner, read.slot, read.now),
+                "was": _build_read(read.was),
+                "now": _build_read(read.now),
             }
             for read in edited.rewired
         ],
@@ -182,11 +187,17 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
             {
                 "node": pin.step_id,
                 "read": _build_slot(pin.slot),
-                "to": build_read(pin.step_id, pin.slot, pin.to),
+                "to": _build_read(pin.to),
             }
             for pin in edited.pinned
         ],
     }
+
+
+def _build_read(source: Source | None) -> JsonValue:
+    if source is None:
+        return None
+    return build_form_read(source.reference, is_in_function=source.function_name is not None)
 
 
 def _build_slot(slot: NodeSlot) -> JsonValue:

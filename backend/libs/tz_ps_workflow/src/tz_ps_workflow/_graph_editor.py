@@ -4,11 +4,18 @@ nodes around it, which ``_read_guard`` judges once the last is applied."""
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import cast
 
+from tz_ps_workflow._definition_edits import (
+    DefinitionChange,
+    build_function_change,
+    build_function_removal,
+    build_variables_change,
+)
 from tz_ps_workflow._edit_operations import (
     AddFinishCheck,
+    AddFunction,
     AddNode,
     After,
     Before,
@@ -21,11 +28,15 @@ from tz_ps_workflow._edit_operations import (
     NodeSlot,
     Position,
     Readers,
+    RemoveFunction,
     RemoveNode,
+    SetVariables,
     Start,
+    UpdateFunction,
     UpdateNode,
 )
 from tz_ps_workflow._finish_check_edits import FinishCheckEditor, NewFinishCheck
+from tz_ps_workflow._functions import build_function_graph
 from tz_ps_workflow._graph import Step, WorkflowGraph, iterate_graph_steps, iterate_steps
 from tz_ps_workflow._graph_blocks import (
     Items,
@@ -34,6 +45,8 @@ from tz_ps_workflow._graph_blocks import (
     find_block_loop,
     find_input_above,
     find_step_index_from,
+    get_block_function,
+    get_function_named,
     get_place,
     get_position_place,
     get_step,
@@ -44,15 +57,15 @@ from tz_ps_workflow._kept_reads import (
     build_nothing_to_keep_refusal,
     build_unkept_end_refusal,
 )
+from tz_ps_workflow._name_history import NameHistory
 from tz_ps_workflow._node_values import build_step_with_values
-from tz_ps_workflow._open_graph import build_open_steps
-from tz_ps_workflow._read_sources import Source, build_source
+from tz_ps_workflow._open_graph import build_open_graph, build_open_steps
+from tz_ps_workflow._read_sources import Source, build_renamed_source, build_source
 from tz_ps_workflow._reader_pins import build_pinned_step, find_step_flow, is_read_by_position
 from tz_ps_workflow._reference_names import (
     Names,
     build_renamed_graph,
     build_renamed_step,
-    build_renamed_value,
 )
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._workflow_so_far import WorkflowSoFar
@@ -72,8 +85,10 @@ class Pin:
 
 @dataclass
 class EditNotes:
-    """Every id is the one the node has after the operations applied so far."""
+    """Every id, and every name of a function, is the one of now, after the operations applied
+    so far."""
 
+    definitions: NameHistory
     named: set[str] = field(default_factory=set)
     added: set[str] = field(default_factory=set)
     arrived: set[str] = field(default_factory=set)
@@ -86,11 +101,14 @@ class EditNotes:
     new_ids: dict[str, str] = field(default_factory=dict)
     """The id a node had before the edit, to the one it has now, for each node renamed."""
 
+    given_results: set[str] = field(default_factory=set)
+    """The functions that an operation gave another result."""
+
     pins: list[Pin] = field(default_factory=list)
     given: list[str | NewFinishCheck] = field(default_factory=list)
 
     def record_rename(self, old_id: str, new_id: str, originals: Iterable[str]) -> None:
-        names = {old_id: new_id}
+        steps = {old_id: new_id}
         original = next((was for was, now in self.new_ids.items() if now == old_id), None)
         if original is None and old_id in originals and old_id not in self.added:
             original = old_id
@@ -100,31 +118,36 @@ class EditNotes:
             if old_id in ids:
                 ids.remove(old_id)
                 ids.add(new_id)
+        self.given = [
+            steps.get(given, given) if isinstance(given, str) else given for given in self.given
+        ]
+        self._update_sources(Names(steps))
+
+    def record_definitions(self, names: Names, graph: WorkflowGraph) -> None:
+        """``graph`` is the one that ``names`` led to."""
+        self.definitions.record(names, graph)
+        self.given_results = {names.functions.get(name) or name for name in self.given_results}
+        self._update_sources(names)
+
+    def _update_sources(self, names: Names) -> None:
         self.departures = {
-            names.get(left, left): None if flow is None else _rename(flow, names)
+            names.steps.get(left, left): None if flow is None else build_renamed_source(flow, names)
             for left, flow in self.departures.items()
         }
         self.pins = [
-            Pin(names.get(pin.step_id, pin.step_id), pin.slot, _rename(pin.to, names))
+            Pin(
+                names.steps.get(pin.step_id, pin.step_id),
+                pin.slot,
+                build_renamed_source(pin.to, names),
+            )
             for pin in self.pins
         ]
-        self.given = [
-            names.get(given, given) if isinstance(given, str) else given for given in self.given
-        ]
-
-
-def _rename(source: Source, names: Names) -> Source:
-    return replace(
-        source,
-        reference=build_renamed_value(source.reference, names),
-        loop_id=None if source.loop_id is None else names.get(source.loop_id, source.loop_id),
-    )
 
 
 class GraphEditor:
     def __init__(self, graph: WorkflowGraph) -> None:
         self.graph = graph
-        self.notes = EditNotes()
+        self.notes = EditNotes(NameHistory.build(graph))
         self._checks = FinishCheckEditor()
         self._original_ids = frozenset(step.step_id for step in iterate_graph_steps(graph))
 
@@ -143,6 +166,16 @@ class GraphEditor:
                 self._add_copy(operation)
             case RemoveNode():
                 self._remove(operation.step_id)
+            case SetVariables():
+                self._update_definitions(
+                    build_variables_change(self.graph, operation, self.notes.definitions)
+                )
+            case AddFunction():
+                self._add_function(operation)
+            case UpdateFunction():
+                self._update_function(operation)
+            case RemoveFunction():
+                self._remove_function(operation)
             case _:
                 new = NewFinishCheck()
                 self.graph = self._checks.build_graph(self.graph, operation, new)
@@ -159,6 +192,33 @@ class GraphEditor:
             for given in self.notes.given
         )
         return [given for given in ids if given is not None]
+
+    def _update_definitions(self, change: DefinitionChange) -> None:
+        self.graph = change.graph
+        self.notes.record_definitions(change.names, change.graph)
+
+    def _add_function(self, operation: AddFunction) -> None:
+        definition = operation.body.build_definition(operation.name)
+        added = build_open_graph(WorkflowGraph(self.graph.name, functions=(definition,)))
+        graph = build_function_graph(self.graph, added.functions[0])
+        for step in definition.steps:
+            self._validate_free_ids(step)
+        self.graph = graph
+        held = {step.step_id for step in iterate_steps(definition.steps)}
+        self.notes.added |= held
+        self.notes.named |= held
+
+    def _update_function(self, operation: UpdateFunction) -> None:
+        self._update_definitions(
+            build_function_change(self.graph, operation, self.notes.definitions)
+        )
+        if operation.result is not None:
+            self.notes.given_results.add(operation.new_name or operation.name)
+
+    def _remove_function(self, operation: RemoveFunction) -> None:
+        function = get_function_named(self.graph, operation.name)
+        self._update_definitions(build_function_removal(self.graph, operation))
+        self.notes.removed |= {step.step_id for step in iterate_steps(function.steps)}
 
     def _add(self, operation: AddNode) -> None:
         steps = build_open_steps(operation.node._list_steps())
@@ -224,7 +284,12 @@ class GraphEditor:
     def _build_source(self, reference: Reference | None, place: Place) -> Source | None:
         if reference is None:
             return None
-        return build_source(reference, find_block_loop(self.graph, place.block))
+        function = get_block_function(self.graph, place.block)
+        return build_source(
+            reference,
+            find_block_loop(self.graph, place.block),
+            None if function is None else function.name,
+        )
 
     def _record_pins(self, pins: Iterable[tuple[str, NodeSlot]], to: Source) -> None:
         self.notes.pins.extend(Pin(step_id, slot, to) for step_id, slot in pins)
@@ -242,7 +307,7 @@ class GraphEditor:
 
     def _rename(self, old_id: str, new_id: str) -> None:
         self._validate_free_id(new_id, {step.step_id for step in iterate_graph_steps(self.graph)})
-        self.graph = build_renamed_graph(self.graph, {old_id: new_id})
+        self.graph = build_renamed_graph(self.graph, Names({old_id: new_id}))
         self.notes.record_rename(old_id, new_id, self._original_ids)
         self._checks.record_rename(old_id, new_id)
 
@@ -273,7 +338,7 @@ class GraphEditor:
         names: dict[str, str] = {}
         for held in iterate_steps((original,)):
             names[held.step_id] = so_far.build_free_id(held.step_id, names.values())
-        copy = build_renamed_step(original, names)
+        copy = build_renamed_step(original, Names(names))
         flow = find_step_flow(self.graph, original)
         if flow is not None:
             copy = build_pinned_step(self.graph, copy, flow).step
@@ -301,8 +366,7 @@ class GraphEditor:
         if index is None:
             return
         pinned = build_pinned_step(self.graph, cast(Step, items[index]), flow)
-        source = build_source(flow, find_block_loop(self.graph, place.block))
-        self._record_pins(pinned.pins, source)
+        self._record_pins(pinned.pins, cast(Source, self._build_source(flow, place)))
         self._set_items(place, (*items[:index], pinned.step, *items[index + 1 :]))
 
     def _list_items_without(self, place: Place) -> Items:

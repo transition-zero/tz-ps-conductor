@@ -1,9 +1,9 @@
-"""Write the references of a graph under the new ids of its nodes."""
+"""Write a graph under the new names of its nodes, variables, functions and parameters."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import cast
 
 from tz_ps_workflow._changes import AttributeChange
@@ -14,32 +14,68 @@ from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     LoopStep,
     Step,
     StepCall,
+    Variable,
     WorkflowGraph,
 )
-from tz_ps_workflow._references import Output, Previous, Reference
+from tz_ps_workflow._references import Output, Previous, Reference, Var
 
-Names = Mapping[str, str]
-"""The id a node had, to the id it has now."""
+
+@dataclass(frozen=True)
+class Names:
+    """Each maps the name a thing had to the one it has now, and holds None for a variable, a
+    parameter or a function that is gone. ``parameters`` is by the name its function had."""
+
+    steps: Mapping[str, str] = field(default_factory=dict)
+    variables: Mapping[str, str | None] = field(default_factory=dict)
+    functions: Mapping[str, str | None] = field(default_factory=dict)
+    parameters: Mapping[str, Mapping[str, str | None]] = field(default_factory=dict)
+
+    def build_function_scope(self, function_name: str) -> Names:
+        """For what stands in the function, where a ``Var`` reads a parameter."""
+        return replace(self, variables=self.parameters.get(function_name, {}))
 
 
 def build_renamed_graph(graph: WorkflowGraph, names: Names) -> WorkflowGraph:
-    functions = tuple(
-        replace(
-            function,
-            steps=_build_renamed_steps(function.steps, names),
-            result=build_renamed_value(function.result, names),
-        )
-        for function in graph.functions
+    """A variable or a parameter that is gone leaves its definition and each call that gives
+    it a value. A read of one keeps the old name."""
+    return replace(
+        graph,
+        variables=_build_renamed_variables(graph.variables, names.variables),
+        functions=tuple(
+            _build_renamed_function(function, names.build_function_scope(function.name))
+            for function in graph.functions
+        ),
+        steps=_build_renamed_steps(graph.steps, names),
     )
-    return replace(graph, functions=functions, steps=_build_renamed_steps(graph.steps, names))
+
+
+def _build_renamed_function(function: FunctionDefinition, names: Names) -> FunctionDefinition:
+    return replace(
+        function,
+        name=names.functions.get(function.name) or function.name,
+        parameters=_build_renamed_variables(function.parameters, names.variables),
+        steps=_build_renamed_steps(function.steps, names),
+        result=build_renamed_value(function.result, names),
+    )
+
+
+def _build_renamed_variables(
+    variables: tuple[Variable, ...], names: Mapping[str, str | None]
+) -> tuple[Variable, ...]:
+    return tuple(
+        replace(variable, name=name)
+        for variable in variables
+        if (name := names.get(variable.name, variable.name)) is not None
+    )
 
 
 def build_renamed_step(step: Step, names: Names) -> Step:
     """The step, each step inside it, and what they read."""
-    step_id = names.get(step.step_id, step.step_id)
+    step_id = names.steps.get(step.step_id, step.step_id)
     match step:
         case StepCall():
             return replace(
@@ -52,8 +88,9 @@ def build_renamed_step(step: Step, names: Names) -> Step:
             return replace(
                 step,
                 step_id=step_id,
+                function_name=names.functions.get(step.function_name) or step.function_name,
                 input=build_renamed_value(step.input, names),
-                arguments=_build_renamed_entries(step.arguments, names),
+                arguments=_build_renamed_arguments(step, names),
             )
         case ConditionStep():
             return replace(
@@ -83,14 +120,16 @@ def build_renamed_step(step: Step, names: Names) -> Step:
 
 
 def build_renamed_value[T](value: T, names: Names) -> T:
-    """The value itself where it reads no node that ``names`` holds."""
+    """The value itself where it reads nothing that ``names`` holds."""
     return cast(T, _build_renamed(value, names))
 
 
 def _build_renamed(value: object, names: Names) -> object:
     match value:
         case Output():
-            return Output(names.get(value.step_id, value.step_id), value.attributes)
+            return Output(names.steps.get(value.step_id, value.step_id), value.attributes)
+        case Var():
+            return Var(names.variables.get(value.name) or value.name)
         case Previous():
             return Previous(build_renamed_value(value.reference, names))
         case AttributeChange():
@@ -124,6 +163,15 @@ def _build_renamed_entries(
     entries: tuple[tuple[str, object], ...], names: Names
 ) -> tuple[tuple[str, object], ...]:
     return tuple((key, _build_renamed(value, names)) for key, value in entries)
+
+
+def _build_renamed_arguments(call: CallStep, names: Names) -> tuple[tuple[str, object], ...]:
+    parameters = names.parameters.get(call.function_name, {})
+    return tuple(
+        (name, _build_renamed(value, names))
+        for old_name, value in call.arguments
+        if (name := parameters.get(old_name, old_name)) is not None
+    )
 
 
 def _build_renamed_steps(steps: tuple[Step, ...], names: Names) -> tuple[Step, ...]:

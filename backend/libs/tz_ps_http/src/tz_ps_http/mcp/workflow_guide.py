@@ -272,9 +272,9 @@ when it fits, the form it stored.
 
 ## Editing part of a workflow
 
-edit_workflow changes nodes without the whole form. Its `operations` apply in order, so a
-later one sees what an earlier one did, and they are checked once and saved as one version.
-A refusal of any of them saves nothing.
+edit_workflow changes nodes, inputs and functions without the whole form. Its `operations`
+apply in order, so a later one sees what an earlier one did, and they are checked once and
+saved as one version. A refusal of any of them saves nothing.
 
 - `add_node`: `{{"op": "add_node", "node": {{...}}, "position": ..., "readers": "follow"}}`.
   `node` is any node as the form writes it, an If or a loop with the nodes inside it. Leave
@@ -303,6 +303,27 @@ A position is `{{"after": "<node id>"}}`, `{{"before": "<node id>"}}`, `{{"start
 `{{"end": <block>}}`. A block is `"workflow"`, `{{"function": "<name>"}}`, or
 `{{"frame": "<node id>", "branch": ...}}`, whose branch is `body` in a loop and `then` or
 `otherwise` in an If.
+
+The operations on inputs and functions stand in the same list:
+
+- `set_inputs`: `{{"op": "set_inputs", "inputs": [...]}}`. `inputs` is the whole list as the
+  form's `variables` writes it, so an input you leave out is removed. To rename one, give
+  its new `name` and the old one as `renamed_from`, which renames it in every read. The
+  inputs with no default are put first.
+- `add_function`: `{{"op": "add_function", "name": ..., "parameters": [...], "steps": [...],
+  "result": ...}}`, as the form writes a function. Add its calls with add_node.
+- `update_function`: `{{"op": "update_function", "name": ..., "new_name": ...,
+  "parameters": [...], "result": ...}}`. Each field you leave out stays. `parameters` is the
+  whole list, with `renamed_from` as in set_inputs, and a parameter you leave out goes from
+  every call too. Change its steps with the node operations, which take a node of a function
+  by its `id`.
+- `remove_function`: `{{"op": "remove_function", "name": ...}}`, once no call uses it.
+
+To give a function a required parameter, send update_function and, in the same edit, an
+update_node with the argument for each call. Name each call too when the edit changes which
+parameter takes the network first. A removed input or parameter that something still reads is
+refused: update its reader in the same edit. A function's `result` reads a node by name, so
+to remove that node, set another `result` with update_function in the same edit.
 
 What an edit does to the reads around it:
 

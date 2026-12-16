@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, cast
 
 from tz_ps_workflow._blocks import Branch, LoopBody, StepBlock
@@ -15,6 +17,7 @@ from tz_ps_workflow._graph import (
     LoopStep,
     Step,
     StepCall,
+    Variable,
     WorkflowGraph,
 )
 from tz_ps_workflow._references import Reference
@@ -28,6 +31,27 @@ def build_workflow(graph: WorkflowGraph) -> Workflow:
         workflow.add_function(function.name, _build_function_body(function))
     _add_steps(workflow, graph.steps)
     return workflow
+
+
+def build_checked_variables(name: str, variables: Sequence[Variable]) -> tuple[Variable, ...]:
+    """The variables as a builder of the workflow ``name`` takes them, in order."""
+    workflow = Workflow(name)
+    for variable in variables:
+        if variable.framework is None:
+            workflow.add_variable(variable.name, variable.value_type, default=variable.default)
+        else:
+            workflow.add_network_variable(
+                variable.name, framework=variable.framework, default=variable.default
+            )
+    return workflow._graph.variables
+
+
+def build_checked_parameters(
+    function: FunctionDefinition, parameters: tuple[Variable, ...]
+) -> tuple[Variable, ...]:
+    """``parameters`` as the builder of a function takes them, in order."""
+    body = _build_function_body(replace(function, parameters=parameters, steps=()))
+    return body.build_definition(function.name).parameters
 
 
 def _list_functions_in_call_order(graph: WorkflowGraph) -> list[FunctionDefinition]:

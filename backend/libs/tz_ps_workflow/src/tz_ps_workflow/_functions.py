@@ -88,12 +88,14 @@ class FunctionBody(StepBlock):
         self._steps = (*self._steps, step)
 
 
+def validate_new_function_name(graph: WorkflowGraph, name: str) -> None:
+    validate_workflow_name(name)
+    if graph.find_function(name) is not None:
+        raise DuplicateFunctionError(f"the workflow {graph.name!r} already has a function {name!r}")
+
+
 def build_function_graph(graph: WorkflowGraph, function: FunctionDefinition) -> WorkflowGraph:
-    validate_workflow_name(function.name)
-    if graph.find_function(function.name) is not None:
-        raise DuplicateFunctionError(
-            f"the workflow {graph.name!r} already has a function {function.name!r}"
-        )
+    validate_new_function_name(graph, function.name)
     return WorkflowGraph(graph.name, graph.variables, graph.steps, (*graph.functions, function))
 
 

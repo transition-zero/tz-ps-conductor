@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeAlias
 
 from tz_ps_workflow._arguments import find_input_name
@@ -24,6 +24,7 @@ from tz_ps_workflow._graph import (
     WorkflowGraph,
 )
 from tz_ps_workflow._graph_blocks import OTHERWISE, THEN
+from tz_ps_workflow._reference_names import Names, build_renamed_value
 from tz_ps_workflow._references import (
     LoopInput,
     LoopItem,
@@ -32,16 +33,19 @@ from tz_ps_workflow._references import (
     PassRead,
     Previous,
     Reference,
+    Var,
 )
 
 
 @dataclass(frozen=True)
 class Source:
     """``loop_id`` names the loop whose pass supplies a loop input, an item or a pass number,
-    because the reference itself names none."""
+    because the reference itself names none, and ``function_name`` the function whose
+    parameter a ``Var`` reads. A ``Var`` that reads a variable of the workflow has None."""
 
     reference: Reference | PassRead
     loop_id: str | None = None
+    function_name: str | None = None
 
     @property
     def step_id(self) -> str | None:
@@ -65,17 +69,38 @@ Sources: TypeAlias = dict[OwnedSlot, tuple[Source, ...]]
 def build_sources(graph: WorkflowGraph) -> Sources:
     sources: Sources = {}
     for function in graph.functions:
-        sources.update(_iterate_block_sources(graph, function.steps, None))
+        held: Sources = dict(_iterate_block_sources(graph, function.steps, None))
         result = OwnedSlot(function.name, NodeSlot(SlotField.RESULT))
-        sources[result] = _build_sources_of(function.result, None)
+        held[result] = _build_sources_of(function.result, None)
+        for slot, supplied in held.items():
+            sources[slot] = tuple(_build_scoped(source, function.name) for source in supplied)
     sources.update(_iterate_block_sources(graph, graph.steps, None))
     return sources
 
 
-def build_source(reference: Reference | PassRead, loop_id: str | None) -> Source:
-    """``loop_id`` is the innermost loop around the read."""
+def build_source(
+    reference: Reference | PassRead, loop_id: str | None, function_name: str | None = None
+) -> Source:
+    """``loop_id`` is the innermost loop around the read, and ``function_name`` the function
+    that holds it."""
     is_of_the_pass = isinstance(reference, LoopInput | LoopItem | PassNumber)
-    return Source(reference, loop_id if is_of_the_pass else None)
+    return _build_scoped(Source(reference, loop_id if is_of_the_pass else None), function_name)
+
+
+def build_renamed_source(source: Source, names: Names) -> Source:
+    function_name = source.function_name
+    scope = names if function_name is None else names.build_function_scope(function_name)
+    return Source(
+        build_renamed_value(source.reference, scope),
+        None if source.loop_id is None else names.steps.get(source.loop_id, source.loop_id),
+        None if function_name is None else names.functions.get(function_name) or function_name,
+    )
+
+
+def _build_scoped(source: Source, function_name: str | None) -> Source:
+    return replace(
+        source, function_name=function_name if isinstance(source.reference, Var) else None
+    )
 
 
 def _iterate_block_sources(

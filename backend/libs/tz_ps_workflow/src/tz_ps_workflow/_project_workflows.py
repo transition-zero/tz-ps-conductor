@@ -296,9 +296,10 @@ class ProjectWorkflows:
         A node that names no input reads what stands above it, so a node put between two joins
         their chain, and one taken out leaves its readers what it read. ``Readers.KEEP`` pins
         the node below a new one to what it read before. Raises ``WorkflowEditError`` for an
-        operation that cannot be applied, for a read by name of a removed node, and for any
-        other read that would change in a node that no operation names. Raises
-        WorkflowChangedError when the workflow moved on, as ``save`` does."""
+        operation that cannot be applied, for a read by name of a removed node, for a read of
+        a removed variable or parameter, and for any other read that would change in a
+        node that no operation names. Raises WorkflowChangedError when the workflow moved on, as
+        ``save`` does."""
         record = self.get_record(name)
         _validate_the_source_version(record.key, record, expected_version_id)
         opened = self.open(name, version_id=expected_version_id)

@@ -13,6 +13,7 @@ from typing import Final, assert_never
 from pydantic import MISSING, JsonValue
 from tz_ps_workflow.edits import (
     AddFinishCheck,
+    AddFunction,
     AddNode,
     After,
     Before,
@@ -30,10 +31,13 @@ from tz_ps_workflow.edits import (
     NodeSlot,
     Position,
     RemoveFinishCheck,
+    RemoveFunction,
     RemoveNode,
+    SetVariables,
     SlotField,
     Start,
     UpdateFinishCheck,
+    UpdateFunction,
     UpdateNode,
     WorkflowBlock,
     WorkflowSoFar,
@@ -49,6 +53,7 @@ from tz_ps_http.mcp.workflow_edit_entries import (
     AddedLoopUntil,
     AddedNode,
     AddedStep,
+    AddFunctionEntry,
     AddNodeEntry,
     AfterEntry,
     BeforeEntry,
@@ -60,21 +65,27 @@ from tz_ps_http.mcp.workflow_edit_entries import (
     DuplicateNodeEntry,
     EndEntry,
     FunctionBlockEntry,
+    InputEntry,
     MoveNodeEntry,
     MoveTestEntry,
     NodeValues,
     OperationEntry,
+    ParameterEntry,
     PositionEntry,
+    RemoveFunctionEntry,
     RemoveNodeEntry,
     RemoveTestEntry,
+    SetInputsEntry,
     StartEntry,
     TestEntry,
+    UpdateFunctionEntry,
     UpdateNodeEntry,
     UpdateTestEntry,
 )
 from tz_ps_http.workflow_forms import (
     WorkflowConditionNode,
     WorkflowForEachNode,
+    WorkflowFunction,
     WorkflowLoopUntilNode,
     WorkflowNode,
 )
@@ -114,8 +125,59 @@ def _build_operation(entry: OperationEntry, place: str) -> EditOperation | Build
             return MoveFinishCheck(_build_check_id(entry.test), _build_position(entry.position))
         case RemoveTestEntry():
             return RemoveFinishCheck(_build_check_id(entry.test))
+        case SetInputsEntry():
+            return lambda so_far: _build_inputs(entry, so_far, place)
+        case AddFunctionEntry():
+            return lambda so_far: _build_added_function(entry, so_far, place)
+        case UpdateFunctionEntry():
+            return lambda so_far: _build_function_update(entry, so_far, place)
+        case RemoveFunctionEntry():
+            return RemoveFunction(entry.name)
         case _:
             assert_never(entry)
+
+
+def _build_inputs(entry: SetInputsEntry, so_far: WorkflowSoFar, place: str) -> SetVariables:
+    replay = GraphReplay.build(so_far.graph, None)
+    variables = replay.build_variables(so_far.graph.name, entry.inputs, f"{place}.inputs")
+    return SetVariables(variables, _build_renamed_from(entry.inputs))
+
+
+def _build_renamed_from(entries: Sequence[InputEntry | ParameterEntry]) -> dict[str, str]:
+    return {entry.name: entry.renamed_from for entry in entries if entry.renamed_from is not None}
+
+
+def _build_added_function(
+    entry: AddFunctionEntry, so_far: WorkflowSoFar, place: str
+) -> AddFunction:
+    naming = _NodeNaming(so_far, set(_iterate_given_ids(entry.steps)))
+    function = WorkflowFunction(
+        name=entry.name,
+        parameters=list(entry.parameters),
+        steps=naming.build_nodes(entry.steps),
+        result=entry.result,
+    )
+    replay = GraphReplay.build(so_far.graph, None)
+    return AddFunction(entry.name, replay.build_function(function, place))
+
+
+def _build_function_update(
+    entry: UpdateFunctionEntry, so_far: WorkflowSoFar, place: str
+) -> UpdateFunction:
+    function = so_far.find_function_at(Start(FunctionBlock(entry.name)))
+    replay = GraphReplay.build(so_far.graph, function)
+    if entry.new_name is not None:
+        replay.validate_function_name(entry.new_name, f"{place}.new_name")
+    parameters = None
+    if entry.parameters is not None:
+        parameters = replay.build_parameters(entry.parameters, f"{place}.parameters")
+    return UpdateFunction(
+        entry.name,
+        entry.new_name,
+        parameters,
+        _build_renamed_from(entry.parameters or []),
+        None if entry.result is MISSING else replay.build_result(entry.result, f"{place}.result"),
+    )
 
 
 def _build_position(entry: PositionEntry) -> Position:
@@ -194,8 +256,8 @@ class _NodeNaming:
                     kind=node.kind,
                     id=self._build_id(node.id, _FRAME_NAMES[node.kind]),
                     condition=node.condition,
-                    then=self._build_nodes(node.then),
-                    otherwise=self._build_nodes(node.otherwise),
+                    then=self.build_nodes(node.then),
+                    otherwise=self.build_nodes(node.otherwise),
                 )
             case AddedLoopUntil():
                 return WorkflowLoopUntilNode(
@@ -203,7 +265,7 @@ class _NodeNaming:
                     id=self._build_id(node.id, _FRAME_NAMES[node.kind]),
                     max_passes=node.max_passes,
                     on_limit=node.on_limit,
-                    body=self._build_nodes(node.body),
+                    body=self.build_nodes(node.body),
                 )
             case AddedForEach():
                 return WorkflowForEachNode(
@@ -211,10 +273,10 @@ class _NodeNaming:
                     id=self._build_id(node.id, _FRAME_NAMES[node.kind]),
                     start=node.start,
                     items=node.items,
-                    body=self._build_nodes(node.body),
+                    body=self.build_nodes(node.body),
                 )
 
-    def _build_nodes(self, nodes: Sequence[AddedNode]) -> list[WorkflowNode]:
+    def build_nodes(self, nodes: Sequence[AddedNode]) -> list[WorkflowNode]:
         return [self.build_node(node) for node in nodes]
 
     def _build_id(self, given: str, name: str) -> str:

@@ -438,6 +438,26 @@ copy's reads of its own nodes at the copies, and reads what flows into the origi
 the original reads by position, as the editor's `insertCopy` does. The node that followed
 the original joins the chain and reads the copy, unless `readers: "keep"`.
 
+### Inputs and functions
+
+`set_inputs` and `update_function` take a whole list. An entry with no `renamed_from` keeps
+the definition of its name, or adds one; a definition that no entry keeps is removed.
+
+- **A read of a removed input or parameter is refused,** by name or by position, in a node,
+  a test or a function's result. It is judged at the end of the batch, as a read of a removed
+  node is, so the operation that updates the reader can stand before or after.
+- **A removed parameter takes what each call gave it,** as the editor does. `rewired` reports
+  each read that goes, with `now` null.
+- **A renamed definition does not take the name of a removed one that is still read.** The
+  reader would read the other definition with nothing in `rewired` to show it. The refusal
+  asks for the reader's update in an operation before.
+- **A call that the batch does not name never starts to give a network,** or another one. A
+  new or moved first `Network` parameter therefore needs each call named in the batch.
+- **`remove_function` is judged in its turn:** no call may use the function when the batch
+  reaches it.
+- **A function's result is a read by name.** To remove the node it reads, set the `result`
+  with `update_function` in the same batch.
+
 **Inline a use and Make a function are not offered** (Decision 5,
 decided). That qualifies answer 1's "full parity": an agent that wants either writes the
 result with `save_workflow`, and `check_workflow` first if it wants.
@@ -460,7 +480,8 @@ committed version is never turned into an error by what follows it.
   returned.
 - **`ids`:** for an `edit_workflow`, the id each `add_node` and `duplicate_node` gave, in
   operation order, and the `{loop, index}` of each test added. A node or a test that a later
-  operation of the batch removed is left out.
+  operation of the batch removed is left out. The nodes inside an added frame or function
+  are in the form alone.
 - **`rewired` and `pinned`,** as above.
 - **`form`:** the form the tool built in memory from the returned `StoredWorkflow`'s graph
   (`build_workflow_form`), when the whole answer fits the response cap. When it does not,
@@ -734,14 +755,18 @@ tested through the tool, and the service's public method through one library tes
     explicit `$output` is refused unless the batch updates the reader first;
   - a move bridges at its old place and joins at its new one;
   - a node the batch did not name that would read another existing node is refused;
-  - one batch adds a required parameter and gives every call its argument; one batch
-    changes an input's type and the step that reads it;
   - finished-when tests by `{loop, index}`, including one added earlier in the batch, a
     position among body steps, and a test aimed at a for each refused;
   - `set` merges keywords key by key; `clear` by selector, including a keyword whose name
     holds a dot; clearing a required field and a field the kind does not hold are refused;
     a call's `input` set to null is refused; a step's nullable `input` takes null;
   - renames that rewrite their reads; a refused batch saves nothing.
+- `libs/tz_ps_http/tests/test_workflow_function_edit_tools.py`, for inputs and functions:
+  - a renamed input, parameter or function is renamed in each read and each call;
+  - one batch adds a required parameter and gives every call its argument; one batch
+    changes an input's type and the step that reads it; one batch adds a function and a call;
+  - a removed input or parameter that is still read is refused, and so is a used function;
+  - one batch removes the node that a function gives back and sets another result.
 - **Parity:** a parametrized test sends the same refused request through the route and
   the tool, and asserts the tool's message starts with the problem's `detail` and holds
   each actionable extension member. `get_workflow`'s form, `check_workflow` and each
@@ -750,7 +775,8 @@ tested through the tool, and the service's public method through one library tes
   resource is served, and every resource the instructions and both prompts name; each
   guide example passes the check.
 - `tests/features/mcp_server.feature`: the tool list; "An AI client builds a workflow step
-  by step and runs it"; "An AI client cannot write over a workflow saved in the editor
+  by step and runs it"; "An AI client moves a step into a function and runs the workflow";
+  "An AI client cannot write over a workflow saved in the editor
   meanwhile"; "An AI client runs a workflow from a step of an earlier run and reads a
   step's output".
 
