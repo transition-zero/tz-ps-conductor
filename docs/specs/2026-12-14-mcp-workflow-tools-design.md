@@ -403,7 +403,8 @@ the source it had before, after any rename the batch made, unless:
 Anything else is refused, naming the node, the slot, and what it read before and would
 read after. The edit also compares every read at its end, as a backstop for the rules below: an
 unnamed node's read may change only where its old source left its place, or where its new source
-is a node that the batch put at one. "A node the batch did not name" means no operation names its id; a node that
+is a node that the batch put at one. A test counts as named where an operation adds, updates or
+moves it, or names its loop. "A node the batch did not name" means no operation names its id; a node that
 an operation names, adds, moves or removes is the agent's stated intent, and the guard
 does not judge it. One read is judged in every node: one that lost the node above it, where
 the input that node left cannot be written into it, or where that node left none. An operation
@@ -507,7 +508,8 @@ that reads nothing needs an input too, where its place gives one.
 
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure
-bridges its own readers.
+bridges its own readers. A move past a finished-when test alone leaves the node between the
+same steps, so it neither bridges nor joins.
 
 **A read that a bridge wrote out is still a read by position** until the batch ends. A node
 put directly above the reader later in the batch, with `readers: "follow"`, joins the chain
