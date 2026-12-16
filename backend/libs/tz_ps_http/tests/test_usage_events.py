@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -888,6 +889,8 @@ class _FakeIngest:
         answers: list[Any] | None = None,
         padding: int = 0,
         trailing: int = 0,
+        answers_status: int = 200,
+        nesting: int = 0,
     ) -> None:
         self.requests: list[_IngestRequest] = []
         ingest = self
@@ -926,6 +929,11 @@ class _FakeIngest:
                     ingest.answer(self, {"endpoint": ingest._endpoint})
                     return
                 if f"token={_SESSION_TOKEN}" in self.path:
+                    if ingest._answers_status != 200:
+                        self.send_response(ingest._answers_status)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                     ingest.answer(self, {"messages": ingest._answers})
                     return
                 ingest.answer(self, {"status": 410, "token": _SESSION_TOKEN})
@@ -940,12 +948,16 @@ class _FakeIngest:
         self._answers = _ACCEPTED_ANSWERS if answers is None else answers
         self._padding = padding
         self._trailing = trailing
+        self._answers_status = answers_status
+        self._nesting = nesting
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def answer(self, handler: BaseHTTPRequestHandler, body: Mapping[str, Any]) -> None:
         padded = body if not self._padding else {**body, "filler": "x" * self._padding}
         # Trailing space keeps the answer's first bytes a whole document that parses.
         written = json.dumps(padded).encode() + b" " * self._trailing
+        if self._nesting:
+            written = b"[" * self._nesting + b"]" * self._nesting
         handler.send_response(200)
         handler.send_header("Content-Type", "application/json")
         handler.send_header("Content-Length", str(len(written)))
@@ -1067,6 +1079,7 @@ def test_an_answer_that_does_not_come_is_no_refusal() -> None:
         ["1", "1", TOPIC, REPLY_EVENT, "not a payload"],
         ["1", "1", TOPIC, "phx_close", {"status": "error"}],
         ["1", "1", TOPIC, REPLY_EVENT, {}],
+        ["1", "1", TOPIC, REPLY_EVENT, {"status": None}],
         None,
     ],
 )
@@ -1097,6 +1110,26 @@ def test_an_answer_whose_first_bytes_parse_is_still_past_the_bound() -> None:
     byte past the bound and a prefix that parses is still no answer."""
     # Act / Assert
     with _FakeIngest(trailing=MAX_ANSWER_BYTES) as ingest, pytest.raises(UsageChannelError):
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+
+def test_a_read_that_the_ingest_refuses_is_no_refusal() -> None:
+    """The answers come on a read of their own, and a read that fails must not report a
+    refusal for an event Userpilot may hold."""
+    # Arrange
+    with _FakeIngest(answers_status=500) as ingest:
+        # Act
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+    # Assert
+    assert ingest.list_pushed_acts() == [JOIN_EVENT, "identify", "track"]
+
+
+def test_an_answer_of_nested_lists_is_no_answer() -> None:
+    """A document nested past the JSON parser's own limit raises RecursionError, which is no
+    ValueError, so it would pass the one error every caller of the channel catches."""
+    # Act / Assert
+    with _FakeIngest(nesting=20_000) as ingest, pytest.raises(UsageChannelError):
         write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
 
 
@@ -1177,7 +1210,7 @@ def test_the_channel_holds_the_settings_the_config_names(
     assert sender is not None
 
 
-def test_the_sender_takes_the_user_id_the_state_folder_holds(
+def test_building_the_sender_writes_the_id_the_events_go_under(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Nothing else proves the build reads the installation's own id at all."""
@@ -1190,7 +1223,8 @@ def test_the_sender_takes_the_user_id_the_state_folder_holds(
 
     # Assert
     assert sender is not None
-    assert (tmp_path / USAGE_ID_FILENAME).is_file()
+    written = json.loads((tmp_path / USAGE_ID_FILENAME).read_text(encoding="utf-8"))
+    assert written["user_id"].startswith(f"{USER_ID_PREFIX}-")
 
 
 def test_the_user_id_is_kept_so_a_restart_is_one_user(tmp_path: Path) -> None:
@@ -1231,6 +1265,19 @@ def test_a_record_that_names_a_person_is_replaced(tmp_path: Path) -> None:
     # Assert
     assert "example.org" not in user_id
     assert user_id.startswith(f"{USER_ID_PREFIX}-")
+
+
+def test_a_record_whose_first_characters_parse_is_still_past_the_bound(tmp_path: Path) -> None:
+    """A whole document followed by filler would otherwise keep an id this server never
+    wrote, so the record is read one character past the bound."""
+    # Arrange
+    held = f"{USER_ID_PREFIX}-{'c' * 32}"
+    (tmp_path / USAGE_ID_FILENAME).write_text(
+        json.dumps({"user_id": held}) + " " * MAX_RECORD_CHARACTERS, encoding="utf-8"
+    )
+
+    # Act / Assert
+    assert read_usage_user_id(tmp_path) != held
 
 
 def test_a_record_longer_than_the_bound_is_written_again(tmp_path: Path) -> None:
@@ -1627,7 +1674,35 @@ def test_a_run_of_failed_sends_logs_one_line_a_minute(caplog: pytest.LogCaptureF
         sender.stop()
 
     # Assert
-    assert caplog.text.count("usage events were not sent") == 1
+    counts = [int(found) for found in re.findall(r"(\d+) usage events were not sent", caplog.text)]
+    assert sum(counts) == 5, "every failure must reach the log, not only the first"
+    assert len(counts) == 2, "one line while the run goes on, and one from the stop"
+
+
+def test_a_worker_that_cannot_start_leaves_the_server_running(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A machine with no thread left must still serve every MCP tool, and the start raises
+    where the app's own lifespan would carry it."""
+
+    # Arrange
+    class _RefusingThread(threading.Thread):
+        @override
+        def start(self) -> None:
+            raise RuntimeError
+
+    monkeypatch.setattr(threading, "Thread", _RefusingThread)
+    sender = UsageSender(lambda event_name, metadata: None)
+
+    # Act
+    with caplog.at_level("WARNING"):
+        sender.start()
+    sender.submit("mcp_tool_called", {"tool": "list_projects"})
+    sender.stop()
+
+    # Assert
+    assert "the worker of the usage events did not start" in caplog.text
+    assert sender.queued_event_count == 0
 
 
 def test_the_stop_waits_longer_than_one_request_may_take() -> None:

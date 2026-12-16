@@ -10,6 +10,7 @@ built from, and how each one was found.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import random
@@ -101,10 +102,6 @@ class UsageChannel:
         self._is_stopped = is_stopped
         self._address: ChannelAddress | None = None
 
-    @property
-    def settings(self) -> ChannelSettings:
-        return self._settings
-
     def write_event(self, event_name: str, metadata: Mapping[str, Any]) -> None:
         address = self._read_address()
         if self._is_stopped():
@@ -184,7 +181,8 @@ def validate_answers(messages: Iterable[Any]) -> None:
     """Raises when an answer refuses a frame. A push's own POST answers 200 whether the
     ingest takes the frame or drops the channel, so without this read a refused event
     looks sent, and Userpilot holds nothing. An answer this cannot read is no refusal:
-    only a refusal it recognises raises, so a reply that carries no status passes."""
+    only a refusal it recognises raises, so a reply whose status is absent or is no word
+    passes."""
     for message in messages:
         if not isinstance(message, list) or len(message) != _MESSAGE_FIELDS:
             continue
@@ -194,7 +192,7 @@ def validate_answers(messages: Iterable[Any]) -> None:
         if (
             event == REPLY_EVENT
             and isinstance(payload, dict)
-            and _STATUS_FIELD in payload
+            and isinstance(payload.get(_STATUS_FIELD), str)
             and payload[_STATUS_FIELD] != _REPLY_OK
         ):
             raise UsageChannelError
@@ -295,7 +293,7 @@ def _parse_message(raw: Any) -> Any:
         return raw
     try:
         return json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
@@ -358,7 +356,15 @@ def _read_json(url: str, body: bytes | None = None) -> Mapping[str, Any]:
             if len(read) > MAX_ANSWER_BYTES:
                 raise UsageChannelError
             answer = json.loads(read or b"{}")
-    except (urllib.error.URLError, OSError, ValueError) as failure:
+    # urllib does not wrap an HTTPException, and a deeply nested answer inside the bound
+    # raises RecursionError. Neither is an OSError or a ValueError.
+    except (
+        urllib.error.URLError,
+        OSError,
+        ValueError,
+        http.client.HTTPException,
+        RecursionError,
+    ) as failure:
         raise UsageChannelError from failure
     if not isinstance(answer, Mapping):
         raise UsageChannelError

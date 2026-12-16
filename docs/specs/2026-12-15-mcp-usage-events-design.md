@@ -15,8 +15,8 @@ the call, beside the web UI's own numbers.
   exception leaves the process.
 - A bounded queue and one background worker, so a tool call never waits for Userpilot.
 - A sending window of 600 requests a minute, which is Userpilot's limit for one token.
-- One config switch, one endpoint value, one fixed user id, and one API key from the
-  environment.
+- One config switch, one endpoint value and one app token from the environment, with the
+  installation's own id in a file beside the data.
 
 **Out of scope:**
 
@@ -290,10 +290,11 @@ mistake in a telemetry switch must never reach pydantic. The same holds for the 
 kind, so the default stands and every MCP tool stays on.
 
 The app token travels in the address of every request, so it must hold only the characters
-an address can carry. A token with a space, a newline or any other character outside
-`[A-Za-z0-9_.-]` is refused with one warning that names the variable and never the value. The
-check reads the value before any trim of a newline, so a token that ends in one is refused
-rather than quietly corrected. A warning for a switch or a token is written once for the
+an address can carry. A token that holds a space, a newline or any other character outside
+`[A-Za-z0-9_.-]` is refused with one warning that names the variable and never the value. A
+space before or after the token is trimmed first, because a launcher can add one. The check
+reads the value before any trim of a newline, so a token that ends in one is refused rather
+than quietly corrected. A warning for a switch or a token is written once for the
 process, because each read of a config section validates it again.
 
 **The endpoint must be an HTTPS address.** A plain HTTP request would put the app token on
@@ -355,6 +356,15 @@ Every number this change gives is a count of installations, not of people.
   `tz_ps_conductor.telemetry` sends a log record on where the exporter is on. This is the
   SDK's logging, not the usage code's, and it was there before these events. The work that
   first touches the server's log policy owns the fix.
+- **The window counts an event when the event starts, not when each of its requests
+  goes.** The budget holds one event's worth of the limit back for that, which covers a
+  worker that sends an event's five requests across two windows. It does not cover a worker
+  that waits a whole minute between the count and its first request, which no call on that
+  path can do. Counting each request as it goes is what would.
+- **Two starts on one storage root can split an installation across two ids.** Both can find
+  no record, and the second to write replaces the first. The record decides which id a later
+  start sends under, so the split ends at the next start. The root lock is what would stop
+  it, and the sender is built before the process holds that lock (decision 5).
 - **The sending window counts one process, while Userpilot's limit counts one token.** Two
   deployments that share a token can each admit 600 requests in the same minute, and
   Userpilot answers 429 to the rest. A deployment that shares a token must set its own

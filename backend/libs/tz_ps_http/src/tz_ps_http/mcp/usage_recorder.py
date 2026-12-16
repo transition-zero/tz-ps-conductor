@@ -40,8 +40,7 @@ INITIALIZE_METHOD = "initialize"
 
 @dataclass(frozen=True)
 class ToolCall:
-    """What one finished tool call tells the recorder. ``size_bytes`` is the length of the
-    text the client reads."""
+    """``size_bytes`` is the length of the text the client reads."""
 
     name: str
     client: McpClient

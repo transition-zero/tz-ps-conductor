@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 from pathlib import Path
 from uuid import uuid4
 
@@ -35,7 +36,11 @@ def read_usage_user_id(state_path: Path) -> str:
 def _find_user_id(state_path: Path) -> str | None:
     try:
         with (state_path / USAGE_ID_FILENAME).open(encoding="utf-8") as reading:
-            document = json.loads(reading.read(MAX_RECORD_CHARACTERS))
+            # One character past the bound, so a longer record is known to be longer.
+            held = reading.read(MAX_RECORD_CHARACTERS + 1)
+        if len(held) > MAX_RECORD_CHARACTERS:
+            return None
+        document = json.loads(held)
     except (OSError, ValueError):
         return None
     if not isinstance(document, dict):
@@ -57,13 +62,13 @@ def _build_user_id() -> str:
 
 
 def _write_user_id(state_path: Path, user_id: str) -> None:
-    """Replaces the record whole, so a reader never sees half of one. The root lock lets
-    one process write here, so a fixed temporary name cannot collide."""
-    record = state_path / USAGE_ID_FILENAME
-    temporary = record.with_suffix(".tmp")
+    """Replaces the record whole, so a reader never sees half of one. The temporary name is
+    its own, because two starts reach here before either holds the root lock."""
     try:
         state_path.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(json.dumps({"user_id": user_id}), encoding="utf-8")
-        os.replace(temporary, record)
+        handle, temporary = tempfile.mkstemp(dir=state_path, suffix=".tmp")
+        with os.fdopen(handle, "w", encoding="utf-8") as writing:
+            writing.write(json.dumps({"user_id": user_id}))
+        os.replace(temporary, state_path / USAGE_ID_FILENAME)
     except OSError:
         logger.warning("the record of the usage user id was not written")

@@ -87,6 +87,7 @@ class UsageSender:
         self._lock = threading.Lock()
         self._dropped = 0
         self._failed = 0
+        self._failure_kind = ""
         self._logged_drops_at = _clock()
         self._logged_failures_at: float | None = None
         self._worker: threading.Thread | None = None
@@ -110,10 +111,17 @@ class UsageSender:
         with self._lock:
             if self._worker is not None or self._stop.is_set():
                 return
-            self._worker = threading.Thread(
+            worker = threading.Thread(
                 target=self._run_until_stopped, name="mcp-usage-events", daemon=True
             )
-            self._worker.start()
+            try:
+                worker.start()
+            except RuntimeError:
+                # Usage events are worth no failed start, and a stopped sender drops them.
+                self._stop.set()
+                logger.warning("the worker of the usage events did not start")
+                return
+            self._worker = worker
 
     def submit(self, event_name: str, metadata: Mapping[str, Any]) -> None:
         event = QueuedEvent(name=event_name, metadata=dict(metadata))
@@ -141,6 +149,7 @@ class UsageSender:
                 dropped,
                 discarded,
             )
+        self._log_the_failed_sends(is_stopping=True)
         if worker is not None:
             worker.join(STOP_TIMEOUT_SECONDS)
 
@@ -180,6 +189,7 @@ class UsageSender:
                 if event is None:
                     return
                 self._log_the_dropped_events()
+                self._log_the_failed_sends()
                 self._write_within_the_limit(event)
             finally:
                 self._queue.task_done()
@@ -205,23 +215,27 @@ class UsageSender:
             self._write(event.name, event.metadata)
         except Exception as failure:
             # The type alone: the address of a refused request holds the app token.
-            self._log_the_failed_sends(type(failure).__name__)
+            self._record_the_failed_send(type(failure).__name__)
 
-    def _log_the_failed_sends(self, failure_kind: str) -> None:
-        """The first failure is logged at once, and one a minute after it: a desktop app
-        that is offline fails every event, and would fill the log with one line for each
-        tool call."""
+    def _record_the_failed_send(self, failure_kind: str) -> None:
+        with self._lock:
+            self._failed += 1
+            self._failure_kind = failure_kind
+
+    def _log_the_failed_sends(self, *, is_stopping: bool = False) -> None:
+        """A desktop app that is offline fails every event, so the count is logged at most
+        once a minute, as the dropped events are. The stop logs what is left, and so does
+        the next event, so no failure stays only in the count."""
         with self._lock:
             now = _clock()
-            self._failed += 1
-            if self._logged_failures_at is not None and now - self._logged_failures_at < (
+            waited = self._logged_failures_at is None or now - self._logged_failures_at >= (
                 _DROP_LOG_SECONDS
-            ):
+            )
+            if not self._failed or not (waited or is_stopping):
                 return
-            failed, self._failed, self._logged_failures_at = self._failed, 0, now
-        logger.warning(
-            "%s usage events were not sent, the last of them with %s", failed, failure_kind
-        )
+            failed, kind = self._failed, self._failure_kind
+            self._failed, self._logged_failures_at = 0, now
+        logger.warning("%s usage events were not sent, the last of them with %s", failed, kind)
 
     def _log_the_dropped_events(self) -> None:
         """On the worker, never on the tool call's thread, so a slow log handler cannot
