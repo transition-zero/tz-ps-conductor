@@ -27,7 +27,11 @@ from tz_ps_workflow._edit_operations import (
     UpdateNode,
 )
 from tz_ps_workflow._expected_reads import ExpectedReads, Taken, build_renamed_source
-from tz_ps_workflow._finish_check_edits import FinishCheckEditor, NewFinishCheck
+from tz_ps_workflow._finish_check_edits import (
+    FinishCheckEditor,
+    MovedFinishCheck,
+    NewFinishCheck,
+)
 from tz_ps_workflow._graph import LoopStep, Step, WorkflowGraph, iterate_graph_steps, iterate_steps
 from tz_ps_workflow._graph_blocks import (
     Items,
@@ -160,7 +164,7 @@ class GraphEditor:
     def __init__(self, graph: WorkflowGraph) -> None:
         self.graph = graph
         self.notes = EditNotes(ExpectedReads(build_sources(build_bound_graph(graph))))
-        self._checks = FinishCheckEditor()
+        self._checks = FinishCheckEditor(graph)
         self._original_ids = frozenset(step.step_id for step in iterate_graph_steps(graph))
 
     def read_so_far(self) -> WorkflowSoFar:
@@ -195,6 +199,9 @@ class GraphEditor:
             for given in self.notes.given
         )
         return [given for given in ids if given is not None]
+
+    def list_moved_checks(self) -> list[MovedFinishCheck]:
+        return self._checks.list_moved({step.step_id for step in iterate_graph_steps(self.graph)})
 
     def _add(self, operation: AddNode) -> None:
         steps = build_open_steps(operation.node._list_steps(), operation.node._ids_by_position)

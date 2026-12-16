@@ -30,7 +30,7 @@ from tz_ps_workflow._recording_runs import (
 )
 from tz_ps_workflow._stored_runs import list_step_calls, read_run_code, read_run_graph
 from tz_ps_workflow._types import get_annotations, remove_metadata
-from tz_ps_workflow._values import build_written_fields
+from tz_ps_workflow._values import build_written_fields, validate_value_type
 
 __all__ = [
     "Absolute",
@@ -65,4 +65,5 @@ __all__ = [
     "read_run_code",
     "read_run_graph",
     "remove_metadata",
+    "validate_value_type",
 ]

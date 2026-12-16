@@ -259,7 +259,11 @@ HTTP. That is row 8 of the API needs log, not something this epic changes.
     of the batch, also for a loop the batch added. To replace a test, remove the old one first
     and then add the new one: a new test above the old one takes index 0, so a removal of
     index 0 after the add takes the new one out;
-  - its `value` is read by the type that its loop carries.
+  - its `value` is read by the type that its loop carries, and a literal which that type
+    takes as it stands is kept as sent: 1 stays 1 where the loop carries a float;
+  - a test moved to another loop is compared with itself where it stood, so `rewired` says
+    when its `$loop_input` or its `$pass_number` is now of another loop, also where the edit
+    added that loop or put a like test in its old place.
 - **A function** is named by its `name`, **an input** by its `name`, and **a parameter**
   by its `name` inside its function's entry.
 - **A position** is exactly one of:

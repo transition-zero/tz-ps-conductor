@@ -98,9 +98,10 @@ def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
         title: StorableText | None = None,
     ) -> Annotated[CallToolResult, WorkflowEditWrite]:
         """Change nodes of a workflow without sending its whole form: add, update, move,
-        duplicate or remove steps, calls, Ifs, loops and finished-when tests. The operations
-        apply in order to ``expected_version_id``, the version_id you last read, are checked
-        once, and save one version; a refusal of any of them saves nothing.
+        duplicate or remove steps, calls, Ifs and loops, and add, update, move or remove
+        finished-when tests. The operations apply in order to ``expected_version_id``, the
+        version_id you last read, are checked once, and save one version; a refusal of any of
+        them saves nothing.
 
         A node added between two joins the chain: the node below, when it names no input,
         reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
