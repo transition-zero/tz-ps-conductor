@@ -758,8 +758,9 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since. **Code that answers a run's network to a client resolves it
-  with `Runner.read_run_network_names` instead,** which answers the name that lists the
-  run.
+  with `Runner.read_run_networks` instead,** which answers the name that lists the run,
+  and whether the warehouse still holds the network. It reads the renames and each named
+  project's records once, so a client never costs a read for each run of a page.
 
 ### Handover & object store
 
