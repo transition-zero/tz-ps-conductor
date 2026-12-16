@@ -401,7 +401,7 @@ def _build_form_or_reason(
 
 def _get_if_match(name: str, if_match: VersionId | None) -> VersionId:
     if if_match is None:
-        raise PreconditionRequiredError(name)
+        raise PreconditionRequiredError(f"the workflow {name!r}", "the workflow")
     return if_match
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Final, NamedTuple, NoReturn, Self, override
 
@@ -17,7 +17,9 @@ WEIGHT: Final = "weight"
 # must pass, and a solver's own check of the sum is no tighter.
 _WEIGHT_SUM_TOLERANCE: Final = 1e-5
 
-_KEY: Final = re.compile(r"[a-z0-9_-]{1,40}")
+_KEY_LENGTH: Final = 40
+_KEY: Final = re.compile(rf"[a-z0-9_-]{{1,{_KEY_LENGTH}}}")
+_NOT_OF_A_KEY: Final = re.compile(r"[^a-z0-9_-]+")
 
 
 class DimensionRole(StrEnum):
@@ -126,6 +128,22 @@ def list_dimension_problems(
         if dimension_type.role is DimensionRole.STOCHASTIC_SCENARIO:
             problems.extend(_list_weight_problems(dimension))
     return problems
+
+
+def build_label_key(name: str, taken: Collection[str]) -> str:
+    """A key for a new label named ``name``, which none of ``taken`` holds: the name in
+    lower case with a dash for each run of other characters, cut to the key's length, and
+    numbered where the key is taken or the name leaves none."""
+    base = _NOT_OF_A_KEY.sub("-", name.lower()).strip("-")[:_KEY_LENGTH].rstrip("-")
+    if base and base not in taken:
+        return base
+    number = 2 if base else 1
+    while True:
+        suffix = f"-{number}" if base else str(number)
+        key = base[: _KEY_LENGTH - len(suffix)].rstrip("-") + suffix
+        if key not in taken:
+            return key
+        number += 1
 
 
 def find_member_problem(

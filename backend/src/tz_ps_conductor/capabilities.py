@@ -49,6 +49,11 @@ class McpServerCapability(Capability):
 
 
 @dataclass(frozen=True)
+class NetworkDimensionsCapability(Capability):
+    max_labels: int
+
+
+@dataclass(frozen=True)
 class Capabilities:
     """Each capability is named for what a user can do, never for the adapter behind it."""
 
@@ -57,6 +62,7 @@ class Capabilities:
     network_files: NetworkFilesCapability
     workflow_runs: Capability
     mcp_server: McpServerCapability
+    network_dimensions: NetworkDimensionsCapability
 
 
 def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
@@ -91,6 +97,15 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
         CapabilityReason.STORAGE_KEEPS_NO_MEASURES,
         "This storage does not keep the measures a run computes. Set "
         "storage.warehouse_kind to GIT or NON_VERSIONED to keep them.",
+    )
+
+
+def build_network_dimensions(max_labels: int) -> NetworkDimensionsCapability:
+    return NetworkDimensionsCapability(
+        True,
+        CapabilityReason.CONFIGURED,
+        f"A dimension of a network on this server takes {max_labels} labels at most.",
+        max_labels,
     )
 
 

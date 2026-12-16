@@ -254,6 +254,7 @@ def build_record(
         description=str(document.get("description") or ""),
         constraints=tuple(document.get("constraints") or ()),
         derived_values=tuple(document.get("derived_values") or ()),
+        dimensions=tuple(document.get("dimensions") or ()),
         component_counts=_count_components_by_type(document),
     )
 

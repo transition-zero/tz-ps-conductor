@@ -12,6 +12,7 @@ from tz_ps_models.dimensions import (
     DimensionRole,
     DimensionType,
     NetworkDimension,
+    build_label_key,
 )
 from tz_ps_models.errors import InvalidDimensionsError, InvalidNetworkValuesError
 from tz_ps_models.expressions import AttributeKind
@@ -572,3 +573,70 @@ class TestWhatAMemberNameReadsAs:
 
     def test_a_type_whose_framework_is_not_registered_reads_no_member(self) -> None:
         assert _GENERATOR.find_parameter_type("marginal_cost[scenario=high]") is None
+
+
+class TestALabelKeyBuiltFromItsName:
+    @pytest.mark.parametrize(
+        ("name", "key"),
+        [
+            ("low", "low"),
+            ("High gas price", "high-gas-price"),
+            ("Low (base) / 2030", "low-base-2030"),
+            ("under_score-d", "under_score-d"),
+            ("  Wet year  ", "wet-year"),
+            ("Año húmedo", "a-o-h-medo"),
+        ],
+    )
+    def test_the_key_is_the_name_in_lower_case_with_a_dash_for_each_other_run(
+        self, name: str, key: str
+    ) -> None:
+        assert build_label_key(name, taken=()) == key
+
+    def test_a_key_another_label_holds_takes_the_next_free_number(self) -> None:
+        assert build_label_key("High", taken=("high",)) == "high-2"
+        assert build_label_key("High", taken=("high", "high-2")) == "high-3"
+
+    @pytest.mark.parametrize("name", ["", "   ", "???", "É"])
+    def test_a_name_that_leaves_no_key_takes_a_number_alone(self, name: str) -> None:
+        assert build_label_key(name, taken=()) == "1"
+        assert build_label_key(name, taken=("1",)) == "2"
+
+    def test_a_long_name_is_cut_to_40_characters(self) -> None:
+        assert build_label_key("a" * 60, taken=()) == "a" * 40
+
+    def test_a_long_name_is_cut_before_its_number_so_the_key_stays_inside_40(self) -> None:
+        # Act
+        key = build_label_key("a" * 60, taken=("a" * 40,))
+
+        # Assert
+        assert key == "a" * 38 + "-2"
+
+    def test_a_cut_that_ends_on_a_dash_drops_the_dash(self) -> None:
+        assert build_label_key("a" * 39 + " b", taken=()) == "a" * 39
+
+    def test_every_built_key_passes_the_key_rule(self) -> None:
+        # Arrange
+        _register(_SCENARIO)
+        names = ["Low", "low", "LOW", "", "?", "x" * 80, "x" * 80]
+        keys: list[str] = []
+        for name in names:
+            keys.append(build_label_key(name, taken=keys))
+        network = _build_network()
+        count = len(keys)
+
+        # Act
+        network.set_dimensions(
+            [
+                NetworkDimension(
+                    name="scenario",
+                    labels=tuple(
+                        DimensionLabel(key=key, name=f"label {index}")
+                        for index, key in enumerate(keys)
+                    ),
+                    data={"weight": (1.0, *([0.0] * (count - 1)))},
+                )
+            ]
+        )
+
+        # Assert
+        assert len(set(keys)) == count

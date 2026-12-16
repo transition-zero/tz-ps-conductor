@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from tz_ps_models import (
     ComponentKey,
     ConstraintProblem,
+    InvalidDimensionsError,
     NetworkKey,
     Referrer,
     SeriesIdentity,
@@ -369,6 +370,28 @@ class TooManyViewsError(ConductorError):
 class LastViewError(ConductorError):
     def __init__(self, view_id: str) -> None:
         super().__init__(f"the view {view_id!r} is the network's only one, and a network keeps one")
+
+
+class TooManyLabelsError(InvalidDimensionsError):
+    """A dimension holds more labels than a save takes. ``Project`` lets a replay and an
+    unchanged network past the limit by catching InvalidDimensionsError, so this stays
+    one."""
+
+
+class LabelRemovalProblem(NamedTuple):
+    dimension: str
+    key: str
+    message: str
+
+
+class InvalidLabelRemovalError(ConductorError):
+    """An edit of the dimensions leaves out a label the network holds without naming it
+    as removed, or names one as removed that it also sends."""
+
+    def __init__(self, problems: Iterable[LabelRemovalProblem]) -> None:
+        self.problems = tuple(problems)
+        listed = "; ".join(problem.message for problem in self.problems)
+        super().__init__(f"label removal refused: {listed}")
 
 
 class ViewOrderMismatchError(ConductorError):

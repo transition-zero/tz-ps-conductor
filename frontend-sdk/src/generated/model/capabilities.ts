@@ -54,6 +54,7 @@
  */
 import type { Capability } from './capability.ts';
 import type { McpServerCapability } from './mcpServerCapability.ts';
+import type { NetworkDimensionsCapability } from './networkDimensionsCapability.ts';
 import type { NetworkFilesCapability } from './networkFilesCapability.ts';
 
 /**
@@ -70,4 +71,6 @@ export interface Capabilities {
   workflow_runs: Capability;
   /** Whether this server serves MCP at `/api/mcp`. It does so when `mcp.enabled` is true: on the API's port when that host is loopback, or on port 8081 when `mcp.own_port` is true, as in the Docker image. When it does not, `is_available` is false and `reason` is `configured`. */
   mcp_server: McpServerCapability;
+  /** Whether a network on this server can hold dimensions, such as stochastic scenarios, and how many labels one dimension takes. The server always sends it. */
+  network_dimensions?: NetworkDimensionsCapability;
 }

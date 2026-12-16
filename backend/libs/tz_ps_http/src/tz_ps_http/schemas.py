@@ -381,6 +381,46 @@ class NetworkDerivedValues(BaseModel):
     title: VersionTitle | None = None
 
 
+class DimensionLabelWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: StorableText | None = None
+    name: StorableText
+
+
+class NetworkDimensionWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: StorableText
+    labels: list[DimensionLabelWrite]
+    data: WeightingValuesByName = {}
+
+
+class NetworkDimensions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dimensions: list[NetworkDimensionWrite]
+    removed_labels: dict[str, list[str]] = {}
+    title: VersionTitle | None = None
+
+
+class DimensionProblem(BaseModel):
+    location: str
+    message: str
+
+
+class RemovedLabel(BaseModel):
+    dimension: str
+    key: str
+    member_count: int
+
+
+class DimensionsCheck(BaseModel):
+    version_id: str
+    problems: list[DimensionProblem]
+    removed_labels: list[RemovedLabel]
+
+
 class ConstraintCheckProblem(BaseModel):
     severity: ProblemSeverity
     """A save refuses an ``error`` and keeps a constraint whose problems are all
@@ -434,6 +474,17 @@ class TimestepsSlice(BaseModel):
     keep: Annotated[Timesteps, Field(min_length=1)]
 
 
+class DimensionLabel(BaseModel):
+    key: str
+    name: str
+
+
+class NetworkDimension(BaseModel):
+    name: str
+    labels: list[DimensionLabel]
+    data: dict[str, list[float]]
+
+
 class Network(BaseModel):
     project: str
     name: str
@@ -449,6 +500,7 @@ class Network(BaseModel):
     constraints: list[Constraint] = []
     derived_values: list[DerivedValue] = []
     component_counts: dict[str, int] = {}
+    dimensions: list[NetworkDimension] = Field(default=[], exclude_if=lambda held: not held)
 
 
 class NetworkPage(BaseModel):
@@ -944,12 +996,17 @@ class McpServerCapability(Capability):
     allows_deletes: bool
 
 
+class NetworkDimensionsCapability(Capability):
+    max_labels: int
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
     workflow_runs: Capability
     mcp_server: McpServerCapability
+    network_dimensions: NetworkDimensionsCapability
 
 
 class NewerRelease(BaseModel):

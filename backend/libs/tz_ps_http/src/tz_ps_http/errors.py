@@ -109,12 +109,13 @@ class InvalidWorkflowError(HttpError):
 
 
 class PreconditionRequiredError(HttpError):
-    """A write to a workflow that exists carries no ``If-Match``. #817 says one person
-    edits a workflow at a time, so there is no form of the write without one: decision 5
-    of #1438."""
+    """A write that has no form without an ``If-Match`` carries none. A write to a workflow
+    that exists is one: #817 says one person edits a workflow at a time, decision 5 of
+    #1438. A write of a network's dimensions is the other, because a label it leaves out
+    is removed with its members."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, written: str, source: str) -> None:
         super().__init__(
-            f"a write to the workflow {name!r} carries an If-Match naming the version it "
-            "read; read the workflow, and send its version_id back"
+            f"a write to {written} carries an If-Match naming the version it read; read "
+            f"{source}, and send its version_id back"
         )

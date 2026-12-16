@@ -1809,6 +1809,8 @@ class NetworkRecord(BaseModel):
 
     derived_values: tuple[DerivedValue, ...] = ()
 
+    dimensions: tuple[NetworkDimension, ...] = ()
+
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two
     keys can name one declared type."""
