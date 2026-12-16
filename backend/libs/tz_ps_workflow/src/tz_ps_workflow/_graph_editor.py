@@ -270,9 +270,7 @@ class GraphEditor:
                 self._remove(operation.step_id)
             case SetVariables():
                 self._update_definitions(
-                    build_variables_change(
-                        self.graph, operation, self.notes.definitions, self.notes.bridges
-                    )
+                    build_variables_change(self.graph, operation, self.notes.definitions)
                 )
             case AddFunction():
                 self._add_function(operation)

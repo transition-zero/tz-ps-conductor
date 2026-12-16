@@ -2000,6 +2000,88 @@ def test_a_call_gives_a_new_parameter_nothing_that_a_removed_node_left_it(
     assert "would give 'load' to the parameter 'fresh'" in _read_refusal(result)
 
 
+def test_what_a_removed_node_left_a_call_goes_with_the_parameter_that_took_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_gap(_build_merge_body(), other=Output("load")))
+    put_above = _update_function(parameters=[_FRESH, _NET, _OTHER, _COST])
+
+    # Act
+    refused = _edit(call_tool, stored, _remove("cut"), put_above)
+
+    # Assert
+    assert "would give 'aside' to the parameter 'fresh'" in _read_refusal(refused)
+
+
+def test_a_new_parameter_that_a_later_operation_moves_down_takes_no_network(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(_build_merge_body(), other=Output("load")))
+    change = [
+        _update_function(parameters=[_FRESH, _NET, _OTHER, _COST]),
+        _update_function(parameters=[_NET, _FRESH, _OTHER, _COST]),
+    ]
+    state = _update("first", set={"arguments": {"fresh": _build_read("load")}})
+
+    # Act
+    refused = _edit(call_tool, stored, *change)
+
+    # Assert
+    assert "gives the parameter 'fresh' of the function 'top-up' no value" in _read_refusal(refused)
+    answer = _read_answer(_edit(call_tool, stored, *change, state))
+    call = _get_node(answer["form"]["steps"], "first")
+    assert call["arguments"] == {"other": _build_read("load"), "fresh": _build_read("load")}
+    assert "input" not in call
+
+
+def test_a_call_that_reads_by_position_again_keeps_the_network_of_its_own_parameter(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(_build_merge_body(), other=Output("load")))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _update_function(parameters=[_FRESH, _NET, _OTHER, _COST]),
+            _update("first", clear=[{"argument": "net"}]),
+            _update_function(parameters=[_NET, _OTHER, _COST]),
+        )
+    )
+
+    # Assert
+    assert "input" not in _get_node(answer["form"]["steps"], "first")
+    assert answer["rewired"] == []
+
+
+def test_a_removed_node_hands_on_the_new_name_of_the_parameter_it_read(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = _build_merge_body()
+    body.add_step("raise-oil", set_marginal_cost, generator="oil", cost_per_mwh=1.0)
+    body.add_step(
+        "raise-sun", set_marginal_cost, Output("raise-gas"), generator="sun", cost_per_mwh=1.0
+    )
+    body.add_step("raise-wind", set_marginal_cost, generator="wind", cost_per_mwh=1.0)
+    stored = _store(_build_chain(body.set_result(Output("raise-wind")), other=Output("load")))
+    rename = _update_function(
+        parameters=[{**_NET, "name": "grid", "renamed_from": "net"}, _OTHER, _COST]
+    )
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, _remove("raise-gas"), rename, _remove("raise-sun"))
+    )
+
+    # Assert
+    assert _read_rewired(answer)["raise-wind"] == (_build_read("raise-sun"), {"$param": "grid"})
+
+
 def _build_gap_in_a_function() -> Workflow:
     """In ``outer``, the call ``aside`` takes no input, and the call ``mid`` reads it."""
     silent = (

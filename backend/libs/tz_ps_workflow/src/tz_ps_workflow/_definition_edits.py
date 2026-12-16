@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from typing import cast
 
-from tz_ps_workflow._bridges import Bridges, build_bridged_graph, find_flow
+from tz_ps_workflow._bridges import Bridges, find_flow
 from tz_ps_workflow._edit_operations import RemoveFunction, SetVariables, UpdateFunction
 from tz_ps_workflow._functions import find_call_input_parameter, validate_new_function_name
 from tz_ps_workflow._graph import (
@@ -59,7 +59,7 @@ class DefinitionChange:
 
 
 def build_variables_change(
-    graph: WorkflowGraph, operation: SetVariables, history: NameHistory, bridges: Bridges
+    graph: WorkflowGraph, operation: SetVariables, history: NameHistory
 ) -> DefinitionChange:
     ordered = sorted(operation.variables, key=lambda variable: variable.has_default)
     variables = build_checked_variables(graph.name, ordered)
@@ -70,7 +70,7 @@ def build_variables_change(
         _Owner("variable", f"the workflow {graph.name!r}"),
     )
     reused = _find_reused_names(variables, renames, operation.renamed_from, history, None)
-    _validate_no_reader_of_a_reused_name(build_bridged_graph(graph, bridges), reused, None)
+    _validate_no_reader_of_a_reused_name(graph, reused, None)
     names = Names(variables=renames)
     return DefinitionChange(replace(build_renamed_graph(graph, names), variables=variables), names)
 
@@ -95,8 +95,7 @@ def build_function_change(
         reused = _find_reused_names(
             parameters, renames, operation.renamed_from, history, function.name
         )
-        bridged = build_bridged_graph(graph, bridges)
-        _validate_no_reader_of_a_reused_name(bridged, reused, function.name)
+        _validate_no_reader_of_a_reused_name(graph, reused, function.name)
     names = Names(functions={function.name: name}, parameters={function.name: renames})
     renamed = build_renamed_graph(graph, names)
     functions = tuple(
