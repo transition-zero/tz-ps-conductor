@@ -25,6 +25,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const downloads = captureDownloads();
 
@@ -718,3 +719,46 @@ test("a tracked export is read back from the browser's storage after a reload", 
 		expect.objectContaining({ id: "exp-1", title: "PyPSA NetCDF" }),
 	]);
 });
+
+test("an export that succeeds in the tab that started it sends network_exported with its format", async () => {
+	// Arrange
+	const track = startUserpilot();
+	current = finished({ status: "succeeded", has_file: true });
+
+	// Act
+	await showTray(anExport(), { startedHere: true });
+
+	// Assert
+	await screen.findByText("Exported zonal.nc");
+	expect(track.mock.calls).toEqual([
+		["network_exported", { format: "pypsa-netcdf" }],
+	]);
+});
+
+test.each([
+	[
+		"fails",
+		finished({ status: "failed", failure_reason: "network-file-unwritable" }),
+		true,
+	],
+	[
+		"another tab started succeeds",
+		finished({ status: "succeeded", has_file: true }),
+		false,
+	],
+])(
+	"an export that %s sends no network_exported",
+	async (_, end, startedHere) => {
+		// Arrange
+		const track = startUserpilot();
+		current = end;
+
+		// Act
+		await showTray(anExport(), { startedHere });
+
+		// Assert
+		await waitFor(() => expect(reads).toBeGreaterThan(0));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(track).not.toHaveBeenCalled();
+	},
+);

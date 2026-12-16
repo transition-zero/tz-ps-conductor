@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useState } from "react";
 import { DataGrid, type DataGridColumn } from "@/components/data-grid";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import {
 	type ComponentChoice,
 	cellText,
@@ -136,6 +137,7 @@ export function CustomStatisticValue({
 			: name;
 	const grid = (
 		<DataGrid
+			onUsage={trackGrid("statistics")}
 			aria-label={gridLabel}
 			look="sheet"
 			compact

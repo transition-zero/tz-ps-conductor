@@ -172,8 +172,8 @@ function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
 
 // What the grammar takes but an expression refuses: a strict or single-`=` sense, a
 // single-`=` comparison, a number too large to hold, a second `over=` in one call, and a
-// window's size after a name that takes none, that is not a whole number or that is too
-// large.
+// window's size after a name that takes none, that is not a whole number, that is too
+// large or that is zero.
 function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 	if (node instanceof SenseContext) {
 		const key =
@@ -207,6 +207,8 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 			size.getText().replace(/^0+/, "").length > MOST_SIZE_DIGITS
 		) {
 			yield tokenRefusal(refusal("number_too_large"), size.symbol);
+		} else if (size !== null && /^0+$/.test(size.getText())) {
+			yield tokenRefusal(refusal("window_size_zero"), size.symbol);
 		}
 	} else if (node instanceof ArgumentsContext) {
 		const [, second] = node

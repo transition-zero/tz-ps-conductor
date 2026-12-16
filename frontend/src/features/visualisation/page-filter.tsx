@@ -12,6 +12,7 @@ import {
 	createChartStore,
 	sameWindow,
 } from "@/components/chart";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import { NO_FILTER } from "@/features/visualisation/constants";
 import {
@@ -214,6 +215,10 @@ export function PageFilter({
 				labels={labels}
 				window={windowAt(labels, page.window)}
 				onChange={(window) => {
+					trackSettled("time_window_changed", {
+						scope: "page",
+						cleared: window === null ? "yes" : "no",
+					});
 					const { window: _, ...rest } = page;
 					onChange(
 						window ? { ...rest, window: windowLabels(labels, window) } : rest,

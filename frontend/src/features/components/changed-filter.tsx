@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { PencilIcon } from "@/ui/icons";
 import { Toggle } from "@/ui/toggle";
 
@@ -18,13 +19,17 @@ export function ChangedFilter({
 		<Toggle
 			size="sm"
 			pressed={pressed}
-			onPressedChange={(next) =>
+			onPressedChange={(next) => {
 				void navigate({
 					to: ".",
 					search: ({ changed: _, ...rest }: Record<string, unknown>) =>
 						next ? { ...rest, changed: true } : rest,
-				})
-			}
+				});
+				trackSettled("changed_only_toggled", {
+					grid: "components",
+					on: next ? "yes" : "no",
+				});
+			}}
 			title={t`Changed only`}
 			className="shrink-0 gap-1.5 rounded-full border border-border-strong text-foreground-secondary data-pressed:border-brand/40 data-pressed:bg-brand/10 data-pressed:text-brand data-pressed:shadow-none"
 		>

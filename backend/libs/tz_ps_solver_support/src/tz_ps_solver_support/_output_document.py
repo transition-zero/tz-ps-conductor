@@ -11,6 +11,8 @@ from tz_ps_models import NetworkStatus, Parameter
 from tz_ps_models.float_array import serialize_json_number
 from tz_ps_models.values import MetadataValue
 
+from tz_ps_solver_support._run_value_parts import RunValueParts
+
 
 @dataclass(frozen=True)
 class SolvedFrame:
@@ -25,9 +27,8 @@ class SolvedFrame:
 class SolvedNetwork:
     document: dict[str, Any]
     frames: tuple[SolvedFrame, ...]
-    run_values: DataFrame | None = None
-    """A long frame holding a column for each of ``RUN_VALUES_COLUMNS``, in any order, or
-    None for a solve that computed none."""
+    run_values: RunValueParts | None = None
+    """None for a solve that computed none."""
     measures: tuple[str, ...] = ()
     """Every measure the solve computed, including one that yielded no rows."""
 

@@ -23,6 +23,7 @@ import {
 	type WriteOutcome,
 } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { track } from "@/features/product-tips/track";
 
 /**
  * Puts a series of `value` along `labels` into the draft, as one Undo step, and settles
@@ -94,20 +95,22 @@ export function addSeries(
 							seriesPart(readDraftRecord(project, network))?.values,
 							address,
 						);
-						settled(
-							outcome,
-							skipped,
-							undefined,
+						const lost =
 							!skipped &&
-								// An Undo or a later edit of the person's own has moved the history on.
-								useDraftUndo.getState().histories[draftKey(project, network)]
-									?.step === step &&
-								(held === undefined ||
-									held.length !== values.length ||
-									!Array.from(held).every((each) =>
-										Object.is(each, values[0]),
-									)),
-						);
+							// An Undo or a later edit of the person's own has moved the history on.
+							useDraftUndo.getState().histories[draftKey(project, network)]
+								?.step === step &&
+							(held === undefined ||
+								held.length !== values.length ||
+								!Array.from(held).every((each) => Object.is(each, values[0])));
+						if (!skipped && !lost)
+							track("series_edited", {
+								via: "add",
+								component_type: address.type,
+								attribute: address.attribute,
+								cells: values.length,
+							});
+						settled(outcome, skipped, undefined, lost);
 					});
 					return;
 				}

@@ -12,6 +12,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server, solverOption } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { WELCOME_SEEN_KEY } from "./constants";
 import type {
 	DesktopWelcome,
@@ -719,4 +720,219 @@ test("shows Gurobi as not available, with no button, on a computer that cannot a
 	// Assert
 	expect(screen.getByText("Not available on this computer")).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Add licence…" })).toBeNull();
+});
+
+test("sends each step it leaves by Continue or Back, and none for Welcome or the summary", async () => {
+	// Arrange
+	inDesktopApp();
+	const track = startUserpilot();
+	await openWelcome();
+	const user = await goToStep("You're set up");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Back" }));
+	await user.click(screen.getByRole("button", { name: "Back" }));
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		["welcome_step_completed", { step: "solver", via: "continue" }],
+		["welcome_step_completed", { step: "data_folder", via: "continue" }],
+		["welcome_step_completed", { step: "ai_agents", via: "continue" }],
+		["welcome_step_completed", { step: "ai_agents", via: "back" }],
+	]);
+});
+
+test.each([
+	[
+		"Skip setup",
+		(user: ReturnType<typeof userEvent.setup>) =>
+			user.click(screen.getByRole("button", { name: "Skip setup" })),
+	],
+	[
+		"Escape",
+		(user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}"),
+	],
+])(
+	"%s sends the welcome as skipped, with the choices as they stand",
+	async (_, skipWith) => {
+		// Arrange
+		inDesktopApp({ gurobi: "ready", folder: "~/Work" });
+		const track = startUserpilot();
+		const user = userEvent.setup();
+		await openWelcome();
+
+		// Act
+		await skipWith(user);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(track.mock.calls).toEqual([
+			[
+				"welcome_completed",
+				{
+					solver: "gurobi",
+					ai_agents: "off",
+					data_folder: "custom",
+					skipped: "yes",
+				},
+			],
+		]);
+	},
+);
+
+test("finishing sends the welcome and each choice it changed, once, before it applies them", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp({}, { apply: { outcome: "cancelled" } });
+	const track = startUserpilot();
+	await openWelcome();
+	const user = await goToStep("Solvers");
+	await user.click(screen.getByRole("button", { name: "Add licence…" }));
+	await goToStep("Where Conductor keeps your work", user);
+	await user.click(screen.getByRole("button", { name: "Change…" }));
+	await goToStep("Work with an AI agent", user);
+	await user.click(
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
+	);
+	await goToStep("You're set up", user);
+	track.mockClear();
+	const finish = screen.getByRole("button", { name: "Restart and go to Home" });
+
+	// Act
+	await user.click(finish);
+	await waitFor(() => expect(finish).toBeEnabled());
+	await user.click(finish);
+
+	// Assert
+	await waitFor(() => expect(welcome.apply).toHaveBeenCalledTimes(2));
+	expect(track.mock.calls).toEqual([
+		[
+			"welcome_completed",
+			{
+				solver: "gurobi",
+				ai_agents: "on",
+				data_folder: "custom",
+				skipped: "no",
+			},
+		],
+		["ai_agents_toggled", { on: "yes", where: "welcome" }],
+	]);
+	expect(track.mock.invocationCallOrder.at(-1)).toBeLessThan(
+		vi.mocked(welcome.apply).mock.invocationCallOrder[0] ?? 0,
+	);
+});
+
+test.each(["cancelled", "failed"] as const)(
+	"a welcome whose apply is %s, then skipped, is sent once, as finished",
+	async (outcome) => {
+		// Arrange
+		inDesktopApp({}, { apply: { outcome } });
+		const track = startUserpilot();
+		await openWelcome();
+		const user = await goToStep("You're set up");
+		track.mockClear();
+		await user.click(screen.getByRole("button", { name: "Go to Home" }));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Go to Home" })).toBeEnabled(),
+		);
+
+		// Act
+		await user.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		);
+		expect(
+			track.mock.calls.filter(([event]) => event === "welcome_completed"),
+		).toEqual([
+			[
+				"welcome_completed",
+				{
+					solver: "highs",
+					ai_agents: "off",
+					data_folder: "default",
+					skipped: "no",
+				},
+			],
+		]);
+	},
+);
+
+test("finishing with usage data off sends it last, and gives it time to go before the app stops Userpilot", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp({ usageData: true });
+	const track = startUserpilot();
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	await user.click(
+		screen.getByRole("switch", {
+			name: "Share usage data with TransitionZero and our analytics provider",
+		}),
+	);
+	await goToStep("You're set up", user);
+	track.mockClear();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Go to Home" }));
+	const sentBeforeApply = vi.mocked(welcome.apply).mock.calls.length === 0;
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		[
+			"welcome_completed",
+			{
+				solver: "highs",
+				ai_agents: "off",
+				data_folder: "default",
+				skipped: "no",
+			},
+		],
+		["usage_data_turned_off", { where: "welcome" }],
+	]);
+	expect(sentBeforeApply).toBe(true);
+	await waitFor(() => expect(welcome.apply).toHaveBeenCalled());
+});
+
+test.each([
+	[{ outcome: "installed" } as const, "added"],
+	[{ outcome: "cancelled" } as const, "cancelled"],
+	[{ outcome: "refused", message: "No licence" } as const, "failed"],
+])("adding Gurobi that ends %o sends %s", async (result, outcome) => {
+	// Arrange
+	inDesktopApp({}, { gurobi: () => Promise.resolve(result) });
+	const track = startUserpilot();
+	await openWelcome();
+	const user = await goToStep("Solvers");
+	track.mockClear();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Add licence…" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(track.mock.calls).toEqual([
+			["gurobi_licence_added", { outcome, where: "welcome" }],
+		]),
+	);
+});
+
+test("copying the address or the prompt sends which was copied", async () => {
+	// Arrange
+	inDesktopApp({ aiClients: true, aiClientsSaved: true });
+	const track = startUserpilot();
+	await openWelcome();
+	const user = await goToStep("Work with an AI agent");
+	track.mockClear();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Copy" }));
+	await user.click(screen.getByRole("button", { name: "Copy prompt" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(track.mock.calls).toEqual([
+			["mcp_setup_copied", { what: "address", where: "welcome" }],
+			["mcp_setup_copied", { what: "prompt", where: "welcome" }],
+		]),
+	);
 });

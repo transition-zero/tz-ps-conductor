@@ -52,7 +52,7 @@ function network(name: string): NetworkSummary {
 		updated_at: "2026-11-01T00:00:00Z",
 		version_id: "v1",
 		status: "not_run",
-		unfinished_run_status: null,
+		latest_run_status: null,
 		component_counts: {},
 		snapshot_count: 24,
 	};
@@ -1019,4 +1019,79 @@ test("the row menu's export says Saved version when that network has a draft wit
 		expect(within(item).getByText("Saved version")).toBeVisible(),
 	);
 	expect(within(item).queryByText(".nc")).toBeNull();
+});
+
+test("renaming a network from its menu sends network_renamed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getUpdateNetworkMockHandler(() => {
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await userEvent.clear(dialog.getByLabelText("Name"));
+
+	// Act
+	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Renamed to base 2030")).toBeVisible();
+	expect(track.mock.calls).toEqual([["network_renamed"]]);
+});
+
+test("a refused rename sends no network_renamed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.patch("*/projects/gb/networks/base", () =>
+			HttpResponse.json(
+				{ status: 409, detail: "gb already has a network named solved." },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await userEvent.clear(dialog.getByLabelText("Name"));
+
+	// Act
+	await userEvent.type(dialog.getByLabelText("Name"), "solved{Enter}");
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("Quick look from the row menu, then from the name's button, sends preview_opened from each", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.get("*/projects/gb/networks/base", () => new Promise(() => {})),
+	);
+	const section = await openItem("Quick look");
+	await screen.findByRole("dialog");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Quick look at base" }),
+	);
+
+	// Assert
+	await screen.findByRole("dialog");
+	expect(track.mock.calls).toEqual([
+		["preview_opened", { what: "network_quick_look", from: "row_menu" }],
+		["preview_opened", { what: "network_quick_look", from: "button" }],
+	]);
 });

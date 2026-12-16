@@ -113,7 +113,7 @@
 		}
 	},
 	"electron": {
-		"version": "45.6.1",
+		"version": "45.7.0",
 		"files": {
 			"darwin": ["Electron Framework.framework", "* Helper.app", "* Helper (*).app"],
 			"win32": ["dxcompiler.dll", "electron_wer.dll", "ffmpeg.dll", "vk_swiftshader.dll", "vulkan-1.dll"],

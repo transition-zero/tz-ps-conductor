@@ -21,11 +21,14 @@ export function GridBesidePanel({
 	panel,
 	panelKey,
 	initial,
+	onResized,
 }: {
 	grid: ReactNode;
 	panel: ReactNode;
 	panelKey: string;
 	initial: number;
+	// Once a drag ends, or a double-click resets the width.
+	onResized?: (reset: boolean) => void;
 }) {
 	const { t } = useLingui();
 	const wide = useMediaQuery("(min-width: 48rem)");
@@ -55,6 +58,7 @@ export function GridBesidePanel({
 						(share / 100) * (gridSize.inPixels + sideSize.inPixels),
 					),
 				});
+				onResized?.(false);
 			}}
 		>
 			<ResizablePanel
@@ -78,6 +82,7 @@ export function GridBesidePanel({
 						onDoubleClick={() => {
 							sidePanel.current?.resize(initial);
 							useSidePanelWidths.setState({ [panelKey]: undefined });
+							onResized?.(true);
 						}}
 						className="w-3 bg-transparent"
 					/>

@@ -16,6 +16,7 @@ import {
 	type ReferenceGraph,
 	takenTypes,
 } from "@/features/components/delete-plan";
+import { trackRemoved } from "@/features/components/track-edits";
 import {
 	componentTypeQueryOptions,
 	incomingFields,
@@ -389,6 +390,7 @@ export function useDeleteComponents({
 				return held === undefined ? draft : revertName(draft, key, held.scope);
 			});
 		}, true);
+		trackRemoved(type, planned.roots.length);
 		onDeleted(deleted);
 	};
 

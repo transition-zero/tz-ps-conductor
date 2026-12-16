@@ -33,6 +33,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const SOLVE = "/projects/gb/networks/zonal/solve";
 const PYPSA: SolveOptionGroup = { slug: "pypsa", label: "PyPSA" };
@@ -547,6 +548,25 @@ test("View log on a failed run scrolls to where the log sits", async () => {
 	// Assert
 	expect(scrolled).toHaveBeenCalledOnce();
 	expect(scrolled.mock.contexts[0]).toHaveAttribute("data-slot", "run-log");
+});
+
+test("View log sends panel_toggled for the solve log, from View log", async () => {
+	// Arrange
+	vi.spyOn(Element.prototype, "scrollIntoView");
+	const track = startUserpilot();
+	listed = [run("failed", { failure_reason: "solver_error" })];
+	const card = await openCard();
+
+	// Act
+	await userEvent.click(card.getByRole("button", { name: "View log" }));
+
+	// Assert
+	expect(track).toHaveBeenCalledWith("panel_toggled", {
+		panel: "solve_log",
+		open: "yes",
+		from: "view_log",
+		run_status: "failed",
+	});
 });
 
 test.each<[FailureReason, string]>([

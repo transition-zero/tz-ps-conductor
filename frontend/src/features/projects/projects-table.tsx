@@ -23,6 +23,7 @@ import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { holdProject } from "@/features/drafts/draft-lock";
 import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
@@ -224,6 +225,7 @@ export function ProjectsTable({
 	return (
 		<>
 			<DataGrid
+				onUsage={trackGrid("projects")}
 				ref={grid}
 				onSelectionChange={(rows) => {
 					setTicked(rows);

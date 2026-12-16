@@ -308,6 +308,7 @@ test("treats a backend that never reports listening as crashed", async () => {
 	expect(recorded.crashed).toEqual([
 		{ exit: { code: 1, signal: null }, restartInMs: 20 },
 	]);
+	expect(recorded.failed[0]).toMatchObject({ timedOut: false });
 });
 
 test("kills a backend that does not report listening in time", async () => {
@@ -323,6 +324,7 @@ test("kills a backend that does not report listening in time", async () => {
 
 	// Assert
 	expect(recorded.failed[0]?.message).toMatch(/stopped 1 time\b/);
+	expect(recorded.failed[0]).toMatchObject({ timedOut: true });
 	await expect.poll(() => startedPids().some(isAlive)).toBe(false);
 });
 

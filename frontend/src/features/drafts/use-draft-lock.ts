@@ -154,9 +154,10 @@ export function useDraftLock(
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
 				getListNetworksQueryKey(project),
-				getListRunsQueryKey({ project, network: to }),
 			])
 				void queryClient.invalidateQueries({ queryKey });
+			// Every run names its network, so a listing of one network is not enough.
+			void invalidatePath(queryClient, getListRunsQueryKey()[0]);
 			// A later visit to the old name is not this follow's to move.
 			if (ended) return;
 			await follow(

@@ -1216,6 +1216,31 @@ class TestTheSolveProcesses:
 
         assert settings.memory_limit_bytes == 8 * 1024**3
 
+    def test_a_measures_process_is_limited_to_the_configured_measures_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        compute = {"measures_memory_limit_bytes": 512 * 1024**2}
+        _use_config(monkeypatch, write_config, tmp_path, {"compute": compute})
+
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        assert settings.measures_memory_limit_bytes == 512 * 1024**2
+
+    def test_a_measures_process_is_limited_where_a_solve_process_is_not(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        sections = {
+            "compute": {"solve_memory_unlimited": True},
+            "durable": {"worker_concurrency": 1},
+        }
+        _use_config(monkeypatch, write_config, tmp_path, sections)
+
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        assert settings.memory_limit_bytes is None
+        assert settings.measures_memory_limit_bytes == 2 * 1024**3
+
     def test_a_document_with_no_solve_limit_limits_no_solve_process_and_tells_the_solver_the_memory(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:

@@ -563,7 +563,7 @@ export function VersionHistory({
 												)}
 												{changes !== null && (
 													<Link
-														{...changesLink(project, name, changes)}
+														{...changesLink(project, name, changes, "overview")}
 														aria-label={t`Changes in v${number}, ${title}`}
 														// cn, because buttonVariants alone leaves the base's
 														// border-transparent beside the variant's border colour.

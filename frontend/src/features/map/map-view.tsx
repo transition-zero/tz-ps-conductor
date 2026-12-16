@@ -45,6 +45,8 @@ import { useMapLayout } from "@/features/map/use-map-layout";
 import { useMapPointer } from "@/features/map/use-map-pointer";
 import { useMapTable } from "@/features/map/use-map-table";
 import { fitPadding, holdsKey } from "@/features/map/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { cn } from "@/lib/utils";
 import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 
@@ -95,11 +97,15 @@ export function MapView({
 	const enterFull = () => {
 		setFull(true);
 		section.current?.focus();
+		track("full_view_toggled", { open: "yes", where: "map", via: "button" });
 	};
-	const exitFull = () => {
+	const exitFull = (via: UsageEvents["full_view_toggled"]["via"]) => {
 		setFull(false);
 		trigger.current?.focus();
+		track("full_view_toggled", { open: "no", where: "map", via });
 	};
+	const toggleTable = (open: boolean) =>
+		track("panel_toggled", { panel: "map_table", open: open ? "yes" : "no" });
 	const map = useRef<MapRef | null>(null);
 	// Set by the Split toggle; the pane has its new height only at the map's next resize.
 	const refit = useRef(false);
@@ -243,8 +249,12 @@ export function MapView({
 			picked={selection?.type === type ? selection.name : null}
 			container={section}
 			onType={showType}
-			onOpen={() => useMapLayout.setState({ split: true })}
+			onOpen={() => {
+				toggleTable(true);
+				useMapLayout.setState({ split: true });
+			}}
 			onClose={() => {
+				toggleTable(false);
 				section.current?.focus();
 				useMapLayout.setState({ split: false });
 			}}
@@ -351,6 +361,7 @@ export function MapView({
 								pick(next);
 								setFilter(next.name);
 								useMapLayout.setState({ split: true });
+								track("map_filtered");
 							}),
 						onSelect: (hit) =>
 							useInspector.getState().guard(() => {
@@ -370,7 +381,7 @@ export function MapView({
 				trigger={trigger}
 				container={section}
 				onHiddenChange={setKindsOff}
-				onFull={full ? exitFull : enterFull}
+				onFull={full ? () => exitFull("button") : enterFull}
 				onSplit={() => {
 					refit.current = true;
 				}}

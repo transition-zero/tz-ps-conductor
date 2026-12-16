@@ -4,6 +4,7 @@ import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model"
 import { useContext } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { DraftEditsBadge } from "@/features/components/draft-edits-badge";
+import { trackTypeOpened } from "@/features/components/track-edits";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
@@ -11,6 +12,7 @@ import { typeCounts } from "@/features/drafts/draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { componentTypeLink } from "@/features/shell/tab-links";
 import { cn } from "@/lib/utils";
 import {
@@ -65,12 +67,15 @@ export function TypeSwitcher({
 	const glyph = current?.glyph;
 	const record = useDraftRecord(project, name, version === null);
 	const edits = typeCounts(record);
-	const item = ({ token, glyph: shape, count }: ListedType) => {
+	const item = ({ token, glyph: shape, count, advanced }: ListedType) => {
 		const held = edits.get(token);
 		return (
 			<DropdownMenuItem
 				key={token}
 				render={<Link {...componentTypeLink(project, name, version, token)} />}
+				onClick={() => {
+					if (token !== type) trackTypeOpened(token, advanced, "type_switcher");
+				}}
 				className={cn(
 					"h-9 gap-2.5 rounded-md px-2.5 text-sm",
 					token === type
@@ -131,7 +136,13 @@ export function TypeSwitcher({
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
 							closeOnClick={false}
-							onClick={toggleAdvanced}
+							onClick={() => {
+								toggleAdvanced();
+								track("advanced_types_toggled", {
+									where: "type_switcher",
+									shown: showAdvanced ? "no" : "yes",
+								});
+							}}
 							className="h-8 gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground"
 						>
 							{showAdvanced ? (

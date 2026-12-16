@@ -75,6 +75,10 @@ updates:
         update-types: ["version-update:semver-major"]
       # Pinned to the release @tanstack/charts depends on, and moves only with it.
       - dependency-name: "d3-hierarchy"
+      # Held at 31.0.1: from 31.1.0 the visualisation tests take three times as long,
+      # and 26 of them pass the 5s wait that src/test/setup.ts sets. Remove once a
+      # later jsdom runs them at the old speed.
+      - dependency-name: "jsdom"
     groups:
       dev-dependencies:
         dependency-type: "development"

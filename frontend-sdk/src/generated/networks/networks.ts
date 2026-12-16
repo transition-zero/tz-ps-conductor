@@ -210,9 +210,10 @@ export const listAllNetworks = async (params?: ListAllNetworksParams, options?: 
 
 
 export const getListAllNetworksQueryKey = (params?: ListAllNetworksParams,) => {
-    return [
+    const queryKey = [
     `/networks`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listAllNetworks>>, ErrorType<Error>>;
     }
 
 
@@ -231,7 +232,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> }
 }
 
 export type ListAllNetworksQueryResult = NonNullable<Awaited<ReturnType<typeof listAllNetworks>>>
@@ -248,7 +249,7 @@ export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> }
 /** @summary List every project's networks. */
 export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>> & Pick<
@@ -259,21 +260,21 @@ export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> }
 /** @summary List every project's networks. */
 export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> }
 /** @summary List every project's networks. */
 export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> } {
 
   const queryOptions = getListAllNetworksQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -298,7 +299,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListAllNetworksSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listAllNetworks>>>
@@ -309,26 +310,26 @@ export type ListAllNetworksSuspenseQueryError = ErrorType<Error>
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params: undefined |  ListAllNetworksParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> }
 /** @summary List every project's networks. */
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> }
 /** @summary List every project's networks. */
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> }
 /** @summary List every project's networks. */
 export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
  params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> } {
 
   const queryOptions = getListAllNetworksSuspenseQueryOptions(params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllNetworks>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -365,9 +366,10 @@ export const listNetworks = async (project: string, options?: Parameters<typeof 
 
 
 export const getListNetworksQueryKey = (project: string,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listNetworks>>, ErrorType<Error>>;
     }
 
 
@@ -386,7 +388,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> }
 }
 
 export type ListNetworksQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworks>>>
@@ -403,7 +405,7 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> }
 /** @summary List the project's networks. */
 export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>> & Pick<
@@ -414,21 +416,21 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> }
 /** @summary List the project's networks. */
 export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> }
 /** @summary List the project's networks. */
 export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> } {
 
   const queryOptions = getListNetworksQueryOptions(project,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -453,7 +455,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListNetworksSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworks>>>
@@ -464,26 +466,26 @@ export type ListNetworksSuspenseQueryError = ErrorType<Error>
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> }
 /** @summary List the project's networks. */
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> }
 /** @summary List the project's networks. */
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> }
 /** @summary List the project's networks. */
 export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> } {
 
   const queryOptions = getListNetworksSuspenseQueryOptions(project,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworks>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -605,9 +607,10 @@ export const getNetwork = async (project: string,
 export const getGetNetworkQueryKey = (project: string,
     name: string,
     params?: GetNetworkParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetwork>>, ErrorType<Error>>;
     }
 
 
@@ -628,7 +631,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> }
 }
 
 export type GetNetworkQueryResult = NonNullable<Awaited<ReturnType<typeof getNetwork>>>
@@ -647,7 +650,7 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> }
 /** @summary Get one network. */
 export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
@@ -660,25 +663,25 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> }
 /** @summary Get one network. */
 export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> }
 /** @summary Get one network. */
 export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> } {
 
   const queryOptions = getGetNetworkQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -705,7 +708,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetwork>>>
@@ -718,32 +721,32 @@ export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwo
     name: string,
     params: undefined |  GetNetworkParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> }
 /** @summary Get one network. */
 export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> }
 /** @summary Get one network. */
 export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> }
 /** @summary Get one network. */
 export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> } {
 
   const queryOptions = getGetNetworkSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetwork>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -865,8 +868,8 @@ export const useUpdateNetwork = <TError = ErrorType<Error>,
 /**
  * Deletes the network and every version of it, and the views it has saved.
  * The name can then be used for a new network. Runs that solved it are kept:
- * `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
- * `results-expired`.
+ * `GET /runs/{id}` still reports them with `is_network_absent` true, and
+ * `GET /runs/{id}/results` answers 409 `results-expired`.
  * @summary Delete a network.
  */
 export const deleteNetwork = async (project: string,
@@ -922,8 +925,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Deletes the network and every version of it, and the views it has saved.
  * The name can then be used for a new network. Runs that solved it are kept:
- * `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
- * `results-expired`.
+ * `GET /runs/{id}` still reports them with `is_network_absent` true, and
+ * `GET /runs/{id}/results` answers 409 `results-expired`.
  * @summary Delete a network.
  */
 export const useDeleteNetwork = <TError = ErrorType<Error>,
@@ -1183,9 +1186,10 @@ export const getNetworkSnapshotWeightings = async (project: string,
 export const getGetNetworkSnapshotWeightingsQueryKey = (project: string,
     name: string,
     params?: GetNetworkSnapshotWeightingsParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/snapshot-weightings`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, ErrorType<Error>>;
     }
 
 
@@ -1206,7 +1210,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> }
 }
 
 export type GetNetworkSnapshotWeightingsQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>>
@@ -1230,7 +1234,7 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> }
 /**
  * Every snapshot weighting the network's framework declares, with one value
  * for each snapshot. A snapshot weighting is the number of hours one snapshot
@@ -1248,7 +1252,7 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> }
 /**
  * Every snapshot weighting the network's framework declares, with one value
  * for each snapshot. A snapshot weighting is the number of hours one snapshot
@@ -1260,7 +1264,7 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
     name: string,
     params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> }
 /**
  * Every snapshot weighting the network's framework declares, with one value
  * for each snapshot. A snapshot weighting is the number of hours one snapshot
@@ -1272,11 +1276,11 @@ export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeo
     name: string,
     params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> } {
 
   const queryOptions = getGetNetworkSnapshotWeightingsQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1303,7 +1307,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkSnapshotWeightingsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>>
@@ -1321,7 +1325,7 @@ export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnTy
     name: string,
     params: undefined |  GetNetworkSnapshotWeightingsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> }
 /**
  * Every snapshot weighting the network's framework declares, with one value
  * for each snapshot. A snapshot weighting is the number of hours one snapshot
@@ -1333,7 +1337,7 @@ export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnTy
     name: string,
     params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> }
 /**
  * Every snapshot weighting the network's framework declares, with one value
  * for each snapshot. A snapshot weighting is the number of hours one snapshot
@@ -1345,7 +1349,7 @@ export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnTy
     name: string,
     params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> }
 /**
  * Every snapshot weighting the network's framework declares, with one value
  * for each snapshot. A snapshot weighting is the number of hours one snapshot
@@ -1357,11 +1361,11 @@ export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnTy
     name: string,
     params?: GetNetworkSnapshotWeightingsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> } {
 
   const queryOptions = getGetNetworkSnapshotWeightingsSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2219,9 +2223,10 @@ export const getNetworkSeries = async (project: string,
 export const getGetNetworkSeriesQueryKey = (project: string,
     name: string,
     params?: GetNetworkSeriesParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/series`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkSeries>>, ErrorType<void | Error>>;
     }
 
 
@@ -2242,7 +2247,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> }
 }
 
 export type GetNetworkSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeries>>>
@@ -2280,7 +2285,7 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> }
 /**
  * The network's input series in the shape `PATCH` takes, with the timesteps
  * they are aligned to and the version they were read at, so a client can send
@@ -2312,7 +2317,7 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> }
 /**
  * The network's input series in the shape `PATCH` takes, with the timesteps
  * they are aligned to and the version they were read at, so a client can send
@@ -2338,7 +2343,7 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> }
 /**
  * The network's input series in the shape `PATCH` takes, with the timesteps
  * they are aligned to and the version they were read at, so a client can send
@@ -2364,11 +2369,11 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> } {
 
   const queryOptions = getGetNetworkSeriesQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2395,7 +2400,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkSeriesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeries>>>
@@ -2427,7 +2432,7 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
     name: string,
     params: undefined |  GetNetworkSeriesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> }
 /**
  * The network's input series in the shape `PATCH` takes, with the timesteps
  * they are aligned to and the version they were read at, so a client can send
@@ -2453,7 +2458,7 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> }
 /**
  * The network's input series in the shape `PATCH` takes, with the timesteps
  * they are aligned to and the version they were read at, so a client can send
@@ -2479,7 +2484,7 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> }
 /**
  * The network's input series in the shape `PATCH` takes, with the timesteps
  * they are aligned to and the version they were read at, so a client can send
@@ -2505,11 +2510,11 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> } {
 
   const queryOptions = getGetNetworkSeriesSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeries>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2735,9 +2740,10 @@ export const getNetworkSeriesIndex = async (project: string,
 export const getGetNetworkSeriesIndexQueryKey = (project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/series:index`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, ErrorType<void | Error>>;
     }
 
 
@@ -2758,7 +2764,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> }
 }
 
 export type GetNetworkSeriesIndexQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesIndex>>>
@@ -2786,7 +2792,7 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> }
 /**
  * Every input series `GET /projects/{project}/networks/{name}/series` would
  * answer, keyed the same way, with the count of values it holds in place of
@@ -2808,7 +2814,7 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> }
 /**
  * Every input series `GET /projects/{project}/networks/{name}/series` would
  * answer, keyed the same way, with the count of values it holds in place of
@@ -2824,7 +2830,7 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> }
 /**
  * Every input series `GET /projects/{project}/networks/{name}/series` would
  * answer, keyed the same way, with the count of values it holds in place of
@@ -2840,11 +2846,11 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> } {
 
   const queryOptions = getGetNetworkSeriesIndexQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2871,7 +2877,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkSeriesIndexSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesIndex>>>
@@ -2893,7 +2899,7 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
     name: string,
     params: undefined |  GetNetworkSeriesIndexParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> }
 /**
  * Every input series `GET /projects/{project}/networks/{name}/series` would
  * answer, keyed the same way, with the count of values it holds in place of
@@ -2909,7 +2915,7 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> }
 /**
  * Every input series `GET /projects/{project}/networks/{name}/series` would
  * answer, keyed the same way, with the count of values it holds in place of
@@ -2925,7 +2931,7 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> }
 /**
  * Every input series `GET /projects/{project}/networks/{name}/series` would
  * answer, keyed the same way, with the count of values it holds in place of
@@ -2941,11 +2947,11 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> } {
 
   const queryOptions = getGetNetworkSeriesIndexSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3125,9 +3131,10 @@ export const getGetNetworkSeriesItemQueryKey = (project: string,
     attribute: string,
     componentName: string,
     params?: GetNetworkSeriesItemParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/series/${type}/${attribute}/${componentName}`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, ErrorType<void | Error>>;
     }
 
 
@@ -3151,7 +3158,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined && attribute !== null && attribute !== undefined && componentName !== null && componentName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined && attribute !== null && attribute !== undefined && componentName !== null && componentName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> }
 }
 
 export type GetNetworkSeriesItemQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesItem>>>
@@ -3182,7 +3189,7 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> }
 /**
  * One input series, with the timesteps it is aligned to and the version it
  * was read at. A series is held once a write sets it; a component that holds
@@ -3207,7 +3214,7 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> }
 /**
  * One input series, with the timesteps it is aligned to and the version it
  * was read at. A series is held once a write sets it; a component that holds
@@ -3226,7 +3233,7 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
     componentName: string,
     params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> }
 /**
  * One input series, with the timesteps it is aligned to and the version it
  * was read at. A series is held once a write sets it; a component that holds
@@ -3245,11 +3252,11 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
     componentName: string,
     params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> } {
 
   const queryOptions = getGetNetworkSeriesItemQueryOptions(project,name,type,attribute,componentName,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3279,7 +3286,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkSeriesItemSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesItem>>>
@@ -3304,7 +3311,7 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
     componentName: string,
     params: undefined |  GetNetworkSeriesItemParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> }
 /**
  * One input series, with the timesteps it is aligned to and the version it
  * was read at. A series is held once a write sets it; a component that holds
@@ -3323,7 +3330,7 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
     componentName: string,
     params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> }
 /**
  * One input series, with the timesteps it is aligned to and the version it
  * was read at. A series is held once a write sets it; a component that holds
@@ -3342,7 +3349,7 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
     componentName: string,
     params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> }
 /**
  * One input series, with the timesteps it is aligned to and the version it
  * was read at. A series is held once a write sets it; a component that holds
@@ -3361,11 +3368,11 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
     componentName: string,
     params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> } {
 
   const queryOptions = getGetNetworkSeriesItemSuspenseQueryOptions(project,name,type,attribute,componentName,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3642,9 +3649,10 @@ export const listNetworkVersions = async (project: string,
 export const getListNetworkVersionsQueryKey = (project: string,
     name: string,
     params?: ListNetworkVersionsParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/versions`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listNetworkVersions>>, ErrorType<Error>>;
     }
 
 
@@ -3665,7 +3673,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> }
 }
 
 export type ListNetworkVersionsQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkVersions>>>
@@ -3696,7 +3704,7 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> }
 /**
  * Narrowed by whichever filters are given, and the filters AND together.
  *
@@ -3721,7 +3729,7 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> }
 /**
  * Narrowed by whichever filters are given, and the filters AND together.
  *
@@ -3740,7 +3748,7 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
     name: string,
     params?: ListNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> }
 /**
  * Narrowed by whichever filters are given, and the filters AND together.
  *
@@ -3759,11 +3767,11 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
     name: string,
     params?: ListNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> } {
 
   const queryOptions = getListNetworkVersionsQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3790,7 +3798,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListNetworkVersionsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkVersions>>>
@@ -3815,7 +3823,7 @@ export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params: undefined |  ListNetworkVersionsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> }
 /**
  * Narrowed by whichever filters are given, and the filters AND together.
  *
@@ -3834,7 +3842,7 @@ export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params?: ListNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> }
 /**
  * Narrowed by whichever filters are given, and the filters AND together.
  *
@@ -3853,7 +3861,7 @@ export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params?: ListNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> }
 /**
  * Narrowed by whichever filters are given, and the filters AND together.
  *
@@ -3872,11 +3880,11 @@ export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params?: ListNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> } {
 
   const queryOptions = getListNetworkVersionsSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNetworkVersions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3936,9 +3944,10 @@ export const compareNetworkVersions = async (project: string,
 export const getCompareNetworkVersionsQueryKey = (project: string,
     name: string,
     params?: CompareNetworkVersionsParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/versions:compare`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, ErrorType<Error>>;
     }
 
 
@@ -3959,7 +3968,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> }
 }
 
 export type CompareNetworkVersionsQueryResult = NonNullable<Awaited<ReturnType<typeof compareNetworkVersions>>>
@@ -3990,7 +3999,7 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> }
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
@@ -4015,7 +4024,7 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> }
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
@@ -4034,7 +4043,7 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
     name: string,
     params: CompareNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> }
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
@@ -4053,11 +4062,11 @@ export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof comp
     name: string,
     params: CompareNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> } {
 
   const queryOptions = getCompareNetworkVersionsQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4084,7 +4093,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type CompareNetworkVersionsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof compareNetworkVersions>>>
@@ -4109,7 +4118,7 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params: CompareNetworkVersionsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> }
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
@@ -4128,7 +4137,7 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> }
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
@@ -4147,7 +4156,7 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> }
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
@@ -4166,11 +4175,11 @@ export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> } {
 
   const queryOptions = getCompareNetworkVersionsSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof compareNetworkVersions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4213,9 +4222,10 @@ export const getNetworkVersion = async (project: string,
 export const getGetNetworkVersionQueryKey = (project: string,
     name: string,
     versionId: string,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/versions/${versionId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkVersion>>, ErrorType<Error>>;
     }
 
 
@@ -4236,7 +4246,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && versionId !== null && versionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && versionId !== null && versionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> }
 }
 
 export type GetNetworkVersionQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkVersion>>>
@@ -4255,7 +4265,7 @@ export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetwor
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> }
 /** @summary Get one version of the network. */
 export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
@@ -4268,25 +4278,25 @@ export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetwor
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> }
 /** @summary Get one version of the network. */
 export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> }
 /** @summary Get one version of the network. */
 export function useGetNetworkVersion<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> } {
 
   const queryOptions = getGetNetworkVersionQueryOptions(project,name,versionId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4313,7 +4323,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkVersionSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkVersion>>>
@@ -4326,32 +4336,32 @@ export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof g
     name: string,
     versionId: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> }
 /** @summary Get one version of the network. */
 export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> }
 /** @summary Get one version of the network. */
 export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> }
 /** @summary Get one version of the network. */
 export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof getNetworkVersion>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     versionId: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> } {
 
   const queryOptions = getGetNetworkVersionSuspenseQueryOptions(project,name,versionId,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkVersion>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4503,9 +4513,10 @@ export const getNetworkResults = async (project: string,
 export const getGetNetworkResultsQueryKey = (project: string,
     name: string,
     params?: GetNetworkResultsParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/results`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkResults>>, ErrorType<Error>>;
     }
 
 
@@ -4526,7 +4537,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> }
 }
 
 export type GetNetworkResultsQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkResults>>>
@@ -4545,7 +4556,7 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> }
 /** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
@@ -4558,25 +4569,25 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> }
 /** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> }
 /** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> } {
 
   const queryOptions = getGetNetworkResultsQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4603,7 +4614,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkResultsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkResults>>>
@@ -4616,32 +4627,32 @@ export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof g
     name: string,
     params: undefined |  GetNetworkResultsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> }
 /** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> }
 /** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> }
 /** @summary What the solve that wrote this version produced. */
 export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> } {
 
   const queryOptions = getGetNetworkResultsSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkResults>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4695,9 +4706,10 @@ export const getNetworkDerivedValueResults = async (project: string,
 export const getGetNetworkDerivedValueResultsQueryKey = (project: string,
     name: string,
     params?: GetNetworkDerivedValueResultsParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/results/derived-values`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, ErrorType<Error>>;
     }
 
 
@@ -4718,7 +4730,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> }
 }
 
 export type GetNetworkDerivedValueResultsQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>>
@@ -4743,7 +4755,7 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> }
 /**
  * The version's own derived values, worked out from the results of the solve
  * that wrote it. With no `version`, the version `GET …/results` answers. A
@@ -4762,7 +4774,7 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> }
 /**
  * The version's own derived values, worked out from the results of the solve
  * that wrote it. With no `version`, the version `GET …/results` answers. A
@@ -4775,7 +4787,7 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
     name: string,
     params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> }
 /**
  * The version's own derived values, worked out from the results of the solve
  * that wrote it. With no `version`, the version `GET …/results` answers. A
@@ -4788,11 +4800,11 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
     name: string,
     params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> } {
 
   const queryOptions = getGetNetworkDerivedValueResultsQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4819,7 +4831,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkDerivedValueResultsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>>
@@ -4838,7 +4850,7 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
     name: string,
     params: undefined |  GetNetworkDerivedValueResultsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> }
 /**
  * The version's own derived values, worked out from the results of the solve
  * that wrote it. With no `version`, the version `GET …/results` answers. A
@@ -4851,7 +4863,7 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
     name: string,
     params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> }
 /**
  * The version's own derived values, worked out from the results of the solve
  * that wrote it. With no `version`, the version `GET …/results` answers. A
@@ -4864,7 +4876,7 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
     name: string,
     params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> }
 /**
  * The version's own derived values, worked out from the results of the solve
  * that wrote it. With no `version`, the version `GET …/results` answers. A
@@ -4877,11 +4889,11 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
     name: string,
     params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> } {
 
   const queryOptions = getGetNetworkDerivedValueResultsSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5148,9 +5160,10 @@ export const getNetworkOutputSeries = async (project: string,
 export const getGetNetworkOutputSeriesQueryKey = (project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/results/series`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, ErrorType<void | Error>>;
     }
 
 
@@ -5171,7 +5184,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> }
 }
 
 export type GetNetworkOutputSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeries>>>
@@ -5205,7 +5218,7 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> }
 /**
  * The output series of one version, in the shape and with the narrowing,
  * window and streaming of `GET /projects/{project}/networks/{name}/series`,
@@ -5233,7 +5246,7 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> }
 /**
  * The output series of one version, in the shape and with the narrowing,
  * window and streaming of `GET /projects/{project}/networks/{name}/series`,
@@ -5255,7 +5268,7 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> }
 /**
  * The output series of one version, in the shape and with the narrowing,
  * window and streaming of `GET /projects/{project}/networks/{name}/series`,
@@ -5277,11 +5290,11 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> } {
 
   const queryOptions = getGetNetworkOutputSeriesQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5308,7 +5321,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkOutputSeriesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeries>>>
@@ -5336,7 +5349,7 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params: undefined |  GetNetworkOutputSeriesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> }
 /**
  * The output series of one version, in the shape and with the narrowing,
  * window and streaming of `GET /projects/{project}/networks/{name}/series`,
@@ -5358,7 +5371,7 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> }
 /**
  * The output series of one version, in the shape and with the narrowing,
  * window and streaming of `GET /projects/{project}/networks/{name}/series`,
@@ -5380,7 +5393,7 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> }
 /**
  * The output series of one version, in the shape and with the narrowing,
  * window and streaming of `GET /projects/{project}/networks/{name}/series`,
@@ -5402,11 +5415,11 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> } {
 
   const queryOptions = getGetNetworkOutputSeriesSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5471,9 +5484,10 @@ export const getNetworkOutputSeriesIndex = async (project: string,
 export const getGetNetworkOutputSeriesIndexQueryKey = (project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/results/series:index`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, ErrorType<void | Error>>;
     }
 
 
@@ -5494,7 +5508,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> }
 }
 
 export type GetNetworkOutputSeriesIndexQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>>
@@ -5522,7 +5536,7 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> }
 /**
  * Every output series `GET /projects/{project}/networks/{name}/results/series`
  * would answer, keyed the same way, with the count of values it holds in
@@ -5544,7 +5558,7 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> }
 /**
  * Every output series `GET /projects/{project}/networks/{name}/results/series`
  * would answer, keyed the same way, with the count of values it holds in
@@ -5560,7 +5574,7 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> }
 /**
  * Every output series `GET /projects/{project}/networks/{name}/results/series`
  * would answer, keyed the same way, with the count of values it holds in
@@ -5576,11 +5590,11 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> } {
 
   const queryOptions = getGetNetworkOutputSeriesIndexQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5607,7 +5621,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkOutputSeriesIndexSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>>
@@ -5629,7 +5643,7 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
     name: string,
     params: undefined |  GetNetworkOutputSeriesIndexParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> }
 /**
  * Every output series `GET /projects/{project}/networks/{name}/results/series`
  * would answer, keyed the same way, with the count of values it holds in
@@ -5645,7 +5659,7 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> }
 /**
  * Every output series `GET /projects/{project}/networks/{name}/results/series`
  * would answer, keyed the same way, with the count of values it holds in
@@ -5661,7 +5675,7 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> }
 /**
  * Every output series `GET /projects/{project}/networks/{name}/results/series`
  * would answer, keyed the same way, with the count of values it holds in
@@ -5677,11 +5691,11 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> } {
 
   const queryOptions = getGetNetworkOutputSeriesIndexSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5840,9 +5854,10 @@ export const getGetNetworkOutputSeriesItemQueryKey = (project: string,
     attribute: string,
     componentName: string,
     params?: GetNetworkOutputSeriesItemParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/results/series/${type}/${attribute}/${componentName}`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, ErrorType<void | Error>>;
     }
 
 
@@ -5866,7 +5881,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined && attribute !== null && attribute !== undefined && componentName !== null && componentName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined && attribute !== null && attribute !== undefined && componentName !== null && componentName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> }
 }
 
 export type GetNetworkOutputSeriesItemQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>>
@@ -5900,7 +5915,7 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> }
 /**
  * One output series, with the timesteps it is aligned to and the version it
  * was read at, read as
@@ -5928,7 +5943,7 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> }
 /**
  * One output series, with the timesteps it is aligned to and the version it
  * was read at, read as
@@ -5950,7 +5965,7 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
     componentName: string,
     params?: GetNetworkOutputSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> }
 /**
  * One output series, with the timesteps it is aligned to and the version it
  * was read at, read as
@@ -5972,11 +5987,11 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
     componentName: string,
     params?: GetNetworkOutputSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> } {
 
   const queryOptions = getGetNetworkOutputSeriesItemQueryOptions(project,name,type,attribute,componentName,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -6006,7 +6021,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetNetworkOutputSeriesItemSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>>
@@ -6034,7 +6049,7 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
     componentName: string,
     params: undefined |  GetNetworkOutputSeriesItemParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> }
 /**
  * One output series, with the timesteps it is aligned to and the version it
  * was read at, read as
@@ -6056,7 +6071,7 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
     componentName: string,
     params?: GetNetworkOutputSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> }
 /**
  * One output series, with the timesteps it is aligned to and the version it
  * was read at, read as
@@ -6078,7 +6093,7 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
     componentName: string,
     params?: GetNetworkOutputSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> }
 /**
  * One output series, with the timesteps it is aligned to and the version it
  * was read at, read as
@@ -6100,11 +6115,11 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
     componentName: string,
     params?: GetNetworkOutputSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> } {
 
   const queryOptions = getGetNetworkOutputSeriesItemSuspenseQueryOptions(project,name,type,attribute,componentName,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

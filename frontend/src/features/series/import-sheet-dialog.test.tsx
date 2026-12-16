@@ -1984,7 +1984,7 @@ test("an import after Discard that the server finds already written at a newer v
 	expect(dialog.getByText("zonal changed since you opened it.")).toBeVisible();
 });
 
-test("an import that wrote a version sends version_saved with the series written", async () => {
+test("an import that wrote a version sends version_saved with the series written, and series_edited with the cells", async () => {
 	// Arrange
 	const track = startUserpilot();
 	capturePatches();
@@ -2008,6 +2008,15 @@ test("an import that wrote a version sends version_saved with the series written
 				component_types: 1,
 				series_changed: 3,
 				constraints: 0,
+			},
+		],
+		[
+			"series_edited",
+			{
+				via: "import_sheet",
+				component_type: "generators",
+				attribute: "p_max_pu",
+				cells: 9,
 			},
 		],
 	]);
@@ -2093,9 +2102,15 @@ test("an import that changed only some of the series sent counts the ones change
 		).toBeNull(),
 	);
 	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledTimes(2);
 	expect(track).toHaveBeenCalledWith(
 		"version_saved",
 		expect.objectContaining({ series_changed: 2, component_types: 2 }),
 	);
+	expect(track).toHaveBeenCalledWith("series_edited", {
+		via: "import_sheet",
+		component_type: "generators",
+		attribute: "p_max_pu",
+		cells: 3,
+	});
 });

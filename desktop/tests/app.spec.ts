@@ -1125,7 +1125,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"restartToInstall",
 				"setChannel",
 			],
-			productTips: ["onTokenChange", "stop", "token"],
+			productTips: ["onTokenChange", "stop", "takeStartFailure", "token"],
 		},
 		require: "undefined",
 		process: "undefined",
@@ -1943,7 +1943,10 @@ test("the Solving tab shows the memory for solves as a share of the machine's, a
 	await expect(
 		settings.getByText(`% of ${(memory / GB).toFixed(1)} GB`),
 	).toBeVisible();
-	const each = calculateSolveMemory(memory, 0.5, 2).solveBytes;
+	const each = calculateSolveMemory(
+		{ memoryBytes: memory, solves: 2 },
+		0.5,
+	).solveBytes;
 	await expect(
 		settings.getByText(
 			`Each solve may use up to ${(each / GB).toFixed(1)} GB.`,

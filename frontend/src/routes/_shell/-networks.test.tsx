@@ -52,7 +52,7 @@ function network(
 		updated_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
 		version_id: "v1",
 		status: "not_run",
-		unfinished_run_status: null,
+		latest_run_status: null,
 		component_counts: { buses: 3, lines: 2, generators: 1 },
 		snapshot_count: 24,
 	};

@@ -75,6 +75,7 @@ from tz_ps_datawarehouse.import_store import AsyncImportStore
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
     RunFilter,
+    RunNameSpan,
     RunRequest,
     RunSubmission,
 )
@@ -475,12 +476,15 @@ class SyncNetworkWarehouse:
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
         return self._loop_thread.run_until_complete(
-            self._networks.list_summaries(order, search=search, limit=limit, offset=offset)
+            self._networks.list_summaries(
+                order, project=project, search=search, limit=limit, offset=offset
+            )
         )
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -568,6 +572,11 @@ class SyncDurableRunStore:
         return self._loop_thread.run_until_complete(
             self._store.record_dispatch(job_id, workflow_id)
         )
+
+    def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]:
+        return self._loop_thread.run_until_complete(self._store.read_latest_runs(spans_by_network))
 
     def list_pending_dispatches(self) -> list[Job]:
         return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
