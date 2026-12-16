@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from itertools import chain
 from typing import Any
 
+import pandas as pd
 import pypsa
 from tz_ps_models import (
     DUALS_NOT_REPORTED,
@@ -190,8 +191,40 @@ def _build_solved_frames(
                 yield SolvedFrame(
                     name,
                     build_scenario_member_name(attribute, key),
-                    frame.xs(scenario, axis=1, level=SCENARIO),
+                    _calculate_bus_injections(solved, scenario)
+                    if (name, attribute) == _BUS_INJECTION
+                    else frame.xs(scenario, axis=1, level=SCENARIO),
                 )
+
+
+_BUS_INJECTION = ("Bus", "p")
+_INJECTING_AT_ONE_BUS = ("Generator", "Store", "Load", "StorageUnit")
+_SIGN = "sign"
+
+
+def _calculate_bus_injections(solved: pypsa.Network, scenario: str) -> pd.DataFrame:
+    """What the components at each bus inject in ``scenario``, as pypsa's ``post_processing``
+    works it out for a network with no scenarios. For a network with scenarios pypsa 1.4.0
+    sums by scenario and not by bus, and its ``Bus.p`` is zero for every bus."""
+    injecting = [(name, "p", "bus") for name in _INJECTING_AT_ONE_BUS]
+    for name in sorted(solved.controllable_branch_components):
+        injecting.extend((name, f"p{port}", f"bus{port}") for port in solved.components[name].ports)
+    buses = solved.components["Bus"].static.xs(scenario, level=SCENARIO).index
+    held: list[pd.DataFrame] = []
+    for name, attribute, bus in injecting:
+        dispatch = solved.components[name].dynamic[attribute]
+        if dispatch.empty:
+            continue
+        static = solved.components[name].static.xs(scenario, level=SCENARIO)
+        # A branch has no sign, and what it reports at a port is what it takes from the bus.
+        sign = static.get(_SIGN, -1)
+        held.append(
+            dispatch.xs(scenario, axis=1, level=SCENARIO).mul(sign).rename(columns=static[bus])
+        )
+    if not held:
+        return pd.DataFrame(0.0, index=solved.snapshots, columns=buses)
+    summed = pd.concat(held, axis=1).T.groupby(level=0).sum().T
+    return summed.reindex(columns=buses, fill_value=0.0)
 
 
 def _is_dual(attribute: str) -> bool:
