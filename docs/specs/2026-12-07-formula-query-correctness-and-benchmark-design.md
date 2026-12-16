@@ -946,3 +946,32 @@ two `build` jobs wait on the same legs, less the one that reads the last release
 formula query gate is the second difference, because a release waits on no benchmark: that
 leg holds the one self-hosted Mac for hours. `.github/CLAUDE.md` records it, and
 `_NIGHTLY_ONLY_NEEDS` in `tests/test_release_workflow.py` names it.
+
+## What the third merge of `main` changed
+
+`main` moved on again while this work waited for review. Every point below replaces what the
+sections above say.
+
+**The measures backfill now fits the runner's memory at the published shape.** The section
+above says the backfill holds every measure's frame and peaks at 48 GB or more, so the build
+fails before the first timing. That is no longer the write path. `main` writes the measures
+one timestep window at a time, and each window to a parquet part on the disk:
+`write_measures_of_solved` opens a `RunValueParts`, `write_measure_values` sets one window on
+the network and writes the rows of each measure in it, and `build_measure_windows` sizes the
+window from the memory limit and the rows each timestep costs. The limit is
+`compute.measures_memory_limit_bytes`, the lower of 2 GiB and 80% of the visible memory where
+a deployment sets none (owner, 2026-12-10, issue 3387). A process now holds one window of
+rows, not 1.49 billion, so the time axis is no longer the owner's to choose for the memory's
+sake, and the fixture keeps the published shape.
+
+**The wall-clock cost of the fixture build is still not measured.** The row count did not
+change: the backfill still writes about 1.49 billion rows at the published shape, now through
+parquet parts. The benchmark job's limit of 300 runner minutes is still the only bound on the
+nightly's wait, and the section above on that wait stands apart from its memory sentence. A
+night that cannot build the root inside the limit reports the leg and releases, because the
+gate passes an absent verdict.
+
+**The reference suite writes its measure rows through `RunValueParts`.** `main` changed
+`write_run_values` to take parts rather than a frame and a limit, so the one declared measure
+of `tests/contract/formula_reference.py` is written with `open_run_value_parts` and
+`parts.write_part`.
