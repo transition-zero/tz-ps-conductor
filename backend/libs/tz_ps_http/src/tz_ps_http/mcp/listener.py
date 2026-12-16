@@ -22,13 +22,14 @@ from tz_ps_http.mcp.config import (
     MCP_OWN_PORT,
     McpConfig,
     find_mcp_config,
-    find_usage_api_key,
+    find_usage_app_token,
     validate_export_folder,
     validate_import_folder,
 )
 from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
 from tz_ps_http.mcp.server import McpSettings
-from tz_ps_http.mcp.usage_sender import UsageEndpoint, UsageSender, is_secure_endpoint
+from tz_ps_http.mcp.usage_channel import SERVER_PAGE, ChannelSettings, UsageChannel
+from tz_ps_http.mcp.usage_sender import UsageSender, is_secure_endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -86,21 +87,26 @@ def build_mcp_settings(chart_view: str | None = None, map_view: str | None = Non
 
 
 def build_usage_sender(config: McpConfig) -> UsageSender | None:
-    """None when the switch is off, when the environment holds no API key, and when the
+    """None when the switch is off, when the environment holds no app token, and when the
     endpoint is not an HTTPS one: an event Userpilot cannot accept is one the server must
-    not collect, and a plain HTTP request would put the API key on the wire."""
+    not collect, and a plain HTTP request would put the app token on the wire."""
     if not config.usage_events:
         return None
     if not is_secure_endpoint(config.usage_endpoint):
         logger.warning("mcp.usage_endpoint is not an https address, so usage events are off")
         return None
-    api_key = find_usage_api_key()
-    if api_key is None:
+    app_token = find_usage_app_token()
+    if app_token is None:
         return None
-    endpoint = UsageEndpoint(
-        url=config.usage_endpoint, api_key=api_key, user_id=config.usage_user_id
+    channel = UsageChannel(
+        ChannelSettings(
+            lookup_url=config.usage_endpoint,
+            app_token=app_token,
+            user_id=config.usage_user_id,
+            page=SERVER_PAGE,
+        )
     )
-    return UsageSender(endpoint)
+    return UsageSender(channel.write_event)
 
 
 def _build_mcp_folder(configured: str | None, default: Path) -> Path:

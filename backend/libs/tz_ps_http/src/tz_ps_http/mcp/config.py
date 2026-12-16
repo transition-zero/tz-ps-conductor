@@ -19,10 +19,10 @@ IMPORT_FOLDER_NAME = "mcp-imports"
 MCP_OWN_PORT = 8081
 EXPORT_FOLDER_NAME = "mcp-exports"
 DEFAULT_MAX_RESPONSE_BYTES = 60_000
-DEFAULT_USAGE_ENDPOINT = "https://analytex.userpilot.io"
+DEFAULT_USAGE_LOOKUP = "https://find.userpilot.io"
 DEFAULT_USAGE_USER_ID = "tz-ps-conductor-server"
 USAGE_EVENTS_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_EVENTS"
-USAGE_API_KEY_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_API_KEY"
+USAGE_APP_TOKEN_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_APP_TOKEN"
 _USAGE_EVENTS_BY_WORD = {
     "1": True,
     "true": True,
@@ -33,7 +33,7 @@ _USAGE_EVENTS_BY_WORD = {
     "no": False,
     "off": False,
 }
-_HEADER_VALUE = re.compile(r"[\x21-\x7e]+")
+_TOKEN_VALUE = re.compile(r"[A-Za-z0-9_.-]+")
 _LOGGED_WARNINGS: set[str] = set()
 
 
@@ -76,17 +76,17 @@ class McpConfig(Config):
     usage_events: StrictBool = False
     """True sends the MCP usage events to Userpilot. ``USAGE_EVENTS_ENV_VAR``, when it
     holds a word this server reads, replaces it, so a launcher can switch it without
-    editing the document. With no API key in ``USAGE_API_KEY_ENV_VAR`` nothing is sent,
+    editing the document. With no token in ``USAGE_APP_TOKEN_ENV_VAR`` nothing is sent,
     whatever this says."""
 
-    usage_endpoint: str = DEFAULT_USAGE_ENDPOINT
-    """The host of Userpilot's Track API. Userpilot publishes no EU host: read ours from
-    the Environment page of our own dashboard rather than guessing it."""
+    usage_endpoint: str = DEFAULT_USAGE_LOOKUP
+    """The host that answers which ingest address an app token belongs to. The answer names
+    the account's own region, so no setting here chooses between Userpilot's regions."""
 
     usage_user_id: str = DEFAULT_USAGE_USER_ID
     """The one ``user_id`` every usage event carries. It stands for the server, not for a
-    person, and carries no name, no email address and no machine name. Userpilot accepts an
-    event only for a user it already holds, so somebody must create this user once."""
+    person, and carries no name, no email address and no machine name. The channel identifies
+    this user before each event, so nobody has to create it in Userpilot first."""
 
     max_response_bytes: int = Field(default=DEFAULT_MAX_RESPONSE_BYTES, gt=0)
     """The most the text of one capped tool response holds. A response must fit the
@@ -180,15 +180,15 @@ def find_switched_usage_events() -> bool | None:
     return switched
 
 
-def find_usage_api_key() -> str | None:
-    """None for a key a header cannot carry."""
-    raw = os.environ.get(USAGE_API_KEY_ENV_VAR, "")
+def find_usage_app_token() -> str | None:
+    """None for a token an address cannot carry."""
+    raw = os.environ.get(USAGE_APP_TOKEN_ENV_VAR, "")
     if not raw.strip():
         return None
-    # Spaces only: a newline must stay, so that a key holding one is refused.
-    if not _HEADER_VALUE.fullmatch(raw.strip(" ")):
-        # Never the value: a refused header puts it in the text of the failure it raises.
-        _log_once(f"{USAGE_API_KEY_ENV_VAR} holds a character a header cannot carry")
+    # Spaces only: a newline must stay, so that a token holding one is refused.
+    if not _TOKEN_VALUE.fullmatch(raw.strip(" ")):
+        # Never the value: a refused address puts it in the text of the failure it raises.
+        _log_once(f"{USAGE_APP_TOKEN_ENV_VAR} holds a character an address cannot carry")
         return None
     return raw.strip(" ")
 

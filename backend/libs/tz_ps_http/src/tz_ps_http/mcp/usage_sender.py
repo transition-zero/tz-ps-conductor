@@ -1,70 +1,56 @@
-"""One background worker that posts usage events to Userpilot's Track API.
+"""One background worker that carries usage events to Userpilot.
 
-A tool call must never wait for Userpilot, so ``UsageSender.submit`` only puts the request
-on a bounded queue. ``update_check.py`` is the precedent for the daemon thread and the one
-warning that a failed lookup logs.
+A tool call must never wait for Userpilot, so ``UsageSender.submit`` only puts the event on
+a bounded queue. The worker holds the whole cost: the address it resolves, the requests it
+makes and every failure it logs. ``usage_channel.py`` holds the protocol itself.
+``update_check.py`` is the precedent for the daemon thread and the one warning a failure
+logs.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import queue
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from email.message import Message as HTTPMessage
-from typing import IO, Any, override
+from dataclasses import dataclass
+from typing import Any
+
+from tz_ps_http.mcp.usage_channel import REQUEST_TIMEOUT_SECONDS, REQUESTS_EACH_EVENT
 
 logger = logging.getLogger(__name__)
 
-TRACK_PATH = "/v1/track"
-API_VERSION = "2020-09-22"
 REQUESTS_EACH_MINUTE = 600
-"""Userpilot's limit for one token. The Track API takes one event in a request, so events
-cannot be batched under it."""
+"""Userpilot's limit for one token."""
+EVENTS_EACH_MINUTE = REQUESTS_EACH_MINUTE // REQUESTS_EACH_EVENT
+"""One event costs several requests, so the window counts events against the share of
+Userpilot's limit they can take."""
 WINDOW_SECONDS = 60.0
 QUEUE_SIZE = 1_000
-POST_TIMEOUT_SECONDS = 3.0
-STOP_TIMEOUT_SECONDS = POST_TIMEOUT_SECONDS + 1.0
-"""Longer than the request, so the stop waits out the one request that can be in flight."""
+STOP_TIMEOUT_SECONDS = REQUEST_TIMEOUT_SECONDS + 1.0
+"""Longer than one request, so the stop waits out the request that can be in flight."""
 _DROP_LOG_SECONDS = 60.0
 
 _clock = time.monotonic
 
-type WriteEvent = Callable[[UsageEndpoint, Mapping[str, Any]], None]
+type WriteEvent = Callable[[str, Mapping[str, Any]], None]
 
 
 @dataclass(frozen=True)
-class UsageEndpoint:
-    """``user_id`` stands for the server and never for a person: it carries no name, no
-    email address and no machine name."""
-
-    url: str
-    api_key: str = field(repr=False)
-    user_id: str
-
-    @property
-    def track_url(self) -> str:
-        """Built from the parsed address: a trailing ``?`` or ``#`` in the configured value
-        would otherwise put the track path in a query or a fragment."""
-        parsed = urllib.parse.urlsplit(self.url)
-        return urllib.parse.urlunsplit(
-            (parsed.scheme, parsed.netloc, f"{parsed.path.rstrip('/')}{TRACK_PATH}", "", "")
-        )
+class QueuedEvent:
+    name: str
+    metadata: Mapping[str, Any]
 
 
 class SendingWindow:
-    """At most ``limit`` sends in any ``WINDOW_SECONDS``, counted over the sends themselves
-    so that no burst can exceed Userpilot's own limit."""
+    """At most ``limit`` events in any ``WINDOW_SECONDS``, counted over the events
+    themselves so that no burst can exceed Userpilot's own limit."""
 
     def __init__(
-        self, limit: int = REQUESTS_EACH_MINUTE, clock: Callable[[], float] = _clock
+        self, limit: int = EVENTS_EACH_MINUTE, clock: Callable[[], float] = _clock
     ) -> None:
         self._limit = limit
         self._clock = clock
@@ -86,15 +72,13 @@ class UsageSender:
 
     def __init__(
         self,
-        endpoint: UsageEndpoint,
-        write: WriteEvent | None = None,
+        write: WriteEvent,
         *,
         queue_size: int = QUEUE_SIZE,
         window: SendingWindow | None = None,
     ) -> None:
-        self._endpoint = endpoint
-        self._write = write if write is not None else write_usage_event
-        self._queue: queue.Queue[Mapping[str, Any] | None] = queue.Queue(maxsize=queue_size)
+        self._write = write
+        self._queue: queue.Queue[QueuedEvent | None] = queue.Queue(maxsize=queue_size)
         self._window = window if window is not None else SendingWindow()
         self._lock = threading.Lock()
         self._dropped = 0
@@ -103,10 +87,6 @@ class UsageSender:
         self._worker: threading.Thread | None = None
         self._handled = threading.Event()
         self._handled.set()
-
-    @property
-    def endpoint(self) -> UsageEndpoint:
-        return self._endpoint
 
     @property
     def queued_event_count(self) -> int:
@@ -132,16 +112,12 @@ class UsageSender:
             self._worker.start()
 
     def submit(self, event_name: str, metadata: Mapping[str, Any]) -> None:
-        body = {
-            "user_id": self._endpoint.user_id,
-            "event_name": event_name,
-            "metadata": dict(metadata),
-        }
+        event = QueuedEvent(name=event_name, metadata=dict(metadata))
         with self._lock:
             if self._is_stopped:
                 return
             self._handled.clear()
-            self._add_with_room_made(body)
+            self._add_with_room_made(event)
 
     def stop(self) -> None:
         """Blocking, so an event loop calls it from a worker thread. A queued event is
@@ -172,12 +148,12 @@ class UsageSender:
             discarded += 1
         return discarded
 
-    def _add_with_room_made(self, body: Mapping[str, Any] | None) -> None:
+    def _add_with_room_made(self, event: QueuedEvent | None) -> None:
         """The caller holds the lock. Only the worker takes an event off, so a put that
         follows the room this makes cannot find the queue full again."""
         while True:
             try:
-                self._queue.put_nowait(body)
+                self._queue.put_nowait(event)
                 return
             except queue.Full:
                 self._discard_oldest()  # A worker that took one first leaves the room it made.
@@ -195,19 +171,19 @@ class UsageSender:
 
     def _run_until_stopped(self) -> None:
         while True:
-            body = self._queue.get()
+            event = self._queue.get()
             try:
-                if body is None:
+                if event is None:
                     return
                 self._log_the_dropped_events()
-                self._write_within_the_limit(body)
+                self._write_within_the_limit(event)
             finally:
                 self._queue.task_done()
                 with self._lock:
                     if self._queue.empty():
                         self._handled.set()
 
-    def _write_within_the_limit(self, body: Mapping[str, Any]) -> None:
+    def _write_within_the_limit(self, event: QueuedEvent) -> None:
         # Outside the lock: only the worker reads the window, and a stop must never wait
         # for it.
         if not self._window.has_room():
@@ -222,9 +198,9 @@ class UsageSender:
                 return
             self._window.record_send()
         try:
-            self._write(self._endpoint, body)
+            self._write(event.name, event.metadata)
         except Exception as failure:
-            # The type alone: the message of a refused header holds the API key.
+            # The type alone: the address of a refused request holds the app token.
             logger.warning("a usage event was not sent (%s)", type(failure).__name__)
 
     def _log_the_dropped_events(self) -> None:
@@ -241,7 +217,7 @@ class UsageSender:
 
 
 def is_secure_endpoint(url: str) -> bool:
-    """False for every value the sender cannot post to, including one urlsplit refuses: a
+    """False for every value the channel cannot reach, including one urlsplit refuses: a
     raised ValueError here would leave the server with no MCP at all."""
     try:
         parsed = urllib.parse.urlsplit(url)
@@ -250,48 +226,5 @@ def is_secure_endpoint(url: str) -> bool:
         return False
     if parsed.scheme != "https" or not parsed.netloc:
         return False
-    # A query or a fragment would come before the appended track path.
+    # A query or a fragment would come before the appended lookup path.
     return not parsed.query and not parsed.fragment
-
-
-class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
-    """urllib forwards the ``Authorization`` header to wherever a redirect points, so a
-    redirect would hand the API key to another host."""
-
-    @override
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> None:
-        return None
-
-
-_opener = urllib.request.build_opener(_RefuseRedirect)
-
-
-def write_usage_event(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
-    """A failed request logs its status code and nothing else. It never logs the body, and
-    never the message of a failure, which can hold the API key."""
-    request = urllib.request.Request(  # noqa: S310
-        endpoint.track_url,
-        data=json.dumps(body).encode(),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Token {endpoint.api_key}",
-            "X-API-Version": API_VERSION,
-        },
-        method="POST",
-    )
-    try:
-        with _opener.open(request, timeout=POST_TIMEOUT_SECONDS) as response:
-            if response.status >= 300:
-                logger.warning("Userpilot answered %s for a usage event", response.status)
-    except urllib.error.HTTPError as failure:
-        logger.warning("Userpilot answered %s for a usage event", failure.code)
-    except OSError:
-        logger.warning("a usage event did not reach Userpilot")

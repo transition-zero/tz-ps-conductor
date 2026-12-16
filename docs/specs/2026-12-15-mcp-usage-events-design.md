@@ -9,7 +9,7 @@ the call, beside the web UI's own numbers.
 
 **In scope:**
 
-- Two events, which the server sends to Userpilot's Track API: `mcp_session_started` and
+- Two events, which the server sends to Userpilot's ingest: `mcp_session_started` and
   `mcp_tool_called`.
 - A strict, allowlisted payload. No tool argument, no tool result and no text of an
   exception leaves the process.
@@ -27,16 +27,41 @@ the call, beside the web UI's own numbers.
 
 ## What the server sends
 
-Userpilot's Track API takes one event in one request:
+The server sends the way the page sends, with the app token the page carries. **The Track
+API is not available to it.** That API takes a write or admin key, it answers 401 to an app
+token, and a desktop release can carry no write key, because anybody can read the files of
+an installed app.
 
-```
-POST {mcp.usage_endpoint}/v1/track
-Content-Type: application/json
-Authorization: Token {API_KEY}
-X-API-Version: 2020-09-22
+Userpilot's browser SDK speaks Phoenix channels. The server speaks the same protocol over
+Phoenix's plain-HTTP transport, so no dependency carries a WebSocket. One event is three
+requests:
 
-{"user_id": "...", "event_name": "mcp_tool_called", "metadata": {...}}
-```
+1. `GET {mcp.usage_endpoint}/v1/lookups/{APP_TOKEN}` answers
+   `{"endpoint": "wss://<host>/v0/events/websocket"}`. The host names the account's own
+   region, so no setting chooses between Userpilot's regions.
+2. `GET https://<host>/v1/events/longpoll?vsn=2.0.0&token={APP_TOKEN}&sdk_version=1.9.0`
+   answers `{"status": 410, "token": "<session>"}`.
+3. `POST https://<host>/v1/events/longpoll?vsn=2.0.0&token=<session>` carries each message
+   as `[join_ref, ref, topic, event, payload]`, and answers `{"status": 200}`.
+
+The messages are a `phx_join` of the topic `events:*`, then one `events:user` of `act`
+`identify`, then one of `act` `track`, whose `events` hold `{"title", "meta"}` with the
+metadata as a JSON string.
+
+**Userpilot publishes no contract for any of this.** The frames were read from the SDK
+running in a browser, with `WebSocket.send` recorded, against the token of the installed
+desktop app. Three findings of that capture are load-bearing:
+
+- **Every `events:user` message must carry `properties.auto`.** Without it the ingest closes
+  the channel with `phx_error` rather than answering an error, so the send looks like a
+  transport fault.
+- **The edge answers 403 to urllib's own user agent.** The client names itself instead.
+- **The identify makes the server's own user hold.** Userpilot accepts an event only for a
+  user it has, so nobody has to create that user by hand.
+
+The cost of an unpublished protocol is that a change at Userpilot stops the events with no
+failing test here, and the sender logs a class name alone. A live check against the staging
+environment is what would catch it, and this change does not add one.
 
 ### `mcp_session_started`
 
@@ -212,13 +237,13 @@ answer, and the server's shutdown would wait with it. The sender is not a depend
 
 ## Configuration
 
-**Decision 6. The switch and the endpoint are config keys of the `mcp` section. The API key
-comes from the environment alone.**
+**Decision 6. The switch and the endpoint are config keys of the `mcp` section. The app
+token comes from the environment alone.**
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `mcp.usage_events` | `false` | True sends the events. |
-| `mcp.usage_endpoint` | `https://analytex.userpilot.io` | The Track API's host. |
+| `mcp.usage_endpoint` | `https://find.userpilot.io` | The host that resolves the ingest. |
 | `mcp.usage_user_id` | `tz-ps-conductor-server` | The fixed user id. |
 
 `TZ_PS_CONDUCTOR_USAGE_EVENTS` replaces `mcp.usage_events`, in the shape of
@@ -230,27 +255,33 @@ mistake in a telemetry switch must never reach pydantic. The same holds for the 
 `usage_events`, `usage_endpoint` and `usage_user_id` are each dropped when they hold a value
 of the wrong kind, so the default stands and every MCP tool stays on.
 
-The API key must hold only the characters a header can carry. A key with a carriage return,
-a newline or a tab is refused with one warning that names the variable and never the value.
-The check reads the value before any trim of a newline, so a key that ends in one is refused
-rather than quietly corrected. A warning for a switch or a key is written once for the
+The app token travels in the address of every request, so it must hold only the characters
+an address can carry. A token with a space, a newline or any other character outside
+`[A-Za-z0-9_.-]` is refused with one warning that names the variable and never the value. The
+check reads the value before any trim of a newline, so a token that ends in one is refused
+rather than quietly corrected. A warning for a switch or a token is written once for the
 process, because each read of a config section validates it again.
 
-**The endpoint must be an HTTPS address.** A plain HTTP request would put the API key on the
-wire, so any other scheme turns the events off with one warning and leaves every MCP tool
-on.
+**The endpoint must be an HTTPS address.** A plain HTTP request would put the app token on
+the wire, so any other scheme turns the events off with one warning and leaves every MCP tool
+on. The address is built from its parsed parts, so a configured value that ends in `?` or `#`
+does not put the lookup path in a query or a fragment.
 
-`TZ_PS_CONDUCTOR_USAGE_API_KEY` is the only source of the API key. A credential is not
-configuration: the config document is a file a user edits and a support bundle can copy, so
-the key does not belong in it. **With no API key, tracking is off, whatever the switch
-says.**
+`TZ_PS_CONDUCTOR_USAGE_APP_TOKEN` is the only source of the token. The config document is a
+file a user edits and a support bundle can copy, so a credential does not belong in it.
+**With no token, tracking is off, whatever the switch says.**
 
-The alternative, a `mcp.usage_api_key` config key, was rejected for that reason. Both new
+The alternative, a `mcp.usage_app_token` config key, was rejected for that reason. Both new
 environment variables are recorded in `backend/CLAUDE.md`, beside the two exceptions it
 already names.
 
-Userpilot publishes no EU host, so the default is the US host. A deployment in the EU sets
-`mcp.usage_endpoint` from the Environment page of our own dashboard.
+**The token is the one the page already carries, and the desktop app can supply it.** The
+release workflow stamps that token into the packaged `package.json`, `readUserpilotToken`
+reads it, and `settings.ts` hands the backend the whole environment of the main process. So
+the desktop can pass the token it already holds, and ship no second credential.
+
+The lookup answers the region, so a deployment sets no host of its own. Userpilot does run
+an EU ingest: the installed app's token resolves to `analytex-eu.userpilot.io`.
 
 ## No user ID of a person
 
@@ -258,9 +289,7 @@ Conductor has no sign-in, so there is no identity of a person to send.
 
 - The `user_id` is one fixed value that stands for the server. It carries no name, no email
   address and no machine name.
-- Somebody must create that user in Userpilot once, through Userpilot's Identify API or the
-  dashboard, before any event is accepted. Without it the events are dropped silently,
-  because Userpilot answers 202 either way.
+- The channel identifies that user before each event, so nobody creates it by hand.
 
 Every number this change gives is a count across all MCP users together.
 

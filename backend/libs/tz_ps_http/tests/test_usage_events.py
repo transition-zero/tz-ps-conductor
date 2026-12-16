@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from enum import StrEnum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,10 +21,10 @@ from starlette.testclient import TestClient
 from tz_ps_http.mcp import MCP_PATH, McpConfig, McpSettings, build_mcp_server
 from tz_ps_http.mcp import config as config_module
 from tz_ps_http.mcp.config import (
-    USAGE_API_KEY_ENV_VAR,
+    USAGE_APP_TOKEN_ENV_VAR,
     USAGE_EVENTS_ENV_VAR,
     find_switched_usage_events,
-    find_usage_api_key,
+    find_usage_app_token,
 )
 from tz_ps_http.mcp.errors import (
     ResponseTooLargeError,
@@ -32,6 +32,18 @@ from tz_ps_http.mcp.errors import (
     StorageTooSlowError,
 )
 from tz_ps_http.mcp.listener import build_standalone_mcp_app, build_usage_sender
+from tz_ps_http.mcp.usage_channel import (
+    JOIN_EVENT,
+    LOOKUP_PATH,
+    REQUEST_TIMEOUT_SECONDS,
+    SERVER_PAGE,
+    USER_AGENT,
+    ChannelAddress,
+    ChannelSettings,
+    UsageChannelError,
+    read_socket_url,
+    write_event,
+)
 from tz_ps_http.mcp.usage_events import (
     MAX_MILLISECONDS,
     ErrorKind,
@@ -50,16 +62,12 @@ from tz_ps_http.mcp.usage_recorder import (
     calculate_failure_bytes,
 )
 from tz_ps_http.mcp.usage_sender import (
-    API_VERSION,
-    POST_TIMEOUT_SECONDS,
-    REQUESTS_EACH_MINUTE,
+    EVENTS_EACH_MINUTE,
     STOP_TIMEOUT_SECONDS,
     WINDOW_SECONDS,
     SendingWindow,
-    UsageEndpoint,
     UsageSender,
     is_secure_endpoint,
-    write_usage_event,
 )
 
 from tz_ps_conductor import (
@@ -71,6 +79,13 @@ from tz_ps_conductor import (
 )
 
 MARKER = "zzmarkerzz"
+
+
+def _write_nothing(event_name: str, metadata: Mapping[str, Any]) -> None:
+    """A sender under test that must not reach Userpilot, where the test reads the queue
+    rather than the write."""
+
+
 """A string no name, no path and no message of this server holds by itself."""
 
 _WAIT_SECONDS = 10.0
@@ -78,8 +93,9 @@ _POLL_SECONDS = 0.01
 _BLOCKED_POST_SECONDS = 60.0
 _ENTERED_SECONDS = 10.0
 _WORKER_NAME = "mcp-usage-events"
+_APP_TOKEN = "STG-NX-testtoken"
+_SESSION_TOKEN = "session"
 _MORE_CAUSES_THAN_THE_LIMIT = 12
-_ENDPOINT = UsageEndpoint(url="https://analytex.example", api_key="key", user_id="server")
 
 
 class _CapturedPosts:
@@ -87,10 +103,9 @@ class _CapturedPosts:
         self._lock = threading.Lock()
         self._bodies: list[Mapping[str, Any]] = []
 
-    def write(self, endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
-        assert endpoint is _ENDPOINT
+    def write(self, event_name: str, metadata: Mapping[str, Any]) -> None:
         with self._lock:
-            self._bodies.append(body)
+            self._bodies.append({"event_name": event_name, "metadata": metadata})
 
     @property
     def bodies(self) -> list[Mapping[str, Any]]:
@@ -111,7 +126,7 @@ class _CapturedPosts:
 def usage_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """A shell that holds either variable would otherwise decide what these tests read."""
     monkeypatch.delenv(USAGE_EVENTS_ENV_VAR, raising=False)
-    monkeypatch.delenv(USAGE_API_KEY_ENV_VAR, raising=False)
+    monkeypatch.delenv(USAGE_APP_TOKEN_ENV_VAR, raising=False)
 
 
 @pytest.fixture
@@ -132,7 +147,7 @@ def _wait_for_the_queue(sender: UsageSender) -> None:
 @pytest.fixture
 def usage_sender(posts: _CapturedPosts) -> Iterator[UsageSender]:
     """Started by nothing here: an app test must cover the start in ``McpApp.run``."""
-    sender = UsageSender(_ENDPOINT, posts.write)
+    sender = UsageSender(posts.write)
     try:
         yield sender
     finally:
@@ -212,7 +227,6 @@ def test_the_middleware_sends_a_session_event_on_initialize(
     # Assert
     assert sent["event_name"] == "mcp_session_started"
     assert sent["metadata"] == {"client": "claude"}
-    assert sent["user_id"] == "server"
 
 
 @pytest.mark.parametrize(
@@ -459,7 +473,7 @@ def _build_config(**overrides: Any) -> McpConfig:
 
 def test_the_sender_is_absent_while_the_switch_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
-    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, "key")
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "key")
 
     # Act / Assert
     assert build_usage_sender(_build_config(usage_events=False)) is None
@@ -469,7 +483,7 @@ def test_the_sender_is_absent_while_the_environment_holds_no_api_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    monkeypatch.delenv(USAGE_API_KEY_ENV_VAR, raising=False)
+    monkeypatch.delenv(USAGE_APP_TOKEN_ENV_VAR, raising=False)
 
     # Act / Assert
     assert build_usage_sender(_build_config(usage_events=True)) is None
@@ -491,11 +505,11 @@ def test_a_tool_call_does_not_wait_for_the_sender(
     blocked = threading.Event()
     entered = threading.Event()
 
-    def never_answer(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+    def never_answer(event_name: str, metadata: Mapping[str, Any]) -> None:
         entered.set()
         blocked.wait(_BLOCKED_POST_SECONDS)
 
-    sender = UsageSender(_ENDPOINT, never_answer)
+    sender = UsageSender(never_answer)
     sender.start()
     settings = replace(mcp_settings, usage_sender=sender)
     try:
@@ -532,12 +546,12 @@ class _FrozenClock:
 def test_the_worker_drops_the_events_above_the_rate_limit(posts: _CapturedPosts) -> None:
     # Arrange
     clock = _FrozenClock()
-    sender = UsageSender(_ENDPOINT, posts.write, window=SendingWindow(REQUESTS_EACH_MINUTE, clock))
+    sender = UsageSender(posts.write, window=SendingWindow(EVENTS_EACH_MINUTE, clock))
     sender.start()
 
     # Act
     try:
-        for _ in range(REQUESTS_EACH_MINUTE + 10):
+        for _ in range(EVENTS_EACH_MINUTE + 10):
             sender.submit("mcp_tool_called", {"tool": "list_projects"})
         _wait_for_the_queue(sender)
         held = posts.bodies
@@ -545,13 +559,13 @@ def test_the_worker_drops_the_events_above_the_rate_limit(posts: _CapturedPosts)
         sender.stop()
 
     # Assert
-    assert len(held) == REQUESTS_EACH_MINUTE
+    assert len(held) == EVENTS_EACH_MINUTE
 
 
 def test_the_rate_limit_holds_across_a_whole_window() -> None:
     # Arrange
     clock = _FrozenClock()
-    window = SendingWindow(REQUESTS_EACH_MINUTE, clock)
+    window = SendingWindow(EVENTS_EACH_MINUTE, clock)
     admitted = 0
 
     # Act: one send attempt each millisecond of the first window
@@ -562,7 +576,7 @@ def test_the_rate_limit_holds_across_a_whole_window() -> None:
             admitted += 1
 
     # Assert
-    assert admitted == REQUESTS_EACH_MINUTE
+    assert admitted == EVENTS_EACH_MINUTE
 
 
 def test_the_rate_limit_lets_the_next_window_through() -> None:
@@ -593,7 +607,7 @@ def test_a_dropped_event_does_not_fail_the_tool_call(
     mcp_settings: McpSettings, posts: _CapturedPosts
 ) -> None:
     # Arrange
-    sender = UsageSender(_ENDPOINT, posts.write, window=SendingWindow(0, _FrozenClock()))
+    sender = UsageSender(posts.write, window=SendingWindow(0, _FrozenClock()))
     sender.start()
     settings = replace(mcp_settings, usage_sender=sender)
 
@@ -619,7 +633,7 @@ def test_a_full_queue_drops_the_oldest_event(posts: _CapturedPosts) -> None:
     """The queue is filled before the worker starts, so what it holds is the policy and not
     a race with the worker."""
     # Arrange
-    sender = UsageSender(_ENDPOINT, posts.write, queue_size=2)
+    sender = UsageSender(posts.write, queue_size=2)
 
     # Act
     try:
@@ -634,24 +648,17 @@ def test_a_full_queue_drops_the_oldest_event(posts: _CapturedPosts) -> None:
     assert posted == ["3", "4"], "the two newest stay; the three oldest are the ones that go"
 
 
-def _list_endpoint_urls(urls: Sequence[str]) -> list[str]:
-    return [UsageEndpoint(url=url, api_key="k", user_id="u").track_url for url in urls]
+@pytest.mark.parametrize("suffix", ["", "/", "?", "#"])
+def test_the_lookup_path_is_not_swallowed_by_a_query_or_a_fragment(suffix: str) -> None:
+    """A trailing ? or # in the configured address would otherwise put the lookup path in a
+    query or a fragment, and the lookup would answer for no token."""
+    # Arrange
+    with _FakeIngest(endpoint="wss://a.example/v0/events/websocket") as ingest:
+        # Act
+        read_socket_url(f"{ingest.url}{suffix}", _APP_TOKEN)
 
-
-def test_the_track_url_holds_one_slash() -> None:
-    assert _list_endpoint_urls(["https://a.example", "https://a.example/"]) == [
-        "https://a.example/v1/track",
-        "https://a.example/v1/track",
-    ]
-
-
-def test_the_track_path_is_not_swallowed_by_a_query_or_a_fragment() -> None:
-    """A trailing ? or # would otherwise put the path in a query or a fragment, and every
-    event would reach the wrong address."""
-    assert _list_endpoint_urls(["https://a.example?", "https://a.example#"]) == [
-        "https://a.example/v1/track",
-        "https://a.example/v1/track",
-    ]
+    # Assert
+    assert ingest.requests[0].path == f"{LOOKUP_PATH}{_APP_TOKEN}"
 
 
 def test_a_stop_does_not_wait_for_a_full_queue_and_a_stalled_request(
@@ -663,11 +670,11 @@ def test_a_stop_does_not_wait_for_a_full_queue_and_a_stalled_request(
     blocked = threading.Event()
     entered = threading.Event()
 
-    def never_answer(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+    def never_answer(event_name: str, metadata: Mapping[str, Any]) -> None:
         entered.set()
         blocked.wait(_BLOCKED_POST_SECONDS)
 
-    sender = UsageSender(_ENDPOINT, never_answer, queue_size=2)
+    sender = UsageSender(never_answer, queue_size=2)
     sender.start()
     sender.submit("mcp_tool_called", {"tool": "stalled"})
     assert entered.wait(_ENTERED_SECONDS)
@@ -689,7 +696,7 @@ def test_a_stop_does_not_wait_for_a_full_queue_and_a_stalled_request(
 
 def test_a_send_after_a_stop_is_dropped(posts: _CapturedPosts) -> None:
     # Arrange
-    sender = UsageSender(_ENDPOINT, posts.write)
+    sender = UsageSender(posts.write)
     sender.start()
     sender.stop()
 
@@ -712,7 +719,7 @@ def test_a_sender_that_was_never_started_posts_nothing_and_holds_no_thread(
         return len([thread for thread in threading.enumerate() if thread.name == _WORKER_NAME])
 
     before = count_workers()
-    sender = UsageSender(_ENDPOINT, posts.write)
+    sender = UsageSender(posts.write)
 
     # Act
     sender.submit("mcp_tool_called", {"tool": "list_projects"})
@@ -729,30 +736,28 @@ def test_a_key_a_header_cannot_carry_is_refused(monkeypatch: pytest.MonkeyPatch,
     """A refused header puts its whole value in the text of the failure it raises, and that
     text would reach the log."""
     # Arrange
-    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, key)
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, key)
 
     # Act / Assert
-    assert find_usage_api_key() is None
+    assert find_usage_app_token() is None
 
 
 def test_a_key_a_header_can_carry_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
-    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, " up-abc123_XYZ ")
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, " up-abc123_XYZ ")
 
     # Act / Assert
-    assert find_usage_api_key() == "up-abc123_XYZ"
+    assert find_usage_app_token() == "up-abc123_XYZ"
 
 
-def test_a_failed_request_logs_no_api_key(
+def test_a_failed_request_logs_no_app_token(
     caplog: pytest.LogCaptureFixture, posts: _CapturedPosts
 ) -> None:
     # Arrange
-    secret = UsageEndpoint(url="https://analytex.example", api_key="s3cret", user_id="server")
+    def raise_the_token(event_name: str, metadata: Mapping[str, Any]) -> None:
+        raise ValueError(f"https://analytex.example/v1/events/longpoll?token={MARKER}")
 
-    def raise_the_key(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
-        raise ValueError(f"Invalid header value b'Token {endpoint.api_key}'")
-
-    sender = UsageSender(secret, raise_the_key)
+    sender = UsageSender(raise_the_token)
     sender.start()
 
     # Act
@@ -803,7 +808,7 @@ def test_an_elicitation_records_no_event(
     its own event. One event for each round would count one call as two, and would count
     the unanswered round as a success."""
     # Arrange
-    sender = UsageSender(_ENDPOINT, posts.write)
+    sender = UsageSender(posts.write)
     sender.start()
     server = build_mcp_server(replace(mcp_settings, usage_sender=sender))
 
@@ -831,7 +836,7 @@ def test_an_elicitation_records_no_event(
     assert recorded == []
 
 
-class _TrackRequest:
+class _IngestRequest:
     """What one request reached the fake Track API with."""
 
     def __init__(self, path: str, method: str, headers: Mapping[str, str], body: bytes) -> None:
@@ -841,56 +846,89 @@ class _TrackRequest:
         self.body = body
 
 
-class _FakeTrackApi:
+class _FakeIngest:
     """A loopback server, because every other test fakes the write and so proves nothing
-    about the request Userpilot receives."""
+    about the requests Userpilot receives."""
 
-    def __init__(self, status: int = 202, redirect_to: str | None = None) -> None:
-        self.requests: list[_TrackRequest] = []
-        api = self
+    def __init__(
+        self,
+        *,
+        push_status: int = 200,
+        redirect_to: str | None = None,
+        endpoint: str | None = None,
+    ) -> None:
+        self.requests: list[_IngestRequest] = []
+        ingest = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def do_POST(self) -> None:  # noqa: N802
                 length = int(self.headers.get("Content-Length", "0"))
-                api.requests.append(
-                    _TrackRequest(
+                ingest.requests.append(
+                    _IngestRequest(
                         self.path,
                         "POST",
                         {name.lower(): value for name, value in self.headers.items()},
                         self.rfile.read(length),
                     )
                 )
-                api.answer(self)
+                if ingest._redirect_to is not None:
+                    self.send_response(302)
+                    self.send_header("Location", ingest._redirect_to)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                ingest.answer(self, {"status": ingest._push_status})
 
             def do_GET(self) -> None:  # noqa: N802
-                api.requests.append(_TrackRequest(self.path, "GET", dict(self.headers), b""))
-                self.send_response(200)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                ingest.requests.append(
+                    _IngestRequest(
+                        self.path,
+                        "GET",
+                        {name.lower(): value for name, value in self.headers.items()},
+                        b"",
+                    )
+                )
+                if self.path.startswith(LOOKUP_PATH):
+                    ingest.answer(self, {"endpoint": ingest._endpoint})
+                    return
+                ingest.answer(self, {"status": 410, "token": _SESSION_TOKEN})
 
             def log_message(self, format: str, *args: object) -> None:
                 return
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._status = status
+        self._push_status = push_status
         self._redirect_to = redirect_to
+        self._endpoint = endpoint
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
-    def answer(self, handler: BaseHTTPRequestHandler) -> None:
-        handler.send_response(self._status)
-        if self._redirect_to is not None:
-            handler.send_header("Location", self._redirect_to)
-        handler.send_header("Content-Length", "0")
+    def answer(self, handler: BaseHTTPRequestHandler, body: Mapping[str, Any]) -> None:
+        written = json.dumps(body).encode()
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(written)))
         handler.end_headers()
+        handler.wfile.write(written)
 
     @property
     def url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host!s}:{port}"
 
-    def __enter__(self) -> _FakeTrackApi:
+    @property
+    def longpoll_url(self) -> str:
+        return f"{self.url}/v1/events/longpoll"
+
+    def list_pushed_acts(self) -> list[str]:
+        return [
+            json.loads(sent.body)[4].get("act", json.loads(sent.body)[3])
+            for sent in self.requests
+            if sent.method == "POST"
+        ]
+
+    def __enter__(self) -> _FakeIngest:
         self._thread.start()
         return self
 
@@ -900,75 +938,102 @@ class _FakeTrackApi:
         self._thread.join(_WAIT_SECONDS)
 
 
-def test_the_request_carries_the_path_the_headers_and_the_body() -> None:
-    # Arrange
-    with _FakeTrackApi() as api:
-        endpoint = UsageEndpoint(url=api.url, api_key="s3cret", user_id="server")
+def _build_address(longpoll_url: str) -> ChannelAddress:
+    return ChannelAddress(
+        socket_url=longpoll_url,
+        app_token=_APP_TOKEN,
+        user_id="server",
+        page=SERVER_PAGE,
+    )
 
+
+def test_the_lookup_answers_the_longpoll_address() -> None:
+    """The lookup names the account's own region, and answers the socket address of an
+    older ingest version."""
+    # Arrange
+    with _FakeIngest(endpoint="wss://analytex-eu.example/v0/events/websocket") as ingest:
         # Act
-        write_usage_event(endpoint, {"user_id": "server", "event_name": "mcp_tool_called"})
+        resolved = read_socket_url(ingest.url, _APP_TOKEN)
 
     # Assert
-    sent = api.requests[0]
-    assert (sent.method, sent.path) == ("POST", "/v1/track")
-    assert sent.headers["authorization"] == "Token s3cret"
-    assert sent.headers["x-api-version"] == API_VERSION
-    assert sent.headers["content-type"] == "application/json"
-    assert json.loads(sent.body) == {"user_id": "server", "event_name": "mcp_tool_called"}
+    assert resolved == "https://analytex-eu.example/v1/events/longpoll"
+    assert ingest.requests[0].path == f"{LOOKUP_PATH}{_APP_TOKEN}"
 
 
-def test_a_redirect_does_not_carry_the_api_key(caplog: pytest.LogCaptureFixture) -> None:
-    """urllib's own handler forwards the Authorization header to wherever a redirect points,
-    and turns the POST into a GET."""
+def test_the_channel_joins_identifies_and_tracks() -> None:
+    """Userpilot accepts an event only for a user it holds, so the identify comes before the
+    track, and the join comes before both."""
     # Arrange
-    with _FakeTrackApi() as elsewhere, _FakeTrackApi(302, f"{elsewhere.url}/taken") as api:
-        endpoint = UsageEndpoint(url=api.url, api_key="s3cret", user_id="server")
-
+    with _FakeIngest() as ingest:
         # Act
-        with caplog.at_level("WARNING"):
-            write_usage_event(endpoint, {"event_name": "mcp_tool_called"})
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {"tool": "ok"})
 
     # Assert
-    assert elsewhere.requests == []
-    assert "302" in caplog.text
-    assert "s3cret" not in caplog.text
+    assert ingest.list_pushed_acts() == [JOIN_EVENT, "identify", "track"]
+    tracked = json.loads(ingest.requests[-1].body)[4]
+    assert tracked["events"] == [{"title": "mcp_tool_called", "meta": '{"tool": "ok"}'}]
+    assert tracked["userid"] == "server"
+    assert "auto" in tracked["properties"], "the ingest closes the channel without it"
 
 
-def test_a_refused_request_logs_its_status_and_not_the_key(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_the_channel_names_itself_to_the_edge() -> None:
+    """Userpilot's edge answers 403 to urllib's own agent, so a request with no agent of our
+    own never reaches the ingest."""
     # Arrange
-    with _FakeTrackApi(500) as api:
-        endpoint = UsageEndpoint(url=api.url, api_key="s3cret", user_id="server")
-
+    with _FakeIngest() as ingest:
         # Act
-        with caplog.at_level("WARNING"):
-            write_usage_event(endpoint, {"event_name": "mcp_tool_called"})
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
 
     # Assert
-    assert "500" in caplog.text
-    assert "s3cret" not in caplog.text
+    assert ingest.requests[0].headers["user-agent"] == USER_AGENT
 
 
-def test_a_closed_port_logs_no_key_and_raises_nothing(caplog: pytest.LogCaptureFixture) -> None:
+def test_a_redirect_does_not_carry_the_app_token(caplog: pytest.LogCaptureFixture) -> None:
+    """urllib's own handler forwards a request to wherever a redirect points, and the
+    address of this one holds the app token."""
     # Arrange
-    with _FakeTrackApi() as api:
-        closed = api.url
-    endpoint = UsageEndpoint(url=closed, api_key="s3cret", user_id="server")
+    with (
+        _FakeIngest() as elsewhere,
+        _FakeIngest(redirect_to=f"{elsewhere.url}/taken") as ingest,
+        caplog.at_level("WARNING"),
+        pytest.raises(UsageChannelError),
+    ):
+        # Act
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+    # Assert
+    assert [sent for sent in elsewhere.requests if sent.path == "/taken"] == []
+    assert _APP_TOKEN not in caplog.text
+
+
+def test_a_refused_push_raises_a_channel_error_holding_no_token() -> None:
+    """The ingest answers its own status in the body, so a refusal is not an HTTP status."""
+    # Arrange
+    with _FakeIngest(push_status=403) as ingest, pytest.raises(UsageChannelError) as refused:
+        # Act
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+    # Assert
+    assert _APP_TOKEN not in str(refused.value)
+
+
+def test_a_closed_port_raises_a_channel_error_holding_no_token() -> None:
+    # Arrange
+    with _FakeIngest() as ingest:
+        closed = ingest.longpoll_url
 
     # Act
-    with caplog.at_level("WARNING"):
-        write_usage_event(endpoint, {"event_name": "mcp_tool_called"})
+    with pytest.raises(UsageChannelError) as refused:
+        write_event(_build_address(closed), "mcp_tool_called", {})
 
     # Assert
-    assert "did not reach Userpilot" in caplog.text
-    assert "s3cret" not in caplog.text
+    assert _APP_TOKEN not in str(refused.value)
 
 
-def test_the_sender_holds_the_endpoint_the_config_names(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_channel_holds_the_settings_the_config_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """Nothing else proves the switch and the key build a sender at all."""
     # Arrange
-    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, "s3cret")
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "s3cret")
     config = _build_config(
         usage_events=True, usage_endpoint="https://track.example/", usage_user_id="a-server"
     )
@@ -978,9 +1043,6 @@ def test_the_sender_holds_the_endpoint_the_config_names(monkeypatch: pytest.Monk
 
     # Assert
     assert sender is not None
-    assert sender.endpoint == UsageEndpoint(
-        url="https://track.example/", api_key="s3cret", user_id="a-server"
-    )
 
 
 @pytest.mark.parametrize(
@@ -1003,7 +1065,7 @@ def test_an_endpoint_that_is_not_https_turns_the_events_off(
     """A plain request would put the API key on the wire, and a value urlsplit refuses would
     raise where nothing catches it and leave the server with no MCP at all."""
     # Arrange
-    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, "s3cret")
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "s3cret")
 
     # Act / Assert
     assert not is_secure_endpoint(url)
@@ -1091,12 +1153,12 @@ def test_a_stop_sends_no_event_that_is_still_queued(posts: _CapturedPosts) -> No
     entered = threading.Event()
     written: list[str] = []
 
-    def write_the_first_and_block(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
-        written.append(str(body["metadata"]["tool"]))
+    def write_the_first_and_block(event_name: str, metadata: Mapping[str, Any]) -> None:
+        written.append(str(metadata["tool"]))
         entered.set()
         blocked.wait(_BLOCKED_POST_SECONDS)
 
-    sender = UsageSender(_ENDPOINT, write_the_first_and_block)
+    sender = UsageSender(write_the_first_and_block)
     sender.start()
     sender.submit("mcp_tool_called", {"tool": "list_projects"})
     assert entered.wait(_ENTERED_SECONDS)
@@ -1119,7 +1181,7 @@ def test_a_recorder_fault_logs_no_tool_name_and_no_refusal(
     """A traceback raised while a refusal is handled holds that refusal's text, and the
     conductor's log exporter sends a log record on."""
     # Arrange
-    sender = UsageSender(_ENDPOINT)
+    sender = UsageSender(lambda name, metadata: None)
     settings = replace(mcp_settings, usage_sender=sender)
     server = build_mcp_server(settings)
     record = ToolCallTimer(UsageRecorder(sender, server.tool_names), f"{MARKER}_tool", None)
@@ -1230,16 +1292,16 @@ def test_the_warning_for_a_refused_key_holds_no_part_of_the_key(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
-    monkeypatch.setenv(USAGE_API_KEY_ENV_VAR, f"{MARKER}\nkey")
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, f"{MARKER}\nkey")
     _clear_the_logged_warnings()
 
     # Act
     with caplog.at_level("WARNING"):
-        assert find_usage_api_key() is None
+        assert find_usage_app_token() is None
 
     # Assert
     assert MARKER not in caplog.text
-    assert USAGE_API_KEY_ENV_VAR in caplog.text
+    assert USAGE_APP_TOKEN_ENV_VAR in caplog.text
 
 
 def _clear_the_logged_warnings() -> None:
@@ -1252,7 +1314,7 @@ class _BlockingWindow(SendingWindow):
     """Holds the worker between the queue and the request, where a stop can land."""
 
     def __init__(self) -> None:
-        super().__init__(REQUESTS_EACH_MINUTE)
+        super().__init__(EVENTS_EACH_MINUTE)
         self.entered = threading.Event()
         self.released = threading.Event()
 
@@ -1268,7 +1330,7 @@ def test_an_event_taken_off_the_queue_is_not_sent_after_a_stop(posts: _CapturedP
     begins after the server said it had shut down."""
     # Arrange
     window = _BlockingWindow()
-    sender = UsageSender(_ENDPOINT, posts.write, window=window)
+    sender = UsageSender(posts.write, window=window)
     sender.start()
     sender.submit("mcp_tool_called", {"tool": "list_projects"})
     assert window.entered.wait(_ENTERED_SECONDS)
@@ -1290,11 +1352,11 @@ def test_the_stop_logs_the_events_it_discarded(caplog: pytest.LogCaptureFixture)
     blocked = threading.Event()
     entered = threading.Event()
 
-    def never_answer(endpoint: UsageEndpoint, body: Mapping[str, Any]) -> None:
+    def never_answer(event_name: str, metadata: Mapping[str, Any]) -> None:
         entered.set()
         blocked.wait(_BLOCKED_POST_SECONDS)
 
-    sender = UsageSender(_ENDPOINT, never_answer, queue_size=4)
+    sender = UsageSender(never_answer, queue_size=4)
     sender.start()
     sender.submit("mcp_tool_called", {"tool": "list_projects"})
     assert entered.wait(_ENTERED_SECONDS)
@@ -1314,7 +1376,7 @@ def test_the_stop_logs_the_events_it_discarded(caplog: pytest.LogCaptureFixture)
 
 def test_the_stop_waits_longer_than_one_request_may_take() -> None:
     """A shorter join would let the one request in flight outlive the stop."""
-    assert STOP_TIMEOUT_SECONDS > POST_TIMEOUT_SECONDS
+    assert STOP_TIMEOUT_SECONDS > REQUEST_TIMEOUT_SECONDS
 
 
 def test_a_tool_call_names_the_client_the_transport_declares(
@@ -1364,7 +1426,9 @@ def test_the_time_of_a_call_is_the_time_the_clock_moved(monkeypatch: pytest.Monk
         UsageRecorder, "record_tool_call", lambda _self, call: recorded.append(call)
     )
     timer = ToolCallTimer(
-        UsageRecorder(UsageSender(_ENDPOINT), ["list_projects"]), "list_projects", None
+        UsageRecorder(UsageSender(lambda name, metadata: None), ["list_projects"]),
+        "list_projects",
+        None,
     )
 
     # Act
@@ -1388,10 +1452,14 @@ def test_a_usage_value_the_document_cannot_carry_leaves_mcp_on(key: str, value: 
     assert getattr(config, key) == McpConfig(enabled=True).__getattribute__(key)
 
 
-def test_the_endpoint_keeps_the_api_key_out_of_its_own_text() -> None:
+def test_the_settings_keep_the_app_token_out_of_their_own_text() -> None:
     """A repr reaches a log line, a traceback and a debugger."""
     # Act
-    written = repr(UsageEndpoint(url="https://a.example", api_key=MARKER, user_id="server"))
+    written = repr(
+        ChannelSettings(
+            lookup_url="https://a.example", app_token=MARKER, user_id="server", page=SERVER_PAGE
+        )
+    )
 
     # Assert
     assert MARKER not in written
@@ -1401,7 +1469,7 @@ def test_the_stop_logs_a_drop_the_rate_limit_made(caplog: pytest.LogCaptureFixtu
     """Only the worker logs a window drop, and only when it takes a later event, so a burst
     the stop follows would otherwise leave no line at all."""
     # Arrange
-    sender = UsageSender(_ENDPOINT, window=SendingWindow(0, _FrozenClock()))
+    sender = UsageSender(_write_nothing, window=SendingWindow(0, _FrozenClock()))
     sender.start()
     sender.submit("mcp_tool_called", {"tool": "list_projects"})
     _wait_for_the_queue(sender)
