@@ -861,7 +861,9 @@ def test_every_step_of_the_shared_desktop_build_runs_in_bash_in_its_subproject()
 
 
 @pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
-def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> None:
+def test_only_a_release_or_a_candidate_gives_the_desktop_app_its_userpilot_token(
+    job: str,
+) -> None:
     built = _load("desktop.yml")["jobs"][job]
     steps = _desktop_build_steps()
 
@@ -870,8 +872,9 @@ def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> N
         secrets = jobs[_desktop_caller(jobs)]["secrets"]
         assert _compact(secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
     assert "secrets.USER_PILOT_TOKEN" not in _compact(built["env"])
-    assert _compact(_build_call(built)["with"]["user_pilot_token"]) == (
-        "${{inputs.version!=''&&secrets.USER_PILOT_TOKEN||''}}"
+    assert _compact(_build_call(built)["with"]["user_pilot_token"]) == _compact(
+        "${{ inputs.version != '' && !contains(inputs.version, '-nightly.')"
+        " && secrets.USER_PILOT_TOKEN || '' }}"
     )
     assert _compact(_step_named(steps, "Build the installer")["env"]["USER_PILOT_TOKEN"]) == (
         "${{inputs.user_pilot_token}}"
