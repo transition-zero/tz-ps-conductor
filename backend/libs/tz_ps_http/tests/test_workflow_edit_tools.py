@@ -2560,11 +2560,8 @@ def test_a_node_that_takes_the_freed_id_of_one_that_came_hands_on_what_it_took(
     assert _read_rewired(answer)["mid"][1] == _build_read("start")
 
 
-@pytest.mark.parametrize("is_swapped", [False, True])
-def test_an_if_whose_branches_took_one_thing_from_two_places_hands_on_neither(
-    call_tool: CallTool, is_swapped: bool
-) -> None:
-    # Arrange
+def _build_nested_pick(*, is_swapped: bool) -> Workflow:
+    """``outer`` takes ``other`` from above it, and ``inner`` in it takes ``start``."""
     steps = [
         Branch().add_step("first", read_objective, amount=2.0),
         Branch().add_step("second", read_objective, Output("z"), amount=2.0),
@@ -2575,7 +2572,7 @@ def test_an_if_whose_branches_took_one_thing_from_two_places_hands_on_neither(
         .add_step("p", read_objective, Output("start"), amount=2.0)
         .add_condition("inner", Var("is_gas"), then=then, otherwise=otherwise)
     )
-    workflow = (
+    return (
         Workflow(_NAME)
         .add_variable("is_gas", bool, default=True)
         .add_step("start", read_objective, 9.0, amount=2.0)
@@ -2585,11 +2582,41 @@ def test_an_if_whose_branches_took_one_thing_from_two_places_hands_on_neither(
         .add_condition("outer", Var("is_gas"), then=outer, otherwise=Branch())
         .add_step("last", read_objective, amount=2.0)
     )
-    stored = _store(workflow)
+
+
+@pytest.mark.parametrize("is_swapped", [False, True])
+def test_an_if_whose_branches_took_one_thing_from_two_places_hands_on_neither(
+    call_tool: CallTool, is_swapped: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_nested_pick(is_swapped=is_swapped))
 
     # Act
     order = ("cut", "p", "second", "z", "inner", "outer")
     result = _edit(call_tool, stored, *(_build_removal(node) for node in order))
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'last' would read 'other' as its input where it read 'outer'"
+    )
+
+
+@pytest.mark.parametrize("is_swapped", [False, True])
+def test_an_if_with_a_branch_that_a_node_came_into_and_left_hands_on_nothing(
+    call_tool: CallTool, is_swapped: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_nested_pick(is_swapped=is_swapped))
+    emptied = {"frame": "inner", "branch": "then" if is_swapped else "otherwise"}
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        *(_build_removal(node) for node in ("cut", "p", "second")),
+        _build_objective_add_reading("start", "x", start=emptied),
+        *(_build_removal(node) for node in ("x", "z", "inner", "outer")),
+    )
 
     # Assert
     assert _read_refusal(result).startswith(

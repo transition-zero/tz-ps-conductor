@@ -407,7 +407,7 @@ class GraphEditor:
         if step is None or isinstance(step, LoopStep):
             self.notes.discard_bridges([reader])
         elif not self._is_same_read(reader, flow, build_flow_sources(flow, scope)):
-            self.notes.bridges[reader] = Bridge(None, reader)
+            self.notes.bridges[reader] = Bridge(None, reader, is_undecided=True)
             self.notes.strayed.add(step.step_id)
         elif flow is not None and can_hold_flow(step, flow):
             self.notes.discard_bridges([reader])
@@ -458,8 +458,9 @@ class GraphEditor:
         if taken.flow is not None and taken.flow == find_input_above(self.graph, place):
             return
         if step_id in self.notes.arrived:
-            taken = replace(taken, flow=None)
-        bridge = Bridge(taken.flow, below if taken.below is None else taken.below, taken.is_mixed)
+            taken = TakenFlow(None, is_undecided=True)
+        entry = below if taken.below is None else taken.below
+        bridge = Bridge(taken.flow, entry, taken.is_undecided)
         for reader in iterate_reads_below(self.graph, below):
             self.notes.bridges.setdefault(reader, bridge)
 

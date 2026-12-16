@@ -56,8 +56,9 @@ class Bridge:
     where the flow entered the chain, so it stays as it is when that reader, or an If around
     it, leaves too and hands the flow on."""
 
-    is_mixed: bool = False
-    """With no flow: an If that left took two things, so an If around it takes them too."""
+    is_undecided: bool = False
+    """With no flow: the edit cannot tell what the reader took, so an If around it hands on
+    nothing, rather than what its other branch took."""
 
 
 Bridges: TypeAlias = Mapping[Reader, Bridge]
@@ -70,7 +71,7 @@ class TakenFlow:
 
     flow: Flow | None
     below: Reader | None = None
-    is_mixed: bool = False
+    is_undecided: bool = False
 
 
 def find_reader_below(graph: WorkflowGraph, place: Place) -> Reader | None:
@@ -121,7 +122,7 @@ def find_taken_flow(graph: WorkflowGraph, bridges: Bridges, step: Step) -> Taken
     if bridge is None:
         return TakenFlow(find_flow_above(graph, step.step_id))
     below = None if bridge.below == step.step_id else bridge.below
-    return TakenFlow(bridge.flow, below, bridge.is_mixed)
+    return TakenFlow(bridge.flow, below, bridge.is_undecided)
 
 
 def _find_condition_flow(
@@ -134,14 +135,14 @@ def _find_condition_flow(
     for reader in iterate_reads_below(graph, condition.step_id):
         bridge = bridges.get(reader)
         flow = find_flow(graph, bridges, reader)
-        if bridge is not None and bridge.is_mixed:
-            return TakenFlow(None, is_mixed=True)
+        if bridge is not None and bridge.is_undecided:
+            return TakenFlow(None, is_undecided=True)
         if flow is None or not is_from_above(graph, bridge, condition.step_id):
             continue
         below = None if bridge is None else bridge.below
         taken.append(TakenFlow(flow, None if below == condition.step_id else below))
     if any(other != taken[0] for other in taken):
-        return TakenFlow(None, is_mixed=True)
+        return TakenFlow(None, is_undecided=True)
     return taken[0] if taken else TakenFlow(None)
 
 
