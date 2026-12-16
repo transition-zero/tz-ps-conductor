@@ -80,6 +80,53 @@ Feature: A network holds stochastic scenarios
     Then the loaded generator "gas" reads marginal_cost[scenario=high] as None
     And the loaded generator "gas" reads marginal_cost as 50.0
 
+  Scenario: clear_member removes the member of a constant and of a series
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios call net.get_component_handle("Generator", "gas").set_member("marginal_cost", 100.0, scenario="high") was made
+    And the scenarios call net.get_component_handle("Generator", "gas").set_member("marginal_cost", 20.0, scenario="low") was made
+    And the scenarios call net.get_component_handle("Generator", "gas").set_member("p_max_pu", [0.1, 0.2, 0.3], scenario="low") was made
+    And the scenarios network is saved
+    When the scenarios call net.get_component_handle("Generator", "gas").clear_member("marginal_cost", scenario="high") is made
+    And the scenarios call net.get_component_handle("Generator", "gas").clear_member("p_max_pu", scenario="low") is made
+    And the scenarios network is saved and loaded again
+    Then the loaded generator "gas" reads marginal_cost[scenario=high] as None
+    And the loaded generator "gas" reads p_max_pu[scenario=low] as None
+    And the loaded generator "gas" reads marginal_cost[scenario=low] as 20.0
+    And the loaded generator "gas" reads marginal_cost as 50.0
+
+  Scenario: clear_member of a member the component does not hold changes no value
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios call net.get_component_handle("Generator", "gas").set_member("marginal_cost", 20.0, scenario="low") was made
+    When the scenarios call net.get_component_handle("Generator", "gas").clear_member("marginal_cost", scenario="high") is made
+    And the scenarios network is saved and loaded again
+    Then the loaded generator "gas" reads marginal_cost[scenario=low] as 20.0
+    And the loaded generator "gas" reads marginal_cost as 50.0
+
+  Scenario: clear_member over results drops them
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios call net.get_component_handle("Generator", "gas").set_member("marginal_cost", 100.0, scenario="high") was made
+    And the scenarios network holds the results of a successful solve
+    When the scenarios call net.get_component_handle("Generator", "gas").clear_member("marginal_cost", scenario="high") is made
+    Then the scenarios network reports no results
+
+  Scenario: clear_member takes the checks set_member makes of a member's name
+    Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And the scenarios call net.get_component_handle("Generator", "gas").set_member("marginal_cost", 100.0, scenario="high") was made
+    When the scenarios call net.get_component_handle("Generator", "gas").clear_member(<arguments>) is made
+    Then the scenarios call is refused with ValueShapeError naming <refusal>
+    And the generator "gas" reads marginal_cost[scenario=high] as 100.0
+
+    Examples:
+      | arguments                          | refusal                                                                                                    |
+      | "marginal_cost", scenario="medium" | "marginal_cost[scenario=medium]", "names the label 'medium', which the dimension 'scenario' does not hold" |
+      | "marginal_cost", region="north"    | "marginal_cost[region=north]", "names 'region', and a PyPSA network takes no such dimension"               |
+      | "marginal_cost"                    | "marginal_cost - needs a label"                                                                            |
+      | "nonesuch", scenario="high"        | "nonesuch - is not an attribute of Generator"                                                              |
+
+  Scenario: clear_member of a network that holds no scenarios is refused
+    When the scenarios call net.get_component_handle("Generator", "gas").clear_member("marginal_cost", scenario="high") is made
+    Then the scenarios call is refused with ValueShapeError naming "marginal_cost[scenario=high]", "names the dimension 'scenario', which the network does not hold"
+
   Scenario: A member takes the checks of its attribute
     Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
     When the scenarios call net.get_component_handle("Generator", "gas").set_member("<attribute>", <value>, scenario="high") is made
