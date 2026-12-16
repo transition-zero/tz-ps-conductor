@@ -1277,7 +1277,7 @@ def test_a_nightly_builds_the_desktop_app_as_its_tag_on_every_platform() -> None
 
 def test_no_job_that_builds_or_releases_asks_for_a_self_hosted_runner() -> None:
     # A queued job waits up to a day for a runner that is offline.
-    for workflow in ["desktop.yml", *_PUBLISHING_WORKFLOWS]:
+    for workflow in ["build-wheel.yml", "desktop.yml", *_PUBLISHING_WORKFLOWS]:
         jobs = str(_load(workflow)["jobs"])
         assert "self-hosted" not in jobs, workflow
         assert "RUNNER_STATUS_TOKEN" not in jobs, workflow
