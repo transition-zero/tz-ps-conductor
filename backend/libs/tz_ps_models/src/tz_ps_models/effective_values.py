@@ -108,6 +108,7 @@ def find_effective_value(
     picks among the names ``component`` holds a value under, and None where it picks
     none. Raises what ``find_effective_name`` raises."""
     held = {parameter.attribute for parameter in component.parameters}
+    held.update(name for name, value in (component.model_extra or {}).items() if value is not None)
     if getattr(component, attribute, None) is not None:
         held.add(attribute)
     name = find_effective_name(attribute, coordinates, held, dimensions)

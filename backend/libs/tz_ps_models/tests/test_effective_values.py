@@ -172,6 +172,18 @@ class TestTheValueAComponentHoldsForALabel:
 
         np.testing.assert_array_equal(found, [0.3, 0.4])
 
+    def test_a_member_held_as_a_field_of_the_component_is_read(self) -> None:
+        held = ComponentModel.model_validate(
+            {"name": "x", "component_type": "Thing", "cost": 60.0, "cost[scenario=high]": 100.0}
+        )
+
+        found = [
+            find_effective_value(held, "cost", {"scenario": key}, ["scenario"])
+            for key in ("low", "high")
+        ]
+
+        assert found == [60.0, 100.0]
+
     def test_a_result_read_with_no_coordinate_is_refused(self) -> None:
         with pytest.raises(LabelRequiredError, match="p_nom_opt"):
             find_effective_value(_build_gas(), "p_nom_opt", {}, ["scenario"])

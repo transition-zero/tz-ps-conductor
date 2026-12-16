@@ -214,8 +214,9 @@ class _PageOfType:
 
     values: TypeColumnValues
     stored_keys: frozenset[ComponentKey]
-    answered: dict[tuple[ComponentKey, str], str]
-    """For a read by label, the column each stored name of a component answers."""
+    answered: dict[tuple[ComponentKey, str], list[str]]
+    """For a read by label, each column a stored name of a component answers. A member
+    answers its attribute's column, and its own where the request names it in full too."""
 
 
 def _build_aggregates_of(
@@ -233,7 +234,10 @@ def _build_aggregates_of(
         for columns in request.types
     }
     on_page = {key for page in pages for key in page.stored_keys}
-    answered = {stored: column for page in pages for stored, column in page.answered.items()}
+    answered: dict[tuple[ComponentKey, str], list[str]] = {}
+    for page in pages:
+        for stored_name, answering in page.answered.items():
+            answered.setdefault(stored_name, []).extend(answering)
     kept: dict[SeriesIdentity, dict[SeriesAggregate, float | None]] = {}
     for identity, found in aggregates.items():
         declared = spellings.find_declared_type(identity.component_type)
@@ -242,12 +246,12 @@ def _build_aggregates_of(
             continue
         stored = ComponentKey(identity.component_name, identity.component_type)
         if request.coordinates:
-            attribute = answered.get((stored, identity.attribute))
+            attributes = answered.get((stored, identity.attribute), [])
         elif columns.is_attribute_selected(identity.attribute) and stored in on_page:
-            attribute = identity.attribute
+            attributes = [identity.attribute]
         else:
-            attribute = None
-        if attribute is not None:
+            attributes = []
+        for attribute in attributes:
             kept[SeriesIdentity(declared.name, identity.component_name, attribute)] = found
     return kept
 
@@ -279,13 +283,18 @@ def _build_page(
             },
         ),
         frozenset(_build_stored_key(component) for component in components),
-        {
-            (_build_stored_key(component), name): attribute
-            for attribute, stored in names.items()
-            if stored is not None
-            for component, name in zip(components, stored, strict=True)
-        },
+        _build_answered_columns(names, components),
     )
+
+
+def _build_answered_columns(
+    names: Mapping[str, Sequence[str] | None], components: Sequence[Mapping[str, Any]]
+) -> dict[tuple[ComponentKey, str], list[str]]:
+    answered: dict[tuple[ComponentKey, str], list[str]] = {}
+    for attribute, stored in names.items():
+        for component, name in zip(components, stored or (), strict=stored is not None):
+            answered.setdefault((_build_stored_key(component), name), []).append(attribute)
+    return answered
 
 
 def _build_stored_key(component: Mapping[str, Any]) -> ComponentKey:

@@ -7,7 +7,7 @@ from contextlib import ExitStack
 
 import pytest
 from httpx2 import Response
-from pytest_bdd import parsers, then, when
+from pytest_bdd import given, parsers, then, when
 
 from tests.steps.api_client import build_client, network_url
 from tests.steps.network_dimensions import ScenariosContext
@@ -140,6 +140,14 @@ def label_reads_then_the_dispatch(
         for name in ("gas", "solar")
     }
     _assert_equal(_answer_of(scenarios_context), {"generators": {"p": dispatch}})
+
+
+@given("a read of the whole scenarios network fails")
+def label_reads_given_no_whole_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_arguments: object, **_named: object) -> None:
+        raise AssertionError("the request loaded the whole network, series included")
+
+    monkeypatch.setattr(Project, "get_network", refuse)
 
 
 @when(

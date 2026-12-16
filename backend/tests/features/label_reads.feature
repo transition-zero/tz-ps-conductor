@@ -126,6 +126,12 @@ Feature: Reading the values of one label
       | high | 0.2125 |
       | low  | 0.425  |
 
+  Scenario: Component columns read by a label aggregate a member under each column that answers it
+    Given in "high" the gas price Generator "solar" has a p_max_pu of [0.0, 0.25, 0.5, 0.1]
+    And the scenarios network is saved
+    When the scenarios call means(project.read_component_columns("n", columns("Generator", "p_max_pu", "p_max_pu[scenario=high]", scenario="high"))) is made
+    Then the scenarios call answers {"solar.p_max_pu": 0.2125, "solar.p_max_pu[scenario=high]": 0.2125}
+
   Scenario: Component columns read with no label answer what is stored under each name
     Given the scenarios network is saved
     When the scenarios call values(project.read_component_columns("n", columns("Generator", "marginal_cost", "marginal_cost[scenario=high]"))) is made
@@ -365,3 +371,14 @@ Feature: Reading the values of one label
       | marginal_cost/gas | series-not-found    |
       | nonsense/gas      | series-not-found    |
       | p/nobody          | component-not-found |
+
+  Scenario Outline: An output series request over HTTP that is refused or not found loads no series
+    Given the scenarios network is solved
+    And a read of the whole scenarios network fails
+    When the scenarios network is requested over HTTP with GET /results/series/generators/<series>
+    Then the HTTP request answers <status> as application/problem+json with the problem "<problem>"
+
+    Examples:
+      | series   | status | problem             |
+      | p/nobody | 404    | component-not-found |
+      | p/gas    | 422    | label-required      |

@@ -1608,7 +1608,7 @@ class Project:
         except LabelRequiredError:
             # A network with no dimension reports a component it does not hold before a
             # series it does not hold, and this refusal stands where that series would.
-            self._validate_component_held(name, item, record.version.version_id)
+            self._validate_component_in_document(name, item, record)
             raise
         return self._validate_the_output_item_was_staged(read, name, item, coordinates)
 

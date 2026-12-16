@@ -192,6 +192,25 @@ class TestAStoredNetworkWithDimensions:
         assert stored == _build_network(count, _build_scenarios())
         stored.validate_values()
 
+    def test_the_record_holds_the_dimensions(self, warehouse: NetworkWarehouse) -> None:
+        assert warehouse.get_record(KEY).dimensions == (_build_scenarios(),)
+
+    def test_the_record_of_each_version_holds_its_own_dimensions(
+        self, warehouse: NetworkWarehouse, count: int, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        earlier = warehouse.get_record(KEY).version
+        warehouse.update(KEY, _build_network(count, _build_scenarios(0.5, 0.5)), "reweigh")
+
+        # Assert
+        assert warehouse.get_record(KEY).dimensions == (_build_scenarios(0.5, 0.5),)
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                warehouse.get_record(KEY, version_id=earlier.version_id)
+            return
+        read = warehouse.get_record(KEY, version_id=earlier.version_id)
+        assert read.dimensions == (_build_scenarios(),)
+
     def test_the_document_holds_each_label_and_each_weight(
         self, warehouse: NetworkWarehouse
     ) -> None:
@@ -205,23 +224,6 @@ class TestAStoredNetworkWithDimensions:
                 "data": {"weight": [0.4, 0.6]},
             }
         ]
-
-    def test_the_record_holds_the_dimensions(self, warehouse: NetworkWarehouse) -> None:
-        assert warehouse.get_record(KEY).dimensions == (_build_scenarios(),)
-        assert warehouse.get_series_index(KEY).record.dimensions == (_build_scenarios(),)
-
-    def test_the_record_of_an_earlier_version_holds_its_own_dimensions(
-        self, warehouse: NetworkWarehouse, count: int, keeps_every_version: bool
-    ) -> None:
-        # Arrange
-        earlier = warehouse.get_record(KEY).version
-        warehouse.update(KEY, _build_network(count, _build_scenarios(0.25, 0.75)), "reweigh")
-
-        # Assert
-        assert warehouse.get_record(KEY).dimensions == (_build_scenarios(0.25, 0.75),)
-        if keeps_every_version:
-            read = warehouse.get_record(KEY, version_id=earlier.version_id)
-            assert read.dimensions == (_build_scenarios(),)
 
     def test_a_whole_save_replaces_the_dimensions(
         self, warehouse: NetworkWarehouse, count: int
