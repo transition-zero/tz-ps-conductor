@@ -58,6 +58,13 @@ class _Network:
         version: str = self.read().json()["version_id"]
         return version
 
+    def keeps_history(self) -> bool:
+        """Whether the server under test keeps each version, as its capabilities say."""
+        prefix = self.path.partition("/projects/")[0]
+        capabilities = self.client.get(f"{prefix}/capabilities").json()
+        kept: bool = capabilities["network_history"]["is_available"]
+        return kept
+
     def read(self, version: str | None = None) -> httpx2.Response:
         return self.client.get(self.path, params={} if version is None else {"version": version})
 
@@ -272,10 +279,12 @@ def test_an_earlier_version_reports_the_dimensions_it_held(network: _Network) ->
     response = network.read(version=earlier["version_id"])
 
     # Assert
-    if response.status_code == httpx2.codes.NOT_FOUND:
-        pytest.skip("this warehouse keeps one version")
-    assert response.json()["dimensions"] == [_LOW_AND_HIGH]
     assert network.read_dimensions() == [reweighed]
+    if not network.keeps_history():
+        _assert_problem(response, httpx2.codes.NOT_FOUND, "version-not-found")
+        return
+    assert response.status_code == httpx2.codes.OK, response.text
+    assert response.json()["dimensions"] == [_LOW_AND_HIGH]
 
 
 def test_writing_dimensions_saves_the_title_given_or_says_what_was_replaced(
@@ -816,9 +825,12 @@ def test_new_dimensions_drop_the_results_of_a_solved_network(limited_client: Tes
     )
     _assert_problem(results, httpx2.codes.CONFLICT, "network-not-solved")
     earlier = network.read(version=solved["version_id"])
-    if earlier.status_code == httpx2.codes.OK:
-        assert earlier.json()["status"] == "succeeded"
-        assert "dimensions" not in earlier.json()
+    if not network.keeps_history():
+        _assert_problem(earlier, httpx2.codes.NOT_FOUND, "version-not-found")
+        return
+    assert earlier.status_code == httpx2.codes.OK, earlier.text
+    assert earlier.json()["status"] == "succeeded"
+    assert "dimensions" not in earlier.json()
 
 
 def test_a_write_stores_the_document_the_library_call_stores(local_network: _Network) -> None:

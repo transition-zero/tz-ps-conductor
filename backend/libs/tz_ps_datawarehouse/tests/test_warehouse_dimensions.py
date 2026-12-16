@@ -204,9 +204,12 @@ class TestAStoredNetworkWithDimensions:
 
         # Assert
         assert warehouse.get_record(KEY).dimensions == (_build_scenarios(0.5, 0.5),)
-        if keeps_every_version:
-            read = warehouse.get_record(KEY, version_id=earlier.version_id)
-            assert read.dimensions == (_build_scenarios(),)
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                warehouse.get_record(KEY, version_id=earlier.version_id)
+            return
+        read = warehouse.get_record(KEY, version_id=earlier.version_id)
+        assert read.dimensions == (_build_scenarios(),)
 
     def test_the_document_holds_each_label_and_each_weight(
         self, warehouse: NetworkWarehouse

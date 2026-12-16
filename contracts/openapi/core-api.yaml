@@ -947,8 +947,9 @@ components:
           $ref: '#/components/schemas/NetworkDimensionsCapability'
           description: >-
             Whether a network on this server can hold dimensions, such as
-            stochastic scenarios, and how many labels one dimension takes. The
-            server always sends it.
+            stochastic scenarios, and how many labels one dimension takes. It is
+            not required, so a client reads a body without it as a server that
+            holds no dimensions.
 
     NetworkDimensionsCapability:
       description: >-
