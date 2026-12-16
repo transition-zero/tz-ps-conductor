@@ -244,7 +244,6 @@ token comes from the environment alone.**
 | --- | --- | --- |
 | `mcp.usage_events` | `false` | True sends the events. |
 | `mcp.usage_endpoint` | `https://find.userpilot.io` | The host that resolves the ingest. |
-| `mcp.usage_user_id` | `tz-ps-conductor-server` | The fixed user id. |
 
 `TZ_PS_CONDUCTOR_USAGE_EVENTS` replaces `mcp.usage_events`, in the shape of
 `UpdatesConfig.check_releases`, so a launcher can switch it without editing the document.
@@ -252,8 +251,8 @@ The server reads the word itself, and takes `1`, `true`, `yes` and `on` for true
 `false`, `no` and `off` for false. **A word it cannot read is dropped with one warning, and
 the document's own value stands.** A refused `mcp` section turns every MCP tool off, so a
 mistake in a telemetry switch must never reach pydantic. The same holds for the document:
-`usage_events`, `usage_endpoint` and `usage_user_id` are each dropped when they hold a value
-of the wrong kind, so the default stands and every MCP tool stays on.
+`usage_events` and `usage_endpoint` are each dropped when they hold a value of the wrong
+kind, so the default stands and every MCP tool stays on.
 
 The app token travels in the address of every request, so it must hold only the characters
 an address can carry. A token with a space, a newline or any other character outside
@@ -287,11 +286,21 @@ an EU ingest: the installed app's token resolves to `analytex-eu.userpilot.io`.
 
 Conductor has no sign-in, so there is no identity of a person to send.
 
-- The `user_id` is one fixed value that stands for the server. It carries no name, no email
+- The `user_id` is an anonymous id of the installation. It carries no name, no email
   address and no machine name.
+- The server writes the id once, into `usage-id.json` in the storage root's state folder,
+  and reads it at every later start. So a restart is not a second Userpilot user, and the
+  id is no config key: a document a user edits must not decide who the events come from.
+- An id that cannot be written leaves one this run alone sends under. Usage events are
+  worth no failed start.
 - The channel identifies that user before each event, so nobody creates it by hand.
 
-Every number this change gives is a count across all MCP users together.
+**The page and the server send under different ids** (owner, 2026-12-16). The page makes
+its own anonymous id in the browser's store, and no report joins the two. One shared id
+would need the desktop app to make the id, keep it, and give it to both, which is work for
+another part.
+
+Every number this change gives is a count of installations, not of people.
 
 ## What this leaves undone
 

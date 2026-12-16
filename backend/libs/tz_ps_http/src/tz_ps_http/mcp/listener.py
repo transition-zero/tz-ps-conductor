@@ -29,6 +29,7 @@ from tz_ps_http.mcp.config import (
 from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
 from tz_ps_http.mcp.server import McpSettings
 from tz_ps_http.mcp.usage_channel import SERVER_PAGE, ChannelSettings, UsageChannel
+from tz_ps_http.mcp.usage_identity import read_usage_user_id
 from tz_ps_http.mcp.usage_sender import UsageSender, is_secure_endpoint
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,8 @@ class _ListenerServer(uvicorn.Server):
 
 def build_mcp_settings(chart_view: str | None = None, map_view: str | None = None) -> McpSettings:
     config = get_config(McpConfig)
-    root = get_config(StorageConfig).resolved_root_path
+    storage = get_config(StorageConfig)
+    root = storage.resolved_root_path
     staging = root / IMPORT_STAGING_DIRECTORY
     import_folder = _build_mcp_folder(config.import_folder, root / IMPORT_FOLDER_NAME)
     validate_import_folder(import_folder, staging)
@@ -82,11 +84,11 @@ def build_mcp_settings(chart_view: str | None = None, map_view: str | None = Non
         chart_view=chart_view,
         allows_deletes=config.allow_deletes,
         map_view=map_view,
-        usage_sender=build_usage_sender(config),
+        usage_sender=build_usage_sender(config, storage.state_path),
     )
 
 
-def build_usage_sender(config: McpConfig) -> UsageSender | None:
+def build_usage_sender(config: McpConfig, state_path: Path) -> UsageSender | None:
     """None when the switch is off, when the environment holds no app token, and when the
     endpoint is not an HTTPS one: an event Userpilot cannot accept is one the server must
     not collect, and a plain HTTP request would put the app token on the wire."""
@@ -102,7 +104,7 @@ def build_usage_sender(config: McpConfig) -> UsageSender | None:
         ChannelSettings(
             lookup_url=config.usage_endpoint,
             app_token=app_token,
-            user_id=config.usage_user_id,
+            user_id=read_usage_user_id(state_path),
             page=SERVER_PAGE,
         )
     )

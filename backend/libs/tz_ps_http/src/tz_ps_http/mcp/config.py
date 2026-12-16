@@ -20,7 +20,6 @@ MCP_OWN_PORT = 8081
 EXPORT_FOLDER_NAME = "mcp-exports"
 DEFAULT_MAX_RESPONSE_BYTES = 60_000
 DEFAULT_USAGE_LOOKUP = "https://find.userpilot.io"
-DEFAULT_USAGE_USER_ID = "tz-ps-conductor-server"
 USAGE_EVENTS_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_EVENTS"
 USAGE_APP_TOKEN_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_APP_TOKEN"
 _USAGE_EVENTS_BY_WORD = {
@@ -82,11 +81,6 @@ class McpConfig(Config):
     usage_endpoint: str = DEFAULT_USAGE_LOOKUP
     """The host that answers which ingest address an app token belongs to. The answer names
     the account's own region, so no setting here chooses between Userpilot's regions."""
-
-    usage_user_id: str = DEFAULT_USAGE_USER_ID
-    """The one ``user_id`` every usage event carries. It stands for the server, not for a
-    person, and carries no name, no email address and no machine name. The channel identifies
-    this user before each event, so nobody has to create it in Userpilot first."""
 
     max_response_bytes: int = Field(default=DEFAULT_MAX_RESPONSE_BYTES, gt=0)
     """The most the text of one capped tool response holds. A response must fit the
@@ -153,7 +147,6 @@ def _normalise_folder(folder: Path) -> Path:
 _USAGE_SETTING_TYPES: tuple[tuple[str, type | tuple[type, ...]], ...] = (
     ("usage_events", bool),
     ("usage_endpoint", str),
-    ("usage_user_id", str),
 )
 
 

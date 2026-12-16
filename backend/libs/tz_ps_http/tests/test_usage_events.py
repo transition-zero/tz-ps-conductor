@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from enum import StrEnum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, override
 
 import anyio
@@ -55,6 +56,11 @@ from tz_ps_http.mcp.usage_events import (
     build_size_bucket,
     build_tool_called_model,
     normalise_client,
+)
+from tz_ps_http.mcp.usage_identity import (
+    USAGE_ID_FILENAME,
+    USER_ID_PREFIX,
+    read_usage_user_id,
 )
 from tz_ps_http.mcp.usage_recorder import (
     ToolCall,
@@ -473,22 +479,24 @@ def _build_config(**overrides: Any) -> McpConfig:
     return McpConfig(enabled=True, **overrides)
 
 
-def test_the_sender_is_absent_while_the_switch_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_sender_is_absent_while_the_switch_is_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     # Arrange
     monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "key")
 
     # Act / Assert
-    assert build_usage_sender(_build_config(usage_events=False)) is None
+    assert build_usage_sender(_build_config(usage_events=False), tmp_path) is None
 
 
 def test_the_sender_is_absent_while_the_environment_holds_no_api_key(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
     monkeypatch.delenv(USAGE_APP_TOKEN_ENV_VAR, raising=False)
 
     # Act / Assert
-    assert build_usage_sender(_build_config(usage_events=True)) is None
+    assert build_usage_sender(_build_config(usage_events=True), tmp_path) is None
 
 
 def test_the_switch_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1045,19 +1053,73 @@ def test_a_closed_port_raises_a_channel_error_holding_no_token() -> None:
     assert _APP_TOKEN not in str(refused.value)
 
 
-def test_the_channel_holds_the_settings_the_config_names(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_channel_holds_the_settings_the_config_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Nothing else proves the switch and the key build a sender at all."""
     # Arrange
     monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "s3cret")
-    config = _build_config(
-        usage_events=True, usage_endpoint="https://track.example/", usage_user_id="a-server"
-    )
+    config = _build_config(usage_events=True, usage_endpoint="https://track.example/")
 
     # Act
-    sender = build_usage_sender(config)
+    sender = build_usage_sender(config, tmp_path)
 
     # Assert
     assert sender is not None
+
+
+def test_the_sender_takes_the_user_id_the_state_folder_holds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Nothing else proves the build reads the installation's own id at all."""
+    # Arrange
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "s3cret")
+    config = _build_config(usage_events=True, usage_endpoint="https://track.example/")
+
+    # Act
+    sender = build_usage_sender(config, tmp_path)
+
+    # Assert
+    assert sender is not None
+    assert (tmp_path / USAGE_ID_FILENAME).is_file()
+
+
+def test_the_user_id_is_kept_so_a_restart_is_one_user(tmp_path: Path) -> None:
+    """A new id at each start would count one installation as many Userpilot users."""
+    # Act
+    first = read_usage_user_id(tmp_path)
+    second = read_usage_user_id(tmp_path)
+
+    # Assert
+    assert first == second
+    record = json.loads((tmp_path / USAGE_ID_FILENAME).read_text(encoding="utf-8"))
+    assert record["user_id"] == first
+
+
+def test_the_user_id_names_an_installation_and_no_person(tmp_path: Path) -> None:
+    """Userpilot shows this id as the user, where an account name or a machine name would
+    name the person at the keyboard."""
+    # Act
+    user_id = read_usage_user_id(tmp_path / "one")
+    other = read_usage_user_id(tmp_path / "two")
+
+    # Assert
+    assert user_id.startswith(f"{USER_ID_PREFIX}-")
+    assert user_id != other
+
+
+def test_a_record_the_folder_cannot_answer_is_written_again(tmp_path: Path) -> None:
+    """A half-written or hand-edited record would otherwise leave the server with no id."""
+    # Arrange
+    (tmp_path / USAGE_ID_FILENAME).write_text("{", encoding="utf-8")
+
+    # Act
+    user_id = read_usage_user_id(tmp_path)
+
+    # Assert
+    assert user_id.startswith(f"{USER_ID_PREFIX}-")
+    record = json.loads((tmp_path / USAGE_ID_FILENAME).read_text(encoding="utf-8"))
+    assert record["user_id"] == user_id
 
 
 @pytest.mark.parametrize(
@@ -1075,7 +1137,7 @@ def test_the_channel_holds_the_settings_the_config_names(monkeypatch: pytest.Mon
     ],
 )
 def test_an_endpoint_that_is_not_https_turns_the_events_off(
-    monkeypatch: pytest.MonkeyPatch, url: str
+    monkeypatch: pytest.MonkeyPatch, url: str, tmp_path: Path
 ) -> None:
     """A plain request would put the API key on the wire, and a value urlsplit refuses would
     raise where nothing catches it and leave the server with no MCP at all."""
@@ -1084,7 +1146,8 @@ def test_an_endpoint_that_is_not_https_turns_the_events_off(
 
     # Act / Assert
     assert not is_secure_endpoint(url)
-    assert build_usage_sender(_build_config(usage_events=True, usage_endpoint=url)) is None
+    config = _build_config(usage_events=True, usage_endpoint=url)
+    assert build_usage_sender(config, tmp_path) is None
 
 
 def test_the_app_starts_and_stops_the_worker_around_its_own_run(
@@ -1455,7 +1518,7 @@ def test_the_time_of_a_call_is_the_time_the_clock_moved(monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("usage_events", "yes"), ("usage_endpoint", None), ("usage_user_id", 7)],
+    [("usage_events", "yes"), ("usage_endpoint", None)],
 )
 def test_a_usage_value_the_document_cannot_carry_leaves_mcp_on(key: str, value: Any) -> None:
     """A refused mcp section turns every MCP tool off, which no telemetry mistake may do."""
