@@ -48,8 +48,10 @@ def _find_set_point(component: ComponentModel) -> object:
 
 def _holds_a_member_set_point(component: ComponentModel) -> bool:
     return any(
-        member is not None and member.family == _SET_POINT
-        for member in (find_scenario_member(held.attribute) for held in component.parameters)
+        (member := find_scenario_member(held.attribute)) is not None
+        and member.family == _SET_POINT
+        and (held.value_kind is not ValueKind.CONSTANT or _is_held(float(held.values[0])))
+        for held in component.parameters
     )
 
 
