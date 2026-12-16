@@ -64,10 +64,19 @@ def _is_a_queue_thread_of(thread: threading.Thread, dbos: DBOS) -> bool:
     """An earlier DBOS whose database is gone leaves a queue's thread retrying it for good,
     and a join of that thread would cost every later stop in the process the whole wait.
     DBOS starts a queue's thread with itself among the arguments."""
-    arguments: tuple[Any, ...] = getattr(thread, "_args", ())
-    return thread.name.startswith(_QUEUE_THREAD_PREFIX) and any(
-        argument is dbos for argument in arguments
-    )
+    if not thread.name.startswith(_QUEUE_THREAD_PREFIX):
+        return False
+    arguments: tuple[Any, ...] | None = getattr(thread, "_args", None)
+    if arguments is None:
+        # Thread.run deletes them as the thread ends, so whichever DBOS it served, its join
+        # is short.
+        return True
+    if not any(isinstance(argument, DBOS) for argument in arguments):
+        raise TypeError(
+            "DBOS no longer passes itself to a queue's thread, so the drain cannot tell "
+            "which queues to wait for"
+        )
+    return any(argument is dbos for argument in arguments)
 
 
 def _build_draining_destroy(destroy: Callable[..., None]) -> Callable[..., None]:

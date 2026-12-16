@@ -729,7 +729,8 @@ def test_a_stop_in_the_test_process_passes_over_a_queue_thread_of_an_earlier_dbo
     released = threading.Event()
     left_behind = _JoinRecordingThread(
         target=lambda *_: released.wait(_TIMEOUT_SECONDS),
-        args=(released, object()),
+        # Not DBOS(...), which returns the instance already running.
+        args=(released, object.__new__(DBOS)),
         name="queue-worker-left-behind",
         daemon=True,
     )
@@ -741,6 +742,26 @@ def test_a_stop_in_the_test_process_passes_over_a_queue_thread_of_an_earlier_dbo
 
         # Assert
         assert not left_behind.was_joined
+    finally:
+        released.set()
+        stop_durable_runtime()
+
+
+def test_a_stop_in_the_test_process_refuses_a_queue_thread_that_names_no_dbos(
+    runtime_for: Callable[..., DurableRuntime],
+    recording_work: Callable[[], SolveSteps],
+) -> None:
+    # Arrange
+    released = threading.Event()
+    unowned = threading.Thread(
+        target=released.wait, args=(_TIMEOUT_SECONDS,), name="queue-worker-unowned", daemon=True
+    )
+    unowned.start()
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        # Act / Assert
+        with pytest.raises(TypeError, match="queue's thread"):
+            stop_durable_runtime()
     finally:
         released.set()
         stop_durable_runtime()
