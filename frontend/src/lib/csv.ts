@@ -19,8 +19,7 @@ export interface CsvTable {
 export type CsvRead = CsvTable | { problem: string };
 
 export type LabelsRead =
-	| { labels: string[]; header: string | undefined }
-	| { problem: string };
+	{ labels: string[]; header: string | undefined } | { problem: string };
 
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?/;
 

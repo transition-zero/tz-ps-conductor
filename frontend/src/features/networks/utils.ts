@@ -485,8 +485,7 @@ export function buildPlace({
 }
 
 export type DialogRefusal =
-	| { stale: true; detail?: string }
-	| { stale: false; detail: string };
+	{ stale: true; detail?: string } | { stale: false; detail: string };
 
 export function isStale(error: unknown): boolean {
 	const type = problemOf(error)?.type;
@@ -620,9 +619,7 @@ export function calmColour(colour: string): string {
  * a failed run reads the version's word there.
  */
 export type LastSolve =
-	| RunStatus
-	| NetworkSummaryStatus
-	| "results_without_a_run";
+	RunStatus | NetworkSummaryStatus | "results_without_a_run";
 
 export const readLastSolve = (network: NetworkSummary): LastSolve => {
 	const run = network.latest_run_status;
