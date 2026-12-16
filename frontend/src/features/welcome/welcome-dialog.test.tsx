@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -1082,4 +1083,31 @@ test("sends no newsletter event once usage data is switched off, and still subsc
 	expect(track.mock.calls.map(([name]) => name)).not.toContain(
 		"newsletter_subscribed",
 	);
+});
+
+test("sends one request for two submits in a row", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER });
+	let posts = 0;
+	server.use(
+		http.post(SUBMIT_URL, () => {
+			posts += 1;
+			return HttpResponse.json({});
+		}),
+	);
+	await openWelcome();
+	const user = await goToStep("Work with an AI agent");
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+	await user.type(screen.getByLabelText("Email address"), "ada@example.com");
+	const form = screen.getByLabelText("Email address").closest("form");
+
+	// Act
+	act(() => {
+		fireEvent.submit(form as HTMLFormElement);
+		fireEvent.submit(form as HTMLFormElement);
+	});
+
+	// Assert
+	await screen.findByText(/as ada@example\.com/);
+	expect(posts).toBe(1);
 });

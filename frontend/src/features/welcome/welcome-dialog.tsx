@@ -972,7 +972,7 @@ function NewsletterStep({
 	});
 	const email = useForm({
 		defaultValues: { email: "" },
-		onSubmit: ({ value }) => send.mutate(value.email.trim()),
+		onSubmit: ({ value }) => send.mutateAsync(value.email.trim()),
 	});
 	const empty = useStore(
 		email.store,
@@ -995,7 +995,10 @@ function NewsletterStep({
 					className="flex flex-col gap-2"
 					onSubmit={(event) => {
 						event.preventDefault();
-						void email.handleSubmit();
+						// The form's state updates at once; the mutation's only on a later tick.
+						if (!email.state.isSubmitting) {
+							void email.handleSubmit();
+						}
 					}}
 				>
 					<label htmlFor="welcome-newsletter-email" className="font-medium">
