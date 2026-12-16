@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:10bef8b8157198911c7a6f808be6ac289e178e6fc1e31003390e64f2cd7d18cf
+# Registry hash: sha256:e03de890f10b2259173e80b5571c691871583d3df1dd1bbcc633894a30d3c38f
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Carrier component model (input fields only)."""

@@ -94,7 +94,8 @@ def list_stochastic_method_warnings(model: NetworkModel) -> list[MethodWarning]:
                 detail=(
                     f"This version holds a capacity limit ({', '.join(limits)}) with a value "
                     "of its own in a stochastic scenario. PyPSA sizes a component once for "
-                    "every scenario, so the strictest of the limits holds in each of them."
+                    "every stochastic scenario, so the strictest of the limits holds in each "
+                    "of them."
                 ),
             )
         )
@@ -108,7 +109,7 @@ def list_stochastic_method_warnings(model: NetworkModel) -> list[MethodWarning]:
                 detail=(
                     f"This version holds a line impedance ({', '.join(impedances)}) with a "
                     "value of its own in a stochastic scenario. PyPSA uses the value of the "
-                    f"first scenario, {first}, in every scenario."
+                    f"first stochastic scenario, {first}, in every stochastic scenario."
                 ),
             )
         )
@@ -118,8 +119,8 @@ def list_stochastic_method_warnings(model: NetworkModel) -> list[MethodWarning]:
                 type=STANDARD_TYPE_BY_SCENARIO,
                 detail=(
                     "This version holds a standard type with a value of its own in a "
-                    "stochastic scenario. PyPSA uses the type of the first scenario, "
-                    f"{first}, in every scenario."
+                    "stochastic scenario. PyPSA uses the type of the first stochastic "
+                    f"scenario, {first}, in every stochastic scenario."
                 ),
             )
         )

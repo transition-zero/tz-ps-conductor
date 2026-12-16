@@ -122,6 +122,7 @@ def solve_handover(
             {**arguments, **_build_extra_functionality(compiled, added, limits_log)},
             sparse_kirchhoff=sparse_kirchhoff,
         )
+    reports_duals = has_duals(read.network.model)
     outcome = SolveMeasurements(
         _get_objective(read.network),
         seconds,
@@ -132,12 +133,12 @@ def solve_handover(
             **({} if is_stochastic else build_global_constraint_metadata(read.network)),
             **(
                 {STOCHASTIC_SHADOW_PRICES_NOT_REPORTED: SHADOW_PRICES_NOT_REPORTED}
-                if leaves_shadow_prices_out
+                if leaves_shadow_prices_out and reports_duals
                 else {}
             ),
         },
         objective_constant=float(read.network.objective_constant or 0.0),
-        has_duals=has_duals(read.network.model),
+        has_duals=reports_duals,
     )
     constraint_values = (
         build_constraint_values(read.network, added)

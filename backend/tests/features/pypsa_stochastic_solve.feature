@@ -134,6 +134,7 @@ Feature: Solving a PyPSA network with stochastic scenarios
     When the scenarios call net.list_method_availability() is made
     Then method "optimize" warns "<warning>", saying "<detail>"
     And method "optimize" warns "<warning>", saying "a value of its own in a stochastic scenario"
+    And no detail of a warning of method "optimize" says scenario without stochastic
     And method "optimize" can run on the scenarios network
 
     Examples:
@@ -144,6 +145,11 @@ Feature: Solving a PyPSA network with stochastic scenarios
       | Line      | tie   | x            | 0.5   | impedance_by_stochastic_scenario       | Low gas price            |
       | Line      | tie   | r            | 0.5   | impedance_by_stochastic_scenario       | Low gas price            |
       | LineType  | cable | x_per_length | 0.5   | standard_type_by_stochastic_scenario   | Low gas price            |
+
+  Scenario: Optimise warns of a dispatch set point that only a stochastic scenario holds
+    Given the scenarios call net.get_component_handle("Generator", "gas").set_member("p_set", 0.7, scenario="high") was made
+    When the scenarios call net.list_method_availability() is made
+    Then method "optimize" warns "dispatch_fixed", saying "p_set"
 
   Scenario: Optimise carries no such warning while each differing value is used for its own stochastic scenario
     When the scenarios call net.list_method_availability() is made

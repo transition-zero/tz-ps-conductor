@@ -200,20 +200,20 @@ def normalise_unit(row: dict[str, str]) -> dict[str, str]:
     return row
 
 
-DESCRIPTION_NOTES = {
-    "marginal_price": (
-        "On a network with stochastic scenarios, each scenario's price is multiplied by "
-        "the scenario's weight."
-    )
-}
-"""What Conductor's results hold that upstream's description does not say."""
+SHADOW_PRICE_NOTE = (
+    "On a network with stochastic scenarios, the shadow price of each stochastic scenario "
+    "is multiplied by the weight of that stochastic scenario."
+)
+"""PyPSA weights every dual it assigns to a network with scenarios, and Conductor stores
+each as reported. A GlobalConstraint's `mu` is not one of them: none is stored there."""
 
 
 def add_description_note(row: dict[str, str]) -> dict[str, str]:
-    note = DESCRIPTION_NOTES.get(row.get("attribute", ""))
-    if note is None:
+    attribute = row.get("attribute", "")
+    is_shadow_price = attribute == "marginal_price" or attribute.startswith("mu_")
+    if not is_shadow_price or row.get("status") != "Output":
         return row
-    return {**row, "description": f"{row['description'].rstrip('.')}. {note}"}
+    return {**row, "description": f"{row['description'].rstrip('.')}. {SHADOW_PRICE_NOTE}"}
 
 
 def content_hash(registry: dict[str, Any]) -> str:

@@ -141,10 +141,10 @@ PyPSA's 17,981,241, with different capacities. This is a silent loss.
 ### 5. Stochastic scenarios
 
 Closed for the Python library. A network holds its stochastic scenarios in `dimensions`,
-`set_member` gives an attribute a value for one scenario, and one solve passes them to
-PyPSA's `set_scenarios`. stochastic-optimization matches PyPSA for a number that differs
-between scenarios and for a series that differs between scenarios. Each result is held once
-for each scenario, as `p_nom_opt[scenario=low]`.
+`set_member` gives an attribute a value for one stochastic scenario, and one solve passes
+them to PyPSA's `set_scenarios`. stochastic-optimization matches PyPSA for a number that
+differs between stochastic scenarios and for a series that differs between them. Each result
+is held once for each stochastic scenario, as `p_nom_opt[scenario=low]`.
 
 A network that holds stochastic scenarios has these limits:
 
@@ -152,9 +152,9 @@ A network that holds stochastic scenarios has these limits:
 - No measure is worked out from its results.
 - With a global constraint, the solve reports the bus prices and no other shadow price, and
   the run carries a warning.
-- PyPSA takes the strictest of a capacity limit's values for every scenario, and reads a
-  line's impedance and a standard type from the first scenario. `list_method_availability`
-  warns of each.
+- PyPSA takes the strictest of a capacity limit's values for every stochastic scenario, and
+  reads a line's impedance and a standard type from the first stochastic scenario.
+  `list_method_availability` warns of each.
 - PyPSA's risk preference (`set_risk_preference`) has no API.
 
 ### 6. Power flow

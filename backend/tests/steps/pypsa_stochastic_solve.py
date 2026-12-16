@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -444,6 +445,14 @@ def stochastic_then_the_method_warns(
     (held,) = _availability_of(scenarios_context, method).warnings
     assert held.type == warning
     assert detail in held.detail, held.detail
+
+
+@then(parsers.parse('no detail of a warning of method "{method}" says scenario without stochastic'))
+def stochastic_then_no_warning_says_scenario_alone(
+    scenarios_context: ScenariosContext, method: str
+) -> None:
+    for held in _availability_of(scenarios_context, method).warnings:
+        assert re.findall(r"(?<!stochastic )scenario", held.detail) == [], held.detail
 
 
 @then(parsers.parse('method "{method}" carries no warning on the scenarios network'))

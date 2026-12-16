@@ -306,6 +306,24 @@ class TestAGlobalConstraint:
         assert [key for key in metadata if key.startswith("global:")] == []
 
 
+def test_a_solve_with_no_dual_at_all_does_not_say_it_reports_the_bus_prices() -> None:
+    unit = {
+        "component_type": "Generator",
+        "name": "unit",
+        "bus": "DE",
+        "p_nom": 1.0,
+        "marginal_cost": 200.0,
+        "committable": True,
+    }
+
+    written = _solve(_gas_price_network(*_GAS_LIMIT, unit, gas_carrier="gas"))
+
+    metadata = _topology_of(written)["metadata"]
+    assert "duals_not_reported" in metadata
+    assert STOCHASTIC_SHADOW_PRICES_NOT_REPORTED not in metadata
+    assert [key for key in _series_of(written) if key[2].startswith("marginal_price")] == []
+
+
 def test_a_custom_constraint_is_refused_as_invalid() -> None:
     # Arrange
     model = _gas_price_network().model_copy(

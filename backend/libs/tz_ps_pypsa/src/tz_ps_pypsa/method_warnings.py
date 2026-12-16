@@ -6,7 +6,12 @@ from typing import Final
 from tz_ps_models import ComponentModel, MethodWarning, NetworkModel, RunMethod, ValueKind
 
 from tz_ps_pypsa.methods import OPTIMIZE
-from tz_ps_pypsa.stochastic_scenarios import list_stochastic_method_warnings
+from tz_ps_pypsa.stochastic_scenarios import (
+    find_scenario_member,
+    list_stochastic_method_warnings,
+)
+
+_SET_POINT: Final = "p_set"
 
 DISPATCH_FIXED: Final = MethodWarning(
     type="dispatch_fixed",
@@ -27,7 +32,7 @@ def list_method_warnings(method: RunMethod, model: NetworkModel) -> list[MethodW
 
 def _holds_a_set_point(model: NetworkModel) -> bool:
     return any(
-        _is_held(_find_set_point(component))
+        _is_held(_find_set_point(component)) or _holds_a_member_set_point(component)
         for component_type in _SET_POINT_HOLDERS
         for component in model.list_components(component_type)
     )
@@ -35,10 +40,17 @@ def _holds_a_set_point(model: NetworkModel) -> bool:
 
 # A constant set point is held as a parameter, with the field empty.
 def _find_set_point(component: ComponentModel) -> object:
-    parameter = component.find_parameter("p_set")
+    parameter = component.find_parameter(_SET_POINT)
     if parameter is not None and parameter.value_kind is ValueKind.CONSTANT:
         return float(parameter.values[0])
-    return getattr(component, "p_set", None)
+    return getattr(component, _SET_POINT, None)
+
+
+def _holds_a_member_set_point(component: ComponentModel) -> bool:
+    return any(
+        member is not None and member.family == _SET_POINT
+        for member in (find_scenario_member(held.attribute) for held in component.parameters)
+    )
 
 
 # A series counts by its presence alone, because a network read without its series' values

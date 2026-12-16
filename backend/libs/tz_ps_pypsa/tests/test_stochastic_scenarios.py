@@ -35,14 +35,27 @@ def test_a_run_that_reported_every_shadow_price_carries_no_warning() -> None:
     assert PyPSAFramework().list_run_warnings({"objective": 1.0}) == ()
 
 
-def test_the_marginal_price_says_a_stochastic_scenarios_price_is_weighted() -> None:
-    bus = PyPSAFramework().find_component_type("Bus")
-    assert bus is not None
+_WEIGHTED = (
+    "On a network with stochastic scenarios, the shadow price of each stochastic scenario "
+    "is multiplied by the weight of that stochastic scenario."
+)
 
-    declared = bus.find_parameter_type("marginal_price")
 
-    assert declared is not None
-    assert declared.description.endswith(
-        "On a network with stochastic scenarios, each scenario's price is multiplied by "
-        "the scenario's weight."
-    )
+def test_each_shadow_price_a_stochastic_solve_stores_says_it_is_weighted() -> None:
+    noted = {
+        (component_type.name, declared.name)
+        for component_type in PyPSAFramework().component_types
+        for declared in component_type.parameter_types
+        if declared.description.endswith(_WEIGHTED)
+    }
+
+    shadow_prices = {
+        (component_type.name, declared.name)
+        for component_type in PyPSAFramework().component_types
+        for declared in component_type.parameter_types
+        if declared.is_output_field
+        and (declared.name == "marginal_price" or declared.name.startswith("mu_"))
+    }
+    assert noted == shadow_prices
+    assert len(noted) == 27
+    assert ("GlobalConstraint", "mu") not in noted
