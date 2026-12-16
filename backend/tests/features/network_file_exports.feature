@@ -23,6 +23,17 @@ Feature: Exporting a network version to a file
     And the response is an "application/x-netcdf" attachment named "iberia.nc"
     And the downloaded file opens in PyPSA holding what "example_3.nc" holds
 
+  Scenario: A PyPSA export holds the stochastic scenarios, values and results of the file imported
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    And network "valley" of "acme" is imported from "stochastic-solved.nc"
+    When network "valley" of "acme" is exported in format "pypsa-netcdf"
+    And the export is polled until it ends
+    Then the export reads "succeeded" for network "valley" of "acme" in format "pypsa-netcdf"
+    When the export's file is downloaded
+    Then the API answers 200
+    And the downloaded file opens in PyPSA holding the stochastic scenarios, values and results of "stochastic-solved.nc"
+
   Scenario: The file of a network whose name reads as a URL is a NetCDF attachment
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

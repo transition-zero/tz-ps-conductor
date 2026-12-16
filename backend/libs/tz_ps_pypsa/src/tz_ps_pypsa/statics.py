@@ -855,6 +855,21 @@ def _build_structured_timesteps_problem(
 
 
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
+    # Imported lazily to keep that module's import of this one one-directional.
+    from tz_ps_pypsa.stochastic_scenario_import import (
+        find_scenario_weights,
+        import_stochastic_network,
+    )
+
+    weights = find_scenario_weights(pypsa_network)
+    if weights is None:
+        return _import_one_network(pypsa_network, name)
+    return import_stochastic_network(
+        pypsa_network, weights, lambda scenario: _import_one_network(scenario, name)
+    )
+
+
+def _import_one_network(pypsa_network: Any, name: str | None) -> NetworkModel:
     if name is None:
         name = _get_name(pypsa_network, "PyPSA.Network")
     base_model = NetworkModel(name=name, framework_name=FRAMEWORK_NAME)

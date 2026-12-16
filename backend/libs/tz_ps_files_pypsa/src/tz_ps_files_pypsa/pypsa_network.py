@@ -59,21 +59,24 @@ class _ModelFrame(NamedTuple):
 
 def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
     """The network a solve runs on: the model's stochastic scenarios are pypsa's, and a
-    member is the value of its own scenario."""
-    return _build_network(model, list(model.timesteps), find_stochastic_scenarios(model))
+    member is the value of its own scenario. Where the model holds stochastic scenarios,
+    no result of an earlier solve enters it."""
+    return _build_network(model, list(model.timesteps), holds_results=False)
 
 
 def build_pypsa_network_with_snapshots(
     model: NetworkModel, snapshots: Sequence[Hashable]
 ) -> pypsa.Network:
     """The network a file is written from. ``snapshots`` names the model's timesteps, one
-    for each, in their order. It holds no scenarios: a member is a column of its own."""
-    return _build_network(model, snapshots, None)
+    for each, in their order. It holds the model's stochastic scenarios as
+    ``build_pypsa_network`` builds them, and each result under its own scenario."""
+    return _build_network(model, snapshots, holds_results=True)
 
 
 def _build_network(
-    model: NetworkModel, snapshots: Sequence[Hashable], scenarios: NetworkDimension | None
+    model: NetworkModel, snapshots: Sequence[Hashable], *, holds_results: bool
 ) -> pypsa.Network:
+    scenarios = find_stochastic_scenarios(model)
     network = pypsa.Network()
     network.name = model.name
     if len(snapshots):
@@ -85,10 +88,10 @@ def _build_network(
     # series after them, as one frame that holds every scenario.
     held_back: list[SeriesFrame] | None = None if scenarios is None else []
     for component_type, components in _build_components_by_type(model).items():
-        _add_one_type(network, component_type, components, held_back, model)
+        _add_one_type(network, component_type, components, held_back, model, holds_results)
     if scenarios is not None and held_back is not None:
-        _set_stochastic_scenarios(network, model, scenarios)
-        set_series(network, model, held_back)
+        _set_stochastic_scenarios(network, model, scenarios, holds_results)
+        set_series(network, model, held_back, holds_results=holds_results)
     conductor = _build_conductor_meta(model)
     if conductor:
         network.meta = {_CONDUCTOR: conductor}
@@ -115,12 +118,16 @@ def _add_one_type(
     components: Sequence[ComponentModel],
     held_back: list[SeriesFrame] | None,
     model: NetworkModel,
+    holds_results: bool,
 ) -> None:
     """One ``add`` for the whole type: pypsa charges its validation and its frame work
     once for each call, not once for each component. A list in ``held_back`` receives the
-    series and keeps each member and each result out of the ``add``."""
+    series and keeps each member out of the ``add``, and each result too unless
+    ``holds_results``."""
     grouped = _GroupedComponents.build_from_components(
-        components, scenarios_of=None if held_back is None else model
+        components,
+        scenarios_of=None if held_back is None else model,
+        holds_results=holds_results,
     )
     _add_without_curves(network, component_type, grouped, held_back)
     for component in grouped.holding_a_curve:
@@ -163,12 +170,17 @@ class _GroupedComponents:
     series: dict[str, dict[str, Any]] = field(default_factory=lambda: defaultdict(dict))
     holding_a_curve: list[ComponentModel] = field(default_factory=list)
     scenarios_of: NetworkModel | None = None
+    holds_results: bool = True
 
     @classmethod
     def build_from_components(
-        cls, components: Sequence[ComponentModel], *, scenarios_of: NetworkModel | None = None
+        cls,
+        components: Sequence[ComponentModel],
+        *,
+        scenarios_of: NetworkModel | None = None,
+        holds_results: bool = True,
     ) -> _GroupedComponents:
-        grouped = cls(scenarios_of=scenarios_of)
+        grouped = cls(scenarios_of=scenarios_of, holds_results=holds_results)
         for component in components:
             grouped._add_component(component)
         return grouped
@@ -194,7 +206,9 @@ class _GroupedComponents:
     def _is_left_to_the_scenarios(self, component: ComponentModel, parameter: Parameter) -> bool:
         if self.scenarios_of is None:
             return False
-        if _is_result(self.scenarios_of, component.component_type, parameter.attribute):
+        if not self.holds_results and _is_result(
+            self.scenarios_of, component.component_type, parameter.attribute
+        ):
             return True
         is_constant = parameter.value_kind is not ValueKind.SERIES
         return is_constant and find_scenario_member(parameter.attribute) is not None
@@ -293,24 +307,30 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
             raise UnexportableValueKindError(parameter.value_kind)
 
 
-def set_series(network: pypsa.Network, model: NetworkModel, frames: Iterable[SeriesFrame]) -> None:
+def set_series(
+    network: pypsa.Network,
+    model: NetworkModel,
+    frames: Iterable[SeriesFrame],
+    *,
+    holds_results: bool = False,
+) -> None:
     """Lays each frame on ``network``, which ``build_pypsa_network`` built from ``model``.
     Where ``model`` holds stochastic scenarios, the frames of one attribute become one
     frame with a column for every scenario of each component named in any of them. A
     scenario takes its series member, else its constant member, else the series the
     scenarios share, else the constant the network holds for it. A frame of a result is
-    left out."""
+    left out unless ``holds_results``."""
     scenarios = find_stochastic_scenarios(model)
     if scenarios is None:
         for held in frames:
             network.components[held.component_type].dynamic[held.attribute] = held.frame
         return
     names = _build_scenario_names(scenarios)
-    constants = _build_constant_members(model, names)
+    constants = _build_constant_members(model, names, holds_results)
     shared: dict[_Family, pd.DataFrame] = {}
     members: dict[_Family, dict[str, pd.DataFrame]] = defaultdict(dict)
     for held in frames:
-        if _is_result(model, held.component_type, held.attribute):
+        if not holds_results and _is_result(model, held.component_type, held.attribute):
             continue
         member = find_scenario_member(held.attribute)
         if member is None:
@@ -339,7 +359,7 @@ def _build_scenario_names(scenarios: NetworkDimension) -> dict[str, str]:
 
 
 def _set_stochastic_scenarios(
-    network: pypsa.Network, model: NetworkModel, scenarios: NetworkDimension
+    network: pypsa.Network, model: NetworkModel, scenarios: NetworkDimension, holds_results: bool
 ) -> None:
     """After every component, because pypsa copies each component to every scenario, and
     a constant member is then the value of its own scenario's copy."""
@@ -348,7 +368,7 @@ def _set_stochastic_scenarios(
     network.set_scenarios(
         {names[label.key]: weight for label, weight in zip(scenarios.labels, weights, strict=True)}
     )
-    for family, held in _build_constant_members(model, names).items():
+    for family, held in _build_constant_members(model, names, holds_results).items():
         static = network.components[family.component_type].static
         values = pd.Series(held, dtype=float)
         if family.attribute in static.columns:
@@ -357,7 +377,7 @@ def _set_stochastic_scenarios(
 
 
 def _build_constant_members(
-    model: NetworkModel, names: Mapping[str, str]
+    model: NetworkModel, names: Mapping[str, str], holds_results: bool
 ) -> dict[_Family, dict[tuple[str, str], float]]:
     """Each constant member's value, by pypsa's scenario and the component's name."""
     constants: dict[_Family, dict[tuple[str, str], float]] = defaultdict(dict)
@@ -365,7 +385,9 @@ def _build_constant_members(
         for parameter in component.parameters:
             if parameter.value_kind is not ValueKind.CONSTANT:
                 continue
-            if _is_result(model, component.component_type, parameter.attribute):
+            if not holds_results and _is_result(
+                model, component.component_type, parameter.attribute
+            ):
                 continue
             member = find_scenario_member(parameter.attribute)
             if member is not None:

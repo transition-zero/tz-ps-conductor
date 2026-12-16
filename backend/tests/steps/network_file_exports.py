@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pandas as pd
 import pypsa
 import pytest
 from fastapi.testclient import TestClient
@@ -388,3 +389,44 @@ def _(export_context: ExportContext, calliope_solve_context: CalliopeSolveContex
 @then("no export is waiting")
 def _(held_exports: HeldExports) -> None:
     assert held_exports.export_ids == []
+
+
+@then(
+    parsers.parse(
+        "the downloaded file opens in PyPSA holding the stochastic scenarios, values and "
+        'results of "{file_name}"'
+    )
+)
+def _(export_context: ExportContext, file_name: str) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        downloaded_path = Path(directory) / "downloaded.nc"
+        downloaded_path.write_bytes(export_context.downloaded)
+        uploaded_path = Path(directory) / "uploaded.nc"
+        uploaded_path.write_bytes(read_upload(file_name))
+        downloaded = pypsa.Network(str(downloaded_path))
+        uploaded = pypsa.Network(str(uploaded_path))
+    assert (
+        downloaded.scenario_weightings["weight"].to_dict()
+        == uploaded.scenario_weightings["weight"].to_dict()
+    )
+    assert downloaded.objective == pytest.approx(uploaded.objective)
+    for component_type in ("Generator", "Load", "Link", "Bus"):
+        held, wanted = downloaded.components[component_type], uploaded.components[component_type]
+        numbers = wanted.static.select_dtypes("number").columns
+        pd.testing.assert_frame_equal(
+            held.static.reindex(wanted.static.index)[numbers],
+            wanted.static[numbers],
+            check_dtype=False,
+            check_names=False,
+        )
+        for attribute, frame in wanted.dynamic.items():
+            if frame.empty:
+                assert held.dynamic[attribute].empty, (component_type, attribute)
+                continue
+            pd.testing.assert_frame_equal(
+                held.dynamic[attribute].reindex(columns=frame.columns),
+                frame,
+                check_dtype=False,
+                check_names=False,
+                check_freq=False,
+            )

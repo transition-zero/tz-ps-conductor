@@ -2284,7 +2284,12 @@ class Project:
         self, network: Network, *, title: str, description: str = "", import_id: str
     ) -> VersionInfo:
         """Saves a network read from a file as version 1, naming ``import_id`` as the
-        version's ``authoring_import_id``."""
+        version's ``authoring_import_id``. Raises InvalidDimensionsError, writing nothing,
+        for dimensions that break a rule or hold more labels than a save takes, and
+        InvalidNetworkValuesError for a member of a label the network does not hold."""
+        network.model.validate_dimensions()
+        network.model.validate_members()
+        self._projects.dimension_limits.validate_label_counts(network.dimensions)
         network.project_name = self.name
         return self._warehouse.networks.add(
             network.model, title, description=description, authoring_import_id=import_id

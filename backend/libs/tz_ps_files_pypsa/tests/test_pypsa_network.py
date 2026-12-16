@@ -418,7 +418,7 @@ class TestStochasticScenarios:
 
         assert not pypsa_network.has_scenarios
 
-    def test_a_network_built_for_a_file_keeps_each_member_as_a_column_of_its_own(self) -> None:
+    def test_a_network_built_for_a_file_holds_each_member_under_its_scenario(self) -> None:
         # Arrange
         model = _stochastic_network()
         _set_member(model, "gas", _constant("marginal_cost[scenario=high]", 100.0))
@@ -427,8 +427,36 @@ class TestStochasticScenarios:
         pypsa_network = build_pypsa_network_with_snapshots(model, ["h0", "h1"])
 
         # Assert
-        assert not pypsa_network.has_scenarios
-        assert pypsa_network.generators.at["gas", "marginal_cost[scenario=high]"] == 100.0
+        assert pypsa_network.has_scenarios
+        generators = pypsa_network.generators
+        assert generators.at[("High price", "gas"), "marginal_cost"] == 100.0
+        assert generators.at[("Low price", "gas"), "marginal_cost"] == 60.0
+        assert "marginal_cost[scenario=high]" not in generators.columns
+
+    def test_a_network_built_for_a_file_holds_each_result_under_its_scenario(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(model, "gas", _constant("p_nom_opt[scenario=low]", 6.0))
+        _set_member(model, "gas", _constant("p_nom_opt[scenario=high]", 7.0))
+        _set_member(model, "gas", Parameter(attribute="p[scenario=low]", values=(1.0, 2.0)))
+        _set_member(model, "gas", Parameter(attribute="p[scenario=high]", values=(3.0, 4.0)))
+        model.status = NetworkStatus.SUCCEEDED
+
+        # Act
+        pypsa_network = build_pypsa_network_with_snapshots(model, ["h0", "h1"])
+
+        # Assert
+        assert pypsa_network.generators.p_nom_opt.to_dict() == {
+            ("Low price", "solar"): 0.0,
+            ("Low price", "gas"): 6.0,
+            ("High price", "solar"): 0.0,
+            ("High price", "gas"): 7.0,
+        }
+        held = pypsa_network.generators_t.p
+        assert {column: held[column].tolist() for column in held.columns} == {
+            ("Low price", "gas"): [1.0, 2.0],
+            ("High price", "gas"): [3.0, 4.0],
+        }
 
     def test_a_constant_member_is_the_value_of_its_own_scenario_alone(self) -> None:
         # Arrange

@@ -10,6 +10,7 @@ from typing import Annotated, NamedTuple
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from tz_ps_models.component import ComponentKey
+from tz_ps_models.dimensions import DimensionProblem
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.types import StorableText, normalise_storable_text
 from tz_ps_models.version import VersionId
@@ -214,6 +215,7 @@ _MISALIGNED_SERIES = "series-misaligned"
 _MISSING_COMPONENT = "component-missing"
 _STRUCTURED_TIMESTEPS = "structured-timesteps"
 _MORE_PROBLEMS = "more-problems"
+_INVALID_DIMENSIONS = "dimensions-invalid"
 
 _SERIES_IS_MISALIGNED = "The series is written over rows that are not the network's own timesteps"
 _NO_SUCH_COMPONENT = "The file holds this series, but it holds no such component"
@@ -226,6 +228,7 @@ _ADD_THE_COMPONENT = "Add the component to the file, or take the series out, the
 _FLATTEN_THE_TIME_AXIS = (
     "Write the file's time axis as one flat list of timesteps, then import it again."
 )
+_CORRECT_THE_LABELS = "Correct the labels in the file, then import it again."
 _CORRECT_THESE_FIRST = (
     "Correct the problems listed here, then import the file again to see the rest."
 )
@@ -297,6 +300,21 @@ def build_structured_timesteps_problem(
     return LocatedMessage(
         type=_STRUCTURED_TIMESTEPS,
         message=build_message_text(build_sentence(diagnosis), remedy),
+    )
+
+
+def build_dimension_problems(
+    refused: Iterable[DimensionProblem], remedy: str = _CORRECT_THE_LABELS
+) -> tuple[LocatedMessage, ...]:
+    """One problem for each rule the file's dimensions break. Each names no place in the
+    file, because a dimension belongs to the whole network. A framework that has its own
+    word for a label passes a ``remedy`` that uses it."""
+    return tuple(
+        LocatedMessage(
+            type=_INVALID_DIMENSIONS,
+            message=build_message_text(build_sentence(problem.message), remedy),
+        )
+        for problem in refused
     )
 
 

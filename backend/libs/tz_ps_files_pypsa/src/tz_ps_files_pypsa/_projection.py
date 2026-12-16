@@ -4,13 +4,13 @@ import json
 import logging
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Real
 from typing import Any, NamedTuple
 
 import pandas as pd
 import xarray as xr
-from tz_ps_models import NetworkFileWarning
+from tz_ps_models import InvalidNetworkFileError, LocatedMessage, NetworkFileWarning
 from tz_ps_pypsa.registry import UNSET, build_standard_type_table, parse_default
 
 logger = logging.getLogger(__name__)
@@ -34,6 +34,13 @@ _WEIGHTS_SHOWN = 5
 # for a per-timestep frame, `<list_name>_pw_<attr>` for a piecewise curve.
 _TIME_INFIX = "_t_"
 _CURVE_INFIX = "_pw_"
+# How pypsa spells the stochastic scenarios of a file, and the levels it names in each
+# frame of a network that holds them.
+_SCENARIO = "scenario"
+_SCENARIO_WEIGHT = "scenario_weight"
+_WEIGHT = "weight"
+_NAME = "name"
+_CURVES_WITH_SCENARIOS = "curves-with-stochastic-scenarios"
 
 
 # The field names below are the contract with the importer, which reaches for each
@@ -61,25 +68,24 @@ class ReadNetwork:
     meta: dict[str, Any]
     objective: float | None = None
     objective_constant: float | None = None
+    scenario_weightings: pd.DataFrame = field(default_factory=pd.DataFrame)
+    """Shaped as `pypsa.Network.scenario_weightings`: a row for each stochastic scenario
+    in file order, and no row for a file that holds none. Where it has rows, each static
+    frame is indexed by scenario and name, and each dynamic frame has those two levels
+    of columns, as pypsa holds them."""
 
 
 def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
-    by_list_name = {entry["list_name"]: name for name, entry in registry["components"].items()}
-    for list_name in _list_unregistered_groups(dataset, by_list_name):
-        by_list_name[list_name] = list_name
-    owned = _build_owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
     snapshots = _read_snapshots(dataset)
     # Snapshots that carry their period are refused further on, so a period weighting is
     # left out only of a file whose snapshots have one level.
     if not isinstance(snapshots, pd.MultiIndex):
         _log_investment_period_weightings_left_out(dataset)
-
-    groups = [
-        _build_group(
-            dataset, list_name, by_list_name[list_name], registry, owned[list_name], snapshots
-        )
-        for list_name in sorted(by_list_name)
-    ]
+    scenario_weightings = _read_scenario_weightings(dataset)
+    if scenario_weightings.empty:
+        groups = _build_groups(dataset, registry, snapshots)
+    else:
+        groups = _build_scenario_groups(dataset, registry, snapshots, scenario_weightings.index)
     return ReadNetwork(
         name=str(dataset.attrs.get("network_name", "")),
         components=groups,
@@ -88,7 +94,97 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         meta=_read_meta(dataset),
         objective=_read_number(dataset, _OBJECTIVE),
         objective_constant=_read_number(dataset, _OBJECTIVE_CONSTANT),
+        scenario_weightings=scenario_weightings,
     )
+
+
+def _build_groups(
+    dataset: xr.Dataset, registry: dict[str, Any], snapshots: pd.Index | None
+) -> list[ComponentGroup]:
+    by_list_name = {entry["list_name"]: name for name, entry in registry["components"].items()}
+    for list_name in _list_unregistered_groups(dataset, by_list_name):
+        by_list_name[list_name] = list_name
+    owned = _build_owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
+    return [
+        _build_group(
+            dataset, list_name, by_list_name[list_name], registry, owned[list_name], snapshots
+        )
+        for list_name in sorted(by_list_name)
+    ]
+
+
+def _read_scenario_weightings(dataset: xr.Dataset) -> pd.DataFrame:
+    if _SCENARIO not in dataset.dims:
+        return pd.DataFrame()
+    scenarios = pd.Index([_as_text(value) for value in dataset[_SCENARIO].values], name=_SCENARIO)
+    weights = (
+        dataset[_SCENARIO_WEIGHT].values
+        if _holds_variable_over(dataset, _SCENARIO_WEIGHT, _SCENARIO)
+        else float("nan")
+    )
+    return pd.DataFrame({_WEIGHT: weights}, index=scenarios, dtype=float)
+
+
+def _build_scenario_groups(
+    dataset: xr.Dataset, registry: dict[str, Any], snapshots: pd.Index | None, scenarios: pd.Index
+) -> list[ComponentGroup]:
+    _validate_no_curve_varies(dataset)
+    by_scenario = [
+        _build_groups(dataset.isel({_SCENARIO: position}), registry, snapshots)
+        for position in range(len(scenarios))
+    ]
+    return [
+        _build_group_of_every_scenario(scenarios, list(held))
+        for held in zip(*by_scenario, strict=True)
+    ]
+
+
+def _build_group_of_every_scenario(
+    scenarios: pd.Index, held: list[ComponentGroup]
+) -> ComponentGroup:
+    first = held[0]
+    return ComponentGroup(
+        name=first.name,
+        empty=first.empty,
+        defaults=first.defaults,
+        static=pd.concat(
+            [group.static for group in held], keys=scenarios, names=[_SCENARIO, _NAME]
+        ),
+        dynamic={
+            attribute: pd.concat(
+                [group.dynamic[attribute] for group in held],
+                axis=1,
+                keys=scenarios,
+                names=[_SCENARIO, _NAME],
+            )
+            for attribute in first.dynamic
+        },
+        piecewise=first.piecewise,
+    )
+
+
+def _validate_no_curve_varies(dataset: xr.Dataset) -> None:
+    """pypsa holds no curve on a network with stochastic scenarios, so it writes no such
+    file, and a curve for each of them is a shape nothing here reads."""
+    curves = sorted(
+        str(name)
+        for name in dataset.data_vars
+        if _CURVE_INFIX in str(name) and _SCENARIO in dataset[name].dims
+    )
+    if curves:
+        raise InvalidNetworkFileError(
+            [
+                LocatedMessage(
+                    type=_CURVES_WITH_SCENARIOS,
+                    message=(
+                        f"The file holds a piecewise curve for each stochastic scenario "
+                        f"({', '.join(curves)}), and PyPSA takes no curve on a network with "
+                        "stochastic scenarios. Take the curves or the stochastic scenarios "
+                        "out of the file, then import it again."
+                    ),
+                )
+            ]
+        )
 
 
 def _read_number(dataset: xr.Dataset, attribute: str) -> float | None:

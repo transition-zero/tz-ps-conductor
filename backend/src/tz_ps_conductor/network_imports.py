@@ -21,6 +21,7 @@ from tz_ps_models import (
     ImportRequest,
     ImportStatus,
     Inconsistency,
+    InvalidDimensionsError,
     InvalidNetworkFileError,
     InvalidNetworkValuesError,
     LocatedMessage,
@@ -32,7 +33,11 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_models.network_import import build_message_text, build_sentence
+from tz_ps_models.network_import import (
+    build_dimension_problems,
+    build_message_text,
+    build_sentence,
+)
 from tz_ps_models.validation_summary import build_validation_summary
 from tz_ps_ports import (
     ImportExecutor,
@@ -63,7 +68,7 @@ _REASON_BY_ERROR: tuple[
     (NetworkAlreadyExistsError, ImportFailureReason.NETWORK_EXISTS),
     (ProjectNotFoundError, ImportFailureReason.PROJECT_NOT_FOUND),
     (
-        (InvalidNetworkValuesError, InvalidNetworkFileError),
+        (InvalidNetworkValuesError, InvalidNetworkFileError, InvalidDimensionsError),
         ImportFailureReason.INVALID_NETWORK_VALUES,
     ),
     ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
@@ -443,6 +448,8 @@ def _build_problems(failure: Exception) -> tuple[LocatedMessage, ...]:
         return failure.problems
     if isinstance(failure, InvalidNetworkValuesError):
         return tuple(_build_problem(problem) for problem in failure.problems)
+    if isinstance(failure, InvalidDimensionsError):
+        return build_dimension_problems(failure.problems)
     return ()
 
 
