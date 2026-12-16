@@ -172,6 +172,23 @@ class ComponentHandle(Generic[_ComponentT_co]):
         self._network.model.clear_results_including(self._held)
         return self
 
+    def clear_member(self, attribute: str, **coordinates: str) -> Self:
+        """Remove the member ``set_member`` writes for the same attribute and labels,
+        constant or series, as ``clear_member("marginal_cost", scenario="high")``. The
+        attribute's own value stays. A member the component does not hold is no fault, as
+        an attribute with no value is none to ``clear``.
+
+        Raises ValueShapeError, changing nothing, for an attribute the component does not
+        declare, for no label, and for a dimension or a label the network does not hold."""
+        self._validate_component_is_held()
+        if not type(self._held).can_hold_attribute(attribute):
+            refusal = _build_undeclared_refusal(self._held, attribute)
+            raise build_refusal_error(self._held.component_type, self._held.name, [refusal])
+        problem = self._find_coordinates_refusal(coordinates)
+        if problem is not None:
+            raise self._build_member_error(attribute, coordinates, problem)
+        return self.clear(build_member_name(attribute, coordinates))
+
     def _build_member(
         self, attribute: str, value: object, coordinates: Mapping[str, str]
     ) -> tuple[str, Any]:
@@ -179,19 +196,27 @@ class ComponentHandle(Generic[_ComponentT_co]):
         if isinstance(outcome, Refusal):
             raise build_refusal_error(self._held.component_type, self._held.name, [outcome])
         name = build_member_name(attribute, coordinates)
-        problem = self._find_member_refusal(name, outcome.value, coordinates)
+        problem = self._find_member_refusal(outcome.value, coordinates)
         if problem is not None:
-            failure = AttributeFailure(name if coordinates else attribute, problem)
-            raise build_value_shape_error(self._held.component_type, self._held.name, [failure])
+            raise self._build_member_error(attribute, coordinates, problem)
         return name, outcome.value
 
-    def _find_member_refusal(
-        self, name: str, value: object, coordinates: Mapping[str, str]
-    ) -> str | None:
+    def _build_member_error(
+        self, attribute: str, coordinates: Mapping[str, str], problem: str
+    ) -> ValueShapeError:
+        named = build_member_name(attribute, coordinates) if coordinates else attribute
+        failure = AttributeFailure(named, problem)
+        return build_value_shape_error(self._held.component_type, self._held.name, [failure])
+
+    def _find_member_refusal(self, value: object, coordinates: Mapping[str, str]) -> str | None:
+        is_number = isinstance(value, Real) and not isinstance(value, bool)
+        if coordinates and not is_series_value(value) and not is_number:
+            return "takes a number or a series for a label"
+        return self._find_coordinates_refusal(coordinates)
+
+    def _find_coordinates_refusal(self, coordinates: Mapping[str, str]) -> str | None:
         if not coordinates:
             return "needs a label, as scenario='high'"
-        if not is_series_value(value) and (isinstance(value, bool) or not isinstance(value, Real)):
-            return "takes a number or a series for a label"
         model = self._network.model
         declared = {dimension_type.name for dimension_type in model.dimension_types}
         undeclared = ", ".join(repr(name) for name in coordinates if name not in declared)

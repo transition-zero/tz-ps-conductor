@@ -21,6 +21,7 @@ def test_a_handle_offers_component_operations_only() -> None:
     offered = sorted(name for name in dir(handle) if not name.startswith("_"))
     assert offered == [
         "clear",
+        "clear_member",
         "component",
         "find_curve",
         "find_value",
