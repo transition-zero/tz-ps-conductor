@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 USAGE_ID_FILENAME = "usage-id.json"
 USER_ID_PREFIX = "tz-ps-conductor-server"
+_USER_ID_PATTERN = re.compile(rf"{re.escape(USER_ID_PREFIX)}-[0-9a-f]{{32}}")
 
 
 def read_usage_user_id(state_path: Path) -> str:
@@ -33,7 +35,15 @@ def _find_user_id(state_path: Path) -> str | None:
     if not isinstance(document, dict):
         return None
     user_id = document.get("user_id")
-    return user_id if isinstance(user_id, str) and user_id else None
+    if not isinstance(user_id, str) or not _is_generated_user_id(user_id):
+        return None
+    return user_id
+
+
+def _is_generated_user_id(user_id: str) -> bool:
+    """A record a person edited could name that person, and the events would then carry
+    the name to Userpilot, so only an id this module wrote is read back."""
+    return _USER_ID_PATTERN.fullmatch(user_id) is not None
 
 
 def _build_user_id() -> str:

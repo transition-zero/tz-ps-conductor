@@ -59,6 +59,11 @@ desktop app. Four findings of that capture are load-bearing:
   channel the same way, so no user is made and every event of that session is lost. The
   server sends its own name there, as the page sends the browser's.
 - **The edge answers 403 to urllib's own user agent.** The client names itself instead.
+- **An answer is read to 64 KiB.** The lookup names the host that every later request goes
+  to, so a host that answers without end would otherwise fill the process. A longer answer
+  parses as nothing, which the client reads as a failed request. The request timeout covers
+  each read of the socket and not the whole body, so a host that answers slowly still holds
+  the worker; nothing here bounds that.
 - **The identify makes the server's own user hold.** Userpilot accepts an event only for a
   user it has, so nobody has to create that user by hand.
 
@@ -67,7 +72,13 @@ answers `{"status": 200}` whether the ingest accepts the frame or closes the cha
 channel's own `phx_reply` waits on a read. **So the channel reads the answers once, after
 the three pushes.** One read answers all three, and a refusal raises, so a refused event is
 logged and counted rather than taken for a sent one. The read costs the fifth request of an
-event, which is why the window admits 120 events a minute and not 150.
+event, which is why the window admits about 120 events a minute and not 150.
+
+**The read catches a refusal the ingest has already queued, not every refusal.** Phoenix
+answers the POST that carries a push before the channel handles that push, so a refusal the
+ingest is slow to queue can arrive after the read. Every send measured against the staging
+ingest answered all three frames in the first read. A read that waits for the answer of each
+push would cost more requests for each event, and this change does not add one.
 
 Two rules keep that read from dropping an event Userpilot took. A read that fails, which a
 long poll held open past the timeout does, is no refusal. An answer of a shape this does not
@@ -224,18 +235,23 @@ and one daemon worker posts it.
 - A full queue drops the oldest event. The call never blocks.
 - The worker holds a sending window of at most 600 requests in any 60 seconds, which is
   Userpilot's own limit, and drops an event the window refuses. One event costs five
-  requests, so the window admits 120 events a minute. A bucket of tokens that starts full
-  admits almost twice the limit inside the first minute.
+  requests, so the window admits 119 events a minute: it holds one event's worth of the
+  limit back, because it counts an event when the event starts. The first event of a process
+  also resolves the address, and the requests of an event that starts near the end of one
+  window fall in the next. A bucket of tokens that starts full admits almost twice the limit
+  inside the first minute.
 - The worker counts the dropped events and logs that count once a minute at most.
 - A failed request logs the type name of the failure and nothing else. It never logs the
-  payload, nor the text of the failure: a header the API key cannot fill puts that key in
-  the text of the error it raises.
-- **No redirect carries the request.** urllib's own handler forwards the `Authorization`
-  header to wherever a redirect points, and turns the POST into a GET, so the opener
-  refuses a redirect and the status code is logged instead.
+  payload, nor the text of the failure: the app token travels in the address, and a refused
+  address puts that address in the text of the error it raises.
+- **No redirect carries the request.** The app token travels in the address, so urllib's own
+  handler would hand it to whatever host a redirect names, and would turn the POST into a
+  GET. The opener refuses a redirect instead.
 - **A stop drops what is still queued, and waits only for the request in flight.** The worker
   checks the stopped state again just before it sends, so an event the stop overtook is
-  dropped rather than sent. The join is 4 seconds, longer than the 3 the request may take.
+  dropped rather than sent. **The channel reads the same stop between two frames of an
+  event it has begun**, so the worker has one request left to finish and never the five an
+  event costs. The join is 4 seconds, longer than the 3 the request may take.
   urllib's timeout does not cover the name lookup, so one request already begun can still
   outlive the stop; nothing here bounds that, and a transport with a deadline of its own
   would.
@@ -310,6 +326,9 @@ Conductor has no sign-in, so there is no identity of a person to send.
   id is no config key: a document a user edits must not decide who the events come from.
 - An id that cannot be written leaves one this run alone sends under. Usage events are
   worth no failed start.
+- **Only an id the server wrote is read back.** The record is a file a person can edit, and
+  the id in it reaches Userpilot as the user, so a value that is not the generated form is
+  replaced by a new one.
 - The channel identifies that user before each event, so nobody creates it by hand.
 
 **The page and the server send under different ids** (owner, 2026-12-16). The page makes
@@ -328,7 +347,7 @@ Every number this change gives is a count of installations, not of people.
 - The frontend's own event list does not change, and no MCP event appears in the web UI.
 - The desktop app holds the user's `productTips` choice (`desktop/src/preferences.ts`) and
   the backend cannot read it. Somebody must say whether that choice governs these events.
-  Until they do, the switch is off by default and no release sets the API key.
+  Until they do, the switch is off by default and no release sets the app token.
 - **The MCP SDK's own log records still hold a tool name and the text of a refusal.** The
   SDK logs a refusal at INFO and a crash with its chained traceback at ERROR, and
   `tz_ps_conductor.telemetry` sends a log record on where the exporter is on. This is the

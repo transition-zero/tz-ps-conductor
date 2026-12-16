@@ -3,9 +3,9 @@
 The Track API takes a write or admin key, and a desktop release can carry no such
 credential: anybody can read the files of an installed app. The app token can ship, because
 the page already carries it, so the server sends the way the page does. That protocol is
-Phoenix channels, and Userpilot publishes no contract for it. ``references`` in
+Phoenix channels, and Userpilot publishes no contract for it.
 ``docs/specs/2026-12-15-mcp-usage-events-design.md`` records the frames this module was
-built from.
+built from, and how each one was found.
 """
 
 from __future__ import annotations
@@ -17,9 +17,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from email.message import Message as HTTPMessage
+from functools import partial
 from typing import IO, Any, Final, override
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,10 @@ JOIN_EVENT: Final = "phx_join"
 USER_AGENT: Final = "tz-ps-conductor"
 """Userpilot's edge answers 403 to urllib's own agent, so the client must name itself."""
 REQUEST_TIMEOUT_SECONDS = 3.0
+MAX_ANSWER_BYTES = 64 * 1024
+"""The lookup names the host that every later request goes to, so each answer is read to a
+bound: a host that answers without end would otherwise fill this process. A longer answer
+parses as nothing, which the caller reads as a failed request."""
 REQUESTS_EACH_EVENT = 5
 """One event reads a session token, joins the topic, identifies the user, pushes the event
 and reads the answers. The sender's window divides Userpilot's own limit by this, so a
@@ -48,6 +53,7 @@ CLOSED_EVENT: Final = "phx_error"
 """What a refused frame reaches the reader as. The ingest closes the channel rather than
 answering an error, and the close carries no reason."""
 _REPLY_OK = "ok"
+_STATUS_FIELD = "status"
 _MESSAGE_FIELDS = 5
 _NEW_SESSION_STATUS = 410
 _SESSION_READY_STATUS = 200
@@ -80,12 +86,19 @@ class ChannelSettings:
     page: str
 
 
+def _is_never_stopped() -> bool:
+    return False
+
+
 class UsageChannel:
     """Resolves the ingest address once, on the thread that sends the first event, so that
     a server start never waits for Userpilot."""
 
-    def __init__(self, settings: ChannelSettings) -> None:
+    def __init__(
+        self, settings: ChannelSettings, is_stopped: Callable[[], bool] = _is_never_stopped
+    ) -> None:
         self._settings = settings
+        self._is_stopped = is_stopped
         self._address: ChannelAddress | None = None
 
     @property
@@ -93,7 +106,7 @@ class UsageChannel:
         return self._settings
 
     def write_event(self, event_name: str, metadata: Mapping[str, Any]) -> None:
-        write_event(self._read_address(), event_name, metadata)
+        write_event(self._read_address(), event_name, metadata, self._is_stopped)
 
     def _read_address(self) -> ChannelAddress:
         if self._address is None:
@@ -134,21 +147,40 @@ def _build_longpoll_url(endpoint: str) -> str:
     return urllib.parse.urlunsplit(("https", parsed.netloc, f"{parsed.path}/longpoll", "", ""))
 
 
-def write_event(address: ChannelAddress, event_name: str, metadata: Mapping[str, Any]) -> None:
+def write_event(
+    address: ChannelAddress,
+    event_name: str,
+    metadata: Mapping[str, Any],
+    is_stopped: Callable[[], bool] = _is_never_stopped,
+) -> None:
     """One session for one event. A session the ingest forgets between two sparse events
     would otherwise have to be noticed and rebuilt, and the cost here is two more requests."""
     session = _Session(address)
-    session.write_join()
-    session.write_identity()
-    session.write_track(event_name, metadata)
-    validate_answers(session.list_answers())
+    frames = (
+        session.write_join,
+        session.write_identity,
+        partial(session.write_track, event_name, metadata),
+    )
+    if _write_the_frames(frames, is_stopped):
+        validate_answers(session.list_answers())
+
+
+def _write_the_frames(frames: Iterable[Callable[[], None]], is_stopped: Callable[[], bool]) -> bool:
+    """False when a stop ended the event between two frames, so that the caller reads no
+    answer for a frame it did not send. A stop costs the one request in flight, and the
+    sender's join is bounded on that."""
+    for write_frame in frames:
+        if is_stopped():
+            return False
+        write_frame()
+    return not is_stopped()
 
 
 def validate_answers(messages: Iterable[Any]) -> None:
     """Raises when an answer refuses a frame. A push's own POST answers 200 whether the
     ingest takes the frame or drops the channel, so without this read a refused event
     looks sent, and Userpilot holds nothing. An answer this cannot read is no refusal:
-    only a refusal it recognises raises."""
+    only a refusal it recognises raises, so a reply that carries no status passes."""
     for message in messages:
         if not isinstance(message, list) or len(message) != _MESSAGE_FIELDS:
             continue
@@ -158,7 +190,8 @@ def validate_answers(messages: Iterable[Any]) -> None:
         if (
             event == REPLY_EVENT
             and isinstance(payload, dict)
-            and payload.get("status") != _REPLY_OK
+            and _STATUS_FIELD in payload
+            and payload[_STATUS_FIELD] != _REPLY_OK
         ):
             raise UsageChannelError
 
@@ -316,7 +349,7 @@ def _read_json(url: str, body: bytes | None = None) -> Mapping[str, Any]:
     )
     try:
         with _opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-            answer = json.loads(response.read() or b"{}")
+            answer = json.loads(response.read(MAX_ANSWER_BYTES) or b"{}")
     except (urllib.error.URLError, OSError, ValueError) as failure:
         raise UsageChannelError from failure
     if not isinstance(answer, Mapping):

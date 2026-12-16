@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
@@ -100,15 +101,17 @@ def build_usage_sender(config: McpConfig, state_path: Path) -> UsageSender | Non
     app_token = find_usage_app_token()
     if app_token is None:
         return None
+    stop = threading.Event()
     channel = UsageChannel(
         ChannelSettings(
             lookup_url=config.usage_endpoint,
             app_token=app_token,
             user_id=read_usage_user_id(state_path),
             page=SERVER_PAGE,
-        )
+        ),
+        stop.is_set,
     )
-    return UsageSender(channel.write_event)
+    return UsageSender(channel.write_event, stop=stop)
 
 
 def _build_mcp_folder(configured: str | None, default: Path) -> Path:

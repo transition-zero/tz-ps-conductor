@@ -3,8 +3,6 @@
 A tool call must never wait for Userpilot, so ``UsageSender.submit`` only puts the event on
 a bounded queue. The worker holds the whole cost: the address it resolves, the requests it
 makes and every failure it logs. ``usage_channel.py`` holds the protocol itself.
-``update_check.py`` is the precedent for the daemon thread and the one warning a failure
-logs.
 """
 
 from __future__ import annotations
@@ -25,13 +23,16 @@ logger = logging.getLogger(__name__)
 
 REQUESTS_EACH_MINUTE = 600
 """Userpilot's limit for one token."""
-EVENTS_EACH_MINUTE = REQUESTS_EACH_MINUTE // REQUESTS_EACH_EVENT
+EVENTS_EACH_MINUTE = (REQUESTS_EACH_MINUTE - REQUESTS_EACH_EVENT) // REQUESTS_EACH_EVENT
 """One event costs several requests, so the window counts events against the share of
-Userpilot's limit they can take."""
+Userpilot's limit they can take. It holds one event's worth of that limit back, because an
+event is counted when it starts: the first event of a process also resolves the address,
+and the requests of an event that starts near the end of one window fall in the next."""
 WINDOW_SECONDS = 60.0
 QUEUE_SIZE = 1_000
 STOP_TIMEOUT_SECONDS = REQUEST_TIMEOUT_SECONDS + 1.0
-"""Longer than one request, so the stop waits out the request that can be in flight."""
+"""Longer than one request. The channel reads the stop between two frames, so the worker
+has one request left to finish, never the whole event."""
 _DROP_LOG_SECONDS = 60.0
 
 _clock = time.monotonic
@@ -74,16 +75,18 @@ class UsageSender:
         self,
         write: WriteEvent,
         *,
+        stop: threading.Event | None = None,
         queue_size: int = QUEUE_SIZE,
         window: SendingWindow | None = None,
     ) -> None:
         self._write = write
+        # The channel reads this too, so a stop ends the event between two of its frames.
+        self._stop = stop if stop is not None else threading.Event()
         self._queue: queue.Queue[QueuedEvent | None] = queue.Queue(maxsize=queue_size)
         self._window = window if window is not None else SendingWindow()
         self._lock = threading.Lock()
         self._dropped = 0
         self._logged_drops_at = _clock()
-        self._is_stopped = False
         self._worker: threading.Thread | None = None
         self._handled = threading.Event()
         self._handled.set()
@@ -104,7 +107,7 @@ class UsageSender:
 
     def start(self) -> None:
         with self._lock:
-            if self._worker is not None or self._is_stopped:
+            if self._worker is not None or self._stop.is_set():
                 return
             self._worker = threading.Thread(
                 target=self._run_until_stopped, name="mcp-usage-events", daemon=True
@@ -114,7 +117,7 @@ class UsageSender:
     def submit(self, event_name: str, metadata: Mapping[str, Any]) -> None:
         event = QueuedEvent(name=event_name, metadata=dict(metadata))
         with self._lock:
-            if self._is_stopped:
+            if self._stop.is_set():
                 return
             self._handled.clear()
             self._add_with_room_made(event)
@@ -124,9 +127,9 @@ class UsageSender:
         dropped rather than sent: the join is bounded, so a send started here would outlive
         the stop and reach Userpilot after the server said it had shut down."""
         with self._lock:
-            if self._is_stopped:
+            if self._stop.is_set():
                 return
-            self._is_stopped = True
+            self._stop.set()
             worker = self._worker
             discarded = self._discard_the_queue()
             self._queue.put_nowait(None)
@@ -191,7 +194,7 @@ class UsageSender:
                 self._dropped += 1
             return
         with self._lock:
-            if self._is_stopped:
+            if self._stop.is_set():
                 # A stop that came while this event waited: the join is bounded, so a send
                 # begun now could outlive the server.
                 self._dropped += 1

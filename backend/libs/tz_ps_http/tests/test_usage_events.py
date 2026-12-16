@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from starlette.testclient import TestClient
 from tz_ps_http.mcp import MCP_PATH, McpConfig, McpSettings, build_mcp_server
 from tz_ps_http.mcp import config as config_module
+from tz_ps_http.mcp import listener as listener_module
 from tz_ps_http.mcp.config import (
     USAGE_APP_TOKEN_ENV_VAR,
     USAGE_EVENTS_ENV_VAR,
@@ -37,6 +38,7 @@ from tz_ps_http.mcp.usage_channel import (
     CLOSED_EVENT,
     JOIN_EVENT,
     LOOKUP_PATH,
+    MAX_ANSWER_BYTES,
     REPLY_EVENT,
     REQUEST_TIMEOUT_SECONDS,
     REQUESTS_EACH_EVENT,
@@ -501,7 +503,7 @@ def test_the_sender_is_absent_while_the_switch_is_off(
     assert build_usage_sender(_build_config(usage_events=False), tmp_path) is None
 
 
-def test_the_sender_is_absent_while_the_environment_holds_no_api_key(
+def test_the_sender_is_absent_while_the_environment_holds_no_app_token(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
@@ -754,8 +756,10 @@ def test_a_sender_that_was_never_started_posts_nothing_and_holds_no_thread(
 @pytest.mark.parametrize(
     "key", ["a key with a space", "newline\nkey", "return\rkey", "tab\tkey", "key\n", "key\r\n"]
 )
-def test_a_key_a_header_cannot_carry_is_refused(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
-    """A refused header puts its whole value in the text of the failure it raises, and that
+def test_a_token_an_address_cannot_carry_is_refused(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """A refused address puts its whole value in the text of the failure it raises, and that
     text would reach the log."""
     # Arrange
     monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, key)
@@ -764,7 +768,7 @@ def test_a_key_a_header_cannot_carry_is_refused(monkeypatch: pytest.MonkeyPatch,
     assert find_usage_app_token() is None
 
 
-def test_a_key_a_header_can_carry_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_token_an_address_can_carry_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
     monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, " up-abc123_XYZ ")
 
@@ -789,7 +793,7 @@ def test_a_failed_request_logs_no_app_token(
         sender.stop()
 
     # Assert
-    assert "s3cret" not in caplog.text
+    assert MARKER not in caplog.text
     assert "ValueError" in caplog.text
 
 
@@ -859,8 +863,6 @@ def test_an_elicitation_records_no_event(
 
 
 class _IngestRequest:
-    """What one request reached the fake Track API with."""
-
     def __init__(self, path: str, method: str, headers: Mapping[str, str], body: bytes) -> None:
         self.path = path
         self.method = method
@@ -879,6 +881,7 @@ class _FakeIngest:
         redirect_to: str | None = None,
         endpoint: str | None = None,
         answers: list[Any] | None = None,
+        padding: int = 0,
     ) -> None:
         self.requests: list[_IngestRequest] = []
         ingest = self
@@ -929,10 +932,12 @@ class _FakeIngest:
         self._redirect_to = redirect_to
         self._endpoint = endpoint
         self._answers = _ACCEPTED_ANSWERS if answers is None else answers
+        self._padding = padding
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def answer(self, handler: BaseHTTPRequestHandler, body: Mapping[str, Any]) -> None:
-        written = json.dumps(body).encode()
+        padded = body if not self._padding else {**body, "filler": "x" * self._padding}
+        written = json.dumps(padded).encode()
         handler.send_response(200)
         handler.send_header("Content-Type", "application/json")
         handler.send_header("Content-Length", str(len(written)))
@@ -1053,6 +1058,7 @@ def test_an_answer_that_does_not_come_is_no_refusal() -> None:
         ["1", "1", TOPIC],
         ["1", "1", TOPIC, REPLY_EVENT, "not a payload"],
         ["1", "1", TOPIC, "phx_close", {"status": "error"}],
+        ["1", "1", TOPIC, REPLY_EVENT, {}],
         None,
     ],
 )
@@ -1064,7 +1070,9 @@ def test_an_answer_this_cannot_read_is_no_refusal(message: Any) -> None:
 
 def test_one_event_costs_the_requests_the_window_budgets_for() -> None:
     """The sending window divides Userpilot's limit by REQUESTS_EACH_EVENT, so a sequence
-    that makes more requests than that would admit events whose requests go over it."""
+    that makes more requests than that would admit events whose requests go over it. The
+    budget also holds one event's worth back, for the address lookup of the first event and
+    for the requests of an event that starts near the end of a window."""
     # Arrange
     with _FakeIngest() as ingest:
         # Act
@@ -1072,7 +1080,16 @@ def test_one_event_costs_the_requests_the_window_budgets_for() -> None:
 
     # Assert
     assert len(ingest.requests) == REQUESTS_EACH_EVENT
-    assert EVENTS_EACH_MINUTE * REQUESTS_EACH_EVENT <= REQUESTS_EACH_MINUTE
+    held_back = REQUESTS_EACH_MINUTE - EVENTS_EACH_MINUTE * REQUESTS_EACH_EVENT
+    assert held_back >= REQUESTS_EACH_EVENT
+
+
+def test_an_answer_past_the_bound_is_no_answer() -> None:
+    """The lookup names the host, so a host that answers without end would otherwise fill
+    this process."""
+    # Act / Assert
+    with _FakeIngest(padding=MAX_ANSWER_BYTES) as ingest, pytest.raises(UsageChannelError):
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
 
 
 def test_the_channel_names_itself_to_the_edge() -> None:
@@ -1182,6 +1199,22 @@ def test_the_user_id_names_an_installation_and_no_person(tmp_path: Path) -> None
     # Assert
     assert user_id.startswith(f"{USER_ID_PREFIX}-")
     assert user_id != other
+
+
+def test_a_record_that_names_a_person_is_replaced(tmp_path: Path) -> None:
+    """A record is a file a person can edit, and the id in it reaches Userpilot as the
+    user, so only an id the server wrote is read back."""
+    # Arrange
+    (tmp_path / USAGE_ID_FILENAME).write_text(
+        json.dumps({"user_id": "someone@example.org"}), encoding="utf-8"
+    )
+
+    # Act
+    user_id = read_usage_user_id(tmp_path)
+
+    # Assert
+    assert "example.org" not in user_id
+    assert user_id.startswith(f"{USER_ID_PREFIX}-")
 
 
 def test_a_record_the_folder_cannot_answer_is_written_again(tmp_path: Path) -> None:
@@ -1529,8 +1562,57 @@ def test_the_stop_logs_the_events_it_discarded(caplog: pytest.LogCaptureFixture)
 
 
 def test_the_stop_waits_longer_than_one_request_may_take() -> None:
-    """A shorter join would let the one request in flight outlive the stop."""
+    """A shorter join would let the one request in flight outlive the stop. One event makes
+    several requests, so the channel reads the stop between two frames."""
     assert STOP_TIMEOUT_SECONDS > REQUEST_TIMEOUT_SECONDS
+
+
+def test_a_stop_between_two_frames_ends_the_event() -> None:
+    """Without this the worker sends every frame of an event that began before the stop,
+    and the whole event outlives a join bounded at one request."""
+    # Arrange
+    with _FakeIngest() as ingest:
+        address = _build_address(ingest.longpoll_url)
+
+        # Act
+        write_event(address, "mcp_tool_called", {}, lambda: len(ingest.requests) > 1)
+
+    # Assert
+    assert ingest.list_pushed_acts() == [JOIN_EVENT]
+    # The answers are not read either: nothing waits for a frame the stop held back.
+    assert len(ingest.requests) == 2
+
+
+def test_the_sender_the_listener_builds_stops_the_channel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One stop serves both, so a stop reaches the channel between two frames."""
+    # Arrange
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "token")
+    held: list[Callable[[], bool]] = []
+
+    class _CapturingChannel:
+        def __init__(
+            self,
+            settings: ChannelSettings,  # noqa: ARG002  The channel's own argument.
+            is_stopped: Callable[[], bool],
+        ) -> None:
+            held.append(is_stopped)
+
+        def write_event(  # noqa: ARG002  The sender calls this with both.
+            self, event_name: str, metadata: Mapping[str, Any]
+        ) -> None:
+            return
+
+    monkeypatch.setattr(listener_module, "UsageChannel", _CapturingChannel)
+    sender = build_usage_sender(_build_config(usage_events=True), tmp_path)
+    assert sender is not None
+
+    # Act
+    sender.stop()
+
+    # Assert
+    assert [is_stopped() for is_stopped in held] == [True]
 
 
 def test_a_tool_call_names_the_client_the_transport_declares(
