@@ -72,13 +72,15 @@ class Source:
 
 @dataclass(frozen=True)
 class PlainValue:
-    """A value that a node holds as its input, where nothing supplies it."""
+    """A value that a node holds as its input, where nothing supplies it. ``function_name`` is
+    that of a ``Source``, for a ``Var`` inside the value."""
 
     value: object
+    function_name: str | None = None
 
     def build_renamed(self, names: Names) -> PlainValue:
         """A change or a test held as a plain value can read a node inside it."""
-        return PlainValue(build_renamed_value(self.value, names))
+        return replace(self, value=build_renamed_value(self.value, names))
 
 
 @dataclass(frozen=True)

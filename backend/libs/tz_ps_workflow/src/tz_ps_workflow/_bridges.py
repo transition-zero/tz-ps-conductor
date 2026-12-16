@@ -2,12 +2,14 @@
 
 The graph of an edit holds such a read by position as any other, and a ``Bridge`` beside it
 says what it takes in place of what stands above it. So a bridge follows its reader through
-the operations after it, and is written into the workflow once, when the last is applied."""
+the operations after it, and is written into the workflow once, when the last is applied. It
+stays until then also where the place of its reader gives the same, because a later operation
+can change what the place gives."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from typing import TypeAlias, cast
 
 from tz_ps_workflow._edit_operations import FrameBlock, NodeSlot, SlotField
@@ -72,6 +74,8 @@ class TakenFlow:
     flow: Flow | None
     below: Reader | None = None
     is_undecided: bool = False
+    is_by_position: bool = field(default=False, compare=False)
+    """Whether the place alone gave it, with no bridge."""
 
 
 def find_reader_below(graph: WorkflowGraph, place: Place) -> Reader | None:
@@ -120,7 +124,7 @@ def find_taken_flow(graph: WorkflowGraph, bridges: Bridges, step: Step) -> Taken
         return TakenFlow(find_held_input(graph, step))
     bridge = bridges.get(step.step_id)
     if bridge is None:
-        return TakenFlow(find_flow_above(graph, step.step_id))
+        return TakenFlow(find_flow_above(graph, step.step_id), is_by_position=True)
     below = None if bridge.below == step.step_id else bridge.below
     return TakenFlow(bridge.flow, below, bridge.is_undecided)
 
@@ -140,10 +144,13 @@ def _find_condition_flow(
         if flow is None or not is_from_above(graph, bridge, condition.step_id):
             continue
         below = None if bridge is None else bridge.below
-        taken.append(TakenFlow(flow, None if below == condition.step_id else below))
+        below = None if below == condition.step_id else below
+        taken.append(TakenFlow(flow, below, is_by_position=bridge is None))
     if any(other != taken[0] for other in taken):
         return TakenFlow(None, is_undecided=True)
-    return taken[0] if taken else TakenFlow(None)
+    if not taken:
+        return TakenFlow(None)
+    return replace(taken[0], is_by_position=all(other.is_by_position for other in taken))
 
 
 def is_from_above(graph: WorkflowGraph, bridge: Bridge | None, below: Reader) -> bool:
@@ -156,9 +163,9 @@ def is_from_above(graph: WorkflowGraph, bridge: Bridge | None, below: Reader) ->
 
 
 def iterate_restored_readers(
-    before: WorkflowGraph, graph: WorkflowGraph, bridges: Bridges
+    before: WorkflowGraph, graph: WorkflowGraph, readers: Iterable[Reader]
 ) -> Iterator[Reader]:
-    """Each reader of a bridge whose place gives what the reader read in ``before``, as after a
+    """Each of the readers whose place gives what the reader read in ``before``, as after a
     node that came above it and left again. Both graphs are open, under the same ids."""
     was, now = build_sources(build_bound_graph(before)), build_sources(build_bound_graph(graph))
     by_position = {
@@ -166,7 +173,7 @@ def iterate_restored_readers(
         for step in iterate_graph_steps(before)
         if find_held_input(before, step) is None
     }
-    for reader in bridges:
+    for reader in readers:
         slot = build_reader_slot(graph, reader)
         read = was.get(slot, ())
         # A node that held a plain value read nothing either.

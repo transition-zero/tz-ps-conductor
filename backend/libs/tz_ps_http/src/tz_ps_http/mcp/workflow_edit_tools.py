@@ -167,7 +167,7 @@ def _build_read(source: Source | PlainValue | None) -> JsonValue:
         case None:
             return None
         case PlainValue():
-            return build_form_read(source.value, is_in_function=False)
+            return build_form_read(source.value, is_in_function=source.function_name is not None)
         case Source():
             return build_form_read(
                 source.reference, is_in_function=source.function_name is not None

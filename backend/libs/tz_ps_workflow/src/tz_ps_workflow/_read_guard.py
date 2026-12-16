@@ -57,7 +57,7 @@ def build_read_changes(
     _validate_every_bridge_is_held(was, now, after, notes)
     changes = _build_changes(renamed, after, was, now, notes.added)
     _validate_every_change_is_explained(changes, after, notes)
-    return ReadChanges(tuple(_iterate_rewired(changes)), _list_held_pins(after, notes))
+    return ReadChanges(tuple(_iterate_rewired(changes)), _list_held_pins(now, after, notes))
 
 
 def _validate_no_read_of_a_removed_node(graph: WorkflowGraph, notes: EditNotes) -> None:
@@ -140,13 +140,12 @@ def _list_ids(graph: WorkflowGraph) -> set[str]:
     return {step.step_id for step in iterate_graph_steps(graph)}
 
 
-def _list_held_pins(graph: WorkflowGraph, notes: EditNotes) -> tuple[Pin, ...]:
+def _list_held_pins(now: Sources, graph: WorkflowGraph, notes: EditNotes) -> tuple[Pin, ...]:
     """The pins whose value the stored workflow writes out."""
-    sources = build_sources(build_bound_graph(graph))
     return tuple(
         pin
         for read, pin in notes.pins.items()
-        if _is_pin_written(pin, sources.get(OwnedSlot(*read), ()))
+        if _is_pin_written(pin, now.get(OwnedSlot(*read), ()))
         and not is_given_by_place(graph, pin.step_id)
     )
 
