@@ -16,6 +16,7 @@ import {
 	type TypeSeries,
 	takesNonFinite,
 } from "@/features/components/utils";
+import { isExpressionField } from "@/features/constraints/constraint-fields";
 import { type DraftRow, sameValue } from "@/features/drafts/draft";
 import { parseCsv, readValue } from "@/lib/csv";
 import { unguardFormula } from "@/lib/formula-guard";
@@ -284,7 +285,11 @@ export type Reason =
 	| { kind: "other-type" }
 	| { kind: "deleted" }
 	| { kind: "renamed" }
+	// More than one live row holds the name's key, so the row could update either.
+	| { kind: "ambiguous" }
 	| { kind: "cell"; header: string; error: CellError }
+	// The type's own rule refuses the cell; the row's `refusals` says why.
+	| { kind: "invalid"; header: string; field: string }
 	| { kind: "required"; field: string }
 	// `types` are the component types the value may name.
 	| { kind: "reference"; header: string; field: string; types: string[] }
@@ -298,7 +303,8 @@ export type RowState = "added" | "changed" | "unchanged" | "left";
 export interface PlannedRow {
 	// The file's record number, counted from 1.
 	row: number;
-	// The name the row lands under, which differs from `fileName` only under Rename.
+	// The file's name for the row, or under Rename the free name it is added as. An
+	// update keeps the name `target` holds, which may differ from this in case.
 	name: string;
 	fileName: string;
 	// The file's name is one the table or the draft holds, under any choice.
@@ -315,6 +321,8 @@ export interface PlannedRow {
 	// The attributes whose cells the row skips because they hold a series, or an export's
 	// label for one.
 	seriesKept: string[];
+	// By attribute, why the type's own rule refused the row's cell.
+	refusals: Readonly<Record<string, string>>;
 }
 
 export interface ImportPlan {
@@ -345,6 +353,18 @@ export interface ImportTarget {
 	// Every name the draft holds for the type, under any entry, which a new row may not
 	// take.
 	held: ReadonlySet<string>;
+	// The type's name rule. A file's name cell is trimmed by `of`, its formula guard
+	// taken off, then made the name the row is written under by `stored`. Two names
+	// clash where `key` gives the same for both. `refused` says whether the type takes
+	// no row of that name, whatever else holds it.
+	names: {
+		of: (text: string) => string;
+		stored: (name: string) => string;
+		key: (name: string) => string;
+		refused: (name: string) => boolean;
+	};
+	// Why the type refuses a field's text that the shared parse takes.
+	fieldProblem?: (field: string, text: string) => string | undefined;
 }
 
 const TRUE = new Set(["true", "1", "yes"]);
@@ -359,10 +379,13 @@ const CURVE_LABEL = /^curve · \d+ points?$/i;
 
 type Cell = "skip" | "series" | { value: unknown } | { error: CellError };
 
+// An expression blank once its guard is off is no expression; other text is taken as
+// the cell holds it.
 function readCell(
 	field: FieldDescription,
 	raw: string,
 	delimiter: string,
+	expression: boolean,
 ): Cell {
 	const text = unguardFormula(raw.trim());
 	if (text === "") return "skip";
@@ -393,8 +416,10 @@ function readCell(
 			const parsed = parseValue(field, text);
 			return "error" in parsed ? { error: "whole" } : parsed;
 		}
-		default:
-			return { value: unguardFormula(raw) };
+		default: {
+			const value = unguardFormula(raw);
+			return expression && value.trim() === "" ? "skip" : { value };
+		}
 	}
 }
 
@@ -470,6 +495,11 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 	}
 }
 
+// The name a row stands under in the draft: its saved name, or the name a create was
+// added under. An added constraint's key is its create's id, which is no name.
+const givenName = (row: DraftRow) =>
+	row.saved?.name ?? (row.key === row.id ? undefined : row.key);
+
 /**
  * The names a rename must not land on, indexed by the highest `<base> N` taken so that
  * `free` agrees with `nextFreeName` without rescanning every name.
@@ -478,25 +508,29 @@ class TakenNames {
 	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
 	private readonly highest = new Map<string, bigint>();
 
-	constructor(names: Iterable<string>) {
-		for (const name of names) this.add(name);
+	// `keys` are the names taken, each as `key` gives it.
+	constructor(
+		keys: Iterable<string>,
+		private readonly key: (name: string) => string,
+	) {
+		for (const each of keys) this.addKey(each);
 	}
 
 	private raise(base: string, number: bigint) {
 		if (number > (this.highest.get(base) ?? 0n)) this.highest.set(base, number);
 	}
 
-	private add(name: string) {
-		this.raise(name, 1n);
-		const suffixed = /^([\s\S]*) (\d+)$/.exec(name);
+	private addKey(key: string) {
+		this.raise(key, 1n);
+		const suffixed = /^([\s\S]*) (\d+)$/.exec(key);
 		if (suffixed !== null)
 			this.raise(suffixed[1] ?? "", BigInt(suffixed[2] ?? 0));
 	}
 
 	/** Takes and returns the name `nextFreeName` gives for `base`. */
 	free(base: string): string {
-		const name = `${base} ${(this.highest.get(base) ?? 0n) + 1n}`;
-		this.add(name);
+		const name = `${base} ${(this.highest.get(this.key(base)) ?? 0n) + 1n}`;
+		this.addKey(this.key(name));
 		return name;
 	}
 }
@@ -510,7 +544,15 @@ class TakenNames {
  */
 export function planImport(
 	file: ComponentFile,
-	{ description, rows, series, references, held }: ImportTarget,
+	{
+		description,
+		rows,
+		series,
+		references,
+		held,
+		names: rule,
+		fieldProblem,
+	}: ImportTarget,
 	rename = false,
 ): ImportPlan | { problem: FileProblem } {
 	const mapped = mapColumns(
@@ -553,67 +595,81 @@ export function planImport(
 	);
 	const typeNamed = (text: string) =>
 		byLowerType.get(text.trim().toLowerCase());
+	const { key } = rule;
+	const heldKeys = new Set([...held].map(key));
 	const live = new Map<string, DraftRow>();
+	const ambiguous = new Set<string>();
 	const deleted = new Set<string>();
 	const givenUp = new Set<string>();
 	for (const row of rows) {
 		if (row.status === "deleted") {
-			deleted.add(row.body.name);
+			deleted.add(key(row.body.name));
 			continue;
 		}
-		live.set(row.body.name, row);
-		if (row.key !== row.body.name) givenUp.add(row.key);
+		if (live.has(key(row.body.name))) ambiguous.add(key(row.body.name));
+		live.set(key(row.body.name), row);
+		const given = givenName(row);
+		if (given !== undefined && given !== row.body.name) givenUp.add(key(given));
 	}
 	const nameAt = at(nameHeader);
 	const typeAt = typeHeader === undefined ? -1 : at(typeHeader);
 	const raws = file.rows.map((row) => row.cells[nameAt] ?? "");
-	const names = raws.map((raw) => unguardFormula(raw.trim()));
+	const names = raws.map((raw) => rule.stored(unguardFormula(rule.of(raw))));
 	const counts = new Map<string, number>();
-	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-	const taken = new TakenNames([
-		...held,
-		...live.keys(),
-		...deleted,
-		...givenUp,
-		...names,
-	]);
+	for (const name of names)
+		counts.set(key(name), (counts.get(key(name)) ?? 0) + 1);
+	const taken = new TakenNames(
+		[
+			...heldKeys,
+			...rows.flatMap((row) =>
+				[row.body.name, givenName(row)].flatMap((each) =>
+					each === undefined ? [] : [key(each)],
+				),
+			),
+			...names.map(key),
+		],
+		key,
+	);
 	const landed = file.rows.map((fileRow, index) => {
 		const fileName = names[index] ?? "";
 		let name = fileName;
 		const raw = raws[index] ?? "";
 		const reasons: Reason[] = [];
 		const warnings: Reason[] =
-			raw.trim() !== raw && name !== "" ? [{ kind: "trimmed" }] : [];
+			rule.of(raw) !== raw && name !== "" ? [{ kind: "trimmed" }] : [];
 		if (name === "") reasons.push({ kind: "no-name" });
-		else if (name === "." || name === "..") reasons.push({ kind: "bad-name" });
-		else if ((counts.get(name) ?? 0) > 1) reasons.push({ kind: "twice" });
+		else if (rule.refused(name)) reasons.push({ kind: "bad-name" });
+		else if ((counts.get(key(name)) ?? 0) > 1) reasons.push({ kind: "twice" });
 		const named = unguardFormula((fileRow.cells[typeAt] ?? "").trim());
 		if (named !== "" && named !== description.component_type) {
 			reasons.push({ kind: "other-type" });
 		}
-		let target = reasons.length > 0 ? undefined : live.get(name);
+		let target = reasons.length > 0 ? undefined : live.get(key(name));
 		const clash =
-			!deleted.has(name) &&
-			(live.has(name) || givenUp.has(name) || held.has(name));
+			!deleted.has(key(name)) &&
+			(live.has(key(name)) ||
+				givenUp.has(key(name)) ||
+				heldKeys.has(key(name)));
 		// A name held only by another entry, such as a deletion, is refused, not renamed.
 		if (
 			rename &&
 			clash &&
 			reasons.length === 0 &&
-			(target !== undefined || givenUp.has(name))
+			(target !== undefined || givenUp.has(key(name)))
 		) {
 			name = taken.free(name);
 			target = undefined;
 		}
-		if (reasons.length === 0 && deleted.has(name)) {
+		if (target !== undefined && ambiguous.has(key(name))) {
+			reasons.push({ kind: "ambiguous" });
+			target = undefined;
+		}
+		const free = target === undefined && reasons.length === 0;
+		if (reasons.length === 0 && deleted.has(key(name))) {
 			reasons.push({ kind: "deleted" });
-		} else if (
-			target === undefined &&
-			reasons.length === 0 &&
-			givenUp.has(name)
-		) {
+		} else if (free && givenUp.has(key(name))) {
 			reasons.push({ kind: "renamed" });
-		} else if (target === undefined && reasons.length === 0 && held.has(name)) {
+		} else if (free && heldKeys.has(key(name))) {
 			reasons.push({ kind: "held" });
 		}
 		return { fileRow, name, fileName, clash, target, reasons, warnings };
@@ -639,6 +695,7 @@ export function planImport(
 			const values: Record<string, unknown> = {};
 			const read: Record<string, unknown> = {};
 			const seriesKept: string[] = [];
+			const refusals: Record<string, string> = {};
 			const row = fileRow.row;
 			const own: Lean[] = [];
 			leans.push(own);
@@ -655,11 +712,17 @@ export function planImport(
 					reasons,
 					warnings,
 					seriesKept,
+					refusals,
 				};
 			}
 			const refused = new Set<string>();
 			for (const { header, field: each, index } of fields) {
-				const cell = readCell(each, fileRow.cells[index] ?? "", file.delimiter);
+				const cell = readCell(
+					each,
+					fileRow.cells[index] ?? "",
+					file.delimiter,
+					isExpressionField(description.url_token, each.name),
+				);
 				if (cell === "skip") continue;
 				if (cell === "series") {
 					seriesKept.push(each.name);
@@ -678,13 +741,23 @@ export function planImport(
 					continue;
 				}
 				const { value } = cell;
-				read[each.name] = value;
 				const current = target?.body[each.name];
 				const unchanged =
 					target !== undefined && isSet(target.body, each.name)
 						? sameValue(value, current)
 						: sameValue(value, each.default) &&
 							(target !== undefined || each.required !== true);
+				const problem =
+					!unchanged && typeof value === "string"
+						? fieldProblem?.(each.name, value)
+						: undefined;
+				if (problem !== undefined) {
+					reasons.push({ kind: "invalid", header, field: each.name });
+					refusals[each.name] = problem;
+					refused.add(each.name);
+					continue;
+				}
+				read[each.name] = value;
 				if (unchanged) continue;
 				values[each.name] = value;
 				const allowed =
@@ -780,11 +853,12 @@ export function planImport(
 				reasons,
 				warnings,
 				seriesKept,
+				refusals,
 			};
 		},
 	);
 	dropStrandedLeans(planned, leans);
-	const inFile = new Set(names);
+	const inFile = new Set(names.map(key));
 	return {
 		rows: planned,
 		fields: fields.map(({ field }) => field),

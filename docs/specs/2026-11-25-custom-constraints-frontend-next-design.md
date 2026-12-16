@@ -37,7 +37,7 @@ The design prototype predates custom constraints and draws none of this. The scr
 - `frontend-sdk/`: regenerated.
 - `frontend-next/src/features/expressions/` (new layer, with its `biome.json` override): the expression editor, reusable by the statistics epic.
 - `frontend-next/src/features/constraints/` (new layer): the grid, the panel, the results columns.
-- `frontend-next/src/features/drafts/`: the record's `constraints` field, the save routes, the change list, Undo, Discard, Re-apply, refusals that point at a constraint.
+- `frontend-next/src/features/drafts/`: the record's `constraints` field, the save routes, the change list, Undo, Discard, Move changes, refusals that point at a constraint.
 - `frontend-next/src/features/components/`: the type list's entry; the Global constraints table's results (decision 7).
 - `frontend-next/src/features/networks/constraints-card.tsx`: names only, the ⓘ, the links.
 
@@ -49,7 +49,7 @@ The design prototype predates custom constraints and draws none of this. The scr
 | A constraint with an error refuses the whole batch, located at the constraint | backend route test |
 | The check against a draft knows a component the draft adds | backend route test on `constraints:check` |
 | Add, edit and delete a constraint in a draft, save it as one version | frontend-next page test, Components tab |
-| Undo and Discard a constraint change; Re-apply onto a version that deleted the edited constraint lists the conflict | frontend-next page test |
+| Undo and Discard a constraint change; Move changes onto a version that deleted the edited constraint lists the conflict | frontend-next page test |
 | An error keeps Apply to draft off; a warning does not | frontend-next page test, the panel |
 | A long expression keeps the row one line high, and a hover shows it whole | frontend-next page test |
 | With Results on: values for a solved version, a per-cell constraint, a mixed-integer solve | frontend-next page test |

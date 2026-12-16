@@ -13,6 +13,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { editorPopupClass } from "@/components/data-grid";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -109,6 +110,21 @@ function solved(
 		status: "succeeded",
 		results: results(globals),
 	});
+	showMu();
+}
+
+function hideMu() {
+	localStorage.setItem(
+		"conductor.columns.pypsa/global_constraints",
+		JSON.stringify(["type", "constant"]),
+	);
+}
+
+function showMu() {
+	localStorage.setItem(
+		"conductor.columns.pypsa/global_constraints",
+		JSON.stringify(["type", "constant", "mu"]),
+	);
 }
 
 const downloads = captureDownloads();
@@ -155,7 +171,7 @@ async function exportCounts() {
 	return counts;
 }
 
-test("with Results on, the Global constraints table shows each one's value, slack and binding beside mu", async () => {
+test("on a solved version, the Global constraints table shows each one's value, slack and binding beside mu", async () => {
 	// Arrange
 	solved();
 
@@ -163,7 +179,6 @@ test("with Results on, the Global constraints table shows each one's value, slac
 	await open();
 
 	// Assert
-	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	await waitFor(() =>
 		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
 	);
@@ -174,20 +189,72 @@ test("with Results on, the Global constraints table shows each one's value, slac
 	expect(await exportCounts()).toEqual(["7", "7"]);
 });
 
-test("turning Results off hides value, slack and binding with mu, and the Not applied badge", async () => {
+test("the Global constraints results cells and mu carry the output fill and the inputs and headers do not", async () => {
 	// Arrange
 	solved();
-	await open();
-	await within(cell("gas_cap", "name")).findByText("Not applied");
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	await open();
 
 	// Assert
 	await waitFor(() =>
-		expect(leafColumns()).toEqual(["name", "type", "constant"]),
+		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
 	);
-	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
+	for (const column of ["mu", ...RESULTS]) {
+		expect(cell("co2_limit", column)).toHaveClass("data-grid-output");
+	}
+	expect(cell("co2_limit", "constant")).not.toHaveClass("data-grid-output");
+	for (const header of screen.getAllByRole("columnheader")) {
+		expect(header).not.toHaveClass("data-grid-output");
+	}
+});
+
+test("the View menu counts value, slack and binding beside mu under Results, as Export does", async () => {
+	// Arrange
+	solved();
+	localStorage.clear();
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"button",
+			{ name: /^View/ },
+		),
+	);
+	const results = within(await screen.findByRole("menu")).getByRole(
+		"menuitemcheckbox",
+		{ name: /^Results/ },
+	);
+	expect(results).toHaveAccessibleName("Results, 5 columns");
+
+	// Act
+	await userEvent.click(results);
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+	expect(await exportCounts()).toEqual(["5", "7"]);
+});
+
+test("Default on a solved version shows mu and its figures, and the Not applied badge", async () => {
+	// Arrange
+	solved();
+	localStorage.clear();
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
+	);
+	expect(leafColumns()).toEqual(["name", "type", "constant", "mu", ...RESULTS]);
+	expect(screen.getByRole("button", { name: /^Columns/ })).toHaveAccessibleName(
+		"Columns: Default",
+	);
+	expect(
+		await within(cell("gas_cap", "name")).findByText("Not applied"),
+	).toBeVisible();
 });
 
 test("hiding mu hides value, slack and binding with it, and the shown-columns export leaves them out", async () => {
@@ -195,7 +262,7 @@ test("hiding mu hides value, slack and binding with it, and the shown-columns ex
 	solved();
 	await open();
 	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -294,6 +361,7 @@ test("the Global constraints table reads the results of the rows' solved version
 		currentVersion: "v8",
 		resultsRunId: null,
 	});
+	showMu();
 	server.use(
 		getGetNetworkResultsMockHandler(({ request }) => {
 			reads.push(new URL(request.url));
@@ -313,7 +381,7 @@ test("the Global constraints table reads the results of the rows' solved version
 	);
 });
 
-test("a version no solve wrote reads no results, and on shows value, slack and binding empty", async () => {
+test("a version no solve wrote reads no results and lists no mu, though a column choice names it", async () => {
 	// Arrange
 	const reads: URL[] = [];
 	arrange({
@@ -321,21 +389,20 @@ test("a version no solve wrote reads no results, and on shows value, slack and b
 		rows: { global_constraints: ROWS },
 		resultsRunId: "r1",
 	});
+	showMu();
 	server.use(
 		getGetNetworkResultsMockHandler(({ request }) => {
 			reads.push(new URL(request.url));
 			return results([APPLIED]);
 		}),
 	);
-	const { queryClient } = await open();
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	const { queryClient } = await open();
 
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	expect(figures("co2_limit")).toEqual(["—", "—", "—", "—"]);
+	expect(leafColumns()).toEqual(["name", "type", "constant"]);
 	expect(reads).toEqual([]);
 });
 
@@ -385,6 +452,10 @@ test("a global constraint a draft's rename reaches keeps its results, as mu does
 		],
 		rows: ROWS.map((row, at) => ({ ...row, bus: at === 0 ? "Z1" : "Z2" })),
 	});
+	localStorage.setItem(
+		"conductor.columns.pypsa/global_constraints",
+		JSON.stringify(["type", "constant", "mu", "bus"]),
+	);
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
 		entries: [
@@ -455,6 +526,65 @@ test("Export waits while the results are read", async () => {
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
+test("Export does not wait for the results read while mu and its figures are hidden", async () => {
+	// Arrange
+	solved();
+	hideMu();
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await delay("infinite");
+			return results([APPLIED]);
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(leafColumns()).toEqual(["name", "type", "constant"]);
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+});
+
+test("with mu hidden, CSV (all columns) waits for the results read and then holds them, while CSV (shown columns) does not wait", async () => {
+	// Arrange
+	solved();
+	hideMu();
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await held;
+			return results([APPLIED, NOT_APPLIED]);
+		}),
+	);
+	await open();
+	const exportButton = screen.getByRole("button", { name: "Export" });
+	await waitFor(() => expect(exportButton).toBeEnabled());
+	await userEvent.click(exportButton);
+	const menu = within(await screen.findByRole("menu"));
+	const all = menu.getByRole("menuitem", { name: /^CSV \(all columns\)/ });
+	expect(all).toHaveAttribute("aria-disabled", "true");
+	expect(
+		menu.getByRole("menuitem", { name: /^CSV \(shown columns\)/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+
+	// Act
+	release();
+	await waitFor(() => expect(all).not.toHaveAttribute("aria-disabled", "true"));
+	await userEvent.click(all);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split(/\r?\n/).slice(0, 2)).toEqual([
+		'"name","type","constant","mu","value","slack","binding"',
+		'"co2_limit","primary_energy","20","-82.4","18.2","0","1"',
+	]);
+});
+
 test("Export waits while a read that failed after one that answered is tried again", async () => {
 	// Arrange
 	solved();
@@ -483,7 +613,7 @@ test("Export waits while a read that failed after one that answered is tried aga
 			},
 		);
 	});
-	await act(() => reread());
+	await act(async () => reread());
 	await screen.findByRole("alert");
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
@@ -535,11 +665,12 @@ test("an earlier version no solve wrote says which version before it holds resul
 	await screen.findByTestId(gridTestId.cell("co2_limit", "name"));
 
 	// Assert
-	const banner = await screen.findByRole("status");
+	const link = await screen.findByRole("link", { name: "Open v7" });
+	const banner = link.closest<HTMLElement>("[role=status]") as HTMLElement;
 	expect(banner).toHaveTextContent(
 		"Results are for v7, the last version with results. v8 has not been solved.",
 	);
-	expect(within(banner).getByRole("link", { name: "Open v7" })).toHaveAttribute(
+	expect(link).toHaveAttribute(
 		"href",
 		`${NETWORK}/versions/v7/components/global_constraints`,
 	);
@@ -585,7 +716,7 @@ test("Export waits while the results read waits for the connection", async () =>
 	);
 });
 
-test("a version whose solve no longer reads as succeeded shows none of the results it read before", async () => {
+test("a version whose solve no longer reads as succeeded drops mu, its results and the Not applied badge", async () => {
 	// Arrange
 	solved();
 	const { queryClient } = await open();
@@ -600,16 +731,204 @@ test("a version whose solve no longer reads as succeeded shows none of the resul
 		status: "succeeded",
 		results: results([APPLIED, NOT_APPLIED]),
 	});
-	await act(() => queryClient.invalidateQueries());
-	await waitFor(() =>
-		expect(screen.getByRole("switch", { name: "Results" })).not.toBeChecked(),
-	);
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
-	expect(figures("co2_limit").slice(1)).toEqual(["—", "—", "—"]);
+	await waitFor(() =>
+		expect(leafColumns()).toEqual(["name", "type", "constant"]),
+	);
 	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
 });
+
+const filteredOn = (
+	figure = "binding",
+	filter: object = { notKind: ["empty"] },
+) =>
+	`${PAGE}?filter=${encodeURIComponent(JSON.stringify({ [`result:${figure}`]: filter }))}`;
+
+test("the address's filter on slack hides nothing until the results are read, then a constraint not applied", async () => {
+	// Arrange
+	solved();
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await held;
+			return results([APPLIED, NOT_APPLIED]);
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: filteredOn("slack", { is: "zero" }),
+	});
+	await screen.findByRole("button", { name: "Remove the slack filter" });
+	expect(
+		await screen.findByTestId(gridTestId.cell("gas_cap", "name")),
+	).toBeVisible();
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("gas_cap", "name"))).toBeNull(),
+	);
+	expect(cell("co2_limit", "name")).toBeVisible();
+});
+
+test("the address's filter on binding reads a constraint not applied as Empty", async () => {
+	// Arrange
+	solved();
+
+	// Act
+	await renderWithRouter({ initialLocation: filteredOn() });
+
+	// Assert
+	await waitFor(() => {
+		expect(cell("co2_limit", "name")).toBeVisible();
+		expect(screen.queryByTestId(gridTestId.cell("gas_cap", "name"))).toBeNull();
+	});
+	expect(
+		screen.getByRole("button", { name: /^Remove the binding/ }),
+	).toBeVisible();
+});
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+])(
+	"the address's filter on %s stays and hides nothing when the results cannot be read",
+	async (figure, filter) => {
+		// Arrange
+		solved();
+		server.use(
+			getGetNetworkResultsMockHandler(() => {
+				throw HttpResponse.json(
+					{
+						type: "/problems/internal-error",
+						title: "Failed",
+						status: 500,
+						detail: "The store is down.",
+					},
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}),
+		);
+
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: filteredOn(figure, filter),
+		});
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Results could not be read. The store is down.",
+		);
+
+		// Act
+		// The grid filters its rows after the alert shows, and has done so once it sorts.
+		const header = screen.getByRole("columnheader", { name: /^name/i });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+
+		// Assert
+		// Not the grid's live region, which can say so while the grid starts.
+		expect(
+			screen.queryByText("No matching rows", { selector: "span" }),
+		).toBeNull();
+		expect(cell("co2_limit", "name")).toBeVisible();
+		expect(cell("gas_cap", "name")).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: `Remove the ${figure} filter` }),
+		).toBeVisible();
+		expect(router.history.location.href).toBe(filteredOn(figure, filter));
+	},
+);
+
+test.each([
+	["binding", { notKind: ["empty"] }],
+	["slack", { min: 0 }],
+	["value", { is: "not_zero" }],
+])(
+	"the address's filter on %s is dropped from a version with no solve",
+	async (figure, filter) => {
+		// Arrange
+		arrange({
+			fields: { global_constraints: FIELDS },
+			rows: { global_constraints: ROWS },
+		});
+
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: filteredOn(figure, filter),
+		});
+
+		// Assert
+		await waitFor(() => {
+			expect(cell("co2_limit", "name")).toBeVisible();
+			expect(cell("gas_cap", "name")).toBeVisible();
+		});
+		expect(router.history.location.search).toBe("");
+	},
+);
+
+test.each([
+	["shown", showMu],
+	["hidden by the view", hideMu],
+])(
+	"the address's filter on binding, with mu %s, hides nothing and survives a reveal until the results are read",
+	async (_, choose) => {
+		// Arrange
+		solved();
+		choose();
+		let answer = () => {};
+		const held = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		server.use(
+			getGetNetworkResultsMockHandler(async () => {
+				await held;
+				return results([APPLIED, NOT_APPLIED]);
+			}),
+		);
+		const path = filteredOn();
+		const { router } = await renderWithRouter({ initialLocation: path });
+		await screen.findByRole("button", { name: /^Remove the binding/ });
+
+		// Act
+		act(() =>
+			useSaveVersion.getState().goTo({
+				project: "gb",
+				name: "zonal",
+				type: "global_constraints",
+				key: "co2_limit",
+				field: "name",
+			}),
+		);
+
+		// Assert
+		await waitFor(() => expect(cell("co2_limit", "name")).toHaveFocus());
+		expect(router.history.location.href).toBe(path);
+
+		// Act
+		answer();
+
+		// Assert
+		await waitFor(() => {
+			expect(cell("co2_limit", "name")).toBeVisible();
+			expect(
+				screen.queryByTestId(gridTestId.cell("gas_cap", "name")),
+			).toBeNull();
+		});
+		expect(router.history.location.href).toBe(path);
+	},
+);

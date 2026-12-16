@@ -348,6 +348,68 @@ test("Whole period is disabled while no window is set", async () => {
 	).toBe(true);
 });
 
+test("a chart with a window of its own to return to offers it in place of the whole period", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(
+		{ offset: 2, length: 10 },
+		{ offset: 6, length: 12 },
+	);
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Page window" }));
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 6, length: 12 });
+	expect(screen.queryByRole("button", { name: "Whole period" })).toBeNull();
+});
+
+test("a chart with a window to return to still widens to the whole period when it is picked", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(
+		{ offset: 2, length: 10 },
+		{ offset: 6, length: 12 },
+	);
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setWindow("2011-01-01T00:00", "2011-01-02T23:00");
+
+	// Assert
+	expect(store.getState().window).toBeNull();
+});
+
+test("a chart widened to the whole period away from its window to return to can still go back to it", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(null, { offset: 6, length: 12 });
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	expect(screen.getByRole("button", { name: "Reset zoom" })).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Page window" }));
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 6, length: 12 });
+});
+
 test("a chart over groups has no time window", () => {
 	// Act
 	renderChart({
@@ -557,7 +619,33 @@ test("To in an hour the clocks repeat ends on its second run", async () => {
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 9 });
 });
 
-test("a pie over time gives each entry's share of the window", async () => {
+test.each(["pie", "treemap"] as const)(
+	"a %s over time gives each entry's share of the window",
+	async (type) => {
+		// Arrange
+		const gas = {
+			label: "Gas",
+			colour: "#e8833a",
+			values: Array.from({ length: COUNT }, (_, index) =>
+				index < 24 ? 1000 : 0,
+			),
+			negative: Array.from({ length: COUNT }, () => 0),
+		};
+		renderChart({ type, entries: [WIND, gas] });
+		await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+		// Act
+		setWindow("2011-01-02T00:00", "2011-01-02T23:00");
+
+		// Assert
+		expect(
+			screen.getByRole("button", { name: "Wind", description: "100%" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("slider", { name: /start/i })).toBeInTheDocument();
+	},
+);
+
+test("a treemap over time re-tiles for the window", async () => {
 	// Arrange
 	const gas = {
 		label: "Gas",
@@ -567,17 +655,22 @@ test("a pie over time gives each entry's share of the window", async () => {
 		),
 		negative: Array.from({ length: COUNT }, () => 0),
 	};
-	renderChart({ type: "pie", entries: [WIND, gas] });
+	const { container } = renderChart({ type: "treemap", entries: [WIND, gas] });
+	expect(container.querySelectorAll(`rect[fill="${gas.colour}"]`)).toHaveLength(
+		1,
+	);
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
 	setWindow("2011-01-02T00:00", "2011-01-02T23:00");
 
 	// Assert
+	expect(container.querySelectorAll(`rect[fill="${gas.colour}"]`)).toHaveLength(
+		0,
+	);
 	expect(
-		screen.getByRole("button", { name: "Wind", description: "100%" }),
-	).toBeInTheDocument();
-	expect(screen.getByRole("slider", { name: /start/i })).toBeInTheDocument();
+		screen.getByText("100%", { selector: "[aria-hidden] > span" }),
+	).toBeVisible();
 });
 
 test("a time window control placed beside a chart under one store sets the chart's window", async () => {

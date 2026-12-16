@@ -13,6 +13,11 @@ from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 
 
+def _read_nothing_held() -> int:
+    """The held memory of a process no limit applies to."""
+    return 0
+
+
 @dataclass(frozen=True)
 class SolveLimits:
     """How much memory a solve may use on this machine, and where it puts what does not
@@ -26,12 +31,17 @@ class SolveLimits:
     memory_limit_bytes: int
     spill_directory: Path
     solve_memory_limit_bytes: int | None = None
-    """What the whole solve process may use, ``None`` for no limit. A solver compares its
-    size estimate with it."""
+    """What the whole process may use, ``None`` for no limit. A solver compares its size
+    estimate with it."""
 
     visible_memory_bytes: int | None = None
     """The memory of the machine, or of its container. A solver with no limit compares its
     size estimate with it."""
+
+    read_held_memory_bytes: Callable[[], int] = field(default=_read_nothing_held)
+    """What the process holds already, above what it held when its limit applied. A solver
+    that works in parts takes it off the budget of each part. The process that applies the
+    limit owns the reader, so a process with no limit answers nothing held."""
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0
@@ -54,6 +64,10 @@ class SolverDependencies:
     log_poll_seconds: float = DEFAULT_LOG_POLL_SECONDS
     """How often a solver that collects its output passes the new lines to
     ``SolveRequest.log``."""
+
+    gurobi_licence_file: Path | None = None
+    """The Gurobi licence file this process published for ``gurobipy``, and ``None`` when
+    it published none, in which case Gurobi is not offered."""
 
 
 class SolverLog(Protocol):
@@ -163,7 +177,8 @@ class MeasuresRequest:
     """Work out measures of a network that was solved before, without solving it again."""
 
     solve_id: str
-    """Names the work as ``SolveRequest.solve_id`` does; ``tz_ps_runner`` passes the run id."""
+    """Names the work as ``SolveRequest.solve_id`` does; ``tz_ps_runner`` passes the measures
+    work id ``build_measures_work_id`` makes from the network key and the version."""
 
     measures: frozenset[str]
     """The names to compute, each one the framework declares."""
@@ -265,6 +280,9 @@ class Solver(Protocol):
 
         Raise ``TransientSolveError(detail)`` when the failure is environmental and a
         retry may succeed. Anything else is treated as permanent.
+
+        A solver that runs the solve elsewhere raises ``SolveStoppedError`` when the stop
+        of this process ends it. A caller must let it pass, and record no outcome for it.
         """
         ...
 
@@ -276,8 +294,8 @@ class SolveOptionsBuilder(Protocol):
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """``declared`` narrowed to what this machine can honour, such as the solvers
-        licensed there. Called per request, so it must read the machine once, at creation,
-        never here."""
+        licensed there. Called per request, so it must read the machine once, at creation. It
+        may check whether a path it already holds exists, and it must not probe a solver."""
         ...
 
 
@@ -293,6 +311,13 @@ so nothing about the machine travels with a solve call.
 @runtime_checkable
 class MeasuresWriter(Protocol):
     """A solver that can work out measures of a network it solved before."""
+
+    @property
+    def measures_revision(self) -> str:
+        """Changed whenever how this solver works out a measure changes, so the measures
+        backfill tries again each measure it could not work out under another. Empty only
+        for a solver that cannot work out measures, which the backfill then leaves out."""
+        ...
 
     def write_measures(self, request: MeasuresRequest) -> None:
         """Compute ``request.measures`` off the solved network the handover's topology and

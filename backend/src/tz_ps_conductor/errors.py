@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -30,6 +31,9 @@ class InvalidComponentAttributesError(ConductorError):
         self.failures = failures
 
 
+class SourceNameRefusedError(ConductorError): ...
+
+
 class DuplicateComponentError(ConductorError): ...
 
 
@@ -45,9 +49,43 @@ class ComponentNotFoundError(ConductorError): ...
 class SeriesNotFoundError(ConductorError): ...
 
 
+class SeriesTimestepsMismatchError(ConductorError):
+    """The two versions lack a common time axis for a series value comparison."""
+
+
 class SeriesValuesNotReadError(ConductorError):
     """Raised when a network read without its series' values is asked for one, or for a save
     that would need one."""
+
+
+class ComponentsNotReadError(ConductorError):
+    """Raised for a save that would need a component the network did not read: it holds part
+    of the network, so it cannot say what a removal would leave naming nothing."""
+
+
+class ComponentEditRefusedError(ConductorError):
+    """Raised for a batch of component edits that was refused, carrying what refused it.
+
+    ``edit_index`` names the edit that was refused, for a refusal that belongs to one.
+    ``written_by`` names the edit that wrote each component, for a refusal that belongs to
+    the network as a whole, so a caller can report each problem against the edit that
+    caused it. A caller reads ``cause`` for the refusal itself, and reports it as it would
+    report that error from any other call.
+    """
+
+    def __init__(
+        self,
+        cause: Exception,
+        *,
+        edit_index: int | None = None,
+        written_by: Mapping[tuple[str, str], int] | None = None,
+        read_version_id: str | None = None,
+    ) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.edit_index = edit_index
+        self.written_by: Mapping[tuple[str, str], int] = {} if written_by is None else written_by
+        self.read_version_id = read_version_id
 
 
 _SERIES_NAMED_IN_A_MESSAGE = 5
@@ -108,6 +146,57 @@ class MalformedSeriesChangeError(ConductorError):
         self.key = key
 
 
+class SeriesFileRefusedError(ConductorError):
+    """The message names the file by its name alone, never the folder it was read from."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"the series file {path.name!r} cannot be written: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+class UnreadableSeriesFileError(SeriesFileRefusedError): ...
+
+
+class SeriesFileTimestepsMismatchError(SeriesFileRefusedError): ...
+
+
+class SeriesFileNotANumberError(SeriesFileRefusedError): ...
+
+
+class SeriesFileComponentNotFoundError(SeriesFileRefusedError): ...
+
+
+class SeriesFileRepeatedComponentError(SeriesFileRefusedError): ...
+
+
+class ComponentFileRefusedError(ConductorError):
+    """The message names the file by its name alone, never the folder it was read from."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"the component file {path.name!r} cannot be read: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+class UnreadableComponentFileError(ComponentFileRefusedError): ...
+
+
+class ComponentFileNameMissingError(ComponentFileRefusedError): ...
+
+
+class ComponentFileUnknownAttributeError(ComponentFileRefusedError): ...
+
+
+class ComponentFileRepeatedColumnError(ComponentFileRefusedError): ...
+
+
+class ComponentFileRepeatedNameError(ComponentFileRefusedError): ...
+
+
+class ComponentFileInvalidCellError(ComponentFileRefusedError): ...
+
+
 class NetworkNotSolvedError(ConductorError):
     """No version of this network holds the results that were asked for.
 
@@ -160,6 +249,14 @@ class UnknownExportFormatError(ConductorError):
         self.framework = framework
 
 
+class NoResultsFormatError(ConductorError):
+    def __init__(self, framework: str) -> None:
+        super().__init__(
+            f"this server has no file format that holds the results of a {framework} network"
+        )
+        self.framework = framework
+
+
 class ExportNotSucceededError(ConductorError):
     def __init__(self, export_id: str, status: str) -> None:
         super().__init__(f"export {export_id!r} is {status}, so it has no file")
@@ -205,16 +302,6 @@ class StorageRootInUseError(ConductorError):
         self.root = root
 
 
-class StorageRootNotMovedError(ConductorError):
-    """The old default root stays where it was, whole. The message says when its config
-    file was already rewritten to name the new root."""
-
-    def __init__(self, root: Path, reason: str) -> None:
-        super().__init__(f"the storage root {root} was not moved: {reason}")
-        self.root = root
-        self.reason = reason
-
-
 class MeasuresNotWorkedOutError(ConductorError):
     def __init__(self, framework: str) -> None:
         super().__init__(f"the {framework} solver cannot work out the measures of a run")
@@ -236,6 +323,10 @@ class RunValuesNotHeldError(ConductorError): ...
 class QueryTooLargeError(ConductorError): ...
 
 
+class ReadBudgetFullError(ConductorError):
+    """The bytes a read asked for are not free, and the caller cannot wait for them."""
+
+
 class InvalidValueQueryError(ConductorError):
     """A query the body's schema admits and the network refuses, such as a key its
     components do not hold. ``field`` is the body field at fault."""
@@ -246,8 +337,40 @@ class InvalidValueQueryError(ConductorError):
 
 
 class InvalidFormulaError(ConductorError):
-    """A formula the expression language refuses, sent as a query's ``expression``."""
+    """A formula the expression language refuses. ``field`` is the body field that sent
+    it."""
 
-    def __init__(self, problems: tuple[ConstraintProblem, ...]) -> None:
+    def __init__(self, problems: tuple[ConstraintProblem, ...], field: str = "expression") -> None:
         super().__init__(problems[0].message)
         self.problems = problems
+        self.field = field
+
+
+class ViewNotFoundError(ConductorError):
+    def __init__(self, view_id: str) -> None:
+        super().__init__(f"the network has no view {view_id!r}")
+
+
+class ViewAlreadyExistsError(ConductorError):
+    def __init__(self, name: str) -> None:
+        super().__init__(f"the network already has a view named {name!r}")
+
+
+class ViewTooLargeError(ConductorError):
+    def __init__(self, size: int, maximum: int) -> None:
+        super().__init__(f"the view holds {size} bytes as stored, over the {maximum} a view may")
+
+
+class TooManyViewsError(ConductorError):
+    def __init__(self, maximum: int) -> None:
+        super().__init__(f"a network holds at most {maximum} views")
+
+
+class LastViewError(ConductorError):
+    def __init__(self, view_id: str) -> None:
+        super().__init__(f"the view {view_id!r} is the network's only one, and a network keeps one")
+
+
+class ViewOrderMismatchError(ConductorError):
+    def __init__(self, held: int) -> None:
+        super().__init__(f"the order must name each of the network's {held} view(s) once")

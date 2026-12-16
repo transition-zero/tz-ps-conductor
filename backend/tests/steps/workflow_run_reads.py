@@ -4,6 +4,7 @@ the run id of each run that a scenario names in ``workflow_run_reads_context``."
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ from typing import Any, Final
 from uuid import uuid4
 
 import pytest
+from pydantic import JsonValue
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRequest, WorkflowRunStatus
 
@@ -67,8 +69,9 @@ def _build_run_url(context: WorkflowRunReadsContext, label: str) -> str:
     return f"/api/workflow-runs/{_get_run_id(context, label)}"
 
 
-def _build_step(row: dict[str, str]) -> StepRecord:
+def _build_step(context: WorkflowRunReadsContext, row: dict[str, str]) -> StepRecord:
     status = StepStatus(row["status"])
+    reused_from = row.get("reused_from_run_id", "")
     return StepRecord(
         step_key=row["step_key"],
         status=status,
@@ -77,7 +80,15 @@ def _build_step(row: dict[str, str]) -> StepRecord:
         error_type=row["error_type"] or None,
         error_message=row["error_message"] or None,
         detail=row["detail"] or None,
+        item=_read_item(row),
+        reused_from_run_id=_get_run_id(context, reused_from) if reused_from else None,
     )
+
+
+def _read_item(row: dict[str, str]) -> JsonValue:
+    """An empty or absent cell is no item."""
+    text = row.get("item", "")
+    return json.loads(text) if text else None
 
 
 def _read_rows(datatable: list[list[str]]) -> list[dict[str, str]]:
@@ -131,7 +142,11 @@ def _(
 
 @given(parsers.parse('a cancel of workflow run "{label}" is requested'))
 def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str) -> None:
-    get_workflow_run_store().record_cancel_request(_get_run_id(workflow_run_reads_context, label))
+    # since=0.0 treats any beat as live, so the cancel marks the run of this test's writer
+    # rather than ending it.
+    get_workflow_run_store().record_cancel(
+        _get_run_id(workflow_run_reads_context, label), since=0.0
+    )
 
 
 @given(parsers.parse('workflow run "{label}" records these steps'))
@@ -141,7 +156,7 @@ def _(
     label: str,
     datatable: list[list[str]],
 ) -> None:
-    steps = [_build_step(row) for row in _read_rows(datatable)]
+    steps = [_build_step(workflow_run_reads_context, row) for row in _read_rows(datatable)]
     get_workflow_run_store().record_steps(_get_run_id(workflow_run_reads_context, label), steps)
 
 
@@ -322,6 +337,26 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     listed = [
         {"step_key": step["step_key"], "status": step["status"], "detail": step["detail"] or ""}
+        for step in _body(lifecycle_context)["items"]
+    ]
+    assert listed == _read_rows(datatable), listed
+
+
+@then("the step listing reads the item and the earlier run of each step")
+def _(
+    lifecycle_context: LifecycleContext,
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    datatable: list[list[str]],
+) -> None:
+    labels = {run_id: label for label, run_id in workflow_run_reads_context.run_ids.items()}
+    listed = [
+        {
+            "step_key": step["step_key"],
+            "item": "" if step["item"] is None else json.dumps(step["item"]),
+            "reused from": (
+                "" if step["reused_from_run_id"] is None else labels[step["reused_from_run_id"]]
+            ),
+        }
         for step in _body(lifecycle_context)["items"]
     ]
     assert listed == _read_rows(datatable), listed

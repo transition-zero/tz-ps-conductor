@@ -8,6 +8,8 @@ from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
 LOOP_INPUT_NAME: Final = "loop_input"
 
+LOOP_ITEM_NAME: Final = "loop_item"
+
 CURRENT_PASS_NAME: Final = "current_pass"
 
 # The method and the field of LoopPass that a loop test reads.
@@ -18,8 +20,14 @@ ABS_NAME: Final = "abs"
 
 _PREVIOUS_PREFIX: Final = "previous_"
 
-# The keywords of Workflow.run, so a variable of one of these names could not be given.
-_RUN_KEYWORDS: Final = frozenset({"project", "solve_params"})
+# The parameters of Workflow.run and of StoredWorkflow.run, so a variable of one of these
+# names could not be given. A parameter added to either call belongs here too.
+_RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key", "up_to"})
+
+# The names the editor's own routes take under /projects/{project}/workflows/, so a
+# workflow of one of these names is one the editor can never open. A route added there
+# belongs here too.
+_EDITOR_ROUTE_NAMES: Final = frozenset({"new"})
 
 _OUTPUT_SUFFIX: Final = "_output"
 _PASS_SUFFIX: Final = "_pass"
@@ -33,6 +41,18 @@ def validate_workflow_name(name: str) -> str:
     return name
 
 
+def validate_stored_workflow_name(name: str) -> str:
+    """A name a workflow is stored under. The editor's route names are refused here and
+    not in ``validate_workflow_name``, which every parse of stored code runs: code written
+    under one of those names still reads back and still runs."""
+    validate_workflow_name(name)
+    if name in _EDITOR_ROUTE_NAMES:
+        raise ReservedNameError(
+            f"the workflow name {name!r} is kept for the editor's own route; choose another name"
+        )
+    return name
+
+
 def validate_step_id(step_id: str) -> str:
     return _validate_pattern("step id", step_id, _HYPHENATED, "raise-gas")
 
@@ -41,7 +61,7 @@ def validate_variable_name(name: str) -> str:
     _validate_pattern("variable name", name, _UNDERSCORED, "step_mw")
     _validate_not_keyword("variable name", name, name)
     if name in _RUN_KEYWORDS:
-        raise ReservedNameError(f"the variable name {name!r} is a keyword of Workflow.run")
+        raise ReservedNameError(f"the variable name {name!r} is a parameter of Workflow.run")
     return name
 
 

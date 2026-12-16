@@ -6,6 +6,7 @@ import { MapLegend } from "@/features/map/map-legend";
 import type { Network } from "@/features/map/network";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { track } from "@/features/product-tips/track";
 import { cn } from "@/lib/utils";
 import {
 	LocateFixedIcon,
@@ -15,6 +16,8 @@ import {
 	PlusIcon,
 } from "@/ui/icons";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
+
+const LAYOUT_ITEM = "h-7.5 px-3.5 text-foreground-secondary";
 
 export function MapControls({
 	network,
@@ -40,26 +43,38 @@ export function MapControls({
 	const { t } = useLingui();
 	return (
 		<div className="absolute start-3 top-3 z-10 flex gap-2">
-			<div className="rounded-xl border bg-card p-1 shadow-float">
+			<div className="rounded-xl border bg-raised p-1 shadow-float">
 				<ToggleGroup
 					aria-label={t`Layout`}
-					className="h-10 rounded-lg"
+					className="h-9 rounded-lg"
 					value={[split ? "split" : "map"]}
 					onValueChange={([next]) => {
 						if (next === undefined) return;
+						track("panel_toggled", {
+							panel: "map_table",
+							open: next === "split" ? "yes" : "no",
+						});
 						useMapLayout.setState({ split: next === "split" });
 						if (next === "split") onSplit();
 					}}
 				>
-					<ToggleGroupItem value="map" title={t`Map only`}>
+					<ToggleGroupItem
+						value="map"
+						title={t`Map only`}
+						className={LAYOUT_ITEM}
+					>
 						{t`Map`}
 					</ToggleGroupItem>
-					<ToggleGroupItem value="split" title={t`Map above, table below`}>
+					<ToggleGroupItem
+						value="split"
+						title={t`Map above, table below`}
+						className={LAYOUT_ITEM}
+					>
 						{t`Split`}
 					</ToggleGroupItem>
 				</ToggleGroup>
 			</div>
-			<div className="flex gap-1 rounded-xl border bg-card p-1 shadow-float">
+			<div className="flex gap-1 rounded-xl border bg-raised p-1 shadow-float">
 				<ShowOnMap
 					hidden={hidden}
 					onHiddenChange={onHiddenChange}
@@ -72,13 +87,17 @@ export function MapControls({
 					size="icon-lg"
 					label={full ? t`Exit full view` : t`Full view`}
 					aria-label={t`Full view`}
+					aria-pressed={full}
 					side="bottom"
 					container={container}
-					aria-hidden={full || undefined}
-					tabIndex={full ? -1 : undefined}
+					className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
 					onClick={onFull}
 				>
-					{full ? <Minimize2Icon /> : <Maximize2Icon />}
+					{full ? (
+						<Minimize2Icon className="size-3.75" />
+					) : (
+						<Maximize2Icon className="size-3.75" />
+					)}
 				</TooltipButton>
 			</div>
 		</div>
@@ -108,10 +127,11 @@ export function MapControlsZoom({
 					: "end-3 duration-400",
 			)}
 		>
-			<div className="pointer-events-auto flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
+			<div className="pointer-events-auto flex flex-col gap-0.5 rounded-xl border bg-raised p-1 shadow-float">
 				<TooltipButton
 					variant="ghost"
 					size="icon"
+					className="text-muted-foreground"
 					label={t`Zoom in`}
 					side="left"
 					container={container}
@@ -122,6 +142,7 @@ export function MapControlsZoom({
 				<TooltipButton
 					variant="ghost"
 					size="icon"
+					className="text-muted-foreground"
 					label={t`Zoom out`}
 					side="left"
 					container={container}
@@ -132,6 +153,7 @@ export function MapControlsZoom({
 				<TooltipButton
 					variant="ghost"
 					size="icon"
+					className="text-muted-foreground"
 					label={t`Fit to network`}
 					side="left"
 					container={container}

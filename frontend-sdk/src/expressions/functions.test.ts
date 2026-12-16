@@ -38,7 +38,12 @@ test.each(
 	),
 )("a call of %s with two arguments is refused as taking one value", (name) => {
 	// Act
-	const outcome = checkConstraint(`${name}(A.x, A.y) >= 1`, () => undefined);
+	const outcome = checkConstraint(
+		`${name}(A.x, A.y) >= 1`,
+		() => undefined,
+		() => undefined,
+		"PyPSA",
+	);
 
 	// Assert
 	expect(outcome).toEqual({

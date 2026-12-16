@@ -17,7 +17,7 @@ dependencies = [
 conductor = "tz_ps_demo_data:build_demo_project"
 
 [dependency-groups]
-dev = ["tz-ps-ports", "tz-ps-runner", "tz-ps-testing"]
+dev = ["numpy>=2", "tz-ps-ports", "tz-ps-runner", "tz-ps-testing"]
 
 [build-system]
 requires = ["hatchling"]

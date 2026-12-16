@@ -263,3 +263,14 @@ def test_a_claude_session_installs_the_git_hooks() -> None:
     # Assert
     commands = [command["command"] for entry in hooks for command in entry["hooks"]]
     assert commands == ['"$CLAUDE_PROJECT_DIR/scripts/install_git_hooks.sh"']
+
+
+def test_the_shared_claude_settings_load_no_plugin() -> None:
+    # Act
+    settings = json.loads(_SETTINGS.read_text(encoding="utf-8"))
+
+    # Assert
+    # An outside contributor cannot load the private plugin repository, so a maintainer
+    # installs it in their own user settings instead.
+    assert "extraKnownMarketplaces" not in settings
+    assert "enabledPlugins" not in settings

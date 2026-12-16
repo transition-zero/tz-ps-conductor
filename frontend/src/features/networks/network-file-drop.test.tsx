@@ -24,6 +24,7 @@ import {
 import { delay, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useNewProject } from "@/features/projects/use-new-project";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	createEvent,
@@ -45,7 +46,13 @@ const capabilities = (networkFiles: {
 	getGetCapabilitiesMockHandler({
 		network_history: { is_available: true, reason: "configured", detail: "" },
 		run_measures: { is_available: true, reason: "configured", detail: "" },
-		mcp_server: { is_available: false, reason: "configured", detail: "" },
+		workflow_runs: { is_available: true, reason: "configured", detail: "" },
+		mcp_server: {
+			is_available: false,
+			reason: "configured",
+			detail: "",
+			allows_deletes: false,
+		},
 		network_files: {
 			...networkFiles,
 			reason: "configured",
@@ -65,6 +72,7 @@ const capabilities = (networkFiles: {
 let current: NetworkImport;
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetImportResponseMock({
 		id: "imp-1",
 		project: "vn",
@@ -217,8 +225,11 @@ test("a .nc dropped on a project page opens New network on Import file with the 
 		"true",
 	);
 	expect(dialog.getByText("elec_s_256.nc")).toBeVisible();
-	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
-		"elec_s_256",
+	// The name waits on the project's networks, which the dialog reads itself.
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"elec_s_256",
+		),
 	);
 	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 		"gb",

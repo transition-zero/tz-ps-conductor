@@ -86,6 +86,24 @@ Feature: Exporting a network version to a file
     And network "seville" of "acme" holds the constraints "cap, share"
     And constraint "cap" of network "seville" of "acme" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
 
+  Scenario: A PyPSA export keeps the description and the derived values across a new import
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    And network "iberia" of "acme" is imported from "example_3.nc"
+    When network "iberia" of "acme" is described as "The Iberian grid"
+    Then the API answers 200
+    When the derived values of network "iberia" of "acme" are replaced with [{"name": "fleet", "expression": "sum(Generator.p_nom)", "unit": "MW", "description": "The whole fleet"}]
+    Then the API answers 200
+    When network "iberia" of "acme" is exported in format "pypsa-netcdf"
+    And the export is polled until it ends
+    And the export's file is downloaded
+    And the downloaded file is uploaded to project "acme" as network "seville"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "seville" of "acme" from file "iberia.nc"
+    When network "seville" of "acme" is fetched
+    Then the network reports description "The Iberian grid"
+    And the network reports the derived values [{"name": "fleet", "expression": "sum(Generator.p_nom)", "unit": "MW", "description": "The whole fleet"}]
+
   @calliope
   Scenario: A Calliope export solves to Conductor's answer and keeps the constraints across a new import
     Given the notebook network with its demand as a series, as the two-region notebook builds it

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import logging
 import os
 import re
 import signal
@@ -19,12 +20,16 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import psutil
 import pytest
 import uvicorn
+from embedded_postgres.postgres_server import PostgresServer
 from fastapi.testclient import TestClient
 from tz_ps_app import __main__ as app_main
 from tz_ps_app.__main__ import (
     ROOT_IN_USE_EXIT_CODE,
+    STOP_DEADLINE_SECONDS,
+    STOP_OVERRAN_EXIT_CODE,
     build_parser,
     build_url,
     configure_run,
@@ -33,7 +38,7 @@ from tz_ps_app.__main__ import (
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.mcp import McpConfig
 from tz_ps_http.mcp import config as mcp_settings
-from tz_ps_ports import MeasuresWritten
+from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_conductor.dependencies import (
@@ -45,6 +50,7 @@ from tz_ps_conductor.dependencies import (
 _STARTUP_TIMEOUT_SECONDS = 60.0
 _REQUEST_TIMEOUT_SECONDS = 10.0
 _SHUTDOWN_TIMEOUT_SECONDS = 30.0
+_DEADLINE_SLACK_SECONDS = 5.0
 
 
 @pytest.fixture
@@ -70,7 +76,7 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
             return mcp_config
         raise AssertionError(config_type)
 
-    def capture(*, allowed_origins: object, serves_mcp: object) -> None:
+    def capture(*, allowed_origins: object, serves_mcp: object, **_: object) -> None:
         seen.append(serves_mcp)
         raise RuntimeError("stop")
 
@@ -101,6 +107,42 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
 
     # Assert
     assert seen[-1] is False
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_marks_mcp_for_its_own_port_when_the_config_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    http = HttpServerConfig(host="0.0.0.0")
+    mcp_config = McpConfig(enabled=True, own_port=True)
+
+    built: list[object] = []
+
+    def get_config(config_type: type[object]) -> object:
+        if config_type is HttpServerConfig:
+            return http
+        if config_type is McpConfig:
+            return mcp_config
+        raise AssertionError(config_type)
+
+    def build(*, serves_mcp: object, mcp_own_address: object, **_: object) -> object:
+        assert serves_mcp is False
+        built.append(mcp_own_address)
+        return object()
+
+    monkeypatch.setattr(app_main, "get_config", get_config)
+    monkeypatch.setattr(mcp_settings, "get_config", get_config)
+    monkeypatch.setattr(app_main, "start_root_lock", lambda: None)
+    monkeypatch.setattr(app_main, "build_app", build)
+    monkeypatch.setattr(app_main, "_set_lifespan_startup_reporting", lambda app: None)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: setattr(self, "started", True))
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    assert built == [("127.0.0.1", 8081)]
 
 
 def test_serve_accepts_its_options(tmp_path: Path) -> None:
@@ -495,6 +537,31 @@ def test_serve_allows_the_configured_origins(
     assert response.headers["access-control-allow-origin"] == origin
 
 
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_refuses_another_host_and_a_write_from_another_site(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    served: list[Any] = []
+
+    def _capture(server: uvicorn.Server) -> None:
+        served.append(server.config.app)
+        server.started = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", _capture)
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    client = TestClient(served[0], base_url="http://127.0.0.1:8080")
+    rebound = client.get("/api/projects", headers={"Host": "evil.example"})
+    cross_site = client.post(
+        "/api/projects", json={"name": "a"}, headers={"Origin": "https://evil.example"}
+    )
+    assert (rebound.status_code, cross_site.status_code) == (421, 403)
+
+
 class _Process(NamedTuple):
     process: subprocess.Popen[bytes]
     stdout: Path
@@ -615,6 +682,88 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
     written = _read_log_file(root)
     assert "INFO dbos DBOS successfully shut down" in written
     assert "INFO uvicorn.error Application shutdown complete." in written
+
+
+def test_serve_records_its_url_while_it_runs_and_removes_it_when_it_stops(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    served = start_serve(root, "--port", "0", "--stop-on-stdin-close")
+    url = _read_listening_url(served)
+    record = root / "state" / "served-url.json"
+    written = json.loads(record.read_text(encoding="utf-8"))
+    assert written["url"] == url
+    # A venv's python.exe on Windows is a launcher, and the server is its child.
+    assert served.process.pid in {written["pid"], psutil.Process(written["pid"]).ppid()}
+    assert served.process.stdin is not None
+
+    # Act
+    served.process.stdin.close()
+    served.process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
+
+    # Assert
+    assert not record.exists()
+
+
+@contextlib.contextmanager
+def _freeze(server: PostgresServer) -> Iterator[None]:
+    # The postmaster first, so it forks no backend after its children are listed.
+    pid = server.get_pid()
+    assert pid is not None
+    postmaster = psutil.Process(pid)
+    frozen: list[psutil.Process] = []
+    try:
+        postmaster.suspend()
+        frozen.append(postmaster)
+        if sys.platform != "win32":
+            # SIGSTOP lands asynchronously; a fork still in flight would escape the listing.
+            # A suspended process on Windows never reports itself stopped.
+            stopped_by = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
+            while postmaster.status() != psutil.STATUS_STOPPED:
+                assert time.monotonic() < stopped_by, "the postmaster did not stop"
+                time.sleep(0.01)
+        for process in postmaster.children(recursive=True):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.suspend()
+                frozen.append(process)
+        yield
+    finally:
+        for process in frozen:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.resume()
+
+
+def test_closing_stdin_stops_serve_while_its_postgresql_warehouse_does_not_answer(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with run_embedded_server() as server:
+        database = create_test_database(build_server_url(server))
+        served = start_serve(
+            None,
+            "--stop-on-stdin-close",
+            config={
+                "storage": {
+                    "root_path": str(tmp_path / "root"),
+                    "warehouse_kind": "POSTGRESQL",
+                    "warehouse_settings": {"url": next(database)},
+                },
+                "http_server": {"host": "127.0.0.1", "port": 0},
+            },
+        )
+        _read_listening_url(served)
+        assert served.process.stdin is not None
+
+        with _freeze(server):
+            # Act
+            served.process.stdin.close()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                served.process.wait(timeout=STOP_DEADLINE_SECONDS + _DEADLINE_SLACK_SECONDS)
+
+            # Assert
+            assert served.process.poll() == STOP_OVERRAN_EXIT_CODE
+    assert "ERROR tz_ps_app.__main__ the stop took longer than" in _read_log_file(tmp_path / "root")
 
 
 def test_serve_reports_listening_as_one_json_event_on_stdout(
@@ -821,7 +970,7 @@ def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Arrange
-    def _refuse(*, allowed_origins: object, serves_mcp: object) -> None:
+    def _refuse(*, allowed_origins: object, serves_mcp: object, **_: object) -> None:
         raise RuntimeError("no app today")
 
     monkeypatch.setattr(app_main, "build_app", _refuse)
@@ -877,33 +1026,17 @@ def test_the_seed_refuses_a_root_a_server_holds(
     assert str(root.resolve()) in capsys.readouterr().err
 
 
-@pytest.mark.usefixtures("_unset_config_variable")
-def test_backfill_measures_reports_how_many_runs_gained_measures(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_served_url_that_cannot_be_recorded_is_logged_not_raised(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
-    written = [MeasuresWritten("run-1", ("supply",)), MeasuresWritten("run-2", ())]
-    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+    state = tmp_path / "state"
+    # A file in the state folder's place, which mkdir cannot make a folder of.
+    state.write_text("", encoding="utf-8")
 
     # Act
-    main(["backfill-measures", "--root", str(tmp_path)])
+    with caplog.at_level(logging.WARNING, logger="tz_ps_app.__main__"):
+        app_main._write_served_url_or_warn(state, "http://127.0.0.1:61234/")
 
     # Assert
-    assert capsys.readouterr().out == "Added measures to 1 run(s)\n"
-
-
-@pytest.mark.usefixtures("_unset_config_variable")
-def test_backfill_measures_names_each_run_that_failed_and_exits_1(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # Arrange
-    written = [MeasuresWritten("run-1", (), "OSError: disk full")]
-    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
-
-    # Act
-    with pytest.raises(SystemExit) as exit_info:
-        main(["backfill-measures", "--root", str(tmp_path)])
-
-    # Assert
-    assert exit_info.value.code == app_main.BACKFILL_FAILED_EXIT_CODE
-    assert "run-1 gained no measures: OSError: disk full" in capsys.readouterr().err
+    assert "was not recorded" in caplog.text

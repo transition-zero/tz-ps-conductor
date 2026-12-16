@@ -52,20 +52,33 @@ export function parseLabel(label: string): number | undefined {
 	return date.getTime();
 }
 
-// The real instant of a label: its wall-clock time less any offset it carries.
-function instantOf(label: string, wall: number): number {
+/** The real instant of a label: its wall-clock time less any offset it carries. */
+export function instantOf(label: string, wall: number): number {
 	const [, sign, hours, minutes] = LABEL.exec(label)?.slice(7) ?? [];
 	if (!sign) return wall;
 	const offset = (Number(hours) * 60 + Number(minutes)) * 60_000;
 	return sign === "+" ? wall - offset : wall + offset;
 }
 
+// A network's labels are one array for as long as its query holds them, and a year of
+// hours takes tens of milliseconds to read: each array is read once.
+const parsed = new WeakMap<readonly string[], readonly number[] | undefined>();
+
 /**
  * Every label's wall-clock time, or undefined unless every label is a date and none
  * is earlier in real time than the one before. An unzoned label at a clock change can
  * repeat an hour; a zoned one runs on in real time while its wall clock goes back.
  */
-export function parseLabels(labels: readonly string[]): number[] | undefined {
+export function parseLabels(
+	labels: readonly string[],
+): readonly number[] | undefined {
+	if (parsed.has(labels)) return parsed.get(labels);
+	const times = readLabels(labels);
+	parsed.set(labels, times);
+	return times;
+}
+
+function readLabels(labels: readonly string[]): number[] | undefined {
 	const times: number[] = [];
 	let previous = Number.NEGATIVE_INFINITY;
 	for (const label of labels) {
@@ -276,6 +289,36 @@ export function positionRange(
 	];
 }
 
+/**
+ * Snapshots `[from, to)` as positions among `positions`, which end at snapshot `end`: a
+ * bucket's snapshots spread evenly from its position to the next, and snapshot `end`
+ * maps to position `positions.length`. Undefined when none of them is plotted.
+ */
+export function shadedPositions(
+	positions: Snapshots,
+	end: number,
+	from: number,
+	to: number,
+): [number, number] | undefined {
+	const first = positions[0]?.index;
+	if (first === undefined || to <= first || from >= end || to <= from)
+		return undefined;
+	const at = (snapshot: number) => {
+		let position = 0;
+		while (
+			position < positions.length - 1 &&
+			(positions[position + 1]?.index ?? end) <= snapshot
+		)
+			position++;
+		const start = positions[position]?.index ?? end;
+		const next = positions[position + 1]?.index ?? end;
+		return next > start
+			? position + (snapshot - start) / (next - start)
+			: position;
+	};
+	return [at(Math.max(from, first)), at(Math.min(to, end))];
+}
+
 /** The snapshot after a plotted position's bucket: the next position's, or the period's end. */
 export function positionEnd(
 	positions: Snapshots,
@@ -290,6 +333,28 @@ export function snapshotStep(labels: readonly string[]): number | undefined {
 	return first === undefined || second === undefined
 		? undefined
 		: second - first;
+}
+
+/**
+ * How many hours one snapshot lasts, where every label is a date and each is as far in
+ * real time from the one before; undefined otherwise. The server states the same hours in
+ * a rolling window's messages, from `find_step_hours` in `snapshot_windows.py`.
+ */
+export function stepHours(labels: readonly string[]): number | undefined {
+	let step: number | undefined;
+	let previous: number | undefined;
+	for (const label of labels) {
+		const wall = parseLabel(label);
+		if (wall === undefined) return undefined;
+		const instant = instantOf(label, wall);
+		if (previous !== undefined) {
+			const gap = instant - previous;
+			if (gap <= 0 || (step !== undefined && gap !== step)) return undefined;
+			step = gap;
+		}
+		previous = instant;
+	}
+	return step === undefined ? undefined : step / 3_600_000;
 }
 
 /**

@@ -8,12 +8,15 @@ from typing import Any, cast
 import pandas as pd
 import pypsa
 from tz_ps_models import ComponentModel, NetworkModel, Parameter
+from tz_ps_models.derived_values import serialize_derived_values
 from tz_ps_models.parameter import ValueKind
 
-# Where tz_ps_pypsa.constraint_import reads the constraints back, and tz_ps_pypsa.dynamics
-# reads that the network has no timesteps.
+# Where tz_ps_pypsa.constraint_import and tz_ps_pypsa.conductor_import read these back,
+# and tz_ps_pypsa.dynamics reads that the network has no timesteps.
 _CONDUCTOR = "conductor"
 _CONSTRAINTS = "constraints"
+_DERIVED_VALUES = "derived_values"
+_DESCRIPTION = "description"
 _HAS_TIMESTEPS = "has_timesteps"
 
 # The column of pypsa's attribute table that holds an attribute's default, and the name
@@ -171,6 +174,10 @@ def _build_fill_value(defaults: pd.Series, attribute: str) -> Any:
 
 def _build_conductor_meta(model: NetworkModel) -> dict[str, Any]:
     conductor: dict[str, Any] = {}
+    if model.description:
+        conductor[_DESCRIPTION] = model.description
+    if model.derived_values:
+        conductor[_DERIVED_VALUES] = serialize_derived_values(model.derived_values)
     if model.constraints:
         conductor[_CONSTRAINTS] = _serialize_constraints(model)
     if not model.timesteps:

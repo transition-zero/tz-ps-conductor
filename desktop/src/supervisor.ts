@@ -82,7 +82,21 @@ export class BackendStartError extends Error {
 	}
 }
 
-export class BackendCrashedError extends Error {}
+export class BackendCrashedError extends Error {
+	/** Whether the last launch was killed for not listening in time. */
+	readonly timedOut: boolean;
+
+	constructor(message: string, timedOut: boolean) {
+		super(message);
+		this.timedOut = timedOut;
+	}
+}
+
+/** Not the message, whose detail can echo a database URL with its password. */
+export function describeFailure(error: Error): string {
+	const exit = error instanceof BackendStartError ? error.exit : undefined;
+	return `The backend failed: ${error.constructor.name}${exit === undefined ? "" : ` (${describeExit(exit)})`}`;
+}
 
 /** An exit by which the backend refused its configuration, in its flags or its
  * lifespan, rather than crashed. */
@@ -195,12 +209,14 @@ export class BackendSupervisor {
 		let stderr = "";
 		const errors = new ErrorLineTracker();
 		let failedToSpawn = false;
+		let timedOut = false;
 
 		// Closing stdin of a backend that has already exited raises EPIPE here, and an
 		// unhandled stream error would take the whole app down.
 		backend.stdin.on("error", () => {});
 
 		const readyTimer = setTimeout(() => {
+			timedOut = true;
 			backend.kill("SIGKILL");
 		}, this.#options.readyTimeoutMs);
 
@@ -257,7 +273,14 @@ export class BackendSupervisor {
 				}
 				resolve();
 				if (!this.#stopping && !failedToSpawn) {
-					this.#handleExit({ code, signal }, readyAt, stderr, errors, port);
+					this.#handleExit(
+						{ code, signal },
+						readyAt,
+						stderr,
+						errors,
+						port,
+						timedOut,
+					);
 				}
 			});
 		});
@@ -269,6 +292,7 @@ export class BackendSupervisor {
 		stderr: string,
 		errors: ErrorLineTracker,
 		port: number,
+		timedOut: boolean,
 	): void {
 		const { listener, backoffMs, stableAfterMs } = this.#options;
 		if (
@@ -313,6 +337,7 @@ export class BackendSupervisor {
 			listener.failed(
 				new BackendCrashedError(
 					`The backend stopped ${this.#crashesInARow} ${times} in a row; the last exit was ${describeExit(exit)}${reason === "" ? "" : `: ${reason}`}`,
+					timedOut,
 				),
 			);
 			return;

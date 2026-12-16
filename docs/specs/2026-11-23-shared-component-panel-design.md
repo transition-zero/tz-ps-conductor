@@ -145,11 +145,11 @@ The Components tab has no view mode in this work. Its grid already shows the row
   - It opens in view mode, with no Edit button (decision 8).
   - `?selected=type/<its draft name>` finds it among the draft rows, so a reload or Back/Forward shows it. When the draft renames it, the old address shows "Component not found", as for any missing component.
 - **The Split table** reads `overlayRows(draft, …)` in place of `overlayRows(undefined, …)`, with the changed-cell and added and deleted markers the Components tab uses. Its cells stay read-only. These were the owner's calls (24 Nov), since changed by drawing the draft on the map (`2026-11-19-network-map-design.md`, "Editing in the inspector" and "Split"):
-  - **The bus filter and the type counts use the drawn network.** A filtered table shows the rows at that bus as drawn, with their draft values, rows the draft adds included. A row added in a stale draft and a struck row are left out of the filter.
-  - **Rows are keyed as selection is:** an added row by its draft name, every other row by its saved name. The name cell flies to the component when it has a plotted place. A struck row, a row added in a stale draft and a bus without coordinates do not fly. Every row's ⋯ menu has Open in inspector.
+  - **The bus filter and the type counts use the drawn network.** A filtered table shows the rows at that bus as drawn, with their draft values, rows the draft adds included. A row added in a draft behind the latest version and a struck row are left out of the filter.
+  - **Rows are keyed as selection is:** an added row by its draft name, every other row by its saved name. The name cell flies to the component when it has a plotted place. A struck row, a row added in a draft behind the latest version and a bus without coordinates do not fly. Every row's ⋯ menu has Open in inspector.
 - **The Discard your input? prompt** (the owner, 24 Nov) guards the panel's own Cancel and Escape, and also any change to `?selected` or `?version` while edit mode holds input. That needs a router blocker on search changes, not only on a pathname change as the Components tab has. Back/Forward and the map menu's Select go through it.
 - **Escape in edit mode** returns to view mode, after the prompt when the panel holds input. Escape in view mode closes the drawer, as today.
-- **Undo, Save and Re-apply** are as they are elsewhere in the shell: the draft count badge and Save in the crumbs. The builder checks that they show on the Map tab.
+- **Undo, Save and Move changes** are as they are elsewhere in the shell: the draft count badge and Save in the crumbs. The builder checks that they show on the Map tab.
 
 ### Rungs (decision 5)
 

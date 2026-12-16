@@ -55,7 +55,7 @@
 import type { ExtendedFloat } from './extendedFloat.ts';
 
 export interface NetworkSeriesItem {
-  /** The version the series was read at, as the `ETag` repeats it. */
+  /** The version the series was read at, as the `ETag` digests it. */
   version_id: string;
   /** The labels the series is aligned to, one per value. */
   timesteps: string[];

@@ -6,6 +6,11 @@ export const STACKED: ReadonlySet<ChartType> = new Set([
 	"stacked-line",
 ]);
 
+export const PART_OF_WHOLE: ReadonlySet<ChartType> = new Set([
+	"pie",
+	"treemap",
+]);
+
 const finite = (value: number | undefined) =>
 	value !== undefined && Number.isFinite(value) ? value : 0;
 

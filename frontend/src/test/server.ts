@@ -3,7 +3,11 @@ import {
 	getGetComponentColumnsMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Capabilities,
+	FrameworkFigures,
+	SolveOption,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -18,20 +22,44 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkFiguresMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkSolveOptionsMockHandler,
+	getListFrameworkStartingViewsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { setupServer } from "msw/node";
 import { buildColumnsBody, networkMap } from "@/test/network-map";
 
 const empty = { items: [], total: 0, limit: 200, offset: 0 };
 const askedVersion = (request: Request) =>
 	new URL(request.url).searchParams.get("version") ?? "v1";
+
+/** The solver choice a PyPSA deployment offers. `highs` is labelled as this machine's
+ * HiGHS build is, so a test that asserts the name sets it here. */
+export function solverOption(highs = "HiGHS"): SolveOption {
+	return {
+		name: "solver",
+		label: "Solver",
+		value_type: "string",
+		default: "highs",
+		allowed_values: [
+			{ value: "highs", label: highs },
+			{ value: "gurobi", label: "Gurobi" },
+		],
+		allowed_keys: [],
+		applies_when: [],
+		group: { slug: "pypsa", label: "PyPSA" },
+		writes_inputs: false,
+	};
+}
 
 export function capabilities({ mcp = false } = {}): Capabilities {
 	return {
@@ -43,7 +71,79 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 			detail: "",
 			formats: [],
 		},
-		mcp_server: { is_available: mcp, reason: "configured", detail: "" },
+		workflow_runs: { is_available: true, reason: "configured", detail: "" },
+		mcp_server: {
+			is_available: mcp,
+			reason: "configured",
+			detail: "",
+			allows_deletes: false,
+		},
+	};
+}
+
+// The figures a PyPSA deployment declares. Keep these in step with FIGURES in
+// backend/libs/tz_ps_expressions/src/tz_ps_expressions/figures.py; no check compares them.
+/** The stored figure of a name carries this, so a reader can tell it is this release's. */
+export function figureHash(name: string): string {
+	return `hash-of-${name}`;
+}
+
+export function figures(): FrameworkFigures {
+	return {
+		figures: [
+			{
+				name: "co2_emissions",
+				expression:
+					"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
+				unit: "t",
+				is_result_figure: true,
+				group_by: null,
+				aggregate: null,
+				hash: figureHash("co2_emissions"),
+				component_tokens: ["generators"],
+			},
+			{
+				name: "curtailment",
+				expression: "sum(curtailment(Generator))",
+				unit: "MWh",
+				is_result_figure: true,
+				group_by: null,
+				aggregate: null,
+				hash: figureHash("curtailment"),
+				component_tokens: ["generators"],
+			},
+			{
+				name: "peak_line_loading",
+				expression:
+					"max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+				unit: "p.u.",
+				is_result_figure: true,
+				group_by: null,
+				aggregate: null,
+				hash: figureHash("peak_line_loading"),
+				component_tokens: ["lines"],
+			},
+			{
+				name: "installed_generator_capacity_by_carrier",
+				expression: "Generator.p_nom",
+				unit: "MW",
+				is_result_figure: false,
+				group_by: "carrier",
+				aggregate: "sum",
+				hash: figureHash("installed_generator_capacity_by_carrier"),
+				component_tokens: ["generators"],
+			},
+			{
+				name: "installed_storage_capacity_by_carrier",
+				expression: "StorageUnit.p_nom",
+				unit: "MW",
+				is_result_figure: false,
+				group_by: "carrier",
+				aggregate: "sum",
+				hash: figureHash("installed_storage_capacity_by_carrier"),
+				component_tokens: ["storage_units"],
+			},
+		],
 	};
 }
 
@@ -51,7 +151,13 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 // asserts on one of these overrides it with server.use(...).
 export const server = setupServer(
 	getGetCapabilitiesMockHandler(capabilities()),
+	getGetFrameworkFiguresMockHandler(({ params }) =>
+		String(params.framework).toLowerCase() === "pypsa"
+			? figures()
+			: { figures: [] },
+	),
 	getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
+	getListFrameworkSolveOptionsMockHandler({ items: [solverOption()] }),
 	getGetFrameworkMockHandler(({ params }) => ({
 		name: String(params.framework),
 		version: null,
@@ -71,6 +177,27 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
+	getListFrameworkStartingViewsMockHandler({ items: [] }),
+	getListFrameworkViewPresetsMockHandler({ items: [] }),
+	getListNetworkViewsMockHandler({
+		items: [
+			{
+				id: "default",
+				name: "Overview",
+				revision: "r1",
+				display: { v: 1, needs_results: false, layout: "default" },
+				panels: [],
+			},
+			{
+				id: "results",
+				name: "Results",
+				revision: "r1",
+				display: { v: 1, needs_results: true, layout: "results" },
+				panels: [],
+			},
+		],
+		total: 2,
+	}),
 	getGetNetworkSnapshotWeightingsMockHandler(({ request }) => ({
 		version_id: askedVersion(request),
 		weightings: {},

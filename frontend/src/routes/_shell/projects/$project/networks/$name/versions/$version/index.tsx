@@ -2,13 +2,14 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { NetworkOverview } from "@/features/networks/network-overview";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/",
 )({
 	beforeLoad: async ({ context, params }) => {
 		try {
-			await context.queryClient.query({
+			await queryAgainIfCancelled(context.queryClient, {
 				...networkOverviewQueryOptions(
 					params.project,
 					params.name,

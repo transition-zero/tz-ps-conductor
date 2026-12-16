@@ -62,6 +62,7 @@ function arrangeBanner({
 		versionRows: { generators: ROWS },
 		versions,
 		...(outputs && { outputs: { generators: outputs } }),
+		columns: { generators: FIELDS.map((each) => each.name) },
 	});
 }
 
@@ -81,6 +82,11 @@ async function settled(queryClient: QueryClient) {
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 }
 
+const findBanner = async () => {
+	const link = await screen.findByRole("link", { name: /^Open v\d+$/ });
+	return link.closest("[role=status]") as HTMLElement;
+};
+
 beforeEach(() => {
 	localStorage.clear();
 });
@@ -97,7 +103,7 @@ test("a version no solve wrote names the last version with results and links to 
 	});
 
 	// Assert
-	const banner = await screen.findByRole("status");
+	const banner = await findBanner();
 	expect(banner).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
@@ -118,7 +124,9 @@ test("a version that holds a solve shows no banner, whatever the list of version
 	await settled(queryClient);
 
 	// Assert
-	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
+	expect(
+		screen.getByTestId(gridTestId.cell("Z1 wind", "p_nom_opt")),
+	).toHaveTextContent("1,300");
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
@@ -130,11 +138,10 @@ test("a network never solved shows no banner", async () => {
 	await settled(queryClient);
 
 	// Assert
-	expect(screen.getByRole("switch", { name: "Results" })).toBeVisible();
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
-test("a type with no outputs shows the banner, though it has no Results switch", async () => {
+test("a type with no outputs shows the banner", async () => {
 	// Arrange
 	arrange({
 		fields: { carriers: [field("co2_emissions", { unit: "t/MWh", rank: 1 })] },
@@ -154,8 +161,7 @@ test("a type with no outputs shows the banner, though it has no Results switch",
 	await settled(queryClient);
 
 	// Assert
-	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
@@ -184,9 +190,7 @@ test("the banner names the version the rows were read at", async () => {
 	await show();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
-		"v6 has not been solved.",
-	);
+	expect(await findBanner()).toHaveTextContent("v6 has not been solved.");
 });
 
 test("a server that keeps no history shows no banner", async () => {
@@ -208,7 +212,13 @@ test("a server that keeps no history shows no banner", async () => {
 				detail: "",
 				formats: [],
 			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 
@@ -220,7 +230,7 @@ test("a server that keeps no history shows no banner", async () => {
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
-test("an earlier version that holds a solve shows its outputs under Results on, and no banner", async () => {
+test("an earlier version that holds a solve shows its outputs, and no banner", async () => {
 	// Arrange
 	arrangeBanner({
 		outputs: SOLVED,
@@ -234,7 +244,6 @@ test("an earlier version that holds a solve shows its outputs under Results on, 
 	await settled(queryClient);
 
 	// Assert
-	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	expect(
 		screen.getByTestId(gridTestId.cell("Z1 wind", "p_nom_opt")),
 	).toHaveTextContent("1,300");
@@ -255,7 +264,7 @@ test("a history read after newer versions landed still names the last version wi
 	await show();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
@@ -268,7 +277,7 @@ test("a version whose solve found no answer says it holds no results", async () 
 	});
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 holds no results.",
 	);
 });
@@ -293,7 +302,7 @@ test("a history read before the rows' version landed is read again", async () =>
 	await show();
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
+	expect(await findBanner()).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
@@ -311,7 +320,7 @@ test("once the rows' version holds a solve, the history is not read again for it
 		}),
 	);
 	const { queryClient } = await show();
-	await screen.findByRole("status");
+	await findBanner();
 	server.use(
 		getListComponentsMockHandler({
 			version_id: "v8",
@@ -330,7 +339,9 @@ test("once the rows' version holds a solve, the history is not read again for it
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.getByRole("switch", { name: "Results" })).toBeChecked(),
+		expect(
+			screen.getByTestId(gridTestId.cell("Z1 wind", "p_nom_opt")),
+		).toHaveTextContent("1,300"),
 	);
 	await settled(queryClient);
 	expect(screen.queryByText(/^Results are for/)).toBeNull();

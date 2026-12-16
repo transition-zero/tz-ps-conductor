@@ -55,7 +55,7 @@
 import type { NetworkSeriesSeries } from './networkSeriesSeries.ts';
 
 export interface NetworkSeries {
-  /** The version the series were read at, as the `ETag` repeats it. */
+  /** The version the series were read at, as the `ETag` digests it. */
   version_id: string;
   /** The labels the series are aligned to, one per value. */
   timesteps: string[];

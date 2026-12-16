@@ -28,6 +28,7 @@ from tz_ps_pypsa.solve_options import (
     THREADS,
     TIME_LIMIT,
 )
+from tz_ps_solver_support import highs_build
 
 if TYPE_CHECKING:
     import pypsa
@@ -79,7 +80,11 @@ def build_solver_banner(arguments: Mapping[str, object]) -> str | None:
         return None
     import highspy
 
-    return f"Solving with HiGHS {highspy.Highs().version()}"  # type: ignore[no-untyped-call]
+    banner = f"Solving with HiGHS {highspy.Highs().version()}"  # type: ignore[no-untyped-call]
+    tz_highs = highs_build.find_tz_highs_version()
+    if tz_highs is None:
+        return banner
+    return f"{banner} ({highs_build.TZ_HIGHS_LABEL} {tz_highs})"
 
 
 _HIGHS_NAMES = {

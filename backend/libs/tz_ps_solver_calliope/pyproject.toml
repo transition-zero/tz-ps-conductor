@@ -38,6 +38,9 @@ calliope = "calliope"
 # The in-memory object store and the input handover writer the tests build requests with.
 dev = ["tz-ps-testing"]
 
+[tool.tz-ps-conductor]
+released = false
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

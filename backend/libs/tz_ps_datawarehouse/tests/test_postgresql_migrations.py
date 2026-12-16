@@ -42,6 +42,8 @@ WORKFLOW_RUN_STORE_TABLES = {
     "workflow_run_saves",
 }
 WORKFLOW_TABLES = {"workflow", "workflow_version"}
+VIEW_TABLES = {"network_views"}
+QUERY_ANSWER_TABLES = {"version_query_answer"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES
@@ -53,6 +55,8 @@ EVERY_TABLE = (
     | EXPORT_STORE_TABLES
     | WORKFLOW_RUN_STORE_TABLES
     | WORKFLOW_TABLES
+    | VIEW_TABLES
+    | QUERY_ANSWER_TABLES
     | {ALEMBIC_VERSION}
 )
 _BLOCKED_SECONDS = 0.5

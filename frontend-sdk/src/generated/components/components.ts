@@ -183,9 +183,10 @@ export const getComponentReferrers = async (project: string,
 export const getGetComponentReferrersQueryKey = (project: string,
     name: string,
     params?: GetComponentReferrersParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/components:referrers`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getComponentReferrers>>, ErrorType<Error>>;
     }
 
 
@@ -206,7 +207,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> }
 }
 
 export type GetComponentReferrersQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentReferrers>>>
@@ -235,7 +236,7 @@ export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getCo
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> }
 /**
  * What a delete of the component would meet: each required reference to
  * it, the components a delete with `cascade=true` removes with it, and
@@ -258,7 +259,7 @@ export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getCo
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> }
 /**
  * What a delete of the component would meet: each required reference to
  * it, the components a delete with `cascade=true` removes with it, and
@@ -275,7 +276,7 @@ export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getCo
     name: string,
     params: GetComponentReferrersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> }
 /**
  * What a delete of the component would meet: each required reference to
  * it, the components a delete with `cascade=true` removes with it, and
@@ -292,11 +293,11 @@ export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getCo
     name: string,
     params: GetComponentReferrersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> } {
 
   const queryOptions = getGetComponentReferrersQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -323,7 +324,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetComponentReferrersSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentReferrers>>>
@@ -346,7 +347,7 @@ export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<type
     name: string,
     params: GetComponentReferrersParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> }
 /**
  * What a delete of the component would meet: each required reference to
  * it, the components a delete with `cascade=true` removes with it, and
@@ -363,7 +364,7 @@ export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<type
     name: string,
     params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> }
 /**
  * What a delete of the component would meet: each required reference to
  * it, the components a delete with `cascade=true` removes with it, and
@@ -380,7 +381,7 @@ export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<type
     name: string,
     params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> }
 /**
  * What a delete of the component would meet: each required reference to
  * it, the components a delete with `cascade=true` removes with it, and
@@ -397,11 +398,11 @@ export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<type
     name: string,
     params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> } {
 
   const queryOptions = getGetComponentReferrersSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentReferrers>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -927,9 +928,9 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -971,9 +972,10 @@ export const getComponentColumns = async (project: string,
 export const getGetComponentColumnsQueryKey = (project: string,
     name: string,
     params?: GetComponentColumnsParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/components:columns`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getComponentColumns>>, ErrorType<void | Error>>;
     }
 
 
@@ -994,7 +996,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> }
 }
 
 export type GetComponentColumnsQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentColumns>>>
@@ -1008,9 +1010,9 @@ export type GetComponentColumnsQueryError = ErrorType<void | Error>
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1043,7 +1045,7 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> }
 /**
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
@@ -1051,9 +1053,9 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1086,7 +1088,7 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> }
 /**
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
@@ -1094,9 +1096,9 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1123,7 +1125,7 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
     name: string,
     params: GetComponentColumnsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> }
 /**
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
@@ -1131,9 +1133,9 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1160,11 +1162,11 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
     name: string,
     params: GetComponentColumnsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> } {
 
   const queryOptions = getGetComponentColumnsQueryOptions(project,name,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1191,7 +1193,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetComponentColumnsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentColumns>>>
@@ -1205,9 +1207,9 @@ export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1234,7 +1236,7 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params: GetComponentColumnsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> }
 /**
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
@@ -1242,9 +1244,9 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1271,7 +1273,7 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> }
 /**
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
@@ -1279,9 +1281,9 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1308,7 +1310,7 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> }
 /**
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
@@ -1316,9 +1318,9 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * document is parsed once for all of them, and `aggregate` reads the version once
  * more.
  *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+ * `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+ * attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type, as `ColumnValue` describes. A
  * `port_family` adds each member a component of the page holds as a column of its
  * own, named as the member is.
@@ -1345,11 +1347,11 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
     name: string,
     params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> } {
 
   const queryOptions = getGetComponentColumnsSuspenseQueryOptions(project,name,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponentColumns>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1402,9 +1404,10 @@ export const getListComponentsQueryKey = (project: string,
     name: string,
     type: string,
     params?: ListComponentsParams,) => {
-    return [
+    const queryKey = [
     `/projects/${project}/networks/${name}/components/${type}`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listComponents>>, ErrorType<void | Error>>;
     }
 
 
@@ -1426,7 +1429,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> }
 }
 
 export type ListComponentsQueryResult = NonNullable<Awaited<ReturnType<typeof listComponents>>>
@@ -1446,7 +1449,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> }
 /** @summary List components of one type. */
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
@@ -1460,7 +1463,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> }
 /** @summary List components of one type. */
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
@@ -1468,7 +1471,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> }
 /** @summary List components of one type. */
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
@@ -1476,11 +1479,11 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> } {
 
   const queryOptions = getListComponentsQueryOptions(project,name,type,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1508,7 +1511,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListComponentsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listComponents>>>
@@ -1522,7 +1525,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
     type: string,
     params: undefined |  ListComponentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> }
 /** @summary List components of one type. */
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
@@ -1530,7 +1533,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> }
 /** @summary List components of one type. */
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
@@ -1538,7 +1541,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> }
 /** @summary List components of one type. */
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
@@ -1546,11 +1549,11 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> } {
 
   const queryOptions = getListComponentsSuspenseQueryOptions(project,name,type,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listComponents>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -5,10 +5,12 @@ import {
 	dialog,
 	type IpcMainInvokeEvent,
 	ipcMain,
+	type MessageBoxOptions,
 	type OpenDialogOptions,
 	shell,
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
+import type { InstallProgress } from "../gurobi.ts";
 import type { ProductTips } from "../product-tips.ts";
 import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
@@ -31,6 +33,8 @@ export function isSettingsPage(url: string): boolean {
 export class SettingsWindow {
 	readonly #icon: string | undefined;
 	#window: BrowserWindow | undefined;
+	/** Replaced on Cancel, so it stops only this window's downloads. */
+	#abort = new AbortController();
 
 	constructor(
 		controller: SettingsController,
@@ -49,7 +53,10 @@ export class SettingsWindow {
 			};
 		ipcMain.handle(
 			"settings:view",
-			fromPage(() => ({ ...controller.view(), productTips: productTips.isOn })),
+			fromPage(async () => ({
+				...(await controller.view()),
+				productTips: productTips.isOn,
+			})),
 		);
 		ipcMain.handle(
 			"settings:set-product-tips",
@@ -84,7 +91,7 @@ export class SettingsWindow {
 		ipcMain.handle(
 			"settings:open-file",
 			fromPage(async () => {
-				const { access } = controller.view();
+				const { access } = await controller.view();
 				if (access.kind !== "inline") {
 					await shell.openPath(access.path);
 				}
@@ -99,6 +106,41 @@ export class SettingsWindow {
 		ipcMain.handle(
 			"settings:choose-program",
 			fromPage((current) => this.#choose(["openFile"], current)),
+		);
+		ipcMain.handle(
+			"settings:choose-licence",
+			fromPage((current) => this.#choose(["openFile"], current)),
+		);
+		ipcMain.handle(
+			"settings:add-gurobi",
+			fromPage(() => {
+				const shown = this.#window;
+				return controller.addGurobi(
+					{
+						ask: (options) => this.#ask(options),
+						chooseLicence: async () => {
+							const chosen = await this.#choose(["openFile"], undefined);
+							return shown?.isDestroyed() ? undefined : chosen;
+						},
+						onProgress: (progress) => sendProgress(shown, progress),
+					},
+					this.#abort.signal,
+				);
+			}),
+		);
+		ipcMain.handle(
+			"settings:update-gurobi",
+			fromPage(() => {
+				const shown = this.#window;
+				return controller.updateGurobi(
+					(progress) => sendProgress(shown, progress),
+					this.#abort.signal,
+				);
+			}),
+		);
+		ipcMain.handle(
+			"settings:cancel-gurobi",
+			fromPage(() => this.#cancelGurobi()),
 		);
 		ipcMain.handle(
 			"settings:open-logs",
@@ -132,6 +174,20 @@ export class SettingsWindow {
 				? await dialog.showOpenDialog(options)
 				: await dialog.showOpenDialog(shown, options);
 		return canceled ? undefined : filePaths[0];
+	}
+
+	#cancelGurobi(): void {
+		this.#abort.abort();
+		this.#abort = new AbortController();
+	}
+
+	async #ask(options: MessageBoxOptions): Promise<number> {
+		const shown = this.#window;
+		const { response } =
+			shown === undefined
+				? await dialog.showMessageBox(options)
+				: await dialog.showMessageBox(shown, options);
+		return response;
 	}
 
 	/** False when the window is not open. */
@@ -174,8 +230,18 @@ export class SettingsWindow {
 		created.once("ready-to-show", () => created.show());
 		created.on("closed", () => {
 			this.#window = undefined;
+			this.#cancelGurobi();
 		});
 		this.#window = created;
 		void created.loadFile(PAGE);
+	}
+}
+
+function sendProgress(
+	shown: BrowserWindow | undefined,
+	progress: InstallProgress,
+): void {
+	if (shown !== undefined && !shown.isDestroyed()) {
+		shown.webContents.send("settings:gurobi-progress", progress);
 	}
 }

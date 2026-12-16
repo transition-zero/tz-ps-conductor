@@ -61,4 +61,5 @@ export const GroupedValuesAggregate = {
   mean: 'mean',
   max: 'max',
   min: 'min',
+  count: 'count',
 } as const;

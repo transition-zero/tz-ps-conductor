@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
 _SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "generate_calliope_registry.py"
 
@@ -262,15 +263,14 @@ def test_the_committed_artefact_agrees_with_both_pins() -> None:
     assert artefact == generator.pinned_runtime_version(generator.RUNTIME_PYPROJECT)
 
 
-def test_the_drift_job_carries_no_condition() -> None:
+def test_the_drift_job_carries_only_its_input() -> None:
     import yaml
 
-    workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend.yml"
+    workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
 
     job = jobs.get("calliope-registry-drift")
-    assert job is not None, "no calliope-registry-drift job in backend.yml"
-    assert job.get("needs") == "versions"
+    assert job is not None, "no calliope-registry-drift job in backend-drift.yml"
     checks = [
         step
         for step in job["steps"]
@@ -279,8 +279,7 @@ def test_the_drift_job_carries_no_condition() -> None:
     ]
     assert len(checks) == 2, "the drift job must run the drift and the narrowing check"
     assert "--require-baseline" in str(checks[-1]["run"])
-    # An `if` on the job, on `versions` or on a check step switches the check off while
-    # everything above stays true.
-    assert "if" not in job
-    assert "if" not in jobs["versions"]
+    # Any `if` but the caller's input switches the check off while everything above stays
+    # true.
+    assert job["if"] == "inputs.calliope"
     assert all("if" not in step for step in checks)

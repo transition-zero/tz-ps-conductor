@@ -3,10 +3,11 @@
 Usage: ``warehouse_memory_child.py <root> <warehouse kind> <series count> <timestep count>
 <measured call> [<warehouse url>]``, where the measured call is ``add``, ``get_version``,
 ``series_aggregates``, ``update``, ``change``, ``write_inputs_handover``, ``inputs_change``,
-``write_series_parquet``, ``series_write`` or ``combined_write``. Each call but ``add`` reads
-what an ``add`` wrote to the same root, and only ``write_inputs_handover`` and
-``write_series_parquet`` read the two counts again. ``inputs_change`` reads the handover
-``write_inputs_handover`` wrote, and ``series_write`` and ``combined_write`` the parquet
+``write_fixed_solve_handover``, ``fixed_solve``, ``write_series_parquet``, ``series_write`` or
+``combined_write``. Each call but ``add`` reads what an ``add`` wrote to the same root, and
+only the three ``write_`` calls read the two counts again. ``inputs_change`` reads the
+handover ``write_inputs_handover`` wrote, ``fixed_solve`` the one
+``write_fixed_solve_handover`` wrote, and ``series_write`` and ``combined_write`` the parquet
 ``write_series_parquet`` wrote. A ``POSTGRESQL`` kind needs the url.
 Prints one JSON object: ``rss_before``, ``rss_peak`` and ``values_held``.
 """
@@ -33,6 +34,7 @@ from tz_ps_datawarehouse import (
     InputsChange,
     PutComponent,
     SeriesChange,
+    SolveResult,
     StorageConfig,
     Warehouse,
     WarehouseKind,
@@ -53,6 +55,7 @@ from tz_ps_models import (
     SeriesAggregate,
     SeriesAggregates,
     SeriesIdentity,
+    build_fix_applied_key,
 )
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 from tz_ps_testing.rss_growth import PeakRssSampler
@@ -91,6 +94,10 @@ _RUN = "fix-run"
 _CHANGED_ATTRIBUTE = "p_set"
 """What a fix of the optimal dispatch writes: one series for each component."""
 
+_SOLVED_ATTRIBUTE = "p"
+"""The dispatch a solve writes, from which a fix of the optimal dispatch takes each set
+point."""
+
 _RECORD_RUN = (
     "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
     "input_series_key, target_kind, solve_params_json, created_at) "
@@ -111,6 +118,8 @@ class MeasuredCall(StrEnum):
     CHANGE = "change"
     WRITE_INPUTS_HANDOVER = "write_inputs_handover"
     INPUTS_CHANGE = "inputs_change"
+    WRITE_FIXED_SOLVE_HANDOVER = "write_fixed_solve_handover"
+    FIXED_SOLVE = "fixed_solve"
     WRITE_SERIES_PARQUET = "write_series_parquet"
     SERIES_WRITE = "series_write"
     COMBINED_WRITE = "combined_write"
@@ -159,6 +168,14 @@ class _DiskObjectStore:
 def _build_inputs_handover(root: Path) -> NetworkHandover:
     return NetworkHandover(
         _DiskObjectStore(root / "inputs-handover"),
+        topology=ObjectKey("output/topology.json"),
+        series=ObjectKey("output/series.parquet"),
+    )
+
+
+def _build_fixed_solve_handover(root: Path) -> NetworkHandover:
+    return NetworkHandover(
+        _DiskObjectStore(root / "fixed-solve-handover"),
         topology=ObjectKey("output/topology.json"),
         series=ObjectKey("output/series.parquet"),
     )
@@ -273,28 +290,38 @@ class _WrittenInputsHandover:
     """Writes, in DuckDB alone, the handover a fix of the optimal dispatch leaves: a series
     of the changed attribute for each generator, and a topology holding no parameter."""
 
+    _ATTRIBUTES: tuple[str, ...] = (_CHANGED_ATTRIBUTE,)
+
+    _METADATA: dict[str, str] = {}
+
     def __init__(self, storage: StorageConfig, series_count: int, timestep_count: int) -> None:
-        self._handover = _build_inputs_handover(Path(storage.root_path))
+        self._handover = self._build_handover(Path(storage.root_path))
         self._series_count = series_count
         self._timestep_count = timestep_count
         if isinstance(storage.warehouse_settings, PostgresqlSettings):
             _record_run(storage.warehouse_settings.url)
 
+    @staticmethod
+    def _build_handover(root: Path) -> NetworkHandover:
+        return _build_inputs_handover(root)
+
     def run(self) -> None:
         topology = {
             "framework_name": "pypsa",
             "status": "succeeded",
-            "metadata": {},
+            "metadata": self._METADATA,
             "timesteps": [f"t{index}" for index in range(self._timestep_count)],
             "parameters": [],
         }
         with self._handover.open_topology_for_write() as stream:
             stream.write(json.dumps(topology).encode("utf-8"))
+        attributes = ", ".join(f"('{attribute}')" for attribute in self._ATTRIBUTES)
         rows = (
             f"SELECT 'Generator' AS {SERIES_COLUMNS[0]}, 'gen_' || series AS {SERIES_COLUMNS[1]}, "
-            f"'{_CHANGED_ATTRIBUTE}' AS {SERIES_COLUMNS[2]}, "
+            f"attribute AS {SERIES_COLUMNS[2]}, "
             f"timestep::INTEGER AS {SERIES_COLUMNS[3]}, random() AS {SERIES_COLUMNS[4]} "
-            f"FROM range({self._series_count}) s(series), range({self._timestep_count}) t(timestep)"
+            f"FROM range({self._series_count}) s(series), "
+            f"range({self._timestep_count}) t(timestep), (VALUES {attributes}) a(attribute)"
         )
         with duckdb.connect() as connection:
             connection.register_filesystem(StoredObjectFileSystem(series=self._handover.series))
@@ -302,6 +329,19 @@ class _WrittenInputsHandover:
 
     def count_values_held(self) -> int:
         return self._series_count * self._timestep_count
+
+
+class _WrittenFixedSolveHandover(_WrittenInputsHandover):
+    """Writes the handover an optimise that fixed its optimal dispatch leaves: its dispatch
+    and the set point taken from it, for each generator, and the record of the fix."""
+
+    _ATTRIBUTES = (_SOLVED_ATTRIBUTE, _CHANGED_ATTRIBUTE)
+
+    _METADATA = {build_fix_applied_key("fix_optimal_dispatch"): "dispatch"}
+
+    @staticmethod
+    def _build_handover(root: Path) -> NetworkHandover:
+        return _build_fixed_solve_handover(root)
 
 
 def _record_run(warehouse_url: str) -> None:
@@ -338,6 +378,29 @@ class _MeasuredInputsChange:
             series.length
             for series in self._networks.get_series_index(_MEASURED).series
             if series.identity.attribute == _CHANGED_ATTRIBUTE
+        )
+
+
+class _MeasuredFixedSolve(_MeasuredInputsChange):
+    """Publishes the handover ``_WrittenFixedSolveHandover`` wrote as a solve's results
+    beside the inputs it changed, as the publish of an optimise that fixed its optimal
+    dispatch does. It copies the dispatch as well as the set points, so it holds twice the
+    values it counts."""
+
+    def __init__(self, warehouse: Warehouse, storage: StorageConfig) -> None:
+        super().__init__(warehouse, storage)
+        self._handover = _build_fixed_solve_handover(Path(storage.root_path))
+
+    def run(self) -> None:
+        self._networks.update(
+            _MEASURED,
+            SolveResult(
+                RunAttempt(run_id=_RUN, attempt_id="fix-job"),
+                self._handover,
+                takes_changed_inputs=True,
+            ),
+            "solved and fixed by run",
+            parent_version_id=self._parent,
         )
 
 
@@ -463,6 +526,10 @@ def _build_measured_call(
         return _WrittenInputsHandover(storage, series_count, timestep_count)
     if call is MeasuredCall.INPUTS_CHANGE:
         return _MeasuredInputsChange(warehouse, storage)
+    if call is MeasuredCall.WRITE_FIXED_SOLVE_HANDOVER:
+        return _WrittenFixedSolveHandover(storage, series_count, timestep_count)
+    if call is MeasuredCall.FIXED_SOLVE:
+        return _MeasuredFixedSolve(warehouse, storage)
     if call is MeasuredCall.WRITE_SERIES_PARQUET:
         return _WrittenSeriesParquet(storage, series_count, timestep_count)
     if call is MeasuredCall.SERIES_WRITE:

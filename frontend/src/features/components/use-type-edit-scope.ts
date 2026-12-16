@@ -5,8 +5,14 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
+import {
+	isAutoColour,
+	recordAutoColour,
+} from "@/features/components/auto-colour";
+import { colourFor } from "@/features/components/colour-sequence";
 import type {
 	EditScope,
+	ImportLeft,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
@@ -15,9 +21,11 @@ import {
 	componentTypeQueryOptions,
 	type LoadedRenameScope,
 	loadRenameScope,
+	nameProblem,
 	nextFreeName,
 	typedFields,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	type Attributes,
 	createComponent,
@@ -54,7 +62,12 @@ import {
 	updateDraft,
 	type WriteOutcome,
 } from "@/features/drafts/store";
-import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import {
+	stepIsCurrent,
+	useDraftUndo,
+	watchStep,
+} from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { addWithSeries } from "@/features/series/add-with-series";
@@ -62,11 +75,16 @@ import { toast } from "@/ui/toast";
 
 const NO_ROWS: readonly ComponentBody[] = [];
 
+// A replay over another tab's draft drops what it cannot apply without saying which.
+const NOTHING_LEFT: ImportLeft = { rows: [], names: [] };
+
+const NO_NAMES: ReadonlySet<string> = new Set();
+
 /**
  * The draft scope for one component type of a network. Undefined for an earlier
- * version, before `rows` are read, or while they are of a version the network has moved
- * past. `fields` are those the host shows; `rows`, the saved rows it shows and their
- * version.
+ * version, in a reader, for custom constraints, before `rows` are read, or while they
+ * are of a version the network has moved past. `fields` are those the host shows;
+ * `rows`, the saved rows it shows and their version.
  */
 export function useTypeEditScope({
 	project,
@@ -88,6 +106,7 @@ export function useTypeEditScope({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
+	const reads = useDraftAccessOf({ project, name }) === "reader";
 	const networkVersion = network.data?.version_id;
 	const { typeItems, componentType, description, tokens, incoming } =
 		useTypeReferences(framework, type);
@@ -108,7 +127,13 @@ export function useTypeEditScope({
 		})),
 	});
 	return useMemo((): EditScope | undefined => {
-		if (version !== undefined || base === undefined) return undefined;
+		if (
+			version !== undefined ||
+			reads ||
+			base === undefined ||
+			type === CUSTOM_CONSTRAINTS
+		)
+			return undefined;
 		// The rows are those of a version the network has moved past, such as one a save
 		// just wrote, until they are read again.
 		if (networkVersion !== undefined && networkVersion !== base)
@@ -186,6 +211,45 @@ export function useTypeEditScope({
 					.filter((each) => each.type === type && each.name !== key)
 					.flatMap((each) => [each.name, currentName(each)]),
 			]);
+		// Kept for the draft it was read from: a form checks each of its names on every
+		// render.
+		let lastTaken:
+			| { draft: Draft | undefined; key: string; names: ReadonlySet<string> }
+			| undefined;
+		const takenNow = (key: string) => {
+			const draft = readDraft(project, name);
+			if (
+				lastTaken === undefined ||
+				lastTaken.draft !== draft ||
+				lastTaken.key !== key
+			)
+				lastTaken = { draft, key, names: taken(draft, key) };
+			return lastTaken.names;
+		};
+		const coloursOf = (draft: Draft | undefined, except?: string) =>
+			new Set(
+				overlayRows(draft, type, componentType, items)
+					.filter((each) => each.status !== "deleted" && each.key !== except)
+					.flatMap((each) =>
+						typeof each.body.color === "string"
+							? [each.body.color.trim().toLowerCase()]
+							: [],
+					),
+			);
+		const followColour = (draft: Draft, from: string, to: string) => {
+			const create = findCreate(draft, { type, name: to }, undefined);
+			const id = create?.id;
+			const colour = create?.body.color;
+			if (
+				id === undefined ||
+				typeof colour !== "string" ||
+				!isAutoColour(id, from, colour)
+			)
+				return draft;
+			const next = colourFor(to, coloursOf(draft, to));
+			recordAutoColour(id, to, next);
+			return editField(draft, { type, name: to }, "color", next, undefined);
+		};
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
 		// name it showed.
@@ -448,6 +512,7 @@ export function useTypeEditScope({
 				: {
 						undo: () => useDraftUndo.getState().undoStep(project, name, step),
 						onStale: (listener) => watchStep(project, name, step, listener),
+						current: () => stepIsCurrent(project, name, step),
 					};
 		return {
 			key: JSON.stringify([project, name, type, base]),
@@ -523,10 +588,11 @@ export function useTypeEditScope({
 							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
-			editCells: (writes) => stepUndo(writeCells(writes, []).step),
-			importRows: (writes, creates) => {
+			editCells: (writes) => ({ undo: stepUndo(writeCells(writes, []).step) }),
+			importRows: (writes, creates, stored) => {
 				const before = readDraftRecord(project, name);
 				const { step, edit } = writeCells(writes, creates);
+				stored?.(NOTHING_LEFT);
 				if (step !== undefined) return stepUndo(step);
 				const after = readDraftRecord(project, name);
 				if (after !== undefined || before === undefined) return undefined;
@@ -546,6 +612,7 @@ export function useTypeEditScope({
 						});
 						return stop;
 					},
+					current: () => draftRevision(project, name) === revision,
 				};
 			},
 			...(typeItems !== undefined && {
@@ -560,12 +627,16 @@ export function useTypeEditScope({
 								? refuse(
 										t`${to} is already in use, so the rename of ${from} was not kept.`,
 									)
-								: renameComponent(
-										current,
-										{ type, name: row.key },
+								: followColour(
+										renameComponent(
+											current,
+											{ type, name: row.key },
+											to,
+											row.saved,
+											scope,
+										),
+										from,
 										to,
-										row.saved,
-										scope,
 									),
 					);
 				},
@@ -579,14 +650,34 @@ export function useTypeEditScope({
 					typed,
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
+			nameOf: (text) => text.trim(),
+			nameProblem: (text, own) => {
+				const held = own?.body.name ?? "";
+				return nameProblem(
+					text,
+					held,
+					text.trim() === held ? NO_NAMES : takenNow(own?.key ?? ""),
+				);
+			},
+			nameKey: (text) => text.trim(),
+			editable: () => true,
+			coloursInUse: (draft = readDraft(project, name)) => coloursOf(draft),
 			// The store applies an edit to the draft it shows before writing it, so the
 			// name is known, and the row drawn, at once.
-			addRow: (base) => {
+			addRow: (base, start) => {
 				let added: string | undefined;
 				void write((record) => {
 					const name = nextFreeName(base, taken(record, ""));
-					const next = createComponent(record, type, { name });
+					const values = start?.(name, record);
+					const next = createComponent(record, type, { ...values, name });
 					added = next === record ? undefined : name;
+					const id = findCreate(next, { type, name }, undefined)?.id;
+					if (
+						added !== undefined &&
+						id !== undefined &&
+						typeof values?.color === "string"
+					)
+						recordAutoColour(id, name, values.color);
 					return next;
 				});
 				return added;
@@ -671,12 +762,16 @@ export function useTypeEditScope({
 							return refuse(
 								t`${to} is already in use, so the rename of ${from} was not kept.`,
 							);
-						const renamed = renameComponent(
-							current,
-							{ type, name: row.key },
+						const renamed = followColour(
+							renameComponent(
+								current,
+								{ type, name: row.key },
+								to,
+								row.saved,
+								scope,
+							),
+							from,
 							to,
-							row.saved,
-							scope,
 						);
 						return fields(renamed, row.status === "created" ? to : row.key);
 					},
@@ -696,6 +791,7 @@ export function useTypeEditScope({
 		};
 	}, [
 		version,
+		reads,
 		base,
 		networkVersion,
 		project,

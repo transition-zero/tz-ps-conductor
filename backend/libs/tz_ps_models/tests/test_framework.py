@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models import ComponentModel, NetworkModel, PanelQuery, RunMethod, ViewPreset
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
@@ -343,6 +343,33 @@ def test_owns_component_type_instance_method_mismatch() -> None:
 # ---------------------------------------------------------------------------
 
 
+class _FrameworkWithMethods(MockFramework):
+    def __init__(self, methods: tuple[RunMethod, ...]) -> None:
+        super().__init__("stub")
+        self._methods = methods
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return self._methods
+
+
+def test_the_default_method_is_the_first_the_framework_offers() -> None:
+    # Arrange
+    framework = _FrameworkWithMethods(
+        (
+            RunMethod(name="fix", label="Fix", description="Fixes it.", is_offered=False),
+            RunMethod(name="solve", label="Solve", description="Solves it."),
+            RunMethod(name="flow", label="Flow", description="Flows it."),
+        )
+    )
+
+    # Act
+    default = framework.default_method
+
+    # Assert
+    assert default == "solve"
+
+
 def test_a_framework_that_declares_no_version_reports_none() -> None:
     # Arrange
     framework = MockFramework("stub")
@@ -418,6 +445,27 @@ def test_a_type_its_framework_gives_no_display_is_always_listed_at_rank_0_as_gen
         visibility=TypeVisibility.ALWAYS,
         section=ComponentTypeSection(slug=TypeSection.OTHER, rank=0),
     )
+
+
+# ---------------------------------------------------------------------------
+# Framework build years
+# ---------------------------------------------------------------------------
+
+
+def test_a_framework_with_no_build_years_retires_nothing_and_carries_nothing() -> None:
+    # Arrange
+    framework = MockFramework("stub")
+    network = NetworkModel(name="years", framework_name="stub")
+
+    # Act
+    answers = (
+        framework.supports_build_years,
+        framework.list_retired_assets(network, 2025),
+        framework.build_carried_assets(network, 2025),
+    )
+
+    # Assert
+    assert answers == (False, [], [])
 
 
 # ---------------------------------------------------------------------------
@@ -566,3 +614,21 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert not is_writable_outside_a_solve("Generator", "flow[carriers=power]", "pypsa")
     assert not is_writable_outside_a_solve("Generator", "flow", "pypsa")
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
+
+
+def test_no_map_draws_a_framework_s_networks_unless_it_declares_one() -> None:
+    assert MockFramework("stub").network_map is None
+
+
+def test_a_framework_offers_no_view_preset_unless_it_declares_one() -> None:
+    assert MockFramework("stub").view_presets == ()
+
+
+class _FrameworkWithAPreset(MockFramework):
+    @property
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        return (ViewPreset(id="p", title="P", query=PanelQuery(expression="Generator.p_nom")),)
+
+
+def test_the_revision_moves_with_the_view_presets() -> None:
+    assert MockFramework("stub").revision != _FrameworkWithAPreset("stub").revision

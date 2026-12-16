@@ -3,6 +3,7 @@ import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networ
 import { MapPage } from "@/features/map/map-page";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import { inspectorRoute } from "@/features/map/selection";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/map",
@@ -11,7 +12,7 @@ export const Route = createFileRoute(
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	loader: async ({ context: { queryClient }, params, cause }) => {
 		if (cause !== "enter") return;
-		const network = await queryClient.query({
+		const network = await queryAgainIfCancelled(queryClient, {
 			...getGetNetworkQueryOptions(params.project, params.name),
 			staleTime: "static",
 		});

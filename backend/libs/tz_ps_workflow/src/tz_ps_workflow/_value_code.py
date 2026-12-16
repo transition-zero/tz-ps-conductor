@@ -7,8 +7,8 @@ from pydantic import BaseModel
 
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._layout import Bracketed, Code, ValueCode, build_flat_text
-from tz_ps_workflow._names import LOOP_INPUT_NAME, build_output_name
-from tz_ps_workflow._references import LoopInput, Output, Var
+from tz_ps_workflow._names import LOOP_INPUT_NAME, LOOP_ITEM_NAME, build_output_name
+from tz_ps_workflow._references import LoopInput, LoopItem, Output, Var
 from tz_ps_workflow._values import build_written_fields
 
 _Collection: TypeAlias = list[object] | dict[object, object]
@@ -23,6 +23,8 @@ def build_value_code(value: object, prefix: str = "") -> ValueCode:
         return f"{prefix}{build_output_name(value.step_id)}{_build_attribute_text(value)}"
     if isinstance(value, LoopInput):
         return f"{prefix}{LOOP_INPUT_NAME}"
+    if isinstance(value, LoopItem):
+        return f"{prefix}{LOOP_ITEM_NAME}"
     if isinstance(value, Enum):
         return f"{prefix}{type(value).__name__}.{value.name}"
     if isinstance(value, AttributeChange):

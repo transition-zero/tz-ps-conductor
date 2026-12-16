@@ -19,6 +19,7 @@ from tz_ps_models import SERIES_COLUMNS, FloatArray, NetworkModel, SeriesIdentit
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _WANTED_FROM_THE_PREVIOUS_VERSION,
     _WANTED_FROM_THE_UPDATE,
@@ -33,7 +34,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 HANDOVER_INLINE_LIMIT = 0

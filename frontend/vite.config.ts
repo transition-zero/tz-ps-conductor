@@ -5,6 +5,7 @@ import viteReact from "@vitejs/plugin-react";
 // loadEnv comes from vite: vitest/config re-exports its type but not the value.
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
+import { thirdPartyNotices } from "./scripts/third-party-notices.ts";
 
 const config = defineConfig(({ mode }) => {
 	// `.env*` files are not in process.env while the config itself is evaluated, so
@@ -29,6 +30,7 @@ const config = defineConfig(({ mode }) => {
 			tanstackRouter({ target: "react", autoCodeSplitting: true }),
 			viteReact(),
 			lingui({ macroTransform: true }),
+			thirdPartyNotices(),
 		],
 		test: {
 			environment: "jsdom",

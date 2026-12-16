@@ -1,4 +1,4 @@
-const REPO_URL = "https://github.com/transition-zero/tz-ps-composer";
+const REPO_URL = "https://github.com/transition-zero/tz-ps-conductor";
 
 export type Rating = "up" | "down";
 

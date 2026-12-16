@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Preferences } from "./preferences.ts";
+import {
+	BackendCrashedError,
+	BackendStartError,
+	RootInUseError,
+} from "./supervisor.ts";
 
 /** `window.desktop.productTips` in the main window, which the web app's
  * `features/product-tips` reads. */
@@ -11,6 +16,29 @@ export interface DesktopProductTips {
 	/** Blocks Userpilot until the app restarts, for a page that cannot start it
 	 * safely. */
 	stop(): Promise<void>;
+	/** How the start before this one failed, if it did; answered once per session. */
+	takeStartFailure(): Promise<StartStage | undefined>;
+}
+
+const START_STAGES = ["backend_exit", "backend_timeout", "other"] as const;
+export type StartStage = (typeof START_STAGES)[number];
+
+export function isStartStage(value: unknown): value is StartStage {
+	return START_STAGES.includes(value as StartStage);
+}
+
+/** `undefined` for another Conductor holding the data folder, which is not a failure
+ * of this one. */
+export function startStage(error: Error): StartStage | undefined {
+	if (error instanceof RootInUseError) {
+		return undefined;
+	}
+	if (error instanceof BackendCrashedError) {
+		return error.timedOut ? "backend_timeout" : "backend_exit";
+	}
+	return error instanceof BackendStartError && error.exit !== undefined
+		? "backend_exit"
+		: "other";
 }
 
 export const NO_USERPILOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_NO_USERPILOT";
@@ -46,15 +74,16 @@ export function isUserpilotUrl(url: string): boolean {
 	}
 }
 
-type Choices = Pick<Preferences, "productTips" | "productTipsNoticeShown">;
+type Choices = Pick<Preferences, "productTips" | "lastStartFailure">;
 
-/** Userpilot loads only with a token, the setting on, and the first-run notice
- * dismissed. `onChange` hears each change to that. */
+/** Userpilot loads only with a token and the setting on. `onChange` hears each change
+ * to that. */
 export class ProductTips {
 	readonly #token: string | undefined;
 	readonly #choices: Choices;
 	readonly #onChange: (token: string | undefined) => void;
 	#stopped = false;
+	#startFailure: StartStage | undefined;
 
 	constructor(
 		token: string | undefined,
@@ -70,37 +99,22 @@ export class ProductTips {
 		return this.#choices.productTips;
 	}
 
+	get hasToken(): boolean {
+		return this.#token !== undefined;
+	}
+
 	get token(): string | undefined {
-		return !this.#stopped &&
-			this.#choices.productTips &&
-			this.#choices.productTipsNoticeShown
+		return !this.#stopped && this.#choices.productTips
 			? this.#token
 			: undefined;
 	}
 
-	get needsNotice(): boolean {
-		return (
-			this.#token !== undefined &&
-			this.#choices.productTips &&
-			!this.#choices.productTipsNoticeShown
-		);
-	}
-
-	/** A choice in Settings stands in for the notice, which then never shows. */
 	choose(on: boolean): void {
-		this.#update(() => {
-			this.#choices.productTips = on;
-			this.#choices.productTipsNoticeShown = true;
-		});
-	}
-
-	dismissNotice(turnOff: boolean): void {
-		this.#update(() => {
-			if (turnOff) {
-				this.#choices.productTips = false;
-			}
-			this.#choices.productTipsNoticeShown = true;
-		});
+		const before = this.token;
+		this.#choices.productTips = on;
+		if (this.token !== before) {
+			this.#onChange(this.token);
+		}
 	}
 
 	/** Leaves the page alone: it has an SDK it must not reach Userpilot with, and a
@@ -109,15 +123,35 @@ export class ProductTips {
 		this.#stopped = true;
 	}
 
-	allows(url: string): boolean {
-		return this.token !== undefined || !isUserpilotUrl(url);
+	/** Kept until the next start succeeds, since nothing can be sent before then. */
+	startFailed(error: Error): void {
+		const stage = startStage(error);
+		if (stage === undefined) {
+			return;
+		}
+		try {
+			this.#choices.lastStartFailure = stage;
+		} catch {}
 	}
 
-	#update(change: () => void): void {
-		const before = this.token;
-		change();
-		if (this.token !== before) {
-			this.#onChange(this.token);
+	startSucceeded(): void {
+		const stage = this.#choices.lastStartFailure;
+		if (stage === undefined) {
+			return;
 		}
+		this.#startFailure = stage;
+		try {
+			this.#choices.lastStartFailure = undefined;
+		} catch {}
+	}
+
+	takeStartFailure(): StartStage | undefined {
+		const stage = this.#startFailure;
+		this.#startFailure = undefined;
+		return stage;
+	}
+
+	allows(url: string): boolean {
+		return this.token !== undefined || !isUserpilotUrl(url);
 	}
 }

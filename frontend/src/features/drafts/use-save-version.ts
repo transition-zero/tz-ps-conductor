@@ -10,6 +10,8 @@ export interface CellTarget extends Network {
 	type: string;
 	key: string;
 	field: string;
+	// Going there took Changed or Only off the table it was already on.
+	unfiltered?: boolean;
 }
 
 export interface SaveSent {

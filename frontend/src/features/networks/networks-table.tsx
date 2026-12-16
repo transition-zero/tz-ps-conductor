@@ -16,6 +16,10 @@ import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
 import { QuickLook } from "@/features/networks/quick-look";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
+import { readLastSolve } from "@/features/networks/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { trackGrid } from "@/features/product-tips/grid-usage";
+import { track } from "@/features/product-tips/track";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -29,13 +33,20 @@ type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
 const SORTS: Cycle = { sortingOrder: ["asc", "desc", null] };
 const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
 
+const fill = (width: number) => ({ initialFlex: width, minWidth: width });
+
 const byName = (a: string, b: string) => a.localeCompare(b);
 const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 
 const networkId = (network: NetworkSummary) =>
 	`${network.project}/${network.name}`;
 
-type QuickLookCell = Cell & { onQuickLook: (network: NetworkSummary) => void };
+type QuickLookCell = Cell & {
+	onQuickLook: (
+		network: NetworkSummary,
+		from: UsageEvents["preview_opened"]["from"],
+	) => void;
+};
 
 function NameCell({ data, onQuickLook }: QuickLookCell) {
 	const { t } = useLingui();
@@ -57,7 +68,7 @@ function NameCell({ data, onQuickLook }: QuickLookCell) {
 				size="icon-xs"
 				aria-label={t`Quick look at ${data.name}`}
 				title={t`Quick look`}
-				onClick={() => onQuickLook(data)}
+				onClick={() => onQuickLook(data, "button")}
 				className="text-foreground-faint opacity-0 focus-visible:opacity-100 in-[.ag-row-hover]:opacity-100"
 			>
 				<InfoIcon className="size-3.5" />
@@ -102,7 +113,10 @@ function CountCell({ data, value, column }: Cell<number>) {
 
 function ActionsCell({ data, onQuickLook }: QuickLookCell) {
 	return data ? (
-		<NetworkMenu network={data} onQuickLook={() => onQuickLook(data)} />
+		<NetworkMenu
+			network={data}
+			onQuickLook={() => onQuickLook(data, "row_menu")}
+		/>
 	) : null;
 }
 
@@ -146,16 +160,17 @@ export function NetworksTable({
 	}>();
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
 		const sorts = { sortable: sortable && !serverSort, ...SORTS };
-		const onQuickLook = (network: NetworkSummary) =>
+		const onQuickLook: QuickLookCell["onQuickLook"] = (network, from) => {
+			track("preview_opened", { what: "network_quick_look", from });
 			setLook({ network, open: true });
+		};
 		const count = (type: string, headerName: string, width: number) => ({
 			...PLAIN,
 			...sorts,
 			colId: type,
 			headerName,
 			numeric: true,
-			initialWidth: width,
-			minWidth: width,
+			...fill(width),
 			valueGetter: ({ data }: { data?: NetworkSummary }) =>
 				data?.component_counts[type] ?? 0,
 			cellRenderer: CountCell,
@@ -167,7 +182,7 @@ export function NetworksTable({
 				...SORTS,
 				field: "name",
 				headerName: t`Name`,
-				initialFlex: 1,
+				initialFlex: 245,
 				minWidth: 180,
 				comparator: byName,
 				cellRenderer: (props: Cell) => (
@@ -180,7 +195,7 @@ export function NetworksTable({
 				...SORTS,
 				field: "project",
 				headerName: t`Project`,
-				initialWidth: 236,
+				initialWidth: 220,
 				hide: !showProject,
 				cellRenderer: ProjectCell,
 			},
@@ -193,7 +208,7 @@ export function NetworksTable({
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
-				initialWidth: 116,
+				...fill(116),
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
@@ -201,10 +216,10 @@ export function NetworksTable({
 				...sorts,
 				colId: "last_solve",
 				headerName: t`Last solve`,
-				initialWidth: 130,
+				...fill(130),
 				valueGetter: ({ data }) => data,
 				comparator: (a: NetworkSummary, b: NetworkSummary) =>
-					words[a.status].localeCompare(words[b.status]),
+					words[readLastSolve(a)].localeCompare(words[readLastSolve(b)]),
 				cellRenderer: LastSolveCell,
 			},
 			{
@@ -213,7 +228,7 @@ export function NetworksTable({
 				field: "updated_at",
 				comparator: byTime,
 				headerName: t`Updated`,
-				initialWidth: 120,
+				...fill(120),
 				cellRenderer: UpdatedCell,
 			},
 			{
@@ -234,6 +249,7 @@ export function NetworksTable({
 	return (
 		<>
 			<DataGrid
+				onUsage={trackGrid("networks")}
 				ref={ref}
 				onSelectionChange={onSelectionChange}
 				aria-label={t`Networks`}
@@ -271,7 +287,12 @@ export function NetworksTableSkeleton({
 	className?: string;
 }) {
 	return (
-		<div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+		<div
+			className={cn(
+				"overflow-hidden rounded-xl border border-transparent bg-card",
+				className,
+			)}
+		>
 			{PLACEHOLDERS.slice(0, rows).map((key) => (
 				<div
 					key={key}

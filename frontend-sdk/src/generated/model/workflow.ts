@@ -52,13 +52,17 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { StoredWorkflowVersion } from './storedWorkflowVersion.ts';
 import type { WorkflowRun } from './workflowRun.ts';
 
 /**
- * A workflow that a run of the project names. The server stores no workflow, so a workflow is the name that its runs give it.
+ * One workflow of the project: one the server stores, one a run names, or both.
  */
 export interface Workflow {
-  /** The name of the workflow, as the notebook gave it. */
+  /** The name of the workflow. */
   name: string;
-  latest_run: WorkflowRun;
+  /** The current stored version, and null for a workflow the server stores no version of: a run started from Python names its workflow, and the server stores nothing of it. */
+  version: StoredWorkflowVersion | null;
+  /** The newest run of the workflow, and null for a stored workflow that no run has started. */
+  latest_run: WorkflowRun | null;
 }

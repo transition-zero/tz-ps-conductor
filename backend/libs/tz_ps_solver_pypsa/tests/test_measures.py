@@ -13,8 +13,7 @@ import pytest
 from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel
 from tz_ps_ports import NetworkHandover
-from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa._measures import build_measure_values
+from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_solver_support import open_connection
 
 requires_pypsa = pytest.mark.skipif(
@@ -210,23 +209,6 @@ def test_each_measure_by_bus_matches_pypsa_s_statistics_by_bus(
 
 
 @requires_pypsa
-def test_the_frame_holds_each_text_column_as_one_categorical(
-    solved: tuple[NetworkHandover, pypsa.Network],
-) -> None:
-    # Arrange
-    _, network = solved
-
-    # Act
-    frame = build_measure_values(network)
-
-    # Assert
-    texts = ("kind", "name", "component_type", "component_name", "bus")
-    assert {column: str(frame[column].dtype) for column in texts} == dict.fromkeys(
-        texts, "category"
-    )
-
-
-@requires_pypsa
 def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
     solved: tuple[NetworkHandover, pypsa.Network],
 ) -> None:
@@ -246,6 +228,35 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
         "congestion_rent",
         "load_weighted_price",
     }
+
+
+def test_a_solve_computes_every_measure_pypsa_declares(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    handover, _ = solved
+
+    found = _read(
+        handover,
+        "SELECT decode(value) FROM parquet_kv_metadata('handover://run_values') "
+        "WHERE decode(key) = ?",
+        COMPUTED_MEASURES_KEY,
+    )
+
+    assert set(found[0][0].split(",")) == {measure.name for measure in PyPSAFramework().measures}
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", CAPACITIES)
+def test_a_capacity_in_mw_declares_every_branch_and_one_port_type_but_store(
+    measure: str,
+) -> None:
+    network = pypsa.Network()
+    expected = frozenset(network.branch_components | network.one_port_components) - {"Store"}
+
+    declared = PyPSAFramework().find_measure(measure)
+
+    assert declared is not None
+    assert declared.component_types == expected
 
 
 _STORAGE_UNIT = {
@@ -383,7 +394,7 @@ def _read_frame(frame: pd.DataFrame, measure: str, *, is_total: bool) -> pd.Seri
 @requires_pypsa
 @pytest.mark.parametrize("measure", MEASURES)
 def test_each_measure_s_total_is_pypsa_s_unrounded_value(
-    fractional: pypsa.Network, measure: str
+    fractional: pypsa.Network, measure: str, build_measure_frame: Callable[..., pd.DataFrame]
 ) -> None:
     # Arrange
     expected = getattr(fractional.statistics, measure)(
@@ -393,7 +404,7 @@ def test_each_measure_s_total_is_pypsa_s_unrounded_value(
         expected = expected.drop("Store", level="component", errors="ignore")
 
     # Act
-    totals = _read_frame(build_measure_values(fractional), measure, is_total=True)
+    totals = _read_frame(build_measure_frame(fractional), measure, is_total=True)
 
     # Assert
     assert totals.to_dict() == pytest.approx(
@@ -404,10 +415,10 @@ def test_each_measure_s_total_is_pypsa_s_unrounded_value(
 @requires_pypsa
 @pytest.mark.parametrize("measure", OVER_TIME)
 def test_an_over_time_measure_s_timesteps_add_up_to_its_total(
-    fractional: pypsa.Network, measure: str
+    fractional: pypsa.Network, measure: str, build_measure_frame: Callable[..., pd.DataFrame]
 ) -> None:
     # Arrange
-    frame = build_measure_values(fractional)
+    frame = build_measure_frame(fractional)
 
     # Act
     summed = _read_frame(frame, measure, is_total=False)
@@ -456,10 +467,10 @@ def priced() -> pypsa.Network:
 
 @requires_pypsa
 def test_a_bus_s_load_weighted_price_weights_by_the_objective_and_the_withdrawal(
-    priced: pypsa.Network,
+    priced: pypsa.Network, build_measure_frame: Callable[..., pd.DataFrame]
 ) -> None:
     # Act
-    frame = build_measure_values(priced)
+    frame = build_measure_frame(priced)
 
     # Assert
     rows = frame.loc[frame["name"] == "load_weighted_price"]
@@ -471,12 +482,14 @@ def test_a_bus_s_load_weighted_price_weights_by_the_objective_and_the_withdrawal
 
 
 @requires_pypsa
-def test_a_load_weighted_price_is_pypsa_s_unrounded_value(fractional: pypsa.Network) -> None:
+def test_a_load_weighted_price_is_pypsa_s_unrounded_value(
+    fractional: pypsa.Network, build_measure_frame: Callable[..., pd.DataFrame]
+) -> None:
     # Arrange
     expected = fractional.statistics.prices(weighting="load", round=0)
 
     # Act
-    totals = _read_frame(build_measure_values(fractional), "load_weighted_price", is_total=True)
+    totals = _read_frame(build_measure_frame(fractional), "load_weighted_price", is_total=True)
 
     # Assert
     assert totals.to_dict() == pytest.approx(
@@ -543,10 +556,10 @@ def congested() -> pypsa.Network:
 
 @requires_pypsa
 def test_a_congested_line_s_congestion_rent_is_the_price_difference_times_its_flow(
-    congested: pypsa.Network,
+    congested: pypsa.Network, build_measure_frame: Callable[..., pd.DataFrame]
 ) -> None:
     # Act
-    frame = build_measure_values(congested, ["congestion_rent"])
+    frame = build_measure_frame(congested, ["congestion_rent"])
 
     # Assert
     total = _read_frame(frame, "congestion_rent", is_total=True)

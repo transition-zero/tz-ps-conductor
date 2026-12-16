@@ -3,7 +3,9 @@ import type { Run, RunLogLine } from "@tz-ps-conductor/sdk/generated/model";
 import { memo, type ReactNode, type Ref, useState } from "react";
 import { writeClipboard } from "@/components/data-grid/clipboard";
 import { TooltipButton } from "@/components/tooltip-button";
+import type { UsageEvents } from "@/features/product-tips/events";
 import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { isInFlight } from "@/features/runs/utils";
 import { useSolverLog } from "@/features/solve/use-solver-log";
@@ -79,7 +81,7 @@ const SolverLogLine = memo(function SolverLogLine({
 		<li
 			data-source={line.source}
 			className={cn(
-				"flex gap-3 px-3 py-0.75 text-xs leading-5",
+				"flex gap-3 px-3 py-0.75 font-mono text-xs leading-5",
 				LEVEL_TEXT[levelOf(line.text)],
 			)}
 		>
@@ -131,11 +133,21 @@ export function SolverLog({
 		visible.at(-1)?.seq,
 	);
 	const started = Date.parse(run.started_at ?? "");
+	const used = (
+		action: UsageEvents["log_used"]["action"],
+		level?: UsageEvents["log_used"]["level"],
+	) =>
+		trackSettled("log_used", {
+			action,
+			...(level && { level }),
+			where: sheet ? "sheet" : "run_card",
+		});
 
 	const copy = async () => {
 		const copied = await writeClipboard(
 			visible.map((line) => line.text).join("\n"),
 		);
+		if (copied) used("copy");
 		toast.add(
 			copied
 				? { title: t`Copied.` }
@@ -188,10 +200,14 @@ export function SolverLog({
 					<ToggleGroup
 						aria-label={t`Level`}
 						className="bg-foreground/7"
-						size="xs"
 						value={[level]}
 						onValueChange={([next]) => {
-							if (next !== undefined) setLevel(next as Level | "all");
+							if (next === undefined) return;
+							setLevel(next as Level | "all");
+							used(
+								"level_filter",
+								next === "all" ? undefined : (next as Level),
+							);
 						}}
 					>
 						<ToggleGroupItem value="all">{t`All`}</ToggleGroupItem>
@@ -215,7 +231,10 @@ export function SolverLog({
 						<InputGroupInput
 							type="search"
 							value={query}
-							onChange={(event) => setQuery(event.target.value)}
+							onChange={(event) => {
+								setQuery(event.target.value);
+								if (event.target.value.trim() !== "") used("search");
+							}}
 							placeholder={sheet ? t`Search logs` : t`Search log`}
 							aria-label={sheet ? t`Search logs` : t`Search log`}
 							className="text-sm [&::-webkit-search-cancel-button]:hidden"
@@ -239,7 +258,10 @@ export function SolverLog({
 							size="icon"
 							aria-pressed={wrap}
 							className="aria-pressed:bg-accent aria-pressed:text-foreground"
-							onClick={() => setWrap(!wrap)}
+							onClick={() => {
+								setWrap(!wrap);
+								used("wrap");
+							}}
 						>
 							<WrapTextIcon />
 						</TooltipButton>
@@ -341,7 +363,10 @@ export function SolverLog({
 						variant="outline"
 						size="xs"
 						className="absolute bottom-3 start-1/2 -translate-x-1/2"
-						onClick={jump}
+						onClick={() => {
+							jump();
+							used("jump_to_latest");
+						}}
 					>
 						<ArrowDownIcon />
 						{t`Jump to latest`}

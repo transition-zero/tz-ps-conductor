@@ -93,8 +93,7 @@ function Calendar({
 				),
 				month_grid: "w-full border-collapse",
 				weekdays: "flex",
-				weekday:
-					"flex-1 text-[0.8125rem] font-normal text-muted-foreground select-none",
+				weekday: "flex-1 text-sm font-normal text-muted-foreground select-none",
 				week: "mt-1 flex w-full",
 				day: "group/day relative aspect-square h-full w-full p-0 text-center select-none",
 				range_start: "rounded-s-(--cell-radius) bg-brand-soft",

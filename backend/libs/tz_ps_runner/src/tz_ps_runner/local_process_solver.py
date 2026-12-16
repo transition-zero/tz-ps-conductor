@@ -9,8 +9,8 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -30,6 +30,7 @@ from tz_ps_ports import (
     SolveRequestRecord,
     SolveResponse,
     SolverLog,
+    SolveStoppedError,
     TransientSolveError,
     TransientSolveErrorResponse,
     UnwritableNetworkError,
@@ -50,6 +51,7 @@ from tz_ps_runner.process_work import (
     ProcessRecord,
     SolveProcessLog,
 )
+from tz_ps_runner.solves_in_this_process import validate_the_solves_are_not_stopping
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +76,16 @@ _EXIT_GRACE_SECONDS = 5.0
 # Not fork: the API process runs DBOS's threads, and a forked child keeps any lock they held.
 _CONTEXT = multiprocessing.get_context("spawn")
 
+_SOLVE_WORK_NAME = "solve"
+_MEASURES_WORK_NAME = "measures job"
+
 # At the few GiB a second a solve can write, it passes its limit by well under a GiB
 # before it is killed.
 _FOOTPRINT_POLL_SECONDS = 0.1
+
+# How often a running solve asks whether its process stops. The stop of a server waits on
+# the answer, so it is not ``SolveProcessSettings.poll_seconds``, which a config can raise.
+_STOP_POLL_SECONDS = 0.2
 
 _BYTES_PER_MIB = 1024**2
 _BYTES_PER_GIB = 1024**3
@@ -94,7 +103,7 @@ class SolveProcessSettings:
     """Holds one directory for each solve that runs now, and nothing else."""
 
     memory_limit_bytes: int | None
-    """Applies to the solve process once the solve is prepared. ``None`` applies none."""
+    """Applies to the process once its work is prepared. ``None`` applies none."""
 
     poll_seconds: float
     """How often a running solve asks ``SolveRequest.cancellation``."""
@@ -104,6 +113,10 @@ class SolveProcessSettings:
 
     build_prepared_export: PreparedExportFactory | None = None
     """None where no export file is written in a process of its own."""
+
+    measures_memory_limit_bytes: int | None = None
+    """Applies in place of ``memory_limit_bytes`` to a process that works out measures.
+    ``None`` applies none, so a caller that works out measures sets it."""
 
 
 class _ProcessRequest(Protocol):
@@ -123,6 +136,11 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         self._solver = solver
         self._settings = settings
 
+    @property
+    def measures_revision(self) -> str:
+        """Empty for a wrapped solver that cannot work out measures."""
+        return self._solver.measures_revision if isinstance(self._solver, MeasuresWriter) else ""
+
     def is_provisioned(self) -> bool:
         return self._solver.is_provisioned()
 
@@ -132,7 +150,10 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         return declared
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        self._run_in_a_process(request)
+        """Raises ``SolveStoppedError`` once ``stop_solves_in_this_process`` is called,
+        having killed the process."""
+        validate_the_solves_are_not_stopping()
+        self._run_in_a_process(request, self._settings, validate_the_solves_are_not_stopping)
         return request.output_handover
 
     def write_measures(self, request: MeasuresRequest) -> None:
@@ -145,10 +166,24 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
                 FailureReason.SOLVER_ERROR,
                 f"the {self.framework} solver cannot work out the measures of a solved network",
             )
-        self._run_in_a_process(request)
+        self._run_in_a_process(request, self._build_measures_settings(), _validate_nothing)
 
-    def _run_in_a_process(self, request: SolveRequest | MeasuresRequest) -> None:
-        _ProcessRun(self._settings).run(request, request.build_record(self.framework))
+    def _build_measures_settings(self) -> SolveProcessSettings:
+        """The measures limit replaces the process limit, which the child applies and the
+        failure's detail names."""
+        return replace(
+            self._settings, memory_limit_bytes=self._settings.measures_memory_limit_bytes
+        )
+
+    def _run_in_a_process(
+        self,
+        request: SolveRequest | MeasuresRequest,
+        settings: SolveProcessSettings,
+        validate_not_stopping: Callable[[], None],
+    ) -> None:
+        _ProcessRun(settings, validate_not_stopping).run(
+            request, request.build_record(self.framework)
+        )
 
 
 class LocalProcessExporter:
@@ -186,9 +221,18 @@ class _ExportProcessRequest:
         return self.record.solve_id
 
 
+def _validate_nothing() -> None:
+    return None
+
+
 class _ProcessRun:
-    def __init__(self, settings: SolveProcessSettings) -> None:
+    def __init__(
+        self,
+        settings: SolveProcessSettings,
+        validate_not_stopping: Callable[[], None] = _validate_nothing,
+    ) -> None:
         self._settings = settings
+        self._validate_not_stopping = validate_not_stopping
 
     def run(self, request: _ProcessRequest, record: ProcessRecord) -> None:
         directory = self._settings.work_directory / uuid.uuid4().hex
@@ -197,7 +241,7 @@ class _ProcessRun:
             exit_code, response = self._run_process(directory, request, record)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        _validate_response(response, exit_code, self._settings.memory_limit_bytes)
+        _validate_response(response, exit_code, self._build_named_limit(request))
 
     def _run_process(
         self, directory: Path, request: _ProcessRequest, record: ProcessRecord
@@ -210,8 +254,8 @@ class _ProcessRun:
                 process = self._start_process(directory, record, sender)
             try:
                 response = self._read_the_response(receiver, request, process)
-            except SolveCancelledError:
-                # A cancelled child is still solving, so it gets no grace to exit.
+            except (SolveCancelledError, SolveStoppedError):
+                # A cancelled or stopped child is still solving, so it gets no grace to exit.
                 process.kill()
                 raise
             finally:
@@ -244,7 +288,11 @@ class _ProcessRun:
             try:
                 # On Windows, poll raises rather than answers once the child's end has closed.
                 is_ready = receiver.poll(
-                    min(checks.calculate_seconds_to_next(), watch.calculate_seconds_to_next())
+                    min(
+                        checks.calculate_seconds_to_next(),
+                        watch.calculate_seconds_to_next(),
+                        _STOP_POLL_SECONDS,
+                    )
                 )
                 message = receiver.recv() if is_ready else None
             except (EOFError, OSError):
@@ -259,6 +307,7 @@ class _ProcessRun:
             if watch.is_over_the_ceiling():
                 return self._stop_over_the_ceiling(process, receiver, request)
             checks.validate_not_cancelled()
+            self._validate_not_stopping()
 
     def _stop_over_the_ceiling(
         self,
@@ -274,8 +323,12 @@ class _ProcessRun:
         answered = _read_the_rest_of_the_log(receiver, request.log)
         if answered is not None:
             return answered
-        logger.warning("solve %r ran out of memory", request.solve_id)
-        return _build_out_of_memory(self._settings.memory_limit_bytes)
+        limit = self._build_named_limit(request)
+        logger.warning("%s %r ran out of memory", limit.work_name, request.solve_id)
+        return _build_out_of_memory(limit)
+
+    def _build_named_limit(self, request: _ProcessRequest) -> _NamedLimit:
+        return _NamedLimit(_build_work_name(request), self._settings.memory_limit_bytes)
 
 
 @dataclass(frozen=True)
@@ -395,7 +448,7 @@ def _stop(process: multiprocessing.process.BaseProcess) -> None:
 
 
 def _validate_response(
-    response: ProcessResponse | None, exit_code: int | None, limit_bytes: int | None
+    response: ProcessResponse | None, exit_code: int | None, limit: _NamedLimit
 ) -> None:
     if isinstance(response, SolvedResponse):
         return
@@ -405,19 +458,21 @@ def _validate_response(
         raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
-    if limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
-        out_of_memory = _build_out_of_memory(limit_bytes)
+    if limit.limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
+        out_of_memory = _build_out_of_memory(limit)
         raise SolveError(out_of_memory.reason, out_of_memory.detail)
-    raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
+    raise SolveError(
+        FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code, limit.work_name)
+    )
 
 
-def _build_no_response_detail(exit_code: int | None) -> str:
+def _build_no_response_detail(exit_code: int | None, work_name: str) -> str:
     if exit_code == _KILLED_EXIT_CODE:
         return (
-            "the solve process was killed with SIGKILL and sent no response; the operating "
-            "system sends SIGKILL when the machine runs out of memory"
+            f"the {work_name} process was killed with SIGKILL and sent no response; the "
+            "operating system sends SIGKILL when the machine runs out of memory"
         )
-    detail = f"the solve process exited with code {exit_code} and sent no response"
+    detail = f"the {work_name} process exited with code {exit_code} and sent no response"
     if exit_code in _ILLEGAL_INSTRUCTION_EXIT_CODES:
         return f"{detail}: it ran a processor instruction this machine does not support"
     return detail
@@ -512,8 +567,11 @@ def _solve_under_the_limit(
     except Exception as failure:
         if not _is_a_failure_to_get_memory(failure):
             raise
-        logger.warning("solve %r ran out of memory", prepared.request.solve_id, exc_info=True)
-        return _build_out_of_memory(limit_bytes)
+        work_name = _build_work_name(prepared)
+        logger.warning(
+            "%s %r ran out of memory", work_name, prepared.request.solve_id, exc_info=True
+        )
+        return _build_out_of_memory(_NamedLimit(work_name, limit_bytes))
     return SolvedResponse()
 
 
@@ -537,15 +595,32 @@ def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     return is_near_the_memory_limit()
 
 
-def _build_out_of_memory(limit_bytes: int | None) -> SolveErrorResponse:
-    if limit_bytes is None:
+def _build_work_name(work: _ProcessRequest | PreparedWork) -> str:
+    return (
+        _MEASURES_WORK_NAME
+        if isinstance(work, MeasuresRequest | PreparedMeasures)
+        else _SOLVE_WORK_NAME
+    )
+
+
+@dataclass(frozen=True)
+class _NamedLimit:
+    work_name: str
+    limit_bytes: int | None
+
+
+def _build_out_of_memory(limit: _NamedLimit) -> SolveErrorResponse:
+    if limit.limit_bytes is None:
         return SolveErrorResponse(
             reason=FailureReason.OUT_OF_MEMORY,
-            detail="the solve ran out of memory, with no memory limit set",
+            detail=f"the {limit.work_name} ran out of memory, with no memory limit set",
         )
     return SolveErrorResponse(
         reason=FailureReason.OUT_OF_MEMORY,
-        detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",
+        detail=(
+            f"the {limit.work_name} went over its memory limit of "
+            f"{_describe_bytes(limit.limit_bytes)}"
+        ),
     )
 
 

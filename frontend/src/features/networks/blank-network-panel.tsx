@@ -20,6 +20,7 @@ import {
 	timeAxisTimesteps,
 } from "@/features/networks/time-axis/utils";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
+import { resetNetworkPath, seedCachedNetwork } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -85,6 +86,9 @@ export function BlankNetworkPanel({
 				});
 				onDone();
 				void refreshLists();
+				// A network deleted under this name in another tab may still be cached here.
+				resetNetworkPath(queryClient, created);
+				seedCachedNetwork(queryClient, created);
 				void navigate({
 					to: "/projects/$project/networks/$name",
 					params: { project: created.project, name: created.name },
@@ -116,7 +120,7 @@ export function BlankNetworkPanel({
 				event.preventDefault();
 				if (ready && !isSubmitting) void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid grid-cols-1 gap-4"
 		>
 			{shownProblem !== undefined && (
 				<NewNetworkFieldsProblem>{shownProblem}</NewNetworkFieldsProblem>

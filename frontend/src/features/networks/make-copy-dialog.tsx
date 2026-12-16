@@ -58,9 +58,7 @@ export function MakeCopyDialog() {
 					<>
 						<DialogHeader>
 							<DialogTitle>{t`Make a copy`}</DialogTitle>
-							<DialogDescription className="wrap-anywhere">
-								{source.name}
-							</DialogDescription>
+							<DialogDescription>{source.name}</DialogDescription>
 						</DialogHeader>
 						<MakeCopyLoader
 							key={`${source.project}/${source.name}/${source.versionId ?? ""}`}

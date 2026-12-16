@@ -16,7 +16,7 @@ export function ChartCardState({
 	role,
 }: {
 	title?: string;
-	children: ReactNode;
+	children?: ReactNode;
 	action?: ReactNode;
 	role?: "alert";
 }) {
@@ -27,7 +27,7 @@ export function ChartCardState({
 					<ChartColumn className="size-5 text-muted-foreground" />
 				</EmptyMedia>
 				{title && <EmptyTitle>{title}</EmptyTitle>}
-				<EmptyDescription>{children}</EmptyDescription>
+				{children && <EmptyDescription>{children}</EmptyDescription>}
 			</EmptyHeader>
 			{action && <EmptyContent>{action}</EmptyContent>}
 		</Empty>

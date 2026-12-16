@@ -35,6 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const HISTORY = "/projects/gb/networks/zonal/versions";
 
@@ -307,7 +308,13 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 });
@@ -504,6 +511,23 @@ test("added and removed components each get a row that opens to their names", as
 });
 
 // Links out
+
+test("Open table sends change_opened for components", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+	const links = await group("Links");
+
+	// Act
+	await userEvent.click(
+		links.getByRole("link", { name: "Open table for Links" }),
+	);
+
+	// Assert
+	expect(
+		track.mock.calls.filter(([event]) => event === "change_opened"),
+	).toEqual([["change_opened", { section: "components" }]]);
+});
 
 test("Open table goes to the type at Compare's version, and a value to its own column's version with ?only=", async () => {
 	// Arrange
@@ -717,10 +741,10 @@ test("a response shaped as mockup 6 draws the time axis, weightings, description
 		).getByText("Added"),
 	).toBeVisible();
 
-	const derived = await group("Derived values");
+	const derived = await group("Custom statistics");
 	expect(
 		cells(
-			within(derived.getByRole("table", { name: "Derived values · Unit" })),
+			within(derived.getByRole("table", { name: "Custom statistics · Unit" })),
 			"Wind share",
 		),
 	).toEqual(["%", "fraction"]);
@@ -859,7 +883,7 @@ test("an added or removed constraint, derived value and series is one row each",
 	// Assert
 	const removed = await open("1 constraint removed");
 	expect(cells(removed, "Old cap")).toEqual(["Present", "Removed"]);
-	const added = await open("1 derived value added");
+	const added = await open("1 custom statistic added");
 	expect(cells(added, "Wind share")).toEqual(["—", "Added"]);
 	const seriesAdded = await open("1 series added");
 	expect(
@@ -946,8 +970,8 @@ test("a section table names its rows Field and has no Delta column, while a comp
 	await expandAll();
 
 	// Assert
-	const derivedTable = (await group("Derived values")).getByRole("table", {
-		name: "Derived values · Unit",
+	const derivedTable = (await group("Custom statistics")).getByRole("table", {
+		name: "Custom statistics · Unit",
 	});
 	const derived = within(derivedTable);
 	expect(
@@ -1317,7 +1341,7 @@ test.each([
 				changed: [],
 			},
 		},
-		"Derived values",
+		"Custom statistics",
 	],
 	[
 		"series",
@@ -1816,7 +1840,7 @@ test("a failed refresh of the framework's types keeps the table it already drew"
 		problem(503, "/problems/unavailable", "The registry did not answer.");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		}),

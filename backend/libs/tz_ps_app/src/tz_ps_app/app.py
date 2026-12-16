@@ -12,10 +12,15 @@ from starlette.routing import Match, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 from tz_ps_http import build_app as build_api_app
+from tz_ps_http.cross_site import CrossSitePolicy
 from tz_ps_http.routes import API_PREFIX
 
 _BUILD_HINT = "No frontend is built here: run `make bundle`, then restart.\n"
 _NO_CACHE = {"Cache-Control": "no-cache"}
+# The name frontend/vite.mcp-view.config.ts gives the view it builds beside the frontend.
+_CHART_VIEW_FILE_NAME = "mcp-chart.html"
+# As frontend/vite.mcp-map-view.config.ts names its own.
+_MAP_VIEW_FILE_NAME = "mcp-map.html"
 
 _Endpoint = Callable[[Request], Awaitable[Response]]
 
@@ -51,10 +56,23 @@ class _FrontendRoute(Route):
 
 
 def build_app(
-    *, static_dir: Path | None = None, allowed_origins: Sequence[str] = (), serves_mcp: bool = False
+    *,
+    static_dir: Path | None = None,
+    allowed_origins: Sequence[str] = (),
+    serves_mcp: bool = False,
+    mcp_own_address: tuple[str, int] | None = None,
+    cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
-    app = build_api_app(allowed_origins=allowed_origins, serves_mcp=serves_mcp)
     static = static_dir or _build_packaged_static_dir()
+    has_mcp = serves_mcp or mcp_own_address is not None
+    app = build_api_app(
+        allowed_origins=allowed_origins,
+        serves_mcp=serves_mcp,
+        mcp_own_address=mcp_own_address,
+        chart_view=_find_view(static, _CHART_VIEW_FILE_NAME) if has_mcp else None,
+        map_view=_find_view(static, _MAP_VIEW_FILE_NAME) if has_mcp else None,
+        cross_site=cross_site,
+    )
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))
         app.router.routes.append(
@@ -63,6 +81,11 @@ def build_app(
     else:
         app.add_route("/", _build_hint_response, methods=["GET"])
     return app
+
+
+def _find_view(static: Path, file_name: str) -> str | None:
+    view = static / file_name
+    return view.read_text(encoding="utf-8") if view.is_file() else None
 
 
 def _build_packaged_static_dir() -> Path:
@@ -83,8 +106,9 @@ def _build_frontend_endpoint(static: Path) -> _Endpoint:
 
 
 def _build_frontend_file_path(static: Path, path: str) -> Path:
-    """A file at the top of the build (the favicon and icons Vite copies from `public/`)
-    is served as itself; every other path is a route in the app and gets the index."""
+    """A file at the top of the build (the favicon and icons Vite copies from `public/`, and
+    THIRD_PARTY_NOTICES.txt) is served as itself; every other path is a route in the app
+    and gets the index."""
     candidate = static / path.removeprefix("/")
     if candidate.parent == static and candidate.is_file():
         return candidate

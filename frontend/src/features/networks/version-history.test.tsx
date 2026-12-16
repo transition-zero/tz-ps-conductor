@@ -17,8 +17,11 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import { overviewReads } from "@/test/overview-reads";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -26,12 +29,14 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
 let current: Network;
 let versions: NetworkVersion[];
 let history: Capabilities["network_history"];
+let mcp: boolean;
 let sourceVersionFails: boolean;
 let sourceVersionReads: number;
 
@@ -62,6 +67,7 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -73,6 +79,7 @@ beforeEach(() => {
 	});
 	versions = upTo(7);
 	history = { is_available: true, reason: "configured", detail: "" };
+	mcp = false;
 	sourceVersionFails = false;
 	sourceVersionReads = 0;
 	server.use(
@@ -81,7 +88,7 @@ beforeEach(() => {
 			return asked === null ? current : { ...current, version_id: asked };
 		}),
 		getGetNetworkVersionMockHandler(({ params }) => {
-			sourceVersionReads += 1;
+			if (params.name === "Gone") sourceVersionReads += 1;
 			if (sourceVersionFails)
 				throw problem(404, "/problems/version-not-found", "No such version.");
 			return { ...version(3), version_id: String(params.versionId) };
@@ -107,7 +114,13 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: mcp,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		})),
 	);
 });
@@ -140,6 +153,20 @@ function linkOf(item: HTMLElement | undefined) {
 	return item?.querySelector("a")?.getAttribute("href");
 }
 
+async function rowOf(number: number) {
+	const items = await rows();
+	return within(
+		items.find(
+			(item) => within(item).queryByText(`v${number}`) !== null,
+		) as HTMLElement,
+	);
+}
+
+function isBefore(first: HTMLElement, second: HTMLElement) {
+	const where = first.compareDocumentPosition(second);
+	return (where & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
 function markOf(item: HTMLElement) {
 	return within(item).getByRole("img").getAttribute("aria-label");
 }
@@ -151,6 +178,26 @@ test("7 versions show v7, v6 and v5, then 4 more of 7 versions", async () => {
 	// Assert
 	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
 	expect((await card()).getByText("4 more · 7 versions")).toBeVisible();
+});
+
+test("with MCP on, a version another writer saves shows within one poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	mcp = true;
+	versions = upTo(3);
+	current = { ...current, version_id: "v3" };
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v3", "Edit 3"], ["v2", "Edit 2"], ["v1", "Edit 1"]);
+
+	// Act
+	versions = upTo(4);
+	current = { ...current, version_id: "v4" };
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	await waitFor(() =>
+		expectRows(["v4", "Edit 4"], ["v3", "Edit 3"], ["v2", "Edit 2"]),
+	);
 });
 
 test("1 version shows its one row and 1 version", async () => {
@@ -465,4 +512,79 @@ test("a failed read of the versions shows the problem and Try again inside the c
 	failing = false;
 	await userEvent.click(box.getByRole("button", { name: "Try again" }));
 	expect(await rows()).toHaveLength(3);
+});
+
+test("an earlier version's row offers Restore to the left of Changes", async () => {
+	// Arrange
+	versions = upTo(7).map((each, index) =>
+		index === 0 ? each : { ...each, parent_version_id: `v${index}` },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+
+	// Assert
+	const row = await rowOf(6);
+	const restore = row.getByRole("button", { name: "Restore v6, Edit 6" });
+	const changes = row.getByRole("link", { name: "Changes in v6, Edit 6" });
+	expect(isBefore(restore, changes)).toBe(true);
+});
+
+test("Restore on an earlier version's row opens its confirmation", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+
+	// Act
+	await userEvent.click(
+		(await rowOf(6)).getByRole("button", { name: "Restore v6, Edit 6" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: /^Restore v/ }),
+	);
+	expect(dialog.getByRole("button", { name: "Restore" })).toBeVisible();
+});
+
+test("the current version's row offers no Restore", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+
+	// Assert
+	expect(
+		(await rowOf(7)).queryByRole("button", { name: /^Restore/ }),
+	).toBeNull();
+});
+
+test("a reader is offered no Restore on a row", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		(await rowOf(6)).queryByRole("button", { name: /^Restore/ }),
+	).toBeNull();
+});
+
+test("the first version's row offers Restore and no Changes", async () => {
+	// Arrange
+	versions = upTo(2);
+	current = { ...current, version_id: "v2" };
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v2", "Edit 2"], ["v1", "Edit 1"]);
+
+	// Assert
+	const row = await rowOf(1);
+	expect(row.getByRole("button", { name: "Restore v1, Edit 1" })).toBeVisible();
+	expect(row.queryByRole("link", { name: /^Changes/ })).toBeNull();
 });

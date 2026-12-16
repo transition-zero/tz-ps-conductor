@@ -22,7 +22,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -47,6 +46,10 @@ from tz_ps_testing.series_parquet import write_series_parquet
 FRAMEWORK = "generator_only_fw"
 
 KEY = NetworkKey(project="acme", name="baseline")
+
+_LONG_LENGTH = 513
+"""More values than a test can read at a glance, so a write that reorders or truncates one
+shows up."""
 
 TIMESTEPS = ("t0", "t1", "t2")
 
@@ -360,7 +363,7 @@ class TestARemovedSeriesIsGone:
 
 
 class TestNoWrittenNumberBecomesAPythonObject:
-    LENGTH = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+    LENGTH = _LONG_LENGTH
 
     @pytest.fixture()
     def warehouse_with_long_network(
@@ -393,10 +396,11 @@ class TestNoWrittenNumberBecomesAPythonObject:
             rows: Any,
             copy_from_update: Any = None,
             copy_from_previous_version: Any = None,
+            group_plan: Any = None,
         ) -> None:
             written["rows"] = list(rows)
             written["copy_from_update"] = copy_from_update
-            original(dataset, rows, copy_from_update, copy_from_previous_version)
+            original(dataset, rows, copy_from_update, copy_from_previous_version, group_plan)
 
         monkeypatch.setattr(StoredSeries, "write", _capture)
         values = tuple(float(index) for index in range(self.LENGTH))
@@ -492,9 +496,10 @@ def _write_gapped_indexes(parquet: StoredObject, *attributes: str) -> None:
         connection.execute(f"COPY (SELECT * FROM held) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
 
 
-@pytest.fixture(params=[3, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1], ids=["inline", "apart"])
+@pytest.fixture(params=[3, _LONG_LENGTH], ids=["short", "long"])
 def series_length(request: pytest.FixtureRequest) -> int:
-    """Short enough to stay in the document, or long enough to be held apart in parquet."""
+    """A version keeps a series apart from its document whatever its length, so both of
+    these go to parquet."""
     length: int = request.param
     return length
 
@@ -617,9 +622,10 @@ class TestASeriesChangeComparedWithWhatIsHeld:
             rows: Any,
             copy_from_update: Any = None,
             copy_from_previous_version: Any = None,
+            group_plan: Any = None,
         ) -> None:
             copied.append(copy_from_update.series if copy_from_update else [])
-            original(dataset, rows, copy_from_update, copy_from_previous_version)
+            original(dataset, rows, copy_from_update, copy_from_previous_version, group_plan)
 
         monkeypatch.setattr(StoredSeries, "write", _capture)
         change = _build_series_change(
@@ -633,7 +639,7 @@ class TestASeriesChangeComparedWithWhatIsHeld:
         warehouse_holding_two_series.write_series(KEY, change, "write series")
 
         # Assert
-        expected = [GAS_MIN] if series_length > DEFAULT_MAX_INLINE_SERIES_LENGTH else []
+        expected = [GAS_MIN]
         assert copied[-1] == expected
 
     def test_removing_a_series_the_component_does_not_hold_is_unchanged(

@@ -138,7 +138,7 @@ function ThemePreview({ theme }: { theme: Theme }) {
 	);
 }
 
-function ThemeToggle() {
+function ThemeToggle({ onPick }: { onPick?: (theme: Theme) => void }) {
 	const { t } = useLingui();
 	const { theme, setTheme } = useTheme();
 	const TriggerIcon = ICONS[theme];
@@ -170,7 +170,10 @@ function ThemeToggle() {
 				<div className="p-2.5">
 					<RadioGroup
 						value={theme}
-						onValueChange={(next) => setTheme(next as Theme)}
+						onValueChange={(next) => {
+							setTheme(next as Theme);
+							onPick?.(next as Theme);
+						}}
 						aria-label={t`Theme`}
 						className="grid grid-cols-3 gap-3"
 					>
@@ -195,7 +198,7 @@ function ThemeToggle() {
 									</span>
 									<span
 										className={cn(
-											"flex items-center gap-1.5 text-xs",
+											"flex items-center gap-1.5 text-sm",
 											on
 												? "font-medium text-foreground"
 												: "text-foreground-secondary group-hover/theme:text-foreground",

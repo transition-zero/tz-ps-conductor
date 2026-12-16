@@ -17,7 +17,7 @@ Feature: Reading the output series a solve wrote
     Then the run succeeded
     When the network's results are read and remembered
     And the output series are read one timestep at a time
-    Then every page answers 200 and names the network's current version, in its body and its ETag
+    Then every page answers 200 and names the network's current version in its body
     And the pages joined hold exactly the series the results hold
     When the output index is read
     Then the API answers 200
@@ -62,6 +62,20 @@ Feature: Reading the output series a solve wrote
       | series item "generators/p/gas"      |
       | CSV of generators "gas" p           |
 
+  Scenario Outline: The output <read> of a network no solve wrote is refused, star or not
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the output <read> is requested, naming a star
+    Then the API answers 409
+    And the problem is a "network-not-solved"
+
+    # The CSV read takes no If-None-Match, so it has no star row of its own.
+    Examples:
+      | read                                |
+      | series                              |
+      | index                               |
+      | series item "generators/p/gas"      |
+
   Scenario Outline: With no version, the output <read> answers the current version, which an edit leaves unsolved
     Given a running API whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
@@ -75,13 +89,44 @@ Feature: Reading the output series a solve wrote
     And the problem is a "network-not-solved"
     When the output <read> is requested at the remembered version
     Then the API answers 200
-    And the read names the remembered version, in its body and its ETag
+    And the read names the remembered version in its body, not in its ETag
 
     Examples:
       | read                           |
       | series                         |
       | index                          |
       | series item "generators/p/gas" |
+
+  Scenario Outline: An output <read> revalidated with the ETag it was served answers 304
+    Given a running API whose solver reports a p series with a gap for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output <read> is requested
+    Then the API answers 200
+    When the response is kept as the earlier output read
+    And the output <read> is requested, naming the earlier ETag
+    Then the API answers 304
+    And the response carries no body
+
+    Examples:
+      | read                           |
+      | series                         |
+      | index                          |
+      | series item "generators/p/gas" |
+
+  Scenario: An output read revalidated after a new solve answers the new version
+    Given a running API whose solver reports a p series with a gap for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output series is requested
+    Then the API answers 200
+    When the response is kept as the earlier output read
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output series is requested, naming the earlier ETag
+    Then the API answers 200
 
   Scenario Outline: A read that names a version is cacheable for good: <read>
     Given a running API against an empty unversioned warehouse whose solver reports a p series with a gap for generator "gas"
@@ -92,9 +137,13 @@ Feature: Reading the output series a solve wrote
     And the output <read> is requested at the remembered version
     Then the API answers 200
     And the response is cacheable for good
+    When the response is kept as the earlier output read
+    And the output <read> is requested at the remembered version, naming the earlier ETag
+    Then the API answers 304
+    And the response is cacheable for good
     When the output <read> is requested
     Then the API answers 200
-    And the response sets no cache policy
+    And the response must be revalidated before it is reused
 
     Examples:
       | read                           |
@@ -134,7 +183,7 @@ Feature: Reading the output series a solve wrote
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     And the output <read> is requested at version "@latest"
-    Then the response sets no cache policy
+    Then the response is not cacheable for good
 
     Examples:
       | read                           |

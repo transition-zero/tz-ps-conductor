@@ -1,10 +1,13 @@
 export { Chart } from "@/components/chart/chart";
 export { entryColours } from "@/components/chart/colours";
 export { ChartExport, chartPng } from "@/components/chart/export";
-export { STACKED } from "@/components/chart/range";
+export { formatValue } from "@/components/chart/format";
+export { PART_OF_WHOLE, STACKED } from "@/components/chart/range";
 export { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 export {
+	AREA_OPACITY,
 	POSITION_LABEL_ROOM,
+	slantedLabelRoom,
 	VALUE_AXIS_ROOM,
 } from "@/components/chart/renderer-tanstack-definitions";
 export {
@@ -12,6 +15,7 @@ export {
 	type ChartStore,
 	ChartStoreContext,
 	createChartStore,
+	sameWindow,
 	useChartStore,
 } from "@/components/chart/store";
 export {
@@ -34,6 +38,7 @@ export type {
 	ChartPanelProps,
 	ChartPositions,
 	ChartProps,
+	ChartReading,
 	ChartType,
 	ChartWindow,
 	PlotRect,

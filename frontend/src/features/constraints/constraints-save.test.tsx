@@ -22,9 +22,18 @@ import {
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateConstraints,
+} from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import { installMultipartFormData } from "@/test/multipart-form-data";
 import {
 	act,
@@ -186,7 +195,7 @@ async function openSave() {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -439,7 +448,7 @@ test("a refused constraint is listed in the Save dialog, and Go to cell opens it
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	const refused = await screen.findByTestId(
-		gridTestId.cell("c1", "expression"),
+		gridTestId.cell("c:c1", "expression"),
 	);
 	await waitFor(() => expect(refused).toHaveFocus());
 	expect(within(refused).getByTitle("Expected an expression.")).toBeVisible();
@@ -453,21 +462,21 @@ test("Re-apply lists an edit of a constraint the new version deleted, and an add
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		within(
-			await screen.findByRole("region", { name: "Stale draft" }),
-		).getByRole("button", { name: /^Re-apply on/ }),
+			await screen.findByRole("region", { name: "Draft behind" }),
+		).getByRole("button", { name: /^Move changes to/ }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+		await screen.findByRole("dialog", { name: /^Move your changes to/ }),
 	);
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 
 	// Assert
 	expect(changes.getByText("gas_cap")).toBeVisible();
 	expect(changes.getByRole("button", { name: "Drop gas_cap" })).toBeVisible();
 	expect(changes.getByRole("button", { name: "Drop coal_out" })).toBeVisible();
-	const reapply = dialog.getByRole("button", { name: /^Re-apply on/ });
+	const reapply = dialog.getByRole("button", { name: /^Move to/ });
 	expect(reapply).toBeDisabled();
 
 	// Act
@@ -495,24 +504,24 @@ test("the stale band names the version a draft of constraint changes alone sits 
 
 	// Assert
 	expect(
-		await screen.findByRole("region", { name: "Stale draft" }),
-	).toHaveTextContent("Your 1 change sits on v3.");
+		await screen.findByRole("region", { name: "Draft behind" }),
+	).toHaveTextContent("Your 1 change is on v3.");
 });
 
 async function openReapply() {
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		within(
-			await screen.findByRole("region", { name: "Stale draft" }),
-		).getByRole("button", { name: /^Re-apply on/ }),
+			await screen.findByRole("region", { name: "Draft behind" }),
+		).getByRole("button", { name: /^Move changes to/ }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+		await screen.findByRole("dialog", { name: /^Move your changes to/ }),
 	);
 	return {
 		dialog,
 		changes: within(
-			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+			await dialog.findByRole("list", { name: "Changes to move" }),
 		),
 	};
 }
@@ -528,7 +537,7 @@ test("Re-apply takes an add whose name the new version holds in another case as 
 	await userEvent.click(
 		await changes.findByRole("button", { name: "Use Coal_Out 2 for Coal_Out" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Move to/ }));
 
 	// Assert
 	await waitFor(async () =>
@@ -630,7 +639,11 @@ async function refusedAtCoal() {
 		await dialog.findByRole("list", { name: "Refused changes" }),
 	);
 	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
 }
 
 test("Go to cell clears a filter that hides the refused constraint", async () => {
@@ -651,7 +664,7 @@ test("Go to cell clears a filter that hides the refused constraint", async () =>
 	);
 	await waitFor(() =>
 		expect(
-			screen.getByTestId(gridTestId.cell("c1", "expression")),
+			screen.getByTestId(gridTestId.cell("c:c1", "expression")),
 		).toHaveFocus(),
 	);
 });
@@ -688,19 +701,21 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	await open();
 	await refusedAtCoal();
 	const expression = () =>
-		screen.getByTestId(gridTestId.cell("c1", "expression"));
+		screen.getByTestId(gridTestId.cell("c:c1", "expression"));
 	expect(
 		within(expression()).getByTitle("Expected an expression."),
 	).toBeVisible();
 
 	// Act
-	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "description")));
+	await user.dblClick(
+		screen.getByTestId(gridTestId.cell("c:c1", "description")),
+	);
 	const description = await screen.findByRole("textbox", {
 		name: "Description of coal_out",
 	});
 	await user.clear(description);
 	await user.type(description, "Coal{Enter}");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -708,13 +723,14 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	).toBeVisible();
 	await user.pointer({
 		keys: "[MouseRight]",
-		target: screen.getByTestId(gridTestId.cell("c1", "name")),
+		target: screen.getByTestId(gridTestId.cell("c:c1", "name")),
 	});
 	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 	fireEvent.change(
-		within(
-			screen.getByRole("region", { name: "Edit coal_out" }),
-		).getByLabelText("Expression"),
+		within(await screen.findByRole("form", { name: "coal_out" })).getByRole(
+			"textbox",
+			{ name: "expression" },
+		),
 		{ target: { value: "sum(Generator.p) <= 0" } },
 	);
 	const apply = screen.getByRole("button", { name: "Apply to draft" });
@@ -784,30 +800,39 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 	await refusedAtCoal();
 
 	// Act
-	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "name")));
-	const name = await screen.findByRole("textbox", { name: "Name of coal_out" });
+	await user.dblClick(screen.getByTestId(gridTestId.cell("c:c1", "name")));
+	const name = await screen.findByRole("textbox", { name: "Name" });
 	await user.clear(name);
 	await user.type(name, "coal_x{Enter}");
-	await act(() => draftsSettled());
-	await user.click(screen.getByRole("button", { name: "Add constraint" }));
-	const added = screen.getByRole("region", { name: "New custom constraint" });
-	await user.type(within(added).getByLabelText("Name"), "coal_out");
-	fireEvent.change(within(added).getByLabelText("Expression"), {
+	await act(async () => draftsSettled());
+	await user.click(
+		screen.getByRole("button", { name: "More ways to add custom constraints" }),
+	);
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+	);
+	const added = await screen.findByRole("form", {
+		name: "Add custom constraints",
+	});
+	const addedName = within(added).getByLabelText("Name");
+	await user.clear(addedName);
+	await user.type(addedName, "coal_out");
+	fireEvent.change(within(added).getByRole("textbox", { name: "expression" }), {
 		target: { value: "sum(Generator.p) <= 0" },
 	});
-	const apply = within(added).getByRole("button", { name: "Apply to draft" });
+	const apply = within(added).getByRole("button", { name: "Add to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
 	await user.click(apply);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
-	expect(screen.getByTestId(gridTestId.cell("c1", "name"))).toHaveTextContent(
+	expect(screen.getByTestId(gridTestId.cell("c:c1", "name"))).toHaveTextContent(
 		"coal_x",
 	);
 	expect(
-		within(screen.getByTestId(gridTestId.cell("c1", "expression"))).getByTitle(
-			"Expected an expression.",
-		),
+		within(
+			screen.getByTestId(gridTestId.cell("c:c1", "expression")),
+		).getByTitle("Expected an expression."),
 	).toBeVisible();
 	const second = await waitFor(() => {
 		const row = screen
@@ -869,7 +894,7 @@ test("Re-apply finds no clash in a rename of a constraint's own saved name to an
 	expect(
 		changes.queryByRole("button", { name: "Keep the old name of gas_cap" }),
 	).not.toBeInTheDocument();
-	expect(dialog.getByRole("button", { name: /^Re-apply on/ })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: /^Move to/ })).toBeEnabled();
 });
 
 test("Re-apply suggests a free name past a suffix too large for a number to hold exactly", async () => {
@@ -909,8 +934,8 @@ test("the stale band names constraint edits as such when they sit on another ver
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	const band = await screen.findByRole("region", { name: "Stale draft" });
-	expect(band).toHaveTextContent("Your constraint edits sit on");
+	const band = await screen.findByRole("region", { name: "Draft behind" });
+	expect(band).toHaveTextContent("Your constraint edits are on");
 	expect(band).not.toHaveTextContent("component edits");
 });
 
@@ -938,7 +963,7 @@ test("Re-apply carries an edit of a constraint the new version holds", async () 
 	// Act
 	const { dialog, changes } = await openReapply();
 	await changes.findByText("coal_out");
-	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Move to/ }));
 
 	// Assert
 	await waitFor(async () =>
@@ -975,7 +1000,7 @@ test("Re-apply takes an edited constraint's saved value from the new version", a
 	// Act
 	const { dialog, changes } = await openReapply();
 	await changes.findByText("gas_cap");
-	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Move to/ }));
 
 	// Assert
 	await waitFor(async () =>
@@ -1233,4 +1258,112 @@ test("a constraint refusal whose type list cannot be read sends version_save_ref
 			{ what: "constraints", reason: "invalid-constraints" },
 		],
 	]);
+});
+
+test("a constraint added with no expression keeps Save off, listed with the required fields left empty, and Go to cell reaches it", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			{
+				op: "create",
+				type: "custom_constraints",
+				name: "New custom constraint 1",
+				id: "n1",
+				body: { expression: "" },
+			},
+		],
+	);
+	await open();
+	const dialog = await openSave();
+	const empty = within(
+		dialog.getByRole("list", { name: "Required fields left empty" }),
+	);
+	expect(empty.getByText("New custom constraint 1")).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save v/ })).toBeDisabled();
+
+	// Act
+	await userEvent.click(empty.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("c:n1", "expression")),
+		).toHaveFocus(),
+	);
+	expect(batches).toEqual([]);
+});
+
+test("a constraint added with no expression while Save waits for the draft to be stored is not sent", async () => {
+	// Arrange
+	storeDraft([], [EDIT_GAS]);
+	await open();
+	const dialog = await openSave();
+	const release = holdIndexedDbWrites();
+	act(() => {
+		updateConstraints("gb", "zonal", "v7", (part) => ({
+			...part,
+			entries: part.entries.map((entry) =>
+				entry.op === "update"
+					? { ...entry, patch: { expression: "sum(Generator.p_nom) <= 2600" } }
+					: entry,
+			),
+		}));
+	});
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Act
+	act(() => {
+		updateConstraints("gb", "zonal", "v7", (part) => ({
+			...part,
+			entries: [
+				...part.entries,
+				{
+					op: "create",
+					type: "custom_constraints",
+					name: "New custom constraint 1",
+					id: "n1",
+					body: { expression: "" },
+				},
+			],
+		}));
+	});
+	release();
+
+	// Assert
+	await waitFor(() => expect(dialog.getByLabelText("Title")).toBeEnabled());
+	expect(
+		dialog.getByRole("list", { name: "Required fields left empty" }),
+	).toBeVisible();
+	expect(batches).toEqual([]);
+});
+
+test("a constraint added with an expression of spaces alone keeps Save off, listed with the required fields left empty", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			{
+				op: "create",
+				type: "custom_constraints",
+				name: "New custom constraint 1",
+				id: "n1",
+				body: { expression: "   " },
+			},
+		],
+	);
+	await open();
+
+	// Act
+	const dialog = await openSave();
+
+	// Assert
+	expect(
+		within(
+			dialog.getByRole("list", { name: "Required fields left empty" }),
+		).getByText("New custom constraint 1"),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save v/ })).toBeDisabled();
+	expect(batches).toEqual([]);
 });

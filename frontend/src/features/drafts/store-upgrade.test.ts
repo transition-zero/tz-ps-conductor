@@ -10,7 +10,13 @@ test("a tab from an earlier build that holds the drafts open is named until it c
 	const add = vi.spyOn(toast, "add");
 	const close = vi.spyOn(toast, "close");
 	const entries = [
-		{ op: "create", type: "buses", name: "b9", body: { v_nom: 1 } },
+		{
+			op: "create",
+			type: "buses",
+			name: "b9",
+			id: "id-b9",
+			body: { v_nom: 1 },
+		},
 	];
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -43,7 +49,13 @@ test("a tab from an earlier build that holds the drafts open is named until it c
 test("the drafts load when the earlier build's tab closes just as this one opens", async () => {
 	// Arrange
 	const entries = [
-		{ op: "create", type: "buses", name: "b9", body: { v_nom: 1 } },
+		{
+			op: "create",
+			type: "buses",
+			name: "b9",
+			id: "id-b9",
+			body: { v_nom: 1 },
+		},
 	];
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -69,7 +81,13 @@ test("the drafts load when the earlier build's tab closes just as this one opens
 test("a later build's upgrade is not held up by this tab", async () => {
 	// Arrange
 	const entries = [
-		{ op: "create", type: "buses", name: "b9", body: { v_nom: 1 } },
+		{
+			op: "create",
+			type: "buses",
+			name: "b9",
+			id: "id-b9",
+			body: { v_nom: 1 },
+		},
 	];
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/m", {
 		baseVersion: "v7",

@@ -50,3 +50,50 @@ test("a hovered readout has no accessibility violations", async () => {
 	expect(screen.getByText("1 Jan 2011")).toBeInTheDocument();
 	expect((await axe.run(container)).violations).toEqual([]);
 });
+
+test("a compact readout gives the position and the drawn entry's value, and a gap as a dash though a dashed reference has a value", () => {
+	// Arrange
+	const entries: ChartEntry[] = [
+		{
+			label: "Draft",
+			colour: "#000000",
+			values: [0.5, Number.NaN],
+			negative: [],
+		},
+		{
+			label: "Saved",
+			colour: "#999999",
+			dashed: true,
+			values: [Number.NaN, 0.8],
+			negative: [],
+		},
+	];
+	const positions = { kind: "groups" as const, names: ["A", "B"] };
+
+	// Act
+	const { rerender } = render(
+		<ChartReadout
+			compact
+			hovered={0}
+			entries={entries}
+			positions={positions}
+			unit="MW"
+			total={false}
+		/>,
+	);
+	const first = screen.getByRole("status").textContent;
+	rerender(
+		<ChartReadout
+			compact
+			hovered={1}
+			entries={entries}
+			positions={positions}
+			unit="MW"
+			total={false}
+		/>,
+	);
+
+	// Assert
+	expect(first).toBe("A0.5");
+	expect(screen.getByRole("status")).toHaveTextContent(/^B—$/);
+});

@@ -12,11 +12,11 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 238
+ALLOW_LIST_LENGTH = 227
 
-# A property, a fixture, a route and an override take their names from elsewhere: a noun
-# by the naming rules, the route's `operation_id` in the contract, and the overridden
-# library method.
+# A property, a fixture, a route, an MCP tool and an override take their names from
+# elsewhere: a noun by the naming rules, the route's `operation_id` in the contract, the
+# tool name an MCP client calls, and the overridden library method.
 _NOUN_DECORATORS = frozenset({"property", "cached_property", "computed_field", "fixture"})
 _OVERRIDE_DECORATOR = "override"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
@@ -27,11 +27,11 @@ _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
 # A step verb may lead only a function with this decorator, imported from one of these modules.
 _STEP_DECORATOR = "step"
 _STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
-# Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
 _EXCEPTIONS = frozenset(
     {
         "tz_ps_workflow._step:step",
         "tz_ps_workflow._loop_until:loop_until",
+        "tz_ps_workflow._for_each:for_each",
         "tz_ps_workflow._arguments:bind_arguments",
         "tz_ps_workflow._loop_pass:LoopPass.previous",
         "tz_ps_workflow.three_valued:All",
@@ -61,9 +61,13 @@ def _source_roots(backend: Path) -> list[Path]:
     return [backend / "src", *sorted(backend.glob("libs/*/src"))]
 
 
-def _read_verbs(vocabulary: Path) -> _Vocabulary:
+def _read_section(vocabulary: Path, heading: str) -> str:
     text = vocabulary.read_text(encoding="utf-8")
-    table = text.split("### The verbs", 1)[1].split("\n#", 1)[0]
+    return text.split(heading, 1)[1].split("\n#", 1)[0]
+
+
+def _read_verbs(vocabulary: Path) -> _Vocabulary:
+    table = _read_section(vocabulary, "### The verbs")
     verbs = {
         token.rstrip("_")
         for line in table.splitlines()
@@ -107,6 +111,13 @@ def _takes_its_name_elsewhere(function: ast.FunctionDef | ast.AsyncFunctionDef) 
             and target.value.id == "router"
         ):
             return True
+        if (
+            name == "tool"
+            and isinstance(target, ast.Attribute)
+            and isinstance(target.value, ast.Name)
+            and target.value.id == "server"
+        ):
+            return True
     return False
 
 
@@ -135,10 +146,8 @@ def _iterate_named_functions(
         if isinstance(node, ast.ClassDef):
             yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            # A dunder, or an enum hook such as `_missing_`: Python names it, not us.
-            is_python_hook = (
-                len(node.name) > 2 and node.name.startswith("_") and node.name.endswith("_")
-            )
+            # A dunder: Python names it, not us.
+            is_python_hook = node.name.startswith("__") and node.name.endswith("__")
             if not (
                 is_python_hook
                 or node.name.startswith(_FOREIGN_PREFIXES)
@@ -242,6 +251,17 @@ def test_every_function_name_leads_with_a_verb_from_the_table() -> None:
     assert not problems, "\n".join(problems)
 
 
+def test_each_exception_is_recorded_under_the_exceptions_to_every_rule_above() -> None:
+    # Arrange
+    section = _read_section(VOCABULARY, "### The exceptions to every rule above")
+
+    # Act
+    missing = sorted(key for key in _EXCEPTIONS if f"`{key.split(':', 1)[1]}`" not in section)
+
+    # Assert
+    assert not missing, missing
+
+
 def test_the_allow_list_holds_only_names_that_exist_and_still_break_the_table() -> None:
     # Arrange
     functions = _list_functions(BACKEND)
@@ -315,6 +335,28 @@ def test_a_method_marked_override_keeps_the_library_s_name(tmp_path: Path) -> No
     assert problems == [
         "pkg.mod:Handler.handle: `handle` is not a verb in the table. Add it to the table "
         "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+    ]
+
+
+def test_an_mcp_tool_keeps_the_name_it_publishes(tmp_path: Path) -> None:
+    # Arrange
+    _write_backend(
+        tmp_path,
+        "def get_tools(server):\n"
+        "    @server.tool()\n"
+        "    def restore_version(): ...\n"
+        "    def compare_versions(): ...\n",
+    )
+
+    # Act
+    problems = _list_unknown_verb_problems(
+        _list_functions(tmp_path), _read_verbs(tmp_path / "CLAUDE.md"), []
+    )
+
+    # Assert
+    assert problems == [
+        "pkg.mod:get_tools.compare_versions: `compare` is not a verb in the table. Add it to "
+        "the table under '### The verbs' in backend/CLAUDE.md, or rename the function."
     ]
 
 

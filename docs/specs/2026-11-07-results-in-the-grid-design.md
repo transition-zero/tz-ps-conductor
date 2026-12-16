@@ -562,13 +562,15 @@ How it is worked out:
   a global expression of its own wherever the normalised left side is not it; a left side
   that is a number alone is that number. Binding and slack still come from the compiled row.
 - **Not taken: the derived-value evaluator** (`tz_ps_expressions.calculate_derived_value`)
-  on the solved results. It reads the version through the composer's `VersionValues`, which
-  `tz_ps_runner.fold` cannot import, so it would run on every results read and read the
-  series of every quantity a per-cell constraint names; `GET …/results?series=false`
-  reads no series by contract. It would also be a second implementation of the
-  constraint's arithmetic, which could then disagree with the row the solver held: the
-  PyPSA row weights a sum over time by the snapshot weightings, and the evaluator by
-  `VersionValues.timestep_weights`. Both are 1 today, and nothing ties them.
+  on the solved results. It reads the version through `VersionValues`
+  (`tz_ps_expressions.version_values`), which `tz_ps_runner` declares no dependency on. It
+  would also run on every results read and read the series of every quantity a per-cell
+  constraint names;
+  `GET …/results?series=false` reads no series by contract. It would also be a second
+  implementation of the constraint's arithmetic, which could then disagree with the row
+  the solver held: the PyPSA row weights a sum over time by the snapshot weightings, and
+  the evaluator by `VersionValues.build_snapshot_weighting`. Both are 1 today, and nothing
+  ties them.
 - **Not taken: the compiled value plus the constant moved across.** It is exact only where
   the right side holds no variable. For `x + 5 >= 0.5 * x + 25` PyPSA's row is
   `0.5 x >= 20`, and no constant recovers `x + 5` from `0.5 x`.

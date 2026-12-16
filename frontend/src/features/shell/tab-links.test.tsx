@@ -75,7 +75,13 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 });
@@ -98,7 +104,7 @@ for (const [route, version] of [
 			const { router } = await renderWithRouter({ initialLocation: base });
 
 			// Act
-			await act(() =>
+			await act(async () =>
 				router.navigate(
 					componentTypeLink("gb", "zonal", version, "links", name),
 				),

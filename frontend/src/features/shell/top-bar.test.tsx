@@ -11,10 +11,13 @@ import {
 	getListProjectsResponseMock,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
@@ -213,4 +216,90 @@ test("outside a network the bar names Conductor over the Home, Projects and Netw
 		["Projects", null],
 		["Networks", null],
 	]);
+});
+
+test("Documentation links to the wiki in a new tab", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "Documentation (opens in a new tab)",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
+});
+
+test("the Conductor link home sends breadcrumb_used for home", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
+
+	// Act
+	await userEvent.click(await screen.findByRole("link", { name: "Conductor" }));
+
+	// Assert
+	expect(track.mock.calls).toEqual([["breadcrumb_used", { part: "home" }]]);
+});
+
+test.each([
+	[
+		"Project gb, switch project",
+		"Aurelia · small demo networks",
+		"project_switcher",
+	],
+	["Project gb, switch project", "All projects", "project_switcher"],
+	["Network zonal, switch network", "zonal 2019", "network_switcher"],
+	[
+		"Network zonal, switch network",
+		"All networks in this project",
+		"network_switcher",
+	],
+])(
+	"picking %s → %s sends breadcrumb_used for %s",
+	async (crumb, item, part) => {
+		// Arrange
+		const track = startUserpilot();
+		await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
+		await userEvent.click(await screen.findByRole("button", { name: crumb }));
+
+		// Act
+		await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+
+		// Assert
+		expect(track.mock.calls).toEqual([["breadcrumb_used", { part }]]);
+	},
+);
+
+test("Documentation sends docs_opened", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: "/" });
+	const link = await screen.findByRole("link", {
+		name: "Documentation (opens in a new tab)",
+	});
+	link.addEventListener("click", (event) => event.preventDefault());
+
+	// Act
+	await userEvent.click(link);
+
+	// Assert
+	expect(track.mock.calls).toEqual([["docs_opened"]]);
+});
+
+test("picking Dark, then Dark again, sends theme_changed once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(await screen.findByRole("button", { name: "Theme" }));
+
+	// Act
+	await userEvent.click(await screen.findByRole("radio", { name: "Dark" }));
+	await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
+
+	// Assert
+	expect(track.mock.calls).toEqual([["theme_changed", { theme: "dark" }]]);
 });

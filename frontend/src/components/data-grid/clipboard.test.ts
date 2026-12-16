@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { fromTsv, toTsv } from "@/components/data-grid/clipboard";
 
-test("TSV quotes a cell holding a tab, a line break or a quote, as a spreadsheet reads it", () => {
+test("TSV quotes a cell holding a tab or a line break, or opening on a quote, and leaves a quote inside a cell, as a spreadsheet reads it", () => {
 	// Arrange
 	const rows = [
-		["plain", "a\tb", "two\nlines", 'he said "hi"', "cr\r"],
-		["", "1", "2", "3", "4"],
+		["plain", "a\tb", "two\nlines", 'x in ("gas")', '"lead', "cr\r"],
+		["", "1", "2", "3", "4", "5"],
 	];
 
 	// Act
@@ -13,8 +13,9 @@ test("TSV quotes a cell holding a tab, a line break or a quote, as a spreadsheet
 
 	// Assert
 	expect(tsv).toBe(
-		'plain\t"a\tb"\t"two\nlines"\t"he said ""hi"""\t"cr\r"\n\t1\t2\t3\t4',
+		'plain\t"a\tb"\t"two\nlines"\tx in ("gas")\t"""lead"\t"cr\r"\n\t1\t2\t3\t4\t5',
 	);
+	expect(fromTsv(tsv)).toEqual(rows);
 });
 
 test("TSV reads back what it writes, and a spreadsheet's closing line break is not a row", () => {

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final
@@ -36,26 +36,42 @@ class StepPreviews:
     ``workflow-run/<run_id>/<step key>/preview.json``. A step id holds no ``.``, so no step
     can take that key."""
 
-    def __init__(self, run_id: str, object_store: ObjectStore) -> None:
+    def __init__(
+        self,
+        run_id: str,
+        object_store: ObjectStore,
+        read_recording_run_id: Callable[[str], str] | None = None,
+    ) -> None:
+        """``read_recording_run_id`` answers the run that recorded the output of a step key,
+        which is another run for a step this run reused. A write always writes under this
+        run, because a run writes no preview of a step it did not run."""
         self._run_id = run_id
         self._object_store = object_store
+        self._read_recording_run_id = read_recording_run_id
 
     def write_preview(self, step_key: str, output: object) -> None:
         preview = build_step_preview(step_key, output)
-        with self._object_store.open_for_write(self._build_key(step_key)) as stream:
+        with self._object_store.open_for_write(self._build_key(self._run_id, step_key)) as stream:
             stream.write(preview.model_dump_json().encode("utf-8"))
 
     def read_preview(self, step_key: str) -> StepPreview:
         """Raises ``StepPreviewNotFoundError`` when the step wrote no preview."""
         try:
-            stream = self._object_store.open_for_read_seekable(self._build_key(step_key))
+            stream = self._object_store.open_for_read_seekable(
+                self._build_key(self._read_run_id(step_key), step_key)
+            )
         except ObjectNotFoundError:
             raise _build_not_found_error(step_key) from None
         with stream:
             return StepPreview.model_validate_json(stream.read())
 
-    def _build_key(self, step_key: str) -> ObjectKey:
-        return ObjectKey(f"{build_step_prefix(self._run_id, step_key)}/{_PREVIEW_FILE}")
+    def _read_run_id(self, step_key: str) -> str:
+        if self._read_recording_run_id is None:
+            return self._run_id
+        return self._read_recording_run_id(step_key)
+
+    def _build_key(self, run_id: str, step_key: str) -> ObjectKey:
+        return ObjectKey(f"{build_step_prefix(run_id, step_key)}/{_PREVIEW_FILE}")
 
 
 def build_step_preview(step_key: str, output: object) -> StepPreview:

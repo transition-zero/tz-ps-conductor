@@ -14,6 +14,9 @@ _SEPARATOR = "/"
 
 _PART_SUFFIX = ".part"
 
+_EXTENDED_PREFIX = "\\\\?\\"
+_EXTENDED_UNC_PREFIX = "\\\\?\\UNC\\"
+
 _PART_NAME = re.compile(r"\.[0-9a-f]{32}\.part\Z")
 
 
@@ -82,7 +85,7 @@ class LocalObjectStore:
         return path
 
     def _validate_key_resolves_under_the_root(self, key: ObjectKey, path: Path) -> None:
-        if not path.resolve().is_relative_to(self._root):
+        if not self._is_under_the_root(path):
             raise ValueError(f"object key {str(key)!r} resolves outside the store root")
 
     def _iterate_keys_below(self, path: Path) -> Iterator[ObjectKey]:
@@ -99,7 +102,11 @@ class LocalObjectStore:
         would refuse, so a listing must not offer it; a link within the root reads."""
         if _PART_NAME.search(path.name):
             return False
-        return path.resolve().is_relative_to(self._root)
+        return self._is_under_the_root(path)
+
+    def _is_under_the_root(self, path: Path) -> bool:
+        resolved = _remove_extended_prefix(path.resolve())
+        return resolved.is_relative_to(_remove_extended_prefix(self._root))
 
     def _build_key(self, path: Path) -> ObjectKey:
         return ObjectKey(path.relative_to(self._root).as_posix())
@@ -120,6 +127,15 @@ class LocalObjectStore:
                 directory.rmdir()
             except OSError:
                 return
+
+
+def _remove_extended_prefix(path: Path) -> Path:
+    r"""On Windows ``resolve`` leaves ``\\?\`` on a path that is deleted while it resolves,
+    and a path with the prefix is never relative to one without it."""
+    text = str(path)
+    if text.startswith(_EXTENDED_UNC_PREFIX):
+        return Path("\\\\" + text.removeprefix(_EXTENDED_UNC_PREFIX))
+    return Path(text.removeprefix(_EXTENDED_PREFIX))
 
 
 def _validate_key_is_not_shaped_like_a_part_file(key: ObjectKey) -> None:

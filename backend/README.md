@@ -43,6 +43,134 @@ Common tasks are exposed via the `Makefile`:
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
 
+## Running a release
+
+Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
+from one process. Each release is on [PyPI](https://pypi.org/project/tz-ps-conductor/),
+and its wheel is also attached to the GitHub release; the
+[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases) lists the
+versions. Install it with [uv](https://docs.astral.sh/uv/getting-started/installation/),
+then serve it:
+
+```bash
+uv tool install tz-ps-conductor
+tz-ps-conductor serve
+```
+
+`uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
+fetches a supported Python when the machine has none. `uv tool upgrade tz-ps-conductor`
+moves it to the latest release. An install made from a downloaded wheel keeps that wheel
+as its source, so `uv tool upgrade` does not move it to PyPI; run
+`uv tool install tz-ps-conductor` once to switch it, or
+`uv tool install 'tz-ps-conductor[postgresql]'` to keep the PostgreSQL driver.
+`pip install tz-ps-conductor` into a virtualenv works too.
+
+The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
+`postgresql` extra, which adds the driver, and follow
+[A PostgreSQL warehouse](#a-postgresql-warehouse):
+
+```bash
+uv tool install 'tz-ps-conductor[postgresql]'
+```
+
+`tz-ps-conductor serve` serves http://127.0.0.1:8080/ and opens it in the browser.
+`--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
+OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
+flag can be used while `TZ_PS_CONDUCTOR_CONFIG` is set, so set them in that document
+instead. Only one Conductor can run on a storage root at a time: a second `serve` on the
+same root exits with an error naming it.
+
+### Where the data is kept
+
+Everything is kept under `~/tz-ps-conductor`.
+
+| Path | Holds |
+| --- | --- |
+| `projects/` | The current version of each project and its networks, one directory per record. |
+| `.git/` | Every version of each of them. |
+| `state/` | The run, job and import records, each run's solver log, the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version, and the marker that records that the demo project was written. |
+| `objects/` | What a solve reads and writes while it runs. |
+| `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](#the-solver-log). |
+| `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
+| `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
+| `config.json` | Optional. See [Configuration](#configuration). |
+
+Versions are kept in git when `git` is on the path. Without it, and with
+`storage.warehouse_kind` unset and `storage.warehouse_settings` at its defaults,
+Conductor still starts: it keeps one version of each network, has no `.git/`, and logs a
+warning saying so. A config that sets `warehouse_kind` to `GIT`, or sets any warehouse
+setting, needs git, and Conductor will not start without it.
+Install git and restart to keep versions from then on; the projects and networks already
+stored are taken into git on that start.
+
+### Nightly builds
+
+When `main` has moved, a nightly pre-release is built from it. It
+follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
+`vX.Y.(Z+1)-nightly.YYYYMMDD` and its wheel's version is `X.Y.(Z+1).devYYYYMMDD`. The two
+spell one version, and both sort after `X.Y.Z` and before `X.Y.(Z+1)`. The newest 7 are
+kept. A nightly is never the repository's latest release, and installs from its tag. For
+example, for the nightly of 19 October 2026 after release `v1.2.3`:
+
+```bash
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.2.4-nightly.20261019/tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
+uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
+```
+
+### Which build is running
+
+A running server says which build it is at `GET /api/version`: `{"version", "channel",
+"newer_release"}`, where the channel is `stable` for a release, `rc`, `beta` or `nightly`
+for a pre-release with that label, and `dev` for any other build. A source checkout has no installed `tz-ps-conductor`
+distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
+
+`newer_release` is the newest release on that channel when it is newer than the running
+build, otherwise `null`: a stable install is offered releases, a pre-release install the
+pre-releases of its own label and releases, and a `dev` build nothing. The server looks it
+up through GitHub's REST API, without a token. The lookup runs in the background, so the
+first answer after a start has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
+five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
+failed. To switch the check off, see
+[Checking for a newer release](#checking-for-a-newer-release).
+
+### The demo project
+
+The first start on an empty storage root writes a project named `Demo`, holding two
+networks to solve:
+
+- `dispatch`, a wind farm of 100 MW at 10 EUR/MWh and a diesel unit of 100 MW at 100
+  EUR/MWh. An hourly availability gives the wind farm 71 per cent of its 100 MW before
+  dawn and 28 per cent in the early afternoon. The diesel unit alone meets the peak, so
+  the solve succeeds at the first try. The objective is 74,390 EUR.
+- `short-of-supply`, one gas generator of 30 MW at 50 EUR/MWh. 30 MW meets no hour of the
+  day, so the solve is infeasible until a person raises the gas; at 110 MW the objective
+  is 92,500 EUR. It is the network of
+  `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
+
+Both networks run over the 24 hours of 2030-01-01 and carry the same demand: a night
+trough of 55 MW, a morning rise, a flat afternoon and an evening peak of 100 MW at 19:00,
+1,850 MWh in the day.
+
+Each network has four buses in a ring: `north` for the generators, `south` for the load,
+and `west` and `east` between them. Four lines of 200 MW make the ring. The four buses sit
+on Burke Island, off the coast of Marie Byrd Land in Antarctica, so the map page draws
+each demo as four points and the lines that join them. OpenStreetMap draws Burke Island
+with open sea on every side. It joins the other islands of that coast to the ice sheet.
+The map page then shows a coast, not an island. A bus with no position reads as
+longitude 0, latitude 0. The map page treats that pair as unset and draws no point.
+
+A start writes nothing when the root records that the seed ran, and nothing when the root
+holds a project other than `Demo`, so a person who deletes every project keeps an empty
+app. The record is a marker file under the root's `state/` directory, written last. A root
+that holds `Demo` alone and no marker had its first seed cut short, so the next start
+writes the demo networks it lacks.
+
+To switch the seed off, put `{"seed": {"demo_data": false}}` in the config, or set the
+environment variable `TZ_PS_CONDUCTOR_SEED` to `0`, which replaces that field.
+
+`tz-ps-conductor seed` writes the same project on demand, whenever `Demo` is absent, even
+on a root that holds projects of your own. It refuses while a server holds the root.
+
 ## Configuration
 
 One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
@@ -58,21 +186,11 @@ and ignores the rest; a key no package claims is ignored.
 }
 ```
 
-A config file at `~/tz-ps-composer/config.json`, the default before the rename, moves with
-its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
-and a `storage.root_path` or `logging.file.path` there that lies under `~/tz-ps-composer`
-is rewritten to the same place under `~/tz-ps-conductor`. An empty file is read as `{}`; a
-file that cannot be read stops the move. A `storage.root_path` in that old file does not
-stop the move; it moves with the file. When `--root`, or a config supplied through
-`TZ_PS_CONDUCTOR_CONFIG` that names a `storage.root_path`, overrides the root, nothing moves and the log says the old config
-file is ignored. `tz-ps-conductor migrate-root` makes the move alone. It, and every other
-command, exits with:
+A `tz-ps-conductor` command exits with:
 
 - **2** when the config or the flags are refused;
-- **4** when another process holds the storage root, the old one included; nothing moves;
-- **5** when the old root could not be moved, for example after waiting 60 seconds for
-  another process that is moving it. The folder stays where it was, and the message says
-  when its config file was already rewritten.
+- **4** when another process holds the storage root, for `serve` and `seed`,
+  which open it.
 
 ### Checking for a newer release
 
@@ -80,18 +198,14 @@ command, exits with:
 that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
 `TZ_PS_CONDUCTOR_CHECK_RELEASES=false`; the variable wins when both are set.
 
-### Writing the demo project
-
-A server writes the `Demo` project at its first start on a storage root that holds no
-projects, and records that it ran under the root's `state/` directory. Switch it off with
-`{"seed": {"demo_data": false}}` or `TZ_PS_CONDUCTOR_SEED=0`; the variable wins when both
-are set. See [The demo project](../README.md#the-demo-project) for what the project holds.
-
 ### Where a time series is stored
 
-A series longer than `storage.max_inline_series_length` (512 by default) is written as
-parquet beside the network document; anything shorter stays inline, where it still
-diffs. Lower it to send more to parquet:
+Every series is written as parquet beside the network document, so the document holds the
+topology alone: its components, their constants and curves, the time axis and the rest.
+A constant and a curve are not series and stay in the document whatever their length.
+
+`storage.max_inline_series_length` keeps a series of that length or less in the document
+instead, where it still diffs. It is 0 by default, which keeps none:
 
 ```json
 {"storage": {"max_inline_series_length": 64}}
@@ -99,7 +213,7 @@ diffs. Lower it to send more to parquet:
 
 The setting is read when a network is saved, never when one is read, so changing it
 disturbs nothing already stored — each series takes the new form the next time its
-network is written.
+network is written, and a reader takes a series in either form.
 
 ### Choosing a warehouse backend
 
@@ -214,15 +328,19 @@ message:
 2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
 ```
 
-The ids are `request=` for a line made while the service answers a request, and `run=`
-and `job=` for a line made for a run. Only the ids that apply are shown, so
-`grep run=<id>` over the file follows one run from its submission to its outcome.
+The ids are `request=` for a line made while the service answers a request, `workflow_run=`
+and `step=` for a line made in a workflow run, and `run=` and `job=` for a line made for a
+run. `step=` is the step key of the step or the pass that runs, such as `years/2/solve`.
+Only the ids that apply are shown, so `grep run=<id>` over the file follows one run from its
+submission to its outcome, and `grep workflow_run=<id>` follows one workflow run. A solve
+that a workflow step starts logs under its own `run=` and `job=`. The line that submits it
+holds the ids of the workflow run, the step, the run and the job.
 
 | Level | What you see | Examples |
 | --- | --- | --- |
 | `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
-| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
-| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status; the start and the end of each pass of a workflow run, with its item and seconds, and the end of each recorded step |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure; a failed workflow run, with the step key and the item that failed |
 | `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
 | `CRITICAL` | Not used. A failure at start-up stops the process. | |
 
@@ -256,8 +374,8 @@ fragment, or a user name or password. Collector credentials go in
 
 The logs are the service's own log records: each one the log file gets, at the file's
 level (the console's when `logging.file` is `null`), including those a solve process
-sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
-`job.id`, and one logged with an exception carries `exception.type`,
+sends. A record carries each id of its line in the file as an attribute, such as `run.id`
+for `run=`, and one logged with an exception carries `exception.type`,
 `exception.message` and `exception.stacktrace`; a solve process's record holds its
 traceback in the body instead.
 
@@ -278,7 +396,7 @@ adapter (`tz_ps_http`) is a separate workspace member that sits on top of it. Be
 `tz_ps_http` depends on the conductor, the conductor carries no `http` extra; that would
 make the two packages depend on each other. Neither is published on its own: the one
 distribution, `tz-ps-conductor`, carries every shipped member, the PyPSA framework and
-solver, and the built frontend (see [Try it](../README.md#try-it)).
+solver, and the built frontend (see [Running a release](#running-a-release)).
 
 `contracts/openapi/core-api.yaml` is the whole API. Every path is under `/api`. The
 solve flow is:
@@ -295,9 +413,9 @@ A network file is imported the same way, as a job:
 - `GET /api/imports/{id}` — the import's status, and on success the new network and the
   reader's warnings.
 
-`http_server.max_import_bytes` (default 1 GiB) is the largest file the import takes; a
+`http_server.max_import_bytes` (default 4 GiB) is the largest file the import takes; a
 larger one is refused with 413. See
-[Import a network file](../README.md#import-a-network-file).
+[Import a network file](#import-a-network-file).
 
 ### Run it locally (no Docker)
 
@@ -312,15 +430,25 @@ brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
-`--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`--extra calliope`. The sync is exact, so without it the sync uninstalls Calliope. The serve
+syncs into an environment of its own, `.venv-serve`, so it does not change the `.venv` that
+`make install` builds for the tests and the git hook.
 `make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
 `tz-highspy-extras` from the private registry after that sync. They overwrite the files of
 `highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
-without the variable finds them and reinstalls the locked pair. Any other sync does not: after
-`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
---reinstall-package highspy-extras`. uv reads the registry
+without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. uv reads the registry
 with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
 and a `gcloud auth application-default login`.
+`TZ_HIGHSPY=1` needs `TZ_HIGHSPY_INDEX`, the registry's simple index URL. Maintainers get
+the value internally. Without it, the serve stops before it syncs or installs anything. The
+URL must include the username part, `oauth2accesstoken@`, because uv asks the keyring only
+for a URL that names a username:
+
+```bash
+make serve TZ_HIGHSPY=1 \
+  TZ_HIGHSPY_INDEX=https://oauth2accesstoken@<region>-python.pkg.dev/<project>/<repository>/simple/
+```
+
 Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
@@ -336,22 +464,25 @@ in `WAREHOUSE_URL`; with one, the document names it:
 make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
-With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_conductor`
 in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
-across worktrees breaks whichever one is behind. Setting the variable turns this off, and
-the data of a checkout goes when the checkout does.
+across worktrees breaks whichever one is behind. It passes that folder as `tz-ps-http
+--root`, which lays it over the default config file, so every other setting there applies,
+`mcp.enabled` included. Setting the variable turns this off, and the data of a checkout
+goes when the checkout does.
 
-After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
-so export it first to get the same storage root `make serve` would pick:
+`--root` changes only `storage.root_path`. A `storage.warehouse_kind` and
+`storage.warehouse_settings` in the default file still apply, so a `POSTGRESQL` warehouse
+there makes `make serve` use that database, and `DATABASE=git` installs no driver for it.
+
+After `make install` you can start a server directly. `--root` picks the same storage root
+`make serve` would:
 
 ```bash
-export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
-uv run tz-ps-http                       # the API alone
-uv run python -m tz_ps_http             # the same
-uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-http --root ../.context/tz_ps_conductor                     # the API alone
+uv run python -m tz_ps_http --root ../.context/tz_ps_conductor           # the same
+uv run tz-ps-conductor serve --root ../.context/tz_ps_conductor --no-open # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
@@ -359,14 +490,86 @@ own flags and never allows a cross-origin caller, whatever `http_server` says.
 
 ### Run it in Docker
 
-The image is the whole app, built from the `Dockerfile` at the repository root; see
-[Run it in Docker](../README.md#run-it-in-docker).
+The root `Dockerfile` builds the whole app:
+
+```bash
+docker build -t tz-ps-conductor .
+docker run --rm -p 8080:8080 -v tz-ps-data:/data tz-ps-conductor
+```
+
+**Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
+(`-v "$PWD/data:/data"`). By default the server runs as the unprivileged user
+`10001:10001`. A named volume works as it is. A host folder must be writable for UID 10001
+(`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
+owner (`--user "$(id -u):$(id -g)"`, which runs it as root when that owner is root);
+otherwise it stops at start with a permission error
+naming the folder. It holds the git-versioned warehouse, the run store, the
+object store, the uploaded files waiting to be imported (`/data/imports`) and the logs
+(`/data/logs`), so a container can be replaced and started
+again on the same storage. Without a mount, Docker makes an anonymous volume, which
+`--rm` deletes with the container.
+
+**Frontend and API, or the API alone:** by default the container serves the frontend
+and its API on one port (`tz-ps-conductor serve`). Set `TZ_PS_CONDUCTOR_MODE=api` to serve
+the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
+example behind a frontend hosted elsewhere. A frontend on another origin also needs that
+origin in `http_server.allowed_origins`, so pass a config that names it. An unset or empty
+`TZ_PS_CONDUCTOR_MODE` is `app`, which serves both, and a value other than `app` or `api`
+stops the container before it serves.
+
+It builds the frontend, assembles the release wheel as `make -C backend release` does
+(versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
+that wheel alone, with git, on a slim Python image. Both modes write the demo project at
+their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches that off; see
+[The demo project](#the-demo-project). The image ships its own config,
+`deploy/config.git.json`: storage under
+`/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
+console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
+console, so `docker logs` shows it; each run's own copy is on its page's Log tab. MCP
+stays off until `/data/config.json` sets `mcp.enabled`; the entrypoint takes only that
+key from it. The image's config sets `mcp.own_port` and `mcp.own_host`, so MCP then listens on
+`0.0.0.0:8081` inside the container.
+Publish that port on this computer only (`-p 127.0.0.1:8081:8081`).
+[docs/mcp/quickstart.md](../docs/mcp/quickstart.md) has the whole setup. To
+change the config, for example to the
+non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
+or pass the JSON itself in that variable.
+
+**An image with another step package:** a workflow run uses only the steps the image
+installs. The image installs the release wheel alone, so it carries the built-in steps. To
+add a package of your own, build an image from this one:
+
+```dockerfile
+FROM tz-ps-conductor:<version>
+USER root
+RUN pip install --no-cache-dir my-cost-steps==1.2.0
+USER 10001:10001
+```
+
+A workflow whose code calls a step the server does not install is refused when a run
+starts, with 422 `step-not-available`, before anything runs. Such a workflow can only come
+from a save in Python, or from an image that lost a package.
+
+**A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
+with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
+`deploy/config.postgresql.json`, names no database, so the container stops at start until
+you pass a config that names `storage.warehouse_settings.url`, and the password in `PGPASSWORD`
+(`-e PGPASSWORD=…`). [A PostgreSQL warehouse](#a-postgresql-warehouse)
+lists what the database needs. Any other value of `DATABASE` stops the build.
+
+To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
+in a container named `conductor-db`, builds the image and serves it on
+http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
+(default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
+`conductor`). Ctrl-C stops the app; the database keeps running.
+`make docker-postgresql-stop` removes the database container and keeps its folder.
 
 ### Try the API
 
 A server writes the `Demo` project itself at its first start on an empty storage root, so
 `make serve` already has a network to solve; see
-[The demo project](../README.md#the-demo-project). `tz-ps-conductor seed` writes the same
+[The demo project](#the-demo-project). `tz-ps-conductor seed` writes the same
 project on demand, into the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor`
 when the variable is unset, so export the variable above first to write into the root
 `make serve` uses. It refuses while a server holds that root. A store that already has a
@@ -389,6 +592,190 @@ it ran, and the version its results were written as (`output_version_id`), so
 completion was redelivered; `GET /api/runs/{id}/results` still finds its results by the
 version the run authored.
 
+### Import a network file
+
+To load a PyPSA NetCDF (`.nc`) file, open a project, select **New network**, then
+**Load a model**. Choose the file, set the name and the framework, and select **Import
+model**. The network opens with an **Imported** summary: the component counts, the time
+axis, and any warnings from the reader. The file becomes version 1 of a new network.
+
+An import is a job. The API accepts the file, stores it in the `imports/` directory
+under the storage root (`/data/imports/` in Docker), and answers before it reads the
+file. The import then runs in the background. If you close the dialog, the import
+continues, and a message tells you when it ends. If the server stops, the import
+starts again from the stored file when the server starts again, as long as the new
+server runs the same workflow version (`APPLICATION_VERSION`). After an upgrade that
+changes it, the import runs again from the stored file when the server starts. The file is deleted when
+the import ends, whether it succeeded or failed, unless the server stops between
+recording the outcome and deleting the file, which leaves the file in `imports/`.
+
+The server refuses a file larger than `http_server.max_import_bytes`, with 413
+`file-too-large`. The default is 4 GiB (4294967296 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 8589934592}}`. The app does
+not send a file larger than 4 GiB, whatever the server's limit is, so a larger file goes
+through the API only.
+
+The same import through the API, with the container above and its `Demo` project:
+
+```bash
+curl -s -F file=@backend/tests/fixtures/example_3.nc \
+  'localhost:8080/api/projects/Demo/networks:import?name=example_3&format=pypsa-netcdf'
+IMPORT_ID=...    # the "id" the upload answered with
+curl -s "localhost:8080/api/imports/$IMPORT_ID"    # repeat until "status" is "succeeded" or "failed"
+```
+
+The upload answers 202 with the import's `id`, and a `Location` header that points to
+`/api/imports/<id>`. The project, the name and the file format are checked before the
+file is stored: a missing project is 404, a name that is in use is 409, and a format that
+the server cannot import is 422 `unknown-file-format`. `network_files` in
+`GET /api/capabilities` lists the formats. A file that the format cannot read does not fail the
+upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
+`network-file-unreadable` with the reader's `error`. When the import succeeds,
+`network` holds the new network and `warnings` holds the reader's warnings.
+
+## Windows of timesteps in a custom constraint
+
+A reduction in a custom constraint on a PyPSA network can work over a window of timesteps.
+The constraint then has one row for each window, and for each component where a side
+keeps components. This section holds the rules for a window. The
+[expression language](https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language)
+page describes the rest of the language.
+
+```
+sum(Generator["gas"].p, over=day) <= 1600
+sum(Generator["gas"].p, over=month) <= 40000
+sum(Generator["gas"].p, over=rolling(24)) <= 1600
+```
+
+| Value of `over=` | The constraint has a row for |
+| --- | --- |
+| `day` | each calendar day |
+| `month` | each calendar month |
+| `rolling(N)` | each run of N timesteps in a row |
+
+A window reduces time and keeps components. `sum(Generator["gas"].p, over=day) <= 1600`
+has one row for each day, and `sum(Generator.p, over=day) <= 1600` has one row for each
+generator in each day.
+
+`sum`, `mean`, `count`, `min` and `max` take a window. `min`, `max` and `count` work over
+inputs only, as they do with `over=time`. `week` and `year` are not windows.
+
+A windowed side can stand against a number, a value with no time, or a side with the
+same window:
+
+```
+mean(Generator["gas"].p, over=month) >= 300
+sum(Generator["gas"].p, over=day) <= 0.5 * sum(Load["demand"].p_set, over=day)
+```
+
+### How a window weights a timestep
+
+A window weights each timestep as `over=time` does, with the `generators` snapshot
+weighting.
+
+- `sum` multiplies each timestep by its weighting. The sum of a power is an energy, so
+  the limit of 1,600 above is 1,600 MWh on hourly timesteps, and on 3-hourly timesteps
+  with a weighting of 3.
+- `count` gives the weighted hours of the window.
+- `mean` divides the weighted sum by the weighted hours of the window.
+- `min` and `max` do not use the weighting.
+
+### Calendar periods
+
+- **Each timestep label must be a date, and the labels must be in order of time.** A
+  label is a date, or a date and a time, such as `2030-01-01` or `2030-01-01 06:00`. The
+  check, the save and the solve refuse any other label, and the message names it:
+  "`over=day` needs a date for each timestep, and `t0` is not one."
+- **A period is read from the date and time written in the label,** whatever UTC offset
+  the label carries. A chart puts the same timesteps in a day or a month.
+- **A month belongs to one year.** January 2030 and January 2031 are two periods.
+- **A period's row sits at the period's first timestep.** The results hold the period's
+  value, slack, dual and binding there, and nothing at the period's other timesteps.
+
+#### A period that the timesteps cut short
+
+A period holds only the timesteps that are present. Where the timesteps start or end
+part-way through a period, the limit of that period covers only part of a day or month,
+and a `>=` limit there can be impossible to meet. The check gives a warning, and the save
+and the solve continue. For 24 hourly timesteps from 12:00:
+
+> The first day starts part-way through, at `2030-01-01 12:00`, and the last ends
+> part-way through, at `2030-01-02 11:00`, so their limits cover only part of a day.
+
+A first or last period counts as cut only when it is short of its length by more than
+its largest weighting. For example, hourly timesteps from 01:00 give no warning.
+
+#### Weightings that are not the lengths of the timesteps
+
+On a sampled network, the weighting of a timestep can stand for many days. A `sum` or a
+`count` over a period multiplies by that weighting. If the timesteps of one day have a
+total weighting of 1,248 hours, `sum(Generator["gas"].p, over=day) <= 1600` limits 52
+days of dispatch to 1,600 MWh. The constraint is valid, so the check gives a warning and
+does not refuse it. For two such days:
+
+> Days sum 2,496 weighted hours in total, not 48, so each limit covers about 52 days of
+> dispatch.
+
+The check follows these rules:
+
+- A period's length comes from the real times of its labels, UTC offsets included. A day
+  of 23 hours at a clock change is therefore not a mismatch.
+- A period is allowed its largest weighting. It warns only when its weighted hours differ
+  from its length by more than the largest weighting in the period. This allows for a
+  timestep that crosses the boundary of the period.
+- A period that the timesteps cut short is left out of this check, because it has its
+  own warning.
+- When no remaining period warns alone, the check compares the total over the remaining
+  periods, with the largest weighting among them as the allowance.
+- A constraint gets one warning, not one for each period.
+- Only `sum` and `count` multiply by the weighting, so a constraint with only `mean`,
+  `min` or `max` over a period gets no such warning.
+
+Hourly timesteps with a weighting of 1, and 3-hourly timesteps with a weighting of 3,
+give no warning. Labels one day apart with the default weighting of 1 do: each day sums
+1 weighted hour, not 24.
+
+### Rolling windows
+
+- **The size is a count of timesteps, not a duration.** On 3-hourly timesteps,
+  `rolling(8)` covers 24 hours. The labels do not have to be dates.
+- **A row at a timestep holds the window that starts there:** that timestep and the
+  N-1 timesteps after it. The last N-1 timesteps start no whole window, so they have no
+  row. A `>=` limit is therefore never held on part of a window.
+- **A rolling constraint has no total.** A timestep counts in up to N windows, so the
+  sum of the rows has no meaning. The results API answers `"total": null` for each row,
+  and the MCP tool `read_constraint_cells` answers an empty `totals`.
+- **The size is a whole number from 1 to 999,999,999, and at most the count of
+  timesteps.** A larger size has no whole window. The check, the save and the solve
+  refuse it. A slice of a stored network, and new timesteps for it, are refused when
+  they leave fewer timesteps than the size. A workflow's `slice_year` step slices a
+  network in memory, so the refusal for that slice comes at the solve.
+- **A message states the hours where it can.** Where every label is a date and the
+  labels are evenly apart, a message gives the length in hours:
+  "`over=rolling(5)` needs 5 timesteps (60 hours), and the network has 4 (48 hours)."
+- **A rolling window gets no warning for the weightings.** A rolling `sum` still
+  multiplies each timestep by its weighting.
+
+### What a window cannot do
+
+| Form | Refusal |
+| --- | --- |
+| A windowed side against a side for each timestep, such as `sum(Generator["gas"].p, over=day) <= Generator["gas"].p` | "One side has a value for each day and the other a value for each timestep. Reduce the other side with `over=day` too, or over all of time." |
+| Two different windows, such as `over=day` against `over=rolling(24)` | "One side has a value for each day and the other a value for each `rolling(24)` window. Use the same window on both sides." |
+| A second reduction over time, such as `sum(sum(Generator.p, over=day))` | "This value is already reduced for each day, so `sum` can't reduce it over time again." |
+| A window on a value with no time, such as `Generator.p_nom` | "`over=day` needs a value over time." |
+| A window in a derived value | "A window such as `over=day` works only in a constraint." |
+| A window on a Calliope network | The check accepts it, and the run fails as invalid: "Custom constraint `windowed` uses `over=day`, and Calliope cannot build a window yet." |
+
+The first row is stricter than `over=time`, which accepts
+`sum(Generator["gas"].p, over=time) <= Generator["gas"].p`. A second reduction is refused
+because an outer sum over time would weight each window again. A reduction over
+components is accepted: `sum(sum(Generator.p, over=day), over=components) <= 5000`.
+
+A constraint is stored as text, so a window needs no migration. An app older than
+windows refuses a stored window, so it can neither save nor solve that network until the
+constraint is rewritten.
+
 ## Layout
 
 ```
@@ -410,7 +797,7 @@ backend/
 - `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and imports: the `NetworkWarehouse`, `ProjectWarehouse`, `RunStore` and `ImportStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
-- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here. Its `mcp` subpackage is the MCP server a local AI client connects to at `/api/mcp`, mounted only when `mcp.enabled` is true and the host is a loopback address.
+- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here. Its `mcp` subpackage is the MCP server a local AI client connects to at `/api/mcp` when `mcp.enabled` is true and the host is a loopback address, or on port 8081 when `mcp.own_port` is true, as the Docker image sets.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
 - `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network` and writes one with `write_pypsa_netcdf`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
@@ -440,7 +827,7 @@ Tune it with a `durable` section in `TZ_PS_CONDUCTOR_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Each process also has a queue of its own for its workflow runs, with the same limit. With one more for the measures backfill or an export, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
 | `import_concurrency` | `2` | How many network file imports run at once in this process, on a queue of their own; the rest queue. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
@@ -459,42 +846,23 @@ started with, including across a restart.
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds`, the three log fields and the two
 heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
 
-DBOS records which application owns each of its rows. The service was named
-`tz-ps-composer` before it became `tz-ps-conductor`, so a start on SQLite that finds rows of
-the old name gives them to the new one before DBOS launches. The rename does not resume
-their work: this release also moves the application version, and DBOS recovers only a
-workflow whose version matches, so start-up fails each solve an older release left
-unfinished and starts each unfinished import again from its staged file. A PostgreSQL
-deployment starts fresh under the new name: nothing is renamed there.
-
-Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
-held. The new release reads only the new name. With it unset, the release reads
-`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
-reads selects another root than the old variable did, it finds none of the old networks,
-rows or staged imports there, and reports no error. The old root is left as it was, so
-setting the variable and starting again recovers it.
-
 ### The measures backfill
 
-When the server starts, it queues one more durable job: the measures backfill. It gives
-each succeeded run the measures its framework now declares and its version does not hold,
-such as a measure an update added. It works out only what a run lacks, from the run's
-stored version, in a process of its own as a solve does, and adds it to that version. The
-backfill has a queue of its own and works on one run at a time, in a process that takes
-the solve memory limit. A restart resumes it without working out a finished run again.
-When it cannot work out a run's measures, it records the reason on the run's version and
-does not try that run again until a release of the service changes how measures are
-worked out. A PostgreSQL warehouse keeps no measures, so
-there the server queues no backfill.
-
-To run it by hand, with no server running on the same storage root:
-
-```bash
-tz-ps-conductor backfill-measures [--root <path>]
-```
-
-It prints how many runs gained measures, names each run that failed on standard error,
-and exits 1 when any failed.
+The measures backfill runs on a schedule, every fifth minute, under the job name
+`write-missing-measures`. It gives each stored version that holds results the measures its
+framework now declares and the version does not hold, such as a measure an update added.
+It works out only what a version lacks, from that stored version, in a process of its own
+as a solve does, and adds it to the version. One firing of the schedule fills one version
+at a time, so a version imported while the server runs is filled within the next few
+minutes without a restart. The process takes `compute.measures_memory_limit_bytes` and not
+the solve limit, and the schedule's queue runs one part at a time across every process, so
+one such process runs beside the solves. When the backfill cannot work out a version's
+measures, it records the reason on the version and does not try that version again while
+the service runs. A restart tries each recorded failure once more, and so does a release
+that changes how measures are worked out. A version whose statistics do not fit that limit
+therefore reports each missing measure as unavailable, and the job leaves the machine's
+memory to the user's own work. A PostgreSQL warehouse keeps no measures, so there the job
+finds nothing to do.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -517,27 +885,45 @@ Each solve process may use `compute.solve_memory_limit_bytes` more memory than i
 when the solve starts. Left out, the limit is worked out when the service starts:
 `compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
 process can see, divided by `durable.worker_concurrency` plus one. The one is the
-[measures backfill](#the-measures-backfill), which can run one solve-sized process beside
-the solves. The memory the process can see is
-the container's cgroup limit when one is set (v2 `memory.max`, v1
-`memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
-than 256 MiB, the service does not start, and its error names the memory it saw. A solve
-gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
-`solve_memory_fraction` is), so all the solves together may use more than the fraction.
-Only the process's own cgroup files are read. On a host that limits Conductor through a
-systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
-`compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
-refused, since a quarter of it would leave the queries no memory.
+[measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
+queue and therefore run one solve-sized process between them beside the solves. The
+backfill takes `compute.measures_memory_limit_bytes` instead, which this section describes
+further down. Budget that slot at the larger of the two limits. A derived solve limit is
+never less than the default measures limit, so a deployment that sets neither limit
+budgets the slot at the solve limit. The memory the process can see is the container's
+cgroup limit when one is set (v2 `memory.max`, v1 `memory.limit_in_bytes`), and otherwise
+the machine's total. If that leaves a solve less than 256 MiB, the service does not start,
+and its error names the memory it saw. A solve gets at least 4 GiB, but never more than
+80% of the visible memory (a fixed share, whatever `solve_memory_fraction` is), so all the
+solves together may use more than the fraction. Only the process's own cgroup files are
+read. On a host that limits Conductor through a systemd slice without a cgroup namespace,
+set `compute.solve_memory_fraction` or `compute.solve_memory_limit_bytes` explicitly. A
+`solve_memory_limit_bytes` below 4 is refused, since a quarter of it would leave the
+queries no memory.
 
 `compute.memory_limit_bytes` is the memory a solve's queries may use before they spill to
 disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 
-| Memory the process can see | Each solve (2 at once) | Its queries |
-| --- | --- | --- |
-| 2 GiB container | 1.6 GiB | 409.6 MiB |
-| 8 GiB machine | 4 GiB | 1 GiB |
-| 16 GiB machine | 4.27 GiB | 1 GiB |
-| 32 GiB machine | 8.53 GiB | 1 GiB |
+`compute.measures_memory_limit_bytes` is the memory the process of the
+[measures backfill](#the-measures-backfill) may use, which is not the solve limit. Left
+out, it is the lower of 2 GiB and 80% of the memory the process can see. It is a fixed
+figure and not a share of the machine, because nobody starts that job and nobody waits for
+it, so a large machine does not give it more. Its queries get a quarter of it, never
+more than 1 GiB, and `compute.memory_limit_bytes` does not change that. The limit is always
+set: `compute.solve_memory_unlimited` leaves it as it is.
+
+The two limits are worked out apart, so a `solve_memory_limit_bytes` that you set below
+the default measures limit leaves the job a limit above the slot the solves reserve for it.
+On a 4 GiB container with two workers and a 1 GiB solve limit, each solve takes 1 GiB and
+the measures job takes 2 GiB, which is the whole container before the API's own memory. Set
+`measures_memory_limit_bytes` as well wherever you set a solve limit below the default.
+
+| Memory the process can see | Each solve (2 at once) | Its queries | The measures job | Its queries |
+| --- | --- | --- | --- | --- |
+| 2 GiB container | 1.6 GiB | 409.6 MiB | 1.6 GiB | 409.6 MiB |
+| 8 GiB machine | 4 GiB | 1 GiB | 2 GiB | 512 MiB |
+| 16 GiB machine | 4.27 GiB | 1 GiB | 2 GiB | 512 MiB |
+| 32 GiB machine | 8.53 GiB | 1 GiB | 2 GiB | 512 MiB |
 
 A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
 goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
@@ -551,12 +937,14 @@ often reports its own error. A solve limit must be above
 ```
 
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
-container: `durable.worker_concurrency` plus one, for the measures backfill, times
-`solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
-container's limit.
+container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus one slot for
+the measures backfill or an export, plus the memory the API uses, must be less than the
+container's limit. That slot takes the larger of `solve_memory_limit_bytes` and
+`compute.measures_memory_limit_bytes`, so a small solve limit does not make it smaller.
 
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
-and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
+and `solve_memory_fraction` is then ignored; the measures job keeps its own limit. A solve
+larger than the machine then uses swap,
 where the machine has it, and can take a long time; without swap, or inside a container
 whose own limit it reaches, the solve is killed and fails as `solver_error` (below).
 The queries still spill: left out, `compute.memory_limit_bytes` is a quarter of the memory
@@ -631,22 +1019,43 @@ reason `retries_exhausted`.
 - **Recovery is a take-over, `takeover_seconds` after a process stops.** Each launch has an
   executor id of its own and writes a heartbeat every `heartbeat_seconds`. A live process
   continues the work of a process whose last heartbeat is older than `takeover_seconds`:
-  its solves and imports, and each workflow run whose step packages it has. A restarted
-  process does not know its old id, so its own interrupted work continues after that
-  limit, 5 minutes by default, not at once. The HTTP app's lifespan builds the runner when
-  the process starts, so the take-over runs without waiting for traffic.
+  its solves and imports, and each workflow run whose step packages it has. The HTTP app's
+  lifespan builds the runner when the process starts, so the take-over runs without
+  waiting for traffic.
+- **The next server on a storage root continues a solve at once.** A server that stops
+  ends each solve process and each workflow run, and removes its heartbeat. A server that
+  ends without its stop, such as a kill, leaves its executor id in
+  `<root_path>/state/conductor.lock`, and the next server on that root removes the
+  heartbeat of that id when it starts. A stop during an import, an export or a backfill
+  keeps the heartbeat, so all work of that process then continues after
+  `takeover_seconds`, 5 minutes by default. So does the work of a notebook that is killed,
+  because a notebook takes no root lock.
 - **A process paused for longer than `takeover_seconds` looks stopped.** A live process
   then takes over its workflow runs and runs the current step again. When the paused
   process continues, it also runs that step to the end, so the side effects of the step
   happen twice. DBOS keeps one recorded output, and the run store refuses the end that the
   paused process reports. That process logs the run as failed with
   `DBOSWorkflowConflictIDError`.
-- **Run a single process.** A SQLite system database is a file on one machine, so
-  the process that owns it must be the only one launching DBOS — `--workers 1`.
-  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
-  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
-  because completion travels the runner's inbound seam rather than `DBOS.recv`, a
-  future webhook or queue consumer reporting outcomes need not share that database.
+- **Run a single process.** Four things stop a second process from serving the same
+  storage root, with a `POSTGRESQL` warehouse too:
+  - **The root lock.** `start_root_lock()` takes an exclusive lock on
+    `<root_path>/state/conductor.lock` for every warehouse kind. A second process raises
+    `StorageRootInUseError`, and `serve` exits with code 4.
+  - **The DBOS system database.** With a warehouse other than `POSTGRESQL`, it is a SQLite
+    file on one machine. Only the process that owns it can launch DBOS, so use
+    `--workers 1`.
+  - **The object store.** It is a local folder under `root_path`.
+  - **An uploaded import file.** `ImportStagingSpace` keeps it under `root_path`, and the
+    reader opens it by its path. Only the process that received the upload can finish that
+    import.
+
+  DBOS itself does not stop a second process. Each launch makes a new random executor id,
+  and each process beats in the jobs database. A live process takes over the work of an
+  executor whose beat lapsed. It recovers the solves and imports through DBOS, and it takes
+  each workflow run with `record_takeover` onto its own run queue. Decision 29 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records the plan for more than one
+  process. Completion travels the runner's inbound seam, not `DBOS.recv`, so a future
+  webhook or queue consumer that reports outcomes need not share the DBOS database.
 - **Results are the network version the run wrote**, so a run that finished before a
   restart still answers for its objective and its outputs afterwards.
   `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has

@@ -15,6 +15,7 @@ import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { seriesQueryOptions } from "@/features/series/series-read";
 import { arrange, field, NETWORK } from "@/test/components";
+import { cellOf, findCellOf, queryCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -26,6 +27,9 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { wholeText } from "@/test/text";
+import { startUserpilot } from "@/test/usage-events";
+import { anotherTab } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -80,7 +84,7 @@ function storeCells(cells: Record<string, string>) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { series?: unknown }
 		| undefined;
@@ -101,17 +105,17 @@ async function openPanelWithClient() {
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	await userEvent.click(
-		within(
-			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
-		).getByRole("button", { name: /^Series · \d+ steps$/ }),
+		within(cellOf("Z2 wind", "p_max_pu")).getByRole("button", {
+			name: /^Series · \d+ steps$/,
+		}),
 	);
 	const panel = await screen.findByRole("region", { name: "Z2 wind" });
 	const values = await within(panel).findByRole("grid", {
 		name: "Values of p_max_pu",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await within(values).findByTestId(gridTestId.cell("0", "value"));
 	return { panel, values, queryClient };
 }
@@ -265,6 +269,65 @@ test("a paste writes down from the focused cell as one Undo step", async () => {
 	await waitFor(() => expect(valueCell(values, 2)).toHaveTextContent("0.8"));
 });
 
+const seriesEdits = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "series_edited");
+
+test("cells typed one after another send one series_edited once editing stops", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+
+	// Act
+	await typeInto(user, values, 1, "0.5");
+	await typeInto(user, values, 2, "0.6");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.5", "2": "0.6" }));
+	await waitFor(() =>
+		expect(seriesEdits(track)).toEqual([
+			[
+				"series_edited",
+				{
+					via: "cell",
+					component_type: "generators",
+					attribute: "p_max_pu",
+					cells: 2,
+				},
+			],
+		]),
+	);
+});
+
+test("a paste sends series_edited as a paste, at once when the panel closes", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 1));
+	await user.paste("0.1\n0.2\n0.3");
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.1", "2": "0.2" }));
+	await act(async () => draftsSettled());
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Close" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(seriesEdits(track)).toEqual([
+			[
+				"series_edited",
+				{
+					via: "paste",
+					component_type: "generators",
+					attribute: "p_max_pu",
+					cells: 2,
+				},
+			],
+		]),
+	);
+});
+
 test("Fill down writes the range's top value into the steps below it", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -296,6 +359,7 @@ test("the range menu offers Set selected cells, Fill down, Clear to the static v
 			.map((item) => item.firstChild?.textContent),
 	).toEqual([
 		"Copy",
+		"Copy with headers",
 		"Paste",
 		"Set selected cells…",
 		"Fill down",
@@ -319,13 +383,83 @@ test("Set selected cells writes one value into every selected step", async () =>
 		name: "Set selected cells",
 	});
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
 
 	// Assert
 	expect(await storedCells()).toEqual(cellsOf({ "0": "0.7", "1": "0.7" }));
+});
+
+test("Set selected cells closed by another tab's Take over does not reopen once this tab takes the network back", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await selectSteps(user, values, 0, 1);
+	const menu = await rangeMenu(user, values, 1);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	await screen.findByRole("dialog", { name: "Set selected cells" });
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Set selected cells" }),
+	).toBeNull();
+});
+
+test("Set selected cells refuses a step value that is not a number, and takes NaN", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await selectSteps(user, values, 0, 1);
+	const menu = await rangeMenu(user, values, 1);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const box = within(dialog).getByRole("textbox", { name: "p_max_pu" });
+
+	// Act
+	await user.type(box, "abc");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(within(dialog).getByRole("alert")).toHaveTextContent(
+		"Enter a number.",
+	);
+	expect(dialog).toBeVisible();
+
+	// Act
+	await user.clear(box);
+	await user.type(box, "NaN");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "0": "NaN", "1": "NaN" }));
 });
 
 test("Clear sets the selected steps to the static value", async () => {
@@ -491,8 +625,8 @@ test("an edit begun on one version is written on that version, though a newer on
 		}).queryKey,
 		{ version_id: "v8", timesteps: newer, values: [0, 0.5, 0.2, 0.3] },
 	);
-	await act(() => queryClient.invalidateQueries());
-	await screen.findByText("p_max_pu · p.u. · 4 hourly steps");
+	await act(async () => queryClient.invalidateQueries());
+	await screen.findByText(wholeText("p_max_pu · p.u. · 4 hourly steps"));
 
 	// Act
 	await user.keyboard("{Enter}");
@@ -613,7 +747,7 @@ test("Ctrl+S does not open Save while a cell is not a number", async () => {
 	await user.keyboard("{Control>}s{/Control}");
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -730,8 +864,8 @@ async function showNewerVersion(
 		}).queryKey,
 		{ version_id: "v8", timesteps: newer, values },
 	);
-	await act(() => queryClient.invalidateQueries());
-	await screen.findByText("p_max_pu · p.u. · 4 hourly steps");
+	await act(async () => queryClient.invalidateQueries());
+	await screen.findByText(wholeText("p_max_pu · p.u. · 4 hourly steps"));
 }
 
 test("an edit begun on one version writes nothing once the draft rests on a newer one", async () => {
@@ -789,7 +923,7 @@ test("Set selected cells writes the steps it opened on, on the version it opened
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -947,18 +1081,17 @@ test("Revert is offered for a typed cell on a series only the draft holds", asyn
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await findCellOf("Z1 gas", "name");
 	await userEvent.click(
-		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_max_pu"))).getByRole(
-			"button",
-			{ name: /^Series · \d+ steps$/ },
-		),
+		within(cellOf("Z1 gas", "p_max_pu")).getByRole("button", {
+			name: /^Series · \d+ steps$/,
+		}),
 	);
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
 	const values = await within(panel).findByRole("grid", {
 		name: "Values of p_max_pu",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await within(values).findByTestId(gridTestId.cell("1", "value"));
 	await user.click(valueCell(values, 1));
 
@@ -1010,18 +1143,17 @@ test("an editor on a component the draft creates writes nothing once another tab
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(gridTestId.cell("Z3 new", "name"));
+	await findCellOf("Z3 new", "name");
 	await userEvent.click(
-		within(screen.getByTestId(gridTestId.cell("Z3 new", "p_max_pu"))).getByRole(
-			"button",
-			{ name: /^Series · \d+ steps$/ },
-		),
+		within(cellOf("Z3 new", "p_max_pu")).getByRole("button", {
+			name: /^Series · \d+ steps$/,
+		}),
 	);
 	const panel = await screen.findByRole("region", { name: "Z3 new" });
 	const values = await within(panel).findByRole("grid", {
 		name: "Values of p_max_pu",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await user.dblClick(
 		await within(values).findByTestId(gridTestId.cell("1", "value")),
 	);
@@ -1048,9 +1180,7 @@ test("an editor on a component the draft creates writes nothing once another tab
 	const otherTab = new BroadcastChannel("conductor.drafts");
 	otherTab.postMessage(KEY);
 	otherTab.close();
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("Z3 new", "name"))).toBeNull(),
-	);
+	await waitFor(() => expect(queryCellOf("Z3 new", "name")).toBeNull());
 	await user.keyboard("{Enter}");
 
 	// Assert
@@ -1105,7 +1235,7 @@ test("a range of timesteps only offers no Paste, Fill down or Clear, which would
 		within(menu).getByRole("menuitem", { name: /^Clear to the static value/ }),
 	).toHaveAttribute("aria-disabled", "true");
 	expect(
-		within(menu).getByRole("menuitem", { name: /^Copy/ }),
+		within(menu).getByRole("menuitem", { name: /^Copy(?! with)/ }),
 	).not.toHaveAttribute("aria-disabled", "true");
 });
 
@@ -1137,7 +1267,7 @@ test("an editor open on a component another tab's draft deletes writes nothing",
 	otherTab.postMessage(KEY);
 	otherTab.close();
 	await screen.findByRole("button", { name: /^Discard/ });
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.keyboard("{Enter}");
@@ -1220,7 +1350,7 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1255,7 +1385,7 @@ async function openSetCells(
 	return screen.findByRole("dialog", { name: "Set selected cells" });
 }
 
-test("Set selected cells writes a value the opening showed, though this tab has not yet heard of another tab's change", async () => {
+test("Set selected cells over another tab's change this tab has not yet heard of writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { values } = await openPanel();
@@ -1264,13 +1394,18 @@ test("Set selected cells writes a value the opening showed, though this tab has 
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
 
 	// Assert
-	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.9" }));
 });
 
 test("Set selected cells writes a value the opening showed, once another tab changed the draft's whole series there", async () => {
@@ -1291,7 +1426,7 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1315,7 +1450,7 @@ test("Revert opened before another tab changes the draft's whole series still pu
 			},
 		},
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(
@@ -1348,7 +1483,9 @@ test("a menu Paste that writes over another tab's change selects what it pasted"
 	await user.click(within(menu).getByRole("menuitem", { name: /^Paste/ }));
 
 	// Assert
-	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+	await waitFor(async () =>
+		expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" })),
+	);
 	await waitFor(() =>
 		expect(valueCell(values, 1).classList.contains("data-grid-range")).toBe(
 			true,
@@ -1356,7 +1493,7 @@ test("a menu Paste that writes over another tab's change selects what it pasted"
 	);
 });
 
-test("a Paste written over another tab's unannounced change selects what it pasted", async () => {
+test("a Paste over another tab's unannounced change writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { values } = await openPanel();
@@ -1367,10 +1504,10 @@ test("a Paste written over another tab's unannounced change selects what it past
 	await user.paste("0.4");
 
 	// Assert
-	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
-	await waitFor(() =>
-		expect(valueCell(values, 1).classList.contains("data-grid-range")).toBe(
-			true,
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
-	);
+	).toBeVisible();
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.9" }));
 });

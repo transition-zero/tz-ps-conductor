@@ -18,7 +18,9 @@ import {
 	type RefObject,
 	useState,
 } from "react";
+import { takeOver } from "@/features/drafts/take-over";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
@@ -27,6 +29,9 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { useNameBeingSaved } from "@/features/networks/use-name-being-saved";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -56,6 +61,10 @@ import {
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 
+type CrumbPart = UsageEvents["breadcrumb_used"]["part"];
+
+const used = (part: CrumbPart) => () => track("breadcrumb_used", { part });
+
 type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
@@ -65,6 +74,7 @@ type FooterItem = {
 
 function Switcher({
 	id,
+	part,
 	trigger,
 	label,
 	className,
@@ -78,6 +88,7 @@ function Switcher({
 	container,
 }: {
 	id?: string;
+	part: CrumbPart;
 	trigger: ReactNode;
 	label: string;
 	title?: string;
@@ -103,7 +114,7 @@ function Switcher({
 					onPointerEnter={onIntent}
 					onFocus={onIntent}
 					className={cn(
-						"flex h-8 min-w-0 items-center gap-1.5 rounded-lg ps-1.5 pe-1 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+						"flex h-8 min-w-0 items-center gap-1.5 rounded-lg ps-1.5 pe-1 text-md text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
 						className,
 					)}
 				>
@@ -146,7 +157,12 @@ function Switcher({
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
 								) : link ? (
-									<DropdownMenuItem key={label} label={label} render={link}>
+									<DropdownMenuItem
+										key={label}
+										label={label}
+										render={link}
+										onClick={used(part)}
+									>
 										<Icon />
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
@@ -192,6 +208,9 @@ function matches(text: string, query: string) {
 	return text.toLowerCase().includes(query.trim().toLowerCase());
 }
 
+const QUIET_CRUMB =
+	"flex h-9 min-w-0 items-center rounded-lg ps-2.5 pe-3 text-sm transition-colors hover:bg-accent hover:text-foreground";
+
 function Slash() {
 	return (
 		<span
@@ -223,6 +242,7 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 				<DropdownMenuItem
 					key={name}
 					render={<Link to="/projects/$project" params={{ project: name }} />}
+					onClick={used("project_switcher")}
 				>
 					<span className="min-w-0 flex-1 truncate">{name}</span>
 					{name === project && <CheckIcon />}
@@ -235,17 +255,36 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 export function ProjectCrumb({
 	project,
 	inNetwork,
+	quiet = false,
 	container,
 }: {
 	project: string;
 	inNetwork: boolean;
+	// Full view's plain link, without the switcher.
+	quiet?: boolean;
 	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
+	if (quiet)
+		return (
+			<>
+				<Link
+					to="/projects/$project"
+					params={{ project }}
+					title={project}
+					onClick={used("project")}
+					className={cn(QUIET_CRUMB, "text-foreground-secondary")}
+				>
+					<span className="truncate">{project}</span>
+				</Link>
+				{inNetwork && <Slash />}
+			</>
+		);
 	return (
 		<>
 			<Switcher
+				part="project_switcher"
 				label={t`Project ${project}, switch project`}
 				container={container}
 				className="ms-1 max-w-60"
@@ -280,10 +319,12 @@ export function ProjectCrumb({
 function NetworkList({
 	project,
 	name,
+	savingTo,
 	query,
 }: {
 	project: string;
 	name: string;
+	savingTo?: string;
 	query: string;
 }) {
 	const { t } = useLingui();
@@ -295,6 +336,10 @@ function NetworkList({
 		}),
 	);
 	if (data === undefined) return null;
+	// The list holds the old name until the rename writes the new one in.
+	const current = data.items.some((network) => network.name === name)
+		? name
+		: savingTo;
 	const listed = data.items.filter((network) => matches(network.name, query));
 	if (listed.length === 0) {
 		return <NoMatch>{t`No networks match “${query.trim()}”`}</NoMatch>;
@@ -305,9 +350,10 @@ function NetworkList({
 				<DropdownMenuItem
 					key={network.name}
 					render={<Link {...placeLink(project, network.name, null, place)} />}
+					onClick={used("network_switcher")}
 				>
 					<span className="min-w-0 flex-1 truncate">{network.name}</span>
-					{network.name === name && <CheckIcon />}
+					{network.name === current && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
 		</>
@@ -316,18 +362,36 @@ function NetworkList({
 
 export function NetworkCrumb({
 	project,
-	name,
+	name: inUrl,
+	quiet = false,
 	container,
 }: {
 	project: string;
 	name: string;
+	// Full view's plain link, without the switcher or the slash before the version.
+	quiet?: boolean;
 	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
+	const savingTo = useNameBeingSaved(project, inUrl);
+	const name = savingTo ?? inUrl;
+	if (quiet)
+		return (
+			<Link
+				to="/projects/$project/networks/$name"
+				params={{ project, name: inUrl }}
+				title={name}
+				onClick={used("network")}
+				className={cn(QUIET_CRUMB, "font-medium text-foreground")}
+			>
+				<span className="truncate">{name}</span>
+			</Link>
+		);
 	return (
 		<>
 			<Switcher
+				part="network_switcher"
 				label={t`Network ${name}, switch network`}
 				title={name}
 				container={container}
@@ -348,7 +412,12 @@ export function NetworkCrumb({
 					},
 				]}
 			>
-				<NetworkList project={project} name={name} query={query} />
+				<NetworkList
+					project={project}
+					name={inUrl}
+					savingTo={savingTo}
+					query={query}
+				/>
 			</Switcher>
 			<Slash />
 		</>
@@ -371,8 +440,8 @@ function VersionItem({
 	const { title } = version;
 	return (
 		<div className="group/row relative w-0 min-w-full">
-			<DropdownMenuItem render={link}>
-				<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+			<DropdownMenuItem render={link} onClick={used("version_switcher")}>
+				<span className="w-7 shrink-0 text-sm font-medium text-foreground-secondary tabular-nums">
 					{t`v${number}`}
 				</span>
 				<span className="min-w-0 flex-1 truncate">{version.title}</span>
@@ -425,7 +494,7 @@ function VersionList({
 	const changesOf = (version: NetworkVersion) => {
 		const pair = changesPair(data.items, version.version_id);
 		return pair === null ? undefined : (
-			<Link {...changesLink(project, name, pair)} />
+			<Link {...changesLink(project, name, pair, "breadcrumb")} />
 		);
 	};
 	return (
@@ -492,6 +561,7 @@ function DraftBlock({
 	staleLine?: string;
 }) {
 	const { t } = useLingui();
+	const reads = useDraftAccess() === "reader";
 	const title =
 		staleLine === undefined
 			? t`${plural(count, {
@@ -525,28 +595,38 @@ function DraftBlock({
 					</span>
 					<CheckIcon className="size-4 shrink-0" />
 				</div>
-				{staleLine !== undefined && (
+				{staleLine !== undefined && !reads && (
 					<p className="ps-4.5 pe-2 pb-2 text-sm text-muted-foreground">
-						{t`Re-apply them on the newer version, or discard them.`}
+						{t`Move them to the latest version, or discard them.`}
 					</p>
 				)}
 				<div className="flex items-center gap-1 ps-4.5">
-					{staleLine !== undefined && (
+					{reads && (
+						<DropdownMenuItem
+							onClick={() => void takeOver(project, name, "version_switcher")}
+							className="h-8 w-auto border bg-card px-2.5"
+						>
+							{t`Take over`}
+						</DropdownMenuItem>
+					)}
+					{staleLine !== undefined && !reads && (
 						<DropdownMenuItem
 							onClick={() => useReapplyDraft.getState().open({ project, name })}
 							className="h-8 w-auto border bg-card px-2.5"
 						>
 							{number === undefined
-								? t`Re-apply on the new version`
-								: t`Re-apply on v${number}`}
+								? t`Move changes to the latest version`
+								: t`Move changes to v${number}`}
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuItem
-						onClick={() => useDiscardDraft.getState().open({ project, name })}
-						className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
-					>
-						{t`Discard`}
-					</DropdownMenuItem>
+					{!reads && (
+						<DropdownMenuItem
+							onClick={() => useDiscardDraft.getState().open({ project, name })}
+							className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
+						>
+							{t`Discard`}
+						</DropdownMenuItem>
+					)}
 				</div>
 			</div>
 			<DropdownMenuSeparator className="-mx-2 mb-1.5" />
@@ -557,10 +637,13 @@ function DraftBlock({
 export function VersionBadge({
 	project,
 	name,
+	quiet = false,
 	container,
 }: {
 	project: string;
 	name: string;
+	// Full view's muted "v6" without a chip; a draft keeps its tint.
+	quiet?: boolean;
 	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t, i18n } = useLingui();
@@ -586,7 +669,7 @@ export function VersionBadge({
 	);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
-	// A stale draft's chip is drawn without the number, so Re-apply and Discard stay
+	// A stale draft's chip is drawn without the number, so Move changes and Discard stay
 	// within reach while the version cannot be read.
 	if (number === undefined && !stale) return null;
 	const shown = number === undefined ? undefined : i18n.number(number);
@@ -619,29 +702,29 @@ export function VersionBadge({
 					one: `# change drafted on v${staleOn}`,
 					other: `# changes drafted on v${staleOn}`,
 				})}`;
+	const plain = count === 0 && !stale;
 	const chip =
-		title !== undefined
-			? t`V${shown} · ${title}`
-			: stale
-				? staleOn === undefined
-					? t`Stale`
-					: t`V${staleOn} · Stale`
-				: count > 0
-					? t`V${shown} · Draft · ${short}`
-					: t`V${shown}`;
+		quiet && plain
+			? t`V${shown}`
+			: title !== undefined
+				? t`V${shown} · ${title}`
+				: stale
+					? staleOn === undefined
+						? t`Draft behind`
+						: t`V${staleOn} · Draft behind`
+					: count > 0
+						? t`V${shown} · Draft · ${short}`
+						: t`V${shown}`;
 
 	return (
 		<Switcher
 			id={VERSION_CHIP_ID}
+			part="version_switcher"
 			// Starts with the chip's text, so a voice command naming what it shows reaches it.
 			label={
 				locked
 					? t`${chip}, read-only, open versions`
-					: stale && title === undefined
-						? t`${chip} draft, open versions`
-						: stale
-							? t`${chip}, stale draft, open versions`
-							: t`${chip}, open versions`
+					: t`${chip}, open versions`
 			}
 			title={
 				title ??
@@ -654,11 +737,14 @@ export function VersionBadge({
 			container={container}
 			className={cn(
 				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
-				stale
-					? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
-					: count > 0
-						? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
-						: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
+				quiet && "ms-0 h-6 gap-1 ps-1.5 pe-1 text-sm",
+				quiet && plain
+					? "text-muted-foreground"
+					: stale
+						? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
+						: count > 0
+							? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
+							: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
 			)}
 			trigger={
 				<>
@@ -667,7 +753,8 @@ export function VersionBadge({
 					<ChevronDownIcon
 						className={cn(
 							"size-4 shrink-0",
-							count === 0 && "text-foreground-secondary",
+							quiet && "size-3",
+							count === 0 && !quiet && "text-foreground-secondary",
 						)}
 					/>
 				</>
@@ -704,6 +791,7 @@ export function VersionBadge({
 										to="/projects/$project/networks/$name/versions"
 										params={{ project, name }}
 										search={readOnly ? { version: readOnly.version_id } : {}}
+										state={{ compareFrom: "breadcrumb" }}
 									/>
 								),
 							},

@@ -26,7 +26,7 @@ export interface TimeAxisValue extends AxisSpan {
 	labels: LabelsRead | undefined;
 }
 
-export function defaultTimeAxis(mode: AxisMode = "none"): TimeAxisValue {
+export function defaultTimeAxis(mode: AxisMode = "define"): TimeAxisValue {
 	const span = defaultSpan();
 	return {
 		mode,

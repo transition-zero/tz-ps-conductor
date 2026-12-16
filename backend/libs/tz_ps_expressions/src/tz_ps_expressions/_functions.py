@@ -7,6 +7,8 @@ from functools import cache
 from importlib.resources import files
 from typing import Any, cast
 
+from tz_ps_models import Measure
+
 _GROUP_FLAGS = {
     "collapsing": "over",
     "inputs_only": "inputs_only",
@@ -14,6 +16,11 @@ _GROUP_FLAGS = {
     "conditional": "condition",
     "run_level": "run_level",
 }
+
+_UNITLESS = "unitless"
+
+OBJECTIVE = "objective"
+"""The one language function that only a solve gives."""
 
 _ARITY_MESSAGES = {(0, 0): "no_arguments", (1, 1): "arguments", (2, 3): "where_arguments"}
 
@@ -64,10 +71,29 @@ def find_function(name: str) -> FunctionSignature | None:
 
 
 def list_functions(group: str) -> frozenset[str]:
-    """``group`` is ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional``,
-    ``run_level`` or ``results``, the measures and built-ins a framework provides."""
-    table = _load_table()
-    if group == "results":
-        return frozenset(table["results"])
+    """``group`` is ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional`` or
+    ``run_level``."""
     flag = _GROUP_FLAGS[group]
-    return frozenset(name for name, held in table["functions"].items() if held[flag])
+    return frozenset(name for name, held in _load_table()["functions"].items() if held[flag])
+
+
+def list_run_level_built_ins(money_unit: str | None) -> tuple[Measure, ...]:
+    """``total_timestep_weight()`` and ``objective()`` described as built-ins, for their
+    units, ``objective()`` only where there is a money unit; the check and the calculation
+    read them as the language's functions."""
+    total = _build_run_level("total_timestep_weight", _UNITLESS)
+    if money_unit is None:
+        return (total,)
+    return (total, _build_run_level(OBJECTIVE, money_unit))
+
+
+def _build_run_level(name: str, unit: str) -> Measure:
+    signature = find_function(name)
+    assert signature is not None
+    return Measure(
+        name=name,
+        description=signature.description,
+        unit=unit,
+        is_over_time=False,
+        is_per_component=False,
+    )

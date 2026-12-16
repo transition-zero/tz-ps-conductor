@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from tz_ps_http.config import DEFAULT_HOST, DEFAULT_PORT, HttpServerConfig
 
+from tz_ps_conductor import InvalidConfigError
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_config
 
 
@@ -58,3 +59,17 @@ def test_reads_the_allowed_origins_from_its_key(
     config = get_config(HttpServerConfig)
 
     assert config.allowed_origins == ["https://example.github.io"]
+
+
+@pytest.mark.parametrize(
+    "entry", ["https://conductor.example.com", "conductor.example.com:http", ""]
+)
+def test_refuses_an_allowed_host_that_is_not_a_host_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str
+) -> None:
+    _use_config(
+        monkeypatch, tmp_path, {"http_server": {"host": "0.0.0.0", "allowed_hosts": [entry]}}
+    )
+
+    with pytest.raises(InvalidConfigError, match="allowed_hosts"):
+        get_config(HttpServerConfig)

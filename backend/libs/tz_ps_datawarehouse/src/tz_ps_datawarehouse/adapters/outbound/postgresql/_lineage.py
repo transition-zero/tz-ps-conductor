@@ -186,7 +186,7 @@ def build_component_values_without_series_query(
     """As ``build_values_in_version_without_series_query``, for the rows of ``components``
     alone."""
     in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
-    requested = _build_component_table(components)
+    requested = build_component_table(components)
     return _build_values_without_series_query(in_version).join(
         requested,
         and_(
@@ -256,7 +256,7 @@ def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subqu
     if selection.columns:
         selected = selected.where(_build_columns_condition(in_version, selection.columns))
     if selection.components is not None:
-        requested = _build_component_table(selection.components)
+        requested = build_component_table(selection.components)
         selected = selected.join(
             requested,
             and_(
@@ -304,7 +304,7 @@ def _build_columns_condition(
     )
 
 
-def _build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:
+def build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:
     """Two aligned array parameters, not a pair of parameters per component: asyncpg takes
     at most 32,767, and a whole type can hold more."""
     return (
@@ -400,7 +400,7 @@ def build_series_aggregates_query(
 
 
 def _build_row_id_table(row_ids: Sequence[int]) -> TableValuedAlias:
-    """One array parameter, as ``_build_component_table`` takes one."""
+    """One array parameter, as ``build_component_table`` takes one."""
     return (
         func.unnest(literal(list(row_ids), ARRAY(BigInteger)))
         .table_valued("row_id")

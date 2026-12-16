@@ -107,7 +107,7 @@ export function ProjectsPage() {
 						void refetch();
 					}}
 				>
-					{t`Retry`}
+					{t`Try again`}
 				</Button>
 			</EmptyState>
 		);
@@ -214,7 +214,6 @@ export function ProjectsPage() {
 						/>
 						<ToggleGroup
 							aria-label={t`View`}
-							className="h-10 rounded-lg"
 							value={[view]}
 							onValueChange={([next]) => {
 								if (next === "cards" || next === "table")
@@ -224,14 +223,14 @@ export function ProjectsPage() {
 							<ToggleGroupItem
 								value="cards"
 								aria-label={t`Cards`}
-								className="h-8.5 px-3.5 [&_svg]:size-3.5"
+								className="h-8.5"
 							>
 								<LayoutGridIcon />
 							</ToggleGroupItem>
 							<ToggleGroupItem
 								value="table"
 								aria-label={t`Table`}
-								className="h-8.5 px-3.5 [&_svg]:size-3.5"
+								className="h-8.5"
 							>
 								<ListIcon />
 							</ToggleGroupItem>

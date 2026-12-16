@@ -45,12 +45,12 @@ def test_each_type_is_drawn_ordered_and_listed_as_the_overview_lists_it() -> Non
     assert displays == {
         "buses": (TypeGlyph.NODE, 10, TypeVisibility.ALWAYS),
         "lines": (TypeGlyph.LINE, 20, TypeVisibility.ALWAYS),
-        "links": (TypeGlyph.LINK, 30, TypeVisibility.WHEN_PRESENT),
+        "links": (TypeGlyph.LINK, 30, TypeVisibility.ALWAYS),
         "transformers": (TypeGlyph.TRANSFORMER, 40, TypeVisibility.WHEN_PRESENT),
         "generators": (TypeGlyph.GENERATOR, 50, TypeVisibility.ALWAYS),
         "loads": (TypeGlyph.LOAD, 60, TypeVisibility.ALWAYS),
         "storage_units": (TypeGlyph.STORAGE_UNIT, 70, TypeVisibility.ALWAYS),
-        "stores": (TypeGlyph.STORE, 80, TypeVisibility.WHEN_PRESENT),
+        "stores": (TypeGlyph.STORE, 80, TypeVisibility.ALWAYS),
         "carriers": (TypeGlyph.CARRIER, 90, TypeVisibility.ALWAYS),
         "global_constraints": (TypeGlyph.CONSTRAINT, 100, TypeVisibility.ALWAYS),
         "shunt_impedances": (TypeGlyph.SHUNT, 110, TypeVisibility.ON_EXPAND),
@@ -75,3 +75,9 @@ def test_each_section_carries_one_rank_and_each_parent_sits_in_its_childs_sectio
 
     # Assert
     assert problems == []
+
+
+def test_money_is_counted_by_a_weighting_pypsa_declares() -> None:
+    framework = PyPSAFramework()
+
+    assert framework.money_weighting_name in framework.snapshot_weighting_names

@@ -558,6 +558,10 @@ row's own bus, and the component's `bus` only for a row that has none, so a bran
 longer read as its `bus0`. A file written before the column, such as every solve on `main`
 before #1228, reads as if each row's bus were NULL.
 
+**Amended** for #2630: the key that reads the column is the framework's `location_key`, `bus`
+on PyPSA. The column keeps the name `bus` for every framework, because an older desktop app
+must read a newer file.
+
 ### 30. The handover — **Decided**
 
 - **Option A: a third file.** The worker's handover (`tz_ps_ports/network_handover.py:19-33`)

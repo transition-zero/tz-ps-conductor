@@ -40,7 +40,6 @@ Out, and where it goes:
 | Hosting the live release | Needs authentication first; see **A live release** | #458, after the auth decision |
 | Authentication and tenancy | The app has neither; a public API with neither is not a product | its own design |
 | Per-lib publishing | One distribution is the decision; see **Rulings** | not planned |
-| Publishing to PyPI | Publishing there makes the package open source; see **Rulings** | later, as one more step of the release workflow |
 | A changelog or release notes | Version is the tag; notes are the GitHub release's default | later, if wanted |
 | Persistent preview data | A preview is ephemeral by decision | not planned |
 
@@ -48,11 +47,12 @@ Out, and where it goes:
 
 Ruled by the owner during design, in order.
 
-1. **Modellers install from a GitHub Release asset.** The repository is private, and so
-   is the package: the release workflow attaches the wheel and sdist to the `vX.Y.Z`
-   GitHub release, which only people with access to the repository can see. Publishing
-   to PyPI would make the package open source, so it waits; when it comes, it is one
-   more step after the smoke test.
+1. **Modellers install from a GitHub Release asset.** The release workflow attaches the
+   wheel and sdist to the `vX.Y.Z` GitHub release. The repository was private when this
+   was ruled; it is public now, so anyone can download a release without signing in.
+   A release, a release candidate and a beta are also uploaded to PyPI, as
+   `tz-ps-conductor` of the `transitionzero` organisation, by a job that follows the
+   GitHub release (owner, 2026-12-09). A nightly is not.
 2. **The bare minimum of published projects.** One distribution, `tz-ps-composer`, and
    no others. The workspace's libs stay separate for development and are not
    published one by one.
@@ -226,41 +226,43 @@ default. A run that is not a dry run refuses to start from any other branch.
       in, every member's `src/` package, and the static bundle. `uv build` there
       produces one wheel and one sdist in `backend/build/release/dist/`. Nothing in the
       repository carries a version.
-   3. `make -C backend release-smoke` installs the wheel with `pip` into a fresh
+   3. `make -C backend release-metadata-check` runs `twine check --strict` on both
+      files, so metadata PyPI would refuse fails the build. twine does not render a
+      Markdown README.
+   4. `make -C backend release-smoke` installs the wheel with `pip` into a fresh
       virtualenv, runs `tz-ps-composer serve --no-open --root <tmp>`, and checks that
       `/` answers the frontend's index (HTML, not the `make bundle` hint) and that
       `/api/projects` lists the reserved project. This is the only test that the wheel
       is complete: a missing entry point, a lost static file or a dependency the
       manifest dropped are invisible to the workspace tests.
-   4. The wheel and sdist are uploaded as the workflow artifact
+   5. The wheel and sdist are uploaded as the workflow artifact
       `tz-ps-composer-X.Y.Z`.
 3. **Tag and release.** `gh release create vX.Y.Z` with the wheel and sdist, at the
    commit the workflow ran on, with GitHub's generated notes. The release is created as
    a draft and published once every asset is attached, and a draft makes no tag. A
    failed build, smoke test or upload therefore leaves no tag, and the next attempt
    computes the same number.
+4. **Upload to PyPI.** The `pypi` job downloads the same artifact and uploads it with
+   `pypa/gh-action-pypi-publish` as a trusted publisher, once a reviewer of the `pypi`
+   environment approves. No job needs it, and a nightly never runs it.
 
 With `dry_run`, the workflow stops after step 2, and the artifact is the result. That
 is how the workflow itself, and any packaging change, is exercised from a branch without
 releasing: a dispatch from a branch runs that branch's copy of the workflow, though
 GitHub offers a workflow for dispatch only once it exists on the default branch.
 
-**Installing a release.** The repository is private, so a release asset needs a GitHub
-account with read access to the repository. The [GitHub CLI](https://cli.github.com),
-logged in with `gh auth login`, downloads it:
+**Installing a release.** The repository is public, so a release asset downloads with no
+GitHub account and no GitHub CLI:
 
 ```bash
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
+uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 ```
 
-`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
+`uv tool install` puts `tz-ps-conductor` on the path in an environment of its own, and
 fetches a supported Python when the machine has none. Installing a later wheel the same
-way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl` into
-a virtualenv works too. A private repository's asset URL
-(`https://github.com/.../releases/download/...`) answers 404 even to a request carrying a
-token, and the API's asset endpoint needs an `Accept` header no installer sends, so
-`uv tool install <URL>` waits for a public home: PyPI, or a public repository.
+way replaces the earlier one. `pip install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl` into
+a virtualenv works too.
 
 ### Nightly releases
 
@@ -290,7 +292,7 @@ with the same `build-wheel.yml` as a release, so the build and smoke test exist 
 3. **Publish.** `gh release create vX.Y.Z-nightly.YYYYMMDD --prerelease` with the wheel
    and sdist, as a release is: no `--draft`, so a failed upload leaves no draft behind
    and no tag. A pre-release is never the repository's latest release, so
-   `gh release download` with no tag still answers the newest `vX.Y.Z`.
+   `…/releases/latest` still answers the newest `vX.Y.Z`.
 4. **Prune.** Once tonight's is published, each nightly in `prune` is deleted with
    `gh release delete --cleanup-tag`, which removes its tag too.
 
@@ -301,8 +303,8 @@ the newest nightly.
 A nightly installs like a release, from its tag:
 
 ```bash
-gh release download vX.Y.Z-nightly.YYYYMMDD --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z-nightly.YYYYMMDD/tz_ps_conductor-X.Y.Z.devYYYYMMDD-py3-none-any.whl
+uv tool install ./tz_ps_conductor-X.Y.Z.devYYYYMMDD-py3-none-any.whl
 ```
 
 ## Previews
@@ -422,8 +424,6 @@ can follow any of them.
 ## What this leaves to a later part
 
 - Hosting the live release, and the authentication it needs first.
-- Publishing to PyPI: one more step after the smoke test, once the package may be open
-  source.
 - A `config` subcommand that prints the effective document and paths.
 - Windows: the install works, and `git` detection uses the same `shutil.which`; a
   Windows leg for the smoke test is worth adding once the workflow is stable.

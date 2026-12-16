@@ -16,6 +16,7 @@ from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import Parameter, ParameterType, ValueKind, ValueType
+from tz_ps_models.solve_options import SolveOptionChoice
 from tz_ps_models.values import normalise_curve
 
 
@@ -301,3 +302,16 @@ def test_a_constant_carrying_x_values_is_refused_as_malformed() -> None:
         Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, x_values=(0.0,), values=(1.0,))
 
     assert isinstance(caught.value.errors()[0]["ctx"]["error"], MalformedParameterError)
+
+
+def test_only_a_string_field_takes_allowed_values() -> None:
+    # Arrange
+    choices = (SolveOptionChoice(value="1"),)
+
+    # Act
+    string_field = _parameter_type(value_type=ValueType.STRING, allowed_values=choices)
+
+    # Assert
+    assert string_field.allowed_values == choices
+    with pytest.raises(ValidationError, match="only a string field takes allowed values"):
+        _parameter_type(value_type=ValueType.FLOAT, allowed_values=choices)

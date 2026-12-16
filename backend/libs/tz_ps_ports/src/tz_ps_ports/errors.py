@@ -133,6 +133,15 @@ class SolveCancelledError(Exception):
     True. The run already holds its cancelled outcome."""
 
 
+class SolveStoppedError(BaseException):
+    """Raised in a solve that the stop of its process ended, or refused to start.
+
+    It is not an ``Exception``, for the reason ``WorkflowRunStoppedError`` is not: an
+    outcome recorded for the job, or an end DBOS recorded for its workflow, would stop
+    another process continuing the solve.
+    """
+
+
 class ObjectNotFoundError(Exception):
     """No object sits at the key an ``ObjectStore`` was asked to read.
 
@@ -190,3 +199,20 @@ class StepNotRecordedError(Exception):
 
     def __str__(self) -> str:
         return f"the recorder did not record the step {self.step_key!r}"
+
+
+class WorkflowRunStoppedError(BaseException):
+    """``WorkflowRuns.stop_runs`` raises it inside the run it stops, and ``run`` passes it
+    on.
+
+    It is not an ``Exception`` on purpose: a caller's ``except Exception``, DBOS's
+    included, must not catch it, because anything that records an outcome for the run or
+    its step would stop another process continuing it.
+    """
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(run_id)
+        self.run_id = run_id
+
+    def __str__(self) -> str:
+        return f"this process stopped the workflow run {self.run_id!r}"

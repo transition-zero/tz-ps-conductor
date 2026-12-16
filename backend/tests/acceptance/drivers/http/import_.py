@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
 from tests.acceptance.drivers.pypsa_import import (
@@ -58,7 +58,7 @@ class HttpImportDriver(HttpDriver):
     def confirm_weightings_unchanged_against_unweighted(self) -> None:
         network = f"/projects/{self._project}/networks/{self._name}"
         read = self._send("GET", f"{network}/snapshot-weightings")
-        expect(read, httpx.codes.OK)
+        expect(read, httpx2.codes.OK)
         other = {
             name: [WEIGHTING_OTHER_THAN_ONE] * len(values)
             for name, values in read.json()["weightings"].items()
@@ -67,14 +67,14 @@ class HttpImportDriver(HttpDriver):
             written = self._send(
                 "PUT", f"{network}/snapshot-weightings", json={"weightings": weightings}
             )
-            expect(written, httpx.codes.OK)
+            expect(written, httpx2.codes.OK)
         listed = self._send("GET", f"{network}/versions")
-        expect(listed, httpx.codes.OK)
+        expect(listed, httpx2.codes.OK)
         versions = [version["version_id"] for version in listed.json()["items"]]
         compared = self._send(
             "GET", f"{network}/versions:compare", params={"from": versions[0], "to": versions[-1]}
         )
-        expect(compared, httpx.codes.OK)
+        expect(compared, httpx2.codes.OK)
         weightings = compared.json()["snapshot_weightings"]["weightings"]
         if not weightings:
             raise AssertionError("expected the comparison to list the snapshot weightings")

@@ -57,11 +57,14 @@ import {
 	findImportFormat,
 	isFinished,
 	refusesOtherFiles,
+	resetNetworkPath,
+	seedCachedNetwork,
 	stemOf,
 } from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
@@ -101,6 +104,8 @@ function useImport(id: string) {
 }
 
 function landImported(queryClient: QueryClient, imported: NetworkImport) {
+	// A network deleted under this name, here or elsewhere, may still be cached.
+	resetNetworkPath(queryClient, imported);
 	void queryClient.invalidateQueries({
 		queryKey: getListAllNetworksQueryKey(),
 	});
@@ -233,15 +238,13 @@ function TrackedImport({
 		} else if (imported.status === "failed") {
 			const names: Promise<string[]> =
 				imported.failure_reason === "network-exists"
-					? queryClient
-							.fetchQuery({
-								...getListNetworksQueryOptions(imported.project),
-								staleTime: 0,
-							})
-							.then(
-								(networks) => networks.items.map((network) => network.name),
-								() => [],
-							)
+					? queryAgainIfCancelled(queryClient, {
+							...getListNetworksQueryOptions(imported.project),
+							staleTime: 0,
+						}).then(
+							(networks) => networks.items.map((network) => network.name),
+							() => [],
+						)
 					: Promise.resolve([]);
 			void names.then((names) => {
 				const action = failureAction(
@@ -249,11 +252,9 @@ function TrackedImport({
 					names,
 				);
 				const shown = toast.add({
+					// Every problem and every warning sit in the Activity tray.
 					title: t`Couldn't import ${name}`,
-					description: <ImportFailureNotice imported={imported} />,
 					type: "error",
-					// The notice lists every problem, so the toast waits to be closed.
-					timeout: 0,
 					actionProps: {
 						children: action.label,
 						onClick: () => {
@@ -474,7 +475,7 @@ export function ImportNetworkPanel({
 		: !file.name.toLowerCase().endsWith(".nc")
 			? t`${file.name} is not a .nc file.`
 			: file.size > MAX_IMPORT_BYTES
-				? t`The file is larger than 1 GiB, the most the server takes.`
+				? t`The file is larger than 4 GiB, the most the server takes.`
 				: undefined;
 	const fileFormat = file
 		? findImportFormat(
@@ -512,6 +513,8 @@ export function ImportNetworkPanel({
 				onBackground={() => onBackground(importId)}
 				onSucceeded={(imported) => {
 					landImported(queryClient, imported);
+					if (imported.network)
+						seedCachedNetwork(queryClient, imported.network);
 					onDone();
 					void navigate({
 						to: "/projects/$project/networks/$name",
@@ -522,6 +525,11 @@ export function ImportNetworkPanel({
 				onNameTaken={(imported) => {
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworksQueryKey(imported.project),
+					});
+					// The network that holds the name is on the project page too, which
+					// reads the listing rather than the project's own route.
+					void queryClient.invalidateQueries({
+						queryKey: getListAllNetworksQueryKey(),
 					});
 					if (
 						!fields.refuseName({
@@ -569,7 +577,7 @@ export function ImportNetworkPanel({
 				event.preventDefault();
 				if (ready && !isSubmitting) void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid grid-cols-1 gap-4"
 		>
 			{file ? (
 				<div className="rounded-lg border bg-background px-3.5 py-3">
@@ -610,28 +618,30 @@ export function ImportNetworkPanel({
 						className="h-37 w-full flex-col gap-2 rounded-xl border-2 border-border-strong border-dashed bg-background text-sm font-normal whitespace-normal"
 					>
 						<span className="flex size-10 items-center justify-center rounded-full border bg-card text-primary">
-							<FileUpIcon className="size-4.5" />
+							<FileUpIcon className="size-4.5" strokeWidth={1.5} />
 						</span>
-						<span className="font-semibold">
-							{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
-							{retryFileName ? (
-								<Trans>
-									Drop {retryFileName} here again, or{" "}
-									<span className="text-primary underline underline-offset-3">
-										browse
-									</span>
-								</Trans>
-							) : (
-								<Trans>
-									Drop a network file here, or{" "}
-									<span className="text-primary underline underline-offset-3">
-										browse
-									</span>
-								</Trans>
-							)}
-							{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+						<span className="flex flex-col gap-0.5">
+							<span className="font-semibold">
+								{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+								{retryFileName ? (
+									<Trans>
+										Drop {retryFileName} here again, or{" "}
+										<span className="text-primary underline underline-offset-3">
+											browse
+										</span>
+									</Trans>
+								) : (
+									<Trans>
+										Drop a network file here, or{" "}
+										<span className="text-primary underline underline-offset-3">
+											browse
+										</span>
+									</Trans>
+								)}
+								{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+							</span>
+							<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
 						</span>
-						<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
 					</Button>
 					{chooser}
 				</div>
@@ -720,12 +730,7 @@ function ImportProgress({
 		else onEnded();
 	}, [id, isOpen, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
 
-	const steps = [
-		t`Waiting`,
-		t`Reading the file`,
-		t`Saving components`,
-		t`Done`,
-	];
+	const steps = [t`Waiting`, t`Reading the file`, t`Saving components`];
 	const stopped = !imported?.started_at
 		? 0
 		: imported.failure_reason === "network-file-unreadable"
@@ -742,7 +747,6 @@ function ImportProgress({
 					? 2
 					: 1
 				: 0;
-	const shown = ended ? steps.slice(0, 3) : steps;
 
 	const cancelImport = async () => {
 		setProblem(undefined);
@@ -773,7 +777,7 @@ function ImportProgress({
 		"mt-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive";
 
 	return (
-		<div className="grid gap-4">
+		<div className="grid grid-cols-1 gap-4">
 			<DialogHeader>
 				<DialogTitle>
 					{status === "failed"
@@ -785,7 +789,7 @@ function ImportProgress({
 			</DialogHeader>
 			<div>
 				<ul>
-					{shown.map((label, i) => (
+					{steps.map((label, i) => (
 						<li
 							key={label}
 							aria-current={i === at ? "step" : undefined}

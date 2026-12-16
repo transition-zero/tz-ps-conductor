@@ -67,6 +67,6 @@ Feature: Importing a Calliope model from a NetCDF file or a model.yaml
     Then the Series write succeeds
 
   Scenario: A model.yaml imports to the same network as its NetCDF
-    Given Calliope's shipped national_scale model.yaml and the committed national_scale.nc
+    Given Calliope's national_scale model.yaml with the committed series, and the committed national_scale.nc
     When each is loaded with load_network_file("calliope", path)
     Then both networks hold the same components and attribute values

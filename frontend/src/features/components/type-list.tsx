@@ -5,6 +5,8 @@ import type {
 	TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useState } from "react";
+import { DraftEditsBadge } from "@/features/components/draft-edits-badge";
+import { trackTypeOpened } from "@/features/components/track-edits";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
@@ -12,6 +14,7 @@ import { typeCounts } from "@/features/drafts/draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { componentTypeLink } from "@/features/shell/tab-links";
 import { cn } from "@/lib/utils";
 import { ChevronDown, ChevronUp } from "@/ui/icons";
@@ -40,12 +43,7 @@ export function TypeList({
 	const all = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const record = useDraftRecord(project, name, version === null);
-	const edits = typeCounts(
-		record && {
-			baseVersion: record.baseVersion,
-			entries: [...record.entries, ...(record.constraints ?? [])],
-		},
-	);
+	const edits = typeCounts(record);
 	const added = new Set(
 		record?.entries
 			.filter((entry) => entry.op === "create")
@@ -87,11 +85,13 @@ export function TypeList({
 		child = false,
 	) => {
 		const held = edits.get(token);
-		const edited = held === undefined ? undefined : i18n.number(held);
 		return (
 			<li key={token}>
 				<Link
 					{...componentTypeLink(project, name, version, token)}
+					onClick={() => {
+						if (token !== type) trackTypeOpened(token, advanced, "type_list");
+					}}
 					className={cn(
 						"flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-foreground-secondary outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-brand-soft aria-[current=page]:text-foreground",
 						child && "ps-7",
@@ -103,15 +103,7 @@ export function TypeList({
 				>
 					<ComponentGlyph glyph={glyph} />
 					<span className="min-w-0 flex-1 truncate">{typeLabel(token)}</span>
-					{edited !== undefined && (
-						<span
-							title={t`${edited} edited in your draft`}
-							className="rounded-full bg-warning/18 px-1.5 text-xs font-medium text-foreground tabular-nums"
-						>
-							<span aria-hidden>{edited}</span>
-							<span className="sr-only">{t`${edited} edited in your draft`}</span>
-						</span>
-					)}
+					{held !== undefined && <DraftEditsBadge count={held} />}
 					<span className="text-xs text-muted-foreground tabular-nums">
 						{i18n.number(count)}
 					</span>
@@ -128,7 +120,7 @@ export function TypeList({
 	return (
 		<nav
 			aria-label={t`Component types`}
-			className="flex w-full shrink-0 flex-col border-y bg-card lg:w-63 lg:rounded-se-lg lg:border-e lg:border-b-0"
+			className="hidden w-63 shrink-0 flex-col rounded-se-lg border-e border-t border-transparent bg-card lg:flex"
 		>
 			<ScrollArea className="min-h-0 flex-1">
 				<div className="flex flex-col p-2">
@@ -169,10 +161,14 @@ export function TypeList({
 							onClick={() => {
 								toggleAdvanced();
 								setRevealing(!all);
+								track("advanced_types_toggled", {
+									where: "type_list",
+									shown: all ? "no" : "yes",
+								});
 							}}
 							className="-mx-2 mt-1 flex items-center gap-1.5 border-t px-4 pt-3 pb-1 text-start text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:underline"
 						>
-							{all ? t`Hide advanced fields` : t`Advanced fields`}
+							{all ? t`Hide advanced types` : t`Show advanced types`}
 							<ChevronDown
 								aria-hidden
 								className={cn(

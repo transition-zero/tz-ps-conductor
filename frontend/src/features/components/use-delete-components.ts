@@ -16,6 +16,7 @@ import {
 	type ReferenceGraph,
 	takenTypes,
 } from "@/features/components/delete-plan";
+import { trackRemoved } from "@/features/components/track-edits";
 import {
 	componentTypeQueryOptions,
 	incomingFields,
@@ -242,6 +243,16 @@ export function useDeleteComponents({
 		},
 		[],
 	);
+	// A page that may no longer write, as when another tab takes the network over, drops
+	// the delete it was reading or asking about.
+	useEffect(() => {
+		if (enabled) return;
+		ticket.current += 1;
+		if (progressToast.current !== undefined) toast.close(progressToast.current);
+		progressToast.current = undefined;
+		setPending(undefined);
+		setReading(false);
+	}, [enabled]);
 	// The plan follows the draft, which another tab can change while the dialog is open.
 	const draft = useDraft(project, name, enabled);
 	const plan = useMemo(
@@ -379,6 +390,7 @@ export function useDeleteComponents({
 				return held === undefined ? draft : revertName(draft, key, held.scope);
 			});
 		}, true);
+		trackRemoved(type, planned.roots.length);
 		onDeleted(deleted);
 	};
 

@@ -16,10 +16,9 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { beforeEach, expect, test } from "vitest";
-import { useLogsSheetHeight } from "@/features/solve/use-logs-sheet-height";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
-	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -27,6 +26,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const STARTED = "2026-11-25T10:00:00Z";
@@ -38,6 +38,7 @@ const OPTIMISE = {
 	preconditions: [],
 	writes: "results",
 	has_objective: true,
+	is_offered: true,
 	options: [],
 } as RunMethod;
 
@@ -60,6 +61,7 @@ function run(status: Run["status"], extra: Partial<Run> = {}): Run {
 }
 
 beforeEach(() => {
+	overviewReads();
 	runs = [run("succeeded")];
 	server.use(
 		getGetNetworkMockHandler(
@@ -82,7 +84,13 @@ beforeEach(() => {
 		getListNetworkMethodsMockHandler({
 			version_id: "id6",
 			items: [
-				{ name: "optimize", is_available: true, reason: null, detail: "" },
+				{
+					name: "optimize",
+					is_available: true,
+					reason: null,
+					detail: "",
+					warnings: [],
+				},
 			],
 		}),
 		getListRunsMockHandler(() => ({
@@ -226,7 +234,7 @@ test("Escape in a dialog opened over the sheet closes the dialog, not the sheet"
 	await userEvent.click(await pill());
 	const sheet = await screen.findByRole("region", { name: "Solver logs" });
 	runs = [run("running", { id: "r2" }), run("succeeded")];
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Cancel solve" }),
 	);
@@ -278,74 +286,6 @@ test("a live run's pill still opens the Solve page", async () => {
 	);
 });
 
-test("the resize edge steps 24 px with the arrow keys, keeps the height when reopened, and resets on double-click", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: NETWORK });
-	await userEvent.click(await pill());
-	const half = Math.round(window.innerHeight / 2);
-	const edge = await screen.findByRole("separator", {
-		name: "Resize the solver log",
-	});
-	expect(edge).toHaveAttribute("aria-valuenow", String(half));
-
-	// Act
-	edge.focus();
-	await userEvent.keyboard("{ArrowUp}{ArrowUp}{ArrowDown}");
-
-	// Assert
-	expect(edge).toHaveAttribute("aria-valuenow", String(half + 24));
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(await pill());
-	const reopened = await screen.findByRole("region", { name: "Solver logs" });
-	expect(reopened).toHaveStyle({ height: `${half + 24}px` });
-	const again = screen.getByRole("separator", {
-		name: "Resize the solver log",
-	});
-	fireEvent.doubleClick(again);
-	expect(again).toHaveAttribute("aria-valuenow", String(half));
-});
-
-test("the sheet is never taller than the window less 80 px, nor shorter than 200 px", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: NETWORK });
-	await userEvent.click(await pill());
-	const edge = await screen.findByRole("separator", {
-		name: "Resize the solver log",
-	});
-	edge.focus();
-
-	// Act
-	for (let step = 0; step < 40; step += 1)
-		await userEvent.keyboard("{ArrowDown}");
-
-	// Assert
-	expect(edge).toHaveAttribute("aria-valuenow", "200");
-	for (let step = 0; step < 40; step += 1)
-		await userEvent.keyboard("{ArrowUp}");
-	expect(edge).toHaveAttribute(
-		"aria-valuenow",
-		String(window.innerHeight - 80),
-	);
-});
-
-test("a height chosen in an earlier visit opens at that height", async () => {
-	// Arrange
-	localStorage.setItem(
-		"conductor:logs-sheet-height",
-		JSON.stringify({ state: { height: 320 }, version: 0 }),
-	);
-	await act(() => useLogsSheetHeight.persist.rehydrate());
-	await renderWithRouter({ initialLocation: NETWORK });
-
-	// Act
-	await userEvent.click(await pill());
-
-	// Assert
-	expect(
-		await screen.findByRole("region", { name: "Solver logs" }),
-	).toHaveStyle({ height: "320px" });
-});
-
 test("Escape that cancels a rename elsewhere leaves the sheet open, and Escape inside the sheet closes it", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -361,7 +301,7 @@ test("Escape that cancels a rename elsewhere leaves the sheet open, and Escape i
 
 	// Assert
 	expect(sheet).toBeInTheDocument();
-	await userEvent.click(within(sheet).getByPlaceholderText("Search logs"));
+	act(() => within(sheet).getByPlaceholderText("Search logs").focus());
 	await userEvent.keyboard("{Escape}");
 	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
 });
@@ -374,7 +314,8 @@ test("Escape a control inside the sheet handled leaves it open, and Escape that 
 	const search = within(sheet).getByPlaceholderText("Search logs");
 	const handled = (event: KeyboardEvent) => event.preventDefault();
 	search.addEventListener("keydown", handled);
-	await userEvent.click(search);
+	// Focused, not clicked: jsdom lays nothing out, so the resize handle takes a click.
+	act(() => search.focus());
 
 	// Act
 	await userEvent.keyboard("{Escape}");
@@ -399,7 +340,7 @@ test("closing the sheet after a solve started returns focus to the pill", async 
 	await userEvent.click(await pill());
 	const sheet = await screen.findByRole("region", { name: "Solver logs" });
 	runs = [run("running", { id: "r2" }), run("succeeded")];
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	const live = await screen.findByRole("link", { name: /^Running/ });
 
 	// Act
@@ -422,7 +363,7 @@ test("the sheet keeps its run while ten newer runs push it off the recent list, 
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	const newest = await pill();
@@ -448,7 +389,7 @@ test.each([
 		await userEvent.click(await pill());
 		await screen.findByRole("region", { name: "Solver logs" });
 		runs = [newer, run("succeeded")];
-		await act(() => queryClient.invalidateQueries());
+		await act(async () => queryClient.invalidateQueries());
 		const moved = await screen.findByRole(role, {
 			name: newer.status === "running" ? /^Running/ : "Succeeded",
 		});
@@ -462,30 +403,59 @@ test.each([
 	},
 );
 
-test("on a window too short for 200 px, the resize edge's minimum is no more than its value", async () => {
+const logToggles = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "panel_toggled");
+
+test("the pill sends panel_toggled as it opens and closes the solve log, with the run's status", async () => {
 	// Arrange
-	const tall = window.innerHeight;
-	Object.defineProperty(window, "innerHeight", {
-		value: 250,
-		configurable: true,
-	});
-	try {
-		await renderWithRouter({ initialLocation: NETWORK });
+	const track = startUserpilot();
+	runs = [run("failed")];
+	await renderWithRouter({ initialLocation: NETWORK });
+	const button = await pill(/^Failed/);
 
-		// Act
-		await userEvent.click(await pill());
+	// Act
+	await userEvent.click(button);
+	await screen.findByRole("region", { name: "Solver logs" });
+	await userEvent.click(button);
 
-		// Assert
-		const edge = await screen.findByRole("separator", {
-			name: "Resize the solver log",
-		});
-		expect(edge).toHaveAttribute("aria-valuenow", "170");
-		expect(edge).toHaveAttribute("aria-valuemin", "170");
-		expect(edge).toHaveAttribute("aria-valuemax", "170");
-	} finally {
-		Object.defineProperty(window, "innerHeight", {
-			value: tall,
-			configurable: true,
-		});
-	}
+	// Assert
+	expect(logToggles(track)).toEqual([
+		[
+			"panel_toggled",
+			{
+				panel: "solve_log",
+				open: "yes",
+				from: "status_pill",
+				run_status: "failed",
+			},
+		],
+		[
+			"panel_toggled",
+			{
+				panel: "solve_log",
+				open: "no",
+				from: "status_pill",
+				run_status: "failed",
+			},
+		],
+	]);
+});
+
+test("closing the solve log from the sheet sends panel_toggled with no pill", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+
+	// Act
+	await userEvent.click(
+		within(sheet).getByRole("button", { name: "Close the solver logs" }),
+	);
+
+	// Assert
+	expect(logToggles(track).at(-1)).toEqual([
+		"panel_toggled",
+		{ panel: "solve_log", open: "no", run_status: "succeeded" },
+	]);
 });

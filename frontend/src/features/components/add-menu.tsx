@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { type Ref, useContext } from "react";
+import { type Ref, useContext, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
+import { ADD_OUTLINE } from "@/features/components/constants";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -25,12 +26,10 @@ export interface AddMenuProps {
 	onRepeat: () => void;
 	onAddRow: () => void;
 	onAddInPanel: () => void;
-	onImport: () => void;
+	// Absent for a type that imports nothing.
+	onImport?: () => void;
 	ref?: Ref<HTMLButtonElement>;
 }
-
-const OUTLINE =
-	"border-primary/30 text-primary hover:bg-primary/5 hover:text-primary aria-expanded:bg-primary/5 aria-expanded:text-primary dark:bg-background dark:hover:bg-primary/10";
 
 export function AddMenu({
 	noun,
@@ -44,6 +43,7 @@ export function AddMenu({
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
 	const { one, other } = noun;
+	const [addedRow, setAddedRow] = useState(false);
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
@@ -51,12 +51,13 @@ export function AddMenu({
 				variant="outline"
 				disabled={disabled}
 				onClick={onRepeat}
-				className={cn(OUTLINE, "rounded-e-none")}
+				title={t`Add ${one}`}
+				className={cn(ADD_OUTLINE, "rounded-e-none")}
 			>
 				<PlusIcon />
-				{t`Add ${one}`}
+				<span className="@max-3xl/toolbar:sr-only">{t`Add ${one}`}</span>
 			</Button>
-			<DropdownMenu>
+			<DropdownMenu onOpenChange={(open) => open && setAddedRow(false)}>
 				<DropdownMenuTrigger
 					disabled={disabled}
 					render={
@@ -64,14 +65,27 @@ export function AddMenu({
 							variant="outline"
 							size="icon"
 							aria-label={t`More ways to add ${other}`}
-							className={cn(OUTLINE, "-ms-px rounded-s-none")}
+							className={cn(ADD_OUTLINE, "-ms-px w-7 rounded-s-none")}
 						/>
 					}
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent container={container} align="end" className="w-58">
-					<DropdownMenuItem onClick={onAddRow}>
+				{/* Add a row hands focus to the new row's cell; anything else comes back here. */}
+				<DropdownMenuContent
+					container={container}
+					align="end"
+					className="w-58"
+					// A boolean, not a function: a function makes Base UI pull focus back even
+					// when the panel has taken it.
+					finalFocus={!addedRow}
+				>
+					<DropdownMenuItem
+						onClick={() => {
+							setAddedRow(true);
+							onAddRow();
+						}}
+					>
 						<ListPlusIcon />
 						{t`Add a row`}
 					</DropdownMenuItem>
@@ -79,10 +93,12 @@ export function AddMenu({
 						<PanelRightIcon />
 						{t`Add in a panel…`}
 					</DropdownMenuItem>
-					<DropdownMenuItem onClick={onImport}>
-						<UploadIcon />
-						{t`Import CSV…`}
-					</DropdownMenuItem>
+					{onImport !== undefined && (
+						<DropdownMenuItem onClick={onImport}>
+							<UploadIcon />
+							{t`Import CSV…`}
+						</DropdownMenuItem>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 		</span>

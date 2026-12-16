@@ -54,10 +54,11 @@
  */
 import type { WorkflowConditionNode } from './workflowConditionNode.ts';
 import type { WorkflowFinishedWhenNode } from './workflowFinishedWhenNode.ts';
+import type { WorkflowForEachNode } from './workflowForEachNode.ts';
 import type { WorkflowLoopUntilNode } from './workflowLoopUntilNode.ts';
 import type { WorkflowStepNode } from './workflowStepNode.ts';
 
 /**
- * One node of a workflow. `kind` tells the four kinds apart.
+ * One node of a workflow. `kind` tells the five kinds apart.
  */
-export type WorkflowNode = WorkflowStepNode | WorkflowConditionNode | WorkflowLoopUntilNode | WorkflowFinishedWhenNode;
+export type WorkflowNode = WorkflowStepNode | WorkflowConditionNode | WorkflowLoopUntilNode | WorkflowForEachNode | WorkflowFinishedWhenNode;

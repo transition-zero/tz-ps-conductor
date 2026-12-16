@@ -11,7 +11,8 @@ import numpy as np
 import numpy.typing as npt
 from tz_ps_models import SERIES_COLUMNS, FloatArray, SeriesIdentity
 
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
+from tz_ps_datawarehouse._sql import encode_sql_literal
+from tz_ps_datawarehouse.adapters.outbound._series_files import GroupPlan, build_group_file_name
 
 if TYPE_CHECKING:
     import duckdb
@@ -21,6 +22,12 @@ SERIES_VIEW = "series"
 PART_VALUE_COUNT = 1_000_000
 """The values one statement gives DuckDB, so a write holds one part's copy of the values
 and not a copy of them all."""
+
+STORED_PARQUET_OPTIONS = "FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 1"
+"""How a version's series files are written. ZSTD at its lowest level is the codec, not
+DuckDB's default Snappy: the git stage copies each file without compressing it, so its
+time follows the bytes. A file written before this reads as it stands, because each
+parquet file records its own codec."""
 
 _IDENTITIES = "series_identities"
 _NO_VALUES = "series_without_values"
@@ -66,15 +73,32 @@ def write_partitions(
     connection: duckdb.DuckDBPyConnection,
     series_values: Mapping[SeriesIdentity, FloatArray],
     location: Path,
+    group_plan: GroupPlan | None = None,
 ) -> None:
     """The layout ``PARTITION_BY (component_type, attribute)`` writes, with one file for each
-    part of a partition's values: DuckDB's partitioned writer and its scratch pass take two
-    thirds of a write's time."""
+    group of a partition's series: DuckDB's partitioned writer and its scratch pass take two
+    thirds of a write's time.
+
+    ``group_plan`` says which group each series goes in; without it every series of a
+    partition goes in group 0.
+    """
     for (component_type, attribute), identities in _build_series_by_partition(
         series_values
     ).items():
         folder = _build_partition_folder(location, component_type, attribute)
-        _write_partition(connection, identities, series_values, folder)
+        count = group_plan.find_count((component_type, attribute)) if group_plan else 1
+        for group, grouped in _build_series_by_group(identities, group_plan).items():
+            _write_group(connection, grouped, series_values, folder, group, count)
+
+
+def _build_series_by_group(
+    identities: Sequence[SeriesIdentity], group_plan: GroupPlan | None
+) -> dict[int, list[SeriesIdentity]]:
+    grouped: dict[int, list[SeriesIdentity]] = {}
+    for identity in identities:
+        group = group_plan.get_group_or_zero(identity) if group_plan is not None else 0
+        grouped.setdefault(group, []).append(identity)
+    return grouped
 
 
 def _build_series_by_partition(
@@ -96,11 +120,13 @@ def _build_partition_folder(location: Path, component_type: str, attribute: str)
     )
 
 
-def _write_partition(
+def _write_group(
     connection: duckdb.DuckDBPyConnection,
     identities: Sequence[SeriesIdentity],
     series_values: Mapping[SeriesIdentity, FloatArray],
     folder: Path,
+    group: int,
+    count: int,
 ) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     names = {
@@ -112,7 +138,7 @@ def _write_partition(
     connection.register(_NAMES, names)
     parts = _iterate_parts([series_values[identity] for identity in identities])
     for number, part in enumerate(parts):
-        _write_named_part(connection, part, folder / f"data_{number}.parquet")
+        _write_named_part(connection, part, folder / build_group_file_name(group, count, number))
     connection.unregister(_NAMES)
 
 
@@ -122,7 +148,7 @@ def _write_named_part(connection: duckdb.DuckDBPyConnection, part: _Columns, fil
         f"COPY (SELECT {_NAMES}.component_name, {_PART}.timestep_index, "
         f"CASE WHEN {_PART}.is_nan THEN 'NaN'::DOUBLE ELSE {_PART}.value END AS value "
         f"FROM {_PART} JOIN {_NAMES} USING (series_id)) "
-        f"TO {encode_sql_literal(file.as_posix())} (FORMAT PARQUET)"
+        f"TO {encode_sql_literal(file.as_posix())} ({STORED_PARQUET_OPTIONS})"
     )
     connection.unregister(_PART)
 

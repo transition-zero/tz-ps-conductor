@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import sys
 import threading
 import time
@@ -77,6 +78,7 @@ WORKFLOWS_DIRECTORY = "workflows"
 SERIES_DIRECTORY = "series"
 PROJECT_FILE = "project.json"
 NETWORK_FILE = "network.json"
+VIEWS_FILE = "views.json"
 WORKFLOW_FILE = "workflow.json"
 WORKFLOW_CODE_FILE = "workflow.py"
 """The current version's module, beside the document, so a person reading the directory
@@ -140,6 +142,49 @@ def build_network_record_path(root: Path, project: str, name: str) -> Path:
     return build_network_directory(root, project, name) / NETWORK_FILE
 
 
+def build_views_path(record: Path) -> Path:
+    """Where a network's views sit: one file beside its record, which names it no
+    more than it names its lock file, so every move and delete of the record sees to it."""
+    return record.parent / VIEWS_FILE
+
+
+def rename_views_if_present(old_record: Path, new_record: Path) -> None:
+    """Call before the record itself moves, holding its lock. Safe to repeat: a move
+    already made finds no file to move. Views already under the new name are the ones
+    kept, because a repeated move would otherwise put a later file over them."""
+    held = build_views_path(old_record)
+    if not held.is_file():
+        return
+    moved = build_views_path(new_record)
+    if moved.exists():
+        held.unlink()
+        return
+    new_record.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(held, moved)
+
+
+def discard_views(record: Path) -> None:
+    """Call holding the record's lock."""
+    build_views_path(record).unlink(missing_ok=True)
+
+
+def discard_orphaned_views(root: Path, project: str) -> None:
+    """Call under the project's lock, before a rename starts moving networks into it.
+    Views with no record beside them are what a stopped delete left, and a move
+    keeps what it finds at its destination."""
+    networks = build_project_directory(root, project) / NETWORKS_DIRECTORY
+    for held in networks.glob(f"*/{VIEWS_FILE}"):
+        if not (held.parent / NETWORK_FILE).exists():
+            held.unlink()
+
+
+def holds_views_alone(record: Path) -> bool:
+    """Whether a network's directory holds its views and no record. GIT writes no
+    publish marker beside one: its next start reads a marker with a directory and no
+    record as a delete made where NON_VERSIONED reads, and deletes the network."""
+    return not record.exists() and build_views_path(record).is_file()
+
+
 def build_workflow_directory(root: Path, project: str, name: str) -> Path:
     return build_project_directory(root, project) / WORKFLOWS_DIRECTORY / encode_segment(name)
 
@@ -153,12 +198,15 @@ def build_workflow_code_path(root: Path, project: str, name: str) -> Path:
     return build_workflow_directory(root, project, name) / WORKFLOW_CODE_FILE
 
 
+def build_workflow_code_directory(root: Path, project: str, name: str) -> Path:
+    """Where each version's module sits. See ``build_workflow_version_code_path``."""
+    return build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY
+
+
 def build_workflow_version_code_path(root: Path, project: str, name: str, code_hash: str) -> Path:
     """One version's module, named by the hash of its own text, so two versions holding
     equal text name one file and a restore writes none."""
-    return (
-        build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY / f"{code_hash}.py"
-    )
+    return build_workflow_code_directory(root, project, name) / f"{code_hash}.py"
 
 
 def build_workflow_code_entry_name(code_hash: str) -> str:
@@ -184,6 +232,14 @@ def list_workflow_record_paths(root: Path, project: str | None = None) -> list[P
         for directory in directories
         for record in sorted((directory / WORKFLOWS_DIRECTORY).glob(f"*/{WORKFLOW_FILE}"))
     ]
+
+
+def parse_workflow_segments(record: Path) -> tuple[str, str]:
+    """The project segment and the name segment out of a stored workflow's record path,
+    in the encoded form a git ref carries, so a caller with the path alone needs no
+    document."""
+    directory = record.parent
+    return directory.parent.parent.name, directory.name
 
 
 def build_project_directory_from_segment(root: Path, segment: str) -> Path:
@@ -293,6 +349,27 @@ def discard_series_except(record: Path, keep: str | None) -> None:
     for directory in list_series_directories(record):
         if directory.name != keep:
             rmtree(directory, ignore_errors=True)
+
+
+AGGREGATES_SUFFIX = "-aggregates.parquet"
+
+
+def build_aggregates_path(record: Path, series_name: str) -> Path:
+    """Where a record's stored aggregates sit: one file named after the partitions
+    directory it answers for, so a save that writes a fresh directory writes a fresh file
+    and the two cannot disagree (#2801, decision 32)."""
+    return build_series_directory(record, series_name).with_name(
+        f"{series_name}{AGGREGATES_SUFFIX}"
+    )
+
+
+def discard_aggregates_except(record: Path, keep: str | None) -> None:
+    """Every stored aggregates file beside ``record`` that its document no longer names,
+    as ``discard_series_except`` removes the partitions."""
+    kept = None if keep is None else f"{keep}{AGGREGATES_SUFFIX}"
+    for held in record.parent.glob(f"{SERIES_DIRECTORY}*{AGGREGATES_SUFFIX}"):
+        if held.name != kept:
+            held.unlink(missing_ok=True)
 
 
 RUN_VALUES_PREFIX = "run_values"

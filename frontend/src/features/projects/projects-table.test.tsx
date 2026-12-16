@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import { getListAllNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
@@ -8,8 +9,10 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useProjectsView } from "@/features/projects/use-projects-view";
 import { clipEvery } from "@/test/clipping";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -151,7 +154,11 @@ test("a hover over a description the column clips shows it in full", async () =>
 	);
 }, 15000);
 
-async function deleteBoth(refused: string[]) {
+async function deleteBoth(
+	refused: string[],
+	arrange?: (queryClient: QueryClient) => void,
+	missing: string[] = [],
+) {
 	const track = startUserpilot();
 	server.use(
 		getListRunsMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
@@ -163,20 +170,31 @@ async function deleteBoth(refused: string[]) {
 		}),
 		getListAllNetworksMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
 		http.delete("*/projects/:project", ({ params }) =>
-			refused.includes(String(params.project))
+			missing.includes(String(params.project))
 				? HttpResponse.json(
-						{ status: 500, detail: "No." },
+						{ status: 404, detail: "No such project." },
 						{
-							status: 500,
+							status: 404,
 							headers: { "content-type": "application/problem+json" },
 						},
 					)
-				: new HttpResponse(null, { status: 204 }),
+				: refused.includes(String(params.project))
+					? HttpResponse.json(
+							{ status: 500, detail: "No." },
+							{
+								status: 500,
+								headers: { "content-type": "application/problem+json" },
+							},
+						)
+					: new HttpResponse(null, { status: 204 }),
 		),
 	);
 	useProjectsView.setState({ view: "table" });
 	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: "/projects" });
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects",
+	});
+	arrange?.(queryClient);
 	for (const name of ["alpha", "beta"]) {
 		await user.click(
 			await screen.findByTestId(gridTestId.selectionColumnCheckbox(name)),
@@ -191,13 +209,13 @@ async function deleteBoth(refused: string[]) {
 		await screen.findByRole("dialog", { name: "Delete 2 projects" }),
 	);
 	await user.click(dialog.getByRole("button", { name: "Delete" }));
-	return track;
+	return { track, queryClient };
 }
 
 test("deleting several projects sends projects_deleted with the number that went", async () => {
 	// Arrange
 	// Act
-	const track = await deleteBoth(["beta"]);
+	const { track } = await deleteBoth(["beta"]);
 
 	// Assert
 	await waitFor(() =>
@@ -209,9 +227,66 @@ test("deleting several projects sends projects_deleted with the number that went
 test("several projects all refused send no projects_deleted", async () => {
 	// Arrange
 	// Act
-	const track = await deleteBoth(["alpha", "beta"]);
+	const { track } = await deleteBoth(["alpha", "beta"]);
 
 	// Assert
 	await screen.findByText(/Could not delete beta/);
 	expect(track).not.toHaveBeenCalled();
+}, 15000);
+
+const anyDraft = { baseVersion: "v1", entries: [], series: {} };
+
+test("deleting several projects forgets the cached reads, drafts of each that went", async () => {
+	// Arrange
+	const stale = [
+		"/projects/alpha/networks/base",
+		"/projects/beta/networks/base",
+	];
+	for (const project of ["alpha", "beta"])
+		storeInIndexedDb(
+			"conductor",
+			DRAFT_STORE,
+			draftKey(project, "base"),
+			anyDraft,
+		);
+
+	// Act
+	const { queryClient } = await deleteBoth(["beta"], (queryClient) => {
+		for (const key of stale) queryClient.setQueryData([key], "old");
+	});
+
+	// Assert
+	await screen.findByText(/Could not delete beta/);
+	expect(queryClient.getQueryData([stale[0]])).toBeUndefined();
+	expect(queryClient.getQueryData([stale[1]])).toBe("old");
+	await act(async () => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("alpha", "base")),
+	).toBeUndefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("beta", "base")),
+	).toBeDefined();
+}, 15000);
+
+test("a project already gone counts as deleted, with no error, and its drafts go, but only the one the server deleted is sent", async () => {
+	// Arrange
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("alpha", "base"),
+		anyDraft,
+	);
+
+	// Act
+	const { track } = await deleteBoth([], undefined, ["alpha"]);
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 1 }),
+	);
+	expect(screen.queryByText(/Could not delete/)).toBeNull();
+	await act(async () => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("alpha", "base")),
+	).toBeUndefined();
 }, 15000);

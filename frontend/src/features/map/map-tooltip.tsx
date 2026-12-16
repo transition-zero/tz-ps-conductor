@@ -208,7 +208,7 @@ export function MapTooltip({
 				/>
 				<span className="truncate">{part.label}</span>
 			</span>
-			<span className="tabular-nums">{value}</span>
+			<span className="text-foreground-secondary tabular-nums">{value}</span>
 		</div>
 	);
 
@@ -228,15 +228,15 @@ export function MapTooltip({
 					fallbackAxisSide: "none",
 				}}
 				style={{ maxWidth: Math.min(room, hover.width) }}
-				className="pointer-events-none max-h-(--available-height) w-auto min-w-37.5 overflow-hidden px-3.5 py-3 wrap-break-word data-open:animate-none data-closed:animate-none"
+				className="pointer-events-none max-h-(--available-height) w-auto min-w-37.5 overflow-hidden rounded-xl border-transparent px-3.5 py-3 shadow-sm ring-1 ring-black/5 wrap-break-word data-open:animate-none data-closed:animate-none"
 			>
-				<div className="text-xs font-medium">{title}</div>
+				<div className="text-sm font-medium">{title}</div>
 				{rows.length > 0 && (
 					<div className="mt-2 flex flex-col gap-1">
 						{rows.map(([label, value]) => (
 							<div key={label} className="flex justify-between gap-4 text-xs">
 								<span className="min-w-0 text-muted-foreground">{label}</span>
-								<span className="min-w-0 text-end tabular-nums wrap-anywhere">
+								<span className="min-w-0 text-end text-foreground-secondary tabular-nums wrap-anywhere">
 									{value}
 								</span>
 							</div>

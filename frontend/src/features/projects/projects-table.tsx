@@ -1,12 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ListProjectsSort } from "@tz-ps-conductor/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getDeleteProjectMutationKey,
+	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type RefObject, useMemo, useState } from "react";
 import {
 	DataGrid,
@@ -18,12 +21,15 @@ import {
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { holdProject } from "@/features/drafts/draft-lock";
+import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { problemOf } from "@/lib/errors";
-import { removeListItems } from "@/lib/query-client";
+import { isApiNotFound, problemOf } from "@/lib/errors";
+import { removeListItems, removePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Trash2Icon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
@@ -96,9 +102,16 @@ export function ProjectsTable({
 		projects: Project[];
 		deleted?: boolean;
 	}>({ open: false, projects: [] });
+	const forget = (project: string) => {
+		removePath(queryClient, getGetProjectQueryKey(project)[0]);
+		void forgetProjectOnDelete(project);
+		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
+	};
 	const deleteProject = useDeleteProject({
 		mutation: {
+			onSuccess: (_, { project }) => forget(project),
 			onError: (error, { project }) => {
+				if (isApiNotFound(error)) return forget(project);
 				const detail = problemOf(error)?.detail;
 				toast.add({
 					title: detail
@@ -108,6 +121,27 @@ export function ProjectsTable({
 				});
 			},
 		},
+	});
+
+	// Under the delete's key from the start, so the page counts a delete held for the
+	// project's lock as under way.
+	const deleteHeld = useMutation({
+		mutationKey: getDeleteProjectMutationKey(),
+		mutationFn: ({ name: project, network_count }: Project) =>
+			holdProject(project, () =>
+				deleteProject
+					.mutateAsync({
+						project,
+						params: network_count > 0 ? { cascade: true } : undefined,
+					})
+					.then(
+						() => true,
+						(error: unknown) => {
+							if (!isApiNotFound(error)) throw error;
+							return false;
+						},
+					),
+			),
 	});
 
 	const clear = () => grid.current?.deselectAll();
@@ -121,14 +155,21 @@ export function ProjectsTable({
 			chosen.some((project) => project.name === item.name),
 		);
 		const results = await Promise.allSettled(
-			chosen.map((project) =>
-				deleteProject.mutateAsync({
-					project: project.name,
-					params: project.network_count > 0 ? { cascade: true } : undefined,
-				}),
-			),
+			chosen.map(async (chosenProject) => {
+				const held = await deleteHeld.mutateAsync(chosenProject);
+				if (held.ran) return held.value;
+				const project = chosenProject.name;
+				const detail = held.why;
+				toast.add({
+					title: t`Could not delete ${project}: ${detail}`,
+					type: "error",
+				});
+				return false;
+			}),
 		);
-		const count = results.filter((r) => r.status === "fulfilled").length;
+		const count = results.filter(
+			(r) => r.status === "fulfilled" && r.value,
+		).length;
 		if (count > 0) track("projects_deleted", { count });
 		await refresh();
 	};
@@ -184,6 +225,7 @@ export function ProjectsTable({
 	return (
 		<>
 			<DataGrid
+				onUsage={trackGrid("projects")}
 				ref={grid}
 				onSelectionChange={(rows) => {
 					setTicked(rows);

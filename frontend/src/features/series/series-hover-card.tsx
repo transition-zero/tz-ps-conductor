@@ -1,4 +1,3 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -12,12 +11,12 @@ import {
 } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import type { DraftRow } from "@/features/drafts/draft";
-import { SeriesChart } from "@/features/series/series-chart";
+import { track } from "@/features/product-tips/track";
+import { SeriesCard } from "@/features/series/series-card";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/ui/hover-card";
-import { Skeleton } from "@/ui/skeleton";
 
-export interface SeriesCardContext {
+export interface SeriesHoverCardContext {
 	project: string;
 	network: string;
 	// The version the grid shows, which the card reads at.
@@ -31,14 +30,17 @@ export interface SeriesCardContext {
 	timesteps: readonly string[] | undefined;
 	// Why that axis could not be read.
 	axisError?: unknown;
+	// The solve that wrote the outputs; undefined while it is read, null when unknown.
+	run?: string | null;
 }
 
 export interface SeriesHoverCardProps {
-	context: SeriesCardContext;
+	context: SeriesHoverCardContext;
 	field: FieldDescription;
 	row: DraftRow;
 	// The series' length at the shown version; undefined for a series only the draft holds.
 	savedSteps: number | undefined;
+	onOpen: () => void;
 	// The chip, which the card opens from on hover and on focus.
 	children: ReactElement;
 }
@@ -68,6 +70,7 @@ export function SeriesHoverCard({
 	field,
 	row,
 	savedSteps,
+	onOpen,
 	children,
 }: SeriesHoverCardProps) {
 	const id = useId();
@@ -85,6 +88,10 @@ export function SeriesHoverCard({
 	}, [stop]);
 	const chip = useRef<HTMLAnchorElement | null>(null);
 	const dismissed = useRef(false);
+	useEffect(() => {
+		if (open)
+			track("preview_opened", { what: "series_preview", from: "hover" });
+	}, [open]);
 	useEffect(() => {
 		const cell = chip.current?.closest<HTMLElement>("[role=gridcell]");
 		if (cell == null) return;
@@ -111,6 +118,12 @@ export function SeriesHoverCard({
 		};
 		const onBlur = (event: FocusEvent) => {
 			if (event.target !== cell) return;
+			// A press on the card's title takes the focus there; a closing card drops its click.
+			if (
+				event.relatedTarget instanceof Element &&
+				event.relatedTarget.closest("[data-slot=series-card]") !== null
+			)
+				return;
 			stop();
 			setOpen(false);
 		};
@@ -156,28 +169,41 @@ export function SeriesHoverCard({
 				container={container}
 				side="bottom"
 				align="start"
-				className="w-70 p-4"
+				className="w-70 p-3"
 			>
-				<SeriesCard
+				<FieldSeriesCard
 					context={context}
 					field={field}
 					row={row}
 					savedSteps={savedSteps}
+					onOpen={() => {
+						close();
+						onOpen();
+					}}
 				/>
 			</HoverCardContent>
 		</HoverCard>
 	);
 }
 
-function SeriesCard({
+function FieldSeriesCard({
 	context,
 	field,
 	row,
 	savedSteps,
+	onOpen,
 }: Omit<SeriesHoverCardProps, "children">) {
-	const { t, i18n } = useLingui();
-	const { project, network, version, earlier, type, timesteps, axisError } =
-		context;
+	const { t } = useLingui();
+	const {
+		project,
+		network,
+		version,
+		earlier,
+		type,
+		timesteps,
+		axisError,
+		run,
+	} = context;
 	const {
 		axisChanged,
 		read,
@@ -198,20 +224,9 @@ function SeriesCard({
 		savedSteps,
 		timesteps,
 		readOnly: earlier || field.is_output,
+		run,
 	});
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
-	const steps = stale
-		? (draft.values?.length ?? draft.axis?.count ?? timesteps?.length ?? 0)
-		: (shown?.length ?? savedSteps ?? timesteps?.length ?? 0);
-	const meta = [
-		field.name,
-		plural(steps, { one: "# step", other: "# steps" }),
-		...(field.unit === null ? [] : [field.unit]),
-	].join(" · ");
-	const figure = (value: number | undefined) =>
-		value === undefined
-			? "—"
-			: i18n.number(value, { maximumSignificantDigits: 3 });
 	const failed =
 		read.isError || (savedSteps === undefined && axisError !== undefined);
 	const loading =
@@ -221,74 +236,40 @@ function SeriesCard({
 	const name = row.body.name;
 
 	return (
-		<div
-			data-slot="series-card"
-			aria-busy={loading || undefined}
-			className="flex flex-col"
-		>
-			<div className="font-medium text-sm">{name}</div>
-			<div className="mt-0.5 text-foreground-secondary text-xs">{meta}</div>
-			{failed ? (
-				<div className="mt-3 text-destructive text-xs">
-					{t`Could not read the series.`}
-				</div>
-			) : stale ? (
-				<p className="mt-3 text-foreground-secondary text-xs">
-					{axisChanged
-						? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
-						: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
-				</p>
-			) : (
-				<>
-					{loading ? (
-						<Skeleton shimmer className="mt-3 h-16 w-62 bg-foreground/10" />
-					) : (
-						shown !== undefined &&
-						labels !== undefined && (
-							<div className="mt-3">
-								<SeriesChart
-									title={t`${field.name} of ${name}`}
-									unit={null}
-									labels={labels}
-									series={chartSeries}
-									width={248}
-									height={64}
-									compact
-								/>
-							</div>
-						)
-					)}
-					<dl className="m-0 mt-3 flex gap-8 text-xs">
-						<div>
-							<dt className="text-foreground-secondary">{t`Mean`}</dt>
-							<dd className="m-0 mt-px min-h-4 text-sm tabular-nums">
-								{loading ? (
-									<Skeleton
-										shimmer
-										className="mt-1 h-3.5 w-10 bg-foreground/10"
-									/>
-								) : (
-									figure(statistics?.mean)
-								)}
-							</dd>
-						</div>
-						<div>
-							<dt className="text-foreground-secondary">{t`Peak`}</dt>
-							<dd className="m-0 mt-px min-h-4 text-sm tabular-nums">
-								{loading ? (
-									<Skeleton
-										shimmer
-										className="mt-1 h-3.5 w-10 bg-foreground/10"
-									/>
-								) : (
-									figure(statistics?.max)
-								)}
-							</dd>
-						</div>
-					</dl>
-				</>
-			)}
-			<div className="mt-3 text-foreground-faint text-xs">{t`Click to open`}</div>
-		</div>
+		<SeriesCard
+			heading={
+				<button
+					type="button"
+					onClick={(event) => {
+						// The card renders inside the grid cell's tree, which a click would reach.
+						event.stopPropagation();
+						onOpen();
+					}}
+					className="self-start rounded-sm text-start font-medium text-primary text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{name}
+				</button>
+			}
+			statistics={statistics}
+			loading={loading}
+			failed={failed}
+			notice={
+				!stale
+					? undefined
+					: axisChanged
+						? t`Your draft holds this series on another time axis. Move your changes to the latest version to see it.`
+						: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`
+			}
+			chart={
+				shown === undefined || labels === undefined
+					? null
+					: {
+							title: t`${field.name} of ${name}`,
+							unit: null,
+							labels,
+							series: chartSeries,
+						}
+			}
+		/>
 	);
 }

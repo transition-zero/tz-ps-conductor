@@ -257,3 +257,23 @@ def test_a_denial_that_is_not_a_directory_is_not_an_absence(
 
     with pytest.raises(PermissionError):
         read_object(store, DOCUMENT)
+
+
+def test_a_key_that_resolves_with_the_windows_extended_prefix_is_discarded(
+    store: LocalObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    write_object(store, DOCUMENT, CONTENT)
+    resolve = Path.resolve
+
+    def resolve_with_prefix(path: Path, strict: bool = False) -> Path:
+        return Path("\\\\?\\" + str(resolve(path, strict)))
+
+    # What Windows answers when another thread deletes the file during the resolve.
+    monkeypatch.setattr(Path, "resolve", resolve_with_prefix)
+
+    # Act
+    store.discard(DOCUMENT)
+
+    # Assert
+    assert not store.exists(DOCUMENT)

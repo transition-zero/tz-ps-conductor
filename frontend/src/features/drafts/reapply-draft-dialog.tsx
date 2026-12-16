@@ -10,7 +10,7 @@ import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
@@ -23,6 +23,7 @@ import {
 	type DraftChangeListRow,
 	type DraftChangeListSeries,
 } from "@/features/drafts/draft-change-list";
+import { holdHandover } from "@/features/drafts/draft-lock";
 import { readRebase, rowsAt } from "@/features/drafts/read-rebase";
 import {
 	applyRebase,
@@ -59,6 +60,7 @@ import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
+import { track } from "@/features/product-tips/track";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -73,15 +75,32 @@ import {
 import { toast } from "@/ui/toast";
 import { Toggle } from "@/ui/toggle";
 
+type Chosen = { renamed: number; dropped: number };
+
+const NONE_CHOSEN: Chosen = { renamed: 0, dropped: 0 };
+
+const chosenOf = (choices: Choices): Chosen => {
+	const all = [...choices.values()];
+	return {
+		renamed: all.filter((choice) => choice === "rename").length,
+		dropped: all.filter((choice) => choice === "drop").length,
+	};
+};
+
 export function ReapplyDraftDialog() {
 	const network = useReapplyDraft((state) => state.network);
 	const close = useReapplyDraft((state) => state.close);
 	const [applying, setApplying] = useState(false);
+	const tally = useRef(NONE_CHOSEN);
+	const cancel = () => {
+		track("changes_moved", { outcome: "cancelled", ...tally.current });
+		close();
+	};
 	return (
 		<Dialog
 			open={network !== null}
 			onOpenChange={(next) => {
-				if (!next && !applying) close();
+				if (!next && !applying) cancel();
 			}}
 		>
 			<DialogContent className="sm:max-w-130" showCloseButton={!applying}>
@@ -92,6 +111,8 @@ export function ReapplyDraftDialog() {
 						name={network.name}
 						applying={applying}
 						onApplyingChange={setApplying}
+						tally={tally}
+						onCancel={cancel}
 						onDone={close}
 					/>
 				)}
@@ -111,12 +132,16 @@ function ReapplyDraftDialogBody({
 	name,
 	applying,
 	onApplyingChange,
+	tally,
+	onCancel,
 	onDone,
 }: {
 	project: string;
 	name: string;
 	applying: boolean;
 	onApplyingChange: (applying: boolean) => void;
+	tally: RefObject<Chosen>;
+	onCancel: () => void;
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -126,6 +151,9 @@ function ReapplyDraftDialogBody({
 		?.version_id;
 	const [read, setRead] = useState<Read>();
 	const [choices, setChoices] = useState<Choices>(new Map());
+	useEffect(() => {
+		tally.current = chosenOf(choices);
+	}, [tally, choices]);
 	// Why the network could not be read when Apply checked it.
 	const [unchecked, setUnchecked] = useState<string>();
 
@@ -459,7 +487,9 @@ function ReapplyDraftDialogBody({
 		),
 	];
 
-	const apply = async () => {
+	const apply = () => holdHandover(project, name, applyNow);
+
+	const applyNow = async () => {
 		if (!ready || rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
 		setUnchecked(undefined);
@@ -540,7 +570,7 @@ function ReapplyDraftDialogBody({
 		}
 		if (outcome === "refused") {
 			toast.add({
-				title: t`This browser would not store the re-applied draft.`,
+				title: t`This browser would not store the moved changes.`,
 				description: t`Your draft is as it was. Try again.`,
 				type: "warning",
 			});
@@ -575,12 +605,11 @@ function ReapplyDraftDialogBody({
 			);
 		}
 		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		track("changes_moved", { outcome: "moved", ...chosenOf(choices) });
 		onDone();
 		toast.add({
 			title:
-				next === undefined
-					? t`Nothing is left to save.`
-					: t`Re-applied on ${on}`,
+				next === undefined ? t`Nothing is left to save.` : t`Moved to ${on}`,
 			description: [
 				clashes.length === 0 ? t`No clashes.` : clashes.slice(0, 2).join(" "),
 				...seriesLeftOut,
@@ -592,14 +621,14 @@ function ReapplyDraftDialogBody({
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>{t`Re-apply your changes on ${on}`}</DialogTitle>
+				<DialogTitle>{t`Move your changes to ${on}`}</DialogTitle>
 				<DialogDescription>
 					{behind === ""
 						? t`The server said your draft is out of date, but ${on} is still the latest version.`
 						: moved
 							? `${now === undefined ? t`The new version was saved after your draft started.` : t`v${now} was saved after your draft started.`} ${oneBase ? drafted : behind}`
 							: behind}{" "}
-					{t`Re-applying replays them on ${on}; where both changed the same field, yours wins.`}
+					{t`Moving copies them onto ${on}; where both changed the same field, yours wins.`}
 				</DialogDescription>
 			</DialogHeader>
 			{read !== undefined && "error" in read && (
@@ -619,9 +648,9 @@ function ReapplyDraftDialogBody({
 				<DraftChangeList
 					project={project}
 					name={name}
-					label={t`Changes to re-apply`}
+					label={t`Changes to move`}
 					rows={rows}
-					series={{ label: t`Series to re-apply`, rows: series }}
+					series={{ label: t`Series to move`, rows: series }}
 				/>
 			)}
 			{/* Mounted while empty, so a choice that leaves series out is announced. */}
@@ -644,7 +673,7 @@ function ReapplyDraftDialogBody({
 					variant="outline"
 					size="lg"
 					disabled={applying}
-					onClick={onDone}
+					onClick={onCancel}
 				>
 					{t`Cancel`}
 				</Button>
@@ -654,7 +683,7 @@ function ReapplyDraftDialogBody({
 					disabled={!ready}
 					onClick={() => void apply()}
 				>
-					{t`Re-apply on ${on}`}
+					{t`Move to ${on}`}
 				</Button>
 			</DialogFooter>
 		</>

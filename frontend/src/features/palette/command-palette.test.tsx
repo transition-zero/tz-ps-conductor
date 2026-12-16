@@ -1,4 +1,6 @@
+import { HotkeyManager } from "@tanstack/react-hotkeys";
 import { onlineManager } from "@tanstack/react-query";
+import { getGetComponentColumnsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
 import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -14,6 +16,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
+	getListFrameworkComponentTypesMockHandler,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -26,6 +29,12 @@ import {
 	test,
 	vi,
 } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { emptyDraft } from "@/features/drafts/draft";
+import { DRAFT_STORE } from "@/features/drafts/store";
+import { arrange, NETWORK } from "@/test/components";
+import { storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -36,6 +45,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 // ON_MAC is read once at import; onPlatform changes the platform per test.
 vi.mock("@/features/drafts/constants", async () => {
@@ -69,6 +79,7 @@ const PROJECTS = [
 );
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getGetProjectMockHandler(
 			({ params }) =>
@@ -130,9 +141,15 @@ async function openWithKeys() {
 	return palette();
 }
 
+// The hotkey manager reads the platform once, when it is made, so each platform needs
+// a new one.
 function onPlatform(platform: string) {
 	const spy = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
-	onTestFinished(() => spy.mockRestore());
+	HotkeyManager.resetInstance();
+	onTestFinished(() => {
+		spy.mockRestore();
+		HotkeyManager.resetInstance();
+	});
 }
 
 test("Ctrl+K opens the palette with its box focused, offering the projects updated last, then Navigate's five entries", async () => {
@@ -435,7 +452,7 @@ const summary = (
 	project: string,
 	name: string,
 	status: NetworkSummary["status"] = "succeeded",
-	unfinished: NetworkSummary["unfinished_run_status"] = null,
+	latestRun: NetworkSummary["latest_run_status"] = null,
 	updatedMinutesAgo = 10,
 ): NetworkSummary => ({
 	project,
@@ -445,7 +462,7 @@ const summary = (
 	updated_at: minutesAgo(updatedMinutesAgo),
 	version_id: "v1",
 	status,
-	unfinished_run_status: unfinished,
+	latest_run_status: latestRun,
 	component_counts: {},
 	snapshot_count: 0,
 });
@@ -527,7 +544,7 @@ test("typing 2030 on Home lists the matching networks from every project under N
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Networks")).toEqual([
-			"GB zonal 2030 centralSucceededGB zonal",
+			"GB zonal 2030 centralResults, no runGB zonal",
 			"SciGRID-DE 2030RunningSciGRID-DE",
 			"India 2030 high REInvalidIndia grid",
 		]),
@@ -579,13 +596,13 @@ test("inside gb, with 9 of its networks matching wind and 2 elsewhere, In gb lis
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("In gb")).toEqual(
-			Array.from({ length: 8 }, (_, at) => `wind ${at + 1}Not rungb`),
+			Array.from({ length: 8 }, (_, at) => `wind ${at + 1}No resultsgb`),
 		),
 	);
 	await waitFor(() =>
 		expect(groupRows("Other projects")).toEqual([
-			"de windSucceededde",
-			"vn windSucceededvn",
+			"de windResults, no runde",
+			"vn windResults, no runvn",
 		]),
 	);
 	expect(groups()).toEqual(["In gb", "Other projects"]);
@@ -680,10 +697,10 @@ test("when a held answer arrives under the same query, the selection returns to 
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["vn baseSucceededvn"]),
+		expect(groupRows("Networks")).toEqual(["vn baseResults, no runvn"]),
 	);
-	expect(selected()).toEqual(["vn baseSucceededvn"]);
-	expect(activeOption()).toBe("vn baseSucceededvn");
+	expect(selected()).toEqual(["vn baseResults, no runvn"]);
+	expect(activeOption()).toBe("vn baseResults, no runvn");
 });
 
 test("typing a further character keeps the earlier rows until the new answer, and never says No results found. in between", async () => {
@@ -701,7 +718,7 @@ test("typing a further character keeps the earlier rows until the new answer, an
 	);
 	await openAndType("/", "2030");
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]),
+		expect(groupRows("Networks")).toEqual(["gb 2030Results, no rungb"]),
 	);
 
 	// Act
@@ -712,7 +729,7 @@ test("typing a further character keeps the earlier rows until the new answer, an
 	await waitFor(() => expect(spinner()).not.toBeNull());
 
 	// Assert
-	expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]);
+	expect(groupRows("Networks")).toEqual(["gb 2030Results, no rungb"]);
 	expect(palette().queryByText("No results found.")).toBeNull();
 
 	// Act
@@ -720,7 +737,7 @@ test("typing a further character keeps the earlier rows until the new answer, an
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["gb 2030 highSucceededgb"]),
+		expect(groupRows("Networks")).toEqual(["gb 2030 highResults, no rungb"]),
 	);
 });
 
@@ -768,7 +785,7 @@ test("a 500 on networks says Search failed. Keep typing to retry. in its group w
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["new vnSucceededvn"]),
+		expect(groupRows("Networks")).toEqual(["new vnResults, no runvn"]),
 	);
 });
 
@@ -784,7 +801,7 @@ test("Enter on a network, from another network's Map tab, opens its Overview", a
 	);
 	await waitFor(() =>
 		expect(groupRows("Other projects")).toEqual([
-			"GB zonal 2030SucceededGB zonal",
+			"GB zonal 2030Results, no runGB zonal",
 		]),
 	);
 
@@ -893,7 +910,7 @@ test("a failed refetch of a search that answered empty says Search failed. Keep 
 	});
 
 	// Act
-	await act(() => queryClient.refetchQueries({ type: "active" }));
+	await act(async () => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
 	await waitFor(() =>
@@ -922,7 +939,7 @@ test("inside gb, a failed refetch of its networks keeps In gb's rows", async () 
 	await waitFor(() => expect(groupRows("In gb")).toHaveLength(1));
 
 	// Act
-	await act(() => queryClient.refetchQueries({ type: "active" }));
+	await act(async () => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
 	await waitFor(() => expect(reads).toBeGreaterThan(1));
@@ -958,7 +975,7 @@ test("after opening networks a, b, c, d and c again in turn, Recent lists c, d, 
 		initialLocation: "/projects/gb/networks/a",
 	});
 	for (const name of ["b", "c", "d", "c"])
-		await act(() =>
+		await act(async () =>
 			router.navigate({
 				to: "/projects/$project/networks/$name",
 				params: { project: "gb", name },
@@ -972,9 +989,9 @@ test("after opening networks a, b, c, d and c again in turn, Recent lists c, d, 
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Recent")).toEqual([
-			"cSucceededgb",
-			"dSucceededgb",
-			"bSucceededgb",
+			"cResultsgb",
+			"dResultsgb",
+			"bResultsgb",
 		]),
 	);
 	expect(stored()).toEqual([
@@ -1008,7 +1025,7 @@ test("after b is deleted from another client, the next open lists d, c, and stor
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Recent")).toEqual(["dSucceededgb", "cSucceededgb"]),
+		expect(groupRows("Recent")).toEqual(["dResultsgb", "cResultsgb"]),
 	);
 	await waitFor(() =>
 		expect(stored()).toEqual([
@@ -1050,16 +1067,16 @@ test("inside gb with 7 networks, two of them recent, In gb lists the 4 others up
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Recent")).toEqual(["n1Succeededgb", "n4Succeededgb"]),
+		expect(groupRows("Recent")).toEqual(["n1Resultsgb", "n4Resultsgb"]),
 	);
 	expect(groupRows("In gb")).toEqual([
-		"n2Not rungb",
-		"n3Not rungb",
-		"n5Not rungb",
-		"n6Not rungb",
+		"n2No resultsgb",
+		"n3No resultsgb",
+		"n5No resultsgb",
+		"n6No resultsgb",
 	]);
 	expect(groups()).toEqual(["Recent", "In gb", "Projects", "Navigate"]);
-	expect(selected()).toEqual(["n1Succeededgb"]);
+	expect(selected()).toEqual(["n1Resultsgb"]);
 });
 
 test("with 6 projects, Projects lists the 4 updated last, newest first, the same four Home shows first", async () => {
@@ -1126,6 +1143,9 @@ test("with localStorage throwing, a network's page and the palette open with no 
 	await waitFor(() => expect(groups()).toContain("Projects"));
 	expect(groups()).not.toContain("Recent");
 	expect(write.mock.calls.filter(([key]) => key === RECENT)).toEqual([]);
+	// Before the stores reset after each test, which writes to storage.
+	read.mockRestore();
+	write.mockRestore();
 });
 
 function remember(...names: string[]) {
@@ -1182,8 +1202,8 @@ test("a cached Recent network deleted since cannot be opened while its re-check 
 	held.release();
 
 	// Assert
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
-	expect(selected()).toEqual(["cSucceededgb"]);
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
+	expect(selected()).toEqual(["cResultsgb"]);
 });
 
 test("a cached Recent network whose re-check fails with 500 is left out, and storage still holds it", async () => {
@@ -1210,7 +1230,7 @@ test("a cached Recent network whose re-check fails with 500 is left out, and sto
 	await openWithKeys();
 
 	// Assert
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
 	expect(stored()).toEqual([
 		{ project: "gb", name: "b" },
 		{ project: "gb", name: "c" },
@@ -1224,7 +1244,7 @@ test("reopening the palette before it has finished closing reads Recent again", 
 	await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 	await openWithKeys();
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["bSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["bResultsgb"]));
 	const ctrlK = { key: "k", code: "KeyK", ctrlKey: true };
 
 	// Act
@@ -1234,7 +1254,7 @@ test("reopening the palette before it has finished closing reads Recent again", 
 	fireEvent.keyDown(document.activeElement ?? document.body, ctrlK);
 
 	// Assert
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
 });
 
 test("a Recent lookup that fails with 500 is not retried, so its group leaves at once even where the app retries", async () => {
@@ -1275,9 +1295,9 @@ test("storage holding a network twice lists it once", async () => {
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Recent")).toEqual([
-			"bSucceededgb",
-			"cSucceededgb",
-			"dSucceededgb",
+			"bResultsgb",
+			"cResultsgb",
+			"dResultsgb",
 		]),
 	);
 });
@@ -1315,7 +1335,7 @@ test("nothing is selected while Recent is still loading, and its first row once 
 	held.release();
 
 	// Assert
-	await waitFor(() => expect(selected()).toEqual(["bSucceededgb"]));
+	await waitFor(() => expect(selected()).toEqual(["bResultsgb"]));
 	expect(palette().getByRole("status")).toHaveTextContent("");
 });
 
@@ -1349,7 +1369,7 @@ async function typeOnFakeTimeouts(text: string) {
 	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
 		target: { value: text },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(150));
+	await act(async () => vi.advanceTimersByTimeAsync(150));
 }
 
 function heldSearch() {
@@ -1371,13 +1391,13 @@ test("a search still held 150ms after it is sent draws placeholders, and not a m
 	await typeOnFakeTimeouts("n");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(149));
+	await act(async () => vi.advanceTimersByTimeAsync(149));
 
 	// Assert
 	expect(palette().queryAllByRole("group", { name: "Networks" })).toEqual([]);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(2));
+	await act(async () => vi.advanceTimersByTimeAsync(2));
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
@@ -1387,14 +1407,14 @@ test("a row selected with ↓ before a held search draws its placeholders stays 
 	// Arrange
 	heldSearch();
 	await typeOnFakeTimeouts("zonal");
-	await act(() => vi.advanceTimersByTimeAsync(10));
+	await act(async () => vi.advanceTimersByTimeAsync(10));
 	expect(groupRows("Projects")).toEqual(["GB zonal"]);
 
 	// Act
 	fireEvent.keyDown(palette().getByRole("combobox", { name: "Search" }), {
 		key: "ArrowDown",
 	});
-	await act(() => vi.advanceTimersByTimeAsync(150));
+	await act(async () => vi.advanceTimersByTimeAsync(150));
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
@@ -1413,12 +1433,12 @@ test("a search answered within 150ms of being sent shows its rows and never a pl
 	onTestFinished(() => watching.disconnect());
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(async () => vi.advanceTimersByTimeAsync(100));
 	held.release();
-	await act(() => vi.advanceTimersByTimeAsync(200));
+	await act(async () => vi.advanceTimersByTimeAsync(200));
 
 	// Assert
-	expect(groupRows("Networks")).toEqual(["new vnSucceededvn"]);
+	expect(groupRows("Networks")).toEqual(["new vnResults, no runvn"]);
 	expect(drawn).toBe(false);
 });
 
@@ -1522,15 +1542,15 @@ test("a search slower than typing keeps its placeholders through the next keystr
 		}),
 	);
 	await typeOnFakeTimeouts("n");
-	await act(() => vi.advanceTimersByTimeAsync(151));
+	await act(async () => vi.advanceTimersByTimeAsync(151));
 	expect(placeholders("Networks")).toBeGreaterThan(0);
-	await act(() => vi.advanceTimersByTimeAsync(400));
+	await act(async () => vi.advanceTimersByTimeAsync(400));
 
 	// Act
 	fireEvent.change(palette().getByRole("combobox", { name: "Search" }), {
 		target: { value: "ne" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(10));
+	await act(async () => vi.advanceTimersByTimeAsync(10));
 
 	// Assert
 	expect(rows()).not.toContain("Home");
@@ -1635,8 +1655,8 @@ test("inside gb with solar and wind cached, typing w leaves only wind in In gb a
 	await userEvent.type(opened.getByRole("combobox", { name: "Search" }), "w");
 
 	// Assert
-	expect(groupRows("In gb")).toEqual(["windNot rungb"]);
-	expect(rows()).not.toContain("solarNot rungb");
+	expect(groupRows("In gb")).toEqual(["windNo resultsgb"]);
+	expect(rows()).not.toContain("solarNo resultsgb");
 });
 
 test("a search still loading once the spinner shows says Loading… to a screen reader", async () => {
@@ -1700,7 +1720,7 @@ test("a 404 cached from an earlier open neither hides nor forgets a network that
 	await openOnHomeAndClose(2);
 	server.use(networksThatExist(["b"]));
 	await openWithKeys();
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cResultsgb"]));
 	await waitFor(() => expect(stored()).toEqual([{ project: "gb", name: "c" }]));
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(queryPalette()).toBeNull());
@@ -1739,7 +1759,7 @@ test("a 404 cached from an earlier open neither hides nor forgets a network that
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Recent")).toEqual(["bSucceededgb", "cSucceededgb"]),
+		expect(groupRows("Recent")).toEqual(["bResultsgb", "cResultsgb"]),
 	);
 	expect(stored()).toEqual([
 		{ project: "gb", name: "b" },
@@ -1867,7 +1887,7 @@ test("inside gb, a failed refetch of its empty networks list says Couldn't load 
 	});
 
 	// Act
-	await act(() => queryClient.refetchQueries({ type: "active" }));
+	await act(async () => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
 	await waitFor(() =>
@@ -1959,7 +1979,7 @@ test("inside gb with no networks cached and a refetch that will find wind still 
 	refetch.release();
 
 	// Assert
-	await waitFor(() => expect(groupRows("In gb")).toEqual(["windNot rungb"]));
+	await waitFor(() => expect(groupRows("In gb")).toEqual(["windNo resultsgb"]));
 });
 
 test("clearing the box while placeholders are up shows the cached Projects at once", async () => {
@@ -2013,7 +2033,7 @@ test("when a late answer returns the selection to the first row, that row is scr
 	held.release();
 
 	// Assert
-	await waitFor(() => expect(selected()).toEqual(["vn baseSucceededvn"]));
+	await waitFor(() => expect(selected()).toEqual(["vn baseResults, no runvn"]));
 	await waitFor(() =>
 		expect(scrolled.mock.contexts).toContain(
 			palette().getByRole("option", { name: /vn base/ }),
@@ -2082,7 +2102,7 @@ test("offline, a further character after an empty answer does not say No results
 	fireEvent.change(palette().getByRole("combobox", { name: "Search" }), {
 		target: { value: "zzzz" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(200));
+	await act(async () => vi.advanceTimersByTimeAsync(200));
 
 	// Assert
 	expect(palette().queryByText("No results found.")).toBeNull();
@@ -2109,7 +2129,7 @@ test("after a pick, the selection returns to the first row when the rows change"
 	await userEvent.keyboard("ne");
 	await waitFor(() => expect(groupRows("Networks")).toHaveLength(2));
 	await userEvent.keyboard("{ArrowDown}");
-	expect(selected()).toEqual(["new bSucceededvn"]);
+	expect(selected()).toEqual(["new bResults, no runvn"]);
 
 	// Act
 	await userEvent.keyboard("w");
@@ -2118,7 +2138,7 @@ test("after a pick, the selection returns to the first row when the rows change"
 
 	// Assert
 	await waitFor(() => expect(groupRows("Networks")).toHaveLength(2));
-	expect(selected()).toEqual(["new aSucceededvn"]);
+	expect(selected()).toEqual(["new aResults, no runvn"]);
 });
 
 test("inside gb, a gb network the server finds but the cached list lacks shows under In gb", async () => {
@@ -2150,8 +2170,8 @@ test("inside gb, a gb network the server finds but the cached list lacks shows u
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("In gb")).toEqual([
-			"wind newSucceededgb",
-			"wind aNot rungb",
+			"wind newResults, no rungb",
+			"wind aNo resultsgb",
 		]),
 	);
 	expect(groups()).toEqual(["In gb"]);
@@ -2172,7 +2192,7 @@ test("after clearing the box, a new search shows none of the rows from before it
 	);
 	const { router } = await openAndType("/", "2030");
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]),
+		expect(groupRows("Networks")).toEqual(["gb 2030Results, no rungb"]),
 	);
 	const box = palette().getByRole("combobox", { name: "Search" });
 
@@ -2210,14 +2230,14 @@ test("with Recent's placeholders up, typing draws no search placeholders until 1
 	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
 		target: { value: "n" },
 	});
-	await act(() => vi.advanceTimersByTimeAsync(150));
-	await act(() => vi.advanceTimersByTimeAsync(149));
+	await act(async () => vi.advanceTimersByTimeAsync(150));
+	await act(async () => vi.advanceTimersByTimeAsync(149));
 
 	// Assert
 	expect(palette().queryAllByRole("group", { name: "Networks" })).toEqual([]);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(2));
+	await act(async () => vi.advanceTimersByTimeAsync(2));
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
@@ -2273,5 +2293,499 @@ test("inside gb, its networks failing to load says so at once even where the app
 		expect(
 			group("In gb").getByText("Couldn't load this project's networks."),
 		).toBeVisible(),
+	);
+});
+
+function arrangeComponents(more: Record<string, string[]> = {}) {
+	const rows: Record<string, string[]> = {
+		buses: ["Bus_NI", "NI North", "NI South", "Scotland"],
+		generators: ["NI gas", "Wales wind"],
+		...more,
+	};
+	arrange({
+		rows: Object.fromEntries(
+			Object.entries(rows).map(([type, names]) => [
+				type,
+				names.map((name) => ({ component_type: type, name })),
+			]),
+		),
+	});
+	const asked: string[][] = [];
+	server.use(
+		getGetComponentColumnsMockHandler(({ request }) => {
+			const search = new URL(request.url).searchParams;
+			const types = search.getAll("type");
+			// The palette's read asks for names alone; the map preview's asks for more.
+			if (!search.has("attribute")) asked.push(types);
+			return {
+				version_id: "v7",
+				limit: null,
+				offset: 0,
+				types: Object.fromEntries(
+					types.map((type) => [
+						type,
+						{
+							name: rows[type] ?? [],
+							columns: {},
+							total: rows[type]?.length ?? 0,
+						},
+					]),
+				),
+			};
+		}),
+	);
+	return asked;
+}
+
+test("in a network, a type's name then some text ranks that type's components first, then the whole text in every type, from one read of every name", async () => {
+	// Arrange
+	const asked = arrangeComponents({ links: ["Bus NI - Scotland"] });
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual([
+			"NI NorthBuses",
+			"NI SouthBuses",
+			"Bus_NIBuses",
+			"Bus NI - ScotlandLinks",
+		]),
+	);
+	expect(asked).toEqual([
+		["buses", "links", "transformers", "generators", "loads", "carriers"],
+	]);
+});
+
+test("in a network, text alone finds names holding it in every type, those starting with it first, and a type's name offers its table", async () => {
+	// Arrange
+	arrangeComponents();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "ni");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual([
+			"NI NorthBuses",
+			"NI SouthBuses",
+			"NI gasGenerators",
+			"Bus_NIBuses",
+		]),
+	);
+
+	// Act
+	await userEvent.clear(dialog.getByRole("combobox"));
+	await userEvent.type(dialog.getByRole("combobox"), "gen");
+
+	// Assert
+	const types = within(
+		await dialog.findByRole("group", { name: "Component types" }),
+	);
+	expect(types.getByRole("option").textContent).toBe("Generators20");
+});
+
+test("picking a component opens its type's table with its name cell focused and marked revealed until focus leaves the grid", async () => {
+	// Arrange
+	arrangeComponents();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	// Opened from the pill, which a palette closing hands focus back to.
+	await userEvent.click(await screen.findByRole("button", { name: "Search" }));
+	const dialog = palette();
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI S");
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+
+	// Act
+	await userEvent.click(await found.findByRole("option", { name: /NI South/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`),
+	);
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	const cell = await screen.findByTestId(gridTestId.cell("NI South", "name"));
+	await waitFor(() => expect(cell).toHaveFocus());
+	// The ring shows only for :focus-visible, which a click in the palette does not give.
+	expect(cell.closest("[data-grid]")).toHaveAttribute("data-revealed");
+
+	// Act
+	act(() => screen.getByRole("button", { name: "Search" }).focus());
+
+	// Assert
+	expect(cell.closest("[data-grid]")).not.toHaveAttribute("data-revealed");
+});
+
+test.each([
+	["keeps a column filter that shows it", ["Scotland"], ["Scotland"]],
+	["clears a column filter that hides it", ["NI South"], undefined],
+])("picking a component of the type already open %s", async (_, not, left) => {
+	// Arrange
+	arrangeComponents();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/buses?filter=${encodeURIComponent(JSON.stringify({ name: { not } }))}`,
+	});
+	await screen.findByRole("button", { name: "Remove the name filter" });
+	const dialog = await openWithKeys();
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI S");
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+
+	// Act
+	await userEvent.click(await found.findByRole("option", { name: /NI South/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("NI South", "name")),
+		).toHaveFocus(),
+	);
+	await waitFor(() => expect(router.state.status).toBe("idle"));
+	expect(router.state.location.search).toEqual(
+		left === undefined ? {} : { filter: { name: { not: left } } },
+	);
+});
+
+test("in a network, the search finds the names the draft gives, not the saved ones, and opens the row the table shows", async () => {
+	// Arrange
+	arrangeComponents();
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [
+			{ op: "create", type: "buses", name: "NI East", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "NI North",
+				cascade: false,
+				referrers: [],
+			},
+			{
+				op: "update",
+				type: "buses",
+				name: "NI South",
+				patch: { name: "NI Down" },
+				before: { name: "NI South" },
+			},
+		],
+	});
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI DownBuses", "NI EastBuses", "Bus_NIBuses"]),
+	);
+
+	// Act
+	await userEvent.click(found.getByRole("option", { name: /NI Down/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("NI South", "name")),
+		).toHaveFocus(),
+	);
+});
+
+test("in a network, a stale draft's create sharing a saved name is one result", async () => {
+	// Arrange
+	arrangeComponents();
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [
+			{ op: "create", type: "buses", name: "NI North", id: "n", body: {} },
+		],
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "NI North");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI NorthBuses"]),
+	);
+});
+
+test("in a network with no lines, a line the draft creates is found", async () => {
+	// Arrange
+	arrangeComponents();
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [{ op: "create", type: "lines", name: "NI East", body: {} }],
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "east");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI EastLines"]),
+	);
+});
+
+test("in a network, the component types failing to load says Couldn't load this network's components. before and while typing", async () => {
+	// Arrange
+	arrangeComponents();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	const dialog = await openWithKeys();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("Components").getByText("Couldn't load this network's components."),
+		).toBeVisible(),
+	);
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "ni");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("Components").getByText("Couldn't load this network's components."),
+		).toBeVisible(),
+	);
+});
+
+test("in a network, the names read failing says Couldn't load this network's components., not Keep typing to retry.", async () => {
+	// Arrange
+	arrangeComponents();
+	server.use(
+		getGetComponentColumnsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.has("attribute"))
+				return { version_id: "v7", limit: null, offset: 0, types: {} };
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "ni");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("Components").getByText("Couldn't load this network's components."),
+		).toBeVisible(),
+	);
+});
+
+test("in a network, before typing, Components lists the types it holds above Recent", async () => {
+	// Arrange
+	arrangeComponents();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	const dialog = await openWithKeys();
+
+	// Assert
+	const types = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			types.getAllByRole("option").map((option) => option.textContent),
+		).toEqual([
+			"Buses20",
+			"Links31",
+			"Transformers2",
+			"Generators20",
+			"Loads20",
+			"Carriers6",
+		]),
+	);
+	expect(groups()[0]).toBe("Components");
+});
+
+const sent = (track: ReturnType<typeof startUserpilot>, event: string) =>
+	track.mock.calls.filter(([name]) => name === event);
+
+test("Ctrl+K and the Search pill each send search_opened with how it opened", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: "/" });
+	const pill = await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	await openWithKeys();
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await userEvent.click(pill);
+
+	// Assert
+	expect(sent(track, "search_opened")).toEqual([
+		["search_opened", { via: "shortcut" }],
+		["search_opened", { via: "search_pill" }],
+	]);
+});
+
+test("Enter on a Navigate entry sends search_result_picked for an action", async () => {
+	// Arrange
+	withNoProjects();
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+	await userEvent.keyboard("{ArrowDown}");
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(sent(track, "search_result_picked")).toEqual([
+		["search_result_picked", { kind: "action" }],
+	]);
+});
+
+test("picking a project, then a network, sends search_result_picked for each", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getListAllNetworksMockHandler(({ request }) =>
+			page(
+				new URL(request.url).searchParams.get("search") === "2030"
+					? [summary("GB zonal", "GB zonal 2030 central")]
+					: [],
+			),
+		),
+	);
+	await openAndType("/", "ZONAL");
+
+	// Act
+	await userEvent.click(
+		await palette().findByRole("option", { name: "GB zonal" }),
+	);
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await userEvent.click(screen.getByRole("button", { name: "Search" }));
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"2030",
+	);
+	await userEvent.click(
+		await palette().findByRole("option", { name: /GB zonal 2030 central/ }),
+	);
+
+	// Assert
+	expect(sent(track, "search_result_picked")).toEqual([
+		["search_result_picked", { kind: "project" }],
+		["search_result_picked", { kind: "network" }],
+	]);
+});
+
+test("in a network, picking a component type sends component_type_opened from search, and a component its own kind", async () => {
+	// Arrange
+	arrangeComponents();
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "Search" }));
+	await userEvent.type(palette().getByRole("combobox"), "gen");
+	const types = within(
+		await palette().findByRole("group", { name: "Component types" }),
+	);
+
+	// Act
+	await userEvent.click(types.getByRole("option", { name: /Generators/ }));
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await userEvent.click(screen.getByRole("button", { name: "Search" }));
+	await userEvent.type(palette().getByRole("combobox"), "Bus NI S");
+	const found = within(
+		await palette().findByRole("group", { name: "Components" }),
+	);
+	await userEvent.click(await found.findByRole("option", { name: /NI South/ }));
+
+	// Assert
+	expect(sent(track, "search_result_picked")).toEqual([
+		["search_result_picked", { kind: "component_type" }],
+		["search_result_picked", { kind: "component" }],
+	]);
+	expect(sent(track, "component_type_opened")).toEqual([
+		[
+			"component_type_opened",
+			{ component_type: "generators", advanced: "no", via: "search" },
+		],
+	]);
+});
+
+test("typing sends search_typed once, with the count of results, after the results hold still", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await openAndType("/", "zonal");
+	await waitFor(() => expect(groupRows("Projects")).toEqual(["GB zonal"]));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent(track, "search_typed")).toEqual([
+			["search_typed", { result_count: 1 }],
+		]),
 	);
 });

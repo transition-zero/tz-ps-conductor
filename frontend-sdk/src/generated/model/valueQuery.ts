@@ -52,7 +52,9 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { FilterCondition } from './filterCondition.ts';
 import type { TimeWindow } from './timeWindow.ts';
+import type { ValueFilter } from './valueFilter.ts';
 import type { ValueQueryAggregate } from './valueQueryAggregate.ts';
 import type { ValueQueryLimits } from './valueQueryLimits.ts';
 import type { ValueQueryOverTime } from './valueQueryOverTime.ts';
@@ -62,29 +64,42 @@ import type { ValueQueryOverTime } from './valueQueryOverTime.ts';
  * step; time reduces second. A key in `group_by` is `time`, `component` (the
  * component's name), `component_type`, or an attribute every matched
  * component type holds as one text or yes/no value, such as `carrier` or
- * `bus`, read as text. A component that holds none groups under its default,
- * or under null where there is none.
+ * `bus`, or one step through a reference, such as `bus.country`, read as
+ * text. A component that holds none groups under its default, or under null
+ * where there is none.
  */
 export interface ValueQuery {
   /**
-     * A formula in the expression language, such as `Generator.p_nom` or `supply(Generator)`.
+     * A formula in the expression language, such as `Generator.p_nom` or `supply(Generator)`. Required, but for `aggregate: count` with a `filter`, which then counts the filter's components, and where `expressions` is sent in its place.
      * @minLength 1
      */
-  expression: string;
+  expression?: string;
+  /**
+     * Two to 24 formulas, in place of `expression`, answered side by side as `columns` over one set of groups. Sending both is refused. `group_by` then holds one or two keys and never `time`, and `split_by_sign`, `limits` and `aggregate: count` are refused. `aggregate`, `over_time`, `filter` and `page_conditions` apply to every formula alike, and `time` to each formula that varies over time.
+     * @minItems 2
+     * @maxItems 24
+     * @nullable
+     * @items.minLength 1
+     */
+  expressions?: string[] | null;
   /**
      * Up to three different keys, in order. `time` may be the first only, and only on a formula that varies over time. Empty answers one number.
      * @maxItems 3
      * @items.minLength 1
      */
   group_by?: string[];
-  /** How the components of one group combine inside each time step. */
+  /** How the components of one group combine inside each time step. `count` instead answers one count per group over the whole horizon, with `unit` null: a component of the formula counts once if it holds a value in any time step. It takes no `time` key, window, `over_time` or `split_by_sign`. */
   aggregate?: ValueQueryAggregate;
   /** How time steps reduce, inside a bucket or over the whole window, weighted as the expression language weights a `sum` or a `mean` over time. Left out: `sum` for an energy and `mean` for anything else. */
   over_time?: ValueQueryOverTime;
-  /** The window and its buckets. Left out: the whole period, one bucket per snapshot. */
+  /** The window and its buckets. Left out: the whole period, one bucket per snapshot. A formula whose answer has no time axis, such as a peak or a sum over time, is worked out over the window's snapshots alone, and one that reads no snapshots answers as it would without it. */
   time?: TimeWindow | null;
   /** By key, how many of its groups to keep. Only a key in `group_by` other than `time`. */
   limits?: ValueQueryLimits;
   /** With `aggregate: sum`, answer the positive and the negative contributions apart, summed inside each time step before time reduces. */
   split_by_sign?: boolean;
+  /** Keeps only the components of one type its conditions match. Every reference the formula makes to that type reads only those, beside any selection it holds, but for a reference that names one component, such as `Generator["g1"]`, which stays a single value. */
+  filter?: ValueFilter | null;
+  /** The conditions of the page the query is made for, which name no component type. A component is kept only if it meets every one of them and passes `filter`, whatever that filter's `match` is. Each applies to every component type the formula reads that holds its key as one input value, a key one step through a reference included. A key a type does not hold is left out for that type and named in the answer's `ignored_page_keys`. `aggregate: count` honours them too. */
+  page_conditions?: FilterCondition[];
 }

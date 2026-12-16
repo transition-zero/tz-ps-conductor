@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -46,14 +47,21 @@ class _FileWarehouseBackend(ABC):
         from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
             ThreadedNetworkWarehouse,
             ThreadedProjectWarehouse,
+            ThreadedViewWarehouse,
             ThreadedWorkflowWarehouse,
         )
 
         warehouse = self.build_warehouse(dependencies)
+
+        async def stop() -> None:
+            warehouse.stop()
+
         return AsyncWarehouse(
             networks=ThreadedNetworkWarehouse(warehouse.networks),
             projects=ThreadedProjectWarehouse(warehouse.projects),
             workflows=ThreadedWorkflowWarehouse(warehouse.workflows),
+            views=ThreadedViewWarehouse(warehouse.views),
+            stop=stop,
         )
 
     def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence:
@@ -135,23 +143,42 @@ class GitBackend(_FileWarehouseBackend):
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
             _git,
             _network_index,
+            _project_gate,
             git_json_network_warehouse,
             git_json_project_warehouse,
             git_json_workflow_warehouse,
+            json_view_warehouse,
         )
 
         storage = dependencies.storage
-        _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
+        settings = storage.get_warehouse_settings(GitSettings)
+        _git.configure_git(settings.git_path)
         root = storage.resolved_root_path
         networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
             root,
             storage.max_inline_series_length,
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
+            parsed_document_bytes=settings.parsed_document_bytes,
+            hash_process_count=settings.hash_process_count,
+            long_lived_reader=settings.long_lived_reader,
+            in_process_writes=settings.in_process_writes,
         )
-        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
-        workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(root, projects.exists)
-        warehouse = Warehouse(networks=networks, projects=projects, workflows=workflows)
+        workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
+            root,
+            partial(_project_gate.has_git_project_record, root),
+            networks.rename_every_pending_project,
+        )
+        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks, workflows)
+        warehouse = Warehouse(
+            networks=networks,
+            projects=projects,
+            workflows=workflows,
+            views=json_view_warehouse.JsonViewWarehouse(root, networks),
+            stop=networks.stop,
+            write_missing_version_aggregates=networks.write_missing_commit_aggregates,
+        )
+        networks.write_missing_series_aggregates()
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
         return warehouse
@@ -177,11 +204,15 @@ class NonVersionedBackend(_FileWarehouseBackend):
             create_the_unassigned_project_if_it_holds_networks,
             discard_an_empty_unassigned_project,
         )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import _project_gate
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501
             JsonNetworkWarehouse,
         )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (  # noqa: E501
             JsonProjectWarehouse,
+        )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (  # noqa: E501
+            JsonViewWarehouse,
         )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (  # noqa: E501
             JsonWorkflowWarehouse,
@@ -192,12 +223,18 @@ class NonVersionedBackend(_FileWarehouseBackend):
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
         )
-        projects = JsonProjectWarehouse(root, networks)
+        workflows = JsonWorkflowWarehouse(
+            root,
+            partial(_project_gate.has_json_project, root),
+            networks.rename_every_pending_project,
+        )
         warehouse = Warehouse(
             networks=networks,
-            projects=projects,
-            workflows=JsonWorkflowWarehouse(root, projects.exists),
+            projects=JsonProjectWarehouse(root, networks, workflows),
+            workflows=workflows,
+            views=JsonViewWarehouse(root, networks),
         )
+        networks.write_missing_series_aggregates()
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
         return warehouse

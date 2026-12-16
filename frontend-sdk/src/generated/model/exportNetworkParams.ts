@@ -55,7 +55,7 @@
 
 export type ExportNetworkParams = {
   /**
-   * The file format, such as `pypsa-netcdf`: one that `network_files` in `GET /capabilities` lists with `can_export`, for the network's framework.
+   * The slug of the file format: one that `network_files` in `GET /capabilities` lists with `can_export`, for the network's framework.
    * @minLength 1
    */
   format: string;

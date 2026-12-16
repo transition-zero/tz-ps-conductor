@@ -2,7 +2,11 @@ import { useLingui } from "@lingui/react/macro";
 import { formatValue } from "@/components/chart/format";
 import { entryId } from "@/components/chart/store";
 import { timeLabel } from "@/components/chart/time";
-import type { ChartEntry, ChartPositions } from "@/components/chart/types";
+import type {
+	ChartEntry,
+	ChartPositions,
+	ChartReading,
+} from "@/components/chart/types";
 
 const MAX_ROWS = 10;
 // The card's sizes in pixels: its padding, border, title and gap; the Total row; each
@@ -12,6 +16,46 @@ const TOTAL_ROW = 29;
 const TRAILING_LINE = 22;
 const ROW = 20;
 
+function positionTitle(
+	i18n: ReturnType<typeof useLingui>["i18n"],
+	positions: ChartPositions,
+	hovered: number,
+) {
+	return positions.kind === "time"
+		? timeLabel(i18n, positions.snapshots, hovered)
+		: positions.names[hovered];
+}
+
+function readoutValue(entry: ChartEntry, hovered: number) {
+	return entry.readoutValues
+		? (entry.readoutValues[hovered] ?? 0)
+		: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0);
+}
+
+/**
+ * The compact readout's position and value: the first solid entry's, or a dashed one's
+ * where every entry is dashed. A dashed entry is a reference, such as the saved line under
+ * an edit: it stands in only where nothing else is drawn, so a gap the edit makes reads as
+ * a gap.
+ */
+export function compactReading(
+	i18n: ReturnType<typeof useLingui>["i18n"],
+	entries: readonly ChartEntry[],
+	positions: ChartPositions,
+	hovered: number | null,
+): ChartReading | null {
+	const title =
+		hovered === null ? undefined : positionTitle(i18n, positions, hovered);
+	if (hovered === null || title === undefined) return null;
+	const solid = entries.some((entry) => !entry.dashed)
+		? entries.filter((entry) => !entry.dashed)
+		: entries;
+	const value = solid
+		.map((entry) => readoutValue(entry, hovered))
+		.find(Number.isFinite);
+	return { title, value };
+}
+
 export function ChartReadout({
 	entries,
 	positions,
@@ -20,6 +64,7 @@ export function ChartReadout({
 	room,
 	announce = true,
 	zeroRows = false,
+	compact = false,
 	hovered,
 }: {
 	/** The position under the pointer or chosen by key, within `positions`. */
@@ -32,24 +77,36 @@ export function ChartReadout({
 	room?: number;
 	announce?: boolean;
 	zeroRows?: boolean;
+	compact?: boolean;
 }) {
 	const { t, i18n } = useLingui();
+	if (compact) {
+		const reading = compactReading(i18n, entries, positions, hovered);
+		return (
+			<div
+				role={announce ? "status" : undefined}
+				aria-live={announce ? "polite" : "off"}
+			>
+				{reading !== null && (
+					<div className="flex w-full items-baseline justify-between gap-2 rounded-md border border-border-strong bg-popover px-2 py-1 text-popover-foreground text-xs shadow-float">
+						<span className="truncate">{reading.title}</span>
+						<span className="font-medium tabular-nums">
+							{reading.value === undefined
+								? "—"
+								: formatValue(i18n, reading.value)}
+						</span>
+					</div>
+				)}
+			</div>
+		);
+	}
 	const title =
-		hovered === null
-			? undefined
-			: positions.kind === "time"
-				? timeLabel(i18n, positions.snapshots, hovered)
-				: positions.names[hovered];
+		hovered === null ? undefined : positionTitle(i18n, positions, hovered);
 
 	const values = entries
 		.map((entry) => ({
 			entry,
-			value:
-				hovered === null
-					? 0
-					: entry.readoutValues
-						? (entry.readoutValues[hovered] ?? 0)
-						: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0),
+			value: hovered === null ? 0 : readoutValue(entry, hovered),
 		}))
 		.filter((row) => Number.isFinite(row.value));
 	const rows = values

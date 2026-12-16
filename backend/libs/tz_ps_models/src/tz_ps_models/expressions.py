@@ -36,6 +36,18 @@ class ExpressionProblem:
     severity: ProblemSeverity = ProblemSeverity.ERROR
 
 
+class Period(StrEnum):
+    DAY = "day"
+    MONTH = "month"
+
+
+@dataclass(frozen=True)
+class TimeAxis:
+    labels: tuple[str, ...]
+    weightings: tuple[float, ...]
+    """What a sum over time multiplies each timestep's value by."""
+
+
 class FilterOperator(StrEnum):
     EQUAL = "="
     NOT_EQUAL = "!="
@@ -140,6 +152,16 @@ class AttributeFacts:
     is_over_time: bool
     references: str | None = None
     """The one component type the attribute's value names, which a step follows."""
+    is_money: bool = False
+    """Weighted over time as money is, as a price is, rather than as energy."""
+    solved_name: str | None = None
+    """The result that holds a variable's solved value, where the variable does not hold
+    it itself. The type must declare it, with the variable's own ``is_over_time``, which
+    the check and the cell limit read. A solved version takes ``is_money`` from the
+    result."""
+    paired_input: str | None = None
+    """The input a result belongs beside. Where that is a variable, a constraint that
+    names the result is told to write the variable."""
 
 
 @dataclass(frozen=True)
@@ -155,6 +177,8 @@ class MatchCount:
 class Weighting:
     name: str | None
     values: FloatGrid
+    is_money: bool = False
+    """The name cannot say it: a framework may name no weighting for money."""
 
 
 @dataclass(frozen=True)
@@ -247,6 +271,10 @@ class ConstraintLookup(ExpressionLookup, ReferenceRules, Protocol):
     """What a custom constraint's check reads of a framework and of one network."""
 
     def calculate_match_count(self, quantity: Quantity) -> MatchCount: ...
+
+    def find_time_axis(self) -> TimeAxis | None:
+        """None where no network is at hand."""
+        ...
 
 
 class ValueLookup(ExpressionLookup, ReferenceRules, Protocol):

@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getGetImportResponseMock } from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -5,7 +6,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import {
@@ -17,7 +18,8 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -32,6 +34,7 @@ function aRun(overrides: Partial<Run> = {}): Run {
 		failure_reason: null,
 		error: null,
 		network: { project: "North Sea", name: "base-2030", version_id: "v1" },
+		is_network_absent: false,
 		warnings: [],
 		...overrides,
 	});
@@ -142,8 +145,7 @@ test("a running solve shows its status and project, and View goes to its run and
 	// Assert
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
-	expect(tray.getByText(/^Running · 4m \d+s$/)).toBeVisible();
-	expect(tray.getByText("in North Sea")).toBeVisible();
+	expect(tray.getByText(/^Running · 4m \d+s · in North Sea$/)).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Dismiss" })).toBeNull();
 	expect(tray.queryByRole("button", { name: "Cancel" })).toBeNull();
 	const view = tray.getByRole("link", { name: "View" });
@@ -173,10 +175,10 @@ test("a queued solve counts its wait from when it was submitted", async () => {
 	const tray = await openTray("Activity: 1 running");
 
 	// Assert
-	expect(tray.getByText(/^Queued · 5m \d+s$/)).toBeVisible();
+	expect(tray.getByText(/^Queued · 5m \d+s · in North Sea$/)).toBeVisible();
 });
 
-test("a solved run shows how long it took, and View dismisses it", async () => {
+test("a solved run shows how long it took, and View keeps it listed", async () => {
 	// Arrange
 	await showTray(
 		aRun({
@@ -197,7 +199,28 @@ test("a solved run shows how long it took, and View dismisses it", async () => {
 	await userEvent.click(tray.getByRole("link", { name: "View" }));
 
 	// Assert
-	expect(useDismissedRuns.getState().ids).toEqual(["run-1"]);
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Activity" })).toBeNull(),
+	);
+	expect(useDismissedRuns.getState().ids).toEqual([]);
+	const again = await openTray("Activity");
+	expect(again.getByText("Solved base-2030")).toBeVisible();
+});
+
+test("the footer holds Clear finished, and its note sits behind an info button", async () => {
+	// Arrange
+	await showTray(aRun({ status: "succeeded", finished_at: minutesAgo(1) }));
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(tray.getByRole("button", { name: "Clear finished" })).toBeVisible();
+	expect(
+		tray.getByRole("button", {
+			name: "Imports and solves carry on if you close this window. Finished ones clear after 24 hours.",
+		}),
+	).toBeVisible();
 });
 
 test("a modified click on View opens the run elsewhere and leaves it listed", async () => {
@@ -327,6 +350,48 @@ test("a run that finished over 24 hours ago, or was dismissed, is left out", asy
 	expect(useDismissedRuns.getState().ids).toEqual(["dismissed"]);
 });
 
+test("a solve of a deleted network is left out once it ends", async () => {
+	// Arrange
+	await showTray(
+		aRun({
+			id: "gone",
+			status: "succeeded",
+			finished_at: minutesAgo(5),
+			is_network_absent: true,
+			network: { project: "North Sea", name: "deleted-one", version_id: "v1" },
+		}),
+		aRun({ id: "kept", status: "succeeded", finished_at: minutesAgo(5) }),
+	);
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(tray.getByText("Solved base-2030")).toBeVisible();
+	expect(tray.queryByText("Solved deleted-one")).toBeNull();
+});
+
+test("a solve of a deleted network stays listed while it still runs", async () => {
+	// Arrange
+	await showTray(
+		aRun({
+			id: "running",
+			status: "running",
+			is_network_absent: true,
+			network: { project: "North Sea", name: "deleted-one", version_id: "v1" },
+		}),
+	);
+
+	// Act
+	const tray = await openTray("Activity: 1 running");
+
+	// Assert
+	expect(tray.getByText("Solving deleted-one")).toBeVisible();
+	expect(tray.getByText(/^Running · .* · in North Sea$/)).toBeVisible();
+	// The network is gone, so its solve page would answer not found.
+	expect(tray.queryByRole("link", { name: "View" })).toBeNull();
+});
+
 test("a finished run leaves when its 24 hours run out, with nothing else happening", async () => {
 	// Arrange
 	vi.useFakeTimers({
@@ -343,7 +408,7 @@ test("a finished run leaves when its 24 hours run out, with nothing else happeni
 	await screen.findByRole("button", { name: "Activity: 1 failed" });
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+	await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
 
 	// Assert
 	expect(screen.getByRole("button", { name: "Activity" })).toBeVisible();
@@ -429,7 +494,7 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 
 	// Act
 	for (let read = 0; read < 2; read++)
-		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	const tray = await openTray("Activity: 1 running");
 
 	// Assert
@@ -437,4 +502,317 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 		await tray.findByText("Can't check on solves. Trying again."),
 	).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
+});
+
+async function showIdleTray({ mcp }: { mcp: boolean }) {
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	server.use(getGetCapabilitiesMockHandler(capabilities({ mcp })));
+	await showTray();
+	await screen.findByRole("button", { name: "Activity" });
+	// The poll starts once the capabilities are read.
+	await act(async () => vi.advanceTimersByTimeAsync(0));
+	server.use(getListRunsMockHandler(page(aRun({ status: "queued" }))));
+}
+
+test("while the MCP server is served, a solve started elsewhere shows with no run in flight before it", async () => {
+	// Arrange
+	await showIdleTray({ mcp: true });
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 running" }),
+	).toBeVisible();
+});
+
+test("a solve the MCP server's client started shows each status it moves to", async () => {
+	// Arrange
+	await showIdleTray({ mcp: true });
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	const tray = await openTray("Activity: 1 running");
+	expect(await tray.findByText(/^Queued · /)).toBeVisible();
+
+	// Act
+	server.use(getListRunsMockHandler(page(aRun())));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await tray.findByText("Solving base-2030")).toBeVisible();
+
+	// Act
+	server.use(
+		getListRunsMockHandler(
+			page(aRun({ status: "failed", finished_at: minutesAgo(0) })),
+		),
+	);
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 failed" }),
+	).toBeVisible();
+});
+
+test("without the MCP server, the tray reads no runs while none is in flight", async () => {
+	// Arrange
+	await showIdleTray({ mcp: false });
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Activity" })).toBeVisible();
+});
+
+const northSea = { project: "North Sea", name: "base-2030", id: "run-1" };
+
+function notifications() {
+	const show = vi.fn(async () => {});
+	const opened: { open?: (run: typeof northSea) => void } = {};
+	window.desktop = {
+		notifications: {
+			show,
+			onOpen: (listener) => {
+				opened.open = listener;
+				return () => {
+					opened.open = undefined;
+				};
+			},
+		},
+	};
+	const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => {
+		delete window.desktop;
+		hasFocus.mockRestore();
+	});
+	return { show, hasFocus, opened };
+}
+
+async function settle(...runs: Run[]) {
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	const view = await showTray(aRun());
+	await screen.findByRole("button", { name: "Activity: 1 running" });
+	server.use(getListRunsMockHandler(page(...runs)));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	return view;
+}
+
+test("a solve that fails while the window is unfocused is notified with the tray's words", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "failed",
+			failure_reason: "infeasible",
+			finished_at: minutesAgo(0),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Couldn't solve base-2030",
+			body: "Infeasible. The solver found no dispatch that meets every constraint.",
+			run: northSea,
+		}),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
+test("a solve that succeeds is notified with how long it took and the run to open", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			started_at: minutesAgo(4),
+			finished_at: minutesAgo(0),
+			objective: null,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030",
+			body: "Took 4m 0s",
+			run: northSea,
+		}),
+	);
+});
+
+test("a solve that succeeds with an objective is notified with it", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			started_at: minutesAgo(4),
+			finished_at: minutesAgo(0),
+			objective: 1.24e9,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030",
+			body: "Took 4m 0s · objective 1.24 × 10⁹",
+			run: northSea,
+		}),
+	);
+});
+
+test("a solve that partly converges is notified as such", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			finished_at: minutesAgo(0),
+			warnings: [{ type: "pf-not-converged", detail: "Not everywhere." }],
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030, partly converged",
+			body: "Power flow did not converge everywhere. Check the warnings before you use the results.",
+			run: northSea,
+		}),
+	);
+});
+
+test("a solve that starts and fails between two reads is notified", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			id: "run-2",
+			status: "failed",
+			failure_reason: "infeasible",
+			submitted_at: minutesAgo(0),
+			finished_at: minutesAgo(0),
+		}),
+		aRun(),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Couldn't solve base-2030",
+			body: "Infeasible. The solver found no dispatch that meets every constraint.",
+			run: { ...northSea, id: "run-2" },
+		}),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
+test("an older run that a delete brings into the list is not notified", async () => {
+	// Arrange
+	const { show } = notifications();
+	const failed = { status: "failed", failure_reason: "infeasible" } as const;
+
+	// Act
+	await settle(
+		aRun({
+			...failed,
+			id: "run-2",
+			submitted_at: minutesAgo(0),
+			finished_at: minutesAgo(0),
+		}),
+		aRun(),
+		aRun({
+			...failed,
+			id: "run-0",
+			submitted_at: minutesAgo(60),
+			finished_at: minutesAgo(59),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith(
+			expect.objectContaining({ run: { ...northSea, id: "run-2" } }),
+		),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
+test("the desktop app opening a run's notice opens its Solve page", async () => {
+	// Arrange
+	const { opened } = notifications();
+	const { router } = await showTray(aRun());
+	await screen.findByRole("button", { name: "Activity: 1 running" });
+
+	// Act
+	act(() => opened.open?.(northSea));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/North Sea/networks/base-2030/solve",
+		),
+	);
+	expect(router.state.location.search).toEqual({ run: "run-1" });
+});
+
+test("nothing is notified while the window is focused", async () => {
+	// Arrange
+	const { show, hasFocus } = notifications();
+	hasFocus.mockReturnValue(true);
+
+	// Act
+	await settle(aRun({ status: "succeeded", finished_at: minutesAgo(0) }));
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+	expect(show).not.toHaveBeenCalled();
+});
+
+test("nothing is notified for a cancelled solve", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(aRun({ status: "cancelled", finished_at: minutesAgo(0) }));
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+	expect(show).not.toHaveBeenCalled();
+});
+
+test("opening the tray sends activity_tray_opened with how many are in progress", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await showTray(
+		aRun({ id: "run-1" }),
+		aRun({ id: "run-2", status: "queued", started_at: null }),
+		aRun({ id: "run-3", status: "failed", finished_at: minutesAgo(1) }),
+	);
+
+	// Act
+	await openTray("Activity: 2 running, 1 failed");
+
+	// Assert
+	expect(track.mock.calls).toEqual([["activity_tray_opened", { running: 2 }]]);
 });

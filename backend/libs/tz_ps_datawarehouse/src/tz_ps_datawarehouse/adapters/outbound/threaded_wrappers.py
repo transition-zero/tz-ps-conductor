@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from asyncio import to_thread
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -48,21 +50,37 @@ from tz_ps_models import (
     SeriesAggregates,
     SeriesIndex,
     SeriesSelection,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
+    View,
     WorkflowCopiedFrom,
     WorkflowKey,
     WorkflowRecord,
     WorkflowSave,
     WorkflowVersionInfo,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.export_store import ExportStore
 from tz_ps_datawarehouse.import_store import ImportStore
-from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import (
+    DurableRunStore,
+    RunFilter,
+    RunNameSpan,
+    RunRequest,
+    RunSubmission,
+)
+from tz_ps_datawarehouse.view_warehouse import (
+    ViewGuard,
+    ViewsChange,
+    ViewWarehouse,
+)
 from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
+    ExpressionAggregate,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -201,7 +219,7 @@ class ThreadedNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await to_thread(
             self._networks.write_input_series,
             key,
@@ -231,6 +249,13 @@ class ThreadedNetworkWarehouse:
             selection=selection,
         )
 
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        return await to_thread(
+            self._networks.read_expression_aggregate, key, plan, version_id=version_id
+        )
+
     async def write_output_series(
         self,
         key: NetworkKey,
@@ -238,7 +263,7 @@ class ThreadedNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await to_thread(
             self._networks.write_output_series,
             key,
@@ -278,6 +303,36 @@ class ThreadedNetworkWarehouse:
     ) -> NetworkRecord:
         return await to_thread(self._networks.get_record, key, version_id=version_id)
 
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        return await to_thread(
+            self._networks.list_unresolved_references,
+            key,
+            version_id=version_id,
+            strength=strength,
+        )
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        return await to_thread(
+            self._networks.list_held_component_keys, key, keys, version_id=version_id
+        )
+
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        return await to_thread(self._networks.read_snapshot_weightings, key, version_id=version_id)
+
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -292,6 +347,37 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
         await to_thread(self._networks.update_run_values, key, run_values, version_id=version_id)
+
+    async def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        await to_thread(self._networks.write_figures, key, figures, version_id=version_id)
+
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        return await to_thread(self._networks.read_run_values_revision, key, version_id=version_id)
+
+    async def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        await to_thread(
+            self._networks.write_query_answers,
+            key,
+            answers,
+            version_id=version_id,
+            expected_run_values=expected_run_values,
+        )
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        return await to_thread(self._networks.find_query_answer, key, digest, version_id=version_id)
 
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
@@ -336,8 +422,8 @@ class ThreadedNetworkWarehouse:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
-        await to_thread(
+    ) -> int:
+        return await to_thread(
             self._networks.delete,
             key,
             expected_version_id=expected_version_id,
@@ -357,12 +443,18 @@ class ThreadedNetworkWarehouse:
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
         return await to_thread(
-            self._networks.list_summaries, order, search=search, limit=limit, offset=offset
+            self._networks.list_summaries,
+            order,
+            project=project,
+            search=search,
+            limit=limit,
+            offset=offset,
         )
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -447,6 +539,11 @@ class ThreadedDurableRunStore:
 
     async def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         return await to_thread(self._store.record_dispatch, job_id, workflow_id)
+
+    async def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]:
+        return await to_thread(self._store.read_latest_runs, spans_by_network)
 
     async def list_pending_dispatches(self) -> list[Job]:
         return await to_thread(self._store.list_pending_dispatches)
@@ -537,6 +634,24 @@ class ThreadedExportStore:
         return await to_thread(self._store.record_outcome, export_id, outcome)
 
 
+class ThreadedViewWarehouse:
+    def __init__(self, views: ViewWarehouse) -> None:
+        self._views = views
+
+    async def find(self, key: NetworkKey) -> Sequence[View] | None:
+        return await to_thread(self._views.find, key)
+
+    async def save(
+        self,
+        key: NetworkKey,
+        change: ViewsChange,
+        *,
+        seed: Sequence[View],
+        guard: ViewGuard | None = None,
+    ) -> Sequence[View]:
+        return await to_thread(self._views.save, key, change, seed=seed, guard=guard)
+
+
 class ThreadedWorkflowWarehouse:
     def __init__(self, workflows: WorkflowWarehouse) -> None:
         self._workflows = workflows
@@ -547,10 +662,17 @@ class ThreadedWorkflowWarehouse:
         return await to_thread(self._workflows.add, workflow, copied_from=copied_from)
 
     async def save(
-        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
     ) -> WorkflowRecord:
         return await to_thread(
-            self._workflows.save, workflow, expected_version_id=expected_version_id
+            self._workflows.save,
+            workflow,
+            expected_version_id=expected_version_id,
+            moved_from=moved_from,
         )
 
     async def get(
@@ -569,6 +691,16 @@ class ThreadedWorkflowWarehouse:
 
     async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]:
         return await to_thread(self._workflows.list_versions, key)
+
+    async def delete(self, key: WorkflowKey) -> None:
+        await to_thread(self._workflows.delete, key)
+
+    async def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        return await to_thread(
+            self._workflows.rename, key, new_name, expected_version_id=expected_version_id
+        )
 
     async def restore_version(
         self,

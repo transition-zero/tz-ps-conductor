@@ -54,6 +54,7 @@
  */
 import type { ExtendedFloat } from './extendedFloat.ts';
 import type { FailureReason } from './failureReason.ts';
+import type { RunFact } from './runFact.ts';
 import type { RunNetwork } from './runNetwork.ts';
 import type { RunSolveParams } from './runSolveParams.ts';
 import type { RunStatus } from './runStatus.ts';
@@ -90,6 +91,8 @@ export interface Run {
   solve_seconds?: number | null;
   /** Null for a run that reads a handover in place of a stored network. */
   network?: RunNetwork | null;
+  /** Whether the stored network this run names is no longer held, so the run cannot be opened. Its results then answer 409, with the type that fits the run: `results-expired` for one that succeeded. False for a run that reads a handover, which names no stored network, and false whenever the server could not read the network, since a failed read is no evidence that the network is gone. A network made again under a freed name does not hold the earlier runs, nor does one renamed into that name, so a run submitted before the current holder took the name reads as absent. */
+  is_network_absent: boolean;
   /** The method the run runs: the one it was submitted with, or the framework's default method. A run submitted before runs named a method reads as its framework's default method. */
   method: string;
   /** The solve params the run was submitted with, as sent; empty for a run solved with the framework's defaults. */
@@ -101,4 +104,6 @@ export interface Run {
   output_version_id?: string | null;
   /** What a run that succeeded reports about its results, such as a power flow's timesteps that did not converge. Empty until the run succeeds, for a run that failed, and for a run that succeeded before runs kept warnings. */
   warnings: RunWarning[];
+  /** The numbers the run holds of its own, which cost nothing to read. Empty until the run succeeds; a run that succeeded lists `objective` and `solve_seconds`. Names are added over time, so a client reads a fact by its `name`, never by its place, and ignores one it does not know. */
+  facts: RunFact[];
 }

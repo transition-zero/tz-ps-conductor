@@ -86,8 +86,8 @@ Feature: Calliope's measures and the built-ins it provides
     And the refusal says "<message>"
 
     Examples:
-      | case         | expression             | message                                                     |
-      | revenue      | revenue()              | Calliope has no prices, so `revenue` isn't available.       |
-      | market_value | market_value(TechNode) | Calliope has no prices, so `market_value` isn't available.  |
-      | curtailment  | curtailment()          | `curtailment` isn't available on Calliope.                  |
-      | a price      | Bus.marginal_price     | Calliope has no component type `Bus`.                       |
+      | case         | expression             | message                                                            |
+      | revenue      | revenue()              | `revenue` is not a function or a measure of a Calliope network.      |
+      | market_value | market_value(TechNode) | `market_value` is not a function or a measure of a Calliope network. |
+      | curtailment  | curtailment()          | `curtailment` is not a function or a measure of a Calliope network.  |
+      | a price      | Bus.marginal_price     | Calliope has no component type `Bus`.                              |

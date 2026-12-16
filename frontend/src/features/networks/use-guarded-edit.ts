@@ -1,6 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Network,
+	NetworkUpdate,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
@@ -51,10 +54,7 @@ export function useGuardedEdit(network: Network) {
 			setRefusal(undefined);
 			setReloaded(undefined);
 		},
-		save: async (
-			data: { name?: string; description?: string },
-			refuse: (error: unknown) => Refusal,
-		) => {
+		save: async (data: NetworkUpdate, refuse: (error: unknown) => Refusal) => {
 			setRefusal(undefined);
 			try {
 				const saved = await update.mutateAsync({ project, name, data });

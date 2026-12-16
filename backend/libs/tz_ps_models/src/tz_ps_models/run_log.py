@@ -8,21 +8,17 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from tz_ps_models.types import normalise_storable_text
+from tz_ps_models.types import StorableText, normalise_storable_text
 
 
 class LogSource(StrEnum):
+    """The sources every framework shares. A solver may name another, such as the library
+    that wrote the line."""
+
     SOLVER = "solver"
-    PYPSA = "pypsa"
-    LINOPY = "linopy"
     # A line Conductor writes itself: the solve call a solver makes, a restart, or the
     # lines the cap dropped.
     CONDUCTOR = "conductor"
-
-    @classmethod
-    def _missing_(cls, value: object) -> LogSource | None:
-        # Lines stored before the rename say `composer`.
-        return cls.CONDUCTOR if value == "composer" else None
 
 
 class JobAttempt(NamedTuple):
@@ -39,10 +35,10 @@ class LogLine(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     at: datetime
-    source: LogSource
+    source: str
     text: str
 
-    @field_validator("text")
+    @field_validator("source", "text")
     @classmethod
     def _normalise_text(cls, text: str) -> str:
         """A solver may write any character, and PostgreSQL cannot store the NUL character."""
@@ -59,7 +55,7 @@ class RunLogLine(BaseModel):
 
     seq: int
     at: datetime
-    source: LogSource
+    source: StorableText
     text: str
 
 

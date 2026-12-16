@@ -16,7 +16,9 @@ import {
 } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { useEditScope } from "@/features/components/use-edit-scope";
+import { SetCellsContext } from "@/features/components/use-range-writes";
 import {
+	choiceLabel,
 	keptAs,
 	referenceRowsQueryOptions,
 	referenceTargets,
@@ -49,8 +51,10 @@ export function ReferenceEditor({
 	cell,
 	typed,
 	hidden,
+	range,
 }: DataGridEditorProps<DraftRow>) {
 	const { t, i18n } = useLingui();
+	const setCells = useContext(SetCellsContext);
 	const { project, name, framework, tokens, fields, edit } = useEditScope();
 	const container = useContext(PopupContainer);
 	const field = fields.find((each) => each.name === colId);
@@ -63,6 +67,7 @@ export function ReferenceEditor({
 	const input = useRef<HTMLInputElement>(null);
 	const retry = useRef<HTMLButtonElement>(null);
 	const highlighted = useRef<Choice | undefined>(undefined);
+	const navigated = useRef<Choice | undefined>(undefined);
 	const firstMatch = useRef<Choice | undefined>(undefined);
 	// Base UI queues no highlight for a search changed while it does not highlight.
 	const searchedUnhighlighted = useRef(false);
@@ -116,16 +121,19 @@ export function ReferenceEditor({
 				.map((each) => each.body.name),
 		)
 		.sort((a, b) => a.localeCompare(b));
-	const names = [
-		...new Set([
-			...components,
-			...standard.flatMap((read) =>
-				(read.data?.items ?? []).map((each) => each.name),
-			),
-		]),
-	];
+	const allowed = field.allowed_values ?? undefined;
+	const listed: Choice[] =
+		allowed?.map((each) => ({ name: each.value, label: choiceLabel(each) })) ??
+		[
+			...new Set([
+				...components,
+				...standard.flatMap((read) =>
+					(read.data?.items ?? []).map((each) => each.name),
+				),
+			]),
+		].map((each) => ({ name: each, label: each }));
 	const choices: Choice[] = [
-		...names.map((each) => ({ name: each, label: each })),
+		...listed,
 		...(field.required === true
 			? []
 			: [{ name: null, label: resetLabel(i18n, field) }]),
@@ -133,6 +141,15 @@ export function ReferenceEditor({
 	const current = row.body[colId];
 	const picked =
 		choices.find((each) => each.name !== null && each.name === current) ?? null;
+	// A stored value the list does not hold shows as the search's placeholder, so the
+	// search still lists every choice, and stays unless a choice is picked.
+	const unlisted =
+		allowed !== undefined &&
+		picked === null &&
+		typeof current === "string" &&
+		current !== ""
+			? current
+			: undefined;
 
 	const label = field.display_name;
 	const component = row.key;
@@ -155,6 +172,36 @@ export function ReferenceEditor({
 					return;
 				}
 				const first = firstMatch.current;
+				// Base UI highlights the picked name again after a search is emptied, and the
+				// first of every name before a search, so neither is taken as a choice here.
+				if (
+					event.key === "Enter" &&
+					(event.ctrlKey || event.metaKey) &&
+					range !== undefined &&
+					setCells !== undefined &&
+					highlighting
+				) {
+					const own = row.body[colId];
+					const toRange =
+						navigated.current !== undefined
+							? navigated.current.name
+							: query === undefined
+								? unlisted !== undefined
+									? undefined
+									: typeof own === "string"
+										? own
+										: null
+								: query.trim() === ""
+									? null
+									: first?.name;
+					if (toRange === undefined) return;
+					event.preventDefault();
+					event.stopPropagation();
+					clearing.current.settled = true;
+					setCells(range, toRange ?? "");
+					close();
+					return;
+				}
 				if (
 					event.key === "Enter" &&
 					event.target === input.current &&
@@ -201,14 +248,16 @@ export function ReferenceEditor({
 				defaultOpen
 				// While names load or fail, a later character could highlight Reset alone.
 				autoHighlight={highlighting}
-				onItemHighlighted={(each) => {
+				onItemHighlighted={(each, { reason }) => {
 					highlighted.current = each;
+					navigated.current = reason === "none" ? undefined : each;
 				}}
 				// Base UI lists every name while the search matches the pick, so a
 				// character typed over the cell would not filter.
 				value={typed === undefined ? picked : null}
 				inputValue={query ?? picked?.label ?? ""}
 				onInputValueChange={(text) => {
+					navigated.current = undefined;
 					if (!highlighting) searchedUnhighlighted.current = true;
 					if (text !== "") clearing.current.pending = false;
 					setQuery(text);
@@ -235,7 +284,10 @@ export function ReferenceEditor({
 					ref={input}
 					autoFocus
 					aria-label={t`${label} of ${component}`}
-					placeholder={t`Find a name…`}
+					placeholder={
+						unlisted ??
+						(allowed === undefined ? t`Find a name…` : t`Find a value…`)
+					}
 					className="h-8 w-full"
 				/>
 				<ComboboxContent
@@ -254,7 +306,11 @@ export function ReferenceEditor({
 						/>
 					)}
 					{!pending && failed.length === 0 && (
-						<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>
+						<ComboboxEmpty>
+							{allowed === undefined
+								? t`No name matches.`
+								: t`No value matches.`}
+						</ComboboxEmpty>
 					)}
 					<ComboboxList>
 						{(each: Choice) => (

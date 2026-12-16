@@ -3,7 +3,8 @@ import { linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { useId } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
-import { DRAFT_PICK } from "@/features/history/constants";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
+import { DRAFT_PICK, RESTORE_SLOT } from "@/features/history/constants";
 import { type DraftRests, DraftRow } from "@/features/history/draft-row";
 import {
 	accentSpan,
@@ -12,6 +13,7 @@ import {
 	railToDraft,
 } from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { RestoreRowButton } from "@/features/networks/restore-row-button";
 import { VersionHistoryRow } from "@/features/networks/version-history";
 import { shortId } from "@/features/runs/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/ui/card";
@@ -63,6 +65,7 @@ export function VersionPanel({
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
+	const canWrite = useDraftAccess() === "writer";
 	const history = buildHistory(items ?? [], current);
 	const joined = railToDraft(
 		history,
@@ -191,10 +194,25 @@ export function VersionPanel({
 										/>
 									);
 								}
+								const canRestore =
+									canWrite &&
+									current !== undefined &&
+									version.version_id !== current;
 								return (
 									<VersionHistoryRow
 										key={version.version_id}
 										{...shared}
+										actionSlot={RESTORE_SLOT}
+										action={
+											canRestore ? (
+												<RestoreRowButton
+													project={project}
+													name={name}
+													version={version}
+													origin="history-row"
+												/>
+											) : undefined
+										}
 										pick={
 											version.version_id === pair.from
 												? "A"

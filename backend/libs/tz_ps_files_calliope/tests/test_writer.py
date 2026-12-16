@@ -22,7 +22,7 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_math,
 )
 from tz_ps_files_calliope.loader import load_calliope_model
-from tz_ps_models import CustomConstraint, NetworkFileWarning, NetworkModel
+from tz_ps_models import CustomConstraint, DerivedValue, NetworkFileWarning, NetworkModel
 from tz_ps_ports import UnwritableNetworkError
 from tz_ps_testing.paths import BACKEND
 
@@ -148,6 +148,81 @@ def test_a_new_import_of_the_file_gives_the_same_constraints(
     assert imported.constraints == constraints
 
 
+def test_a_new_import_of_the_file_gives_the_same_description(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale(_CAP)
+    model.description = "A national grid, written to a file and read back."
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    assert _import_again(path).description == model.description
+
+
+def test_a_new_import_of_the_file_gives_the_same_derived_values(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale(_CAP)
+    model.derived_values = (
+        DerivedValue(
+            name="total_capacity",
+            expression="sum(TechNode.flow_cap)",
+            unit="kW",
+            description="How much the country can run.",
+        ),
+    )
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    assert _import_again(path).derived_values == model.derived_values
+
+
+def test_a_network_with_no_constraint_still_gives_its_description_and_derived_values(
+    tmp_path: Path,
+) -> None:
+    """The writer adds the constraints maths only for a network that holds a constraint, so
+    the attribute of a network without one must keep everything else it carries."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+    model.derived_values = (
+        DerivedValue(name="total_capacity", expression="sum(TechNode.flow_cap)", unit="kW"),
+    )
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    imported = _import_again(path)
+    assert imported.description == model.description
+    assert imported.derived_values == model.derived_values
+
+
+def test_a_network_with_no_constraint_reports_no_constraint_left_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nothing is left out, so a reader that said so would make a warning of the ordinary
+    case."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+    with caplog.at_level(logging.WARNING):
+        _import_again(path)
+
+    # Assert
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    assert [warning for warning in found if warning is not None] == []
+
+
 def test_a_new_import_of_the_file_gives_the_network_without_the_constraints_maths(
     tmp_path: Path,
 ) -> None:
@@ -251,51 +326,6 @@ def test_a_file_whose_constraints_maths_was_removed_imports_without_them_and_war
     assert (imported.constraints, warning.location) == ((), "constraints")
     assert f"`{CONDUCTOR_ATTRIBUTE}`" in warning.message
     assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
-
-
-def _as_before_the_rename(inputs: xr.Dataset) -> xr.Dataset:
-    changed = inputs.rename(
-        {
-            name: f"composer_{str(name).removeprefix('conductor_')}"
-            for name in inputs.data_vars
-            if str(name).startswith("conductor_")
-        }
-    )
-    changed.attrs["composer"] = changed.attrs.pop(CONDUCTOR_ATTRIBUTE)
-    return changed
-
-
-def _config_as_before_the_rename(decoded: dict[str, Any]) -> dict[str, Any]:
-    init = decoded.get("init", {})
-    extra = [name.replace("conductor_", "composer_") for name in init.get("extra_math", [])]
-    return {**decoded, "init": {**init, "extra_math": extra}}
-
-
-def _math_as_before_the_rename(attributes: dict[str, Any]) -> dict[str, Any]:
-    return {**attributes, "math": attributes["math"].replace("conductor_", "composer_")}
-
-
-def test_a_file_from_before_the_rename_imports_without_its_constraints_maths_and_warns(
-    tmp_path: Path, rewrite_calliope_file: RewriteFile, caplog: pytest.LogCaptureFixture
-) -> None:
-    # Arrange
-    written = tmp_path / "national.nc"
-    CalliopeNetCDF().write(_load_national_scale(_CAP), written)
-    path = rewrite_calliope_file(
-        written,
-        inputs=_as_before_the_rename,
-        config=_config_as_before_the_rename,
-        attributes=_math_as_before_the_rename,
-    )
-
-    # Act
-    with caplog.at_level(logging.WARNING):
-        imported = _import_again(path)
-
-    # Assert
-    (warning,) = _list_warnings(caplog)
-    assert imported == _load_national_scale()
-    assert "`composer_constraints`" in warning.message
 
 
 def _with_t_timesteps(model: NetworkModel) -> NetworkModel:

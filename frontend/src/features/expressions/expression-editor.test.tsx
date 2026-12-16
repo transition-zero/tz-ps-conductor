@@ -4,6 +4,7 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentTypeDescription,
 	ConstraintCheckProblem,
+	ConstraintVocabulary,
 	ExpressionPreviewRequest,
 	FieldDescription,
 	NetworkConstraints,
@@ -12,9 +13,12 @@ import {
 	getCheckNetworkConstraintsMockHandler,
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
+	getGetFrameworkMeasuresMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
@@ -26,6 +30,7 @@ import { useConstraintCheck } from "@/features/expressions/use-constraint-check"
 import { field, GRID, NODES, SUPPLY, type } from "@/test/components";
 import { queryObserversNotified } from "@/test/query";
 import {
+	act,
 	fireEvent,
 	renderWithQuery,
 	screen,
@@ -85,6 +90,7 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 		field("carrier", { value_type: "string" }),
 		variable("p", "Active power", "MW"),
 		variable("p_nom", "Nominal power", "MW"),
+		field("chosen_size", { pairedInput: "p_nom" }),
 		{
 			...field("p_max_pu"),
 			display_name: "Max power",
@@ -158,6 +164,7 @@ interface EditorProps {
 	// Each key that reaches the editor's container, as "Control+Enter".
 	reached?: string[];
 	readOnly?: boolean;
+	timesteps?: string[];
 }
 
 function Editor({
@@ -165,6 +172,7 @@ function Editor({
 	mode = "constraint",
 	reached,
 	readOnly,
+	timesteps,
 }: EditorProps) {
 	const [value, setValue] = useState(initial);
 	const record = (event: KeyboardEvent) => {
@@ -179,7 +187,7 @@ function Editor({
 		<fieldset onKeyDown={record}>
 			<button type="button">Before</button>
 			<ExpressionEditor
-				network={NETWORK}
+				network={{ ...NETWORK, timesteps }}
 				mode={mode}
 				label="Expression"
 				required
@@ -224,6 +232,26 @@ function offered() {
 			[...option.children].map((part) => part.textContent).join(" | "),
 		);
 }
+
+test("the help links to the expression language's page in a new tab", async () => {
+	// Arrange
+	renderEditor();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "About Expression" }),
+	);
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "The expression language (opens in a new tab)",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
+});
 
 test.each([
 	["Ctrl+Space", "{Control>} {/Control}"],
@@ -412,6 +440,29 @@ test("typing a closing bracket before its own closer steps over it", async () =>
 	expect(box).toHaveValue("sum()");
 });
 
+test.each([
+	["a filter's in", "Bus[name in|", "Bus[name in (|)"],
+	["a filter's not in", "Bus[name not in|", "Bus[name not in (|)"],
+	["in starting a longer word", "Bus[name in|put", "Bus[name in |put"],
+	["in before its brackets", 'Bus[name in|("a")', 'Bus[name in |("a")'],
+	["in as a value", "Bus[name = in|", "Bus[name = in |"],
+	["in as an attribute", "Bus[name = a].in|", "Bus[name = a].in |"],
+	["in inside a quoted value", 'Bus[name = "in|', 'Bus[name = "in |'],
+])("a space typed after %s, at %j", async (_, before, after) => {
+	// Arrange
+	const at = before.indexOf("|");
+	const { box } = renderEditor({ initial: before.replace("|", "") });
+	await userEvent.click(box);
+	act(() => (box as HTMLTextAreaElement).setSelectionRange(at, at));
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	expect(box).toHaveValue(after.replace("|", ""));
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(after.indexOf("|"));
+});
+
 test("the field shows no key, and its ⓘ says what an expression can hold", async () => {
 	// Arrange
 	renderEditor();
@@ -446,6 +497,165 @@ test("in a derived expression a type's dot offers every number it holds, results
 			"marginal_price | Marginal price | result",
 		]),
 	);
+});
+
+test("after over= a constraint offers the dimensions, the calendar windows and a rolling window", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p, over=" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await waitFor(() =>
+		expect(offered()).toEqual([
+			"components",
+			"time",
+			"day",
+			"month",
+			"rolling",
+		]),
+	);
+});
+
+test("accepting a rolling window writes its brackets and puts the cursor in them", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p, over=ro" });
+	await userEvent.click(box);
+	await userEvent.keyboard("{Control>} {/Control}");
+	await waitFor(() => expect(offered()).toEqual(["rolling"]));
+
+	// Act
+	await userEvent.keyboard("{Enter}24");
+
+	// Assert
+	expect(box).toHaveValue("sum(Generator.p, over=rolling(24)");
+});
+
+test("inside a rolling window's brackets nothing is offered", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p, over=rolling(" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await queryObserversNotified();
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+});
+
+const THREE_HOURLY = Array.from(
+	{ length: 16 },
+	(_, step) =>
+		`2030-01-0${1 + Math.floor(step / 8)} ${String((step % 8) * 3).padStart(2, "0")}:00`,
+);
+
+test.each([
+	[
+		"timesteps 3 hours apart, its hours",
+		THREE_HOURLY,
+		"rolling(8)",
+		"8 timesteps (24 hours).",
+	],
+	[
+		"timesteps half an hour apart, its hours",
+		["2030-01-01 00:00", "2030-01-01 00:30", "2030-01-01 01:00"],
+		"rolling(3)",
+		"3 timesteps (1.5 hours).",
+	],
+	[
+		"one timestep an hour long, each in the singular",
+		["2030-01-01 00:00", "2030-01-01 01:00"],
+		"rolling(1)",
+		"1 timestep (1 hour).",
+	],
+	[
+		"timesteps 10 minutes apart, its hours to 2 places as the server's are",
+		["2030-01-01 00:00", "2030-01-01 00:10", "2030-01-01 00:20"],
+		"rolling(1)",
+		"1 timestep (0.17 hours).",
+	],
+	[
+		"timesteps that are not dates, no hours",
+		["t0", "t1", "t2"],
+		"rolling(2)",
+		"2 timesteps.",
+	],
+	[
+		"timesteps that are not evenly apart, no hours",
+		["2030-01-01", "2030-02-01", "2030-03-01"],
+		"rolling(2)",
+		"2 timesteps.",
+	],
+	["no timesteps at hand, no hours", undefined, "rolling(2)", "2 timesteps."],
+])(
+	"in a rolling window, At the cursor reads its length: with %s",
+	async (_, timesteps, written, length) => {
+		// Arrange
+		const text = `sum(Generator.p, over=${written}) <= 5`;
+		const { box } = renderEditor({ initial: text, timesteps });
+		await userEvent.click(box);
+
+		// Act
+		await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf(")")}/}`);
+
+		// Assert
+		const here = await screen.findByRole("region", { name: "At the cursor" });
+		await waitFor(() => expect(here).toHaveTextContent(written));
+		expect(here).toHaveTextContent(
+			`${length} A window starts at each timestep, and one that the last timestep cuts short has no row.`,
+		);
+	},
+);
+
+test("outside a rolling window's brackets, At the cursor reads no length", async () => {
+	// Arrange
+	const text = "sum(Generator.p, over=rolling(8)) <= 5";
+	const { box } = renderEditor({ initial: text, timesteps: THREE_HOURLY });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Assert
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() => expect(here).toHaveTextContent("Generator.p"));
+	expect(here).not.toHaveTextContent("A window starts at each timestep");
+});
+
+test("a derived value reads no length in brackets after rolling", async () => {
+	// Arrange
+	const text = "sum(Generator.p, over=rolling(8))";
+	const { box } = renderEditor({ initial: text, mode: "derived" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf(")")}/}`);
+
+	// Assert
+	await queryObserversNotified();
+	expect(document.body).not.toHaveTextContent(
+		"A window starts at each timestep",
+	);
+});
+
+test("after over= a derived expression offers the dimensions and no window", async () => {
+	// Arrange
+	const { box } = renderEditor({
+		initial: "sum(Generator.p, over=",
+		mode: "derived",
+	});
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	await waitFor(() => expect(offered()).toEqual(["components", "time"]));
 });
 
 const checkRequests: unknown[] = [];
@@ -517,23 +727,31 @@ function deferred() {
 // Lets a request that would start at once reach its handler.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-function CheckedEditor({ initial, at = 1 }: { initial: string; at?: number }) {
+function CheckedEditor({
+	initial,
+	at = 1,
+	network = NETWORK,
+}: {
+	initial: string;
+	at?: number;
+	network?: typeof NETWORK;
+}) {
 	const [value, setValue] = useState(initial);
 	const check = useConstraintCheck({
-		network: NETWORK,
+		network,
 		constraints: [{ name: "gas_cap", expression: "sum(Generator.p) <= 10" }],
 		at,
 		expression: value,
 	});
 	return (
 		<ExpressionEditor
-			network={NETWORK}
+			network={network}
 			mode="constraint"
 			label="Expression"
 			value={value}
 			onChange={setValue}
 			check={check}
-			preview={networkPreview(NETWORK, "constraint")}
+			preview={networkPreview(network, "constraint")}
 		/>
 	);
 }
@@ -544,15 +762,23 @@ function renderChecked(
 		matches = {},
 		hold = {},
 		at,
+		network,
+		vocabulary,
 	}: {
 		matches?: Record<string, string[]>;
 		hold?: Record<string, Promise<void>>;
 		at?: number;
+		network?: typeof NETWORK;
+		vocabulary?: ConstraintVocabulary;
 	} = {},
 ) {
 	serveRegistry();
+	if (vocabulary !== undefined)
+		server.use(getGetFrameworkConstraintVocabularyMockHandler(vocabulary));
 	const previewed = servePreview(matches, hold);
-	const rendered = renderWithQuery(<CheckedEditor initial={initial} at={at} />);
+	const rendered = renderWithQuery(
+		<CheckedEditor initial={initial} at={at} network={network} />,
+	);
 	return {
 		...rendered,
 		previewed,
@@ -1408,6 +1634,377 @@ test("an unknown component type is marked from the registry", async () => {
 	// Assert
 	expect(
 		await screen.findByText("PyPSA has no component type `Gen`."),
+	).toBeVisible();
+});
+
+const HEAT_OUTPUT = {
+	name: "heat_output",
+	arguments: ["components?"],
+	description: "Heat put out.",
+	unit: "MWh",
+	dimensions: ["components" as const, "time" as const],
+	component_types: null,
+};
+
+test("a measure of the framework is refused in a constraint before the server answers", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [HEAT_OUTPUT],
+			built_ins: [],
+		}),
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is a result, which a constraint can't use.",
+		),
+	).toBeVisible();
+});
+
+test("a result paired with a variable is refused in a constraint, naming the variable", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("Generator.chosen_size <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`Generator.chosen_size` is a result, which a constraint can't use. Write `Generator.p_nom`.",
+		),
+	).toBeVisible();
+});
+
+test("a built-in of the framework is refused in a constraint before the server answers", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [],
+			built_ins: [{ ...HEAT_OUTPUT, name: "curtailment" }],
+		}),
+	);
+
+	// Act
+	renderChecked("sum(curtailment(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`curtailment` is a result, which a constraint can't use.",
+		),
+	).toBeVisible();
+});
+
+test("a call the framework does not declare names the framework as its read names it", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMockHandler(({ params }) => ({
+			...getGetFrameworkResponseMock(),
+			name: params.framework === "pypsa" ? "Heat" : "",
+		})),
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is not a function or a measure of a Heat network.",
+		),
+	).toBeVisible();
+});
+
+test("a call the framework does not declare names the framework by its known spelling when its read fails", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMockHandler(() => {
+			throw problem(503, "Down.");
+		}),
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is not a function or a measure of a PyPSA network.",
+		),
+	).toBeVisible();
+});
+
+test("while the measures are unread, a constraint of language functions alone is still checked", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("sum(Generator.p_nom * Generator.p) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.",
+		),
+	).toBeVisible();
+});
+
+test("while the measures are unread, an unknown component type is still marked", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("sum(Gen.p) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText("PyPSA has no component type `Gen`."),
+	).toBeVisible();
+});
+
+test("while the measures are unread, a call that may be a measure is not refused", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	const measures = deferred();
+	onTestFinished(measures.release);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await measures.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+	renderChecked("sum(heat_output(Generator)) <= 1");
+	await settle();
+	await settle();
+	const unread = screen.queryByText(/is not a function or a measure/);
+
+	// Act
+	measures.release();
+
+	// Assert
+	expect(unread).toBeNull();
+	expect(
+		await screen.findByText(/`heat_output` is not a function or a measure/),
+	).toBeVisible();
+});
+
+test("while the measures are unread, a call named like a keyword is not refused", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("sum(in(Generator)) <= 1");
+	await settle();
+	await settle();
+
+	// Assert
+	expect(screen.queryByText(/is not a function or a measure/)).toBeNull();
+});
+
+test("while the measures are unread, a refusal before any call that needs them is shown", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("Generator.p_nom * Generator.p <= sum(heat_output(Generator))");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.",
+		),
+	).toBeVisible();
+});
+
+test("while the framework's name is unread, a measure is still refused as a result", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [HEAT_OUTPUT],
+			built_ins: [],
+		}),
+		getGetFrameworkMockHandler(async () => {
+			await later.held;
+			return getGetFrameworkResponseMock();
+		}),
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is a result, which a constraint can't use.",
+		),
+	).toBeVisible();
+});
+
+test("when the measures read fails, a call the language does not name is refused", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw problem(503, "Down.");
+		}),
+	);
+
+	// Act
+	renderChecked("sum(mediam(Generator.p)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(/`mediam` is not a function or a measure/),
+	).toBeVisible();
+});
+
+test("a rolling window in text that does not parse yet is not refused as a call", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw problem(503, "Down.");
+		}),
+	);
+
+	// Act
+	renderChecked("sum(mediam(Generator.p), over=rolling(24))");
+
+	// Assert
+	expect(
+		await screen.findByText(/`mediam` is not a function or a measure/),
+	).toBeVisible();
+	expect(screen.queryByText(/`rolling` is not a function/)).toBeNull();
+});
+
+test("on a Calliope network, an unknown component type is named in Calliope's words", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	const keys = ["name", "nodes", "techs", "carriers"];
+
+	// Act
+	renderChecked("sum(Gen.p) <= 1", {
+		network: { ...NETWORK, framework: "calliope" },
+		vocabulary: {
+			quantities: [
+				{ name: "TechNode.flow_cap", kind: "variable", filter_keys: keys },
+				{ name: "Tech.flow_cap", kind: "variable", filter_keys: keys },
+			],
+			filter_keys: keys,
+			measure_keys: [],
+		},
+	});
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Calliope has no quantity on `Gen`. Use `TechNode` or `Tech`.",
+		),
 	).toBeVisible();
 });
 

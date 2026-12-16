@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, ValidationError
 
 from tz_ps_models.constraints import ConstraintProblem
 from tz_ps_models.expressions import Cells
+from tz_ps_models.network_import import build_refusal_detail
 from tz_ps_models.types import NamedModel, StorableText
 
 if TYPE_CHECKING:
@@ -34,6 +35,41 @@ def normalise_derived_values(value: Any) -> tuple[DerivedValue, ...]:
     )
     validate_distinct_derived_value_names(held.name for held in derived_values)
     return derived_values
+
+
+def build_kept_derived_values(
+    listed: Sequence[Any], log_warning: Callable[[str], None]
+) -> tuple[DerivedValue, ...]:
+    """Each derived value a file holds, less the ones the model refuses and the ones whose
+    name an earlier one already holds, compared without case. ``log_warning`` is told about
+    each one left out, so each framework's reader reports it under its own logger.
+
+    ``normalise_derived_values`` is the strict form, which refuses the whole list rather
+    than leaving one out.
+    """
+    kept: dict[str, DerivedValue] = {}
+    for number, entry in enumerate(listed, start=1):
+        derived_value = _build_derived_value(number, entry, log_warning)
+        if derived_value is None:
+            continue
+        if derived_value.name.lower() in kept:
+            log_warning(
+                f"Derived value {number} repeats the name `{derived_value.name}`, "
+                "so it is left out."
+            )
+            continue
+        kept[derived_value.name.lower()] = derived_value
+    return tuple(kept.values())
+
+
+def _build_derived_value(
+    number: int, entry: Any, log_warning: Callable[[str], None]
+) -> DerivedValue | None:
+    try:
+        return DerivedValue.model_validate(entry)
+    except ValidationError as refusal:
+        log_warning(f"Derived value {number} was left out: {build_refusal_detail(refusal)}.")
+        return None
 
 
 def validate_distinct_derived_value_names(names: Iterable[str]) -> None:

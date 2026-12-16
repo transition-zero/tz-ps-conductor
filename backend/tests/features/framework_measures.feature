@@ -36,8 +36,8 @@ Feature: Publishing the measures and built-ins a derived value may call
     Then the API answers 200
     And the framework's measures have rows for
       | name                      | component types    |
-      | optimal_capacity          | any                |
-      | installed_capacity        | any                |
+      | optimal_capacity          | Generator, Line, Link, Load, Process, ShuntImpedance, StorageUnit, Transformer |
+      | installed_capacity        | Generator, Line, Link, Load, Process, ShuntImpedance, StorageUnit, Transformer |
       | optimal_energy_capacity   | StorageUnit, Store |
       | installed_energy_capacity | StorageUnit, Store |
       | supply                    | any                |
@@ -52,7 +52,7 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins have rows for
       | name                  | component types |
       | capacity_factor       | any             |
-      | curtailment           | any             |
+      | curtailment           | Generator, Link |
       | market_value          | any             |
       | total_timestep_weight | any             |
       | objective             | any             |
@@ -70,7 +70,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | opex             | cost   | components, time |
     And the framework's built-ins are
       | name            | unit     | dimensions |
-      | capacity_factor | unitless | components |
+      | capacity_factor | p.u.     | components |
       | total_timestep_weight | unitless |            |
       | objective       | cost     |            |
 
@@ -98,7 +98,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
       | curtailment     | components? | The energy each component could have supplied but did not, in each timestep. |
       | market_value    | components? | The average price each component's supply earned, which is revenue over supply. |
-      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.                                                    |
+      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy, or 1 at each timestep for a framework that names none.                                                                          |
       | objective       |             | The objective value of the solve.                                            |
 
   Scenario: Calliope describes the measures and built-ins it provides
@@ -115,15 +115,16 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins are described as
       | name            | arguments   | description                                                                  |
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
-      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.                                                    |
+      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy, or 1 at each timestep for a framework that names none.                                                                          |
       | objective       |             | The objective value of the solve.                                            |
 
-  Scenario: A framework that provides no measures publishes none
+  Scenario: A framework that provides no measures and no money unit publishes only the total timestep weight
     Given a running API against an empty warehouse
     And a stub framework "plain-fw" that takes no constraints is installed
     When the measures of framework "plain-fw" are read
     Then the API answers 200
-    And the framework publishes no measures and no built-ins
+    And the framework publishes no measures
+    And the framework's built-ins are named "total_timestep_weight"
 
   Scenario: The measures are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse

@@ -1,7 +1,9 @@
 import logging
 
+from tz_ps_models.build_years import CarriedAsset
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
+    ComponentChangeMark,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -37,11 +39,16 @@ from tz_ps_models.derived_values import (
     ExpressionMode,
     ReferencePreview,
     build_document_with_derived_values,
+    build_kept_derived_values,
 )
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    ConstraintCheckError,
+    ConstraintError,
     ConstraintsNotSupportedError,
+    ConstraintSyntaxError,
+    DivisionByZeroError,
     GroupOrderError,
     Inconsistency,
     InvalidComponentSelectionError,
@@ -52,6 +59,7 @@ from tz_ps_models.errors import (
     InvalidObjectKeyError,
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
+    InvalidTimestepWindowError,
     MalformedParameterError,
     MalformedPreviewError,
     MethodNotApplicableError,
@@ -62,12 +70,15 @@ from tz_ps_models.errors import (
     SeriesLengthMismatchError,
     SolveParamFailure,
     StructuredTimestepsError,
+    TimestepGapsWarning,
+    UndeclarableFigureError,
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnknownMethodError,
     UnpinnedNetworkError,
+    UnscaledInvestmentWarning,
     UnsupportedFrameworkWarning,
     ValueCountError,
     ValueShapeError,
@@ -88,19 +99,29 @@ from tz_ps_models.expressions import (
     Selection,
     ValueLookup,
 )
+from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
+from tz_ps_models.framework_guide import FrameworkGuide
+from tz_ps_models.group_look import GroupLook
 from tz_ps_models.grouped_values import (
+    MAXIMUM_EXPRESSIONS,
     TIME_KEY,
     Aggregate,
+    FilterCondition,
+    FilterMatch,
+    GroupedColumn,
     GroupedSeries,
     GroupedValues,
     GroupKey,
     GroupLimit,
+    NumberRow,
     OverTime,
     ReducedTime,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
+    build_value_query,
 )
 from tz_ps_models.job import (
     FailureReason,
@@ -109,6 +130,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
+from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure, OnceCharge
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -129,6 +151,7 @@ from tz_ps_models.network import (
     list_component_keys,
     list_input_parameters,
     list_output_parameters,
+    list_parameters_without_results,
     normalise_timesteps,
     parse_network_without_series,
 )
@@ -148,7 +171,9 @@ from tz_ps_models.network_import import (
     LocatedMessage,
     NetworkFileWarning,
     NetworkImport,
+    build_refusal_detail,
 )
+from tz_ps_models.network_map import MapLayer, NetworkMap
 from tz_ps_models.network_no_series import NetworkNoSeries, parse_network_no_series
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import (
@@ -173,9 +198,12 @@ from tz_ps_models.project import (
     validate_project_name,
 )
 from tz_ps_models.references import (
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     IncomingReference,
     Referrer,
     UnresolvedReference,
+    build_component_reference_rules,
     list_dependents,
     list_incoming_references,
     list_referrers,
@@ -195,18 +223,25 @@ from tz_ps_models.run import (
     RunView,
     StoredVersionInput,
 )
+from tz_ps_models.run_facts import (
+    OBJECTIVE_FACT,
+    SOLVE_SECONDS_FACT,
+    RunFact,
+    build_run_facts,
+)
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_method import (
+    HAS_RESULTS,
     MethodAvailability,
     MethodPrecondition,
+    MethodWarning,
     MethodWrites,
     RunMethod,
 )
 from tz_ps_models.run_result import (
+    DUALS_NOT_REPORTED,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
-    PF_MAX_ERROR,
-    PF_NOT_CONVERGED,
     RESULTS_RUN_ID,
     SOLVE_TIME,
     CellRow,
@@ -220,6 +255,7 @@ from tz_ps_models.run_result import (
     build_constraint_dual_key,
     build_constraint_slack_key,
     build_constraint_value_key,
+    build_fix_applied_key,
     build_global_constraint_not_applied_key,
     list_global_constraint_names,
 )
@@ -236,21 +272,30 @@ from tz_ps_models.run_values import (
     RunValuesQuery,
     RunValueTable,
 )
-from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warnings
+from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
+    WHOLE_AXIS,
     HeldSeries,
     SeriesAggregate,
     SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    SeriesSummary,
     SolvedSeriesFile,
+    TimestepWindow,
 )
-from tz_ps_models.snapshot_weightings import PartYearInvestment
+from tz_ps_models.snapshot_weightings import (
+    PartYearInvestment,
+    TimestepGaps,
+    UnscaledInvestment,
+    find_gaps,
+)
 from tz_ps_models.solve_options import (
     SolveOption,
+    SolveOptionChoice,
     SolveOptionCondition,
     SolveOptionGroup,
     SolveOptions,
@@ -268,6 +313,15 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.view import (
+    MAXIMUM_PANELS,
+    Display,
+    Panel,
+    PanelQuery,
+    View,
+    ViewContent,
+    ViewPreset,
+)
 from tz_ps_models.workflow import (
     WorkflowCopiedFrom,
     WorkflowKey,
@@ -290,6 +344,23 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "MAXIMUM_EXPRESSIONS",
+    "GroupedColumn",
+    "RunFact",
+    "build_run_facts",
+    "MAXIMUM_PANELS",
+    "Display",
+    "Panel",
+    "PanelQuery",
+    "ViewPreset",
+    "FrameworkGuide",
+    "GroupLook",
+    "MapLayer",
+    "NetworkMap",
+    "View",
+    "ViewContent",
+    "OBJECTIVE_FACT",
+    "SOLVE_SECONDS_FACT",
     "HELD_AS_CURVE",
     "HELD_AS_SERIES",
     "ExtendedFloat",
@@ -314,10 +385,13 @@ __all__ = [
     "normalise_timesteps",
     "build_document_with_constraints",
     "build_document_with_derived_values",
+    "build_refusal_detail",
+    "build_kept_derived_values",
     "build_column_document",
     "build_component_page_document",
     "build_results_only_document",
     "document_without_results",
+    "list_parameters_without_results",
     "list_component_keys",
     "list_input_parameters",
     "list_output_parameters",
@@ -330,6 +404,8 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "CarriedAsset",
+    "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -369,8 +445,10 @@ __all__ = [
     "FieldReference",
     "AttachedComponentRenameError",
     "GroupOrderError",
+    "UndeclarableFigureError",
     "Inconsistency",
     "InvalidComponentSelectionError",
+    "InvalidTimestepWindowError",
     "InvalidConstraintsError",
     "InvalidDerivedValuesError",
     "InvalidSnapshotWeightingsError",
@@ -380,6 +458,7 @@ __all__ = [
     "InvalidSolveParamsError",
     "SolveParamFailure",
     "SolveOption",
+    "SolveOptionChoice",
     "SolveOptionCondition",
     "SolveOptionGroup",
     "SolveOptions",
@@ -394,14 +473,27 @@ __all__ = [
     "UnknownAttributeError",
     "UnknownComponentTypeError",
     "PartYearInvestmentWarning",
+    "TimestepGapsWarning",
+    "UnscaledInvestmentWarning",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
+    "ConstraintCheckError",
+    "ConstraintError",
+    "ConstraintSyntaxError",
+    "DivisionByZeroError",
     "UnknownMethodError",
     "MethodNotApplicableError",
     "MethodAvailability",
+    "HAS_RESULTS",
     "MethodPrecondition",
+    "MethodWarning",
     "MethodWrites",
     "RunMethod",
+    "BuiltIn",
+    "COMPONENTS_PLACEHOLDER",
+    "MAX_FIGURE_ROWS",
+    "Measure",
+    "OnceCharge",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
@@ -421,7 +513,10 @@ __all__ = [
     "TypeVisibility",
     "IncomingReference",
     "ReferenceKind",
+    "ComponentReferenceRule",
+    "ComponentReferenceRules",
     "Referrer",
+    "build_component_reference_rules",
     "UnresolvedReference",
     "ReferenceStrength",
     "SeriesSupport",
@@ -454,8 +549,7 @@ __all__ = [
     "RecordResult",
     "OBJECTIVE",
     "OBJECTIVE_CONSTANT",
-    "PF_MAX_ERROR",
-    "PF_NOT_CONVERGED",
+    "DUALS_NOT_REPORTED",
     "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
@@ -468,14 +562,20 @@ __all__ = [
     "RunValuesQuery",
     "TIME_KEY",
     "Aggregate",
+    "Figure",
+    "FilterCondition",
+    "FilterMatch",
     "GroupedSeries",
+    "NumberRow",
     "GroupedValues",
     "GroupKey",
     "GroupLimit",
     "OverTime",
     "ReducedTime",
     "TimeWindow",
+    "ValueFilter",
     "ValueQuery",
+    "build_value_query",
     "RunValueTable",
     "COMPONENT_KEY",
     "COMPONENT_TYPE_KEY",
@@ -487,10 +587,10 @@ __all__ = [
     "GlobalConstraintResult",
     "Dimension",
     "build_constraint_binding_key",
-    "build_run_warnings",
     "build_constraint_dual_key",
     "build_constraint_slack_key",
     "build_constraint_value_key",
+    "build_fix_applied_key",
     "build_global_constraint_not_applied_key",
     "list_global_constraint_names",
     "SERIES_COLUMNS",
@@ -500,7 +600,10 @@ __all__ = [
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",
+    "SeriesSummary",
     "SolvedSeriesFile",
+    "TimestepWindow",
+    "WHOLE_AXIS",
     "ObjectKey",
     "Outcome",
     "Job",
@@ -522,7 +625,6 @@ __all__ = [
     "RunInput",
     "RunMeasurements",
     "RunWarning",
-    "RunWarningType",
     "RunTarget",
     "RunView",
     "HandoverInput",
@@ -545,4 +647,7 @@ __all__ = [
     "list_unresolved_references",
     "NegativeCapacity",
     "PartYearInvestment",
+    "TimestepGaps",
+    "UnscaledInvestment",
+    "find_gaps",
 ]

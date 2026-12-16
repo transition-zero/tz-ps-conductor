@@ -128,7 +128,7 @@ export const getImportNetworkUrl = (project: string,
  *
  * A missing project, a name the project already holds, and a format this
  * deployment cannot import are refused before the file is kept, and so is a
- * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+ * file over the server's size limit (`http_server.max_import_bytes`, 4 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
  */
@@ -192,7 +192,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * A missing project, a name the project already holds, and a format this
  * deployment cannot import are refused before the file is kept, and so is a
- * file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+ * file over the server's size limit (`http_server.max_import_bytes`, 4 GiB
  * by default). Each refusal keeps nothing.
  * @summary Upload a network file to import as a new network.
  */
@@ -237,9 +237,10 @@ export const getImport = async (id: string, options?: Parameters<typeof customFe
 
 
 export const getGetImportQueryKey = (id: string,) => {
-    return [
+    const queryKey = [
     `/imports/${id}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getImport>>, ErrorType<Error>>;
     }
 
 
@@ -258,7 +259,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> }
 }
 
 export type GetImportQueryResult = NonNullable<Awaited<ReturnType<typeof getImport>>>
@@ -281,7 +282,7 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
  * `phase` says whether it reads the file or saves the network. A succeeded import
@@ -298,7 +299,7 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
  * `phase` says whether it reads the file or saves the network. A succeeded import
@@ -309,7 +310,7 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
  * `phase` says whether it reads the file or saves the network. A succeeded import
@@ -320,11 +321,11 @@ export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TErr
 export function useGetImport<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> } {
 
   const queryOptions = getGetImportQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -349,7 +350,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetImportSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getImport>>>
@@ -366,7 +367,7 @@ export type GetImportSuspenseQueryError = ErrorType<Error>
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
  * `phase` says whether it reads the file or saves the network. A succeeded import
@@ -377,7 +378,7 @@ export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
  * `phase` says whether it reads the file or saves the network. A succeeded import
@@ -388,7 +389,7 @@ export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. While it runs,
  * `phase` says whether it reads the file or saves the network. A succeeded import
@@ -399,11 +400,11 @@ export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport
 export function useGetImportSuspense<TData = Awaited<ReturnType<typeof getImport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> } {
 
   const queryOptions = getGetImportSuspenseQueryOptions(id,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

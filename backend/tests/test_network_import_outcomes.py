@@ -31,6 +31,7 @@ from tz_ps_ports import LoadFailureReason, NetworkLoadError
 import tz_ps_conductor.network as network_module
 import tz_ps_conductor.network_imports as network_imports_module
 from tests.steps.network_file_uploads import read_upload
+from tests.support.job_submitters import RecordingJobSubmitter
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import (
     ENV_VAR,
@@ -98,6 +99,7 @@ def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
             store=store,
             staging=staging,  # type: ignore[arg-type]
             executor=SimpleNamespace(),
+            jobs=RecordingJobSubmitter(),
         )
 
     return build
@@ -277,6 +279,7 @@ def _build_real_imports(requests: _Requests) -> tuple[NetworkImports, ImportStag
         store=requests,  # type: ignore[arg-type]
         staging=staging,
         executor=SimpleNamespace(),
+        jobs=RecordingJobSubmitter(),
     )
     return imports, staging
 

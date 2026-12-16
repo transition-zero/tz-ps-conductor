@@ -20,13 +20,11 @@ from tz_ps_workflow import (
     LoopBody,
     LoopInput,
     Output,
-    StepOutputNotKeptError,
     StepOutputNotRecordedError,
     Var,
     Workflow,
     WorkflowRun,
 )
-from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -173,10 +171,13 @@ def test_with_a_pass_limit_of_3_the_loop_ends_not_converged_and_keeps_its_last_p
     steps = list_step_keys_and_statuses(run)
     assert steps[2:] == [
         ("raise-loop", StepStatus.NOT_CONVERGED),
+        ("raise-loop/1", StepStatus.INFEASIBLE),
         ("raise-loop/1/solve", StepStatus.INFEASIBLE),
         ("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/2", StepStatus.INFEASIBLE),
         ("raise-loop/2/solve", StepStatus.INFEASIBLE),
         ("raise-loop/2/raise", StepStatus.SUCCEEDED),
+        ("raise-loop/3", StepStatus.INFEASIBLE),
         ("raise-loop/3/solve", StepStatus.INFEASIBLE),
         ("raise-loop/3/raise", StepStatus.SUCCEEDED),
     ]
@@ -209,28 +210,25 @@ def test_the_solve_output_of_pass_2_reads_back_as_its_solve_result_with_its_deta
     assert _read_gas_and_status(output.network) == (50.0, NetworkStatus.INFEASIBLE)
 
 
-def test_the_output_of_a_load_is_not_kept_once_the_run_has_ended() -> None:
-    """Only a solve keeps its network once a run ends; decision 1 of
-    ``docs/specs/2026-11-03-workflow-step-previews-design.md``. The preview stays."""
+def test_the_output_of_a_load_reads_back_once_the_run_has_ended() -> None:
+    """Every step keeps its network until the sweep takes the run; decision 1 of
+    ``docs/specs/2026-11-03-workflow-step-previews-design.md``."""
     _save_short_of_supply()
 
     run = _run_raise_gas(max_passes=1)
 
-    with pytest.raises(StepOutputNotKeptError, match="only a solve"):
-        run.get_step_output("load")
+    assert isinstance(run.get_step_output("load"), Network)
     assert run.get_step_preview("load").tables != ()
 
 
-def test_a_discard_of_the_loop_leaves_the_network_of_the_solve_in_its_last_pass() -> None:
-    """A pass's handover keys start with the loop's own key, so a discard that went by that
-    key alone would take them. A loop records no output today, so the record here is written
-    by hand; a loop of #1436 that records one must not own the handovers its passes wrote."""
+def test_a_loop_whose_record_names_a_pass_s_handover_reads_that_pass_back() -> None:
+    """A pass's handover keys start with the loop's own key. A loop records no output today,
+    so the record here is written by hand; a loop of #1436 that records one must leave the
+    handovers its passes wrote where the passes read them."""
     _save_short_of_supply()
     run = _run_raise_gas(max_passes=2)
-    _write_record_naming(run, "raise-loop", _build_pass_handover_keys(run, pass_number=2))
 
-    outputs = StepOutputs(run.run_id, get_object_store(), output_types={"raise-loop": Network})
-    outputs.discard_networks("raise-loop")
+    _write_record_naming(run, "raise-loop", _build_pass_handover_keys(run, pass_number=2))
 
     output = run.get_step_output("raise-loop/2/solve")
     assert isinstance(output, SolveResult)

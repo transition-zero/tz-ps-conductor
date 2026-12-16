@@ -18,7 +18,7 @@ async function renderPager(
 		history: createMemoryHistory({ initialEntries: [location] }),
 	});
 	const rendered = renderWithQuery(<RouterProvider router={router} />);
-	await act(() => router.load());
+	await act(async () => router.load());
 	return rendered;
 }
 

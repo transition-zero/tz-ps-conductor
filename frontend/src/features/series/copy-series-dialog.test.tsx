@@ -39,6 +39,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -222,7 +223,7 @@ const meanOf = (panel: HTMLElement) =>
 	within(panel).getByText("Mean").nextElementSibling;
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| {
 				values?: Record<string, Record<string, Record<string, Float64Array>>>;
@@ -266,6 +267,14 @@ test("the tiles under Source are the source's own, whatever the fit makes of it"
 	});
 
 	// Assert
+	const tiles = within(dialog.getByText("Length").closest("dl") as HTMLElement);
+	expect(tiles.getAllByRole("term").map((each) => each.textContent)).toEqual([
+		"Length",
+		"Mean",
+		"Min",
+		"Max",
+		"NaN / ±∞",
+	]);
 	expect(dialog.getByText("Length").nextElementSibling).toHaveTextContent("3");
 	expect(dialog.getByText("Max").nextElementSibling).toHaveTextContent("6");
 });
@@ -311,7 +320,7 @@ test("a source with no unit says so in a whole message", async () => {
 	expect(await dialog.findByText("No unit into p.u.")).toBeVisible();
 });
 
-test("Copy stays off until the source field is read, and Retry reads it again", async () => {
+test("Copy stays off until the source field is read, and Try again reads it again", async () => {
 	// Arrange
 	let down = true;
 	server.use(
@@ -337,7 +346,7 @@ test("Copy stays off until the source field is read, and Retry reads it again", 
 	// Act
 	await user.click(dialog.getByRole("combobox", { name: "Network" }));
 	await user.click(await screen.findByRole("option", { name: /^iberia/ }));
-	const retry = await dialog.findByRole("button", { name: "Retry" });
+	const retry = await dialog.findByRole("button", { name: "Try again" });
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"The framework is not answering.",
 	);
@@ -377,7 +386,7 @@ test("a failed refresh of the cached series list takes Copy away, not just the p
 
 	// Act
 	failing = true;
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkSeriesIndexQueryKey("gb", "zonal", {
 				version: "v7",
@@ -412,7 +421,7 @@ test("a failed refresh of the source series takes its fit and Copy away, and a f
 
 	// Act
 	failing = true;
-	await act(() =>
+	await act(async () =>
 		Promise.allSettled(
 			queryClient
 				.getQueryCache()
@@ -456,7 +465,7 @@ test("a failed refresh of the source network takes its field and Copy away", asy
 
 	// Act
 	failing = true;
-	await act(() =>
+	await act(async () =>
 		Promise.allSettled(
 			queryClient
 				.getQueryCache()
@@ -563,7 +572,7 @@ const down = (detail: string) =>
 		{ status: 503, headers: { "content-type": "application/problem+json" } },
 	);
 
-test("a source network whose series list cannot be read says why, and Retry reads it again", async () => {
+test("a source network whose series list cannot be read says why, and Try again reads it again", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
@@ -579,7 +588,7 @@ test("a source network whose series list cannot be read says why, and Retry read
 	const alert = await dialog.findByRole("alert");
 	expect(alert).toHaveTextContent("The series list is not answering.");
 	failing = false;
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 
 	// Assert
 	await waitFor(() => expect(alert).not.toBeInTheDocument());
@@ -588,7 +597,7 @@ test("a source network whose series list cannot be read says why, and Retry read
 	).toHaveTextContent("Iberia wind");
 });
 
-test("a project whose network list cannot be read says why, and Retry offers the other networks", async () => {
+test("a project whose network list cannot be read says why, and Try again offers the other networks", async () => {
 	// Arrange
 	let failing = true;
 	server.use(
@@ -602,7 +611,7 @@ test("a project whose network list cannot be read says why, and Retry offers the
 	const alert = await dialog.findByRole("alert");
 	expect(alert).toHaveTextContent("The network list is not answering.");
 	failing = false;
-	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await user.click(within(alert).getByRole("button", { name: "Try again" }));
 	await waitFor(() => expect(alert).not.toBeInTheDocument());
 	await user.click(dialog.getByRole("combobox", { name: "Network" }));
 
@@ -610,7 +619,7 @@ test("a project whose network list cannot be read says why, and Retry offers the
 	expect(await screen.findByRole("option", { name: /^iberia/ })).toBeVisible();
 });
 
-test("a source series that cannot be read says why, and Retry reads it again", async () => {
+test("a source series that cannot be read says why, and Try again reads it again", async () => {
 	// Arrange
 	let failing = false;
 	server.use(
@@ -634,7 +643,9 @@ test("a source series that cannot be read says why, and Retry reads it again", a
 	const alert = await dialog.findByRole("alert");
 	expect(alert).toHaveTextContent("The series is not answering.");
 	failing = false;
-	await opened.user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await opened.user.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
 
 	// Assert
 	await waitFor(() => expect(alert).not.toBeInTheDocument());
@@ -766,6 +777,58 @@ test("a copy goes into the draft, and the panel shows it", async () => {
 		).toHaveFocus(),
 	);
 	expect(copied(await stored())).toEqual(ZONAL_VALUES.p_max_pu?.["Z1 gas"]);
+});
+
+const seriesEdits = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "series_edited");
+
+test("a copy stored in the draft sends series_edited with the cells it wrote", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Copy into the draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Copy/ })).toBeNull(),
+	);
+	expect(seriesEdits(track)).toEqual([
+		[
+			"series_edited",
+			{
+				via: "copy_from_component",
+				component_type: "generators",
+				attribute: "p_max_pu",
+				cells: HOURLY.length,
+			},
+		],
+	]);
+});
+
+test("Add series sends series_edited as an add of a whole series", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	const { panel } = await openPanel("Z3 solar");
+
+	// Assert
+	await within(panel).findByRole("grid");
+	await waitFor(() =>
+		expect(seriesEdits(track)).toEqual([
+			[
+				"series_edited",
+				{
+					via: "add",
+					component_type: "generators",
+					attribute: "p_max_pu",
+					cells: HOURLY.length,
+				},
+			],
+		]),
+	);
 });
 
 test("another attribute of the component can be copied in", async () => {
@@ -915,7 +978,7 @@ test("a refused copy leaves the Undo of an edit made after it on another series,
 	);
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(await stored()).toBeUndefined();
 });
 
@@ -994,7 +1057,7 @@ test("after a refused copy, a cell edit to the series and an unrelated edit are 
 	await waitFor(() => expect(meanOf(panel)).toHaveTextContent("0.557"));
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		screen.queryByRole("button", { name: "Undo last edit" }),
 	).not.toBeInTheDocument();

@@ -42,7 +42,7 @@ Feature: Changing per-timestep series with a JSON body
     Then the API answers 200
     When network "baseline" of "acme" is fetched
     Then the API answers 200
-    And the network reports status "not_run" and no metadata
+    And the network reports status "not_run" and no metadata from a solve
 
   Scenario: An upload naming a component the network has not got is refused
     Given a running API against an empty warehouse

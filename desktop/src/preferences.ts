@@ -1,15 +1,22 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { Rectangle } from "electron";
+import { isStartStage, type StartStage } from "./product-tips.ts";
 import {
 	channelOf,
 	isUpdateChannel,
 	type UpdateChannel,
 } from "./release-channels.ts";
 
+const REFUSED_KEPT = 10;
+
 interface Stored {
 	updateChannel?: UpdateChannel;
 	productTips?: boolean;
-	productTipsNoticeShown?: boolean;
+	welcomeShown?: boolean;
+	refusedUpdates?: string[];
+	mainWindow?: Rectangle;
+	lastStartFailure?: StartStage;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -52,12 +59,41 @@ export class Preferences {
 		this.#write({ productTips });
 	}
 
-	get productTipsNoticeShown(): boolean {
-		return this.#stored.productTipsNoticeShown ?? false;
+	get welcomeShown(): boolean {
+		return this.#stored.welcomeShown ?? false;
 	}
 
-	set productTipsNoticeShown(productTipsNoticeShown: boolean) {
-		this.#write({ productTipsNoticeShown });
+	set welcomeShown(welcomeShown: boolean) {
+		this.#write({ welcomeShown });
+	}
+
+	get mainWindow(): Rectangle | undefined {
+		return this.#stored.mainWindow;
+	}
+
+	set mainWindow(mainWindow: Rectangle) {
+		this.#write({ mainWindow });
+	}
+
+	/** Set when the app gave up starting, until a start succeeds. */
+	get lastStartFailure(): StartStage | undefined {
+		return this.#stored.lastStartFailure;
+	}
+
+	set lastStartFailure(lastStartFailure: StartStage | undefined) {
+		this.#write({ lastStartFailure });
+	}
+
+	get refusedUpdates(): readonly string[] {
+		return this.#stored.refusedUpdates ?? [];
+	}
+
+	/** Keeps the latest few, which is all a check can still be offered. */
+	refuseUpdate(version: string): void {
+		const kept = this.refusedUpdates.filter((refused) => refused !== version);
+		this.#write({
+			refusedUpdates: [...kept, version].slice(-REFUSED_KEPT),
+		});
 	}
 
 	#write(change: Stored): void {
@@ -81,8 +117,23 @@ function read(file: string): Stored {
 	if (typeof value.productTips === "boolean") {
 		stored.productTips = value.productTips;
 	}
-	if (typeof value.productTipsNoticeShown === "boolean") {
-		stored.productTipsNoticeShown = value.productTipsNoticeShown;
+	if (typeof value.welcomeShown === "boolean") {
+		stored.welcomeShown = value.welcomeShown;
+	}
+	if (
+		Array.isArray(value.refusedUpdates) &&
+		value.refusedUpdates.every((refused) => typeof refused === "string")
+	) {
+		stored.refusedUpdates = value.refusedUpdates;
+	}
+	if (isStartStage(value.lastStartFailure)) {
+		stored.lastStartFailure = value.lastStartFailure;
+	}
+	const window = value.mainWindow as Record<string, unknown> | undefined;
+	if (
+		["x", "y", "width", "height"].every((key) => Number.isFinite(window?.[key]))
+	) {
+		stored.mainWindow = window as unknown as Rectangle;
 	}
 	return stored;
 }

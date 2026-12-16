@@ -117,21 +117,22 @@ def list_name_spans(
     project: str,
     network: str | None = None,
 ) -> list[RunNameSpan]:
-    """Every name, and the window of submission times, whose runs ``find_current_key``
-    brings to ``project`` and ``network`` now; the project's runs, whatever their
-    network, when ``network`` is None. Walks the timeline backwards: a rename into a
-    tracked name adds its source, bounded above by the rename, and a rename out of one
-    bounds it below."""
+    """Every name, and the window of submission times, whose runs belong to what holds
+    ``project`` and ``network`` now; the project's runs, whatever their network, when
+    ``network`` is None. Walks the timeline backwards: a rename out of a tracked name
+    bounds it below, and so does a rename into one, which also adds its source, bounded
+    above by the rename. A rename's target was free, so a run under it before the rename
+    belongs to something deleted, though ``find_current_key`` still answers that name."""
     tracked: list[tuple[_Name, datetime | None]] = [(_Name(project, network), None)]
     spans: list[RunNameSpan] = []
     for rename in reversed(_build_timeline(project_aliases, network_aliases)):
         still: list[tuple[_Name, datetime | None]] = []
         for name, before in tracked:
-            if rename.find_moved(name) is not None:
+            source = rename.find_source(name)
+            if rename.find_moved(name) is not None or source is not None:
                 spans.append(_build_span(name, rename.renamed_at, before))
             else:
                 still.append((name, before))
-            source = rename.find_source(name)
             if source is not None:
                 still.append((source, rename.renamed_at))
         tracked = still

@@ -29,9 +29,11 @@ export function HomePage() {
 				<PageHeaderTitle>{t`Home`}</PageHeaderTitle>
 				<PageHeaderActions>
 					<NewNetworkButton
+						size="lg"
 						canCopy={networks !== undefined && networks.total > 0}
 					/>
 					<Button
+						size="lg"
 						variant="outline"
 						className="bg-card"
 						onClick={() => useNewProject.setState({ open: true })}
@@ -41,7 +43,7 @@ export function HomePage() {
 					</Button>
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="mx-auto flex max-w-310 flex-col gap-10 px-4 pb-8">
+			<div className="mx-auto flex max-w-310 flex-col gap-10 px-4 pt-4 pb-8">
 				{firstVisit ? (
 					<StartCards
 						onImport={() => openNewNetwork("import")}

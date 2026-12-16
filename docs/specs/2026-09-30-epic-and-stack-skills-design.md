@@ -1,6 +1,6 @@
 # Epic and Stack Skills Design
 
-2026-09-30 · James Dunkerley
+2026-09-30 · `@jdunkerley`
 
 Two repo skills turn the team's epic process into commands anyone can run.
 

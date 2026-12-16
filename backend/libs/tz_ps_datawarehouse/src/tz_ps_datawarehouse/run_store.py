@@ -19,6 +19,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    NetworkKey,
     Outcome,
     RecordResult,
     Run,
@@ -254,6 +255,24 @@ class RunStore(Protocol):
         """
         ...
 
+    def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]:
+        """The newest run inside each network's spans, paired with its most recent
+        attempt. A network whose spans hold no run is left out, and so is one given no
+        span.
+
+        An implementer must answer a whole page of networks in a number of queries that
+        its own bound-value limit decides, never one for each network: a listing of
+        networks asks this once for its page, and the client polls that listing.
+
+        The caller owns the names. A run carries the project and network it was submitted
+        under, and a rename frees that name for another network, so only the spans say
+        which network a run belongs to. Two networks' spans must hold no run in common:
+        an implementer gives such a run to one of them alone, and which one is undefined.
+        """
+        ...
+
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list_jobs(self, run_id: str | None = None) -> list[Job]:
@@ -356,6 +375,10 @@ class AsyncRunStore(Protocol):
         limit: int,
         attempt: JobAttempt | None = None,
     ) -> RunLog: ...
+
+    async def read_latest_runs(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> dict[NetworkKey, RunView]: ...
 
     async def list_jobs(self, run_id: str | None = None) -> list[Job]: ...
 

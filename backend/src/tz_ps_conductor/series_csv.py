@@ -5,13 +5,13 @@ unchanged. DuckDB writes the values as text, so none becomes a Python float."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from tz_ps_models import VersionId
 
-from tz_ps_conductor.series_patch import _apply_limits
+from tz_ps_conductor.series_patch import open_limited_connection
 from tz_ps_conductor.series_read import NetworkSeriesRead
 
 if TYPE_CHECKING:
@@ -115,13 +115,11 @@ class WideSeriesCsv:
     def version_id(self) -> VersionId:
         return self.read.version_id
 
-    def iterate_csv(self) -> Iterator[bytes]:
+    def iterate_csv(self) -> Generator[bytes]:
         """The whole file, one block of rows to a chunk. The first query runs before the
         first chunk is yielded, so taking that chunk is what surfaces a failing query."""
-        import duckdb
-
         try:
-            with duckdb.connect() as connection:
+            with open_limited_connection(self.read.staging.limits) as connection:
                 columns = _create_columns(
                     connection, self.read, self.component_names, self.keeps_empty_columns
                 )
@@ -156,7 +154,6 @@ def _create_columns(
 ) -> tuple[str, ...]:
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
-    _apply_limits(connection, read.staging.limits)
     connection.execute(f"SET threads = {_THREADS}")
     # Each block reads the staged parquet again, and DuckDB's cache of it would hold the
     # whole file outside the memory limit: about 280 MB on 17 million values.

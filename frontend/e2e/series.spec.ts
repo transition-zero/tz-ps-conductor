@@ -172,10 +172,26 @@ const csvOf = (values: readonly number[]) =>
 const cellOf = (scope: Locator | Page, row: string, column: string) =>
 	scope.locator(`[row-id="${row}"] [col-id="${column}"]`);
 
+async function nameContains(page: Page, text: string) {
+	await page.getByRole("button", { name: "Add filter" }).click();
+	await page.getByRole("menuitem", { name: "Name contains" }).click();
+	await page.getByRole("textbox", { name: "Name contains" }).fill(text);
+}
+
 const chipOf = (page: Page, component: string) =>
 	cellOf(page, component, "p_max_pu").getByRole("button", {
 		name: /^Series · [\d,]+ steps$/,
 	});
+
+// A component the draft adds is known to the grid by its create's id until it is saved.
+async function addedChipOf(page: Page, component: string) {
+	const row = await page
+		.locator('[col-id="name"]')
+		.getByTitle(component, { exact: true })
+		.locator("xpath=ancestor::*[@row-id][1]")
+		.getAttribute("row-id");
+	return chipOf(page, row ?? component);
+}
 
 const panelOf = (page: Page, component: string) =>
 	page.getByRole("region", { name: component });
@@ -284,7 +300,9 @@ async function copyInto(dialog: Locator) {
 }
 
 async function removeSeries(page: Page, panel: Locator, component: string) {
-	await panel.getByRole("button", { name: "Remove", exact: true }).click();
+	await panel
+		.getByRole("button", { name: "Remove series", exact: true })
+		.click();
 	const confirm = page.getByRole("dialog", {
 		name: `Remove the p_max_pu series of ${component}?`,
 	});
@@ -381,15 +399,17 @@ async function loadCsv(
 	return dialog;
 }
 
-async function addInPanel(page: Page, name: string, bus: string) {
+// The network's only bus fills the required `bus` by itself.
+async function addInPanel(page: Page, name: string, onlyBus: string) {
 	await page
 		.getByRole("button", { name: "More ways to add generators" })
 		.click();
 	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
 	const form = page.getByRole("form", { name: "Add generators" });
 	await form.getByRole("textbox", { name: "Name" }).fill(name);
-	await form.getByRole("combobox", { name: /^bus\b/ }).fill(bus);
-	await page.getByRole("option", { name: bus, exact: true }).click();
+	await expect(form.getByRole("combobox", { name: /^bus\b/ })).toHaveValue(
+		onlyBus,
+	);
 	return form;
 }
 
@@ -555,7 +575,7 @@ test("from the keyboard, arrowing onto a series previews it, Enter opens its pan
 		cellOf(page, "Z2 wind", "p_max_pu"),
 	);
 	const card = hoverCard(page);
-	await expect(cardStat(card, "Peak")).toHaveText("1");
+	await expect(cardStat(card, "Range")).toHaveText("0 – 1");
 	await expectAccessible(page, card);
 	await page.keyboard.press("Enter");
 	const panel = panelOf(page, "Z2 wind");
@@ -585,6 +605,30 @@ test("from the keyboard, arrowing onto a series previews it, Enter opens its pan
 	await expect(panel).toBeHidden();
 	await expect(cellOf(page, "Z2 wind", "p_max_pu")).toBeFocused();
 	await expectStored(page, DRAFT_OF_ONE);
+});
+
+test("a preview arrowed onto opens its panel from its title", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	await expect(chipOf(page, "Z2 wind")).toBeVisible();
+	await cellOf(page, "Z2 wind", "name").click();
+	await pressUntilFocused(
+		page,
+		"ArrowRight",
+		cellOf(page, "Z2 wind", "p_max_pu"),
+	);
+	const card = hoverCard(page);
+	await expect(cardStat(card, "Range")).toHaveText("0 – 1");
+
+	// Act
+	await card.getByRole("button", { name: "Z2 wind" }).click();
+
+	// Assert
+	await expect(panelOf(page, "Z2 wind")).toBeVisible();
 });
 
 test("Load CSV by its button fits a file into the draft, which is saved and reads back after a reload", async ({
@@ -680,10 +724,10 @@ test("a component added in the panel with a loaded series is saved in one versio
 		"Load CSV for Availability",
 	);
 	await loadInto(dialog, "Load into the form");
-	await expect(add.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(add.getByText("24 steps", { exact: true })).toBeVisible();
 	await expectAccessible(page, add);
 	await add.getByRole("button", { name: "Add to draft" }).click();
-	await expect(chipOf(page, "Z3 wind")).toBeVisible();
+	await expect(await addedChipOf(page, "Z3 wind")).toBeVisible();
 	await saveVersion(page, request, api);
 	await page.reload();
 
@@ -702,10 +746,10 @@ test("Duplicate carries the source's series into the draft, and the copy reads b
 
 	// Act
 	const copy = await duplicate(page, "Z2 wind");
-	await expect(copy.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(copy.getByText("24 steps", { exact: true })).toBeVisible();
 	await expect(copy.getByText("Copied from Z2 wind")).toBeVisible();
 	await copy.getByRole("button", { name: "Add to draft" }).click();
-	await expect(chipOf(page, "Z2 wind 2")).toBeVisible();
+	await expect(await addedChipOf(page, "Z2 wind 2")).toBeVisible();
 	await saveVersion(page, request, api);
 	await page.reload();
 
@@ -764,19 +808,19 @@ async function patchSeries(
 }
 
 const reapplyButton = (dialog: Locator) =>
-	dialog.getByRole("button", { name: /^Re-apply on v\d+$/ });
+	dialog.getByRole("button", { name: /^Move to v\d+$/ });
 
 async function openReapply(page: Page, components: readonly string[]) {
 	await page
-		.getByRole("region", { name: "Stale draft" })
-		.getByRole("button", { name: /^Re-apply on v\d+…$/ })
+		.getByRole("region", { name: "Draft behind" })
+		.getByRole("button", { name: /^Move changes to v\d+…$/ })
 		.click();
 	const dialog = page.getByRole("dialog", {
-		name: /^Re-apply your changes on v/,
+		name: /^Move your changes to v/,
 	});
 	const choice = (component: string, side: "Keep" | "Drop") =>
 		dialog
-			.getByRole("list", { name: "Series to re-apply" })
+			.getByRole("list", { name: "Series to move" })
 			.getByRole("listitem")
 			.filter({ hasText: component })
 			.getByRole("button", { name: `${side} p_max_pu of ${component}` });
@@ -800,10 +844,10 @@ async function openReapply(page: Page, components: readonly string[]) {
 async function reapply(page: Page, dialog: Locator) {
 	await expect(reapplyButton(dialog)).toBeEnabled();
 	await reapplyButton(dialog).click();
-	await expect(page.getByText(/^Re-applied on v\d+$/)).toBeVisible();
+	await expect(page.getByText(/^Moved to v\d+$/)).toBeVisible();
 }
 
-test("of two series a newer version changed, Re-apply waits for a choice on each, keeps the edit to one over the newer values and drops the other", async ({
+test("of two series a newer version changed, moving the changes waits for a choice on each, keeps the edit to one over the newer values and drops the other", async ({
 	page,
 	request,
 }) => {
@@ -843,7 +887,7 @@ test("of two series a newer version changed, Re-apply waits for a choice on each
 	await expectSaved(request, api, "Z1 gas", NEWER_GAS);
 });
 
-test("of two series a newer version changed, Re-apply drops the edit to one so its newer values stay, and keeps the other with the draft's other change", async ({
+test("of two series a newer version changed, moving the changes drops the edit to one so its newer values stay, and keeps the other with the draft's other change", async ({
 	page,
 	request,
 }) => {
@@ -995,7 +1039,7 @@ const sheetOf = (
 		),
 	].join("\n");
 
-test("Open in editor in the series panel opens the full page on its attribute and component", async ({
+test("Open in the series panel opens the full page on its attribute and component", async ({
 	page,
 	request,
 }) => {
@@ -1005,7 +1049,7 @@ test("Open in editor in the series panel opens the full page on its attribute an
 	const panel = await openPanel(page, "Z2 wind");
 
 	// Act
-	await panel.getByRole("link", { name: "Open in editor" }).click();
+	await panel.getByRole("link", { name: "Open" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(
@@ -1014,9 +1058,7 @@ test("Open in editor in the series panel opens the full page on its attribute an
 			url.searchParams.get("attribute") === "p_max_pu" &&
 			url.searchParams.get("name") === "Z2 wind",
 	);
-	await expect(
-		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–1 of 1")).toBeVisible();
 	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
 	await expect(pageCell(page, 0, "Z1 gas")).toHaveCount(0);
 });
@@ -1039,9 +1081,7 @@ test("the column header's series count opens the full page on that attribute", a
 			url.searchParams.get("attribute") === "p_max_pu" &&
 			!url.searchParams.has("name"),
 	);
-	await expect(
-		page.getByText("Generators 1 to 2 of 2 · 1 holds a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–2 of 2")).toBeVisible();
 	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
 });
 
@@ -1122,22 +1162,16 @@ test("the full page shows 8 components at a time, pages to the rest, and its nam
 	await openSeriesPage(page, base);
 
 	// Act
-	await expect(
-		page.getByText("Generators 1 to 8 of 11 · 10 hold a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–8 of 11")).toBeVisible();
 	await expect(pageCell(page, 0, "Z3 wind 9")).toHaveCount(0);
 	await page.getByRole("button", { name: "Next page" }).click();
-	await expect(
-		page.getByText("Generators 9 to 11 of 11 · 10 hold a series"),
-	).toBeVisible();
+	await expect(page.getByText("9–11 of 11")).toBeVisible();
 	await expect(pageCell(page, 1, "Z3 wind 9")).toHaveText(String(WIND[1]));
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveCount(0);
-	await page.getByRole("searchbox", { name: "Name" }).fill("Z2");
+	await nameContains(page, "Z2");
 
 	// Assert
-	await expect(
-		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–1 of 1")).toBeVisible();
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveText(String(WIND[1]));
 	await expect(pageCell(page, 1, "Z3 wind 9")).toHaveCount(0);
 });
@@ -1200,10 +1234,8 @@ test("a value typed into one series and a column dropped into another on the ful
 
 	// Act
 	await typePageValue(page, 2, "Z1 gas", "0.3");
-	await page.getByRole("searchbox", { name: "Name" }).fill("Z2 wind");
-	await expect(
-		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
-	).toBeVisible();
+	await nameContains(page, "Z2 wind");
+	await expect(page.getByText("1–1 of 1")).toBeVisible();
 	const drop = await dragOver(
 		page.getByRole("main"),
 		"wind.csv",

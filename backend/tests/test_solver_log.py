@@ -129,10 +129,10 @@ def test_a_real_solve_stores_the_solvers_own_output(
     # Assert
     assert run.get_status() is JobStatus.SUCCEEDED, run.find_outcome()
     lines = runner.runs.read_log(run.run_id, limit=1000).lines
-    solver_texts = [line.text for line in lines if line.source is LogSource.SOLVER]
+    solver_texts = [line.text for line in lines if line.source == LogSource.SOLVER]
     assert any(text.startswith("Coefficient ranges") for text in solver_texts)
     assert any(text.startswith("Model status") for text in solver_texts)
     assert any(
-        line.source is LogSource.LINOPY and "Solve problem using Highs solver" in line.text
+        line.source == "linopy" and "Solve problem using Highs solver" in line.text
         for line in lines
     )

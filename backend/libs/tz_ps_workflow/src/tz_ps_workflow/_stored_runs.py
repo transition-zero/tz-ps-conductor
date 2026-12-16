@@ -3,7 +3,7 @@ from __future__ import annotations
 import types
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final, cast
+from typing import cast
 
 from tz_ps_models import WorkflowRunRecord
 from tz_ps_ports import ObjectStore
@@ -18,15 +18,10 @@ from tz_ps_workflow._module_parser import parse_stored_text
 from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._run_values import parse_run_values
-from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_outputs import OutputTypes, StepOutputs
 from tz_ps_workflow._stored_code import read_module_text
 from tz_ps_workflow._types import get_return_type
-
-# A run stored before the package was renamed imports its old name. Its hash is of the
-# stored text, so the line is rewritten after the hash check and before anything parses or
-# runs the text.
-_OLD_NETWORK_IMPORT: Final = "\nfrom tz_ps_composer import Network\n"
-_NETWORK_IMPORT: Final = "\nfrom tz_ps_conductor import Network\n"
+from tz_ps_workflow._validation import build_loop_types
 
 
 @dataclass(frozen=True)
@@ -40,8 +35,11 @@ class StoredRun:
     values: dict[str, object]
     solve_params: SolveParamsByFramework
 
-    def build_outputs(self, object_store: ObjectStore) -> StepOutputs:
-        return StepOutputs(self.record.run_id, object_store, build_output_types(self.graph))
+    def build_outputs(
+        self, object_store: ObjectStore, read_recording_run_id: Callable[[str], str] | None
+    ) -> StepOutputs:
+        output_types = build_output_types(self.graph)
+        return StepOutputs(self.record.run_id, object_store, output_types, read_recording_run_id)
 
     def load_entry_function(self) -> Callable[..., object]:
         return load_entry_function(self.graph, self.text)
@@ -52,9 +50,8 @@ class StoredRun:
 
 def load_stored_run(record: WorkflowRunRecord, object_store: ObjectStore) -> StoredRun:
     """Accepts the stored module only when it is the exact text that the generator writes for
-    its graph, in either call form, with the old import line rewritten, so no other Python from
-    storage runs. Raises StoredModuleNotFoundError, StoredModuleChangedError or
-    NotGeneratedCodeError."""
+    its graph, in either call form, so no other Python from storage runs. Raises
+    StoredModuleNotFoundError, StoredModuleChangedError or NotGeneratedCodeError."""
     code = _load_stored_code(record, object_store)
     values = parse_run_values(code.graph, record.request.values)
     return StoredRun(record, code.graph, code.text, values, record.request.solve_params)
@@ -83,12 +80,13 @@ class _StoredCode:
 
 def _load_stored_code(record: WorkflowRunRecord, object_store: ObjectStore) -> _StoredCode:
     text = read_module_text(object_store, record.request.code_hash)
-    runnable = text.replace(_OLD_NETWORK_IMPORT, _NETWORK_IMPORT, 1)
-    return _StoredCode(runnable, parse_stored_text(runnable))
+    return _StoredCode(text, parse_stored_text(text))
 
 
-def build_output_types(graph: WorkflowGraph) -> dict[str, object]:
-    return {step.step_id: get_return_type(step.function) for step in list_step_calls(graph)}
+def build_output_types(graph: WorkflowGraph) -> OutputTypes:
+    loop_types = build_loop_types(graph)
+    steps = {step.step_id: get_return_type(step.function) for step in list_step_calls(graph)}
+    return OutputTypes({**steps, **loop_types.outputs}, loop_types.passed)
 
 
 def list_step_calls(graph: WorkflowGraph) -> list[StepCall]:

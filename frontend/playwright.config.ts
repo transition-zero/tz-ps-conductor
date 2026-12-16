@@ -7,7 +7,7 @@ const api = "http://127.0.0.1:8765";
 const url = "http://127.0.0.1:4173";
 // shortcut: the warehouse outlives the run and is wiped by the next one; clean it up
 // after the run if a leftover folder ever matters.
-const warehouse = join(tmpdir(), "tz-ps-composer-next-e2e");
+const warehouse = join(tmpdir(), "tz-ps-conductor-next-e2e");
 
 export default defineConfig({
 	testDir: "./e2e",
@@ -19,6 +19,16 @@ export default defineConfig({
 		...devices["Desktop Chrome"],
 		baseURL: url,
 		trace: "retain-on-failure",
+		// Keeps the welcome dialog from opening over every page.
+		storageState: {
+			cookies: [],
+			origins: [
+				{
+					origin: url,
+					localStorage: [{ name: "conductor.welcome-seen", value: "true" }],
+				},
+			],
+		},
 	},
 	// shortcut: Playwright refuses a port that already answers, so a second run fails
 	// rather than wiping a running warehouse, but only once the first backend answers.

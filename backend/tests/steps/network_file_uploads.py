@@ -29,13 +29,13 @@ from tests.steps.api_client import (
     networks_url,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.support.job_submitters import RecordingJobSubmitter
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_conductor import Network, NetworkImports, Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_evaluation_lock,
     get_import_executor,
     get_import_staging_space,
     get_import_store,
@@ -53,7 +53,11 @@ UNNAMED_ROW_FILE = "unnamed-row.nc"
 NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere"}
 INVALID_VALUE_TYPE = "network-file-value-left-out"
 IMPORT_PROBLEM_REMEDY = "Correct the value in the file, then import it again."
-TIME_AXIS_REMEDY = "Write the file's time axis as one flat list of timesteps, then import it again."
+INVESTMENT_PERIODS_REMEDY = (
+    "Write them as one flat list of timesteps, which drops the investment periods, then "
+    "import the file again. Conductor does not yet solve PyPSA models with more than one "
+    "investment period."
+)
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed", "cancelled")
@@ -203,28 +207,33 @@ _BROKEN = {"name": "broken", "expression": "sum(Foo.p_nom) <= 5"}
 
 def _build_with_constraints(constraints: object) -> pypsa.Network:
     network = _build_two_generators()
-    network.meta["composer"] = {"constraints": constraints}
+    network.meta["conductor"] = {"constraints": constraints}
     return network
 
 
-def _build_with_both_meta_keys() -> pypsa.Network:
+def _build_with_conductor_list() -> pypsa.Network:
     network = _build_two_generators()
-    network.meta["conductor"] = {"constraints": [_CAP]}
-    network.meta["composer"] = {"constraints": [_SHARE]}
+    network.meta["conductor"] = [_CAP]
     return network
 
 
-def _build_with_composer_list() -> pypsa.Network:
-    network = _build_two_generators()
-    network.meta["composer"] = [_CAP]
+def _build_solved_network() -> pypsa.Network:
+    """Solved by HiGHS here: the import reads a file as solved only when it holds an
+    output a solve wrote, so a hand-written number would not do."""
+    network = pypsa.Network(name="solved")
+    network.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", "b0")
+    network.add("Load", "demand", bus="b0", p_set=[10.0, 20.0, 15.0])
+    network.add("Generator", "g0", bus="b0", p_nom=100.0, marginal_cost=7.0)
+    network.optimize(solver_name="highs")
     return network
 
 
 _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
+    "solved-network.nc": _build_solved_network,
     "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
-    "constraints-under-both-keys.nc": _build_with_both_meta_keys,
     "null-constraints.nc": lambda: _build_with_constraints(None),
-    "composer-not-an-object.nc": _build_with_composer_list,
+    "conductor-not-an-object.nc": _build_with_conductor_list,
     "constraints-repeated-in-case.nc": lambda: _build_with_constraints(
         [_CAP, {**_SHARE, "name": "CAP"}]
     ),
@@ -520,12 +529,11 @@ def _() -> None:
 def _(held_imports: HeldImports) -> None:
     (import_id,) = held_imports.import_ids
     imports = NetworkImports(
-        projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-        ),
+        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
         store=get_import_store(),
         staging=get_import_staging_space(),
         executor=held_imports,
+        jobs=RecordingJobSubmitter(),
     )
     assert imports.read_staged_file(import_id) is None
     imports.save_read_network(import_id)
@@ -744,13 +752,18 @@ def _(lifecycle_context: LifecycleContext, locations: str) -> None:
     assert [build_location(problem) for problem in problems] == locations.split(", "), problems
 
 
-@then(parsers.parse('every problem says "{diagnosis}" and then how to write the time axis'))
+@then(
+    parsers.parse(
+        'every problem says "{diagnosis}" and then that flattening drops the investment '
+        "periods, which Conductor does not yet solve"
+    )
+)
 def _(lifecycle_context: LifecycleContext, diagnosis: str) -> None:
     problems = _body(lifecycle_context)["problems"]
     assert problems, problems
     for problem in problems:
         assert diagnosis in problem["message"], problem
-        assert problem["message"].endswith(TIME_AXIS_REMEDY), problem
+        assert problem["message"].endswith(INVESTMENT_PERIODS_REMEDY), problem
 
 
 @then(parsers.parse('every problem says "{diagnosis}" and then what to do next'))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import sys
 from pathlib import Path
 from typing import BinaryIO
@@ -7,9 +8,6 @@ from typing import BinaryIO
 from tz_ps_conductor.errors import StorageRootInUseError
 
 LOCK_FILENAME = "conductor.lock"
-# A backend from before the rename to Conductor takes only this one, so a new backend takes
-# both, in this order, and the two exclude each other whichever starts first.
-_FORMER_LOCK_FILENAME = "composer.lock"
 
 if sys.platform == "win32":
     import msvcrt
@@ -26,20 +24,38 @@ else:
 
 class RootLock:
     """Held by an OS lock on an open file, never by the file existing, so the OS releases
-    it however the process ends, a crash included. A pid file would outlive a crash."""
+    it however the process ends, a crash included. A pid file would outlive a crash.
+
+    The file's text is the executor id its holder wrote. ``stop`` empties it, so a new
+    holder reads an id only when the holder before it ended without its stop."""
 
     def __init__(self, root: Path, state_path: Path) -> None:
         state_path.mkdir(parents=True, exist_ok=True)
-        self._files = [_open_locked(root, state_path / LOCK_FILENAME)]
-        try:
-            self._files.append(_open_locked(root, state_path / _FORMER_LOCK_FILENAME))
-        except BaseException:
-            self.stop()
-            raise
+        self._file = _open_locked(root, state_path / LOCK_FILENAME)
+        self._unstopped_executor_id = _read_executor_id(self._file)
+        self._has_written = False
+
+    def find_unstopped_executor_id(self) -> str | None:
+        return self._unstopped_executor_id
+
+    def write_executor_id(self, executor_id: str) -> None:
+        self._has_written = True
+        self._file.truncate(0)
+        self._file.write(executor_id.encode())
+        self._file.flush()
 
     def stop(self) -> None:
-        for lock_file in self._files:
-            lock_file.close()
+        # Only its own id: a holder that wrote none, such as ``seed``, leaves the id of an
+        # earlier holder for the next server to read.
+        if self._has_written and not self._file.closed:
+            with contextlib.suppress(OSError):
+                self._file.truncate(0)
+        self._file.close()
+
+
+def _read_executor_id(lock_file: BinaryIO) -> str | None:
+    lock_file.seek(0)
+    return lock_file.read().decode(errors="replace").strip() or None
 
 
 def _open_locked(root: Path, path: Path) -> BinaryIO:

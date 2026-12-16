@@ -64,9 +64,9 @@ export interface DerivedValueResults {
   timesteps: string[];
   /** In the order the network lists them. */
   derived_values: DerivedValueResult[];
-  /** Read for a run, the measures its framework declares that its version does not hold yet, which the measures backfill is still to compute; a derived value reading one finds no rows of it until then. Empty when read for a network's version. */
+  /** The measures the version's framework declares that the version does not hold yet, which the measures job is still to compute; a derived value reading one finds no rows of it until then. */
   measures_computing: string[];
-  /** Read for a run, as `RunMeasures.measures_unavailable` says. Empty when read for a network's version. */
+  /** The measures the version does not hold that the measures job could not work out, and will not try again until the server restarts, or a release changes how measures are worked out. */
   measures_unavailable: UnavailableMeasure[];
   /** Whether the version's components times its timesteps is within `http_server.live_evaluation_max_values` and its components within `http_server.live_evaluation_max_components`, so a client may work out a draft on each pause in typing. */
   is_live: boolean;

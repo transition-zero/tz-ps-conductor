@@ -1,36 +1,47 @@
 """``Project.create``/``get``/``list_projects`` use the shared warehouse
 and staging space. A caller with its own goes through
-``Project.build_factory(warehouse, staging_space, evaluation_lock)``."""
+``Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads,
+read_limits)``."""
 
 from __future__ import annotations
 
+import logging
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, suppress
-from dataclasses import dataclass, replace
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
+    AggregateCells,
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
+    ReadCells,
     SeriesChange,
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
     StepSave,
     TimestepsChange,
     VersionConflictError,
+    VersionNotFoundError,
     Warehouse,
+    build_held_aggregate_reader,
 )
+from tz_ps_expression_sql import AggregatePlan
+from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
+    WHOLE_AXIS,
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     ConstraintCheck,
     ConstraintProblem,
@@ -38,9 +49,12 @@ from tz_ps_models import (
     CustomConstraint,
     DerivedValue,
     DerivedValueResults,
+    DivisionByZeroError,
     ExpressionMode,
+    ExtendedFloat,
     FloatArray,
     GroupedValues,
+    InvalidConstraintsError,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -53,6 +67,7 @@ from tz_ps_models import (
     NetworkVersion,
     PartYearInvestment,
     PartYearInvestmentWarning,
+    ProblemSeverity,
     ProjectModel,
     ProjectRecord,
     ReferencePreview,
@@ -63,13 +78,30 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TimestepGaps,
+    TimestepGapsWarning,
+    TimestepWindow,
+    UnresolvedReference,
+    UnscaledInvestment,
+    UnscaledInvestmentWarning,
     ValueQuery,
     VersionId,
     VersionInfo,
+    find_gaps,
     parse_network_no_series,
 )
+from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.query_answers import (
+    build_answer_key,
+    is_storable_answer,
+    parse_stored_grouped_values,
+    serialize_grouped_values_for_storage,
+)
+from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
 from tz_ps_models.snapshot_weightings import (
-    OBJECTIVE_WEIGHTING,
+    VersionSnapshotWeightings,
+    build_full_snapshot_weightings,
     build_kept_snapshot_weightings,
     list_declared_weighting_names,
 )
@@ -83,20 +115,31 @@ from tz_ps_conductor.component_columns import (
     has_an_output_attribute,
     validate_request,
 )
+from tz_ps_conductor.component_edits import (
+    ComponentEdit,
+    ComponentEditOutcome,
+    ComponentEditsToWrite,
+    EditedNetwork,
+    build_default_title,
+    find_components_to_edit,
+    locate_the_edits,
+    run_component_edits,
+)
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
-    get_evaluation_lock,
     get_export_executor,
+    get_parsed_networks,
+    get_planned_reads,
+    get_read_limits,
     get_series_staging_space,
     get_warehouse,
 )
 from tz_ps_conductor.derived_value_results import (
-    VersionValues,
     build_derived_value_results,
     build_reference_preview,
-    build_version_values,
-    read_staged_series,
+    build_stored_version_values,
+    read_version_series,
 )
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
@@ -104,30 +147,48 @@ from tz_ps_conductor.errors import (
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
+    SeriesTimestepsMismatchError,
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
     build_constraint_check,
+    list_constraint_problems,
     list_derived_value_problems,
     validate_constraints,
     validate_derived_values,
 )
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
-    SeriesItem,
     SeriesPatch,
+    SeriesSource,
     SeriesStagingSpace,
     SeriesWriteSummary,
     build_series_change,
 )
-from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
+from tz_ps_conductor.series_read import (
+    NetworkSeriesRead,
+    build_selection,
+    read_series_value_differences,
+)
 from tz_ps_conductor.timestep_slices import build_kept_indices
-from tz_ps_conductor.value_queries import read_grouped_values
+from tz_ps_conductor.value_queries import (
+    PlannedRead,
+    PlannedValues,
+    find_formula_unit,
+    read_grouped_values,
+    read_value_plan,
+)
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
+from tz_ps_conductor.views import NetworkViews, copy_views
+
+logger = logging.getLogger(__name__)
 
 
 class Project:
@@ -152,13 +213,24 @@ class Project:
         cls,
         warehouse: Warehouse,
         staging_space: SeriesStagingSpace,
-        evaluation_lock: AbstractContextManager[object],
+        parsed_networks: ParsedNetworks | None = None,
+        planned_reads: PlannedReads[PlannedRead] | None = None,
+        read_limits: ReadLimits | None = None,
     ) -> ProjectFactory:
-        return ProjectFactory(warehouse, staging_space, evaluation_lock)
+        held = ParsedNetworks() if parsed_networks is None else parsed_networks
+        planned = PlannedReads[PlannedRead]() if planned_reads is None else planned_reads
+        limits = ReadLimits() if read_limits is None else read_limits
+        return ProjectFactory(warehouse, staging_space, held, planned, limits)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
-        return ProjectFactory(get_warehouse(), get_series_staging_space(), get_evaluation_lock())
+        return ProjectFactory(
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
+        )
 
     @classmethod
     def create(cls, name: str, description: str = "") -> Project:
@@ -239,12 +311,12 @@ class Project:
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
+    ) -> int:
         """Deletes every version. Runs that solved it keep their records, and their
         results are no longer readable. Refused with VersionConflictError when the current
         version is not ``expected_version_id``, or was not written by
         ``expected_import_id``."""
-        self._warehouse.networks.delete(
+        return self._warehouse.networks.delete(
             NetworkKey(project=self.name, name=name),
             expected_version_id=expected_version_id,
             expected_import_id=expected_import_id,
@@ -266,6 +338,26 @@ class Project:
         return self._warehouse.networks.get_record(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
+
+    def read_snapshot_weightings(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> VersionSnapshotWeightings:
+        """Every weighting the network's framework declares, each with one value for each
+        snapshot, read without building a component of the version. Raises what
+        ``get_network_record`` raises."""
+        record = self.get_network_record(name, version_id=version_id)
+        held = self._warehouse.networks.read_snapshot_weightings(
+            record.key, version_id=record.version.version_id
+        )
+        declared = list_declared_weighting_names(record.framework_name, held)
+        full = build_full_snapshot_weightings(held, declared, len(record.timesteps))
+        return VersionSnapshotWeightings(record.version.version_id, full)
+
+    def get_views(self, name: str) -> NetworkViews:
+        """The views of one of this project's networks, which belong to the network
+        and to none of its versions: a write to them saves no version and changes no
+        result. Raises NetworkNotFoundError."""
+        return NetworkViews(self._warehouse.views, self.get_network_record(name).key)
 
     def has_network(self, name: str) -> bool:
         return self._warehouse.networks.exists(NetworkKey(project=self.name, name=name))
@@ -310,6 +402,48 @@ class Project:
         before = self._warehouse.networks.get_document(key, version_id=from_version_id)
         after = self._warehouse.networks.get_document(key, version_id=to_version_id)
         return build_version_comparison(before, after)
+
+    def read_series_value_differences(
+        self,
+        comparison: VersionComparison,
+        *,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> tuple[SeriesValueDifference, ...]:
+        """Each input series the two versions ``comparison`` compared both hold whose
+        values differ, by timestep index, which ``compare_versions`` does not read.
+        ``url_tokens``, ``attributes`` and ``component_names`` narrow it as they narrow
+        ``read_series``: the read stages every series they keep, of both versions. On
+        PostgreSQL a network deleted and created again under its name reuses its version
+        ids, so a read of another network than the one compared raises
+        VersionNotFoundError. A url token only one version's framework declares names no
+        series both hold. Raises SeriesTimestepsMismatchError when the versions hold
+        different timesteps, and what ``read_series`` raises."""
+        if comparison.has_changed_timesteps:
+            raise SeriesTimestepsMismatchError("the two versions hold different timesteps")
+        records = (comparison.from_record, comparison.to_record)
+        kept = _list_tokens_both_or_neither_declare(url_tokens, records)
+        if url_tokens and not kept:
+            return ()
+        reads: list[NetworkSeriesRead] = []
+        try:
+            for record in records:
+                read = self.read_series(
+                    record.key.name,
+                    version_id=record.version.version_id,
+                    url_tokens=kept,
+                    attributes=attributes,
+                    component_names=component_names,
+                )
+                reads.append(read)
+                _validate_same_network(record, read.record)
+        except BaseException:
+            for read in reads:
+                read.discard()
+            raise
+        before, after = reads
+        return read_series_value_differences(before, after)
 
     def restore_version(
         self,
@@ -402,6 +536,267 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         return parse_network_no_series(
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
+        )
+
+    def update_components_from_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        title: str | None = None,
+        description: str = "",
+        constraints: Sequence[CustomConstraint] | None = None,
+        expected_version_id: VersionId | None = None,
+    ) -> ComponentEditOutcome:
+        """Apply every edit to one of this project's networks, and save them as one version.
+
+        Nothing is written unless every edit applies. ``constraints`` replaces the network's
+        custom constraints, and an empty sequence removes every one; ``None`` leaves them as
+        they are. Edits that change nothing write nothing and answer the version they read,
+        whatever ``expected_version_id`` names.
+
+        ``title`` names the version, and the edits name it themselves when it is None.
+
+        Raises ComponentEditRefusedError for a refusal, which carries the refusal itself and
+        the edit it belongs to, and what ``get_network`` raises for the read.
+        """
+        applied = self._run_component_edits(name, edits, constraints)
+        if not applied.is_changed:
+            info = applied.network.version_info
+            assert info is not None
+            return self._build_edit_outcome(applied, info)
+        with locate_the_edits(applied.read_version_id, applied.written_by):
+            self._validate_the_read_version_is_current(
+                name, applied, constraints, expected_version_id
+            )
+            info = applied.network.save(
+                title=title
+                or build_default_title(edits, changes_constraints=applied.is_constraints_changed),
+                description=description,
+                expected_version_id=self._build_edits_guard(
+                    applied, constraints, expected_version_id
+                ),
+            )
+        return self._build_edit_outcome(applied, info)
+
+    def _build_edits_guard(
+        self,
+        applied: EditedNetwork,
+        constraints: Sequence[CustomConstraint] | None,
+        expected_version_id: VersionId | None,
+    ) -> VersionId | None:
+        """A write that replaces the constraints lands on the version they were checked
+        against, as ``update_constraints`` does, so a save landing meanwhile is a conflict
+        rather than a lost change."""
+        if constraints is None:
+            return expected_version_id
+        return applied.read_version_id
+
+    def _validate_the_read_version_is_current(
+        self,
+        name: str,
+        applied: EditedNetwork,
+        constraints: Sequence[CustomConstraint] | None,
+        expected_version_id: VersionId | None,
+    ) -> None:
+        """A write that replaces the constraints writes only onto the version it read, so a
+        caller expecting another version is refused. The network is checked first, so a
+        refusal of its content is answered ahead of the conflict."""
+        if constraints is None or expected_version_id is None:
+            return
+        if expected_version_id == applied.read_version_id:
+            return
+        applied.network.validate()
+        current = VersionId(self.get_network_record(name).version.version_id)
+        raise VersionConflictError(
+            NetworkKey(project=self.name, name=name), expected_version_id, current
+        )
+
+    def build_draft_network(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks with ``edits`` applied, saved nowhere, for a caller
+        that reads what an editor holds rather than what storage holds.
+
+        Checked as a save checks it, but for the custom constraints: a draft carries none,
+        and the batch that saves it sends the ones the editor holds.
+        """
+        network = self.get_network_without_series_values(name, version_id=version_id)
+        applied = run_component_edits(network, edits)
+        if applied.is_changed:
+            with locate_the_edits(applied.read_version_id, applied.written_by):
+                network.validate(constraints=False)
+        return network
+
+    def build_components_change_from_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        constraints: Sequence[CustomConstraint] | None = None,
+        defers_held_series: bool = False,
+    ) -> ComponentEditsToWrite:
+        """Apply every edit and check them as a save does, for a caller that writes them with
+        a series change through ``write_series``. Writes nothing itself.
+
+        With ``defers_held_series``, a value set over an attribute that holds a series is
+        checked against that series change rather than refused, and
+        ``prepare_series_change`` is what ``write_series`` must be given to finish the check.
+        """
+        # The series change names components the edits do not, and the version's own series
+        # decide what it writes, so this read holds every component.
+        applied = self._run_component_edits(
+            name,
+            edits,
+            constraints,
+            defers_held_series=defers_held_series,
+            reads_every_component=True,
+        )
+        with locate_the_edits(applied.read_version_id, applied.written_by):
+            change = applied.build_components_change()
+        return ComponentEditsToWrite(
+            change=change,
+            prepare_series_change=applied.build_series_change_to_write,
+            read_version_id=applied.read_version_id,
+            is_constraints_changed=applied.is_constraints_changed,
+            components=applied.components,
+            removed=applied.removed,
+            warnings=applied.warnings,
+        )
+
+    def _run_component_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        constraints: Sequence[CustomConstraint] | None,
+        *,
+        defers_held_series: bool = False,
+        reads_every_component: bool = False,
+    ) -> EditedNetwork:
+        network = (
+            self.get_network_without_series_values(name)
+            if reads_every_component
+            else self._get_network_to_edit(name, edits, constraints)
+        )
+        return run_component_edits(
+            network, edits, constraints, defers_held_series=defers_held_series
+        )
+
+    def _get_network_to_edit(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        constraints: Sequence[CustomConstraint] | None,
+    ) -> NetworkWithoutSeriesValues:
+        """The components the edits name, where reading those refuses everything the whole
+        network refuses, and every component otherwise.
+
+        A batch of updates to one type changes no other component, so the read holds only
+        those, and the warehouse answers whether any component of the version holds a
+        required reference that names nothing. Every other batch takes the whole network: a
+        create is refused against every component's values, a delete reads what required the
+        component, and a rename moves every reference to it. So do a batch that sends
+        constraints, a framework whose own rules read the whole model, and a version holding
+        a constraint or a derived value, whose expression reads whatever components it steps
+        to.
+        """
+        wanted = find_components_to_edit(edits, constraints)
+        if wanted is None:
+            return self.get_network_without_series_values(name)
+        record = self.get_network_record(name)
+        if get_framework_or_fallback(record.framework_name).has_whole_network_rules:
+            return self.get_network_without_series_values(name)
+        if record.constraints or record.derived_values:
+            return self.get_network_without_series_values(name)
+        spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+        found = (
+            None
+            if spellings is None
+            else spellings.find_component_type_by_any_spelling(wanted.component_type)
+        )
+        if found is None:
+            # The whole-network path refuses the edit that named a type no framework declares.
+            return self.get_network_without_series_values(name)
+        network = self.get_components_to_edit(name, found.name, wanted.names)
+        if network.framework_name != record.framework_name:
+            return self.get_network_without_series_values(name)
+        if network.holds_rules_over_every_component:
+            # A version written between the record read and this one. The record check above
+            # saves this read for a version that already held such a rule.
+            return self.get_network_without_series_values(name)
+        return network
+
+    def get_components_to_edit(
+        self,
+        name: str,
+        component_type: str,
+        names: Collection[str],
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks holding only the named components of one type, for
+        a caller that edits those and no other.
+
+        A save writes what it changed, and its check asks storage about the components it
+        does not hold, so a write is still refused while any component of the version holds
+        a required reference that names nothing. Which read a batch of edits needs is
+        ``update_components_from_edits``'s own business, and a caller that reads this itself
+        takes that on: a version holding a custom constraint or a derived value needs every
+        component, because such an expression steps to whatever components it names, and a
+        save of this network would be refused for one it does not hold. Raises what
+        ``get_network`` raises.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        document = self._warehouse.networks.get_document(
+            key,
+            version_id=version_id,
+            components=ComponentSelection(component_type, names=frozenset(names)),
+        )
+        network = NetworkWithoutSeriesValues.build_from_selected_document(document)
+        network._set_projects(self._projects)
+        return network
+
+    def _build_edit_outcome(
+        self, applied: EditedNetwork, version: VersionInfo
+    ) -> ComponentEditOutcome:
+        return ComponentEditOutcome(
+            version=version,
+            components=applied.components,
+            removed=applied.removed,
+            warnings=applied.warnings,
+        )
+
+    def list_unresolved_references(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        """Every reference of one stored version that names no component it holds, read from
+        storage rather than from a parsed network. Raises what ``get_network`` raises."""
+        return self._warehouse.networks.list_unresolved_references(
+            NetworkKey(project=self.name, name=name),
+            version_id=version_id,
+            strength=strength,
+        )
+
+    def list_held_component_keys(
+        self,
+        name: str,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        """Which of ``keys`` one stored version holds, read without parsing its components,
+        for a caller resolving the references of a component it is about to write. One read,
+        whatever the keys name."""
+        return self._warehouse.networks.list_held_component_keys(
+            NetworkKey(project=self.name, name=name), keys, version_id=version_id
         )
 
     def read_component_columns(
@@ -520,6 +915,12 @@ class Project:
             ).version_id
         return self.get_network_no_series(name, version_id=version_id)
 
+    def get_results_record(self, name: str) -> NetworkRecord:
+        """The record of the version ``get_results`` answers, with no component loaded.
+        Raises what ``get_results`` raises."""
+        found = self._find_results_info(name, run_id=None, parent_version_id=None)
+        return self.get_network_record(name, version_id=found.version_id)
+
     def copy_network(
         self,
         name: str,
@@ -533,7 +934,8 @@ class Project:
     ) -> VersionInfo:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
-        ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. Raises
+        ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. The copy
+        takes the views the source has saved, whichever version is copied. Raises
         ProjectNotFoundError for ``to_project`` other than the empty name, which is
         created, and NetworkAlreadyExistsError for ``to_name`` there."""
         stored = self._warehouse.networks.get_version(
@@ -545,7 +947,7 @@ class Project:
         if network_description is not None:
             copy.description = network_description
         copy.project_name = to_project
-        return run_in_project(
+        info = run_in_project(
             self._projects,
             to_project,
             lambda _: self._warehouse.networks.add(
@@ -557,6 +959,10 @@ class Project:
                 ),
             ),
         )
+        copy_views(
+            self._warehouse.views, NetworkKey(project=self.name, name=name), copy.network_key
+        )
+        return info
 
     def _build_network(self, stored: NetworkVersion) -> Network:
         network = Network.parse_model(stored.network)
@@ -638,16 +1044,61 @@ class Project:
         values = self._build_version_values(stored)
         held = record.derived_values if derived_values is None else tuple(derived_values)
         return DerivedValueResults(
-            record, build_derived_value_results(held, record.framework_name, values)
+            record,
+            build_derived_value_results(
+                held,
+                record.framework_name,
+                values,
+                self._build_aggregate_reader(record),
+                self._projects.read_limits,
+            ),
         )
+
+    def _build_aggregate_reader(self, record: NetworkRecord) -> ReadCells:
+        return lambda plan: self._read_aggregate_of(record, plan).cells
+
+    def _read_aggregate_of(self, record: NetworkRecord, plan: AggregatePlan) -> ExpressionAggregate:
+        """``record`` is the document the caller read, so the values and the formula come
+        from one version whatever a save does meanwhile. On PostgreSQL a network deleted and
+        created again under its name reuses its version ids, so ``created_at`` tells the two
+        networks apart."""
+        version_id = record.version.version_id
+        try:
+            found = self._warehouse.networks.read_expression_aggregate(
+                record.key, plan, version_id=version_id
+            )
+        except DivisionByZeroError:
+            # The warehouse refuses a zero divisor before it answers the record it read.
+            read = self._warehouse.networks.get_record(record.key, version_id=version_id)
+            _validate_same_network(record, read)
+            raise
+        _validate_same_network(record, found.record)
+        return found
 
     def read_grouped_values(
         self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
     ) -> GroupedValues:
         """``query.expression`` worked out on ``version_id``, by default the current version,
-        then grouped and reduced over time as ``query`` says. A formula of inputs alone
-        answers on any version. A formula of one measure is grouped in storage; any other is
-        counted before it is read and worked out one at a time.
+        then grouped and reduced over time as ``query`` says: ``read_value_plan``, then
+        ``read_planned_values``. Raises what both raise."""
+        return self.read_planned_values(self.read_value_plan(name, query, version_id=version_id))
+
+    def read_value_plan(
+        self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> PlannedValues:
+        """How storage answers ``query`` on ``version_id``, by default the current version,
+        and the bytes the read holds while it runs. A formula of inputs alone answers on any
+        version.
+
+        Storage works every formula out. A request for one number whose formula states its
+        own reduction compiles to one aggregate. A request that asks for no time axis, no
+        window and no limit compiles to one row for each group, because the statement
+        reduces over time itself. Every other formula compiles to one row for each group and
+        timestep, which this process holds as one number for each. A count of a filter reads
+        no formula, only the filter's keys.
+
+        The plan refuses a read larger than the factory's ``ReadLimits`` allow, and an
+        answer of more numbers than ``grouped_values`` allows.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
@@ -655,11 +1106,60 @@ class Project:
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
         key = NetworkKey(project=self.name, name=name)
+        # Read before the document, because the plan reads the version's measures as it
+        # compiles: a measures write after this makes the answer's own write refuse.
+        revision = self._warehouse.networks.read_run_values_revision(key, version_id=version_id)
         stored = self._warehouse.networks.get_document(key, version_id=version_id)
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        return read_grouped_values(stored, values, query, self._projects.evaluation_lock)
+        planned = read_value_plan(
+            stored, values, query, self._projects.planned_reads, self._projects.read_limits
+        )
+        return planned._replace(run_values_revision=revision)
+
+    def read_planned_values(self, planned: PlannedValues) -> GroupedValues:
+        """Reads the version the plan was made on, whatever a save does meanwhile. Raises
+        InvalidFormulaError for a division by zero and QueryTooLargeError for a statement
+        DuckDB cannot fit."""
+        return read_grouped_values(
+            planned, lambda plan: self._read_aggregate_of(planned.record, plan)
+        )
+
+    def find_stored_values(self, planned: PlannedValues) -> GroupedValues | None:
+        """The answer stored on the planned version under the plan's query and the run
+        values the plan read, or None where the version holds none, or holds one in a form
+        this process cannot read. Raises what ``get_network`` raises."""
+        held = self._warehouse.networks.find_query_answer(
+            planned.record.key,
+            build_answer_key(planned.record, planned.query, planned.run_values_revision),
+            version_id=planned.record.version.version_id,
+        )
+        return None if held is None else parse_stored_grouped_values(held)
+
+    def write_stored_values(self, planned: PlannedValues, grouped: GroupedValues) -> None:
+        """Stores ``grouped`` on the planned version under the plan's query and the run
+        values the plan read, where it holds no more numbers than
+        ``MAX_STORED_ANSWER_NUMBERS``. A storage failure is logged and not raised: a lost
+        answer costs the next reader its read and nothing else.
+
+        ``expected_run_values`` saves a pointless write: no reader of the moved values would
+        find the key this answer goes under."""
+        if not is_storable_answer(grouped):
+            return
+        try:
+            self._warehouse.networks.write_query_answers(
+                planned.record.key,
+                {
+                    build_answer_key(planned.record, planned.query, planned.run_values_revision): (
+                        serialize_grouped_values_for_storage(grouped)
+                    )
+                },
+                version_id=planned.record.version.version_id,
+                expected_run_values=planned.run_values_revision,
+            )
+        except Exception:
+            logger.warning("the answer of a value query was not stored", exc_info=True)
 
     def read_reference_preview(
         self,
@@ -693,7 +1193,13 @@ class Project:
         stored = self._warehouse.networks.get_document(key, version_id=version_id)
         record = stored.record
         matched, components, cells, problem = build_reference_preview(
-            reference, mode, self._build_version_values(stored), record.framework_name, limit
+            reference,
+            mode,
+            self._build_version_values(stored),
+            record.framework_name,
+            limit,
+            self._build_aggregate_reader(record),
+            self._projects.read_limits,
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem
@@ -734,37 +1240,38 @@ class Project:
             lambda query: self.read_run_values(name, query, version_id=record.version.version_id),
             is_solved=False,
         )
+
+        def read_aggregate(plan: AggregatePlan) -> AggregateCells:
+            assert values is not None, "a preview with no values answers before it reads a plan"
+            return self._projects.build_held_aggregate_reader(values)(plan)
+
         matched, components, cells, problem = build_reference_preview(
-            reference, mode, values, record.framework_name, limit
+            reference,
+            mode,
+            values,
+            record.framework_name,
+            limit,
+            read_aggregate,
+            self._projects.read_limits,
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem
         )
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
-        record = stored.record
-        read_at = record.version.version_id
-        return build_version_values(
-            stored.document,
-            lambda selection: self._read_result_series(record, selection),
-            lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
-            is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+        return build_stored_version_values(
+            self._warehouse.networks,
+            self._projects.staging_space,
+            stored,
+            self._projects.parsed_networks.read_model(stored),
         )
 
     def _read_result_series(
         self, record: NetworkRecord, selection: SeriesSelection
     ) -> dict[SeriesIdentity, FloatArray]:
-        staging = self._build_staging(record.framework_name, None)
-        try:
-            self._warehouse.networks.write_input_series(
-                record.key,
-                staging.staged_parquet,
-                version_id=record.version.version_id,
-                selection=selection,
-            )
-            return read_staged_series(staging, len(record.timesteps))
-        finally:
-            staging.discard()
+        return read_version_series(
+            self._warehouse.networks, self._projects.staging_space, record, selection
+        )
 
     def has_results(
         self,
@@ -827,7 +1334,7 @@ class Project:
     def write_series(
         self,
         name: str,
-        content: Iterable[bytes] | SeriesPatch,
+        content: Iterable[bytes] | SeriesPatch | Sequence[SeriesSource],
         *,
         title: str,
         item: SeriesItem | None = None,
@@ -843,7 +1350,9 @@ class Project:
         ``content`` is either the bytes of the JSON body, in as many chunks as the caller
         has, or a ``SeriesPatch`` mapping already in memory. A stream keeps every number
         out of Python, because DuckDB is what reads it; a mapping cannot, because its
-        numbers are Python floats before this call.
+        numbers are Python floats before this call. ``content`` may also be a list of
+        ``SeriesSource``s, such as ``InlineSeriesPatch``, written as one change, so a
+        series two of them name is refused.
 
         A series ``content`` does not name is carried forward. ``None`` or an empty
         sequence against a name removes that series. No ``NetworkModel`` is built on
@@ -884,8 +1393,6 @@ class Project:
             raise VersionConflictError(key, base_version_id, current)
         staging = self._build_staging(record.framework_name, staging_id)
         try:
-            if item is not None:
-                staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
             if prepare_change is not None:
                 change = prepare_change(change)
@@ -931,18 +1438,15 @@ class Project:
         UnknownComponentTypeError for a url token the framework does not declare.
         """
         key = NetworkKey(project=self.name, name=name)
-        framework_name = self._warehouse.networks.get_record(
-            key, version_id=version_id
-        ).framework_name
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
         return self._read_series_through_staging(
             key,
-            framework_name,
+            record,
             version_id,
             url_tokens=url_tokens,
             attributes=attributes,
             component_names=component_names,
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
         )
 
@@ -992,13 +1496,12 @@ class Project:
         self._validate_solved(record)
         return self._read_series_through_staging(
             key,
-            record.framework_name,
+            record,
             record.version.version_id,
             url_tokens=url_tokens,
             attributes=attributes,
             component_names=component_names,
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
             are_outputs=True,
         )
@@ -1040,6 +1543,36 @@ class Project:
         """One output series, read as ``read_output_series`` reads it. Raises what that
         raises, and ComponentNotFoundError or SeriesNotFoundError when the version holds no
         such series. Neither check loads the network's series."""
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        self._validate_solved(record)
+        read = self._read_series_through_staging(
+            key,
+            record,
+            record.version.version_id,
+            url_tokens=(item.url_token,),
+            attributes=(item.attribute,),
+            component_names=(item.component_name,),
+            window=_build_timestep_window(record, offset, limit),
+            staging_id=staging_id,
+            are_outputs=True,
+        )
+        return self._validate_the_output_item_was_staged(read, name, item)
+
+    def _validate_the_output_item_was_staged(
+        self, read: NetworkSeriesRead, name: str, item: SeriesItem
+    ) -> NetworkSeriesRead:
+        try:
+            if not read.has_series:
+                self._validate_the_output_item_is_held(name, item, read.version_id)
+        except BaseException:
+            read.discard()
+            raise
+        return read
+
+    def _validate_the_output_item_is_held(
+        self, name: str, item: SeriesItem, version_id: VersionId
+    ) -> None:
         index = self.get_output_series_index(
             name,
             version_id=version_id,
@@ -1053,18 +1586,6 @@ class Project:
                 f"network {name!r} holds no {item.attribute} output for {item.url_token} "
                 f"{item.component_name!r}"
             )
-        return self._read_series_through_staging(
-            NetworkKey(project=self.name, name=name),
-            index.record.framework_name,
-            index.record.version.version_id,
-            url_tokens=(item.url_token,),
-            attributes=(item.attribute,),
-            component_names=(item.component_name,),
-            offset=offset,
-            limit=limit,
-            staging_id=staging_id,
-            are_outputs=True,
-        )
 
     def get_output_series_index(
         self,
@@ -1085,46 +1606,47 @@ class Project:
         return _build_narrowed_index(index, url_tokens, attributes, component_names)
 
     def read_single_value_outputs(
-        self,
-        name: str,
-        *,
-        version_id: VersionId,
-        url_tokens: Collection[str] = (),
-        component_names: Collection[str] = (),
+        self, index: SeriesIndex
     ) -> dict[str, dict[str, dict[str, float]]]:
         """Each output series of one value, as its value, keyed url token, attribute,
-        component name, with any that is not a finite number left out. It reads no
-        longer series and loads no network. ``url_tokens`` and ``component_names`` narrow
-        it as they narrow ``get_output_series_index``, which it raises what it raises."""
-        index = self.get_output_series_index(
-            name, version_id=version_id, url_tokens=url_tokens, component_names=component_names
-        )
+        component name, with any that is not a finite number left out.
+
+        ``index`` is the version's output series index, as ``get_output_series_index``
+        answers it, narrowed however the caller narrowed it: the series it lists that hold
+        one value are the series this reads.
+        """
+        return self._read_single_value_outputs(index, NetworkSeriesRead.read_finite_single_values)
+
+    def read_single_value_outputs_as_stored(
+        self, index: SeriesIndex
+    ) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
+        """``read_single_value_outputs``, with a value that is not a finite number kept, as
+        its ``ExtendedFloat`` spelling."""
+        return self._read_single_value_outputs(index, NetworkSeriesRead.read_single_values)
+
+    def _read_single_value_outputs[Value](
+        self,
+        index: SeriesIndex,
+        read_values: Callable[[NetworkSeriesRead], Mapping[str, Mapping[str, Mapping[str, Value]]]],
+    ) -> dict[str, dict[str, dict[str, Value]]]:
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
-        names_by_type_and_attribute: dict[tuple[str, str], list[str]] = {}
-        for held in index.series:
-            declared = spellings.find_declared_type(held.identity.component_type)
-            if held.length == 1 and declared is not None:
-                key = (declared.url_token, held.identity.attribute)
-                names_by_type_and_attribute.setdefault(key, []).append(held.identity.component_name)
-        key = NetworkKey(project=self.name, name=name)
-        found: dict[str, dict[str, dict[str, float]]] = {}
-        for (url_token, attribute), names in names_by_type_and_attribute.items():
-            read = self._read_series_through_staging(
-                key,
-                index.record.framework_name,
-                version_id,
-                url_tokens=(url_token,),
-                attributes=(attribute,),
-                component_names=names,
-                offset=0,
-                limit=None,
-                staging_id=None,
-                are_outputs=True,
-            )
-            for token, by_attribute in read.read_finite_single_values().items():
-                for held_attribute, by_component in by_attribute.items():
-                    found.setdefault(token, {}).setdefault(held_attribute, {}).update(by_component)
-        return found
+        wanted = _build_single_value_keys(index, spellings)
+        if not wanted:
+            return {}
+        read = self._read_series_through_staging(
+            index.record.key,
+            index.record,
+            index.record.version.version_id,
+            url_tokens=sorted({token for token, _, _ in wanted}),
+            attributes=sorted({attribute for _, attribute, _ in wanted}),
+            component_names=sorted({component for _, _, component in wanted}),
+            # A public read clips its window to the axis, where a scalar output holds its
+            # one value whatever the axis holds.
+            window=WHOLE_AXIS,
+            staging_id=None,
+            are_outputs=True,
+        )
+        return _build_wanted_single_values(read_values(read), wanted)
 
     def _validate_solved(self, record: NetworkRecord) -> None:
         status = record.version.status
@@ -1160,45 +1682,56 @@ class Project:
         """One series, read as ``read_series`` reads it. Raises what that raises, and
         ComponentNotFoundError or SeriesNotFoundError when the version holds no such
         series."""
-        index = self._get_item_index(name, item, version_id)
-        return self._read_series_through_staging(
-            NetworkKey(project=self.name, name=name),
-            index.record.framework_name,
-            index.record.version.version_id,
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        read = self._read_series_through_staging(
+            key,
+            record,
+            record.version.version_id,
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
         )
+        return self._validate_the_item_was_staged(read, name, item)
+
+    def _validate_the_item_was_staged(
+        self, read: NetworkSeriesRead, name: str, item: SeriesItem
+    ) -> NetworkSeriesRead:
+        try:
+            if not read.has_series:
+                self._get_item_index(name, item, read.version_id)
+        except BaseException:
+            read.discard()
+            raise
+        return read
 
     def _read_series_through_staging(
         self,
         key: NetworkKey,
-        framework_name: str,
+        record: NetworkRecord,
         version_id: VersionId | None,
         *,
         url_tokens: Collection[str],
         attributes: Collection[str],
         component_names: Collection[str],
-        offset: int,
-        limit: int | None,
+        window: TimestepWindow,
         staging_id: str | None,
         are_outputs: bool = False,
     ) -> NetworkSeriesRead:
-        staging = self._build_staging(framework_name, staging_id)
+        staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
         try:
-            selection = build_selection(staging.spellings, url_tokens, attributes, component_names)
-            record = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
+            selection = build_selection(
+                staging.spellings, url_tokens, attributes, component_names, window=window
+            )
+            index = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
         except BaseException:
             staging.discard()
             raise
-        stop = None if limit is None else offset + limit
-        start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
-        return NetworkSeriesRead(record, staging, start, max(start, stop))
+        return NetworkSeriesRead(index, staging, window)
 
     def delete_series_item(
         self,
@@ -1300,8 +1833,8 @@ class Project:
         number. A stale ``expected_version_id`` raises VersionConflictError before that
         check, so a client re-reads before it is told about series it may not see.
         Raises TimestepsHaveSeriesError while the network holds an input series,
-        InvalidSnapshotWeightingsError before anything is written, and otherwise what
-        ``save_network`` raises.
+        InvalidSnapshotWeightingsError, or InvalidConstraintsError for a constraint the new
+        axis breaks, before anything is written, and otherwise what ``save_network`` raises.
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
@@ -1320,10 +1853,16 @@ class Project:
             raise VersionConflictError(index.record.key, expected_version_id, current)
         if index.series:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
+        # Not pinned to ``current``: a warehouse that keeps one version answers a pinned
+        # read of a replaced version as a version it never held, not as a conflict.
         network = self.get_network(name)
+        read = network.version_info
+        if read is not None and read.version_id != current:
+            raise VersionConflictError(index.record.key, current, read.version_id)
         network.timesteps = timesteps
         if snapshot_weightings is not None:
             network.snapshot_weightings = snapshot_weightings
+        validate_constraints(network.model)
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
         return self.save_network(
@@ -1448,13 +1987,29 @@ class Project:
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         return build_constraint_check(_build_model_for_check(stored), constraints)
 
-    def list_derived_value_problems(
+    def list_checked_derived_values(
         self, name: str, derived_values: Sequence[DerivedValue]
-    ) -> list[ConstraintProblem]:
-        """Check ``derived_values`` against the current version of one of this project's
-        networks, as a save would, warnings included, and write nothing. No series is read."""
+    ) -> list[tuple[list[ConstraintProblem], str | None]]:
+        """For each of ``derived_values``, in the order given: its problems against the
+        current version of one of this project's networks, as a save would find them,
+        warnings included, and the unit a values query of its expression answers; None
+        where it holds an error or none can be worked out. Nothing is written and no series
+        is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return list_derived_value_problems(_build_model_for_check(stored), derived_values)
+        problems = list_derived_value_problems(_build_model_for_check(stored), derived_values)
+        values = self._build_version_values(stored)
+        framework = stored.record.framework_name
+        checked: list[tuple[list[ConstraintProblem], str | None]] = []
+        for index, held in enumerate(derived_values):
+            own = [problem for problem in problems if problem.index == index]
+            has_error = any(problem.severity is ProblemSeverity.ERROR for problem in own)
+            unit = (
+                None
+                if values is None or has_error
+                else find_formula_unit(held.expression, values, framework)
+            )
+            checked.append((own, unit))
+        return checked
 
     def slice_timesteps(
         self,
@@ -1477,26 +2032,42 @@ class Project:
         VersionConflictError rather than cutting the wrong positions.
 
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
-        the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
+        the axis, a repeated or out-of-order label, or an empty ``keep``, and
+        InvalidConstraintsError for a constraint the sliced axis breaks. A constraint's
+        warnings on the sliced axis, such as a calendar period it cuts, are answered as
+        ``constraint_warnings``. Warns
         PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
-        in the sliced network, worked out from the parent before the write and reading no
-        series, and answers it as ``part_year_investment``.
+        in the sliced network, UnscaledInvestmentWarning when
+        ``NetworkModel.find_unscaled_investment`` finds one there, and TimestepGapsWarning
+        when ``keep`` leaves a gap. Each is worked out from the parent before the write,
+        reading no series, and answered in the summary.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            held = self._find_sliced_part_year_investment(record, range(len(record.timesteps)))
+            held, _, held_warnings = self._build_slice_warnings(
+                record, range(len(record.timesteps)), refuses_errors=False
+            )
             if held is not None:
                 warnings.warn(held.message, PartYearInvestmentWarning, stacklevel=2)
-            return TimestepsSliceSummary(record.version, part_year_investment=held)
+            return TimestepsSliceSummary(
+                record.version, part_year_investment=held, constraint_warnings=held_warnings
+            )
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        found = self._find_sliced_part_year_investment(record, kept)
-        # Before the write, so a warning filter that raises it writes nothing rather than
+        found, unscaled, constraint_warnings = self._build_slice_warnings(
+            record, kept, refuses_errors=True
+        )
+        gaps = find_gaps(kept)
+        # Before the write, so a warning filter that raises one writes nothing rather than
         # failing after the version is saved.
         if found is not None:
             warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        if unscaled is not None:
+            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
+        if gaps is not None:
+            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
         sliced = self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             TimestepsChange(kept),
@@ -1504,13 +2075,45 @@ class Project:
             description=description,
             expected_version_id=current,
         )
-        return TimestepsSliceSummary(sliced, part_year_investment=found)
+        return TimestepsSliceSummary(
+            sliced,
+            part_year_investment=found,
+            unscaled_investment=unscaled,
+            gaps=gaps,
+            constraint_warnings=constraint_warnings,
+        )
 
-    def _find_sliced_part_year_investment(
+    def _build_slice_warnings(
+        self, record: NetworkRecord, kept: Sequence[int], *, refuses_errors: bool
+    ) -> tuple[PartYearInvestment | None, UnscaledInvestment | None, tuple[ConstraintProblem, ...]]:
+        """What the sliced network holds that a solve may not expect, from one read of the
+        stored document, and none where nothing needs it. Raises InvalidConstraintsError
+        where ``refuses_errors`` and the sliced network breaks a constraint."""
+        framework = get_framework_or_fallback(record.framework_name)
+        reads_investment = (
+            framework.money_weighting_name is not None
+            and framework.part_year_cost_attribute is not None
+        )
+        reads_unscaled = framework.unscaled_cost_attribute is not None
+        if not reads_investment and not reads_unscaled and not record.constraints:
+            return None, None, ()
+        parent, sliced = self._build_sliced_models(record, kept)
+        problems = list_constraint_problems(sliced, sliced.constraints)
+        errors = [found for found in problems if found.severity is ProblemSeverity.ERROR]
+        if errors and refuses_errors:
+            raise InvalidConstraintsError(errors)
+        return (
+            sliced.find_part_year_investment() if reads_investment else None,
+            sliced.find_unscaled_investment(parent.calculate_money_hours())
+            if reads_unscaled
+            else None,
+            tuple(found for found in problems if found.severity is ProblemSeverity.WARNING),
+        )
+
+    def _build_sliced_models(
         self, record: NetworkRecord, kept: Sequence[int]
-    ) -> PartYearInvestment | None:
-        if OBJECTIVE_WEIGHTING not in list_declared_weighting_names(record.framework_name, ()):
-            return None
+    ) -> tuple[NetworkModel, NetworkModel]:
+        """The stored network, then that network cut to ``kept``."""
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
         )
@@ -1523,7 +2126,7 @@ class Project:
                 ),
             }
         )
-        return sliced.find_part_year_investment()
+        return parent, sliced
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
@@ -1727,6 +2330,64 @@ def _build_narrowed_index(
     )
 
 
+_SeriesKey = tuple[str, str, str]
+"""The url token, the attribute and the component name of one series."""
+
+
+def _build_single_value_keys(
+    index: SeriesIndex, spellings: ComponentTypeSpellings
+) -> set[_SeriesKey]:
+    """Each series of ``index`` that holds one value, by the key a read answers it under. A
+    series whose component type the framework no longer declares has no url token to be
+    keyed by, so it is left out, as a series read leaves it out.
+
+    A key two stored spellings of one type both hold is left out unless both hold one
+    value: the read answers the declared spelling alone, and the window would take its
+    first value as though the series held nothing else.
+
+    A blank component type names no type, and the lookup refuses one, so it is left out
+    here as ``_build_staged_rows`` leaves it out of a series read.
+    """
+    held_lengths: dict[_SeriesKey, set[int]] = {}
+    for held in index.series:
+        if not held.identity.component_type.strip():
+            continue
+        declared = spellings.find_declared_type(held.identity.component_type)
+        if declared is None:
+            continue
+        keyed = (declared.url_token, held.identity.attribute, held.identity.component_name)
+        held_lengths.setdefault(keyed, set()).add(held.length)
+    return {keyed for keyed, lengths in held_lengths.items() if lengths == {1}}
+
+
+def _build_wanted_single_values[Value](
+    answered: Mapping[str, Mapping[str, Mapping[str, Value]]], wanted: set[_SeriesKey]
+) -> dict[str, dict[str, dict[str, Value]]]:
+    """One staging write names every url token, attribute and component name at once, so
+    the window's first value of a longer series reaches ``answered`` too; ``wanted`` is the
+    set of series the index named as holding one value."""
+    kept: dict[str, dict[str, dict[str, Value]]] = {}
+    for token, by_attribute in answered.items():
+        for attribute, by_component in by_attribute.items():
+            found = {
+                component: value
+                for component, value in by_component.items()
+                if (token, attribute, component) in wanted
+            }
+            if found:
+                kept.setdefault(token, {})[attribute] = found
+    return kept
+
+
+def _build_timestep_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
+    """What ``timesteps[offset : offset + limit]`` resolves to, against the axis ``record``
+    holds. Every public read takes a window of the axis, whether or not it narrows one, so
+    a read that names no bounds answers the values of the axis and no more."""
+    stop = None if limit is None else offset + limit
+    start, resolved, _ = slice(offset, stop).indices(len(record.timesteps))
+    return TimestepWindow(start, max(start, resolved))
+
+
 def _build_wide_series_csv(
     read: NetworkSeriesRead,
     url_token: str,
@@ -1783,6 +2444,9 @@ def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> No
 class TimestepsSliceSummary:
     version: VersionInfo
     part_year_investment: PartYearInvestment | None
+    unscaled_investment: UnscaledInvestment | None = None
+    gaps: TimestepGaps | None = None
+    constraint_warnings: tuple[ConstraintProblem, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1792,10 +2456,15 @@ class ProjectFactory:
 
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
-    evaluation_lock: AbstractContextManager[object]
+    parsed_networks: ParsedNetworks = field(default_factory=ParsedNetworks)
+    planned_reads: PlannedReads[PlannedRead] = field(default_factory=PlannedReads)
+    read_limits: ReadLimits = field(default_factory=ReadLimits)
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)
+
+    def build_held_aggregate_reader(self, values: VersionValues) -> ReadCells:
+        return build_held_aggregate_reader(values, self.staging_space.limits)
 
     def create(self, name: str, description: str = "") -> Project:
         record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
@@ -1804,6 +2473,12 @@ class ProjectFactory:
     def get(self, name: str) -> Project:
         if not self.warehouse.projects.exists(name):
             raise ProjectNotFoundError(name)
+        return Project(name, self)
+
+    def build_known_project(self, name: str) -> Project:
+        """A project this factory does not check for, for a caller whose read proved it.
+        Holds no record, and holds the name it is built with: a rename through another
+        caller's project moves that caller's project and not this one."""
         return Project(name, self)
 
     def get_project_record(self, name: str) -> ProjectRecord:
@@ -1821,10 +2496,33 @@ class ProjectFactory:
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
         return self.warehouse.networks.list_summaries(
-            order, search=search, limit=limit, offset=offset
+            order, project=project, search=search, limit=limit, offset=offset
         )
+
+
+def _list_tokens_both_or_neither_declare(
+    url_tokens: Collection[str], records: Sequence[NetworkRecord]
+) -> list[str]:
+    """A token neither framework declares stays, so the read refuses it as unknown."""
+    declared = [
+        {component_type.url_token for component_type in spellings.declared_types}
+        if (spellings := ComponentTypeSpellings.find_for_framework(record.framework_name))
+        else set()
+        for record in records
+    ]
+    return [
+        token
+        for token in url_tokens
+        if all(token in held for held in declared) or not any(token in held for held in declared)
+    ]
+
+
+def _validate_same_network(planned: NetworkRecord, read: NetworkRecord) -> None:
+    if read.created_at != planned.created_at:
+        raise VersionNotFoundError(planned.key, planned.version.version_id)

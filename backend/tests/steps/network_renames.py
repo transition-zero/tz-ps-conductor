@@ -6,19 +6,19 @@ from __future__ import annotations
 from typing import Any
 
 from httpx2 import Response
-from pytest_bdd import parsers, then, when
+from pytest_bdd import given, parsers, then, when
 
 from tests.steps.api_client import network_url, patch
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
 
-
-@when(
-    parsers.re(
-        r'network "(?P<network>[^"]+)" of "(?P<project>[^"]+)" '
-        r'is renamed to "(?P<new>[^"]*)"$'
-    )
+_RENAMED = parsers.re(
+    r'network "(?P<network>[^"]+)" of "(?P<project>[^"]+)" is renamed to "(?P<new>[^"]*)"$'
 )
+
+
+@given(_RENAMED)
+@when(_RENAMED)
 def _(lifecycle_context: LifecycleContext, network: str, project: str, new: str) -> None:
     lifecycle_context.response = patch(
         _client(lifecycle_context), network_url(project, network), {"name": new}

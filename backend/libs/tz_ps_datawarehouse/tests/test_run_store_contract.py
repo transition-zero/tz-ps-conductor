@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     RunStore,
     UnknownJobError,
 )
+from tz_ps_datawarehouse.adapters.outbound._run_statements import SPANS_PER_QUERY
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
@@ -29,6 +30,7 @@ from tz_ps_models import (
     JobStatus,
     LogLine,
     LogSource,
+    NetworkKey,
     NetworkRef,
     NewVersionTarget,
     NulCharacterError,
@@ -37,7 +39,6 @@ from tz_ps_models import (
     RunLog,
     RunMeasurements,
     RunWarning,
-    RunWarningType,
     StoredVersionInput,
     UnpinnedNetworkError,
     VersionId,
@@ -332,6 +333,158 @@ def test_in_flight_leaves_out_a_run_whose_older_job_is_live_and_latest_has_ended
     # Assert
     assert listed == []
     assert counted == 0
+
+
+_BASELINE_KEY = NetworkKey(project="acme", name="baseline")
+_EXPANSION_KEY = NetworkKey(project="acme", name="expansion")
+
+
+def test_the_latest_run_of_each_network_is_its_newest_inside_its_spans(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    run_store.submit(_request_for(BASELINE))
+    newest = run_store.submit(_request_for(BASELINE)).run_id
+    expansion = run_store.submit(_request_for(EXPANSION)).run_id
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            _BASELINE_KEY: (RunNameSpan(project="acme", network="baseline"),),
+            _EXPANSION_KEY: (RunNameSpan(project="acme", network="expansion"),),
+        }
+    )
+
+    # Assert
+    assert {key: view.run.run_id for key, view in latest.items()} == {
+        _BASELINE_KEY: newest,
+        _EXPANSION_KEY: expansion,
+    }
+
+
+def test_the_latest_run_carries_the_status_of_its_newest_attempt(run_store: RunStore) -> None:
+    # Arrange
+    submitted = run_store.submit(_request_for(BASELINE))
+    run_store.record_outcome(submitted.job_id, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+    retry = run_store.create_job(submitted.run_id)
+    run_store.mark_running(retry)
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {_BASELINE_KEY: (RunNameSpan(project="acme", network="baseline"),)}
+    )
+
+    # Assert
+    assert latest[_BASELINE_KEY].latest_attempt.status is JobStatus.RUNNING
+
+
+def test_a_network_with_no_run_inside_its_spans_is_left_out(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(_request_for(BASELINE))
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            _BASELINE_KEY: (RunNameSpan(project="acme", network="baseline"),),
+            _EXPANSION_KEY: (RunNameSpan(project="acme", network="expansion"),),
+            NetworkKey(project="acme", name="unspanned"): (),
+        }
+    )
+
+    # Assert
+    assert set(latest) == {_BASELINE_KEY}
+
+
+def test_one_name_two_networks_held_in_turn_each_read_their_own_run(run_store: RunStore) -> None:
+    """A rename frees a name, so the name alone cannot say which network a run belongs
+    to; only the spans can."""
+    # Arrange
+    deleted = run_store.submit(_request_for(BASELINE)).run_id
+    boundary = datetime.now(UTC)
+    renamed = run_store.submit(_request_for(BASELINE)).run_id
+    held_before = NetworkKey(project="acme", name="before")
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            held_before: (
+                RunNameSpan(project="acme", network="baseline", created_before=boundary),
+            ),
+            _BASELINE_KEY: (
+                RunNameSpan(project="acme", network="baseline", created_from=boundary),
+            ),
+        }
+    )
+
+    # Assert
+    assert {key: view.run.run_id for key, view in latest.items()} == {
+        held_before: deleted,
+        _BASELINE_KEY: renamed,
+    }
+
+
+def test_more_networks_than_one_query_holds_each_read_their_own_run(
+    run_store: RunStore,
+) -> None:
+    """The read is batched, so a page of networks is more than one query."""
+    # Arrange
+    names = [f"network-{place}" for place in range(SPANS_PER_QUERY + 1)]
+    submitted = {
+        name: run_store.submit(
+            _request_for(NetworkRef(project="acme", name=name, version_id=VersionId("v1")))
+        ).run_id
+        for name in names
+    }
+
+    # Act
+    latest = run_store.read_latest_runs(
+        {
+            NetworkKey(project="acme", name=name): (RunNameSpan(project="acme", network=name),)
+            for name in names
+        }
+    )
+
+    # Assert
+    assert {key.name: view.run.run_id for key, view in latest.items()} == submitted
+
+
+def test_a_network_whose_spans_fill_two_queries_reads_the_newest_run_of_them_all(
+    run_store: RunStore,
+) -> None:
+    """A network renamed more often than one query holds spans is split across queries,
+    and the newest run can be in either."""
+    # Arrange
+    older = run_store.submit(
+        _request_for(NetworkRef(project="acme", name="stale", version_id=VersionId("v1")))
+    ).run_id
+    newer = run_store.submit(
+        _request_for(NetworkRef(project="acme", name="fresh", version_id=VersionId("v1")))
+    ).run_id
+    unused = tuple(
+        RunNameSpan(project="acme", network=f"unused-{place}")
+        for place in range(SPANS_PER_QUERY - 1)
+    )
+    spans = (
+        RunNameSpan(project="acme", network="fresh"),
+        *unused,
+        RunNameSpan(project="acme", network="stale"),
+    )
+
+    # Act
+    latest = run_store.read_latest_runs({_BASELINE_KEY: spans})
+
+    # Assert
+    assert len(spans) > SPANS_PER_QUERY
+    assert older != newer
+    assert latest[_BASELINE_KEY].run.run_id == newer
+
+
+def test_no_network_reads_no_run(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(_request_for(BASELINE))
+
+    # Act and assert
+    assert run_store.read_latest_runs({}) == {}
 
 
 def test_no_spans_keep_no_runs(run_store: RunStore) -> None:
@@ -789,7 +942,7 @@ def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
 
 
 _NOT_CONVERGED = RunWarning(
-    type=RunWarningType.PF_NOT_CONVERGED,
+    type="pf-not-converged",
     detail="The power flow did not converge at 1 timestep: t1.",
 )
 
@@ -859,7 +1012,7 @@ def test_an_attempt_that_authored_nothing_drops_the_earlier_attempts_version(
 _AT = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
 
 
-def _build_lines(*texts: str, source: LogSource = LogSource.SOLVER) -> list[LogLine]:
+def _build_lines(*texts: str, source: str = LogSource.SOLVER) -> list[LogLine]:
     return [LogLine(at=_AT, source=source, text=text) for text in texts]
 
 
@@ -873,12 +1026,12 @@ def test_a_logged_line_keeps_its_time_source_and_text(run_store: RunStore) -> No
 
     # Act
     run_store.append_log(
-        submission.job_id, 1, _build_lines("Solve problem using Highs", source=LogSource.LINOPY)
+        submission.job_id, 1, _build_lines("Solve problem using Highs", source="linopy")
     )
 
     # Assert
     [line] = run_store.read_log(submission.run_id, limit=10).lines
-    assert (line.at, line.source, line.text) == (_AT, LogSource.LINOPY, "Solve problem using Highs")
+    assert (line.at, line.source, line.text) == (_AT, "linopy", "Solve problem using Highs")
 
 
 def test_a_cursor_read_returns_only_newer_lines_in_order(run_store: RunStore) -> None:
@@ -1033,7 +1186,7 @@ def test_the_cap_keeps_the_head_and_the_tail(capped_run_store: RunStore) -> None
     head, marker, tail = log.lines[:2], log.lines[2], log.lines[3:]
     assert [line.text for line in head] == ["line 1", "line 2"]
     assert [line.text for line in tail] == ["line 8", "line 9", "line 10"]
-    assert marker.source is LogSource.CONDUCTOR
+    assert marker.source == LogSource.CONDUCTOR
     assert "5 lines dropped" in marker.text
 
 
@@ -1089,7 +1242,7 @@ def test_a_restart_clears_one_attempt_only(run_store: RunStore) -> None:
         )
 
     [marker] = read(submission.job_id, 1).lines
-    assert marker.source is LogSource.CONDUCTOR
+    assert marker.source == LogSource.CONDUCTOR
     assert _read_texts(read(submission.job_id, 2)) == ["second attempt"]
     assert _read_texts(read(retry, 1)) == ["another job"]
 
@@ -1187,11 +1340,13 @@ def test_a_logged_line_holding_the_nul_character_keeps_its_other_characters(
     submission = run_store.submit(REQUEST)
 
     # Act
-    run_store.append_log(submission.job_id, 1, _build_lines("iteration\x0012", "next"))
+    lines = _build_lines("iteration\x0012", "next", source="sun\x00lib")
+    run_store.append_log(submission.job_id, 1, lines)
 
     # Assert
     log = run_store.read_log(submission.run_id, limit=10)
     assert _read_texts(log) == ["iteration�12", "next"]
+    assert {line.source for line in log.lines} == {"sun�lib"}
 
 
 def test_a_cancel_of_a_live_job_is_applied(run_store: RunStore) -> None:

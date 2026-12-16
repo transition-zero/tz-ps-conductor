@@ -87,10 +87,16 @@ So time is acceptable and memory is the cost. A formula over every generator for
 
 - **One list of cards.** No Pre-solve, Post-solve or All switch. Result charts come first, then input charts.
 - **A run summary leads the tab** when the version has results: the run's status, solver, when it was solved, solve time and snapshot count, then four figures: Objective, CO₂, Curtailment and Peak line loading. The last three are formulas.
+
+  > **Replaced on 2 December 2026.** The four figures become metric cards on the network's default dashboard, and the badges stay. See `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
 - **A version with no results** shows input charts only, and one line says how many result charts are hidden.
 - **Add chart** ends the list. It appends a blank card, scrolls to it and opens Customise on Component.
 - **A card is 100% or 50% wide.** Two half-width cards share a row where the list is wide enough. Cards are reordered by dragging, or with Move up and Move down.
 - **The list is kept in the browser, per network.** A chart always reads the version being viewed.
+
+  > **Replaced on 2 December 2026**, with the line above it. Cards sit in a twelve-column grid, and a network's dashboards are kept on the server. See `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
 - **A card fetches and mounts when it nears the viewport,** two requests at a time.
 
 ### A card
@@ -137,6 +143,8 @@ The charts themselves are #2577: the eight chart types, values below zero, the l
 - **Charting unsaved changes.** A notice says charts show the saved version.
 - **Saving the card list on the server.**
 
+  > **Replaced on 2 December 2026.** No longer out of scope: see `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
 ### What every sub-issue shares
 
 - **The stack is one line:** the four sub-issues of #2577, then this epic's seven, each on the one before it. Build this epic with the last PR of #2577 named as the stack's base. Sub-issue 1 is backend only.
@@ -179,7 +187,7 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 
 - **No read can serve a chart.** The series reads answer raw values with no bound, and `POST /runs/{id}/measures:query` only sums measures, with no time reduction and no limit on groups. `generators/p` on a network of the 2019 size is 23.2 million values.
 - **The expression engine holds a whole grid in memory** (`calculate_derived_value` in `backend/libs/tz_ps_expressions/src/tz_ps_expressions/evaluation.py`), so a large formula must be refused before it is read, not after.
-- **A measure read per component is a Python float per value** (`RunValueGroup.values` is a tuple; `VersionValues.read_measure` in `backend/src/tz_ps_conductor/derived_value_results.py`). A plain measure must take the grouped read instead.
+- **A measure read per component is a Python float per value** (`RunValueGroup.values` is a tuple; `VersionValues.read_measure` in `backend/libs/tz_ps_expressions/src/tz_ps_expressions/version_values.py`). A plain measure must take the grouped read instead.
 - **The route that works unsaved formulas out is scoped to a run** (`POST /runs/{id}/derived-values:calculate`), so it cannot answer a formula of inputs before a solve. The library can (`Network.calculate_derived_value`).
 - **One zero divisor refuses a whole formula** (`DivisionByZeroError`) unless `where` leaves the cell out, so preset formulas that divide carry a `where` guard.
 - **Both routes render `Placeholder`,** and nothing in `frontend-next/` yet reads a version's `results_run_id` to decide what a page shows.

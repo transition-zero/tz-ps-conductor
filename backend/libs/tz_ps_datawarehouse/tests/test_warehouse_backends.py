@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -20,13 +20,14 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse import backends as backends_module
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git as git_module
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.backends import (
     GitBackend,
     NonVersionedBackend,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.backend import PostgresqlBackend
 from tz_ps_datawarehouse.backends import get_backend, list_backends
-from tz_ps_models import ProjectModel
+from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_ports import ScheduledJob
 from tz_ps_testing.announced_entry_point import (
     AnnouncedEntryPoint,
@@ -232,3 +233,35 @@ def test_a_kind_whose_backend_declares_no_settings_type_is_refused_naming_it(
         ValidationError, match="SETTINGSLESS warehouse backend declares no settings_type"
     ):
         StorageConfig(warehouse_kind="SETTINGSLESS")
+
+
+def test_the_hash_process_count_of_the_settings_reaches_the_git_warehouse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    # Seven, which is above the cap, so no machine answers it by itself.
+    storage = StorageConfig.model_validate(
+        {
+            "warehouse_kind": WarehouseKind.GIT,
+            "root_path": str(tmp_path),
+            "warehouse_settings": {"hash_process_count": 7},
+        }
+    )
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
+    warehouse.projects.create(ProjectModel(name="acme"))
+    asked: list[int | None] = []
+    real = git_module.write_objects_from_files
+
+    def recording(root: Path, paths: Sequence[Path], process_count: int | None = None) -> list[str]:
+        asked.append(process_count)
+        return real(root, paths, process_count)
+
+    monkeypatch.setattr(git_module, "write_objects_from_files", recording)
+
+    # Act
+    warehouse.networks.add(
+        NetworkModel(name="grid", project_name="acme", framework_name="pypsa"), title="v1"
+    )
+
+    # Assert
+    assert asked == [7]

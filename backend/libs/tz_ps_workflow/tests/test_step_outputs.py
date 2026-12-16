@@ -352,6 +352,47 @@ def _set_recorded_class_name(run: WorkflowRun, step_key: str, class_name: str) -
         stream.write(json.dumps(record).encode("utf-8"))
 
 
+_ENDING_IMPORTS = {
+    "an exit": (
+        "raise SystemExit(3)\n",
+        WorkflowRunStatus.FAILED,
+        (StepStatus.FAILED, "SystemExit"),
+    ),
+    "a cancel": (
+        "import asyncio\n\nraise asyncio.CancelledError()\n",
+        WorkflowRunStatus.CANCELLED,
+        (StepStatus.CANCELLED, None),
+    ),
+}
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("case", sorted(_ENDING_IMPORTS))
+def test_a_reused_output_whose_class_module_exits_or_cancels_ends_its_row_and_the_run(
+    kept: types.ModuleType, install_step_package: Callable[..., None], case: str
+) -> None:
+    # Arrange
+    source, run_status, row = _ENDING_IMPORTS[case]
+    install_step_package("ending-models", {"ending_models": source}, {})
+    workflow = (
+        Workflow("kept")
+        .add_variable("start", float)
+        .add_step("answer", kept.child, Var("start"))
+        .add_step("next", kept.add_one, Var("start"))
+    )
+    earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=3.0))
+    _set_recorded_class_name(earlier, "answer", "ending_models.Child")
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "next"))
+
+    # Assert
+    assert again.get_status().status is run_status
+    assert [
+        (record.step_key, record.status, record.error_type) for record in again.list_step_statuses()
+    ] == [("answer", *row)]
+
+
 def test_a_recorded_model_with_an_aliased_field_reads_back(kept: types.ModuleType) -> None:
     run = _run_steps(("aliased", kept.aliased))
 

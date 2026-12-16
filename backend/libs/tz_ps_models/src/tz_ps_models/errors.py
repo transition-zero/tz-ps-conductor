@@ -14,6 +14,44 @@ if TYPE_CHECKING:
 class ModelsError(ValueError): ...
 
 
+class ConstraintError(ModelsError): ...
+
+
+class ConstraintSyntaxError(ConstraintError):
+    """``position`` is the 0-based offset of the character at fault in the expression text,
+    counted in Python characters (code points). ``end``, counted the same way, is just past
+    what starts there: a token, or the call, reference, filter or condition the refusal
+    names. A refusal anchored on an operator marks the operator alone."""
+
+    def __init__(self, message: str, position: int, end: int) -> None:
+        super().__init__(f"{message} (at position {position})")
+        self.message = message
+        self.position = position
+        self.end = end
+
+
+class ConstraintCheckError(ConstraintError):
+    """A constraint that parses but that its kinds or shapes refuse. ``position`` and
+    ``end`` count code points, as ``ConstraintSyntaxError``'s do."""
+
+    def __init__(self, message: str, position: int, end: int) -> None:
+        super().__init__(f"{message} (at position {position})")
+        self.message = message
+        self.position = position
+        self.end = end
+
+
+class DivisionByZeroError(ConstraintError):
+    """A division whose divisor is zero in a cell that holds a value. ``position`` and
+    ``end`` mark the operator, counted as ``ConstraintSyntaxError``'s are."""
+
+    def __init__(self, position: int, end: int) -> None:
+        super().__init__(f"This divides by zero. (at position {position})")
+        self.message = "This divides by zero."
+        self.position = position
+        self.end = end
+
+
 class UnknownComponentTypeError(ModelsError): ...
 
 
@@ -24,6 +62,16 @@ class UnknownFrameworkError(ModelsError): ...
 
 
 class UnknownMethodError(ModelsError): ...
+
+
+class UnknownStartingPresetError(ModelsError):
+    def __init__(self, panel_id: str, preset: str) -> None:
+        super().__init__(
+            f"starting panel {panel_id!r} names view preset {preset!r}, "
+            "which this framework does not declare"
+        )
+        self.panel_id = panel_id
+        self.preset = preset
 
 
 class MethodNotApplicableError(ModelsError):
@@ -40,6 +88,12 @@ class UndeclaredComponentWarning(UserWarning): ...
 
 
 class PartYearInvestmentWarning(UserWarning): ...
+
+
+class UnscaledInvestmentWarning(UserWarning): ...
+
+
+class TimestepGapsWarning(UserWarning): ...
 
 
 class ValueCountError(ModelsError):
@@ -97,6 +151,9 @@ class PartialNetworkError(ModelsError):
 class InvalidComponentSelectionError(ModelsError): ...
 
 
+class InvalidTimestepWindowError(ModelsError): ...
+
+
 class UnknownAttributeError(ModelsError): ...
 
 
@@ -121,6 +178,10 @@ class StructuredTimestepsError(ModelsError):
 
 
 class GroupOrderError(ModelsError): ...
+
+
+class UndeclarableFigureError(ModelsError):
+    """A framework declares a figure this release cannot store."""
 
 
 class Inconsistency(NamedTuple):

@@ -60,7 +60,7 @@ export type ImportNetworkParams = {
    */
   name: string;
   /**
-   * The file format, such as `pypsa-netcdf`: one that `network_files` in `GET /capabilities` lists with `can_import`.
+   * The slug of the file format: one that `network_files` in `GET /capabilities` lists with `can_import`.
    * @minLength 1
    */
   format: string;

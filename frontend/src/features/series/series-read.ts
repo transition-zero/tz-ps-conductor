@@ -17,6 +17,8 @@ export interface OneSeriesAddress {
 	// How many steps the series index gives it, which sizes the read.
 	steps: number;
 	output?: boolean;
+	// An output's run: another solve of the version writes other values.
+	run?: string | null;
 }
 
 export interface OneSeries {
@@ -38,6 +40,7 @@ export function seriesQueryOptions({
 	version,
 	steps,
 	output = false,
+	run = null,
 }: OneSeriesAddress) {
 	const key = output
 		? getGetNetworkOutputSeriesQueryKey
@@ -51,6 +54,7 @@ export function seriesQueryOptions({
 				version,
 			}),
 			"whole",
+			...(output ? [run] : []),
 		],
 		queryFn: async ({ signal }): Promise<OneSeries> => {
 			const read = await readAttributeSeries(
@@ -72,8 +76,9 @@ export function seriesQueryOptions({
 				values: own(read.series, component) ?? [],
 			};
 		},
-		// A version never changes, so a read at one is never stale.
-		staleTime: "static",
+		// A version's inputs never change, nor does a run's output. An output whose run is
+		// unknown may be another solve's, so it is read again.
+		staleTime: output && run === null ? 0 : "static",
 	});
 }
 

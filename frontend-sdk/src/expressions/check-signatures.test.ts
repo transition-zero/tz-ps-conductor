@@ -23,6 +23,8 @@ test("changing a function's arguments in the table changes its arity refusal", (
 	const outcome = checkConstraint(
 		"total_timestep_weight() >= 1",
 		() => undefined,
+		() => undefined,
+		"PyPSA",
 	);
 
 	// Assert

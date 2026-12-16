@@ -23,11 +23,15 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol, TypeAlias
+from typing import Any, Final, Protocol, TypeAlias
 
+import numpy as np
+import numpy.typing as npt
+from tz_ps_expression_sql import AggregatePlan
+from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -67,12 +71,22 @@ from tz_ps_models import (
     validate_project_name,
     validate_storable_text,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import UnresolvedReference
+from tz_ps_models.snapshot_weightings import SnapshotWeightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.view_warehouse import AsyncViewWarehouse, ViewWarehouse
 from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 RESERVED_PROJECT = ""
+
+MAX_STORED_ANSWERS_FOR_A_VERSION: Final = 40
+"""The most value-query answers one version keeps, which is the most panels one view holds
+(``MAXIMUM_PANELS``), so a view the prefill answers settles. A backend holds a version's
+answers together, so every read of one parses them all, and a lower cap would make the
+panels of one view drop each other's answers for ever."""
 
 
 def as_finite_aggregate(value: float | None) -> float | None:
@@ -83,8 +97,101 @@ def as_finite_aggregate(value: float | None) -> float | None:
     return float(value)
 
 
+@dataclass(frozen=True)
+class AggregateCell:
+    """One number a plan answered.
+
+    ``group`` and ``timestep`` are both None for a plan that states its own reduction,
+    which answers one number for the whole formula. A grouped plan names the group the
+    number belongs to, and the timestep where the formula varies over time.
+
+    ``value`` is None where the formula held no cell, which a ``max`` of nothing does and a
+    ``sum`` of nothing does not: a sum holds its answer whatever it summed, so it answers
+    ``0.0``. ``is_held`` says which of the two happened.
+    """
+
+    group: int | None
+    timestep: int | None
+    value: float | None
+    is_held: bool
+    cell_count: int = 0
+    """How many held cells ``value`` combines, which a caller that folds several of these
+    numbers into one divides a mean by. On the one number a plan with its own reduction
+    answers, it is how many held cells that reduction read, which no caller folds."""
+    negative: float | None = None
+    """The part of ``value`` its cells below zero make, where the plan splits by sign, and
+    None where it does not."""
+
+
+@dataclass(frozen=True)
+class AggregateCells:
+    """What a plan answered, as one packed array for each column rather than one object for
+    each row.
+
+    Nothing here makes a Python object of an answered number, so a read of 25 million of
+    them costs the arrays and no more. A caller scatters them into its own grid by index.
+
+    ``group`` is None for a plan that states its own reduction, which answers one number for
+    the whole formula, and ``timestep`` is None where the answer holds no time axis.
+    ``values`` is 0.0 wherever ``is_held`` is False, as a cell that holds nothing reads.
+    """
+
+    group: npt.NDArray[np.int64] | None
+    timestep: npt.NDArray[np.int64] | None
+    values: npt.NDArray[np.float64]
+    is_held: npt.NDArray[np.bool_]
+    counts: npt.NDArray[np.int64]
+    negative: npt.NDArray[np.float64] | None
+
+    def __len__(self) -> int:
+        return int(self.values.shape[0])
+
+    def read_one(self) -> AggregateCell:
+        """The one number a plan with its own reduction answered, as a cell. Raises
+        AssertionError where the answer holds any other count of rows."""
+        assert len(self) == 1, "a plan with its own reduction answers one number"
+        return AggregateCell(
+            None if self.group is None else int(self.group[0]),
+            None if self.timestep is None else int(self.timestep[0]),
+            float(self.values[0]) if bool(self.is_held[0]) else None,
+            bool(self.is_held[0]),
+            int(self.counts[0]),
+            None if self.negative is None else float(self.negative[0]),
+        )
+
+
+@dataclass(frozen=True)
+class ExpressionAggregate:
+    """One formula worked out where the version keeps its values.
+
+    A plan that states its own reduction answers exactly one cell. A grouped plan answers
+    one cell for each group that holds a number, and for each timestep where the formula
+    varies over time; a group that holds none is left out, and the caller reads it as a
+    gap.
+    """
+
+    record: NetworkRecord
+    cells: AggregateCells
+
+
+SeriesAggregatesWriter: TypeAlias = Callable[..., bool]
+"""The statement that groups one stored version's values, which a backend calls with its
+own partitions, the file to write and its own limits. A caller holds one only to pass it
+back, and it answers False where it could not group them."""
+
+VersionAggregatesWriter: TypeAlias = Callable[
+    [NetworkKey, VersionId, SeriesAggregatesWriter | None], bool
+]
+
+
 def _stop_nothing() -> None:
     return None
+
+
+def _write_no_version_aggregates(
+    key: NetworkKey, version_id: VersionId, writer: SeriesAggregatesWriter | None
+) -> bool:
+    return False
 
 
 async def _stop_nothing_async() -> None:
@@ -96,9 +203,17 @@ class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
+    views: ViewWarehouse
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to either half may follow it."""
+    write_missing_version_aggregates: VersionAggregatesWriter = _write_no_version_aggregates
+    """Works out each series aggregate of one stored version and stores it, where the
+    version holds none, and answers True where it did. It records a version it has nothing
+    to store for as tried, so a second call answers False for that version too: a version
+    whose values it could not group, and one that keeps every series in its document.
+    False where the backend keeps no aggregates of its own, which is every backend but
+    git."""
 
 
 @dataclass(frozen=True)
@@ -106,6 +221,7 @@ class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
     workflows: AsyncWorkflowWarehouse
+    views: AsyncViewWarehouse
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
@@ -117,6 +233,11 @@ class SolveResult:
     authored_by: RunAttempt
     handover: NetworkHandover | None = None
     """The solve's output, or None for a solve that produced no results."""
+
+    takes_changed_inputs: bool = False
+    """The version also takes every input the handover holds, as an ``InputsChange`` does,
+    beneath its outputs. A solve that fixed its own optima writes only the inputs it
+    changed. Otherwise the version takes only the outputs."""
 
 
 @dataclass(frozen=True)
@@ -280,6 +401,31 @@ def build_network_as_written(
     if status is not None and network.status is not status:
         changed["status"] = status
     return network.model_copy(update=changed) if changed else network
+
+
+def build_metadata_without_figures(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """``metadata`` less every figure a caller's copy of a model carries.
+
+    A caller that read a version, changed a value on the model and wrote the model back
+    would otherwise store the figure of the value it replaced. The digest covers the
+    definition, not the values, so the write would keep that figure rather than work it
+    out again. Every path that takes a whole model from a caller applies this.
+    """
+    return {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
+
+
+def build_network_without_figures(network: NetworkModel) -> NetworkModel:
+    kept = build_metadata_without_figures(network.metadata)
+    if len(kept) == len(network.metadata):
+        return network
+    without_figures: NetworkModel = network.model_copy(update={"metadata": kept})
+    return without_figures
+
+
+def build_whole_network_to_write(
+    key: NetworkKey, network: NetworkModel, status: NetworkStatus | None
+) -> NetworkModel:
+    return build_network_without_figures(build_network_as_written(key, network, status))
 
 
 def list_selected_versions(
@@ -514,7 +660,9 @@ class NetworkWarehouse(Protocol):
         an object store, and the version is the parent carrying that handover's outputs
         with the parent's own outputs dropped, so a version can never report the previous
         solve's numbers as this one's; none of those numbers becomes a Python object,
-        because an implementer copies parquet to parquet. A ``SolveResult`` with no
+        because an implementer copies parquet to parquet. A ``SolveResult`` that
+        ``takes_changed_inputs`` also writes each input its handover holds, as an
+        ``InputsChange`` below does, beneath those outputs. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
         solve that produced no results reaches the network. An ``InputsChange`` is a run's
         version too, written under the same rules as a ``SolveResult``: the parent with
@@ -708,9 +856,10 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """Put the input series of one stored version into ``target``, as one parquet
-        object in ``SERIES_COLUMNS``, and answer that version's record.
+        object in ``SERIES_COLUMNS``, and answer that version's record beside the series
+        it wrote.
 
         Every input series the selection keeps is written, whether the version holds it
         in its document or apart from it; an output a solve wrote is written only where
@@ -719,6 +868,11 @@ class NetworkWarehouse(Protocol):
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
         with no rows.
+
+        The selection's timestep window narrows what reaches ``target``: an implementer
+        writes only the rows the window names. The answered series are the ones the
+        selection keeps, sorted by identity whichever implementer answers them, each with
+        its own length, so a series the window empties is named with no row in ``target``.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -756,8 +910,8 @@ class NetworkWarehouse(Protocol):
         of a stored number becomes a Python object, and answers the aggregates alone, never
         a value. It aggregates the series ``get_series_index`` lists, and, where the
         selection includes results, those ``get_output_series_index`` lists as well; never a
-        constant and never a curve. Each aggregate covers the series' whole length, so there
-        is no window.
+        constant and never a curve. Each aggregate covers the series' whole length, so the
+        selection's timestep window is ignored here.
 
         A series the version does not hold, or the selection does not keep, is absent from
         the answer. An aggregate that is not a finite number answers None, because a series
@@ -769,6 +923,46 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """``plan`` worked out over one stored version's values, and that version's record,
+        read in one step.
+
+        An implementer runs the plan where the values sit, so a series held apart makes no
+        Python object of a stored number, and the cost grows far more slowly than the
+        network. A series the document holds inline is already Python objects by the time
+        this call sees it. The read covers every series the version holds, inline or apart,
+        and the measures a run wrote.
+
+        A plan that states its own reduction answers one cell. A grouped plan answers one
+        cell for each group of its own and each timestep, less the groups and timesteps it
+        holds no number at, which the caller reads as gaps. Its rows are bounded before the
+        read: the caller counts the groups, and the horizon bounds the timesteps, so an
+        implementer holds one row for each number the answer carries and none for each cell
+        it read.
+
+        The answer must equal what ``tz_ps_expressions`` would work out from the same values,
+        gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite
+        is what holds the two together, to a relative tolerance and not bit for bit: the two
+        add a sum up in a different order, so a formula whose terms cancel each other out can
+        answer a different number here, and neither answer is the more correct one.
+
+        Two shapes of stored rows are refused rather than answered, because a statement
+        reads each as cells where a read of the values would keep one of two rows: a
+        measure's rows that repeat a timestep of one component and bus, and a series whose
+        rows hold one timestep twice. `read_staged_series` does not refuse the series, so
+        it answers a number for such a file.
+
+        Raises NetworkNotFoundError if the network key does not exist,
+        VersionNotFoundError if ``version_id`` names no version of this network,
+        DivisionByZeroError where a division met a zero divisor among the cells it covered,
+        RunValuesNotKeptError where the plan names a measure and ``keeps_run_values`` is
+        False, MisindexedMeasureError for the first of those shapes and
+        MisindexedSeriesError for the second.
+        """
+        ...
+
     def write_output_series(
         self,
         key: NetworkKey,
@@ -776,7 +970,7 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """``write_input_series`` for the series a solve wrote: every output series the
         selection keeps, and no input. A series is an output exactly when
         ``write_input_series`` leaves it out as one, so the two reads never share a series.
@@ -870,6 +1064,67 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        """Every reference of every component one stored version holds that names no
+        component it holds, sorted. With ``strength``, only the references of that strength.
+
+        An implementer reads which attributes can name a component from the version's own
+        framework name (``build_component_reference_rules``), and must not build a
+        ``NetworkModel``: a backend that stores components as rows answers with one query,
+        and a backend that stores a document reads that document's component bodies.
+
+        The answer is what ``NetworkModel.list_unresolved_references`` answers for the same
+        version, so a caller holding one component can refuse what a caller holding the
+        whole network refuses.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        """Which of ``keys`` one stored version holds, in no order a caller may rely on.
+
+        A caller about to write a component asks this about the components its references
+        name. An implementer must build no ``ComponentModel`` and no document of its own:
+        a backend that stores components as rows answers with one query, and a backend that
+        stores a document reads the names its component bodies carry. A key whose type is
+        spelled in another case than the version stores it still matches, as
+        ``list_components`` matches it.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings:
+        """The snapshot weightings one stored version holds, as ``normalise_snapshot_weightings``
+        wrote them: a weighting that is 1 at every snapshot is not in the answer.
+
+        An implementer must build no ``NetworkModel`` and read no component: a backend that
+        stores a document reads one key of it, and a backend that stores the weightings in a
+        column reads that column. A caller that wants every name the framework declares
+        fills the rest in itself, as ``build_full_snapshot_weightings`` does.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -909,8 +1164,85 @@ class NetworkWarehouse(Protocol):
         keeps its values, and ``run_values``' rows for it are dropped, so a repeated call
         changes nothing. ``list_run_value_names`` then lists each measure computed.
 
+        Every answer ``write_query_answers`` stored on the version goes, because a formula
+        that reads a measure answers one thing before the measure is there and another
+        after. The drop frees room under the cap on how many answers a version keeps, and no
+        reader depends on it: ``build_answer_key`` digests the run values revision, so an
+        answer of the values as they were is held under a key no later reader builds. An
+        implementer still writes the values before it drops the answers, so a stop between
+        the two leaves only answers that nothing reads.
+
         Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
         NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        """Store each of ``figures`` on version ``version_id``, in the metadata every read
+        of that version answers, in place of what it held under that name.
+
+        The version keeps its id and everything else it holds: this is how a figure a
+        write could not work out gains its value later (#2801, decision 5). A key is
+        ``build_figure_key(name)`` and its value the stored object of decision 12; a
+        caller that holds neither writes nothing here.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str:
+        """A text that moves whenever the version's run values move, so a caller that read
+        them can say which values its answer came from. It is "" for a version that holds
+        none and on a backend whose ``keeps_run_values`` is False, where they never move. It
+        creates and changes no record.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None:
+        """Store each of ``answers`` on version ``version_id``. A key is a digest from
+        ``build_answer_key`` and its value the text ``serialize_grouped_values_for_storage``
+        answers. A digest the version already holds takes the new text in place of the old.
+
+        A version keeps ``MAX_STORED_ANSWERS_FOR_A_VERSION`` answers, and a write over that
+        drops the least recently written. A write under a digest the version holds counts as
+        the newest.
+
+        ``expected_run_values`` is what ``read_run_values_revision`` answered before the
+        read the answers came from started. The write stores nothing, and raises nothing,
+        where the run values have moved since. The guard saves a pointless write and no
+        more: a digest built on the older values is one no reader of the moved values
+        builds. A caller whose answer reads no values of the version passes None and takes
+        no guard.
+
+        The version keeps its id and everything else it holds. A write that changes the
+        version's values drops every answer stored on it, which is ``update_run_values``
+        alone: a figure, a measure failure and a rename change no value a formula reads.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        """The text stored under ``digest``, as ``write_query_answers`` received it and
+        not parsed. None means the version holds no answer under that digest. It creates
+        and changes no record.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
         """
         ...
 
@@ -993,8 +1325,8 @@ class NetworkWarehouse(Protocol):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None:
-        """Delete a network record and all its version history. Given,
+    ) -> int:
+        """Delete the network and return the number of versions removed. Given,
         ``expected_version_id`` must still name the current version, and
         ``expected_import_id`` must be the current version's ``authoring_import_id``, both
         checked under the delete's own lock. Only the import id tells a network deleted and
@@ -1029,12 +1361,14 @@ class NetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
-        """A page of every project's networks at their current versions, only those whose
-        name holds ``search`` in any case when it is not empty.
+        """A page of every project's networks at their current versions, only those in
+        ``project`` when it is given, and only those whose name holds ``search`` in any
+        case when it is not empty. The reserved project is named by "", as everywhere.
 
         ``NAME`` compares names in any case. Ties in ``order`` break by project, then name,
         where the project named "" sorts as ``_unassigned`` and names compare by code point.
@@ -1142,7 +1476,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1157,6 +1491,10 @@ class AsyncNetworkWarehouse(Protocol):
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates: ...
 
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate: ...
+
     async def write_output_series(
         self,
         key: NetworkKey,
@@ -1164,7 +1502,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1190,6 +1528,26 @@ class AsyncNetworkWarehouse(Protocol):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord: ...
 
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]: ...
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]: ...
+
+    async def read_snapshot_weightings(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SnapshotWeightings: ...
+
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]: ...
@@ -1201,6 +1559,27 @@ class AsyncNetworkWarehouse(Protocol):
     async def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None: ...
+
+    async def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None: ...
+
+    async def read_run_values_revision(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> str: ...
+
+    async def write_query_answers(
+        self,
+        key: NetworkKey,
+        answers: Mapping[str, str],
+        *,
+        version_id: VersionId,
+        expected_run_values: str | None = None,
+    ) -> None: ...
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None: ...
 
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
@@ -1230,7 +1609,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
-    ) -> None: ...
+    ) -> int: ...
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None: ...
 
@@ -1242,6 +1621,7 @@ class AsyncNetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        project: str | None = None,
         search: str = "",
         limit: int,
         offset: int = 0,

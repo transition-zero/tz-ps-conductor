@@ -2,15 +2,18 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SearchPill } from "@/features/palette/search-pill";
+import { track } from "@/features/product-tips/track";
 import { ActivityTray } from "@/features/shell/activity-tray";
+import conductorIcon from "@/features/shell/conductor-icon.svg";
+import { DOCS_URL } from "@/features/shell/constants";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
 	VersionBadge,
 } from "@/features/shell/crumbs";
 import { HelpMenu } from "@/features/shell/help-menu";
-import tzIcon from "@/features/shell/tz-icon.svg";
-import { HouseIcon } from "@/ui/icons";
+import { buttonVariants } from "@/ui/button";
+import { CustomBookOpen, HouseIcon } from "@/ui/icons";
 
 export function TopBar() {
 	const { t } = useLingui();
@@ -22,13 +25,14 @@ export function TopBar() {
 				<Link
 					to="/"
 					aria-label={t`Conductor`}
+					onClick={() => track("breadcrumb_used", { part: "home" })}
 					className="group/home flex shrink-0 items-center gap-2 rounded-sm pe-1 outline-none"
 				>
 					<span className="relative flex size-8 items-center justify-center rounded-sm transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
 						<img
-							src={tzIcon}
+							src={conductorIcon}
 							alt=""
-							className="transition duration-200 ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert"
+							className="transition duration-200 ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0"
 						/>
 						<HouseIcon
 							strokeWidth={1.75}
@@ -50,8 +54,19 @@ export function TopBar() {
 				)}
 			</div>
 			<div className="flex shrink-0 items-center gap-1.5">
+				<a
+					href={DOCS_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+					aria-label={t`Documentation (opens in a new tab)`}
+					title={t`Documentation`}
+					onClick={() => track("docs_opened")}
+					className={buttonVariants({ variant: "ghost", size: "icon" })}
+				>
+					<CustomBookOpen strokeWidth={1.75} />
+				</a>
 				<HelpMenu />
-				<ThemeToggle />
+				<ThemeToggle onPick={(theme) => track("theme_changed", { theme })} />
 				<ActivityTray />
 				<SearchPill />
 			</div>

@@ -5,12 +5,20 @@ from typing import Any, Final
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_expressions import ConstraintCheckError, ConstraintSyntaxError, parse_derived_value
-from tz_ps_models import DerivedValue, Framework
+from tz_ps_expressions import parse_derived_value
+from tz_ps_models import (
+    ConstraintCheckError,
+    ConstraintSyntaxError,
+    DerivedValue,
+    Framework,
+    NetworkModel,
+)
 from tz_ps_models.expressions import Cells
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
+import tz_ps_conductor.network as network_module
 from tests.support.waits import wait_until
+from tz_ps_conductor import dependencies
 from tz_ps_conductor.derived_value_results import build_network_values
 from tz_ps_conductor.errors import (
     DerivedValuesNotSupportedError,
@@ -20,6 +28,7 @@ from tz_ps_conductor.errors import (
 from tz_ps_conductor.expression_checks import has_result_reference
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
+from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"
@@ -106,6 +115,26 @@ def test_calculate_derived_value_gives_the_cells_of_the_saved_network(
     # Assert
     saved = Project.get(_PROJECT).calculate_derived_values(_NETWORK, derived_values=[derived_value])
     assert _build_comparable(cells) == _build_comparable(saved.results[0].cells)
+
+
+def test_calculate_derived_value_on_a_network_built_in_memory_reads_no_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing below the composition root reads config, so a bad storage section cannot
+    refuse a formula over a network no project holds."""
+    # Arrange
+    network = _build_wind_network()
+
+    def read_no_config(*_: object) -> None:
+        raise AssertionError("the formula read the config")
+
+    monkeypatch.setattr(network_module, "get_config", read_no_config)
+
+    # Act
+    cells = network.calculate_derived_value("Generator['gas'].marginal_cost")
+
+    # Assert
+    assert cells.values.tolist() == [[60.0] * _HOURS]
 
 
 @pytest.mark.parametrize(
@@ -223,7 +252,9 @@ def test_an_unknown_attribute_is_not_read_as_a_result() -> None:
     assert values is not None
 
     # Act
-    is_result = has_result_reference(parse_derived_value("sum(Generator.p_nmo)"), values)
+    is_result = has_result_reference(
+        parse_derived_value("sum(Generator.p_nmo)"), values, values.framework
+    )
 
     # Assert
     assert is_result is False
@@ -274,3 +305,41 @@ def test_calculate_derived_value_refuses_a_filter_on_an_attribute_held_per_times
     # Act and assert
     with pytest.raises(ConstraintCheckError, match="`p_max_pu` can hold a value per timestep"):
         solved_wind_network.calculate_derived_value("sum(Generator[p_max_pu > 0.5].p_nom)")
+
+
+def test_a_network_on_a_framework_this_host_lacks_has_its_measures_left_unchecked(
+    unregister_framework: Callable[[str], None],
+) -> None:
+    # Arrange
+    unregister_framework("Calliope")
+    held = DerivedValue(name="generated", expression="sum(supply(TechNode))")
+    network = Network.parse_model(
+        NetworkModel(name="n", framework_name="Calliope", derived_values=(held,))
+    )
+
+    # Act
+    network.validate()
+
+
+def test_a_derived_value_too_large_to_read_leaves_the_others_their_cells(
+    solved_wind_network: Network, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One derived value the read cap refuses answers its problem in place of its cells, as
+    a derived value the language refuses does. The request does not fail, and the derived
+    values beside it keep their numbers."""
+    # Arrange
+    largest_one = ReadLimits(1_000 + BYTES_PER_HELD_NUMBER, 1_000)
+    monkeypatch.setattr(dependencies, "_read_limits", largest_one)
+    small = DerivedValue(name="one", expression="1")
+    large = DerivedValue(name="each", expression="Generator.p_max_pu")
+
+    # Act
+    answered = Project.get(_PROJECT).calculate_derived_values(
+        _NETWORK, derived_values=[small, large]
+    )
+
+    # Assert
+    assert answered.results[0].cells is not None
+    assert answered.results[1].cells is None
+    assert answered.results[1].problem is not None
+    assert "more than" in answered.results[1].problem.message

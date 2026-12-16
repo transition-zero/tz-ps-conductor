@@ -16,7 +16,31 @@ class WorkflowRuns(Protocol):
         recorded step from its record. A run whose stored code cannot run is recorded as
         failed and does not raise; a run that has ended is left as it is. When the recorder
         raises ``StepNotRecordedError``, it records no end and raises that error, so the run
-        continues after a restart."""
+        continues after a restart. A run that ``stop_runs`` stops raises
+        ``WorkflowRunStoppedError`` the same way, and a caller must let it escape."""
+        ...
+
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        """Stops each run this process runs now, and answers the run ids whose work it could
+        not stop within ``timeout_seconds``.
+
+        An implementer must record no end and no step outcome for a run it stops, so that
+        another process continues the run from the records it has. It must not report a run
+        as stopped while work of that run still runs in a thread: a cancel of the wait on a
+        thread does not end the thread, so such a run is answered unless its thread ends
+        inside the limit. It must also refuse every run that reaches it after this call,
+        until ``start_runs``. It raises nothing, because the caller stops a process.
+        """
+        ...
+
+    def start_runs(self) -> None:
+        """Lets this process run workflow runs again, after a ``stop_runs`` of this process.
+
+        A caller calls it before it starts a durable runtime, because ``stop_runs`` refuses
+        every run that reaches the implementer after it: a run that reached the implementer
+        between the stop and the end of the process would run while another process takes it
+        over. It raises nothing, and a call without a stop before it changes nothing.
+        """
         ...
 
     def discard_unused_outputs(self, unused_since: datetime) -> list[str]:

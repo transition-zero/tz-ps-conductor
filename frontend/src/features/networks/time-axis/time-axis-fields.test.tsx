@@ -53,12 +53,14 @@ async function define(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(screen.getByRole("button", { name: "Define" }));
 }
 
-test("starts on None and says a time axis can be added later", () => {
+test("None says a time axis can be added later and sends none", async () => {
 	// Arrange
+	const user = userEvent.setup();
 	renderWithQuery(<Harness />);
+	const none = screen.getByRole("button", { name: "None" });
 
 	// Act
-	const none = screen.getByRole("button", { name: "None" });
+	await user.click(none);
 
 	// Assert
 	expect(none).toHaveAttribute("aria-pressed", "true");
@@ -197,7 +199,7 @@ test("a file of more than one column offers Column, and picking one reads its la
 	]);
 });
 
-test("the preview shows the file's first 8 rows", async () => {
+test("the preview shows the file's first 3 and last 3 rows, and how many it skips", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderWithQuery(<Harness />);
@@ -208,9 +210,30 @@ test("the preview shows the file's first 8 rows", async () => {
 
 	// Assert
 	await screen.findByRole("status");
-	expect(screen.getByText("t8")).toBeInTheDocument();
-	expect(screen.queryByText("t9")).toBeNull();
-	expect(screen.getByText("First 8 of 12 rows")).toBeInTheDocument();
+	expect(screen.getAllByRole("row").map((row) => row.textContent)).toEqual([
+		"1t1",
+		"2t2",
+		"3t3",
+		"⋯ 6 more rows",
+		"10t10",
+		"11t11",
+		"12t12",
+	]);
+});
+
+test("the preview shows a file of 6 rows or fewer whole", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const rows = Array.from({ length: 6 }, (_, index) => `t${index + 1}`);
+
+	// Act
+	await chooseFile(user, "short.csv", rows.join("\n"));
+
+	// Assert
+	await screen.findByRole("status");
+	expect(screen.getAllByRole("row")).toHaveLength(6);
+	expect(screen.queryByText(/more rows$/)).toBeNull();
 });
 
 test("a file still being read leaves nothing to create from", async () => {
@@ -394,15 +417,15 @@ test("an empty file says it holds no labels and draws no preview", async () => {
 	expect(screen.queryByRole("table")).toBeNull();
 });
 
-test("Define starts on next year for one year, hourly, and summarises it", async () => {
-	// Arrange
-	const user = userEvent.setup();
+test("starts on Define, next year for one year, hourly, and summarises it", () => {
+	// Act
 	renderWithQuery(<Harness />);
 
-	// Act
-	await define(user);
-
 	// Assert
+	expect(screen.getByRole("button", { name: "Define" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 	expect(screen.getByLabelText("Starts")).toHaveValue("2027-01-01T00:00");
 	expect(screen.getByRole("textbox", { name: "Length" })).toHaveValue("1");
 	expect(
@@ -417,10 +440,10 @@ test("Define starts on next year for one year, hourly, and summarises it", async
 	expect(validity.at(-1)).toBe(true);
 });
 
-test("hourly for 2027 yields 8,760 labels from 2027-01-01 00:00 to 2027-12-31 23:00", async () => {
+test("Define after None yields 8,760 hourly labels from 2027-01-01 00:00 to 2027-12-31 23:00", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	renderWithQuery(<Harness />);
+	renderWithQuery(<Harness initial={{ mode: "none" }} />);
 
 	// Act
 	await define(user);
@@ -496,7 +519,7 @@ test("each invalid field describes its own problem", async () => {
 	).toHaveAccessibleDescription("Enter a whole number of at least 1.");
 });
 
-test("until a date starts from the last step of the length it replaces", async () => {
+test("until starts from the last step of the length it replaces", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderWithQuery(
@@ -511,7 +534,7 @@ test("until a date starts from the last step of the length it replaces", async (
 	);
 
 	// Act
-	await pick(user, "Length unit", "until a date");
+	await pick(user, "End", "until");
 
 	// Assert
 	expect(screen.getByLabelText("Until")).toHaveValue("2027-03-31T23:00");
@@ -557,13 +580,13 @@ test("a custom step of 0 is refused and reported invalid", async () => {
 	expect(validity.at(-1)).toBe(false);
 });
 
-test("until a date splits Starts and Until onto two rows and Use a length goes back", async () => {
+test("End switches the length for an Until date, and back", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderWithQuery(<Harness initial={{ mode: "define" }} />);
 
 	// Act
-	await pick(user, "Length unit", "until a date");
+	await pick(user, "End", "until");
 
 	// Assert
 	expect(screen.getByLabelText("Starts")).toBeInTheDocument();
@@ -576,7 +599,7 @@ test("until a date splits Starts and Until onto two rows and Use a length goes b
 	);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Use a length" }));
+	await pick(user, "End", "for");
 
 	// Assert
 	expect(screen.queryByLabelText("Until")).not.toBeInTheDocument();
@@ -587,7 +610,7 @@ test("an end date before the start is refused in the summary line", async () => 
 	// Arrange
 	const user = userEvent.setup();
 	renderWithQuery(<Harness initial={{ mode: "define" }} />);
-	await pick(user, "Length unit", "until a date");
+	await pick(user, "End", "until");
 
 	// Act
 	fireEvent.change(screen.getByLabelText("Until"), {
@@ -706,7 +729,6 @@ test("a length of hours or minutes is offered only for a step that small", async
 		"week",
 		"month",
 		"year",
-		"until a date",
 	]);
 });
 
@@ -724,4 +746,74 @@ test("a month step from the 31st notes that short months use their last day", as
 	expect(screen.getByRole("status")).toHaveTextContent(
 		"Months without day 31 use their last day.",
 	);
+});
+
+test("the preview names one skipped row in the singular", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const rows = Array.from({ length: 7 }, (_, index) => `t${index + 1}`);
+
+	// Act
+	await chooseFile(user, "seven.csv", rows.join("\n"));
+
+	// Assert
+	await screen.findByRole("status");
+	expect(screen.getByText("⋯ 1 more row")).toBeInTheDocument();
+});
+
+test("a file with a header previews the header, then its first 3 and last 3 labels", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const rows = [
+		"when",
+		...Array.from(
+			{ length: 12 },
+			(_, hour) => `2027-01-01T${String(hour).padStart(2, "0")}:00`,
+		),
+	];
+
+	// Act
+	await chooseFile(user, "headed.csv", rows.join("\n"));
+
+	// Assert
+	await screen.findByRole("status");
+	expect(screen.getAllByRole("row").map((row) => row.textContent)).toEqual([
+		"1when",
+		"22027-01-01T00:00",
+		"32027-01-01T01:00",
+		"42027-01-01T02:00",
+		"⋯ 6 more rows",
+		"112027-01-01T09:00",
+		"122027-01-01T10:00",
+		"132027-01-01T11:00",
+	]);
+});
+
+test("a file whose labels are refused still previews its header apart", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const hours = Array.from(
+		{ length: 6 },
+		(_, hour) => `2027-01-01T${String(hour).padStart(2, "0")}:00`,
+	);
+	const rows = ["timestep", ...hours, hours[5]];
+
+	// Act
+	await chooseFile(user, "repeated.csv", rows.join("\n"));
+
+	// Assert
+	await screen.findByRole("status");
+	expect(screen.getAllByRole("row").map((row) => row.textContent)).toEqual([
+		"1timestep",
+		"22027-01-01T00:00",
+		"32027-01-01T01:00",
+		"42027-01-01T02:00",
+		"⋯ 1 more row",
+		"62027-01-01T04:00",
+		"72027-01-01T05:00",
+		"82027-01-01T05:00",
+	]);
 });

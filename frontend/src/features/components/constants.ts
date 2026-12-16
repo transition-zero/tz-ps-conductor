@@ -15,3 +15,6 @@ export const GROUP_BANDS: Partial<Record<ParameterGroup, string>> = {
 // Identity, and a group the design gives no colour, take a grey that follows the theme.
 export const GREY_BAND =
 	"color-mix(in srgb, var(--foreground) 30%, var(--background))";
+
+export const ADD_OUTLINE =
+	"border-primary/30 bg-card text-primary hover:bg-accent hover:text-primary aria-expanded:bg-primary/5 aria-expanded:text-primary dark:bg-card dark:hover:bg-primary/10";

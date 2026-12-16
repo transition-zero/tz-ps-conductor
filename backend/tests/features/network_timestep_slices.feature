@@ -68,7 +68,7 @@ Feature: Slicing a network's time axis
     When the timesteps of the network are sliced to keep ["t1"]
     Then the API answers 200
     When network "baseline" of "acme" is fetched
-    Then the network reports status "not_run" and no metadata
+    Then the network reports status "not_run" and no metadata from a solve
     When the results of network "baseline" of "acme" are fetched
     Then the API answers 409
     And the problem is a "network-not-solved"

@@ -122,7 +122,10 @@ export function WindowDrop({ children }: { children: ReactNode }) {
 		<WindowDropContext.Provider value={registry}>
 			{children}
 			{label !== undefined && (
-				<div className="pointer-events-none fixed inset-0 z-60 bg-background/75 p-6 backdrop-blur-sm">
+				<div
+					aria-hidden="true"
+					className="pointer-events-none fixed inset-0 z-60 bg-background/75 p-6 backdrop-blur-sm"
+				>
 					<div className="flex size-full flex-col items-center justify-center gap-3.5 rounded-2xl border-2 border-brand/55 border-dashed bg-brand/6">
 						<span className="flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30">
 							<FileUpIcon className="size-7" />

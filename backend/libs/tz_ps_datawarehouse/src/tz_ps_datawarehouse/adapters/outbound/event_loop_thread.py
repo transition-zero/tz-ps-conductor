@@ -30,7 +30,7 @@ class EventLoopThread:
         self._thread = threading.Thread(target=self._run, name="tz-ps-warehouse-loop", daemon=True)
         self._lock = threading.Lock()
         self._waiting: set[concurrent.futures.Future[Any]] = set()
-        self._is_abandoned = False
+        self._is_ending = False
 
     @property
     def stop_seconds(self) -> float:
@@ -45,6 +45,10 @@ class EventLoopThread:
         """Leaves a loop that a call still blocks to close once that call ends, or with the
         process, since the thread is a daemon, and cancels each caller that waits for it,
         since a caller thread need not be a daemon."""
+        # Refused from here on: a call made while the loop cancels and closes would be left
+        # pending on a closed loop, and its caller would wait for it forever.
+        with self._lock:
+            self._is_ending = True
         if self._loop is not None and self._thread.is_alive():
             self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread.join(timeout=self._stop_seconds)
@@ -82,7 +86,7 @@ class EventLoopThread:
         self, coroutine: Coroutine[Any, Any, _Answer]
     ) -> concurrent.futures.Future[_Answer]:
         with self._lock:
-            if self._loop is None or self._is_abandoned or not self._thread.is_alive():
+            if self._loop is None or self._is_ending or not self._thread.is_alive():
                 coroutine.close()
                 raise RuntimeError(
                     "a warehouse call outside the loop's with block would never finish"
@@ -98,7 +102,6 @@ class EventLoopThread:
 
     def _cancel_waiting_calls(self) -> None:
         with self._lock:
-            self._is_abandoned = True
             waiting, self._waiting = self._waiting, set()
         # Outside the lock: cancel runs _discard_waiting_call, which takes it.
         for future in waiting:

@@ -13,12 +13,14 @@ import numpy as np
 import xarray as xr
 from linopy.constants import TERM_DIM
 from tz_ps_expressions import (
-    ConstraintSyntaxError,
     ParsedConstraint,
+    RollingWindow,
+    iterate_calls,
     list_form_problems,
     parse_constraint,
 )
 from tz_ps_models import (
+    ConstraintSyntaxError,
     CustomConstraint,
     FailureReason,
     NetworkModel,
@@ -30,6 +32,7 @@ from tz_ps_models import (
     build_global_constraint_not_applied_key,
 )
 from tz_ps_ports import SolveError
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_pypsa.network_lookup import NetworkLookup
 
 from tz_ps_solver_pypsa._constraint_cells import (
@@ -90,6 +93,8 @@ class AddedConstraint:
     written_left: Value
     """The left side as written, constants and all. The model's row holds every variable on
     the left and every constant on the right, so its left side is not this one."""
+    has_overlapping_rows: bool
+    """A timestep counts in several rows of a rolling window, so the rows have no total."""
 
 
 def compile_constraints(
@@ -97,12 +102,16 @@ def compile_constraints(
 ) -> CompiledConstraints:
     """Raises ``SolveError`` (``INVALID``) for a constraint the check refuses on this
     network."""
+    framework = PyPSAFramework()
     return CompiledConstraints(
-        NetworkLookup(model), tuple(_compile(model, constraint) for constraint in constraints)
+        NetworkLookup(model),
+        tuple(_compile(model, constraint, framework) for constraint in constraints),
     )
 
 
-def _compile(model: NetworkModel, constraint: CustomConstraint) -> CompiledConstraint:
+def _compile(
+    model: NetworkModel, constraint: CustomConstraint, framework: PyPSAFramework
+) -> CompiledConstraint:
     try:
         parsed = parse_constraint(constraint.expression)
     except ConstraintSyntaxError as refusal:
@@ -112,7 +121,9 @@ def _compile(model: NetworkModel, constraint: CustomConstraint) -> CompiledConst
         ) from refusal
     errors = [
         problem.message
-        for problem in list_form_problems(parsed, NetworkLookup.build_without_series(model))
+        for problem in list_form_problems(
+            parsed, NetworkLookup.build_without_series(model), framework
+        )
         if problem.severity is ProblemSeverity.ERROR
     ]
     if errors:
@@ -164,7 +175,12 @@ def _add(
         mask=has_variable if has_variable.ndim else None,
     )
     types = left.component_types if left.has_components else right.component_types
-    return AddedConstraint(constraint.name, constraint.model_name, sense, types, left.value)
+    is_rolling = any(
+        isinstance(call.window, RollingWindow) for call in iterate_calls(constraint.parsed)
+    )
+    return AddedConstraint(
+        constraint.name, constraint.model_name, sense, types, left.value, is_rolling
+    )
 
 
 def _build_without_cancelled(expression: linopy.LinearExpression) -> linopy.LinearExpression:

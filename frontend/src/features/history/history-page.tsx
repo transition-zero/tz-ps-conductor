@@ -19,14 +19,18 @@ import {
 	draftPickBase,
 	type HistorySearch,
 	isPinned,
+	orderByAge,
 	type Pair,
 	pairSearch,
 	pickVersion,
 	pinnedPair,
 	resolvePair,
+	stepPair,
 } from "@/features/history/utils";
 import { VersionPanel } from "@/features/history/version-panel";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
+import { useRestoreVersion } from "@/features/networks/use-restore-version";
+import type { UsageEvents } from "@/features/product-tips/events";
 import { isApiNotFound } from "@/lib/errors";
 
 declare module "@tanstack/react-router" {
@@ -34,6 +38,7 @@ declare module "@tanstack/react-router" {
 		historyChecked?: boolean;
 		canGoBack?: boolean;
 		pickOrder?: string[];
+		compareFrom?: UsageEvents["versions_compared"]["from"];
 	}
 }
 
@@ -75,7 +80,11 @@ export function HistoryPage({
 		...order.filter((id) => live.includes(id)),
 	];
 
-	const show = (next: Pair, pickOrder?: string[]) =>
+	const show = (
+		next: Pair,
+		pickOrder?: string[],
+		compareFrom?: "version_history" | "draft_row",
+	) =>
 		navigate({
 			to: "/projects/$project/networks/$name/versions",
 			params: { project, name },
@@ -85,6 +94,7 @@ export function HistoryPage({
 			state: (previous) => ({
 				...previous,
 				historyChecked: true,
+				compareFrom,
 				...(pickOrder === undefined ? {} : { pickOrder }),
 			}),
 		});
@@ -96,15 +106,14 @@ export function HistoryPage({
 
 	const choose = (next: Pair, id: string) => {
 		const kept = [next.from, next.to];
-		void show(next, [
-			...aged.filter((each) => each !== id && kept.includes(each)),
-			...(kept.includes(id) ? [id] : []),
-		]);
-	};
-	const pick = (id: string) =>
-		choose(pickVersion(pair, aged[0] ?? null, id, draftBase), id);
-	const swap = () => {
-		void show({ from: pair.to, to: pair.from }, aged);
+		void show(
+			next,
+			[
+				...aged.filter((each) => each !== id && kept.includes(each)),
+				...(kept.includes(id) ? [id] : []),
+			],
+			id === DRAFT_PICK ? "draft_row" : "version_history",
+		);
 	};
 	const { rows } = buildHistory(items ?? [], current);
 	const steps = [
@@ -112,14 +121,43 @@ export function HistoryPage({
 		...rows
 			.map((row) => row.version.version_id)
 			.filter((id) => id !== DRAFT_PICK),
-	].filter((id) => id !== pair.from);
-	const at = steps.indexOf(pair.to ?? "");
-	const stepTo = (id: string | undefined) =>
-		at === -1 || id === undefined
-			? null
-			: id === DRAFT_PICK
-				? () => pick(DRAFT_PICK)
-				: () => choose({ from: pair.from, to: id }, id);
+	];
+	const pick = (id: string) =>
+		choose(
+			orderByAge(pickVersion(pair, aged[0] ?? null, id, draftBase), steps),
+			id,
+		);
+	// A version the step kept counts as picked before the one it stepped onto.
+	const step = (by: -1 | 1) => {
+		const next = stepPair(pair, steps, draftBase, by);
+		if (next === null) return null;
+		const kept = (id: string) => id === pair.from || id === pair.to;
+		const moved = [next.from, next.to];
+		return () =>
+			void show(next, [
+				...moved.filter(kept),
+				...moved.filter((id) => !kept(id)),
+			]);
+	};
+
+	// The page is unmounted when a restore settles after the user leaves it, so the
+	// pair moves only while this page is open.
+	const restored = useRestoreVersion((state) => state.wrote);
+	const seenRestore = useRef(restored);
+	useEffect(() => {
+		const settled = restored !== seenRestore.current;
+		seenRestore.current = restored;
+		if (
+			settled &&
+			restored?.origin === "history-row" &&
+			restored.project === project &&
+			restored.name === name
+		)
+			void show({ from: restored.restored, to: restored.written }, [
+				restored.restored,
+				restored.written,
+			]);
+	});
 
 	// A Save that wrote a version moves Compare from the draft onto it. One that wrote
 	// nothing clears it, whatever it left in the draft, as does anything that leaves no
@@ -243,9 +281,8 @@ export function HistoryPage({
 					void versions.refetch();
 				}}
 				listFailed={versions.isError}
-				onSwap={swap}
-				newer={stepTo(steps[at - 1])}
-				older={stepTo(steps[at + 1])}
+				newer={step(-1)}
+				older={step(1)}
 				onClose={close}
 				draft={pair.to === DRAFT_PICK ? record : undefined}
 				draftPickable={draftBase !== null}
@@ -296,7 +333,6 @@ export function HistoryPageSkeleton() {
 				onRetry={() => {}}
 				onPickAgain={() => {}}
 				listFailed={false}
-				onSwap={() => {}}
 				newer={null}
 				older={null}
 			/>

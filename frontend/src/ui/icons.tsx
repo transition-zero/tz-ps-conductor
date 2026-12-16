@@ -104,8 +104,42 @@ export const CustomNetwork = createLucideIcon("custom-network", [
 	["circle", { cx: "19.5", cy: "18.5", r: "2.5", key: "right" }],
 	[
 		"path",
-		{ d: "M10.75 7.67 5.75 16.33M13.25 7.67l5 8.66M7 18.5h10", key: "edges" },
+		{
+			d: "M10.75 7.67 5.75 16.33",
+			pathLength: 1,
+			className: "icon-edge",
+			key: "e1",
+		},
 	],
+	[
+		"path",
+		{
+			d: "M13.25 7.67l5 8.66",
+			pathLength: 1,
+			className: "icon-edge",
+			key: "e2",
+		},
+	],
+	[
+		"path",
+		{ d: "M7 18.5h10", pathLength: 1, className: "icon-edge", key: "e3" },
+	],
+]);
+
+// Lucide's BookOpen; its pages take BookOpenText's lines on hover.
+export const CustomBookOpen = createLucideIcon("custom-book-open", [
+	["path", { d: "M12 5v16", key: "spine" }],
+	[
+		"path",
+		{
+			d: "M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z",
+			key: "pages",
+		},
+	],
+	["path", { d: "M6 9h2", pathLength: 1, className: "icon-line", key: "l1" }],
+	["path", { d: "M6 13h2", pathLength: 1, className: "icon-line", key: "l2" }],
+	["path", { d: "M16 9h2", pathLength: 1, className: "icon-line", key: "l3" }],
+	["path", { d: "M16 13h2", pathLength: 1, className: "icon-line", key: "l4" }],
 ]);
 
 // Drawn on a 64 grid, too fine for Lucide's 24, so it is a plain SVG.

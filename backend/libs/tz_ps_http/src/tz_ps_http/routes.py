@@ -1,28 +1,29 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import itertools
 import json
 import mimetypes
+import re
 from collections.abc import (
     AsyncIterator,
     Callable,
-    Collection,
     Coroutine,
+    Generator,
     Iterable,
     Iterator,
     Mapping,
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict, dataclass, replace
 from functools import partial
 from operator import attrgetter
-from threading import Lock
-from typing import Annotated, Any, Final, TypeVar, override
+from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
+import anyio
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
@@ -35,14 +36,11 @@ from starlette.datastructures import Headers
 from starlette.routing import Match
 from starlette.types import Receive, Scope, Send
 from tz_ps_datawarehouse import (
-    ComponentsChange,
     ComponentsChangeRefusedError,
     ImportStore,
     NetworkNotFoundError,
     ProjectNotFoundError,
-    PutComponent,
     RunFilter,
-    SeriesChange,
     SeriesChangeRefusedError,
     UnknownResultError,
     VersionConflictError,
@@ -51,26 +49,26 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
+from tz_ps_expressions import (
+    list_built_ins,
+    list_figure_component_types,
+    list_framework_figures,
+    list_run_level_built_ins,
+)
 from tz_ps_models import (
     RESULTS_RUN_ID,
-    UNASSIGNED_PROJECT_TOKEN,
-    AttributeFailure,
     AuthoringStep,
-    ComponentModel,
     ComponentSelection,
     ComponentType,
     ConstraintCheck,
     ConstraintsNotSupportedError,
     CopiedFrom,
-    CurveSupport,
     CustomConstraint,
     DerivedValue,
     Dimension,
     FailureReason,
-    FieldReference,
+    Figure,
     Framework,
-    GroupLimit,
     HeldSeries,
     ImportOutcome,
     InvalidConstraintsError,
@@ -79,6 +77,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LocatedMessage,
+    Measure,
     NetworkExport,
     NetworkFileWarning,
     NetworkImport,
@@ -90,42 +89,37 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummary,
     Outcome,
-    ParameterType,
-    PartYearInvestment,
     PreviewTable,
     ProjectRecord,
     ReferenceStrength,
     Run,
-    RunInput,
-    RunMethod,
+    RunView,
     SavedStepOutput,
     SeriesAggregate,
-    SeriesIdentity,
     SeriesIndex,
-    SolveOption,
     StepPreview,
     StepRecord,
     StorableText,
-    StoredVersionInput,
-    TimeWindow,
     TypeColumns,
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
-    ValueKind,
     ValueQuery,
-    ValueShapeError,
     VersionId,
     VersionInfo,
+    View,
+    ViewContent,
+    WorkflowRecord,
     WorkflowRunRecord,
-    list_incoming_references,
-    list_negative_capacities,
+    build_run_facts,
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
+from tz_ps_models.network import build_version_revision
 from tz_ps_models.project import serialize_project_name
-from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     ExportExecutor,
     ImportExecutor,
@@ -133,20 +127,23 @@ from tz_ps_ports import (
     ObjectStore,
     SeekableBinaryStream,
 )
-from tz_ps_runner import Runner
+from tz_ps_runner import Runner, RunNetworks
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
+    ProjectWorkflows,
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
-    build_run_handle,
+    WorkflowRunHandles,
     list_saved_versions_in,
 )
 from tz_ps_workflow.graph import (
     NodeState,
     PassState,
+    RecordingRowFinder,
     WorkflowGraph,
+    build_recording_row_finder,
     list_node_statuses,
     list_pass_statuses,
     read_run_code,
@@ -157,7 +154,6 @@ from tz_ps_conductor import (
     ComponentNotFoundError,
     DuplicateComponentError,
     ImportStagingSpace,
-    InvalidComponentAttributesError,
     Network,
     NetworkExports,
     NetworkImports,
@@ -166,35 +162,58 @@ from tz_ps_conductor import (
     SeriesItem,
     SeriesStagingSpace,
     SeriesWriteSummary,
+    TimestepsSliceSummary,
     get_config,
     get_import_executor,
     get_import_staging_space,
     get_import_store,
     get_runner,
+    get_scheduled_job_submitter,
     get_series_staging_space,
     get_warehouse,
 )
 from tz_ps_conductor.capabilities import Capabilities
 from tz_ps_conductor.component_columns import ColumnsRequest, validate_request
-from tz_ps_conductor.component_handle import build_value_shape_error
+from tz_ps_conductor.component_edits import (
+    ComponentEdit,
+    ComponentEditKind,
+    ComponentEditOutcome,
+    ComponentEditsToWrite,
+    ComponentEditWarning,
+    ComponentEditWarningKind,
+    build_default_title,
+)
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
-    get_evaluation_lock,
     get_export_executor,
+    get_measures_retry_token,
     get_object_store,
+    get_parsed_networks,
+    get_planned_reads,
+    get_read_budget,
+    get_read_limits,
     get_workflow_run_store,
+    read_takeover_seconds,
 )
-from tz_ps_conductor.errors import MalformedSeriesChangeError, NetworkNotSolvedError
+from tz_ps_conductor.errors import (
+    ComponentEditRefusedError,
+    MalformedSeriesChangeError,
+    NetworkNotSolvedError,
+)
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_read import NetworkSeriesRead
 from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.value_queries import PlannedRead, PlannedValues
 from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -207,10 +226,11 @@ from tz_ps_conductor.version_comparison import (
     WeightingSummary,
 )
 from tz_ps_http import schemas
-from tz_ps_http.comparisons import RunReading, build_run_comparison
+from tz_ps_http.column_bodies import build_columns_body
 from tz_ps_http.component_checks import (
+    get_held_component,
+    list_numbers_json_cannot_carry,
     validate_component_name,
-    validate_component_numbers,
     validate_no_series,
 )
 from tz_ps_http.config import HttpServerConfig
@@ -220,6 +240,7 @@ from tz_ps_http.derived_value_results import (
     build_derived_value_results,
     build_expression_preview,
 )
+from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST, run_until_disconnected
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -231,10 +252,21 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
+from tz_ps_http.framework_bodies import (
+    build_component_type_description,
+    build_component_type_summary_page,
+    build_constraint_vocabulary,
+    build_run_method_page,
+    build_solve_option,
+    build_standard_type_page,
+)
+from tz_ps_http.grouped_values_json import serialize_grouped_values
 from tz_ps_http.measures import (
+    build_network_measures,
     build_run_measures,
     build_run_values_query,
     build_unavailable_measures,
+    validate_declared_measures,
 )
 from tz_ps_http.multipart import (
     FORM_MEDIA_TYPE,
@@ -249,7 +281,18 @@ from tz_ps_http.results import (
     build_outputs,
     find_objective,
 )
+from tz_ps_http.segments import (
+    WorkflowNameSegment,
+    parse_if_match,
+    parse_project_query,
+    parse_project_segment,
+    parse_version_query,
+)
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
+from tz_ps_http.workflow_run_resources import (
+    build_workflow_run_resource,
+    serialize_run_project,
+)
 
 
 def get_runner_dependency() -> Runner:
@@ -289,7 +332,13 @@ def get_object_store_dependency() -> ObjectStore:
 
 
 def build_capabilities_dependency(request: Request) -> Capabilities:
-    return build_capabilities(serves_mcp=request.app.state.serves_mcp)
+    state = request.app.state
+    return build_capabilities(
+        serves_mcp=state.serves_mcp,
+        mcp_own_port=state.mcp_own_port,
+        mcp_failure=state.mcp_failure,
+        mcp_allows_deletes=state.mcp_allows_deletes,
+    )
 
 
 def read_max_import_bytes() -> int:
@@ -308,25 +357,6 @@ def read_check_releases() -> bool:
     return get_config(UpdatesConfig).check_releases
 
 
-def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
-    return VersionId(version) if version else None
-
-
-# One strong entity-tag. A weak tag, a list and `*` are refused rather than read, and so
-# is a tag starting with `@`, which VersionId reserves and no stored version holds.
-ENTITY_TAG_PATTERN = r'^"[!#-?A-~][!#-~]*"$'
-
-
-def parse_if_match(
-    if_match: Annotated[str | None, Header(pattern=ENTITY_TAG_PATTERN)] = None,
-) -> VersionId | None:
-    return None if if_match is None else VersionId(if_match[1:-1])
-
-
-def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
-    return "" if project == UNASSIGNED_PROJECT_TOKEN else project
-
-
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(get_warehouse_dependency)]
 SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging_space_dependency)]
@@ -335,17 +365,35 @@ SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging
 def build_projects_dependency(
     warehouse: WarehouseDep,
     staging_space: SeriesStagingSpaceDep,
-    evaluation_lock: Annotated[Lock, Depends(get_evaluation_lock)],
+    parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
+    planned_reads: Annotated[PlannedReads[PlannedRead], Depends(get_planned_reads)],
+    read_limits: Annotated[ReadLimits, Depends(get_read_limits)],
 ) -> ProjectFactory:
-    return Project.build_factory(warehouse, staging_space, evaluation_lock)
+    return Project.build_factory(
+        warehouse, staging_space, parsed_networks, planned_reads, read_limits
+    )
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
+ReadBudgetDep = Annotated[ReadBudget, Depends(get_read_budget)]
 ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
 WorkflowRunStoreDep = Annotated[WorkflowRunStore, Depends(get_workflow_run_store_dependency)]
 ObjectStoreDep = Annotated[ObjectStore, Depends(get_object_store_dependency)]
+
+
+def build_workflow_run_handles_dependency(
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    projects: ProjectsDep,
+) -> WorkflowRunHandles:
+    return WorkflowRunHandles(store, object_store, projects, read_takeover_seconds())
+
+
+WorkflowRunHandlesDep = Annotated[
+    WorkflowRunHandles, Depends(build_workflow_run_handles_dependency)
+]
 
 
 def build_network_imports_dependency(
@@ -354,7 +402,7 @@ def build_network_imports_dependency(
     staging: ImportStagingSpaceDep,
     executor: ImportExecutorDep,
 ) -> NetworkImports:
-    return NetworkImports(projects, store, staging, executor)
+    return NetworkImports(projects, store, staging, executor, get_scheduled_job_submitter())
 
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
@@ -367,10 +415,19 @@ def build_network_exports_dependency(executor: ExportExecutorDep) -> NetworkExpo
 
 NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
+TakeoverSeconds = Annotated[float, Depends(read_takeover_seconds)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
+MeasuresRetryTokenDep = Annotated[str, Depends(get_measures_retry_token)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
+
+
+def parse_revision_if_match(if_match: IfMatch = None) -> str | None:
+    return None if if_match is None else str(if_match)
+
+
+RevisionIfMatch = Annotated[str | None, Depends(parse_revision_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
 # A header rather than a field in the request body to follow convention - other REST
@@ -391,14 +448,14 @@ FrameworkSegment = Annotated[str, Path(min_length=1)]
 ComponentTypeSegment = Annotated[str, Path(alias="type", min_length=1)]
 ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
 SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
+ViewSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 StepKeyQuery = Annotated[schemas.StepKey, Query(alias="step")]
-WorkflowNameSegment = Annotated[str, Path(alias="name", min_length=1)]
-PageLimit = Annotated[int, Query(ge=1, le=200)]
-ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
+PageLimit = Annotated[int, Query(ge=1, le=schemas.MAX_PAGE_LIMIT)]
+ComponentPageLimit = Annotated[int | None, Query(ge=1, le=schemas.MAX_PAGE_LIMIT)]
 PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
 RunLogAfter = Annotated[int | None, Query(ge=0)]
@@ -410,6 +467,7 @@ DescriptionsQuery = Annotated[bool, Query()]
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
 VersionDescriptionQuery = Annotated[StorableText | None, Query()]
 SearchQuery = Annotated[StorableText, Query()]
+ProjectQuery = Annotated[str | None, Depends(parse_project_query)]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -633,8 +691,8 @@ _NETWORK_ORDERS = {
     tags=["networks"],
     description=(
         "List every project's networks in `sort` order, ties by project then name, only "
-        "those whose name holds `search` in any case. A summary carries no time axis, "
-        "metadata or constraints."
+        "those in `project` when it is given, and only those whose name holds `search` in "
+        "any case. A summary carries no time axis, metadata or constraints."
     ),
 )
 def list_all_networks(
@@ -644,18 +702,21 @@ def list_all_networks(
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
     search: SearchQuery = "",
+    project: ProjectQuery = None,
 ) -> schemas.NetworkSummaryPage:
     page = projects.list_network_summaries(
-        _NETWORK_ORDERS[sort], search=search.strip(), limit=limit, offset=offset
+        _NETWORK_ORDERS[sort],
+        project=project,
+        search=search.strip(),
+        limit=limit,
+        offset=offset,
     )
-    unfinished = {
-        key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
-        for key, status in runner.read_unfinished_run_statuses(page.items).items()
+    latest = {
+        key: _RUN_STATUS_BY_JOB_STATUS[status]
+        for key, status in runner.read_latest_run_statuses(page.items).items()
     }
     return schemas.NetworkSummaryPage(
-        items=[
-            _build_network_summary(summary, unfinished.get(summary.key)) for summary in page.items
-        ],
+        items=[_build_network_summary(summary, latest.get(summary.key)) for summary in page.items],
         total=page.total,
         limit=limit,
         offset=offset,
@@ -753,7 +814,9 @@ def _update_network_description(
         "not count, and the results of the previous version are dropped, as they are for "
         "any other edit. The axis it already holds writes nothing. A new axis weighs each "
         "snapshot 1 unless `snapshot_weightings` names other values; with the axis already "
-        "held, they replace its weightings."
+        "held, they replace its weightings. A custom constraint the new axis breaks, such "
+        "as a calendar period over labels that are not dates, refuses the write as "
+        "`/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def write_network_timesteps(
@@ -833,14 +896,11 @@ def get_network_snapshot_weightings(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkSnapshotWeightings:
-    network = _get_network_without_series_values(project, name, projects, version)
-    version_id = _get_version_id(network)
-    _set_etag(response, version_id)
+    found = projects.get(project).read_snapshot_weightings(name, version_id=version)
+    _set_etag(response, found.version_id)
     return schemas.NetworkSnapshotWeightings(
-        version_id=version_id,
-        weightings={
-            weighting: list(values) for weighting, values in network.snapshot_weightings.items()
-        },
+        version_id=found.version_id,
+        weightings={weighting: list(values) for weighting, values in found.weightings.items()},
     )
 
 
@@ -990,7 +1050,7 @@ def _build_checked_constraint(
     description=(
         "Check a list of derived values against the network's current version, as a save "
         "would, and write nothing. Each derived value answers its errors and warnings with "
-        "their positions."
+        "their positions, and the unit a values query of it would answer."
     ),
 )
 def check_network_derived_values(
@@ -1000,7 +1060,7 @@ def check_network_derived_values(
     projects: ProjectsDep,
 ) -> schemas.DerivedValueCheck:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    problems = projects.get(project).list_derived_value_problems(name, sent)
+    checked = projects.get(project).list_checked_derived_values(name, sent)
     return schemas.DerivedValueCheck(
         derived_values=[
             schemas.CheckedDerivedValue(
@@ -1013,10 +1073,10 @@ def check_network_derived_values(
                         end=problem.end,
                     )
                     for problem in problems
-                    if problem.index == index
                 ],
+                unit=unit,
             )
-            for index, held in enumerate(sent)
+            for held, (problems, unit) in zip(sent, checked, strict=True)
         ]
     )
 
@@ -1025,7 +1085,7 @@ def check_network_derived_values(
     "/projects/{project}/networks/{name}/expressions:preview",
     operation_id="preview_network_expression",
     response_model=schemas.ExpressionPreview,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["networks"],
     description=(
         "What the first reference in `reference` reads on the network, as an editor shows "
@@ -1061,52 +1121,90 @@ def _build_draft_network(
     """Refused as the draft's batch would be refused, but for the custom constraints: a
     draft carries none, and its batch sends the ones the editor holds."""
     _validate_operation_bodies(draft.operations)
-    network = holder.get_network_without_series_values(name, version_id=VersionId(draft.version_id))
-    edits = _build_edits(network, draft.operations, None)
-    if edits.has_changed:
-        with _locate_network_values_problems(edits.written_by):
-            network.validate(constraints=False)
-    return network
+    version_id = VersionId(draft.version_id)
+    spellings = ComponentTypeSpellings.build_for_framework(
+        holder.get_network_record(name, version_id=version_id).framework_name
+    )
+    with _locate_the_batch_refusal(None, version_id):
+        return holder.build_draft_network(
+            name, _build_component_edits(draft.operations, spellings), version_id=version_id
+        )
 
 
 @router.post(
     "/projects/{project}/networks/{name}/values:query",
     operation_id="query_network_values",
     response_model=schemas.GroupedValues,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["networks"],
     description=(
         "Works `expression` out on the version, combines the components of each group inside "
         "each time step by `aggregate`, then reduces the time steps of each bucket, or of the "
         "whole window, by `over_time`. Answers only the numbers that grouping leaves. A "
-        "formula of inputs alone answers on any version. Writes nothing."
+        "formula of inputs alone answers on any version. With `expressions`, works each "
+        "formula out in turn and answers them as columns over one set of groups. Writes "
+        "nothing."
     ),
 )
-def query_network_values(
+async def query_network_values(
     project: ProjectSegment,
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
     projects: ProjectsDep,
-    response: Response,
+    read_budget: ReadBudgetDep,
+    request: Request,
     version: VersionQuery = None,
-) -> schemas.GroupedValues:
-    window = body.time or schemas.TimeWindow()
-    query = ValueQuery(
-        expression=body.expression,
-        group_by=tuple(body.group_by),
-        aggregate=body.aggregate,
-        over_time=body.over_time,
-        time=TimeWindow(
-            window.offset,
-            window.limit,
-            None if window.bucket_starts is None else tuple(window.bucket_starts),
+) -> Response:
+    query = _build_value_query(body)
+
+    def read_plan() -> tuple[Project, PlannedValues]:
+        owner = projects.get(project)
+        return owner, owner.read_value_plan(name, query, version_id=version)
+
+    owner, planned = await anyio.to_thread.run_sync(read_plan)
+    # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
+    answered = await run_until_disconnected(
+        request,
+        lambda: read_budget.run_read(
+            planned.reservation_bytes, lambda: _read_values_json(owner, planned)
         ),
-        limits={key: GroupLimit(held.count, held.other) for key, held in body.limits.items()},
-        split_by_sign=body.split_by_sign,
     )
-    grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
-    _set_etag(response, grouped.version_id)
-    return schemas.GroupedValues.model_validate(asdict(grouped))
+    if answered is None:
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
+    return _build_values_response(*answered)
+
+
+def _read_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+    """Under the bytes the read reserves, the stored answer as well as the worked out one:
+    a stored answer holds up to ``MAX_STORED_ANSWER_NUMBERS`` numbers, and is parsed and
+    serialised in this process."""
+    stored = _find_stored_values_json(owner, planned)
+    return _read_worked_out_values_json(owner, planned) if stored is None else stored
+
+
+def _find_stored_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str] | None:
+    stored = owner.find_stored_values(planned)
+    return None if stored is None else (serialize_grouped_values(stored), stored.version_id)
+
+
+def _read_worked_out_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+    # Under the read's bytes, because the JSON holds every number again.
+    grouped = owner.read_planned_values(planned)
+    owner.write_stored_values(planned, grouped)
+    return serialize_grouped_values(grouped), grouped.version_id
+
+
+def _build_values_response(written_body: bytes, version_id: str) -> Response:
+    written = Response(written_body, media_type="application/json")
+    _set_etag(written, version_id)
+    return written
+
+
+def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
+    return dataclasses.replace(
+        build_body_value_query(body),
+        page_conditions=build_filter_conditions(body.page_conditions),
+    )
 
 
 @router.post(
@@ -1119,7 +1217,10 @@ def query_network_values(
         "Keep only the timesteps named, in axis order, and cut every series and snapshot "
         "weighting to them, saving one new version that holds no results. Keeping every "
         "label writes nothing. `warnings` names what the version answered holds that a "
-        "solve may not expect."
+        "solve may not expect: a `part-year-investment`, and a `constraint-warning` for "
+        "each warning of a custom constraint on the kept timesteps, located by the "
+        "constraint's name. A custom constraint the kept timesteps break refuses the "
+        "slice as `/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def slice_network_timesteps(
@@ -1142,17 +1243,28 @@ def slice_network_timesteps(
     _set_etag(response, sliced.version.version_id)
     return schemas.TimestepsSliceWrite(
         **_build_version_resource(sliced.version).model_dump(),
-        warnings=_list_part_year_warnings(sliced.part_year_investment),
+        warnings=[
+            *_list_slice_warnings(sliced),
+            *(
+                schemas.WriteWarning(
+                    type="constraint-warning", location=found.name, message=found.message
+                )
+                for found in sliced.constraint_warnings
+            ),
+        ],
     )
 
 
-def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.WriteWarning]:
-    if found is None:
-        return []
+def _list_slice_warnings(sliced: TimestepsSliceSummary) -> list[schemas.WriteWarning]:
+    found_by_type = {
+        "part-year-investment": sliced.part_year_investment,
+        "unscaled-investment": sliced.unscaled_investment,
+        "timestep-gaps": sliced.gaps,
+    }
     return [
-        schemas.WriteWarning(
-            type="part-year-investment", location=found.location, message=found.message
-        )
+        schemas.WriteWarning(type=slug, location=found.location, message=found.message)
+        for slug, found in found_by_type.items()
+        if found is not None
     ]
 
 
@@ -1163,8 +1275,8 @@ def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.W
     responses=schemas.build_problem_responses(404, 503),
     tags=["networks"],
     description=(
-        "Delete a network and every version of it. Its runs are kept, and their results "
-        "answer 409 results-expired."
+        "Delete a network and every version of it. Its runs are kept and read as "
+        "`is_network_absent`, and their results answer 409 results-expired."
     ),
 )
 def delete_network(
@@ -1214,6 +1326,140 @@ def copy_network(
     return _build_network_resource(record)
 
 
+@router.get(
+    "/projects/{project}/networks/{name}/views",
+    operation_id="list_network_views",
+    response_model=schemas.ViewPage,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["views"],
+    description=(
+        "The network's views in tab order, each whole. A network that has saved none "
+        "answers none. Writes nothing."
+    ),
+)
+def list_network_views(
+    project: ProjectSegment, name: NetworkNameSegment, projects: ProjectsDep
+) -> schemas.ViewPage:
+    listed = projects.get(project).get_views(name).list()
+    return schemas.ViewPage(items=[*listed], total=len(listed))
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/views",
+    operation_id="create_network_view",
+    status_code=status.HTTP_201_CREATED,
+    response_model=View,
+    responses=schemas.build_problem_responses(404, 409, 413, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Add a view after the network's last, under an id the server gives it. Saves "
+        "no version of the network."
+    ),
+)
+def create_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: ViewContent,
+    response: Response,
+    projects: ProjectsDep,
+) -> View:
+    created = projects.get(project).get_views(name).add(body)
+    response.headers["Location"] = _build_path(
+        "projects", serialize_project_name(project), "networks", name, "views", created.id
+    )
+    _set_etag(response, created.revision)
+    return created
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/views:reorder",
+    operation_id="reorder_network_views",
+    response_model=schemas.ViewPage,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Put the network's views in the order of `ids`, which names each of them "
+        "once. No view's revision moves."
+    ),
+)
+def reorder_network_views(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ViewOrder,
+    projects: ProjectsDep,
+) -> schemas.ViewPage:
+    reordered = projects.get(project).get_views(name).update_order(body.ids)
+    return schemas.ViewPage(items=[*reordered], total=len(reordered))
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/views/{view}",
+    operation_id="get_network_view",
+    response_model=View,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["views"],
+    description="One view of the network. Its `ETag` is its `revision`.",
+)
+def get_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    view: ViewSegment,
+    response: Response,
+    projects: ProjectsDep,
+) -> View:
+    found = projects.get(project).get_views(name).get(view)
+    _set_etag(response, found.revision)
+    return found
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/views/{view}",
+    operation_id="write_network_view",
+    response_model=View,
+    responses=schemas.build_problem_responses(404, 409, 412, 413, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Replace the view's name, display and panels, saving no version of the network. A "
+        "panel's query is checked for its types alone. With `If-Match`, "
+        "refused unless the view is at that revision; without it, saved over whatever "
+        "is held."
+    ),
+)
+def write_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    view: ViewSegment,
+    body: ViewContent,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: RevisionIfMatch = None,
+) -> View:
+    saved = projects.get(project).get_views(name).update(view, body, expected_revision=if_match)
+    _set_etag(response, saved.revision)
+    return saved
+
+
+@router.delete(
+    "/projects/{project}/networks/{name}/views/{view}",
+    operation_id="delete_network_view",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.build_problem_responses(404, 412, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Delete the view. Refused for the network's only one, and, with `If-Match`, "
+        "unless the view is at that revision."
+    ),
+)
+def delete_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    view: ViewSegment,
+    projects: ProjectsDep,
+    if_match: RevisionIfMatch = None,
+) -> None:
+    projects.get(project).get_views(name).delete(view, expected_revision=if_match)
+
+
 JSON_MEDIA_TYPE = "application/json"
 
 
@@ -1221,12 +1467,14 @@ JSON_MEDIA_TYPE = "application/json"
     "/projects/{project}/networks/{name}/series",
     operation_id="get_network_series",
     response_model=schemas.NetworkSeries,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "The network's input series, keyed as the PATCH takes them, with the timesteps "
         "they are aligned to. `type`, `attribute` and `component` each narrow the read and "
-        "may be repeated; `offset` and `limit` take a window of the timesteps by index."
+        "may be repeated; `offset` and `limit` take a window of the timesteps by index. "
+        "The ETag is a digest of the version and of every narrowing parameter, so poll "
+        "with `If-None-Match`, which answers 304 while the body would not change."
     ),
 )
 def get_network_series(
@@ -1240,9 +1488,23 @@ def get_network_series(
     component: Annotated[list[str] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
     """Streamed: DuckDB writes the values as JSON text, so none becomes a Python float."""
-    read = projects.get(project).read_series(
+    holder = projects.get(project)
+    wanted = _SeriesRequest.build(
+        _INPUT_SERIES, component_type, attribute, component, offset, limit
+    )
+    cache_control = _build_cache_control(holder, version)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
+    )
+    if unchanged is not None:
+        return unchanged
+    read = holder.read_series(
         name,
         version_id=version,
         url_tokens=component_type or (),
@@ -1252,27 +1514,147 @@ def get_network_series(
         limit=limit,
         staging_id=get_correlation_id(request),
     )
-    return _build_series_json_response(read, read.iterate_json())
+    return _build_series_json_response(
+        read,
+        read.iterate_json(),
+        _build_series_etag(read.record, wanted),
+        if_none_match,
+        cache_control=cache_control,
+    )
 
 
 _IMMUTABLE = "private, max-age=31536000, immutable"
 
+_NO_CACHE = "no-cache"
 
-def _is_cacheable_for_good(holder: Project, version: VersionId | None) -> bool:
-    return holder.has_unique_version_ids and version not in (None, VersionId.LATEST)
+
+def _build_cache_control(holder: Project, version: VersionId | None) -> str:
+    """The policy a series read answers, on its 200 and on its 304 alike. A cache replaces
+    the headers it stored with the 304's, so a 304 that said ``no-cache`` would take the
+    immutable policy off every later read of a named version."""
+    if holder.has_unique_version_ids and version not in (None, VersionId.LATEST):
+        return _IMMUTABLE
+    return _NO_CACHE
+
+
+_INPUT_SERIES = "inputs"
+
+_OUTPUT_SERIES = "outputs"
+
+_INPUT_SERIES_INDEX = f"{_INPUT_SERIES}:index"
+
+_INPUT_SERIES_ITEM = f"{_INPUT_SERIES}:item"
+
+_OUTPUT_SERIES_INDEX = f"{_OUTPUT_SERIES}:index"
+
+_OUTPUT_SERIES_ITEM = f"{_OUTPUT_SERIES}:item"
+
+
+class _SeriesRequest(NamedTuple):
+    """Every request value a series read's body moves with, so one object digests them
+    all. ``kind`` names the shape of the body, so the six reads of one version, which
+    answer values, lengths and one series, never digest the same."""
+
+    kind: str
+    url_tokens: tuple[str, ...] = ()
+    attributes: tuple[str, ...] = ()
+    component_names: tuple[str, ...] = ()
+    offset: int = 0
+    limit: int | None = None
+
+    @classmethod
+    def build(
+        cls,
+        kind: str,
+        url_tokens: Sequence[str] | None = None,
+        attributes: Sequence[str] | None = None,
+        component_names: Sequence[str] | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> _SeriesRequest:
+        return cls(
+            kind,
+            tuple(url_tokens or ()),
+            tuple(attributes or ()),
+            tuple(component_names or ()),
+            offset,
+            limit,
+        )
+
+    @property
+    def digest_parts(self) -> list[str]:
+        return [
+            self.kind,
+            str(self.offset),
+            str(self.limit),
+            *_build_digest_parts(self.url_tokens),
+            *_build_digest_parts(self.attributes),
+            *_build_digest_parts(self.component_names),
+        ]
+
+
+def _build_series_etag(record: NetworkRecord, wanted: _SeriesRequest) -> str:
+    """The framework joins the version, because the body keys each series by the url token
+    the framework gives its type, and leaves out a series of a type it does not declare."""
+    revision = get_framework_or_fallback(record.framework_name).revision
+    return _build_etag(
+        _hash_revisions([build_version_revision(record), revision, *wanted.digest_parts])
+    )
+
+
+def _build_item_request(
+    kind: str, item: SeriesItem, offset: int, limit: int | None
+) -> _SeriesRequest:
+    return _SeriesRequest.build(
+        kind, [item.url_token], [item.attribute], [item.component_name], offset, limit
+    )
+
+
+def _find_unchanged_series_response(
+    read_record: Callable[[], NetworkRecord],
+    wanted: _SeriesRequest,
+    if_none_match: str | None,
+    cache_control: str,
+) -> Response | None:
+    """The 304 a conditional series read answers, and None where the read must run. An
+    unconditional read reads no record here, so it pays nothing for this.
+
+    A ``*`` runs the read rather than answering here, because the checks that refuse an
+    unsolved version and a series the version does not hold run inside it. The read that
+    holds a representation answers 304 where it builds its body.
+    """
+    if if_none_match is None or _is_any_tag_offered(if_none_match):
+        return None
+    etag = _build_series_etag(read_record(), wanted)
+    if not _is_unchanged(etag, if_none_match):
+        return None
+    return _build_not_modified(etag, cache_control)
 
 
 def _build_series_json_response(
-    read: NetworkSeriesRead, body: Iterator[bytes], *, immutable: bool = False
-) -> StreamingResponse:
+    read: NetworkSeriesRead,
+    body: Generator[bytes],
+    etag: str,
+    if_none_match: str | None = None,
+    *,
+    cache_control: str = _NO_CACHE,
+) -> Response:
+    """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
     # Taken here, while a failing query can still answer its problem status: once the
-    # StreamingResponse starts, it has sent 200.
+    # StreamingResponse starts, it has sent 200. A ``*`` waits for it too, so a read that
+    # cannot answer a body answers that problem rather than 304.
     first_chunk = next(body)
+    if _is_any_tag_offered(if_none_match):
+        # The body holds its DuckDB connection open over that first chunk, and the
+        # connection holds the staged parquet, which Windows cannot remove while it is
+        # open. Closing the body first ends the connection and runs the body's own discard.
+        body.close()
+        read.discard()
+        return _build_not_modified(etag, cache_control)
     return StreamingResponse(
         itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,
-        headers={"ETag": f'"{read.version_id}"'}
-        | ({"Cache-Control": _IMMUTABLE} if immutable else {}),
+        headers=_build_validators(etag, cache_control),
         # A response that never starts never runs the iterator's own discard.
         background=BackgroundTask(read.discard),
     )
@@ -1282,12 +1664,13 @@ def _build_series_json_response(
     "/projects/{project}/networks/{name}/series:index",
     operation_id="get_network_series_index",
     response_model=schemas.NetworkSeriesIndex,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "Which input series the network holds and how long each is, keyed as the series "
         "read keys them, without reading any value. `type`, `attribute` and `component` "
-        "narrow it as they narrow the read."
+        "narrow it as they narrow the read. The ETag is a digest of the version and of "
+        "every narrowing parameter, so poll with `If-None-Match`."
     ),
 )
 def get_network_series_index(
@@ -1299,24 +1682,48 @@ def get_network_series_index(
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
-) -> schemas.NetworkSeriesIndex:
-    index = projects.get(project).get_series_index(
+    if_none_match: IfNoneMatch = None,
+) -> schemas.NetworkSeriesIndex | Response:
+    holder = projects.get(project)
+    wanted = _SeriesRequest.build(_INPUT_SERIES_INDEX, component_type, attribute, component)
+    cache_control = _build_cache_control(holder, version)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
+    )
+    if unchanged is not None:
+        return unchanged
+    index = holder.get_series_index(
         name,
         version_id=version,
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
     )
-    return _build_series_index_resource(index, response)
+    return _build_series_index_resource(
+        index,
+        response,
+        _build_series_etag(index.record, wanted),
+        if_none_match,
+        cache_control=cache_control,
+    )
 
 
 def _build_series_index_resource(
-    index: SeriesIndex, response: Response, *, immutable: bool = False
-) -> schemas.NetworkSeriesIndex:
+    index: SeriesIndex,
+    response: Response,
+    etag: str,
+    if_none_match: str | None = None,
+    *,
+    cache_control: str = _NO_CACHE,
+) -> schemas.NetworkSeriesIndex | Response:
+    """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
+    if _is_any_tag_offered(if_none_match):
+        return _build_not_modified(etag, cache_control)
     version_id = index.record.version.version_id
-    _set_etag(response, version_id)
-    if immutable:
-        response.headers["Cache-Control"] = _IMMUTABLE
+    response.headers.update(_build_validators(etag, cache_control))
     return schemas.NetworkSeriesIndex(
         version_id=version_id,
         series=_build_lengths_by_token(
@@ -1489,13 +1896,14 @@ SERIES_ITEM_PATH = (
     SERIES_ITEM_PATH,
     operation_id="get_network_series_item",
     response_model=schemas.NetworkSeriesItem,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "One input series, by the url token of its component's type, its attribute and "
         "its component's name, with the timesteps it is aligned to. The name is the rest "
         "of the path, so a name holding a slash is read with the slash left in. `offset` "
-        "and `limit` take a window of the timesteps by index."
+        "and `limit` take a window of the timesteps by index. The ETag is a digest of the "
+        "version and of the window, so poll with `If-None-Match`."
     ),
 )
 def get_network_series_item(
@@ -1509,9 +1917,23 @@ def get_network_series_item(
     version: VersionQuery = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
+    holder = projects.get(project)
+    wanted = _build_item_request(
+        _INPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
+    )
+    cache_control = _build_cache_control(holder, version)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
+    )
+    if unchanged is not None:
+        return unchanged
     with _name_a_missing_path_type():
-        read = projects.get(project).read_series_item(
+        read = holder.read_series_item(
             name,
             SeriesItem(component_type, attribute, component_name),
             version_id=version,
@@ -1519,7 +1941,13 @@ def get_network_series_item(
             limit=limit,
             staging_id=get_correlation_id(request),
         )
-        return _build_series_json_response(read, read.iterate_item_json())
+        return _build_series_json_response(
+            read,
+            read.iterate_item_json(),
+            _build_series_etag(read.record, wanted),
+            if_none_match,
+            cache_control=cache_control,
+        )
 
 
 @router.put(
@@ -1975,14 +2403,8 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-_UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
-    JobStatus.SUBMITTED: schemas.UnfinishedRunStatus.QUEUED,
-    JobStatus.RUNNING: schemas.UnfinishedRunStatus.RUNNING,
-}
-
-
 def _build_network_summary(
-    summary: NetworkSummary, unfinished_run_status: schemas.UnfinishedRunStatus | None
+    summary: NetworkSummary, latest_run_status: schemas.RunStatus | None
 ) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
         project=serialize_project_name(summary.key.project),
@@ -1992,7 +2414,7 @@ def _build_network_summary(
         updated_at=summary.updated_at,
         version_id=summary.version_id,
         status=summary.status,
-        unfinished_run_status=unfinished_run_status,
+        latest_run_status=latest_run_status,
         component_counts=_count_components_by_url_token(
             summary.framework_name, summary.component_counts
         ),
@@ -2024,51 +2446,6 @@ def _count_components_by_url_token(
 # -- components --------------------------------------------------------------
 
 
-def _add_component_from_body(
-    network: Network, component_type: str, name: str, attributes: dict[str, object]
-) -> ComponentModel:
-    curves = {k: v for k, v in attributes.items() if is_curve_value(v)}
-    scalars = {k: v for k, v in attributes.items() if k not in curves}
-    try:
-        network.add_component(component_type, name, **scalars)
-    except InvalidComponentAttributesError as refusal:
-        failures = (
-            *refusal.failures,
-            *_find_curve_failures(network, component_type, name, scalars, curves, refusal),
-        )
-        raise build_value_shape_error(component_type, name, failures) from refusal
-    handle = network.get_component_handle(component_type, name)
-    if curves:
-        handle.set_curve(**curves)
-    return handle.component
-
-
-def _find_curve_failures(
-    network: Network,
-    component_type: str,
-    name: str,
-    scalars: dict[str, object],
-    curves: dict[str, CurvePoints],
-    scalar_refusal: InvalidComponentAttributesError,
-) -> tuple[AttributeFailure, ...]:
-    # A curve is written to a built component, and the scalar refusal means none was built,
-    # so the curves are checked on a scratch network holding the scalars that were accepted.
-    # When a refused scalar was required the scratch build fails too, and the curves are
-    # left unchecked.
-    refused = {failure.attribute.split(".")[0] for failure in scalar_refusal.failures}
-    scratch = Network(name=network.name, framework=network.framework_name)
-    try:
-        scratch.add_component(
-            component_type, name, **{k: v for k, v in scalars.items() if k not in refused}
-        )
-        scratch.get_component_handle(component_type, name).set_curve(**curves)
-    except InvalidComponentAttributesError:
-        return ()
-    except ValueShapeError as curve_refusal:
-        return curve_refusal.failures
-    return ()
-
-
 class _JsonBodyRoute(APIRoute):
     """Refuses a body that is not JSON before FastAPI decodes it, which it does ahead of
     any dependency."""
@@ -2096,19 +2473,27 @@ def create_component(
 ) -> schemas.ComponentWrite:
     validate_component_name(body.name)
     validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
-    network = _get_network_without_series_values(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    declared = _get_path_component_type(spellings, component_type)
+    holder = projects.get(project)
+    read = _get_batch_read(holder, name)
+    declared = _get_path_component_type(read.spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    with validate_component_numbers(network, declared, body.name, body.attributes):
-        component = _add_component_from_body(network, declared.name, body.name, body.attributes)
-    with _validate_if_match(if_match):
-        info = network.save(
+    with _validate_if_match(if_match), _locate_the_item_refusal(if_match):
+        outcome = holder.update_components_from_edits(
+            name,
+            [
+                ComponentEdit(
+                    kind=ComponentEditKind.CREATE,
+                    component_type=declared.name,
+                    name=body.name,
+                    attributes=dict(body.attributes),
+                    refused_attributes=tuple(list_numbers_json_cannot_carry(body.attributes)),
+                )
+            ],
             title=f"add {component_type} {body.name}",
             description=build_request_note(request),
             expected_version_id=if_match,
         )
-    _set_etag(response, info.version_id)
+    _set_etag(response, outcome.version_id)
     response.headers["Location"] = _build_path(
         "projects",
         serialize_project_name(project),
@@ -2118,15 +2503,7 @@ def create_component(
         component_type,
         body.name,
     )
-    return schemas.ComponentWrite(
-        version_id=info.version_id,
-        component=_build_component_body(component, spellings),
-        warnings=[
-            *_list_reference_warnings(network, written=[component], removed=[]),
-            *_list_capacity_warnings([component]),
-        ],
-        removed=[],
-    )
+    return _build_component_write(outcome, read.spellings)
 
 
 router.add_api_route(
@@ -2167,31 +2544,65 @@ def delete_component(
     if_match: IfMatch = None,
     cascade: bool = False,
 ) -> schemas.ComponentWrite:
-    network = _get_network_without_series_values(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    held = _get_component(
-        network, _get_path_component_type(spellings, component_type), component_name
-    )
-    _refuse_a_stale_if_match(network, if_match)
-    if cascade:
-        removed = network.remove_component_and_dependents(held.component_type, held.name)
-    else:
-        network.validate_no_required_referrers(held.component_type, held.name)
-        removed = [network.remove_component(held.component_type, held.name)]
-    with _validate_if_match(if_match):
-        info = network.save(
-            title=_build_delete_title(component_type, held.name, len(removed) - 1),
+    holder = projects.get(project)
+    read = _get_batch_read(holder, name)
+    declared = _get_path_component_type(read.spellings, component_type)
+    # Before any refusal that depends on the network's content: a client that read an older
+    # version may no longer see that refusal after re-reading.
+    _validate_the_if_match_is_current(read.version_id, if_match)
+    with _validate_if_match(if_match), _locate_the_item_refusal(if_match):
+        applied = holder.build_components_change_from_edits(
+            name,
+            [
+                ComponentEdit(
+                    kind=ComponentEditKind.DELETE,
+                    component_type=declared.name,
+                    name=component_name,
+                    removes_dependents=cascade,
+                )
+            ],
+        )
+        info = holder.update_components(
+            name,
+            applied.change,
+            title=_build_delete_title(component_type, component_name, len(applied.removed) - 1),
             description=build_request_note(request),
+            parent_version_id=applied.read_version_id,
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
+    return _build_write_of_the_removed(applied, info.version_id, read.spellings)
+
+
+def _build_component_write(
+    outcome: ComponentEditOutcome, spellings: ComponentTypeSpellings
+) -> schemas.ComponentWrite:
+    written = next((body for body in outcome.components if body is not None), None)
     return schemas.ComponentWrite(
-        version_id=info.version_id,
-        component=None,
-        warnings=_list_reference_warnings(network, written=[], removed=removed),
+        version_id=outcome.version_id,
+        component=None if written is None else _build_written_body(written, spellings),
+        warnings=[_build_write_warning(warning) for warning in outcome.warnings],
         removed=[
-            _build_removed_component(component.component_type, component.name, spellings)
-            for component in removed
+            schemas.RemovedComponent(
+                type=spellings.get_declared_type(key.component_type).url_token, name=key.name
+            )
+            for key in outcome.removed
+        ],
+    )
+
+
+def _build_write_of_the_removed(
+    applied: ComponentEditsToWrite, version_id: str, spellings: ComponentTypeSpellings
+) -> schemas.ComponentWrite:
+    return schemas.ComponentWrite(
+        version_id=version_id,
+        component=None,
+        warnings=[_build_write_warning(warning) for warning in applied.warnings],
+        removed=[
+            schemas.RemovedComponent(
+                type=spellings.get_declared_type(key.component_type).url_token, name=key.name
+            )
+            for key in applied.removed
         ],
     )
 
@@ -2209,41 +2620,6 @@ def _build_delete_title(url_token: str, component_name: str, referrers: int) -> 
     if not referrers:
         return title
     return f"{title} and {referrers} referrer{'' if referrers == 1 else 's'}"
-
-
-def _list_reference_warnings(
-    network: Network, *, written: list[ComponentModel], removed: list[ComponentModel]
-) -> list[schemas.WriteWarning]:
-    """Only the dangling references a write caused: those its written components hold, and
-    those that name a component it removed."""
-    held = {(component.component_type, component.name) for component in written}
-    gone = {(component.component_type.strip().lower(), component.name) for component in removed}
-    return [
-        schemas.WriteWarning(
-            type="unresolved-advisory-reference",
-            location=unresolved.location,
-            message=unresolved.message,
-        )
-        for unresolved in network.list_unresolved_references()
-        if unresolved.strength is ReferenceStrength.ADVISORY
-        and (
-            (unresolved.component_type, unresolved.name) in held
-            or any(
-                (target.strip().lower(), unresolved.value) in gone
-                for target in unresolved.target_types
-            )
-        )
-    ]
-
-
-def _list_capacity_warnings(components: list[ComponentModel]) -> list[schemas.WriteWarning]:
-    return [
-        schemas.WriteWarning(
-            type="negative-capacity", location=negative.location, message=negative.message
-        )
-        for component in components
-        for negative in list_negative_capacities(component)
-    ]
 
 
 @router.get(
@@ -2270,7 +2646,7 @@ def get_component_referrers(
 ) -> schemas.ComponentReferrers:
     no_series = _get_network_no_series(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
-    held = _get_component(
+    held = get_held_component(
         no_series, spellings.get_component_type_by_url_token(component_type), component_name
     )
     referrers = [
@@ -2392,12 +2768,24 @@ def edit_components(
     if_match: IfMatch = None,
 ) -> schemas.ComponentBatchWrite:
     _validate_operation_bodies(batch.operations)
-    network = _get_network_without_series_values(project, name, projects)
-    edits = _build_edits(network, batch.operations, if_match)
-    changes_constraints = _set_constraints(network, batch)
-    version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
-    _set_etag(response, version_id)
-    return _build_batch_write(network, edits, version_id)
+    holder = projects.get(project)
+    read = _get_batch_read(holder, name)
+    with (
+        _validate_if_match(if_match),
+        _locate_the_batch_refusal(
+            if_match, read.version_id, replaces_constraints=batch.constraints is not None
+        ),
+    ):
+        outcome = holder.update_components_from_edits(
+            name,
+            _build_component_edits(batch.operations, read.spellings),
+            title=batch.title,
+            description=_build_version_description(batch.description, request),
+            constraints=_build_sent_constraints(batch),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, outcome.version_id)
+    return _build_batch_write(outcome, read.spellings, outcome.version_id)
 
 
 def _write_batch_form(
@@ -2411,65 +2799,92 @@ def _write_batch_form(
     batch = _parse_batch_part(parts.leading)
     _validate_operation_bodies(batch.operations)
     holder = projects.get(project)
-    network = holder.get_network_without_series_values(name)
-    edits = _build_edits(
-        network, batch.operations, if_match, defers_held_series=parts.streamed is not None
-    )
-    changes_constraints = _set_constraints(network, batch)
+    read = _get_batch_read(holder, name)
     if parts.streamed is None:
-        version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
-        return version_id, _build_batch_write(network, edits, version_id)
-    read = VersionId(_get_version_id(network)) if batch.constraints is not None else None
+        # A form with no series is the batch route's write, so it writes as that route does.
+        with (
+            _validate_if_match(if_match),
+            _locate_the_batch_refusal(
+                if_match, read.version_id, replaces_constraints=batch.constraints is not None
+            ),
+        ):
+            outcome = holder.update_components_from_edits(
+                name,
+                _build_component_edits(batch.operations, read.spellings),
+                title=batch.title,
+                description=_build_version_description(batch.description, request),
+                constraints=_build_sent_constraints(batch),
+                expected_version_id=if_match,
+            )
+        return outcome.version_id, _build_batch_write(outcome, read.spellings, outcome.version_id)
+    with (
+        _validate_if_match(if_match),
+        _locate_the_batch_refusal(
+            if_match,
+            read.version_id,
+            replaces_constraints=batch.constraints is not None,
+            stale_wins_over=() if batch.constraints is not None else _A_VALUES_PROBLEM,
+        ),
+    ):
+        edits = _build_component_edits(batch.operations, read.spellings)
+        applied = holder.build_components_change_from_edits(
+            name, edits, constraints=_build_sent_constraints(batch), defers_held_series=True
+        )
+    base = applied.read_version_id if batch.constraints is not None else None
     with ExitStack() as guards:
-        for guard in _list_form_write_guards(holder, network, batch, edits, read, if_match):
+        for guard in _list_form_write_guards(holder, name, batch, applied, base, if_match):
             guards.enter_context(guard)
-        expected = _build_form_write_guard(network, batch, if_match)
         written = holder.write_series(
             name,
             parts.streamed,
-            title=_build_batch_title(batch, changes_constraints),
+            title=_build_batch_title(
+                batch, edits, changes_constraints=applied.is_constraints_changed
+            ),
             description=_build_version_description(batch.description, request),
             staging_id=get_correlation_id(request),
-            expected_version_id=expected,
-            base_version_id=read,
-            components_change=edits.build_components_change_replacing_series(
-                network.build_components_change()
-            ),
-            prepare_change=edits.build_series_change_to_write,
+            expected_version_id=_build_form_write_guard(applied, batch, if_match),
+            base_version_id=base,
+            components_change=applied.change,
+            prepare_change=applied.prepare_series_change,
         )
-        _validate_no_change_at_read_version(network, batch, written)
-    version_id = written.version.version_id
-    return version_id, _build_batch_write(network, edits, version_id)
+        _validate_no_change_at_read_version(holder, name, applied, batch, written)
+    return written.version.version_id, _build_batch_write(
+        applied, read.spellings, written.version.version_id
+    )
 
 
 def _list_form_write_guards(
     holder: Project,
-    network: Network,
+    name: str,
     batch: schemas.ComponentBatch,
-    edits: _ComponentEdits,
+    applied: ComponentEditsToWrite,
     read: VersionId | None,
     if_match: VersionId | None,
 ) -> list[AbstractContextManager[None]]:
-    """A form without constraints keeps the order it had before them, so a value problem
-    under a stale If-Match is answered 412 there; one with constraints answers it 422, as
-    the JSON route does."""
+    """The refusals the series write itself meets. The edits applied before this, so what
+    passes through here is what ``write_series`` raises, and the check of a value the edits
+    set over a series the change keeps, which runs as the change is prepared.
+
+    That check is located against the edit that set the value, and a stale If-Match wins
+    over it, as it wins over any other refusal of a form.
+    """
+    locate_the_deferred_refusal = _locate_the_batch_refusal(None, applied.read_version_id)
     if batch.constraints is None:
         return [
             _validate_if_match(if_match),
-            _refuse_a_stale_read_before_a_refusal(network, if_match),
+            _refuse_a_stale_read_before_a_refusal(applied.read_version_id, if_match),
             _validate_base_version_after_a_write_refusal(
                 holder,
-                network.name,
+                name,
                 if_match,
                 (ComponentsChangeRefusedError, SeriesChangeRefusedError, BatchRefusedError),
             ),
-            _locate_network_values_problems(edits.written_by),
+            locate_the_deferred_refusal,
         ]
     return [
         _validate_if_match(if_match),
-        _locate_network_values_problems(edits.written_by),
         _refuse_a_stale_read_before_a_refusal(
-            network,
+            applied.read_version_id,
             if_match,
             (
                 BatchRefusedError,
@@ -2480,7 +2895,7 @@ def _list_form_write_guards(
         ),
         _validate_base_version_after_a_write_refusal(
             holder,
-            network.name,
+            name,
             read,
             (
                 ComponentsChangeRefusedError,
@@ -2489,26 +2904,23 @@ def _list_form_write_guards(
                 BatchRefusedError,
             ),
         ),
+        locate_the_deferred_refusal,
     ]
 
 
-def _list_constraint_refusals(batch: schemas.ComponentBatch) -> tuple[type[Exception], ...]:
-    """Answered 412 under a stale If-Match only for a batch that sends constraints, since
-    one that does not reads the version's own and refuses them as it always has."""
-    if batch.constraints is None:
-        return ()
-    return (InvalidConstraintsError, ConstraintsNotSupportedError)
-
-
 def _validate_no_change_at_read_version(
-    network: Network, batch: schemas.ComponentBatch, written: SeriesWriteSummary
+    holder: Project,
+    name: str,
+    applied: ComponentEditsToWrite,
+    batch: schemas.ComponentBatch,
+    written: SeriesWriteSummary,
 ) -> None:
     """A write that changes nothing answers the current version whatever it is guarded on,
     so a form that sends constraints checks here that nothing moved since its read."""
-    read = VersionId(_get_version_id(network))
+    read = applied.read_version_id
     found = written.version.version_id
     if batch.constraints is not None and not written.created and found != read:
-        key = NetworkKey(project=network.project_name, name=network.name)
+        key = NetworkKey(project=holder.name, name=name)
         raise VersionConflictError(key, read, VersionId(found))
 
 
@@ -2534,76 +2946,71 @@ def _validate_operation_bodies(operations: Sequence[schemas.ComponentOperation])
             _validate_operation_body(operation)
 
 
-def _build_edits(
-    network: Network,
-    operations: Sequence[schemas.ComponentOperation],
-    if_match: VersionId | None,
-    *,
-    defers_held_series: bool = False,
-) -> _ComponentEdits:
-    edits = _ComponentEdits(network, defers_held_series=defers_held_series)
-    with _refuse_a_stale_read_before_a_refusal(network, if_match):
-        for index, operation in enumerate(operations):
-            with _locate_operation(index):
-                edits.apply(index, operation)
-        edits.validate_no_required_referrers()
+class _BatchRead(NamedTuple):
+    """What a component write reads before it names its edits: the version it is about to
+    change, and how that network's framework spells its component types."""
+
+    version_id: VersionId
+    spellings: ComponentTypeSpellings
+
+
+def _get_batch_read(holder: Project, name: str) -> _BatchRead:
+    record = holder.get_network_record(name)
+    return _BatchRead(
+        VersionId(record.version.version_id),
+        ComponentTypeSpellings.build_for_framework(record.framework_name),
+    )
+
+
+_EDIT_KIND_BY_OPERATION: Final = {
+    schemas.ComponentOperationKind.CREATE: ComponentEditKind.CREATE,
+    schemas.ComponentOperationKind.UPDATE: ComponentEditKind.UPDATE,
+    schemas.ComponentOperationKind.DELETE: ComponentEditKind.DELETE,
+}
+
+
+def _build_component_edits(
+    operations: Sequence[schemas.ComponentOperation], spellings: ComponentTypeSpellings
+) -> list[ComponentEdit]:
+    edits = []
+    for index, operation in enumerate(operations):
+        with _locate_operation(index):
+            edits.append(_build_component_edit(operation, spellings))
     return edits
 
 
-def _set_constraints(network: Network, batch: schemas.ComponentBatch) -> bool:
+def _build_component_edit(
+    operation: schemas.ComponentOperation, spellings: ComponentTypeSpellings
+) -> ComponentEdit:
+    declared = spellings.get_component_type_by_url_token(operation.type)
+    body = operation.body or schemas.ComponentUpdate()
+    if "component_type" in body.model_fields_set:
+        _validate_component_type_matches(declared, body.component_type)
+    return ComponentEdit(
+        kind=_EDIT_KIND_BY_OPERATION[operation.op],
+        component_type=declared.name,
+        name=operation.name,
+        attributes=_build_edit_attributes(body),
+        new_name=body.name if "name" in body.model_fields_set else None,
+        removes_dependents=operation.cascade,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(body.attributes)),
+    )
+
+
+def _build_edit_attributes(body: schemas.ComponentUpdate) -> dict[str, Any]:
+    """A ``name`` sent as ``null`` stays in the attributes, so the write refuses it as it
+    refuses any cleared name. ``new_name`` carries a rename and cannot carry that."""
+    attributes = dict(body.attributes)
+    if "name" in body.model_fields_set and body.name is None:
+        attributes["name"] = None
+    return attributes
+
+
+def _build_sent_constraints(batch: schemas.ComponentBatch) -> list[CustomConstraint] | None:
+    """``None`` leaves the version's own constraints, and an empty list removes every one."""
     if batch.constraints is None:
-        return False
-    held = network.constraints
-    network.constraints = [_build_custom_constraint(sent) for sent in batch.constraints]
-    return network.constraints != held
-
-
-def _save_edits(
-    network: Network,
-    changes_constraints: bool,
-    edits: _ComponentEdits,
-    batch: schemas.ComponentBatch,
-    request: Request,
-    if_match: VersionId | None,
-) -> str:
-    if not (changes_constraints or edits.has_changed):
-        return _get_version_id(network)
-    with (
-        _validate_if_match(if_match),
-        _locate_network_values_problems(edits.written_by),
-        _refuse_a_stale_read_before_a_refusal(network, if_match, _list_constraint_refusals(batch)),
-    ):
-        _validate_if_match_names_read(network, batch, if_match)
-        return network.save(
-            title=_build_batch_title(batch, changes_constraints),
-            description=_build_version_description(batch.description, request),
-            expected_version_id=_build_expected_version_id(network, batch, if_match),
-        ).version_id
-
-
-def _build_expected_version_id(
-    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
-) -> VersionId | None:
-    """A batch that sends constraints is guarded on the version they were checked against,
-    as `PUT …/constraints` is, so a save landing meanwhile is a conflict, not lost."""
-    if batch.constraints is None:
-        return if_match
-    return VersionId(_get_version_id(network))
-
-
-def _validate_if_match_names_read(
-    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
-) -> None:
-    """A batch that sends constraints writes only onto the version it read, so an If-Match
-    naming another refuses its write. The network is validated first, so a refusal of its
-    content is answered as the contract publishes it."""
-    if batch.constraints is None or if_match is None:
-        return
-    read = VersionId(_get_version_id(network))
-    if if_match != read:
-        network.validate()
-        current = network.project.get_network_record(network.name).version.version_id
-        raise PreconditionFailedError(if_match, current)
+        return None
+    return [_build_custom_constraint(sent) for sent in batch.constraints]
 
 
 # A guard naming no stored version, which no write passes and a write that changes nothing
@@ -2612,306 +3019,69 @@ _NO_WRITE = VersionId("@no-write")
 
 
 def _build_form_write_guard(
-    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+    applied: ComponentEditsToWrite, batch: schemas.ComponentBatch, if_match: VersionId | None
 ) -> VersionId | None:
     """A form whose If-Match names another version than its read may only change nothing,
     which answers the version it read; a write is refused with 412."""
     if batch.constraints is None:
         return if_match
-    read = VersionId(_get_version_id(network))
+    read = applied.read_version_id
     if if_match is None or if_match == read:
         return read
     return _NO_WRITE
 
 
 def _build_batch_write(
-    network: Network, edits: _ComponentEdits, version_id: str
+    written: ComponentEditOutcome | ComponentEditsToWrite,
+    spellings: ComponentTypeSpellings,
+    version_id: str,
 ) -> schemas.ComponentBatchWrite:
     return schemas.ComponentBatchWrite(
         version_id=version_id,
-        components=edits.components,
-        warnings=[
-            *_list_reference_warnings(
-                network, written=edits.list_written_components(), removed=edits.list_removed()
-            ),
-            *_list_capacity_warnings(edits.list_written_components()),
+        components=[
+            None if body is None else _build_written_body(body, spellings)
+            for body in written.components
         ],
-        removed=edits.removed,
+        warnings=[_build_write_warning(warning) for warning in written.warnings],
+        removed=[
+            schemas.RemovedComponent(
+                type=spellings.get_declared_type(key.component_type).url_token, name=key.name
+            )
+            for key in written.removed
+        ],
     )
 
 
-def _build_batch_title(batch: schemas.ComponentBatch, changes_constraints: bool) -> str:
+_WARNING_TYPE_BY_KIND: Final = {
+    ComponentEditWarningKind.ADVISORY_REFERENCE: "unresolved-advisory-reference",
+    ComponentEditWarningKind.NEGATIVE_CAPACITY: "negative-capacity",
+}
+
+
+def _build_write_warning(warning: ComponentEditWarning) -> schemas.WriteWarning:
+    return schemas.WriteWarning(
+        type=_WARNING_TYPE_BY_KIND[warning.kind],
+        location=warning.location,
+        message=warning.message,
+    )
+
+
+def _build_batch_title(
+    batch: schemas.ComponentBatch, edits: Sequence[ComponentEdit], *, changes_constraints: bool
+) -> str:
+    """A form writes series as well as components, so a form that changed neither a
+    component nor a constraint names what is left."""
     if batch.title is not None:
         return batch.title
-    count = len(batch.operations)
-    components = f"edit {count} component{'' if count == 1 else 's'}"
-    if count and not changes_constraints:
-        return components
-    if not count:
-        return "replace constraints" if changes_constraints else "update series"
-    return f"{components} and replace constraints"
+    if not edits and not changes_constraints:
+        return "update series"
+    return build_default_title(edits, changes_constraints=changes_constraints)
 
 
 def _build_version_description(description: str | None, request: Request) -> str:
     if description and description.strip():
         return description
     return build_request_note(request)
-
-
-class _ComponentEdits:
-    """Applies a batch's operations to a network held in memory, which nothing saves
-    until every operation has applied.
-
-    One that ``defers_held_series`` takes a value for an attribute holding a series, for
-    ``build_series_change_to_write`` to check against the series change sent with it."""
-
-    def __init__(self, network: Network, *, defers_held_series: bool = False) -> None:
-        self._network = network
-        self._defers_held_series = defers_held_series
-        self._values_set: list[_ValueSet] = []
-        self._put_keys: set[tuple[str, str]] = set()
-        self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-        self._deleted: list[tuple[int, str, str]] = []
-        self._removed: list[ComponentModel] = []
-        self.components: list[schemas.ComponentBody | None] = []
-        self.removed: list[schemas.RemovedComponent] = []
-        self.written_by: dict[tuple[str, str], int] = {}
-        self._loaded = _index_components(network)
-
-    @property
-    def has_changed(self) -> bool:
-        """Against the end state, so operations that undo each other change nothing."""
-        return _index_components(self._network) != self._loaded
-
-    def apply(self, index: int, operation: schemas.ComponentOperation) -> None:
-        declared = self._spellings.get_component_type_by_url_token(operation.type)
-        body = operation.body or schemas.ComponentUpdate()
-        if "component_type" in body.model_fields_set:
-            _validate_component_type_matches(declared, body.component_type)
-        if operation.op is schemas.ComponentOperationKind.DELETE:
-            self._delete(index, declared, operation.name, cascade=operation.cascade)
-            self.components.append(None)
-            return
-        if operation.op is schemas.ComponentOperationKind.CREATE:
-            component = self._create(index, declared, operation.name, body)
-        else:
-            component = self._update(index, declared, operation.name, body)
-        self.written_by[(component.component_type, component.name)] = index
-        self.components.append(_build_component_body(component, self._spellings))
-
-    def list_written_components(self) -> list[ComponentModel]:
-        """As the batch leaves them: one it wrote and then deleted, or left as loaded, is not
-        among them."""
-        held = (self._network.find_component(*key) for key in self.written_by)
-        return [
-            component
-            for component in held
-            if component is not None
-            and component != self._loaded.get((component.component_type, component.name))
-        ]
-
-    def list_removed(self) -> list[ComponentModel]:
-        """Only those the network held before the batch."""
-        return [
-            component
-            for component in self._removed
-            if (component.component_type, component.name) in self._loaded
-        ]
-
-    def validate_no_required_referrers(self) -> None:
-        """Against the batch's end state, so a bus deleted with what requires it passes."""
-        for index, component_type, component_name in self._deleted:
-            if self._network.find_component(component_type, component_name) is None:
-                with _locate_operation(index):
-                    self._network.validate_no_required_referrers(component_type, component_name)
-
-    def _create(
-        self,
-        index: int,
-        declared: ComponentType,
-        component_name: str,
-        body: schemas.ComponentUpdate,
-    ) -> ComponentModel:
-        if "name" in body.model_fields_set and body.name != component_name:
-            failure = AttributeFailure("name", "a create takes its name from the operation")
-            raise InvalidComponentAttributesError(
-                f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
-            )
-        with validate_component_numbers(self._network, declared, component_name, body.attributes):
-            created = _add_component_from_body(
-                self._network, declared.name, component_name, body.attributes
-            )
-        self._values_set.extend(
-            _ValueSet(index, created.component_type, created.name, created.name, attribute)
-            for attribute in body.attributes
-        )
-        return created
-
-    def build_components_change_replacing_series(
-        self, change: ComponentsChange
-    ) -> ComponentsChange:
-        """``change`` with each put naming the attributes it holds a value the batch set for,
-        in place of any series the series change removes under its name."""
-        replaced: dict[tuple[str, str], set[str]] = {}
-        for named in self._values_set:
-            if (identity := named.identity) is not None:
-                key = (identity.component_type, identity.component_name)
-                replaced.setdefault(key, set()).add(identity.attribute)
-        self._put_keys = {
-            (put.component.component_type, put.component.name) for put in change.put_components
-        }
-        return replace(
-            change,
-            put_components=tuple(
-                _build_put_replacing_series(
-                    put, replaced.get((put.component.component_type, put.component.name), set())
-                )
-                for put in change.put_components
-            ),
-        )
-
-    def build_series_change_to_write(self, change: SeriesChange) -> SeriesChange:
-        """``change`` less each removal whose component no put rewrites, and which holds the
-        value the batch set for it, so a request sent again changes nothing. Refuses a
-        value set over a held series the change does not remove. Called after
-        ``build_components_change_replacing_series``."""
-        self._validate_held_series_removed(change.removed_series)
-        kept = frozenset(
-            identity
-            for identity in change.removed_series
-            if not self._holds_the_value_set(identity)
-        )
-        if kept != change.removed_series:
-            self._validate_still_at_read_version()
-        return replace(change, removed_series=kept)
-
-    def _validate_still_at_read_version(self) -> None:
-        """A removal is dropped on what the batch read, so a version another writer has
-        landed since may hold the series again."""
-        read = VersionId(_get_version_id(self._network))
-        current = VersionId(
-            self._network.project.get_network_record(self._network.name).version.version_id
-        )
-        if current != read:
-            key = NetworkKey(project=self._network.project_name, name=self._network.name)
-            raise VersionConflictError(key, read, current)
-
-    def _holds_the_value_set(self, identity: SeriesIdentity) -> bool:
-        key = (identity.component_type, identity.component_name)
-        if key in self._put_keys or identity not in {named.identity for named in self._values_set}:
-            return False
-        held = self._network.find_component(*key)
-        return held is not None and identity.attribute in held.list_held_attributes()
-
-    def _validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
-        kept: dict[int, list[_ValueSet]] = {}
-        for named in self._values_set:
-            if named.is_deferred and named.identity is not None and named.identity not in removed:
-                kept.setdefault(named.index, []).append(named)
-        for index, operation_named in sorted(kept.items()):
-            with _locate_operation(index):
-                _validate_no_held_series_named(
-                    operation_named[0].component_type,
-                    operation_named[0].named_as,
-                    [named.attribute for named in operation_named],
-                    _HELD_SERIES_REMEDY_IN_A_FORM,
-                )
-
-    def _update(
-        self,
-        index: int,
-        declared: ComponentType,
-        component_name: str,
-        body: schemas.ComponentUpdate,
-    ) -> ComponentModel:
-        held = _get_component(self._network, declared, component_name)
-        component_type, held_name = held.component_type, held.name
-        named = _list_held_series_named(held, body.attributes)
-        if not self._defers_held_series:
-            _validate_no_held_series_named(component_type, held_name, named)
-        changed, cleared = _split_merge_patch(body, held)
-        with validate_component_numbers(self._network, declared, held_name, body.attributes):
-            updated = self._network.update_component(
-                component_type, held_name, set=changed, clear=cleared
-            )
-        for pending in self._list_values_set_of(component_type, held_name):
-            pending.component_name = updated.name
-        set_here = dict.fromkeys(
-            [*named, *(attribute for attribute in changed if attribute != "name")]
-        )
-        self._values_set.extend(
-            _ValueSet(
-                index,
-                component_type,
-                held_name,
-                updated.name,
-                attribute,
-                is_deferred=attribute in named,
-            )
-            for attribute in set_here
-        )
-        return updated
-
-    def _list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
-        return [
-            named
-            for named in self._values_set
-            if (named.component_type, named.component_name) == (component_type, component_name)
-        ]
-
-    def _delete(
-        self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
-    ) -> None:
-        held = _get_component(self._network, declared, component_name)
-        if cascade:
-            removed = self._network.remove_component_and_dependents(held.component_type, held.name)
-        else:
-            removed = [self._network.remove_component(held.component_type, held.name)]
-        self._removed.extend(removed)
-        for component in removed:
-            for pending in self._list_values_set_of(component.component_type, component.name):
-                pending.component_name = None
-            self.written_by.pop((component.component_type, component.name), None)
-            self._deleted.append((index, component.component_type, component.name))
-            self.removed.append(
-                _build_removed_component(component.component_type, component.name, self._spellings)
-            )
-
-
-@dataclass
-class _ValueSet:
-    """A value the batch set, by a create or an update; one an update sets over a held
-    series ``is_deferred`` until the series change is checked.
-    ``component_name`` follows the component through every later rename in the batch, so
-    a component given its old name cannot answer for it, and is None once the batch
-    deletes it, when the value and the series go with it. ``named_as`` is the name the
-    operation addressed."""
-
-    index: int
-    component_type: str
-    named_as: str
-    component_name: str | None
-    attribute: str
-    is_deferred: bool = False
-
-    @property
-    def identity(self) -> SeriesIdentity | None:
-        if self.component_name is None:
-            return None
-        return SeriesIdentity(self.component_type, self.component_name, self.attribute)
-
-
-def _build_put_replacing_series(put: PutComponent, attributes: Collection[str]) -> PutComponent:
-    held = put.component.list_held_attributes()
-    return replace(
-        put, replaced_series=frozenset(attribute for attribute in attributes if attribute in held)
-    )
-
-
-def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
-    return {
-        (component.component_type, component.name): component for component in network.components
-    }
 
 
 def _validate_operation_body(operation: schemas.ComponentOperation) -> None:
@@ -2948,7 +3118,7 @@ def _locate_operation(index: int) -> Iterator[None]:
 
 @contextmanager
 def _refuse_a_stale_read_before_a_refusal(
-    network: Network,
+    read: VersionId,
     if_match: VersionId | None,
     refusals: tuple[type[Exception], ...] = (BatchRefusedError, SeriesChangeRefusedError),
 ) -> Iterator[None]:
@@ -2956,8 +3126,8 @@ def _refuse_a_stale_read_before_a_refusal(
     try:
         yield
     except refusals as refusal:
-        if if_match is not None and if_match != _get_version_id(network):
-            raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
+        if if_match is not None and if_match != read:
+            raise PreconditionFailedError(if_match, read) from refusal
         raise
 
 
@@ -2987,21 +3157,135 @@ def _validate_base_version_after_a_write_refusal(
         raise
 
 
+_A_VALUES_PROBLEM: Final = (InvalidNetworkValuesError,)
+"""A refusal a stale If-Match wins over in the series form, which keeps the order it had
+before it could send constraints."""
+
+
 @contextmanager
-def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -> Iterator[None]:
+def _locate_the_batch_refusal(
+    if_match: VersionId | None,
+    read_version_id: VersionId,
+    *,
+    replaces_constraints: bool = False,
+    stale_wins_over: tuple[type[Exception], ...] = (),
+) -> Iterator[None]:
+    """Answers each refusal of a batch as the contract publishes it. A version conflict
+    passes through to ``_validate_if_match``, as it does from any other write.
+
+    ``component_batches.feature`` and ``component_batch_constraints.feature`` pin the
+    order: a stale If-Match wins over an operation's own refusal; a value problem of the
+    network wins over a stale If-Match, except in a series form that sends no constraints;
+    and a batch that changes nothing answers its version whatever If-Match says.
+    """
+    try:
+        yield
+    except ComponentEditRefusedError as refused:
+        raise _build_batch_refusal(
+            refused,
+            if_match,
+            replaces_constraints=replaces_constraints,
+            stale_wins_over=stale_wins_over,
+        ) from refused.cause
+    except BatchRefusedError as refusal:
+        # Raised while the edits are built, before anything is read.
+        if if_match is not None and if_match != read_version_id:
+            raise PreconditionFailedError(if_match, read_version_id) from refusal
+        raise
+
+
+def _build_batch_refusal(
+    refused: ComponentEditRefusedError,
+    if_match: VersionId | None,
+    *,
+    replaces_constraints: bool,
+    stale_wins_over: tuple[type[Exception], ...],
+) -> Exception:
+    cause = refused.cause
+    read = refused.read_version_id
+    stale = _find_the_stale_version(
+        refused,
+        if_match,
+        replaces_constraints=replaces_constraints,
+        stale_wins_over=stale_wins_over,
+    )
+    if stale is not None:
+        return PreconditionFailedError(stale, str(read))
+    if isinstance(cause, InvalidNetworkValuesError):
+        return BatchRefusedError(
+            cause, relocated=_build_relocated_problems(cause, refused.written_by)
+        )
+    if isinstance(cause, (InvalidConstraintsError, ConstraintsNotSupportedError)):
+        return cause
+    if refused.edit_index is None:
+        return cause
+    field = next(
+        (field for error_type, field in _FIELD_BY_ERROR if isinstance(cause, error_type)), None
+    )
+    return BatchRefusedError(cause, operation=f"operations[{refused.edit_index}]", field=field)
+
+
+def _build_relocated_problems(
+    refused: InvalidNetworkValuesError, written_by: Mapping[tuple[str, str], int]
+) -> dict[str, str]:
     """A problem held by a component no operation wrote keeps its own location.
 
     Reads the three fields of each problem: a component name may hold a ``.``, so the
     location cannot be split back into its parts."""
+    return {
+        problem.location: f"operations[{index}].{problem.attribute}"
+        for problem in refused.problems
+        if (index := written_by.get((problem.component_type, problem.name))) is not None
+    }
+
+
+def _find_the_stale_version(
+    refused: ComponentEditRefusedError,
+    if_match: VersionId | None,
+    *,
+    replaces_constraints: bool,
+    stale_wins_over: tuple[type[Exception], ...],
+) -> VersionId | None:
+    """The client's version when a stale ``If-Match`` wins over this refusal, and None when
+    the refusal itself is the answer.
+
+    A refusal of the write's own edit loses to a stale version, and a refusal the version
+    carries wins: a value problem of the network, and the version's own constraints, which
+    a write that replaces them has read. ``stale_wins_over`` names the value problems the
+    form keeps the older order for.
+    """
+    read = refused.read_version_id
+    if read is None or if_match is None or if_match == read:
+        return None
+    cause = refused.cause
+    if isinstance(cause, InvalidNetworkValuesError):
+        return if_match if isinstance(cause, stale_wins_over) else None
+    if isinstance(cause, (InvalidConstraintsError, ConstraintsNotSupportedError)):
+        # A write that does not send constraints reads the version's own and refuses them as
+        # it always has, whatever If-Match says.
+        return if_match if replaces_constraints else None
+    return if_match if refused.edit_index is not None else None
+
+
+@contextmanager
+def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
+    """An item route answers the refusal of its one edit as it answers any other error.
+
+    A refusal of this write's own edit belongs to the version the conductor read, which
+    another writer may have replaced since this route compared ``If-Match``. The client's
+    version is then the stale one, and that is what it is told, so its retry reads the
+    version that refused it. The refusal carries that version, as a batch's does, so no
+    second read of the record decides this, and the two routes read one rule.
+    """
     try:
         yield
-    except InvalidNetworkValuesError as refused:
-        relocated = {
-            problem.location: f"operations[{index}].{problem.attribute}"
-            for problem in refused.problems
-            if (index := written_by.get((problem.component_type, problem.name))) is not None
-        }
-        raise BatchRefusedError(refused, relocated=relocated) from refused
+    except ComponentEditRefusedError as refused:
+        stale = _find_the_stale_version(
+            refused, if_match, replaces_constraints=False, stale_wins_over=()
+        )
+        if stale is not None:
+            raise PreconditionFailedError(stale, str(refused.read_version_id)) from refused
+        raise refused.cause from refused
 
 
 @router.get(
@@ -3015,10 +3299,10 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
         "column holding one entry per component, in the order of that type's `name`. One "
         "read answers every type a caller draws, so the stored document is parsed once "
         "for all of them, and `aggregate` reads the version once more. "
-        "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
-        "do, and the type must be one `type` names. A `port_family` must be one the type "
-        "declares, and adds each member a component of the page holds as a column of its "
-        "own, named as the member is.\n\n"
+        "`attribute` and `port_family` each name their type, as `{type}.{attribute}` and "
+        "`{type}.{family}`, and the type must be one `type` names. A `port_family` must "
+        "be one the type declares, and adds each member a component of the page holds as a "
+        "column of its own, named as the member is.\n\n"
         "Each entry is the component's own value, read as the attribute's own value type. "
         "A component holding a shape a column cannot carry answers a sentinel instead: "
         "`Series` where it holds the attribute as a series, `Curve` where it holds a "
@@ -3067,9 +3351,7 @@ def get_component_columns(
     # this read would refuse.
     validate_request(request, spellings)
     etag = _build_columns_etag(
-        record.version.version_id,
-        get_framework_or_fallback(record.framework_name).revision,
-        request,
+        record, get_framework_or_fallback(record.framework_name).revision, request
     )
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
@@ -3077,20 +3359,7 @@ def get_component_columns(
     # No `immutable` header, although the client names a version: the framework also shapes
     # the body, and its revision moves while the stored version stays.
     response.headers.update(_build_validators(etag))
-    return schemas.ComponentColumns(
-        version_id=columns.version_id,
-        types={
-            section.url_token: schemas.ComponentTypeColumns(
-                name=list(section.names), columns=dict(section.columns), total=section.total
-            )
-            for section in columns.sections
-        },
-        limit=limit,
-        offset=offset,
-        aggregates=(
-            _build_aggregates_body(columns.aggregates, spellings) if request.aggregates else None
-        ),
-    )
+    return build_columns_body(columns, request, spellings)
 
 
 def _build_type_columns(
@@ -3125,7 +3394,7 @@ def _parse_qualified_name(value: str, declared: Mapping[str, ComponentType]) -> 
     token, _, field = value.partition(".")
     if not field or token not in declared:
         raise UnknownComponentTypeError(
-            f"{value!r} must name a type this read answers and a field of it, as 'buses.x' does"
+            f"{value!r} must name a type this read answers and a field of it, as 'type.field'"
         )
     return token, field
 
@@ -3141,11 +3410,13 @@ def _get_port_pattern(component_type: ComponentType, family: str) -> str:
 
 
 def _build_digest_parts(values: Sequence[str]) -> list[str]:
-    """The count before the values, so no two selections digest the same."""
-    return [str(len(values)), *sorted(values)]
+    """The count before the values, and each value behind its own length, so no two
+    selections digest the same. A value may hold the newline the parts are joined with,
+    which would otherwise read as the end of that value."""
+    return [str(len(values)), *(f"{len(value)}:{value}" for value in sorted(values))]
 
 
-def _build_columns_etag(version_id: str, revision: str, request: ColumnsRequest) -> str:
+def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRequest) -> str:
     """The body moves with the whole selection, and with the framework that spells each
     section and declares each attribute's type, so the validator digests both."""
     selection = [
@@ -3157,27 +3428,7 @@ def _build_columns_etag(version_id: str, revision: str, request: ColumnsRequest)
     for columns in sorted(request.types, key=lambda held: held.component_type):
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
-    return _build_etag(_hash_revisions([version_id, revision, *selection]))
-
-
-_AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
-
-
-def _build_aggregates_body(
-    aggregates: Mapping[SeriesIdentity, Mapping[SeriesAggregate, float | None]],
-    spellings: ComponentTypeSpellings,
-) -> _AggregatesBody:
-    """A series whose component type the framework no longer declares is left out, as the
-    series index leaves it out."""
-    body: _AggregatesBody = {}
-    for identity, found in aggregates.items():
-        declared = spellings.find_declared_type(identity.component_type)
-        if declared is None:
-            continue
-        for aggregate, value in found.items():
-            by_type = body.setdefault(aggregate.value, {}).setdefault(declared.url_token, {})
-            by_type.setdefault(identity.attribute, {})[identity.component_name] = value
-    return body
+    return _build_etag(_hash_revisions([build_version_revision(record), revision, *selection]))
 
 
 @router.get(
@@ -3214,17 +3465,16 @@ def list_components(
     record = holder.get_network_record(name, version_id=version)
     spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    etag = _build_component_page_etag(record.version.version_id, outputs)
+    selection = ComponentSelection(declared.name, name_prefix, limit, offset)
+    etag = _build_component_page_etag(record, outputs, selection)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
-    page = holder.get_network_no_series(
-        name,
-        version_id=version,
-        components=ComponentSelection(declared.name, name_prefix, limit, offset),
-    )
+    page = holder.get_network_no_series(name, version_id=version, components=selection)
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
-    response.headers.update(_build_validators(_build_component_page_etag(version_id, outputs)))
+    response.headers.update(
+        _build_validators(_build_component_page_etag(page.record, outputs, selection))
+    )
     return schemas.ComponentPage(
         version_id=version_id,
         items=[_build_declared_body(body, declared) for body in page.bodies],
@@ -3235,9 +3485,27 @@ def list_components(
     )
 
 
-def _build_component_page_etag(version_id: str, outputs: bool) -> str:
+def _build_component_page_etag(
+    record: NetworkRecord, outputs: bool, selection: ComponentSelection
+) -> str:
+    """The page moves with the component type it lists, with the name prefix that narrows
+    it, with the page's own bounds and with the framework, which declares the attributes
+    each component is answered under, so the tag digests each of them."""
     marker = "outputs" if outputs else "no-outputs"
-    return _build_etag(_hash_revisions([version_id, marker]))
+    revision = get_framework_or_fallback(record.framework_name).revision
+    return _build_etag(
+        _hash_revisions(
+            [
+                build_version_revision(record),
+                revision,
+                marker,
+                selection.component_type,
+                *_build_digest_parts([selection.name_prefix]),
+                str(selection.limit),
+                str(selection.offset),
+            ]
+        )
+    )
 
 
 def _build_page_outputs(
@@ -3250,13 +3518,11 @@ def _build_page_outputs(
     version_id = page.record.version.version_id
     token = declared.url_token
     held = build_outputs(build_run_result(page.results_model)).get(token, {})
-    single_values = holder.read_single_value_outputs(
-        name, version_id=version_id, url_tokens=(token,), component_names=names
-    ).get(token, {})
-    longer_lengths: dict[str, dict[str, int]] = {}
     index = holder.get_output_series_index(
         name, version_id=version_id, url_tokens=(token,), component_names=names
     )
+    single_values = holder.read_single_value_outputs(index).get(token, {})
+    longer_lengths: dict[str, dict[str, int]] = {}
     for series in index.series:
         if series.length > 1:
             identity = series.identity
@@ -3309,9 +3575,8 @@ def get_network_results(
     )
     outputs = build_outputs(result)
     if not series:
-        for token, by_attribute in holder.read_single_value_outputs(
-            name, version_id=info.version_id
-        ).items():
+        index = holder.get_output_series_index(name, version_id=info.version_id)
+        for token, by_attribute in holder.read_single_value_outputs(index).items():
             for attribute, by_component in by_attribute.items():
                 outputs.setdefault(token, {}).setdefault(attribute, {}).update(by_component)
     return schemas.NetworkResults(
@@ -3332,12 +3597,13 @@ OUTPUT_SERIES_PATH = "/projects/{project}/networks/{name}/results/series"
     OUTPUT_SERIES_PATH,
     operation_id="get_network_output_series",
     response_model=schemas.NetworkSeries,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 409, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "The output series a solve wrote, read as `GET …/series` reads the input series. "
         "With no `version` this reads the current version, which answers 409 "
-        "`network-not-solved` once an edit follows the solve."
+        "`network-not-solved` once an edit follows the solve. The ETag is a digest of the "
+        "version, its status and every narrowing parameter, so poll with `If-None-Match`."
     ),
 )
 def get_network_output_series(
@@ -3351,8 +3617,21 @@ def get_network_output_series(
     component: Annotated[list[str] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
     holder = projects.get(project)
+    wanted = _SeriesRequest.build(
+        _OUTPUT_SERIES, component_type, attribute, component, offset, limit
+    )
+    cache_control = _build_cache_control(holder, version)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
+    )
+    if unchanged is not None:
+        return unchanged
     read = holder.read_output_series(
         name,
         version_id=version,
@@ -3364,7 +3643,11 @@ def get_network_output_series(
         staging_id=get_correlation_id(request),
     )
     return _build_series_json_response(
-        read, read.iterate_json(), immutable=_is_cacheable_for_good(holder, version)
+        read,
+        read.iterate_json(),
+        _build_series_etag(read.record, wanted),
+        if_none_match,
+        cache_control=cache_control,
     )
 
 
@@ -3372,11 +3655,12 @@ def get_network_output_series(
     f"{OUTPUT_SERIES_PATH}:index",
     operation_id="get_network_output_series_index",
     response_model=schemas.NetworkSeriesIndex,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 409, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "Which output series the version holds and how long each is, without reading any "
-        "value, narrowed as the output read narrows."
+        "value, narrowed as the output read narrows. The ETag is a digest of the version, "
+        "its status and every narrowing parameter, so poll with `If-None-Match`."
     ),
 )
 def get_network_output_series_index(
@@ -3388,8 +3672,19 @@ def get_network_output_series_index(
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
-) -> schemas.NetworkSeriesIndex:
+    if_none_match: IfNoneMatch = None,
+) -> schemas.NetworkSeriesIndex | Response:
     holder = projects.get(project)
+    wanted = _SeriesRequest.build(_OUTPUT_SERIES_INDEX, component_type, attribute, component)
+    cache_control = _build_cache_control(holder, version)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
+    )
+    if unchanged is not None:
+        return unchanged
     index = holder.get_output_series_index(
         name,
         version_id=version,
@@ -3398,7 +3693,11 @@ def get_network_output_series_index(
         component_names=component or (),
     )
     return _build_series_index_resource(
-        index, response, immutable=_is_cacheable_for_good(holder, version)
+        index,
+        response,
+        _build_series_etag(index.record, wanted),
+        if_none_match,
+        cache_control=cache_control,
     )
 
 
@@ -3439,12 +3738,13 @@ def get_network_output_series_csv(
     f"{OUTPUT_SERIES_PATH}/{{type}}/{{attribute}}/{{component_name:name_path}}",
     operation_id="get_network_output_series_item",
     response_model=schemas.NetworkSeriesItem,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 409, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "One output series, by the url token of its component's type, its attribute and "
         "its component's name, read as `GET …/series/{type}/{attribute}/{component_name}` "
-        "reads an input series."
+        "reads an input series. The ETag is a digest of the version, its status and the "
+        "window, so poll with `If-None-Match`."
     ),
 )
 def get_network_output_series_item(
@@ -3458,8 +3758,21 @@ def get_network_output_series_item(
     version: VersionQuery = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
     holder = projects.get(project)
+    wanted = _build_item_request(
+        _OUTPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
+    )
+    cache_control = _build_cache_control(holder, version)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
+    )
+    if unchanged is not None:
+        return unchanged
     with _name_a_missing_path_type():
         read = holder.read_output_series_item(
             name,
@@ -3470,7 +3783,11 @@ def get_network_output_series_item(
             staging_id=get_correlation_id(request),
         )
         return _build_series_json_response(
-            read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
+            read,
+            read.iterate_item_json(),
+            _build_series_etag(read.record, wanted),
+            if_none_match,
+            cache_control=cache_control,
         )
 
 
@@ -3478,7 +3795,7 @@ def get_network_output_series_item(
     "/projects/{project}/networks/{name}/results/derived-values",
     operation_id="get_network_derived_value_results",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["networks"],
     description=(
         "The version's own derived values, worked out from the results of the solve "
@@ -3490,11 +3807,132 @@ def get_network_derived_value_results(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
+    runner: RunnerDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
     version: VersionQuery = None,
 ) -> schemas.DerivedValueResults:
-    results = projects.get(project).calculate_derived_values(name, version_id=version)
-    return build_derived_value_results(results, live_limits=live_limits)
+    return _calculate_network_derived_values(
+        project, name, version, projects, runner, live_limits, retry_token
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/results/derived-values:calculate",
+    operation_id="calculate_network_derived_values",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
+    tags=["networks"],
+    description=(
+        "The derived values sent, worked out from the results of the version as "
+        "`GET …/results/derived-values` works out the version's own, and saved nowhere. "
+        "A derived value that cannot be worked out answers its problem in place of a "
+        "value, as `…/derived-values:check` words it. `is_live` says whether the network "
+        "is small enough to work out on each pause in typing."
+    ),
+)
+def calculate_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    projects: ProjectsDep,
+    runner: RunnerDep,
+    live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
+    version: VersionQuery = None,
+) -> schemas.DerivedValueResults:
+    sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
+    return _calculate_network_derived_values(
+        project, name, version, projects, runner, live_limits, retry_token, sent
+    )
+
+
+def _calculate_network_derived_values(
+    project: str,
+    name: str,
+    version: VersionId | None,
+    projects: ProjectFactory,
+    runner: Runner,
+    live_limits: LiveEvaluationLimits,
+    retry_token: str,
+    derived_values: Sequence[DerivedValue] | None = None,
+) -> schemas.DerivedValueResults:
+    holder = projects.get(project)
+    record = _read_solved_record(holder, name, version)
+    held = record.version.version_id
+    # The status is read first, so a measure the job adds while the values are worked out
+    # is still reported as being computed.
+    status = read_measure_status(
+        runner.networks,
+        record.key,
+        held,
+        runner.solvers,
+        retry_token=retry_token,
+        framework=record.framework_name,
+    )
+    results = holder.calculate_derived_values(name, version_id=held, derived_values=derived_values)
+    return build_derived_value_results(
+        results,
+        status.computing,
+        build_unavailable_measures(status.failed),
+        live_limits=live_limits,
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/results/measures:query",
+    operation_id="query_network_measures",
+    response_model=schemas.NetworkMeasures,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["networks"],
+    description=(
+        "Sums the measures the version holds per component into the groups the body "
+        "names, keeping the components its filters match, and answers each measure with "
+        "its unit. With no `version`, the version `GET …/results` answers. A version "
+        "holding none of a measure answers it with no rows, and a measure the measures "
+        "job is still to work out is named in `measures_computing`, or in "
+        "`measures_unavailable`, with why, when the job could not work it out. The "
+        "version a file import wrote is read as one a solve wrote."
+    ),
+)
+def query_network_measures(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.MeasureQuery,
+    projects: ProjectsDep,
+    runner: RunnerDep,
+    retry_token: MeasuresRetryTokenDep,
+    version: VersionQuery = None,
+) -> schemas.NetworkMeasures:
+    holder = projects.get(project)
+    record = _read_solved_record(holder, name, version)
+    framework = get_framework_or_fallback(record.framework_name)
+    validate_declared_measures(body.measures, [framework])
+    held = record.version.version_id
+    status = read_measure_status(
+        runner.networks,
+        record.key,
+        held,
+        runner.solvers,
+        retry_token=retry_token,
+        framework=record.framework_name,
+    )
+    table = holder.read_run_values(name, build_run_values_query(body), version_id=held)
+    return build_network_measures(
+        held, body, table, framework, status.computing, build_unavailable_measures(status.failed)
+    )
+
+
+def _read_solved_record(holder: Project, name: str, version: VersionId | None) -> NetworkRecord:
+    """The record of the version to read results from, refusing one that holds none."""
+    record = (
+        holder.get_results_record(name)
+        if version is None
+        else holder.get_network_record(name, version_id=version)
+    )
+    if record.version.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(holder.name, name, record.version.status.value)
+    return record
 
 
 @router.get(
@@ -3634,14 +4072,14 @@ def _respond_unless_unchanged(
     return body
 
 
-def _build_not_modified(etag: str) -> Response:
+def _build_not_modified(etag: str, cache_control: str = _NO_CACHE) -> Response:
     # GZipMiddleware adds this Vary to the 200 but sends an empty 304 as it is.
-    headers = {**_build_validators(etag), "Vary": "Accept-Encoding"}
+    headers = {**_build_validators(etag, cache_control), "Vary": "Accept-Encoding"}
     return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
 
-def _build_validators(etag: str) -> dict[str, str]:
-    return {"ETag": etag, "Cache-Control": "no-cache"}
+def _build_validators(etag: str, cache_control: str = _NO_CACHE) -> dict[str, str]:
+    return {"ETag": etag, "Cache-Control": cache_control}
 
 
 def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
@@ -3649,8 +4087,36 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     the body hands the client back a ``W/`` form of the tag."""
     if if_none_match is None:
         return False
-    offered = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
-    return "*" in offered or etag in offered
+    offered = _parse_offered_tags(if_none_match)
+    return _ANY_TAG in offered or etag in offered
+
+
+_ANY_TAG = "*"
+
+_OFFERED_TAG = re.compile(r'(?:W/)?"[^"]*"')
+"""One entity-tag of an ``If-None-Match``: a quoted tag, weak or strong. A tag may hold the
+comma that separates two of them, so the list is read tag by tag rather than split on every
+comma."""
+
+_OFFERED_TAG_LIST = re.compile(rf"\s*{_OFFERED_TAG.pattern}(?:\s*,\s*{_OFFERED_TAG.pattern})*\s*")
+"""A whole ``If-None-Match`` field of entity-tags."""
+
+
+def _parse_offered_tags(if_none_match: str) -> set[str]:
+    """RFC 9110 has ``*`` as the whole field, and otherwise a complete list of entity-tags.
+    A malformed field offers nothing: reading the tags out of what is left of it would let
+    ``junk"a-digest"`` answer 304."""
+    if if_none_match.strip() == _ANY_TAG:
+        return {_ANY_TAG}
+    if _OFFERED_TAG_LIST.fullmatch(if_none_match) is None:
+        return set()
+    return {tag.removeprefix("W/") for tag in _OFFERED_TAG.findall(if_none_match)}
+
+
+def _is_any_tag_offered(if_none_match: str | None) -> bool:
+    """Whether the request offers ``*``, which RFC 9110 has match every representation the
+    server holds."""
+    return if_none_match is not None and _ANY_TAG in _parse_offered_tags(if_none_match)
 
 
 @router.get(
@@ -3671,13 +4137,7 @@ def list_framework_component_types(
     descriptions: DescriptionsQuery = False,
 ) -> schemas.ComponentTypeSummaryPage | Response:
     found = _get_installed_framework(framework)
-    declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
-    body = schemas.ComponentTypeSummaryPage(
-        items=[
-            _build_component_type_summary(component_type, descriptions)
-            for component_type in declared
-        ]
-    )
+    body = build_component_type_summary_page(found, descriptions)
     etag = _build_described_etag(found.revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -3702,7 +4162,7 @@ def get_framework_component_type(
 ) -> schemas.ComponentTypeDescription | Response:
     found = _get_installed_framework(framework)
     declared = _get_declared_component_type(found, component_type)
-    body = _build_component_type_description(declared, found.component_types, descriptions)
+    body = build_component_type_description(declared, found.component_types, descriptions)
     etag = _build_described_etag(found.revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -3726,12 +4186,47 @@ def list_framework_standard_types(
 ) -> schemas.StandardTypePage | Response:
     found = _get_installed_framework(framework)
     declared = _get_declared_component_type(found, component_type)
-    body = schemas.StandardTypePage(
-        items=[
-            schemas.StandardType(name=standard_type.name, values=standard_type.values)
-            for standard_type in found.list_standard_types(declared.name)
-        ]
-    )
+    body = build_standard_type_page(found, declared)
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/view-presets",
+    operation_id="list_framework_view_presets",
+    response_model=schemas.ViewPresetPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The quantities the framework offers a view of its networks, each a title and a "
+        "query, in the order it declares them."
+    ),
+)
+def list_framework_view_presets(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.ViewPresetPage | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.ViewPresetPage(items=[*found.view_presets])
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/starting-views",
+    operation_id="list_framework_starting_views",
+    response_model=schemas.StartingViewPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The views a network of the framework shows before anybody saves one, in the "
+        "order the tabs open, so the first is the view a page opens on. A starting view "
+        "carries no id and no revision, because the server stores none of it until a "
+        "client saves one."
+    ),
+)
+def list_framework_starting_views(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.StartingViewPage | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.StartingViewPage(items=[*found.starting_views.views])
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
@@ -3743,9 +4238,9 @@ def list_framework_standard_types(
     tags=["registry"],
     description=(
         "The options a run of a network on this framework may choose in `solve_params`, "
-        "in the order the framework declares them. A choice that depends on the machine, "
-        "such as the solver or the HiGHS algorithm, offers only what this deployment can "
-        "solve with. Each option's description is left out unless `descriptions=true`."
+        "in the order the framework declares them. Some frameworks narrow a choice that "
+        "depends on the machine, such as the solver, to what this deployment can solve "
+        "with. Each option's description is left out unless `descriptions=true`."
     ),
 )
 def list_framework_solve_options(
@@ -3758,7 +4253,7 @@ def list_framework_solve_options(
     found = _get_installed_framework(framework)
     options = runner.build_solve_options(found.name)
     body = schemas.SolveOptionPage(
-        items=[_build_solve_option(option, descriptions) for option in options.options]
+        items=[build_solve_option(option, descriptions) for option in options.options]
     )
     revision = _hash_revisions([found.revision, options.revision])
     etag = _build_described_etag(revision, descriptions)
@@ -3788,31 +4283,10 @@ def list_framework_methods(
 ) -> schemas.RunMethodPage | Response:
     found = _get_installed_framework(framework)
     methods = runner.list_methods(found.name)
-    body = schemas.RunMethodPage(
-        items=[_build_run_method(method, descriptions) for method in methods]
-    )
+    body = build_run_method_page(methods, descriptions)
     revision = _hash_revisions([found.revision, *(method.options.revision for method in methods)])
     etag = _build_described_etag(revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
-
-
-def _build_run_method(method: RunMethod, descriptions: bool) -> schemas.RunMethod:
-    return schemas.RunMethod(
-        name=method.name,
-        label=method.label,
-        description=method.description if descriptions else None,
-        preconditions=list(method.preconditions),
-        writes=method.writes,
-        has_objective=method.has_objective,
-        options=[_build_solve_option(option, descriptions) for option in method.options.options],
-    )
-
-
-def _build_solve_option(option: SolveOption, descriptions: bool) -> schemas.SolveOption:
-    held = option.model_dump()
-    return schemas.SolveOption.model_validate(
-        {**held, "description": held["description"] if descriptions else None}
-    )
 
 
 @router.get(
@@ -3831,12 +4305,7 @@ def get_framework_constraint_vocabulary(
     framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.ConstraintVocabulary | Response:
     found = _get_installed_framework(framework)
-    body = schemas.ConstraintVocabulary.model_validate(
-        {
-            **found.constraint_vocabulary.model_dump(mode="json"),
-            "measure_keys": [*found.measure_keys],
-        }
-    )
+    body = build_constraint_vocabulary(found)
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
@@ -3857,134 +4326,77 @@ def get_framework_measures(
 ) -> schemas.FrameworkMeasures | Response:
     found = _get_installed_framework(framework)
     body = schemas.FrameworkMeasures(
-        measures=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_measures(found.name)
-        ],
-        built_ins=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_built_ins(found.name)
-        ],
+        measures=[_build_measure_description(held) for held in found.measures],
+        built_ins=[_build_measure_description(held) for held in _list_built_ins(found)],
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
-def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:
+@router.get(
+    "/frameworks/{framework}/figures",
+    operation_id="get_framework_figures",
+    response_model=schemas.FrameworkFigures,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The headline figures a network of this framework carries, each with the formula "
+        "that works it out, the unit its value is in, whether a solve's results are needed "
+        "to work it out, the key it is grouped by, and how it reduces each group."
+    ),
+)
+def get_framework_figures(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.FrameworkFigures | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.FrameworkFigures(
+        figures=[
+            _build_figure_description(figure, found)
+            for figure in list_framework_figures(found.name)
+        ]
+    )
+    etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_figure_description(figure: Figure, framework: Framework) -> schemas.FigureDescription:
+    return schemas.FigureDescription(
+        name=figure.name,
+        expression=figure.expression,
+        unit=figure.unit,
+        is_result_figure=figure.is_result_figure,
+        group_by=figure.group_by,
+        aggregate=figure.aggregate,
+        hash=figure.hash_definition(),
+        component_tokens=_list_component_tokens(figure, framework),
+    )
+
+
+def _list_component_tokens(figure: Figure, framework: Framework) -> list[str]:
+    """The url token of each component type the figure names, as a network's
+    ``component_counts`` keys them, so a client knows whether the network holds any."""
+    found = (
+        framework.find_component_type(component_type)
+        for component_type in list_figure_component_types(figure)
+    )
+    return sorted(declared.url_token for declared in found if declared is not None)
+
+
+def _list_built_ins(framework: Framework) -> list[Measure]:
+    return [*list_built_ins(framework), *list_run_level_built_ins(framework.money_unit)]
+
+
+def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
     return schemas.MeasureDescription(
         name=measure.name,
         arguments=list(measure.arguments),
         description=measure.description,
-        unit=measure.get_unit(framework),
+        unit=measure.unit,
         dimensions=[Dimension(held) for held in measure.dimensions],
         component_types=(
             None if measure.component_types is None else sorted(measure.component_types)
         ),
     )
-
-
-def _build_component_type_summary(
-    component_type: ComponentType, descriptions: bool
-) -> schemas.ComponentTypeSummary:
-    return schemas.ComponentTypeSummary(
-        component_type=component_type.name,
-        url_token=component_type.url_token,
-        description=component_type.description if descriptions else None,
-        field_count=len(component_type.parameter_types),
-        display=_build_component_type_display(component_type),
-    )
-
-
-def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
-    display = component_type.display
-    return schemas.ComponentTypeDisplay(
-        glyph=display.glyph,
-        rank=display.rank,
-        visibility=display.visibility,
-        section=schemas.ComponentTypeSection(slug=display.section.slug, rank=display.section.rank),
-        parent=display.parent,
-    )
-
-
-def _build_component_type_description(
-    component_type: ComponentType, declared: tuple[ComponentType, ...], descriptions: bool
-) -> schemas.ComponentTypeDescription:
-    return schemas.ComponentTypeDescription(
-        component_type=component_type.name,
-        url_token=component_type.url_token,
-        description=component_type.description if descriptions else None,
-        display=_build_component_type_display(component_type),
-        fields=[
-            _build_field_description(field, descriptions)
-            for field in component_type.parameter_types
-        ],
-        port_families=[
-            schemas.PortFamily(
-                name=family.name,
-                base=family.base,
-                input=family.input,
-                pattern=family.pattern,
-                members=family.members,
-                references=_build_field_reference(family.references),
-            )
-            for family in component_type.port_families
-        ],
-        referenced_by=_list_incoming_references(component_type, declared),
-    )
-
-
-def _list_incoming_references(
-    target: ComponentType, declared: tuple[ComponentType, ...]
-) -> list[schemas.IncomingReference]:
-    return [
-        schemas.IncomingReference(
-            component_type=incoming.component_type,
-            field=incoming.field,
-            pattern=incoming.pattern,
-        )
-        for incoming in list_incoming_references(target, declared)
-    ]
-
-
-def _build_field_description(
-    parameter_type: ParameterType, descriptions: bool
-) -> schemas.FieldDescription:
-    return schemas.FieldDescription(
-        name=parameter_type.name,
-        display_name=parameter_type.display_name,
-        description=parameter_type.description if descriptions else None,
-        value_type=parameter_type.value_type,
-        unit=parameter_type.unit,
-        default=parameter_type.default,
-        required=parameter_type.required,
-        series_support=parameter_type.series_support,
-        is_output=parameter_type.is_output_field,
-        kind=parameter_type.kind,
-        curve=_build_curve_support(parameter_type.curve),
-        references=_build_field_reference(parameter_type.references),
-        default_rank=parameter_type.default_rank,
-        group=parameter_type.group,
-        paired_input=parameter_type.paired_input,
-    )
-
-
-def _build_field_reference(reference: FieldReference | None) -> schemas.FieldReference | None:
-    if reference is None:
-        return None
-    return schemas.FieldReference(
-        kind=reference.kind,
-        component_types=list(reference.component_types),
-        type_from_field=reference.type_from_field,
-        component_type=reference.component_type,
-        strength=reference.strength,
-        also_catalogue=reference.also_catalogue,
-    )
-
-
-def _build_curve_support(curve: CurveSupport | None) -> schemas.CurveSupport | None:
-    if curve is None:
-        return None
-    return schemas.CurveSupport(x=curve.x, scaled_by=curve.scaled_by, one_sign=curve.one_sign)
 
 
 def _validate_component_type_matches(declared: ComponentType, discriminator: str | None) -> None:
@@ -3998,70 +4410,15 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
         )
 
 
-def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> list[str]:
-    return [
-        attribute
-        for attribute in attributes
-        if (parameter := held.find_parameter(attribute)) is not None
-        and parameter.value_kind is ValueKind.SERIES
-    ]
-
-
-_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
-
 _HELD_SERIES_REMEDY_IN_A_FORM = "remove the series in the same request or leave out the value"
 
 
-def _validate_no_held_series_named(
-    component_type: str,
-    component_name: str,
-    attributes: Sequence[str],
-    remedy: str = _HELD_SERIES_REMEDY,
-) -> None:
-    """``attributes`` are those a request names that hold a series. A component body never
-    shows a series, so a client naming one cannot know it would replace or clear it,
-    unless the same request removes that series."""
-    if not attributes:
-        return
-    raise InvalidComponentAttributesError(
-        f"invalid attributes for {component_type} {component_name!r}: "
-        + ", ".join(attributes)
-        + " hold a series",
-        tuple(AttributeFailure(attribute, f"holds a series; {remedy}") for attribute in attributes),
-    )
-
-
-def _split_merge_patch(
-    patch: schemas.ComponentUpdate, held: ComponentModel
-) -> tuple[dict[str, Any], list[str]]:
-    """A ``name`` other than the held one is passed on as a change, which renames."""
-    named = dict(patch.attributes)
-    if "name" in patch.model_fields_set and patch.name != held.name:
-        named["name"] = patch.name
-    changed = {attribute: value for attribute, value in named.items() if value is not None}
-    cleared = [attribute for attribute, value in named.items() if value is None]
-    return changed, cleared
-
-
-def _get_component(
-    network: Network | NetworkNoSeries, declared: ComponentType, component_name: str
-) -> ComponentModel:
-    """Matched among the type's components rather than by key, so a component stored
-    under another casing of the type is found, as the listing finds it."""
-    for component in network.list_components(declared.name):
-        if component.name == component_name:
-            return component
-    raise ComponentNotFoundError(
-        f"network {network.name!r} holds no {declared.name} {component_name!r}"
-    )
-
-
-def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:
-    """Raise 412 when `If-Match` names another version. Call this before any refusal that
-    depends on the network's content: a client that read an older version may no longer
-    see that refusal after re-reading."""
-    if if_match is not None and if_match != _get_version_id(network):
-        raise PreconditionFailedError(if_match, _get_version_id(network))
+def _validate_the_if_match_is_current(read: VersionId, if_match: VersionId | None) -> None:
+    """Raise 412 when `If-Match` names another version than ``read``. Call this before any
+    refusal that depends on the network's content: a client that read an older version may
+    no longer see that refusal after re-reading."""
+    if if_match is not None and if_match != read:
+        raise PreconditionFailedError(if_match, read)
 
 
 def _get_version_id(network: Network) -> str:
@@ -4070,18 +4427,17 @@ def _get_version_id(network: Network) -> str:
     return version_id
 
 
-def _build_component_body(
-    component: ComponentModel, spellings: ComponentTypeSpellings
-) -> schemas.ComponentBody:
-    """A component stored under a different casing (`bus`) still goes out under the
-    declared spelling (`Bus`), because the write path compares the discriminator
-    exactly."""
-    declared = spellings.get_declared_type(component.component_type)
-    return _build_declared_body(component.serialize_write_body(), declared)
-
-
 def _build_declared_body(body: dict[str, Any], declared: ComponentType) -> schemas.ComponentBody:
     return {**body, "component_type": declared.name}
+
+
+def _build_written_body(
+    body: Mapping[str, Any], spellings: ComponentTypeSpellings
+) -> schemas.ComponentBody:
+    """A component stored under a different casing (`bus`) still goes out under the declared
+    spelling (`Bus`), because the write path compares the discriminator exactly."""
+    declared = spellings.get_declared_type(str(body["component_type"]))
+    return _build_declared_body(dict(body), declared)
 
 
 # -- imports -----------------------------------------------------------------
@@ -4190,7 +4546,6 @@ def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> sch
 # -- exports -----------------------------------------------------------------
 
 OCTET_STREAM_MEDIA_TYPE = "application/octet-stream"
-NETCDF_MEDIA_TYPE = "application/x-netcdf"
 _EXPORT_CHUNK_BYTES = 1024 * 1024
 
 
@@ -4255,12 +4610,8 @@ def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> sch
     "/exports/{id}/file",
     operation_id="get_export_file",
     responses={
-        200: {
-            "content": {
-                NETCDF_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-                OCTET_STREAM_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-            }
-        },
+        # The file format names the extension, and so the type.
+        200: {"content": {"*/*": {"schema": {"type": "string", "format": "binary"}}}},
         **schemas.build_problem_responses(404, 409, 410),
     },
     response_class=StreamingResponse,
@@ -4430,7 +4781,8 @@ def _find_imported_network(
         "Whether each method the network's framework declares can run on the network's "
         "latest version, in the order list_framework_methods lists them. A method that "
         "cannot names the first of its preconditions the version does not meet as its "
-        "`reason`, the slug a run submitted with it is refused with."
+        "`reason`, the slug a run submitted with it is refused with. `warnings` names what "
+        "a run of the method on the version may not do as a user expects, though it can run."
     ),
 )
 def list_network_methods(
@@ -4449,8 +4801,9 @@ def list_network_methods(
             schemas.NetworkMethod(
                 name=availability.method,
                 is_available=availability.is_available,
-                reason=availability.reason,
+                reason=None if availability.reason is None else availability.reason.name,
                 detail=availability.detail,
+                warnings=list(availability.warnings),
             )
             for availability in network.list_method_availability()
         ],
@@ -4483,7 +4836,7 @@ def create_run(
     if_match: IfMatch = None,
 ) -> schemas.Run:
     network = _get_network_without_series_values(project, name, projects)
-    _refuse_a_stale_if_match(network, if_match)
+    _validate_the_if_match_is_current(VersionId(_get_version_id(network)), if_match)
     asked = body or schemas.RunCreate()
     submitted = network.solve(
         method=asked.method,
@@ -4493,7 +4846,7 @@ def create_run(
     )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     view = runner.get_run_view(submitted.run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.get(
@@ -4504,7 +4857,9 @@ def create_run(
     tags=["runs"],
     description=(
         "One page of the runs, newest first. `project` keeps one project's runs, and "
-        "`network` beside it one network's; `network` without `project` is refused."
+        "`network` beside it one network's; `network` without `project` is refused. A "
+        "run names its network under the names that network holds now, so a rename "
+        "since the run was submitted answers the new names."
     ),
 )
 def list_runs(
@@ -4516,8 +4871,9 @@ def list_runs(
 ) -> schemas.RunPage:
     run_filter = _build_run_filter(project, network)
     views = runner.list_runs(run_filter, offset=offset, limit=limit)
+    networks = runner.read_run_networks([view.run for view in views])
     return schemas.RunPage(
-        items=[_build_run_resource(view.run, view.latest_attempt) for view in views],
+        items=[_build_run_resource(view.run, view.latest_attempt, networks) for view in views],
         total=runner.read_run_count(run_filter),
         limit=limit,
         offset=offset,
@@ -4549,7 +4905,7 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.post(
@@ -4570,7 +4926,7 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
 def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     runner.cancel(run_id)
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.get(
@@ -4641,33 +4997,69 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
     ),
 )
 def query_run_measures(
-    run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
+    run_id: RunIdSegment,
+    body: schemas.MeasureQuery,
+    runner: RunnerDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.RunMeasures:
-    measures, _ = _read_run_measures(run_id, body, runner)
-    return measures
+    authored = _read_authored_network(run_id, runner)
+    validate_declared_measures(body.measures, [authored.framework])
+    return _read_run_measures(run_id, body, runner, authored, retry_token)
+
+
+class _AuthoredNetwork(NamedTuple):
+    key: NetworkKey
+    version: VersionId
+    framework_name: str
+    """As the network spells it."""
+    framework: Framework
+
+
+def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
+    key, version = runner.get_authored_version(run_id)
+    try:
+        name = runner.networks.get_record(key, version_id=version).framework_name
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
+    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name))
 
 
 def _read_run_measures(
-    run_id: str, body: schemas.MeasureQuery, runner: Runner
-) -> tuple[schemas.RunMeasures, str]:
-    """The run's measures, and the name of the framework its network is on."""
-    key, version = runner.get_authored_version(run_id)
+    run_id: str,
+    body: schemas.MeasureQuery,
+    runner: Runner,
+    authored: _AuthoredNetwork,
+    retry_token: str,
+) -> schemas.RunMeasures:
+    """Each measure ``body`` names that the run's framework declares, or each it declares
+    where the body names none."""
     try:
-        status = read_measure_status(runner.networks, key, version, runner.solvers)
+        status = read_measure_status(
+            runner.networks,
+            authored.key,
+            authored.version,
+            runner.solvers,
+            retry_token=retry_token,
+            framework=authored.framework_name,
+        )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
-    measures = build_run_measures(
-        run_id, body, table, status.computing, build_unavailable_measures(status.failed)
+    return build_run_measures(
+        run_id,
+        body,
+        table,
+        authored.framework,
+        status.computing,
+        build_unavailable_measures(status.failed),
     )
-    return measures, table.framework_name
 
 
 @router.get(
     "/runs/{id}/derived-values",
     operation_id="get_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["runs"],
     description=(
         "The network's current derived values, worked out from the results of the run, "
@@ -4680,15 +5072,16 @@ def get_run_derived_values(
     runner: RunnerDep,
     projects: ProjectsDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.DerivedValueResults:
-    return _calculate_run_derived_values(run_id, runner, projects, live_limits)
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, retry_token)
 
 
 @router.post(
     "/runs/{id}/derived-values:calculate",
     operation_id="calculate_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["runs"],
     description=(
         "The derived values sent, worked out from the results of the run as "
@@ -4704,9 +5097,10 @@ def calculate_run_derived_values(
     runner: RunnerDep,
     projects: ProjectsDep,
     live_limits: LiveEvaluationLimitsDep,
+    retry_token: MeasuresRetryTokenDep,
 ) -> schemas.DerivedValueResults:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    return _calculate_run_derived_values(run_id, runner, projects, live_limits, sent)
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, retry_token, sent)
 
 
 def _calculate_run_derived_values(
@@ -4714,6 +5108,7 @@ def _calculate_run_derived_values(
     runner: Runner,
     projects: ProjectFactory,
     live_limits: LiveEvaluationLimits,
+    retry_token: str,
     derived_values: Sequence[DerivedValue] | None = None,
 ) -> schemas.DerivedValueResults:
     key, version = runner.get_authored_version(run_id)
@@ -4724,7 +5119,9 @@ def _calculate_run_derived_values(
         else derived_values
     )
     try:
-        status = read_measure_status(runner.networks, key, version, runner.solvers)
+        status = read_measure_status(
+            runner.networks, key, version, runner.solvers, retry_token=retry_token
+        )
         results = holder.calculate_derived_values(key.name, version_id=version, derived_values=held)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
@@ -4736,43 +5133,6 @@ def _calculate_run_derived_values(
     )
 
 
-@router.post(
-    "/runs:compare",
-    operation_id="compare_runs",
-    response_model=schemas.RunComparison,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
-    tags=["runs"],
-    description=(
-        "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
-        "network's current derived values as `GET /runs/{id}/derived-values` does, then "
-        "lines them up by name, derived values ignoring case. A value one run lacks is a "
-        "gap, and a value per timestep is answered only when every run is on the same time "
-        "axis; across different axes a derived value over time is not compared."
-    ),
-)
-def compare_runs(
-    body: schemas.RunComparisonQuery,
-    runner: RunnerDep,
-    projects: ProjectsDep,
-    live_limits: LiveEvaluationLimitsDep,
-) -> schemas.RunComparison:
-    # An unknown run answers 404 before a server that keeps no measures answers 501.
-    views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
-    readings = []
-    for run_id in body.runs:
-        measures, framework = _read_run_measures(run_id, body, runner)
-        view = views[run_id]
-        readings.append(
-            RunReading(
-                run=_build_run_resource(view.run, view.latest_attempt),
-                framework=framework,
-                measures=measures,
-                derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
-            )
-        )
-    return build_run_comparison(body, readings)
-
-
 _RUN_STATUS_BY_JOB_STATUS = {
     JobStatus.SUBMITTED: schemas.RunStatus.QUEUED,
     JobStatus.RUNNING: schemas.RunStatus.RUNNING,
@@ -4782,13 +5142,18 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
+def _build_one_run_resource(runner: Runner, view: RunView) -> schemas.Run:
+    return _build_run_resource(view.run, view.latest_attempt, runner.read_run_networks([view.run]))
+
+
+def _build_run_resource(run: Run, attempt: Job, networks: RunNetworks) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
-        network=_build_run_network(run.input),
+        network=_build_run_network(run, networks),
+        is_network_absent=networks.is_network_absent(run),
         output_version_id=run.output_version_id,
         submitted_at=run.created_at,
         started_at=attempt.started_at,
@@ -4798,13 +5163,14 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         method=run.method,
         solve_params=dict(run.solve_params),
         warnings=list(run.warnings),
+        facts=[*build_run_facts(attempt.status, run.objective, run.solve_seconds)],
     )
 
 
-def _build_run_network(input: RunInput) -> NetworkRef | None:
-    if not isinstance(input, StoredVersionInput):
+def _build_run_network(run: Run, networks: RunNetworks) -> NetworkRef | None:
+    network = networks.find_current_reference(run)
+    if network is None:
         return None
-    network = input.network
     return network.model_copy(update={"project": serialize_project_name(network.project)})
 
 
@@ -4840,19 +5206,21 @@ def _build_failure_reason(outcome: Outcome) -> str:
     description=(
         "One page of the workflow runs that name the project, newest first. A run keeps the "
         "project name that it started with, so a name that the warehouse does not hold lists "
-        "the runs that name it, and a run that names no project is in no list."
+        "the runs that name it, and a run that names no project is in no list. `workflow` "
+        "keeps the runs of one workflow of that project."
     ),
 )
 def list_workflow_runs(
     project: ProjectSegment,
     store: WorkflowRunStoreDep,
+    workflow: RunFilterQuery = None,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.WorkflowRunPage:
-    project_filter = WorkflowRunFilter(project=project)
+    project_filter = WorkflowRunFilter(project=project, workflow_name=workflow)
     records = store.list(project_filter, offset=offset, limit=limit)
     return schemas.WorkflowRunPage(
-        items=[_build_workflow_run_resource(record) for record in records],
+        items=[build_workflow_run_resource(record) for record in records],
         total=store.read_count(project_filter),
         limit=limit,
         offset=offset,
@@ -4865,13 +5233,18 @@ def list_workflow_runs(
     response_model=schemas.WorkflowPage,
     tags=["workflow-runs"],
     description=(
-        "Each workflow that a run of the project names, with its newest run, newest first. "
-        "The server stores no workflow, so a workflow is the name that its runs give it."
+        "Each workflow of the project: the ones the server stores and the ones a run names. "
+        "A workflow that a run names comes first, newest run first, and the stored "
+        "workflows that no run names follow by name. `version` is the current stored "
+        "version and is null for a workflow the server stores nothing of; `latest_run` is "
+        "null for a stored workflow that no run has started."
     ),
 )
 def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
     latest_runs = store.list(WorkflowRunFilter(project=project, is_latest_of_each_workflow=True))
-    return schemas.WorkflowPage(items=[_build_workflow(record) for record in latest_runs])
+    return schemas.WorkflowPage(
+        items=_build_workflow_list(_read_stored_workflows(project), latest_runs)
+    )
 
 
 @router.get(
@@ -4884,7 +5257,36 @@ def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schem
 def get_workflow_run(
     run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
 ) -> schemas.WorkflowRun:
-    return _build_workflow_run_resource(store.get(run_id))
+    return build_workflow_run_resource(store.get(run_id))
+
+
+@router.post(
+    "/workflow-runs/{id}/cancel",
+    operation_id="cancel_workflow_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.WorkflowRun,
+    responses=schemas.build_problem_responses(404),
+    tags=["workflow-runs"],
+    description=(
+        "Cancels a queued or running workflow run. The run stops before its next step, and "
+        "a solve it runs now is asked to stop: the step reads the mark about once a second, "
+        "and the solver stops when it next reads the request. A step that is not a solve "
+        "runs to its end and keeps its output. A solve that began to write its results runs "
+        "to its end and keeps its result. The run waits for that solve, and then stops "
+        "before its next step. A run that no live process holds reads `cancelled` at once, "
+        "so a run waiting for a process with its step package does not hold its workflow "
+        "for good. No process is then left to ask its solve to stop, so a solve that "
+        "another process still runs ends on its own. Cancelling a run that has ended "
+        "changes nothing, and answers the run as it ended."
+    ),
+)
+def cancel_workflow_run(
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    handles: WorkflowRunHandlesDep,
+) -> schemas.WorkflowRun:
+    handles.get(run_id).cancel()
+    return build_workflow_run_resource(store.get(run_id))
 
 
 @router.get(
@@ -4894,9 +5296,9 @@ def get_workflow_run(
     responses={**schemas.build_problem_responses(404, 422), **_NOT_MODIFIED},
     tags=["workflow-runs"],
     description=(
-        "One page of the steps and the loops that the run started, in the order that the run "
-        "first recorded each. The ETag is a digest of the page, so a poll with `If-None-Match` "
-        "answers 304 while nothing on the page changed."
+        "One page of the steps, the loops and the passes that the run started, in the order "
+        "that the run first recorded each. The ETag is a digest of the page, so a poll with "
+        "`If-None-Match` answers 304 while nothing on the page changed."
     ),
 )
 def list_workflow_run_steps(
@@ -4964,7 +5366,9 @@ def list_workflow_run_nodes(
     record = store.get(run_id)
     with _validate_readable_run():
         graph = read_run_graph(record, object_store)
-    body = _build_workflow_run_nodes(record, graph, store.list_steps(run_id))
+    steps = store.list_steps(run_id)
+    find_recording_row = build_recording_row_finder(record, lambda: steps, store)
+    body = _build_workflow_run_nodes(record, graph, steps, find_recording_row)
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -4988,12 +5392,10 @@ def list_workflow_run_nodes(
 )
 def get_workflow_run_step_preview(
     run_id: WorkflowRunIdSegment,
-    store: WorkflowRunStoreDep,
-    object_store: ObjectStoreDep,
-    projects: ProjectsDep,
+    handles: WorkflowRunHandlesDep,
     step: StepKeyQuery,
 ) -> schemas.StepPreview:
-    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    run = handles.get(run_id)
     with _validate_readable_run():
         return _build_step_preview(run.get_step_preview(step))
 
@@ -5012,20 +5414,19 @@ def get_workflow_run_step_preview(
         "`as_new_version_of` with no `version_id` takes the version that is current when the "
         "save starts. A second save of one output to one name answers the first version. An "
         "output that holds no network, or more than one, answers 422 "
-        "(`network-not-in-output`); an output that the run did not keep answers 409 "
-        "(`step-output-not-kept`); a run whose outputs the cache has deleted answers 410 "
+        "(`network-not-in-output`); a step of an older run, which kept the network of a "
+        "solve alone, answers 409 (`step-output-not-kept`); a run whose outputs the cache "
+        "has deleted answers 410 "
         "(`step-output-expired`). The Location header points at the network it saved."
     ),
 )
 def save_workflow_run_step_output(
     run_id: WorkflowRunIdSegment,
-    store: WorkflowRunStoreDep,
-    object_store: ObjectStoreDep,
-    projects: ProjectsDep,
+    handles: WorkflowRunHandlesDep,
     response: Response,
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
-    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    run = handles.get(run_id)
     with _validate_readable_run():
         saved = run.save_step_output(
             body.step_key,
@@ -5139,7 +5540,7 @@ def _build_workflow_run_graph(
     return schemas.WorkflowRunGraph(
         id=record.run_id,
         name=record.request.workflow_name,
-        project=_serialize_run_project(record),
+        project=serialize_run_project(record),
         code=code,
         workflow=build_workflow_form(graph),
         step_descriptions=build_step_descriptions(graph),
@@ -5148,17 +5549,20 @@ def _build_workflow_run_graph(
 
 
 def _build_workflow_run_nodes(
-    record: WorkflowRunRecord, graph: WorkflowGraph, steps: list[StepRecord]
+    record: WorkflowRunRecord,
+    graph: WorkflowGraph,
+    steps: list[StepRecord],
+    find_recording_row: RecordingRowFinder | None,
 ) -> schemas.WorkflowRunNodes:
     return schemas.WorkflowRunNodes(
         status=record.status,
         nodes=[
             _build_workflow_run_node(node)
-            for node in list_node_statuses(graph, steps, record.status)
+            for node in list_node_statuses(graph, steps, record.status, find_recording_row)
         ],
         passes=[
             _build_workflow_run_pass(loop_pass)
-            for loop_pass in list_pass_statuses(graph, steps, record.status)
+            for loop_pass in list_pass_statuses(graph, steps, record.status, find_recording_row)
         ],
     )
 
@@ -5179,31 +5583,48 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
         passes=list(loop_pass.passes),
         status=loop_pass.status,
         detail=loop_pass.detail,
+        item=loop_pass.item,
     )
 
 
-def _serialize_run_project(record: WorkflowRunRecord) -> str | None:
-    project = record.request.project
-    return None if project is None else serialize_project_name(project)
+def _read_stored_workflows(project: str) -> dict[str, WorkflowRecord]:
+    """The stored workflows by name, or none at all for a project the warehouse does not
+    hold: a run keeps the project name it started with, so this listing answers the runs of
+    a project that is gone."""
+    try:
+        return {record.key.name: record for record in ProjectWorkflows.get(project).list()}
+    except ProjectNotFoundError:
+        return {}
 
 
-def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowRun:
-    return schemas.WorkflowRun(
-        id=record.run_id,
-        name=record.request.workflow_name,
-        project=_serialize_run_project(record),
-        status=record.status,
-        note=record.state.note,
-        submitted_at=record.created_at,
-        started_at=record.started_at,
-        finished_at=record.finished_at,
-    )
+def _build_workflow_list(
+    stored: dict[str, WorkflowRecord], latest_runs: Sequence[WorkflowRunRecord]
+) -> list[schemas.Workflow]:
+    """The run order first, so a client reading this listing before the server stored any
+    workflow still sees its items where they were."""
+    run_by_name = {_read_run_workflow_name(run): run for run in latest_runs}
+    listed = [_build_workflow(name, stored.get(name), run) for name, run in run_by_name.items()]
+    return listed + [
+        _build_workflow(name, stored[name], None)
+        for name in sorted(stored)
+        if name not in run_by_name
+    ]
 
 
-def _build_workflow(latest_run: WorkflowRunRecord) -> schemas.Workflow:
+def _read_run_workflow_name(latest_run: WorkflowRunRecord) -> str:
     name = latest_run.request.workflow_name
     assert name is not None  # the filter keeps no run that names no workflow
-    return schemas.Workflow(name=name, latest_run=_build_workflow_run_resource(latest_run))
+    return name
+
+
+def _build_workflow(
+    name: str, stored: WorkflowRecord | None, latest_run: WorkflowRunRecord | None
+) -> schemas.Workflow:
+    return schemas.Workflow(
+        name=name,
+        version=None if stored is None else schemas.build_stored_workflow_version(stored.version),
+        latest_run=None if latest_run is None else build_workflow_run_resource(latest_run),
+    )
 
 
 def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
@@ -5213,6 +5634,8 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
         started_at=step.started_at,
         finished_at=step.finished_at,
         detail=step.reason,
+        item=step.item,
+        reused_from_run_id=step.reused_from_run_id,
     )
 
 

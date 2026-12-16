@@ -421,7 +421,8 @@ print(run.get_step_output("gas-share"))
 - **The evaluator reads a stored version.** `calculate_derived_value(expression, source,
   framework)` reads through the `ValueSource` protocol
   (`backend/libs/tz_ps_expressions/src/tz_ps_expressions/evaluation.py:94-131`). Its only
-  source is `VersionValues` (`backend/src/tz_ps_conductor/derived_value_results.py:61`), which
+  source is `VersionValues`
+  (`backend/libs/tz_ps_expressions/src/tz_ps_expressions/version_values.py`), which
   `Project` builds from a stored version (`backend/src/tz_ps_conductor/project.py:495-509`).
   A workflow solve writes a handover and no version (#956 decision 9). `VersionValues` takes
   its series and run values through two reader functions, so a source over a `Network` in

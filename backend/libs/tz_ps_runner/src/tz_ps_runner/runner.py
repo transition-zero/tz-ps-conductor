@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from concurrent.futures import Future
 from typing import NamedTuple
 
@@ -18,13 +18,17 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
+from tz_ps_datawarehouse.renames import (
+    list_name_spans,
+)
 from tz_ps_models import (
+    RESULTS_RUN_ID,
     FailureReason,
     Framework,
     Job,
     JobStatus,
     NetworkKey,
+    NetworkRecord,
     NetworkStatus,
     NetworkSummary,
     Outcome,
@@ -37,7 +41,6 @@ from tz_ps_models import (
     RunValueTable,
     RunView,
     SolveOptions,
-    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
@@ -59,6 +62,11 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.run_networks import (
+    RunNetworks,
+    build_spans_since_creation,
+    build_spans_since_creation_date,
+)
 from tz_ps_runner.worker import (
     LocalSolveWorker,
     find_run_method,
@@ -191,7 +199,10 @@ class Runner:
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:
         """A filter naming a project, and a network beside it, also keeps the runs
-        submitted under each earlier name a rename moved to it."""
+        submitted under each earlier name a rename moved to it, and leaves out each run
+        submitted before that network was created, or under its name before a rename moved
+        it there, which belongs to a deleted network that had the name. ``created_at``
+        bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
@@ -206,38 +217,43 @@ class Runner:
             filter.project,
             filter.network,
         )
+        if filter.network is not None:
+            spans = build_spans_since_creation(
+                spans, NetworkKey(project=filter.project, name=filter.network), self.networks
+            )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
 
-    def read_unfinished_run_statuses(
+    def read_latest_run_statuses(
         self, networks: Iterable[NetworkSummary]
     ) -> dict[NetworkKey, JobStatus]:
-        """Each of ``networks`` whose latest run, the one ``list_runs`` with ``limit=1``
-        answers for it, has not ended. A run submitted before the network was created
-        belongs to a deleted network that had its name, so it is left out."""
-        unfinished = self.runs.list(RunFilter(is_in_flight=True))
-        if not unfinished:
+        """The status of the newest run of each of ``networks``, which is the run
+        ``list_runs`` answers for it with ``limit=1``. A network with no run is left out.
+
+        A run submitted before the network was created, or under its name before a rename
+        moved it there, belongs to a deleted network that had the name, so it is left out.
+        """
+        created_at = {network.key: network.created_at for network in networks}
+        if not created_at:
             return {}
         project_aliases = self.projects.list_aliases()
         network_aliases = self.networks.list_aliases()
-        created_at = {network.key: network.created_at for network in networks}
-        found: set[NetworkKey] = set()
-        for view in unfinished:
-            if isinstance(view.run.input, StoredVersionInput):
-                network = view.run.input.network
-                key = NetworkKey(project=network.project, name=network.name)
-                moved = find_current_key(
-                    project_aliases, network_aliases, key, as_of=view.run.created_at
+        spans_by_network = {
+            key: tuple(
+                build_spans_since_creation_date(
+                    list_name_spans(project_aliases, network_aliases, key.project, key.name),
+                    created_at[key],
                 )
-                found.add(moved or key)
-        statuses: dict[NetworkKey, JobStatus] = {}
-        for key in found & created_at.keys():
-            spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
-            [latest] = self.runs.list(RunFilter(spans=tuple(spans)), limit=1)
-            if latest.run.created_at < created_at[key]:
-                continue
-            if not latest.latest_attempt.status.is_terminal:
-                statuses[key] = latest.latest_attempt.status
-        return statuses
+            )
+            for key in created_at
+        }
+        latest = self.runs.read_latest_runs(spans_by_network)
+        return {key: view.latest_attempt.status for key, view in latest.items()}
+
+    def read_run_networks(self, runs: Sequence[Run]) -> RunNetworks:
+        """What each of ``runs`` must be told about its network: the name the warehouse
+        holds for it now, and whether the warehouse still holds it. One read answers the
+        whole page."""
+        return RunNetworks(runs, self.networks, self.projects)
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
@@ -310,7 +326,9 @@ class Runner:
             raise UnknownResultError(run_id) from gone
 
     def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
-        """The network, under its current name, and the version the run wrote. Raises
+        """The network, under its current name, and the version that holds the run's
+        results: the version it wrote, or, where only one version is kept, the stored
+        version while that still holds the run's values. Raises
         RunNotFoundError, ResultNotStoredError for a run that writes no version,
         RunHasNoResultsError for a run not finished or cancelled, or whose method writes
         inputs and no results, and UnknownResultError where its version is gone."""
@@ -322,23 +340,50 @@ class Runner:
         if run.finished_at is None:
             raise self._build_no_results_error(run_id)
         key = read_current_key(self.projects, self.networks, run, network)
-        self._validate_results_written(run, key)
+        record = self._get_record_of_run(run, key)
+        if is_writing_inputs(find_run_method(run, record.framework_name)):
+            raise RunWroteNoResultsError(run.run_id, run.method)
         try:
-            version = run.output_version_id or self._find_authored_version(key, run_id)
-        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            version = self._find_results_version(key, run, record)
+        except VersionNotFoundError:
+            version = self._find_results_version_again(key, run)
+        except NetworkNotFoundError as gone:
             raise UnknownResultError(run_id) from gone
         if version is None:
             raise UnknownResultError(run_id)
         return key, version
 
-    def _validate_results_written(self, run: Run, key: NetworkKey) -> None:
-        version_id = run.output_version_id if self.networks.keeps_history else None
+    def _find_results_version_again(self, key: NetworkKey, run: Run) -> VersionId | None:
+        """Where only one version is kept, a save between the record's read and the read of
+        its run values moves the record to a fresh version id."""
         try:
-            framework_name = self.networks.get_record(key, version_id=version_id).framework_name
+            return self._find_results_version(key, run, self._get_record_of_run(run, key))
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run.run_id) from gone
-        if is_writing_inputs(find_run_method(run, framework_name)):
-            raise RunWroteNoResultsError(run.run_id, run.method)
+
+    def _get_record_of_run(self, run: Run, key: NetworkKey) -> NetworkRecord:
+        version_id = run.output_version_id if self.networks.keeps_history else None
+        try:
+            return self.networks.get_record(key, version_id=version_id)
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run.run_id) from gone
+
+    def _find_results_version(
+        self, key: NetworkKey, run: Run, record: NetworkRecord
+    ) -> VersionId | None:
+        if self._holds_values_of_run(key, run, record):
+            return record.version.version_id
+        return run.output_version_id or self._find_authored_version(key, run.run_id)
+
+    def _holds_values_of_run(self, key: NetworkKey, run: Run, record: NetworkRecord) -> bool:
+        if self.networks.keeps_history or record.metadata.get(RESULTS_RUN_ID) != run.run_id:
+            return False
+        stored = record.version.version_id
+        if stored == run.output_version_id:
+            return True
+        # A whole-network save keeps the results, and the run id with them, but not the
+        # run values.
+        return bool(self.networks.list_run_value_names(key, version_id=stored))
 
     def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
         status = self.get_status(run_id)

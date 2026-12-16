@@ -1,6 +1,6 @@
 # PR Steward Design
 
-2026-09-30 · James Dunkerley
+2026-09-30 · `@jdunkerley`
 
 A cloud routine runs hourly on tz-ps-composer. It takes each of the owner's PRs
 from a checked draft to merged: it marks the draft ready, lets CodeRabbit review it once,

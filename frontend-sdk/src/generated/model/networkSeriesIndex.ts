@@ -55,7 +55,7 @@
 import type { NetworkSeriesIndexSeries } from './networkSeriesIndexSeries.ts';
 
 export interface NetworkSeriesIndex {
-  /** The version the series were listed at, as the `ETag` repeats it. */
+  /** The version the series were listed at, as the `ETag` digests it. */
   version_id: string;
   /**
      * The series listed, keyed as `NetworkSeries` keys them: url token, then

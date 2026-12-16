@@ -24,6 +24,12 @@ import {
 	componentSeriesQueryOptions,
 	type TypeSeries,
 } from "@/features/components/utils";
+import {
+	announceSaved,
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
 import { seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
@@ -47,6 +53,7 @@ import {
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import type { CsvRead, CsvTable } from "@/lib/csv";
 import { own } from "@/lib/own";
@@ -605,13 +612,30 @@ function ImportSheet({
 			else if (answered) setNotice(moved);
 		};
 		try {
-			const written = await updateNetworkSeries(
+			const written = await holdHandover(
 				project,
 				network,
-				{ [sent.type]: { [sent.attribute]: sent.patch } },
-				{ title: sent.title, description: sent.description },
-				{ headers: { "If-Match": `"${at}"` } },
+				async () => {
+					if (!writesNetwork(project, network)) return undefined;
+					const landed = await updateNetworkSeries(
+						project,
+						network,
+						{ [sent.type]: { [sent.attribute]: sent.patch } },
+						{ title: sent.title, description: sent.description },
+						{ headers: { "If-Match": `"${at}"` } },
+					);
+					if (landed.created) announceSaved(project, network);
+					return landed;
+				},
+				false,
 			);
+			if (written === undefined) {
+				setRefusal({
+					stale: false,
+					detail: writeRefusal(project, network),
+				});
+				return;
+			}
 			// A write that changes nothing skips the If-Match check, so it can answer a
 			// newer version, which the mapping was not reviewed on.
 			if (!written.created && written.version_id !== at) {
@@ -622,7 +646,25 @@ function ImportSheet({
 				);
 				return;
 			}
-			if (written.created) trackSheetImportSaved(written.changed);
+			if (written.created) {
+				trackSheetImportSaved(written.changed);
+				const cells = written.changed.reduce(
+					(sum, { type, attribute, component }) =>
+						type === sent.type &&
+						attribute === sent.attribute &&
+						Object.hasOwn(sent.patch, component)
+							? sum + (sent.patch[component]?.length ?? 0)
+							: sum,
+					0,
+				);
+				if (cells > 0)
+					track("series_edited", {
+						via: "import_sheet",
+						component_type: sent.type,
+						attribute: sent.attribute,
+						cells,
+					});
+			}
 			// New or replaced as the version written over held them.
 			const heldAt =
 				at === version

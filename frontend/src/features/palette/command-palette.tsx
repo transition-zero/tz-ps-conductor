@@ -5,8 +5,11 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import { getGetComponentColumnsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
+	ComponentTypeSummary,
 	Network,
+	NetworkStatus,
 	NetworkSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -16,24 +19,46 @@ import {
 	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type ReactNode,
 	type RefObject,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { overlayRows, withoutShadowed } from "@/features/drafts/draft";
+import { useDraft } from "@/features/drafts/use-draft";
+import { useGoToCell } from "@/features/drafts/use-go-to-cell";
 import { recentProjectsQueryOptions } from "@/features/home/recent-projects";
+import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
+import { useResultsWords } from "@/features/networks/use-results-words";
+import {
+	filterByName,
+	lastUpdatedFirst,
+	networkOverviewQueryOptions,
+	readLastSolve,
+	typeLabel,
+} from "@/features/networks/utils";
 import {
 	forgetNetworks,
 	readRecentNetworks,
 	same,
 } from "@/features/palette/recent-networks";
 import { useSpinDelay } from "@/features/palette/use-spin-delay";
+import {
+	type Named,
+	namesType,
+	searchComponents,
+	type TypeNames,
+} from "@/features/palette/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -69,7 +94,7 @@ export function CommandPalette({
 	onOpenChange: (open: boolean) => void;
 	returnFocus: RefObject<HTMLElement | null>;
 }) {
-	const openedDialog = useRef(false);
+	const focusTaken = useRef(false);
 	// Base UI keeps the closing body when the palette reopens mid-exit; each open reads
 	// Recent afresh.
 	const [opens, setOpens] = useState(open ? 1 : 0);
@@ -83,15 +108,15 @@ export function CommandPalette({
 			open={open}
 			onOpenChange={onOpenChange}
 			finalFocus={() => {
-				const target = openedDialog.current ? false : returnFocus.current;
-				openedDialog.current = false;
+				const target = focusTaken.current ? false : returnFocus.current;
+				focusTaken.current = false;
 				return target;
 			}}
 		>
 			<CommandPaletteBody
 				key={opens}
-				onPick={(opensDialog) => {
-					openedDialog.current = opensDialog;
+				onPick={(takesFocus) => {
+					focusTaken.current = takesFocus;
 					onOpenChange(false);
 				}}
 			/>
@@ -101,9 +126,10 @@ export function CommandPalette({
 
 type Row = {
 	value: string;
+	kind: UsageEvents["search_result_picked"]["kind"];
 	content: ReactNode;
 	run: () => void;
-	opensDialog?: boolean;
+	takesFocus?: boolean;
 };
 
 type Group = {
@@ -119,19 +145,15 @@ const BEFORE_TYPING = 4;
 const NOTHING = "\u0000";
 
 function NetworkRow({ network }: { network: Network | NetworkSummary }) {
-	const status =
-		("unfinished_run_status" in network
-			? network.unfinished_run_status
-			: null) ??
-		network.status ??
-		"not_run";
-	const words = useLastSolveWords();
 	return (
 		<>
 			<CustomNetwork />
 			<span className="min-w-0 truncate">{network.name}</span>
-			<LastSolveDot status={status} />
-			<span className="sr-only">{words[status]}</span>
+			{"latest_run_status" in network ? (
+				<LastSolveFacts network={network} />
+			) : (
+				<ResultsFacts status={network.status ?? "not_run"} />
+			)}
 			<span className="min-w-0 truncate text-sm text-muted-foreground">
 				{network.project}
 			</span>
@@ -139,14 +161,39 @@ function NetworkRow({ network }: { network: Network | NetworkSummary }) {
 	);
 }
 
+/** A row the networks listing answered, which carries the network's latest run. */
+function LastSolveFacts({ network }: { network: NetworkSummary }) {
+	const shown = readLastSolve(network);
+	const words = useLastSolveWords();
+	return (
+		<>
+			<LastSolveDot status={shown} />
+			<span className="sr-only">{words[shown]}</span>
+		</>
+	);
+}
+
+/** A row read from one network's own body, which says nothing about its runs. */
+function ResultsFacts({ status }: { status: NetworkStatus }) {
+	const words = useResultsWords();
+	return (
+		<>
+			<LastSolveDot status={status} />
+			<span className="sr-only">{words[status]}</span>
+		</>
+	);
+}
+
 function CommandPaletteBody({
 	onPick,
 }: {
-	onPick: (opensDialog: boolean) => void;
+	onPick: (takesFocus: boolean) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
-	const { project } = useParams({ strict: false });
+	const goToCell = useGoToCell();
+	const { project, name: networkName } = useParams({ strict: false });
+	const inNetwork = project !== undefined && networkName !== undefined;
 	const [query, setQuery] = useState("");
 	const needle = query.trim();
 	const typing = needle !== "";
@@ -244,8 +291,82 @@ function CommandPaletteBody({
 		),
 	);
 
+	const network = useQuery({
+		...networkOverviewQueryOptions(project ?? "", networkName ?? ""),
+		enabled: inNetwork,
+		retry: false,
+	});
+	const declared = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(
+			network.data?.framework ?? "",
+		),
+		enabled: network.data !== undefined,
+		retry: false,
+	});
+	const draft = useDraft(project ?? "", networkName ?? "", inNetwork);
+	// The held types, and any the draft creates a component in.
+	const searchable = useMemo(
+		() =>
+			network.data && declared.data
+				? declared.data.items
+						.filter(
+							({ url_token }) =>
+								(network.data.component_counts?.[url_token] ?? 0) > 0 ||
+								draft?.entries.some(
+									(entry) => entry.op === "create" && entry.type === url_token,
+								),
+						)
+						.sort(
+							(a, b) =>
+								a.display.section.rank - b.display.section.rank ||
+								a.display.rank - b.display.rank,
+						)
+				: undefined,
+		[network.data, declared.data, draft],
+	);
+	const held = searchable?.filter(
+		({ url_token }) => (network.data?.component_counts?.[url_token] ?? 0) > 0,
+	);
+	// Every searchable type's names in one read, which the search then filters as typed.
+	const names = useQuery({
+		...getGetComponentColumnsQueryOptions(project ?? "", networkName ?? "", {
+			type: (searchable ?? []).map(({ url_token }) => url_token),
+		}),
+		enabled:
+			inNetwork && typing && searchable !== undefined && searchable.length > 0,
+		retry: false,
+	});
+	// The names the table shows, the draft over the saved read, lower-cased once per read.
+	const named = useMemo(
+		(): TypeNames[] | undefined =>
+			names.data &&
+			searchable?.map((type) => ({
+				type,
+				names: withoutShadowed(
+					overlayRows(
+						draft,
+						type.url_token,
+						type.component_type,
+						(names.data.types[type.url_token]?.name ?? []).map((name) => ({
+							component_type: type.component_type,
+							name,
+						})),
+					),
+				)
+					.filter((row) => row.status !== "deleted")
+					.map(({ key, body: { name } }) => ({
+						type,
+						key,
+						name,
+						lower: name.toLowerCase(),
+					})),
+			})),
+		[names.data, searchable, draft],
+	);
+
 	const networkItem = (network: Network | NetworkSummary): Row => ({
 		value: JSON.stringify(["network", network.project, network.name]),
+		kind: "network",
 		content: <NetworkRow network={network} />,
 		run: () =>
 			navigate({
@@ -255,6 +376,7 @@ function CommandPaletteBody({
 	});
 	const projectItem = (name: string): Row => ({
 		value: JSON.stringify(["project", name]),
+		kind: "project",
 		content: (
 			<>
 				<CustomFolder />
@@ -263,6 +385,57 @@ function CommandPaletteBody({
 		),
 		run: () =>
 			navigate({ to: "/projects/$project", params: { project: name } }),
+	});
+	const typeItem = (type: ComponentTypeSummary): Row => ({
+		value: JSON.stringify(["type", type.url_token]),
+		kind: "component_type",
+		content: (
+			<>
+				<ComponentGlyph glyph={type.display.glyph} />
+				<span className="min-w-0 truncate">{typeLabel(type.url_token)}</span>
+				<span className="text-sm text-muted-foreground tabular-nums">
+					{i18n.number(network.data?.component_counts?.[type.url_token] ?? 0)}
+				</span>
+			</>
+		),
+		run: () => {
+			track("component_type_opened", {
+				component_type: type.url_token,
+				advanced: type.display.visibility === "on_expand" ? "yes" : "no",
+				via: "search",
+			});
+			void navigate({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: {
+					project: project ?? "",
+					name: networkName ?? "",
+					type: type.url_token,
+				},
+			});
+		},
+	});
+	const componentItem = ({ type, key, name: component }: Named): Row => ({
+		value: JSON.stringify(["component", type.url_token, key]),
+		kind: "component",
+		// The grid focuses the component's cell.
+		takesFocus: true,
+		content: (
+			<>
+				<ComponentGlyph glyph={type.display.glyph} />
+				<span className="min-w-0 truncate">{component}</span>
+				<span className="min-w-0 truncate text-sm text-muted-foreground">
+					{typeLabel(type.url_token)}
+				</span>
+			</>
+		),
+		run: () =>
+			goToCell({
+				project: project ?? "",
+				name: networkName ?? "",
+				type: type.url_token,
+				key,
+				field: "name",
+			}),
 	});
 	const searchFailed = t`Search failed. Keep typing to retry.`;
 	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => {
@@ -290,20 +463,21 @@ function CommandPaletteBody({
 			label: t`New project`,
 			icon: FolderPlusIcon,
 			run: () => useNewProject.setState({ open: true }),
-			opensDialog: true,
+			takesFocus: true,
 		},
 		{
 			label:
 				project === undefined ? t`New network` : t`New network in ${project}`,
 			icon: PlusIcon,
 			run: () => useNewNetwork.getState().open("blank", project),
-			opensDialog: true,
+			takesFocus: true,
 		},
 	]
 		.filter(({ label }) => label.toLowerCase().includes(needle.toLowerCase()))
 		.map(({ label, icon: Icon, ...entry }) => ({
 			...entry,
 			value: JSON.stringify(["navigate", label]),
+			kind: "action" as const,
 			content: (
 				<>
 					<Icon />
@@ -330,8 +504,43 @@ function CommandPaletteBody({
 			: all.sort(lastUpdatedFirst).slice(0, LIMIT).map(networkItem);
 	};
 
+	const typesFailed = network.isError || declared.isError;
+	const componentsFailed = t`Couldn't load this network's components.`;
+	const componentGroups = (): Group[] => {
+		if (typesFailed)
+			return [
+				{
+					heading: t`Components`,
+					placeholders: 0,
+					rows: [],
+					failed: componentsFailed,
+				},
+			];
+		const found =
+			searchable?.length === 0
+				? []
+				: named && !names.isFetching
+					? searchComponents(named, needle, LIMIT).map(componentItem)
+					: undefined;
+		return [
+			{
+				heading: t`Component types`,
+				placeholders: 2,
+				rows: held?.filter((type) => namesType(type, needle)).map(typeItem),
+			},
+			{
+				heading: t`Components`,
+				placeholders: 4,
+				withProject: true,
+				rows: found,
+				failed: names.isError ? componentsFailed : undefined,
+			},
+		];
+	};
+
 	const groups: Group[] = [];
 	if (typing) {
+		if (inNetwork) groups.push(...componentGroups());
 		if (project === undefined)
 			groups.push({
 				heading: t`Networks`,
@@ -373,6 +582,13 @@ function CommandPaletteBody({
 			),
 		});
 	} else {
+		if (inNetwork)
+			groups.push({
+				heading: t`Components`,
+				placeholders: BEFORE_TYPING,
+				rows: typesFailed ? [] : held?.map(typeItem),
+				failed: typesFailed ? componentsFailed : undefined,
+			});
 		groups.push({
 			heading: t`Recent`,
 			placeholders: recent.length,
@@ -437,12 +653,24 @@ function CommandPaletteBody({
 				)
 			: shown;
 	const empty = !loading && listed.length === 0;
+	const resultCount =
+		typing && settled && !loading
+			? shown.reduce((count, { rows }) => count + (rows?.length ?? 0), 0)
+			: undefined;
+	useEffect(() => {
+		if (resultCount !== undefined)
+			trackSettled("search_typed", { result_count: resultCount });
+	}, [resultCount]);
 	const failures = [
 		...new Set(groups.flatMap(({ failed }) => (failed ? [failed] : []))),
 	];
 
 	const spinning = useSpinDelay(
-		typing && (local.isFetching || networks.isFetching || projects.isFetching),
+		typing &&
+			(local.isFetching ||
+				networks.isFetching ||
+				projects.isFetching ||
+				names.isFetching),
 	);
 
 	// cmdk selects its first item on every search and mount, even under a group still
@@ -530,12 +758,13 @@ function CommandPaletteBody({
 								/>
 							))
 						) : (
-							rows.map(({ value, content, run, opensDialog = false }) => (
+							rows.map(({ value, kind, content, run, takesFocus = false }) => (
 								<CommandItem
 									key={value}
 									value={value}
 									onSelect={() => {
-										onPick(opensDialog);
+										track("search_result_picked", { kind });
+										onPick(takesFocus);
 										run();
 									}}
 								>

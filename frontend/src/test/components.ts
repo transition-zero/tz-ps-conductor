@@ -5,6 +5,7 @@ import type {
 	ComponentOutputs,
 	ComponentTypeSummary,
 	Constraint,
+	ConstraintCheckRequest,
 	DerivedValue,
 	FieldDescription,
 	FrameworkMeasures,
@@ -18,6 +19,7 @@ import type {
 	TypeVisibility,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkResultsMockHandler,
@@ -31,6 +33,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
@@ -87,12 +90,12 @@ export const PYPSA = [
 	type("generators", "Generator", SUPPLY, 50, "always"),
 	type("buses", "Bus", NODES, 10, "always"),
 	type("lines", "Line", BRANCHES, 20, "always"),
-	type("links", "Link", BRANCHES, 30, "when_present"),
+	type("links", "Link", BRANCHES, 30, "always"),
 	type("processes", "Process", BRANCHES, 35, "on_expand"),
 	type("transformers", "Transformer", BRANCHES, 40, "when_present"),
 	type("loads", "Load", SUPPLY, 60, "always"),
 	type("storage_units", "StorageUnit", STORAGE, 70, "always"),
-	type("stores", "Store", STORAGE, 80, "when_present"),
+	type("stores", "Store", STORAGE, 80, "always"),
 	type("carriers", "Carrier", GRID, 90, "always"),
 	type("global_constraints", "GlobalConstraint", GRID, 100, "always"),
 	type("shunt_impedances", "ShuntImpedance", NODES, 110, "on_expand"),
@@ -141,7 +144,9 @@ export function arrange({
 	supportsConstraints = false,
 	constraints = [],
 	versionConstraints = constraints,
+	versionStatuses = {},
 	timesteps = [],
+	columns = {},
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -173,8 +178,18 @@ export function arrange({
 	// The network's custom constraints, and an earlier version's.
 	constraints?: Constraint[];
 	versionConstraints?: Constraint[];
+	// An earlier version's status, by its id, where it is not the network's.
+	versionStatuses?: Record<string, Network["status"]>;
 	timesteps?: string[];
+	// By url token: a column choice stored as a person's, as outputs show only by one.
+	columns?: Record<string, string[]>;
 } = {}) {
+	for (const [token, names] of Object.entries(columns)) {
+		localStorage.setItem(
+			`conductor.columns.${framework}/${token}`,
+			JSON.stringify(names),
+		);
+	}
 	const network = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -195,6 +210,7 @@ export function arrange({
 				: {
 						...network,
 						version_id: asked,
+						status: versionStatuses[asked] ?? status,
 						component_counts: versionCounts,
 						constraints: versionConstraints,
 					};
@@ -233,6 +249,21 @@ export function arrange({
 		}),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
 		getGetFrameworkMeasuresMockHandler(measures),
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as ConstraintCheckRequest;
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {
 			const summary = types.find((each) => each.url_token === params.type);
 			return {
@@ -287,9 +318,17 @@ export function arrange({
 				detail: "",
 				formats: [],
 			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
+	// What a read with no `version` answers.
+	return network;
 }
 
 export function field(
@@ -303,6 +342,7 @@ export function field(
 		rank = null,
 		series = "none",
 		pairedInput,
+		allowed = null,
 	}: {
 		group?: FieldDescription["group"];
 		value_type?: FieldDescription["value_type"];
@@ -313,6 +353,7 @@ export function field(
 		series?: FieldDescription["series_support"];
 		// Makes it an output; null for one paired with no input.
 		pairedInput?: string | null;
+		allowed?: FieldDescription["allowed_values"];
 	} = {},
 ): FieldDescription {
 	return {
@@ -330,5 +371,6 @@ export function field(
 		default_rank: rank,
 		group,
 		paired_input: pairedInput ?? null,
+		allowed_values: allowed,
 	};
 }

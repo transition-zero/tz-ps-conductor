@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type AxisFingerprint,
@@ -37,6 +38,13 @@ const orNone = (cells: SeriesCells) =>
 // A draft on another axis takes no edit by position.
 const otherAxis = (part: SeriesDraft, axis: AxisFingerprint) =>
 	part.baseAxis !== undefined && !axisCompatible(part.baseAxis, axis);
+
+/**
+ * The message that refuses text a cell would hold as invalid. It takes the NaN and the
+ * infinities a series value may be, which a field's own `parseTyped` refuses.
+ */
+export const cellRefusal = (text: string): string | undefined =>
+	readValue(text) === undefined ? t`Enter a number.` : undefined;
 
 /** A number is kept as its shortest text, anything else as typed, trimmed. */
 export const cellText = (text: string): string => {

@@ -2,7 +2,7 @@
 # DATABASE chooses the warehouse's database: --build-arg DATABASE=postgresql.
 # VERSION is stamped into the wheel; CI passes --build-arg VERSION=0.0.0+pr<number>.<sha>.
 
-FROM node:26-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS frontend
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS frontend
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -14,10 +14,11 @@ COPY Makefile ./
 COPY contracts contracts
 COPY frontend-sdk frontend-sdk
 COPY frontend frontend
+COPY backend/ci_scripts/licence_texts backend/ci_scripts/licence_texts
 RUN make -C frontend install
 RUN make bundle
 
-FROM ghcr.io/astral-sh/uv:0.13.10-python3.13-trixie-slim@sha256:00e2b362982a5ce19eb3a51453ed76af92ccaaedccc0236fae83b27d994ae0f3 AS wheel
+FROM ghcr.io/astral-sh/uv:0.13.15-python3.13-trixie-slim@sha256:38698d254ca91aa02369aafb0d5eddad6b1a0efae58c9cbd692b2668a7f5ea24 AS wheel
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -25,8 +26,9 @@ ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /src
 COPY backend backend
-# The staged release project takes a copy of each, so the wheel carries both.
+# The staged release project takes a copy of each, so the wheel carries them all.
 COPY LICENSE NOTICE ./
+COPY LICENSES/MIT.txt LICENSES/MIT.txt
 COPY --from=frontend /src/backend/libs/tz_ps_app/src/tz_ps_app/static backend/libs/tz_ps_app/src/tz_ps_app/static
 # `make release` reaches the backend through `uv run`, which would rewrite a stale lock
 # rather than fail on it.
@@ -35,7 +37,10 @@ RUN make -C backend release-manifest-check
 ARG VERSION=0.0.0+local
 RUN make -C backend release VERSION="$VERSION"
 
-FROM python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+LABEL org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/transition-zero/tz-ps-conductor" \
+      org.opencontainers.image.vendor="TransitionZero"
 # The warehouse's database, and the only one the image installs: git (the default) or
 # postgresql. A postgresql image runs only with a config that names its
 # storage.warehouse_settings.url.
@@ -70,6 +75,14 @@ RUN extra=""; \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
 COPY LICENSE NOTICE /app/
+# Read from the environment just installed, so it lists what this DATABASE variant holds,
+# and the Debian packages the base image installed.
+RUN --mount=type=bind,source=backend/ci_scripts,target=/tmp/ci_scripts \
+    --mount=type=bind,from=frontend,source=/src/frontend/dist,target=/tmp/frontend \
+    python -I /tmp/ci_scripts/write_third_party_notices.py \
+        --output /app/THIRD_PARTY_NOTICES.txt \
+        --include /tmp/frontend/THIRD_PARTY_NOTICES.txt \
+        --debian-packages
 ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]
@@ -79,4 +92,5 @@ RUN if [ "$DATABASE" = postgresql ]; then \
         python -c "import duckdb; duckdb.connect().execute('INSTALL postgres')"; \
     fi
 EXPOSE 8080
+EXPOSE 8081
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

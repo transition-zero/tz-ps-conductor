@@ -58,7 +58,7 @@ test("⌘K from a text field on a network's Map tab opens the palette, Esc retur
 	const other = await network(request, `Offshore ${token}`);
 	await page.goto(`${path}/map`);
 	await page.getByRole("button", { name: "Split" }).click();
-	await page.getByRole("button", { name: "Columns" }).click();
+	await page.getByRole("button", { name: /^Columns/ }).click();
 	const field = page.getByRole("searchbox", { name: "Search columns" });
 	await field.fill("v_n");
 
@@ -104,6 +104,32 @@ test("⌘K from a text field on a network's Map tab opens the palette, Esc retur
 	// Assert
 	await expect(palette(page)).toBeHidden();
 	await expect(page).toHaveURL(new RegExp(`${other.path}$`));
+});
+
+test("clicking a component found from ⌘K opens its type's table with its name cell keeping focus after the palette closes", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { path } = await network(request, "High wind 2030");
+	// On the table already, the grid focuses the cell before the palette finishes closing.
+	await page.goto(`${path}/components/buses`);
+	await expect(page.getByRole("grid")).toBeVisible();
+	await bar(page).getByRole("button", { name: "Search" }).click();
+	await palette(page).getByRole("combobox", { name: "Search" }).fill("North");
+
+	// Act
+	await palette(page)
+		.getByRole("group", { name: "Components" })
+		.getByRole("option", { name: /North/ })
+		.click();
+
+	// Assert
+	await expect(palette(page)).toBeHidden();
+	await expect(page).toHaveURL(/\/components\/buses$/);
+	const focused = page.locator(":focus");
+	await expect(focused).toHaveAttribute("col-id", "name");
+	await expect(focused).toContainText("North");
 });
 
 test("the networks opened last show under Recent, newest first, and one deleted elsewhere drops out on the next open", async ({
@@ -184,7 +210,7 @@ for (const move of ["ArrowDown", "hover"] as const) {
 for (const [width, size, hint, label] of [
 	[1440, 200, true, true],
 	[600, 140, false, true],
-	[440, 32, false, false],
+	[440, 36, false, false],
 ] as const) {
 	test(`at ${width} px the Search pill is ${size} px wide, ${label ? (hint ? "with its ⌘K hint" : "with no hint") : "an icon"}, and opens the palette`, async ({
 		page,

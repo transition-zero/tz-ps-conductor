@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
@@ -9,7 +10,13 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useId, useState } from "react";
 import { LastSolve } from "@/features/networks/last-solve";
+import {
+	isLastSolveOnTheVersion,
+	readLastSolve,
+} from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { ProjectMenu } from "@/features/projects/project-menu";
+import { useRenameProject } from "@/features/projects/use-rename-project";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
@@ -21,14 +28,19 @@ import {
 	DrawerTitle,
 	DrawerTrigger,
 } from "@/ui/drawer";
-import { Editable, EditablePreview, EditableTextarea } from "@/ui/editable";
+import {
+	Editable,
+	EditableInput,
+	EditablePreview,
+	EditableTextarea,
+} from "@/ui/editable";
 import { FieldError } from "@/ui/field";
 import {
 	CalendarPlusIcon,
 	ClockIcon,
+	CustomNetwork,
 	InfoIcon,
 	ListChecksIcon,
-	WaypointsIcon,
 	XIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -38,23 +50,30 @@ export function ProjectDetails({
 	lastUpdated,
 	onRename,
 	onDeleted,
+	onFollow,
 }: {
 	project: Project;
 	lastUpdated: NetworkSummary | null | undefined;
 	onRename: () => void;
 	onDeleted: () => Promise<void>;
+	onFollow?: (name: string) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const relative = useRelativeTime();
 	const [open, setOpen] = useState(false);
 	const [renaming, setRenaming] = useState(false);
 	const [saving, setSaving] = useState(false);
+	const neverSolved =
+		lastUpdated === null ||
+		(lastUpdated !== undefined && readLastSolve(lastUpdated) === "not_run");
 
 	return (
 		<Drawer
 			open={open || saving}
 			onOpenChange={(next, { reason, event }) => {
 				if (reason === "escape-key" && event.defaultPrevented) return;
+				if (next && !open)
+					track("preview_opened", { what: "project_details", from: "button" });
 				setOpen(next);
 			}}
 			swipeDirection="right"
@@ -71,7 +90,7 @@ export function ProjectDetails({
 			>
 				<InfoIcon />
 			</DrawerTrigger>
-			<DrawerContent finalFocus={!renaming}>
+			<DrawerContent finalFocus={!renaming} className="w-120">
 				<DrawerHeader>
 					<DrawerTitle>{t`Project details`}</DrawerTitle>
 					<ProjectMenu
@@ -84,40 +103,65 @@ export function ProjectDetails({
 					/>
 					<DrawerClose
 						render={
-							<Button variant="ghost" size="icon" aria-label={t`Close`} />
+							<Button variant="ghost" size="icon-sm" aria-label={t`Close`} />
 						}
 					>
 						<XIcon />
 					</DrawerClose>
 				</DrawerHeader>
 				<ScrollArea className="min-h-0 flex-1">
-					<div className="px-4 py-5">
-						<p className="px-1.5 text-lg font-semibold wrap-anywhere">
-							{project.name}
-						</p>
-						<ProjectDescription
-							project={project}
-							onSaving={setSaving}
-							onRefused={() => setOpen(true)}
-						/>
-						<dl className="mt-3.5 rounded-xl bg-background py-1">
-							<Fact icon={<WaypointsIcon />} label={t`Networks`}>
+					<div className="p-3">
+						<div className="px-3 pt-2 pb-1">
+							<ProjectName
+								name={project.name}
+								onSaving={setSaving}
+								onRefused={() => setOpen(true)}
+								onFollow={onFollow}
+							/>
+							<ProjectDescription
+								project={project}
+								onSaving={setSaving}
+								onRefused={() => setOpen(true)}
+							/>
+						</div>
+						<dl className="mx-1 mt-3 flex flex-col gap-0.5 rounded-xl bg-background p-1">
+							<Fact
+								icon={<CustomNetwork className="size-4.5" />}
+								label={t`Networks`}
+							>
 								{i18n.number(project.network_count)}
 							</Fact>
-							<Fact icon={<ClockIcon />} label={t`Last updated`}>
+							<Fact
+								icon={<ClockIcon className="size-4.5" />}
+								label={t`Last updated`}
+							>
 								{relative(project.last_updated_at)}
 							</Fact>
-							<Fact icon={<CalendarPlusIcon />} label={t`Created`}>
+							<Fact
+								icon={<CalendarPlusIcon className="size-4.5" />}
+								label={t`Created`}
+							>
 								{i18n.date(project.created_at, { dateStyle: "medium" })}
 							</Fact>
-							<Fact icon={<ListChecksIcon />} label={t`Last solve`}>
-								{lastUpdated === null ? (
-									<span className="text-foreground-faint">{t`Not run`}</span>
+							<Fact
+								icon={
+									<ListChecksIcon className="size-4.25" strokeWidth={1.95} />
+								}
+								label={t`Last solve`}
+							>
+								{neverSolved ? (
+									<span className="inline-flex items-center gap-2">
+										<span
+											aria-hidden
+											className="size-2 shrink-0 rounded-full border border-dashed border-foreground-faint"
+										/>
+										{t`Not run`}
+									</span>
 								) : (
 									lastUpdated && (
 										<>
 											<LastSolve network={lastUpdated} />
-											{lastUpdated.status !== "not_run" &&
+											{isLastSolveOnTheVersion(lastUpdated) &&
 												t({
 													context: "Last solve, after its status",
 													message: ` · ${relative(lastUpdated.updated_at)}`,
@@ -160,6 +204,7 @@ function ProjectDescription({
 				project: project.name,
 				data: { description },
 			});
+			track("project_described");
 			if (cached && cache.find({ queryKey: key, exact: true }) === cached) {
 				const interrupted =
 					queryClient.isFetching({ queryKey: key, exact: true }) > 0;
@@ -200,16 +245,83 @@ function ProjectDescription({
 			placeholder={t`Add a description`}
 			onCancel={() => setRefusal(undefined)}
 			aria-label={t`Description`}
-			className="mt-1.5 text-foreground-secondary data-empty:text-foreground-faint"
+			className="-mx-2 mt-1 leading-normal text-muted-foreground data-empty:text-foreground-faint"
 		>
-			<EditablePreview className="w-full px-1.5 py-1 leading-normal wrap-anywhere" />
+			<EditablePreview className="w-full py-0.5 wrap-anywhere" />
 			<EditableTextarea
 				aria-invalid={refusal !== undefined}
 				aria-describedby={refusal ? refusalId : undefined}
 				onChange={() => setRefusal(undefined)}
-				className="min-h-13.5 px-1.5 py-1 leading-normal text-foreground"
+				className="min-h-13.5 py-0.5 text-foreground"
 			/>
-			<FieldError id={refusalId} className="px-1.5 wrap-anywhere">
+			<FieldError id={refusalId} className="px-2 wrap-anywhere">
+				{refusal}
+			</FieldError>
+		</Editable>
+	);
+}
+
+function ProjectName({
+	name,
+	onSaving,
+	onRefused,
+	onFollow,
+}: {
+	name: string;
+	onSaving: (saving: boolean) => void;
+	onRefused: () => void;
+	onFollow?: (name: string) => void;
+}) {
+	const { t } = useLingui();
+	const renameProject = useRenameProject();
+	const router = useRouter();
+	const [refusal, setRefusal] = useState<string>();
+	const refusalId = useId();
+
+	const rename = async (to: string) => {
+		setRefusal(undefined);
+		onSaving(true);
+		let refused: string | undefined;
+		try {
+			refused = await renameProject(name, to, onFollow);
+		} catch (error) {
+			const page = router.state.matches.find(
+				(match) => match.routeId === "/_shell/projects/$project/",
+			);
+			if (page?.params.project !== name) return;
+			onRefused();
+			setRefusal(
+				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`,
+			);
+			throw error;
+		} finally {
+			onSaving(false);
+		}
+		if (refused !== undefined) {
+			onRefused();
+			setRefusal(refused);
+			throw new Error(refused);
+		}
+	};
+
+	return (
+		<Editable
+			value={name}
+			onSubmit={rename}
+			onCancel={() => setRefusal(undefined)}
+			aria-label={t`Project name`}
+			className="-mx-2 w-fit max-w-full"
+		>
+			<div className="text-lg font-semibold">
+				<EditablePreview className="wrap-anywhere" />
+				<EditableInput
+					className="w-full"
+					aria-invalid={refusal !== undefined}
+					aria-describedby={refusal ? refusalId : undefined}
+					onChange={() => setRefusal(undefined)}
+				/>
+			</div>
+			<FieldError id={refusalId} className="px-2 wrap-anywhere">
 				{refusal}
 			</FieldError>
 		</Editable>
@@ -226,12 +338,16 @@ function Fact({
 	children: ReactNode;
 }) {
 	return (
-		<div className="flex items-center gap-3.5 px-3 py-1.75">
-			<dt className="flex items-center gap-3.5 [&_svg]:size-4.5 [&_svg]:text-foreground-secondary">
-				{icon}
+		<div className="flex items-center gap-3.5 rounded-lg px-2 py-1.25">
+			<dt className="flex shrink-0 items-center gap-3.5 text-foreground">
+				<span className="flex size-6 shrink-0 items-center justify-center">
+					{icon}
+				</span>
 				{label}
 			</dt>
-			<dd className="ms-auto text-end text-foreground-secondary">{children}</dd>
+			<dd className="ms-auto min-w-0 truncate text-end text-foreground-secondary">
+				{children}
+			</dd>
 		</div>
 	);
 }

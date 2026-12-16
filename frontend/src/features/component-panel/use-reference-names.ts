@@ -12,6 +12,8 @@ import { overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { typeNounOne } from "@/features/networks/utils";
 
+const NO_TOKENS: ReadonlyMap<string, string> = new Map();
+
 // Module-level, so the queries' combined result keeps its identity between renders.
 function readOf<T>(
 	results: readonly {
@@ -41,15 +43,19 @@ export interface ReferenceNames {
 /**
  * Each reference field's names to pick from: the saved components of its target types
  * at the draft's base version and the drafted ones, not deleted, and the framework's
- * standard types where it lists them.
+ * standard types where it lists them. It reads nothing while no scope is given.
  */
 export function useReferenceNames(
-	editing: EditScope,
+	editing: EditScope | undefined,
 	fields: readonly FieldDescription[],
 ): ReadonlyMap<string, ReferenceNames> {
 	const { t } = useLingui();
-	const { project, name, framework, base, tokens } = editing;
-	const draft = useDraft(project, name);
+	const project = editing?.project ?? "";
+	const name = editing?.name ?? "";
+	const framework = editing?.framework ?? "";
+	const base = editing?.base;
+	const tokens = editing?.tokens ?? NO_TOKENS;
+	const draft = useDraft(project, name, editing !== undefined);
 	const targeted = useMemo(
 		() =>
 			fields.flatMap((field) => {

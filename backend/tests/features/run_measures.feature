@@ -100,10 +100,38 @@ Feature: Query the measures a run computed
     Then the API answers 404
     And the problem is a "run-not-found"
 
-  Scenario: The measures of a run whose version an unversioned warehouse replaced have expired
+  Scenario Outline: A run's measures stay readable after a save that keeps its results on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the network's current version is remembered
+    And the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    Then the API answers 200
+    And the network is no longer at the version that was remembered
+    When the run's "supply" is queried by component
+    Then the API answers 200
+    And generator "gas_north" has a "supply" of 40.0
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: The measures and derived values of a run a later run replaced on an unversioned warehouse have expired
+    Given a running API against an empty unversioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    And a later succeeded run of "acme"/"baseline"
+    When every measure of the run is queried
+    Then the API answers 409
+    And the problem is a "results-expired"
+    When the derived values [{"name": "total", "expression": "sum(Generator.p)"}] are drafted against the run
+    Then the API answers 409
+    And the problem is a "results-expired"
+
+  Scenario: The measures of a run whose results an unversioned warehouse's later edit dropped have expired
     Given a running API against an empty unversioned warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And "generators/gas_south" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 65.0}
     And every measure of the run is queried
     Then the API answers 409
     And the problem is a "results-expired"
@@ -138,6 +166,16 @@ Feature: Query the measures a run computed
     Then the API answers 200
     And no measure is still being computed
     And the measures unavailable are "capex, congestion_rent, installed_capacity, installed_energy_capacity, load_weighted_price, opex, optimal_capacity, optimal_energy_capacity, revenue, shut_down_opex, start_up_opex, supply, withdrawal", each for the reason "backfill-failed" saying "the solve process ran out of memory"
+
+  Scenario: A restart tries the measures a backfill could not work out once more
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
+    And a backfill that could not work out the run's measures
+    When the API restarts
+    And every measure of the run is queried
+    Then the API answers 200
+    And no measure is unavailable
+    And the measures still being computed are "optimal_capacity, installed_capacity, optimal_energy_capacity, installed_energy_capacity, supply, withdrawal, capex, opex, start_up_opex, shut_down_opex, revenue, congestion_rent, load_weighted_price"
 
   Scenario: The derived values of a run whose measures could not be worked out say they are unavailable
     Given a running API against an empty warehouse

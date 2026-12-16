@@ -1098,6 +1098,27 @@ class _Scaled(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
     curve_fields = frozenset({"p_max_pu"})
     curve_scaled_by = {"p_max_pu": "p_nom"}
+    has_curve_reach_rule = True
+    curve_capacity_switches = {"p_nom": "is_p_nom_free"}
+
+
+class _ScaledWithoutRules(ComponentModel):
+    curve_fields = frozenset({"p_max_pu"})
+    curve_scaled_by = {"p_max_pu": "p_nom"}
+
+
+class _ScaledWithReachRule(_ScaledWithoutRules):
+    has_curve_reach_rule = True
+
+
+class _ScaledWithSwitch(_ScaledWithoutRules):
+    curve_capacity_switches = {"p_nom": "is_p_nom_free"}
+
+
+class _StartingFramework(_RegisteredFramework):
+    @property
+    def has_curve_start_rule(self) -> bool:
+        return True
 
 
 class _SignConstrained(ComponentModel):
@@ -1173,11 +1194,15 @@ class TestACurveOnAPerUnitAxis:
     """
 
     def _network(
-        self, x_values: tuple[float, ...] = (0.0, 1.0), **generator: float | bool
+        self,
+        x_values: tuple[float, ...] = (0.0, 1.0),
+        holder: type[ComponentModel] = _Scaled,
+        framework: type[Framework] = _StartingFramework,
+        **generator: float | bool,
     ) -> NetworkModel:
-        Framework.register(_RegisteredFramework())
+        Framework.register(framework())
         network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
-        component = _Scaled(name="solar", component_type="Generator", **generator)  # type: ignore[arg-type]
+        component = holder(name="solar", component_type="Generator", **generator)  # type: ignore[arg-type]
         network.set_components([component])
         network.find_component(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
@@ -1208,18 +1233,51 @@ class TestACurveOnAPerUnitAxis:
 
         network.validate_values()
 
-    def test_an_extendable_flag_held_as_a_constant_is_refused(self) -> None:
-        # The flag shares the explicit-parameter slot the same way a capacity
-        # does, and a cleared field reads as not extendable.
+    def test_a_switch_held_as_a_constant_is_refused(self) -> None:
+        # The switch shares the explicit-parameter slot the same way a capacity
+        # does, and a cleared field reads as off.
         network = self._network(p_nom=100.0)
         component = network.find_component(_solar_key())
         assert component is not None
         component.set_parameter(
-            Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))
+            Parameter(attribute="is_p_nom_free", value_kind=ValueKind.CONSTANT, values=(1.0,))
         )
 
         with pytest.raises(InvalidNetworkValuesError, match="fixed"):
             network.validate_values()
+
+    @pytest.mark.parametrize(
+        ("framework", "holder", "expected"),
+        [
+            (_StartingFramework, _ScaledWithoutRules, ["start at 0"]),
+            (_RegisteredFramework, _ScaledWithReachRule, ["reach 1"]),
+            (_RegisteredFramework, _ScaledWithSwitch, ["must be fixed"]),
+            (_RegisteredFramework, _Scaled, ["reach 1", "must be fixed"]),
+            (_RegisteredFramework, _ScaledWithoutRules, []),
+        ],
+        ids=["start-only", "reach-only", "switch-only", "model-only", "none"],
+    )
+    def test_a_curve_is_refused_by_each_rule_declared_and_no_other(
+        self, framework: type[Framework], holder: type[ComponentModel], expected: list[str]
+    ) -> None:
+        # Arrange
+        network = self._network(
+            (0.5, 0.8), holder, framework, p_nom=100.0, is_p_nom_free=True, p_nom_extendable=True
+        )
+
+        # Act
+        try:
+            network.validate_values()
+            messages = []
+        except InvalidNetworkValuesError as error:
+            messages = [problem.message for problem in error.problems]
+
+        # Assert
+        assert len(messages) == len(expected)
+        assert all(part in held for part, held in zip(expected, messages, strict=True))
+
+    def test_a_switch_that_is_off_allows_the_curve(self) -> None:
+        self._network(p_nom=100.0, is_p_nom_free=False).validate_values()
 
     def test_a_missing_capacity_is_refused(self) -> None:
         with pytest.raises(InvalidNetworkValuesError, match="p_nom"):

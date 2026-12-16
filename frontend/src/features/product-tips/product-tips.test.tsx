@@ -1,9 +1,11 @@
+import { getGetVersionMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getGetProjectMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { act } from "react";
+import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
-import { renderWithRouter, waitFor } from "@/test/render";
+import { act, renderWithRouter, waitFor } from "@/test/render";
 import { server } from "@/test/server";
 import type { DesktopProductTips } from "./desktop-bridge";
+import { EVENT_PREFIX } from "./track";
 import { loadUserpilot } from "./userpilot";
 
 const SDK = "https://js.userpilot.io/sdk/latest.js";
@@ -25,7 +27,17 @@ function inDesktopApp(token: string | undefined) {
 		stop,
 	};
 	window.desktop = { productTips };
-	return { tell: (next: string | undefined) => act(() => tell(next)), stop };
+	server.use(
+		getGetVersionMockHandler({
+			version: "1.0.1rc2",
+			channel: "rc",
+			newer_release: null,
+		}),
+	);
+	return {
+		tell: (next: string | undefined) => act(async () => tell(next)),
+		stop,
+	};
 }
 
 // As the real loader: `initialized` is -1 until the SDK starts, and `reload` records no
@@ -71,7 +83,7 @@ test("starts Userpilot anonymously, without autocapture, and tells it each page'
 	// Act
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await startSdk();
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 
 	// Assert
 	expect(window.userpilotSettings).toEqual({
@@ -79,13 +91,30 @@ test("starts Userpilot anonymously, without autocapture, and tells it each page'
 		pageview: "pathonly",
 		auto_capture: { enabled: false },
 	});
-	expect(userpilot.anonymous).toHaveBeenCalledOnce();
+	expect(userpilot.anonymous.mock.calls).toEqual([
+		[{ app_version: "1.0.1rc2", build: "rc" }],
+	]);
 	await waitFor(() =>
 		expect(userpilot.reload.mock.calls).toEqual([
 			[{ url: "/" }],
 			[{ url: "/projects/$project" }],
 		]),
 	);
+});
+
+test("starts Userpilot without the app's version when the server cannot say it", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	server.use(
+		http.get("*/version", () => HttpResponse.json({}, { status: 503 })),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await startSdk();
+
+	// Assert
+	expect(userpilot.anonymous.mock.calls).toEqual([[undefined]]);
 });
 
 test.each([
@@ -102,7 +131,7 @@ test.each([
 		expect(sdkScripts()).toHaveLength(0);
 
 		// Act
-		await act(() => router.navigate({ to: "/projects" }));
+		await act(async () => router.navigate({ to: "/projects" }));
 		const userpilot = await startSdk();
 
 		// Assert
@@ -133,7 +162,7 @@ test.each([
 
 		// Act
 		userpilot.initialized = 1;
-		await act(() => moved);
+		await act(async () => moved);
 
 		// Assert
 		expect(window.location.pathname + window.location.search).toBe(href);
@@ -146,13 +175,13 @@ test("Userpilot records one view per pattern, so a move between two pages of one
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await startSdk();
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 	await waitFor(() =>
 		expect(userpilot.views).toEqual(["/", "/projects/$project"]),
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ ...IBERIA, params: { project: "Baltic 2040" } }),
 	);
 
@@ -166,11 +195,13 @@ test("a move that changes only the search text records no view", async () => {
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await startSdk();
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledTimes(2));
 
 	// Act
-	await act(() => router.navigate({ ...IBERIA, search: { search: "solar" } }));
+	await act(async () =>
+		router.navigate({ ...IBERIA, search: { search: "solar" } }),
+	);
 
 	// Assert
 	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledTimes(3));
@@ -186,7 +217,7 @@ test("a move to a page with neither a name nor search text goes ahead while User
 
 	// Act
 	void router.navigate({ to: "/projects" });
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	expect(router.state.location.href).toBe("/projects");
@@ -212,10 +243,10 @@ test.each([
 			initialLocation,
 			browser: true,
 		});
-		await act(() => router.navigate({ to: "/" }));
+		await act(async () => router.navigate({ to: "/" }));
 		await loadSdk();
 		act(() => window.history.back());
-		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		await act(async () => vi.advanceTimersByTimeAsync(1_000));
 		expect(desktop.stop).toHaveBeenCalledOnce();
 		expect(router.state.location.href).toBe("/");
 
@@ -271,7 +302,7 @@ test("tells Userpilot only of the page it is on when it starts, not of pages lef
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await loadSdk();
-	await act(() => router.navigate({ to: "/projects" }));
+	await act(async () => router.navigate({ to: "/projects" }));
 
 	// Act
 	userpilot.initialized = 1;
@@ -286,8 +317,8 @@ test("tells Userpilot once of a page left and come back to while it started", as
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await loadSdk();
-	await act(() => router.navigate({ to: "/projects" }));
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/projects" }));
+	await act(async () => router.navigate({ to: "/" }));
 
 	// Act
 	userpilot.initialized = 1;
@@ -309,17 +340,17 @@ test("going back to a page with a name is undone while turning Userpilot off fai
 		initialLocation: "/projects/Iberia%202035",
 		browser: true,
 	});
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	await loadSdk();
 	act(() => window.history.back());
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 	expect(desktop.stop).toHaveBeenCalledOnce();
 	expect(router.state.location.href).toBe("/");
 	expect(window.location.pathname).toBe("/");
 
 	// Act
 	act(() => window.history.back());
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	expect(desktop.stop).toHaveBeenCalledTimes(2);
@@ -339,7 +370,7 @@ test("a move held while Userpilot starts is dropped once a newer move has gone a
 	const userpilot = await loadSdk();
 	void router.navigate(IBERIA);
 	await act(async () => {});
-	await act(() => router.navigate({ to: "/projects" }));
+	await act(async () => router.navigate({ to: "/projects" }));
 
 	// Act
 	userpilot.initialized = 1;
@@ -366,13 +397,13 @@ test("a Userpilot that does not start is blocked for the session before the move
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	await loadSdk();
 	const moved = router.navigate(IBERIA);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	expect(desktop.stop).toHaveBeenCalledOnce();
 	expect(router.state.location.pathname).toBe("/");
 
 	// Act
 	stopped();
-	await act(() => moved);
+	await act(async () => moved);
 
 	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
@@ -388,12 +419,12 @@ test("a move to a page with a name is refused while blocking Userpilot fails, an
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	await loadSdk();
 	void router.navigate(IBERIA);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(() => expect(desktop.stop).toHaveBeenCalledTimes(2));
 	expect(router.state.location.pathname).toBe("/");
 
 	// Act
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 
 	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
@@ -448,4 +479,84 @@ test("loads nothing outside the desktop app", async () => {
 	// Assert
 	expect(sdkScripts()).toHaveLength(0);
 	expect(window.userpilotSettings).toBeUndefined();
+});
+
+test("usage data turned on while the page is open is sent once Userpilot has started", async () => {
+	// Arrange
+	const desktop = inDesktopApp(undefined);
+	await renderWithRouter({ initialLocation: "/" });
+	await act(async () => {});
+
+	// Act
+	await desktop.tell("NX-test");
+	const userpilot = await startSdk();
+
+	// Assert
+	await waitFor(() =>
+		expect(userpilot.track).toHaveBeenCalledWith(
+			`${EVENT_PREFIX}usage_data_turned_on`,
+		),
+	);
+});
+
+test("a page that opens with usage data on says nothing of turning it on", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const takeStartFailure = vi.fn(() => Promise.resolve(undefined));
+	Object.assign(window.desktop?.productTips ?? {}, { takeStartFailure });
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await startSdk();
+
+	// Assert
+	await waitFor(() => expect(takeStartFailure).toHaveBeenCalled());
+	expect(userpilot.track).not.toHaveBeenCalledWith(
+		`${EVENT_PREFIX}usage_data_turned_on`,
+	);
+});
+
+test("a start that failed before this one is sent once Userpilot has started, and taken once", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const takeStartFailure = vi.fn(() => Promise.resolve("backend_timeout"));
+	Object.assign(window.desktop?.productTips ?? {}, { takeStartFailure });
+	await renderWithRouter({ initialLocation: "/" });
+	expect(takeStartFailure).not.toHaveBeenCalled();
+
+	// Act
+	const userpilot = await startSdk();
+
+	// Assert
+	await waitFor(() =>
+		expect(userpilot.track).toHaveBeenCalledWith(
+			`${EVENT_PREFIX}last_start_failed`,
+			{ stage: "backend_timeout" },
+		),
+	);
+	expect(takeStartFailure).toHaveBeenCalledTimes(1);
+});
+
+test("the theme in use is sent once Userpilot has started, and not again on the next page", async () => {
+	// Arrange
+	localStorage.setItem("vite-ui-theme", "dark");
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	const userpilot = await startSdk();
+	await waitFor(() =>
+		expect(userpilot.track).toHaveBeenCalledWith(
+			`${EVENT_PREFIX}theme_in_use`,
+			{ theme: "dark", shows: "dark" },
+		),
+	);
+	await act(async () => router.navigate({ to: "/projects" }));
+
+	// Assert
+	expect(
+		userpilot.track.mock.calls.filter(
+			([name]) => name === `${EVENT_PREFIX}theme_in_use`,
+		),
+	).toHaveLength(1);
 });

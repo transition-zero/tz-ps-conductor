@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 import os
 import sys
 
-from tz_ps_models import SolveOptions
+from tz_ps_models import SolveOptionChoice, SolveOptions
 from tz_ps_ports import (
     MeasuresRequest,
     MeasuresWriter,
@@ -20,13 +21,22 @@ from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.methods import PF
 from tz_ps_pypsa.solve_options import (
     ALGORITHM,
+    HIGHS,
+    HIGHS_GROUP_SLUG,
     PYPSA_SOLVE_OPTIONS,
     SOLVER,
+    SOLVER_LABELS,
+    build_algorithm_choices,
     build_algorithm_description,
+    build_solver_description,
 )
-from tz_ps_solver_support import openblas_core
+from tz_ps_solver_support import highs_build, openblas_core
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
+
+logger = logging.getLogger(__name__)
+
+_GUROBI = "gurobi"
 
 
 def _is_pypsa_importable() -> bool:
@@ -34,14 +44,32 @@ def _is_pypsa_importable() -> bool:
     return importlib.util.find_spec("pypsa") is not None
 
 
+def _is_gurobipy_importable() -> bool:
+    return importlib.util.find_spec("gurobipy") is not None
+
+
 def _read_licensed_solvers() -> tuple[str, ...]:
     """``linopy.available_solvers`` is only what is installed; a commercial solver there
     may have no licence and fail at the solve."""
     if importlib.util.find_spec("linopy") is None:
         return ()
-    import linopy
+    from linopy import solvers
 
-    return tuple(linopy.licensed_solvers)
+    # Never ask linopy about Gurobi: its probe opens a gurobipy.Env(), which can wait on a
+    # licence server, and passes on the size-limited licence the PyPI wheel carries.
+    names = [name for name in solvers.available_solvers if name != _GUROBI]
+    if not names:
+        # No names probes every installed solver, Gurobi included.
+        return ()
+    try:
+        statuses = solvers.check_solver_licenses(*names)
+        return tuple(name for name in names if statuses[name].ok)
+    except (AttributeError, TypeError, KeyError):
+        logger.warning(
+            "linopy's licence check is unavailable; offering every installed solver but Gurobi",
+            exc_info=True,
+        )
+        return tuple(names)
 
 
 def _read_accepted_highs_algorithms() -> tuple[str, ...]:
@@ -54,7 +82,7 @@ def _read_accepted_highs_algorithms() -> tuple[str, ...]:
 
     highs = highspy.Highs()  # type: ignore[no-untyped-call]
     highs.setOptionValue("output_flag", False)
-    declared = PYPSA_SOLVE_OPTIONS.get_option(ALGORITHM).allowed_values or ()
+    declared = PYPSA_SOLVE_OPTIONS.get_option(ALGORITHM).list_allowed_values()
     return tuple(
         algorithm
         for algorithm in declared
@@ -64,6 +92,7 @@ def _read_accepted_highs_algorithms() -> tuple[str, ...]:
 
 class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     framework = FRAMEWORK_NAME
+    measures_revision = "2"
 
     def __init__(self, dependencies: SolverDependencies) -> None:
         if sys.platform == "win32":
@@ -77,22 +106,47 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         # processes share, so nothing is swept there.
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
+        self._gurobi_licence_file = dependencies.gurobi_licence_file
         self._licensed_solvers = _read_licensed_solvers()
+        self._is_gurobi_installed = _is_gurobipy_importable()
         self._highs_algorithms = _read_accepted_highs_algorithms()
+        self._highs_label = highs_build.build_highs_label()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """Narrows only what ``declared`` holds, because a method that solves nothing
         declares no options."""
         narrowed = declared
         if declared.find_option(SOLVER) is not None:
-            narrowed = narrowed.build_with_allowed_values(SOLVER, self._licensed_solvers)
+            narrowed = narrowed.build_with_allowed_values(
+                SOLVER,
+                self._build_solver_choices(),
+                build_solver_description(self._highs_label),
+            )
         if declared.find_option(ALGORITHM) is not None:
             narrowed = narrowed.build_with_allowed_values(
                 ALGORITHM,
-                self._highs_algorithms,
+                build_algorithm_choices(self._highs_algorithms),
                 build_algorithm_description(self._highs_algorithms),
             )
-        return narrowed
+        return narrowed.build_with_group_label(HIGHS_GROUP_SLUG, self._highs_label)
+
+    def _build_solver_choices(self) -> tuple[SolveOptionChoice, ...]:
+        return tuple(
+            SolveOptionChoice(value=solver, label=self._find_solver_label(solver))
+            for solver in self._list_offered_solvers()
+        )
+
+    def _find_solver_label(self, solver: str) -> str | None:
+        return self._highs_label if solver == HIGHS else SOLVER_LABELS.get(solver)
+
+    def _list_offered_solvers(self) -> tuple[str, ...]:
+        if (
+            self._is_gurobi_installed
+            and self._gurobi_licence_file is not None
+            and os.path.isfile(self._gurobi_licence_file)
+        ):
+            return (_GUROBI, *self._licensed_solvers)
+        return self._licensed_solvers
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()

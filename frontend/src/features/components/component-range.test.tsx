@@ -2,16 +2,19 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentBody,
 	FieldDescription,
+	FieldReference,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { delay } from "msw";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
+import { findBoolEditor, queryBoolEditor } from "@/test/grid-rows";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -30,17 +33,25 @@ import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
+const NAMES_A_BUS: FieldReference = {
+	kind: "component",
+	component_types: ["Bus"],
+	type_from_field: null,
+	component_type: null,
+	strength: "required",
+	also_catalogue: false,
+};
+
+// A save keeps an advisory reference that names nothing, and only warns.
+const NAMES_A_BUS_LOOSELY: FieldReference = {
+	...NAMES_A_BUS,
+	strength: "advisory",
+};
+
 const FIELDS: FieldDescription[] = [
 	{
 		...field("bus", { value_type: "string", required: true, rank: 1 }),
-		references: {
-			kind: "component",
-			component_types: ["Bus"],
-			type_from_field: null,
-			component_type: null,
-			strength: null,
-			also_catalogue: false,
-		},
+		references: NAMES_A_BUS,
 	},
 	field("carrier", { value_type: "string", rank: 2 }),
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
@@ -98,7 +109,7 @@ function cell(row: string, column: string) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { entries: unknown[] }
 		| undefined;
@@ -148,6 +159,126 @@ function withRows(rows: ComponentBody[]) {
 		fields: { generators: FIELDS },
 		rows: { generators: rows },
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
+const BUSES = [
+	{ component_type: "Bus", name: "Z1" },
+	{ component_type: "Bus", name: "Z2" },
+	{ component_type: "Bus", name: "Z3" },
+] as ComponentBody[];
+
+function withBuses(fields: FieldDescription[] = FIELDS) {
+	arrange({
+		fields: { generators: fields },
+		rows: { generators: GENERATORS, buses: BUSES },
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
+// Two columns that both name a bus, as a link's two ends do.
+function withTwoBusColumns() {
+	withBuses([
+		{
+			...field("bus", { value_type: "string", required: true, rank: 1 }),
+			references: NAMES_A_BUS,
+		},
+		{
+			...field("bus_return", { value_type: "string", rank: 2 }),
+			references: NAMES_A_BUS,
+		},
+		field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	]);
+}
+
+function withAdvisoryBus() {
+	withBuses([
+		{
+			...field("bus", { value_type: "string", required: true, rank: 1 }),
+			references: NAMES_A_BUS_LOOSELY,
+		},
+		field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	]);
+}
+
+// One column takes the framework's standard names and the other does not, so one menu
+// cannot serve both.
+function withUnlikeBusColumns() {
+	withBuses([
+		{
+			...field("bus", { value_type: "string", required: true, rank: 1 }),
+			references: NAMES_A_BUS,
+		},
+		{
+			...field("bus_return", { value_type: "string", rank: 2 }),
+			references: { ...NAMES_A_BUS, also_catalogue: true },
+		},
+	]);
+}
+
+function withWholeNumbers() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("n_units", { group: "capacity", value_type: "int", rank: 4 }),
+			],
+		},
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
+function withTicksOnByDefault() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_extendable", {
+					group: "capacity",
+					value_type: "bool",
+					default: true,
+					rank: 4,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+}
+
+function withTwoTicks() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_extendable", {
+					group: "capacity",
+					value_type: "bool",
+					default: false,
+					rank: 4,
+				}),
+				field("committable", {
+					group: "capacity",
+					value_type: "bool",
+					default: false,
+					rank: 5,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+}
+
+// Every row holds a series, which no text can replace.
+function withSeriesEverywhere() {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: {
+			generators: {
+				p_max_pu: { "Z1 gas": 24, "Z2 wind": 24, "Z3 solar": 24 },
+			},
+		},
 	});
 }
 
@@ -298,6 +429,71 @@ test("a range write skips a series cell, and says so", async () => {
 	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
+test("Delete removes a series in the range as it clears the rest, and two Undos take back the clear, then the removal", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_max_pu")).not.toHaveTextContent("24 steps"),
+	);
+	expect(await screen.findByText("Removed 1 series")).toBeVisible();
+	expect(screen.queryByText("p_max_pu is a series")).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
+			update("Z2 wind", { p_nom: null }, { p_nom: 900 }),
+		],
+	});
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900"),
+	);
+	expect(cell("Z2 wind", "p_max_pu")).not.toHaveTextContent("24 steps");
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps"),
+	);
+});
+
+test("Delete removes the series of a component the draft renames, under its saved name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [update("Z2 wind", { name: "Z2 onshore" }, { name: "Z2 wind" })],
+		series: {},
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_max_pu"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await screen.findByText("Removed 1 series")).toBeVisible();
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_max_pu")).not.toHaveTextContent("24 steps"),
+	);
+	expect(
+		((await stored()) as { seriesRemoved?: object } | undefined)?.seriesRemoved,
+	).toEqual({ generators: { p_max_pu: { "Z2 wind": true } } });
+});
+
 test("Delete leaves a required cell as it was", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -402,6 +598,25 @@ test("Shift+click after an arrow key extends the range from the focused cell", a
 
 	// Assert
 	expect(copy.text).toBe("Z2\twind\t900\nZ3\t\t300");
+});
+
+test("the menu's Copy with headers puts the column names above the cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "carrier"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_nom");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: /^Copy with headers/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await navigator.clipboard.readText()).toBe(
+			"carrier\tp_nom\nwind\t900",
+		),
+	);
 });
 
 test("Copy guards text a spreadsheet would run as a formula, as CSV export does", async () => {
@@ -766,7 +981,7 @@ test("opening an earlier version closes the fill's toast, and leaves the draft a
 	await screen.findByRole("button", { name: "Undo" });
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
 	);
 
@@ -948,6 +1163,7 @@ test("Shift+click on a true/false cell extends the range and leaves it as it was
 				field("committable", {
 					group: "operation",
 					value_type: "bool",
+					default: false,
 					rank: 4,
 				}),
 			],
@@ -959,12 +1175,15 @@ test("Shift+click on a true/false cell extends the range and leaves it as it was
 	await user.click(cell("Z1 gas", "p_nom"));
 
 	// Act
-	await shiftClick(user, cell("Z2 wind", "committable"));
+	await shiftClick(
+		user,
+		within(cell("Z2 wind", "committable")).getByRole("checkbox"),
+	);
 
 	// Assert
 	await waitFor(() => expect(inRange("Z2 wind", "committable")).toBe(true));
 	expect(inRange("Z1 gas", "p_nom")).toBe(true);
-	expect(screen.queryByRole("switch")).toBeNull();
+	expect(queryBoolEditor()).toBeNull();
 	expect(await stored()).toBeUndefined();
 });
 
@@ -1008,7 +1227,7 @@ test("Undo clicked while the fill's toast closes on an earlier version changes n
 	Object.defineProperty(closing, "getAnimations", {
 		value: () => [{ finished: new Promise(() => {}) }],
 	});
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
 	);
 	expect(closing).toBeInTheDocument();
@@ -1091,7 +1310,7 @@ test("hiding the anchor's column ends the range, so Shift+click starts afresh", 
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "carrier"));
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -1331,6 +1550,7 @@ test("the range's menu offers its actions in order", async () => {
 	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
 		[
 			"CopyCtrl+C",
+			"Copy with headersCtrl+Shift+C",
 			"PasteCtrl+V",
 			"ClearDelete",
 			"Fill downCtrl+D",
@@ -1353,7 +1573,7 @@ test("the menu's items sit in a scroll area, so a short window scrolls them", as
 
 	// Assert
 	const viewport = menu
-		.getByRole("menuitem", { name: /^Copy/ })
+		.getByRole("menuitem", { name: /^Copy(?! with)/ })
 		.closest('[data-slot="scroll-area-viewport"]');
 	expect(viewport).not.toBeNull();
 	expect(
@@ -1501,7 +1721,7 @@ test("Set selected cells… writes one value into every cell of the range", asyn
 	);
 
 	// Act
-	await user.type(dialog.getByRole("textbox", { name: "Value" }), "12");
+	await user.type(dialog.getByRole("textbox", { name: "P nom" }), "12");
 	await user.click(dialog.getByRole("button", { name: "Set" }));
 
 	// Assert
@@ -1591,7 +1811,7 @@ test("an earlier version's menu only copies", async () => {
 
 	// Assert
 	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
-		["CopyCtrl+C"],
+		["CopyCtrl+C", "Copy with headersCtrl+Shift+C"],
 	);
 });
 
@@ -1706,7 +1926,7 @@ test("a menu Paste whose read ends after the page moved to an earlier version wr
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
 	await waitFor(() => expect(navigator.clipboard.readText).toHaveBeenCalled());
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
 	);
 
@@ -1808,7 +2028,7 @@ test("a long press away from the cells opens no menu", async () => {
 	fireEvent.touchStart(header("p_nom"), {
 		touches: [{ clientX: 10, clientY: 10 }],
 	});
-	await act(() => new Promise((resolve) => setTimeout(resolve, 800)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 800)));
 
 	// Assert
 	expect(screen.queryByRole("menu")).toBeNull();
@@ -1927,9 +2147,11 @@ test("a menu Paste whose read ends after the page left its scope and came back w
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/buses` }),
+	);
 	await screen.findByTestId(gridTestId.cell("Z1", "name"));
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
@@ -1975,7 +2197,7 @@ test("a Set selected cells dialog left open as the network moves to a new versio
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await settle();
 
 	// Assert
@@ -2154,7 +2376,7 @@ test("Set selected cells… says nothing once it has written", async () => {
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Set selected cells" }),
 	);
-	await user.type(dialog.getByRole("textbox", { name: "Value" }), "12");
+	await user.type(dialog.getByRole("textbox", { name: "P nom" }), "12");
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Set" }));
@@ -2182,7 +2404,7 @@ test("Set selected cells… keeps its count while it closes", async () => {
 	Object.defineProperty(dialog, "getAnimations", {
 		value: () => [{ finished: new Promise(() => {}) }],
 	});
-	await user.type(within(dialog).getByRole("textbox", { name: "Value" }), "12");
+	await user.type(within(dialog).getByRole("textbox", { name: "P nom" }), "12");
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -2192,6 +2414,417 @@ test("Set selected cells… keeps its count while it closes", async () => {
 	expect(
 		within(dialog).getByText("One value for the 3 selected cells."),
 	).toBeInTheDocument();
+});
+
+test("Set selected cells gives a true/false column a switch", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_nom_extendable");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	expect(dialog.queryByRole("textbox")).toBeNull();
+
+	// Act
+	await user.click(dialog.getByRole("switch", { name: "P nom extendable" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+			update(
+				"Z3 solar",
+				{ p_nom_extendable: true },
+				{ p_nom_extendable: null },
+			),
+		],
+	});
+});
+
+test("Set selected cells refuses a number column text that is not a number", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+	const box = dialog.getByRole("textbox", { name: "P nom" });
+	expect(box).toHaveAttribute("placeholder", "default 0");
+
+	// Act
+	await user.type(box, "abc");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells gives a reference column a menu of its names", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z");
+	await user.click(await screen.findByRole("option", { name: "Z3" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { bus: "Z3" }, { bus: "Z1" }),
+			update("Z2 wind", { bus: "Z3" }, { bus: "Z2" }),
+		],
+	});
+});
+
+test("Set selected cells refuses text no selected number column can take", async () => {
+	// Arrange
+	withWholeNumbers();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "n_units");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "abc");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells refuses text one selected number column cannot take", async () => {
+	// Arrange
+	withWholeNumbers();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "n_units");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "1.5");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Enter a whole number.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells gives two true/false columns one switch", async () => {
+	// Arrange
+	withTwoTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "committable");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("switch", { name: "Value" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update(
+				"Z1 gas",
+				{ committable: true, p_nom_extendable: true },
+				{ committable: null, p_nom_extendable: null },
+			),
+		],
+	});
+});
+
+test("Set selected cells gives two columns that name a bus one menu of names", async () => {
+	// Arrange
+	withTwoBusColumns();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "bus_return");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.type(dialog.getByRole("combobox", { name: "Value" }), "Z");
+	await user.click(await screen.findByRole("option", { name: "Z3" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update(
+				"Z1 gas",
+				{ bus: "Z3", bus_return: "Z3" },
+				{ bus: "Z1", bus_return: null },
+			),
+		],
+	});
+});
+
+test("Set selected cells starts a true/false column's switch at its default", async () => {
+	// Arrange
+	withTicksOnByDefault();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	const menu = await rightClick("Z1 gas", "p_nom_extendable");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	const control = dialog.getByRole("switch", { name: "P nom extendable" });
+
+	// Assert
+	expect(control).toBeChecked();
+	await user.click(control);
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: false }, { p_nom_extendable: null }),
+		],
+	});
+});
+
+test("Set selected cells refuses a name a reference column's menu does not hold", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+	// The read must land, or the menu refuses no name.
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z");
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.clear(dialog.getByRole("combobox", { name: "Bus" }));
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z9");
+	// The open menu hides the rest of the dialog, so Escape closes the menu first.
+	await user.keyboard("{Escape}");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("No name matches.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells keeps an advisory reference's unlisted name", async () => {
+	// Arrange
+	withAdvisoryBus();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	const picker = dialog.getByRole("combobox", { name: "Bus" });
+	await user.type(picker, "Z");
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.clear(picker);
+	await user.type(picker, "Z9");
+	await user.keyboard("{Escape}");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z9" }, { bus: "Z1" })],
+	});
+});
+
+test("Set waits while a required reference's names are read", async () => {
+	// Arrange
+	withBuses();
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "buses") await delay("infinite");
+			return {
+				version_id: "v7",
+				items: GENERATORS,
+				total: GENERATORS.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Set" })).toBeDisabled();
+});
+
+test("Set selected cells is off over two reference columns that name unlike types", async () => {
+	// Arrange
+	withUnlikeBusColumns();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Act
+	const menu = await rightClick("Z1 gas", "bus_return");
+
+	// Assert
+	expect(
+		menu.getByRole("menuitem", { name: "Set selected cells…" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("Escape closes the menu, then the dialog, once a name is picked", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	await user.type(within(dialog).getByRole("combobox", { name: "Bus" }), "Z");
+	await user.click(await screen.findByRole("option", { name: "Z3" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Set selected cells" }),
+		).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells refuses an empty value for a required column", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z");
+	await screen.findByRole("option", { name: "Z3" });
+	await user.keyboard("{Escape}");
+
+	// Act
+	await user.clear(dialog.getByRole("combobox", { name: "Bus" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Bus is required.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells gives a text column its box, named for the column", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "carrier");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Carrier" }), "gas");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { carrier: "gas" }, { carrier: null }),
+			update("Z2 wind", { carrier: "gas" }, { carrier: "wind" }),
+		],
+	});
+});
+
+test("Set selected cells is off over columns of two types", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Act
+	const menu = await rightClick("Z1 gas", "p_nom");
+
+	// Assert
+	expect(
+		menu.getByRole("menuitem", { name: "Set selected cells…" }),
+	).toHaveAttribute("aria-disabled", "true");
 });
 
 test("a menu Paste whose read ends after a filter hid one of its rows writes nothing, and says so", async () => {
@@ -2294,7 +2927,7 @@ test("a menu Paste whose read ends after one of its columns was hidden writes no
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "carrier");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -2318,7 +2951,7 @@ test("a menu Paste whose read ends after a column was shown between its columns 
 	// Arrange
 	const user = userEvent.setup();
 	await open();
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	await user.click(
 		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
 			"checkbox",
@@ -2334,7 +2967,7 @@ test("a menu Paste whose read ends after a column was shown between its columns 
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "carrier");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	await user.click(
 		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
 			"checkbox",
@@ -2352,7 +2985,7 @@ test("a menu Paste whose read ends after a column was shown between its columns 
 	expect(await stored()).toBeUndefined();
 });
 
-test("a menu Paste whose read ends after Results was turned off still writes", async () => {
+test("a menu Paste whose read ends after an output column is hidden still writes", async () => {
 	// Arrange
 	withOutputTicks();
 	const user = userEvent.setup();
@@ -2360,7 +2993,14 @@ test("a menu Paste whose read ends after Results was turned off still writes", a
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await user.click(screen.getByRole("switch", { name: "Results" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
+	await user.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"checkbox",
+			{ name: "Show Committed" },
+		),
+	);
+	await user.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
 			screen.queryByTestId(gridTestId.cell("Z1 gas", "committed")),
@@ -2402,7 +3042,9 @@ test("Space on a Revert inside a range presses only that Revert", async () => {
 
 	// Assert
 	await waitFor(async () => expect(await stored()).toBeUndefined());
-	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
+	expect(
+		within(cell("Z1 gas", "p_nom_extendable")).getByRole("checkbox"),
+	).not.toBeChecked();
 });
 
 describe.each(["Control", "Meta"])(
@@ -2507,25 +3149,26 @@ test("the menu shows Space beside Untick when every true/false cell is ticked", 
 	);
 });
 
+const OUTPUT_TICKS = [
+	...FIELDS,
+	field("p_nom_extendable", {
+		group: "capacity",
+		value_type: "bool",
+		default: false,
+		rank: 4,
+	}),
+	field("committed", {
+		group: "capacity",
+		value_type: "bool",
+		rank: 5,
+		pairedInput: "p_nom_extendable",
+	}),
+];
+
 function withOutputTicks() {
 	arrange({
-		fields: {
-			generators: [
-				...FIELDS,
-				field("p_nom_extendable", {
-					group: "capacity",
-					value_type: "bool",
-					default: false,
-					rank: 4,
-				}),
-				field("committed", {
-					group: "capacity",
-					value_type: "bool",
-					rank: 5,
-					pairedInput: "p_nom_extendable",
-				}),
-			],
-		},
+		fields: { generators: OUTPUT_TICKS },
+		columns: { generators: OUTPUT_TICKS.map((each) => each.name) },
 		rows: {
 			generators: [Z1_GAS, { ...Z2_WIND, p_nom_extendable: true }, Z3_SOLAR],
 		},
@@ -2635,7 +3278,7 @@ test("Ctrl+C on a range writes nothing itself, so the copy event it raises is th
 
 	// Assert
 	expect(unprevented).toBe(true);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(await navigator.clipboard.readText()).toBe(before);
 	expect(screen.queryByText(/^Copied/)).toBeNull();
 });
@@ -2714,6 +3357,7 @@ test.each([
 			fields: { generators: WITH_RESULTS },
 			rows: { generators: GENERATORS },
 			outputs: { generators: SOLVED },
+			columns: { generators: WITH_RESULTS.map((each) => each.name) },
 		});
 		const user = userEvent.setup();
 		await open();
@@ -3008,14 +3652,14 @@ test("Ctrl+click on a Mac leaves the range for the menu it opens", async () => {
 	expect(inRange("Z3 solar", "p_nom")).toBe(false);
 });
 
-test("a paste event from an open switch editor writes nothing", async () => {
+test("a paste event from an open true/false editor writes nothing", async () => {
 	// Arrange
 	withTicks();
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "p_nom_extendable"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
-	await screen.findByRole("switch");
+	await findBoolEditor();
 
 	// Act
 	await user.paste("true");
@@ -3129,6 +3773,7 @@ test("a Results cell's warning names the row below that the cell is in", async (
 		fields: { generators: WITH_RESULTS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: WITH_RESULTS.map((each) => each.name) },
 	});
 	const user = userEvent.setup();
 	await open();
@@ -3346,18 +3991,19 @@ test("a copy of text a spreadsheet would run as a formula pastes back as it was"
 
 test("Set on cells that refuse the value lists the skipped cells", async () => {
 	// Arrange
+	withSeriesEverywhere();
 	const user = userEvent.setup();
 	await open();
-	await user.click(cell("Z1 gas", "p_nom"));
+	await user.click(cell("Z1 gas", "p_max_pu"));
 	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
-	const menu = await rightClick("Z2 wind", "p_nom");
+	const menu = await rightClick("Z2 wind", "p_max_pu");
 	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Set selected cells" }),
 	);
 
 	// Act
-	await user.type(dialog.getByRole("textbox", { name: "Value" }), "abc");
+	await user.type(dialog.getByRole("textbox", { name: "P max pu" }), "0.5");
 	await user.click(dialog.getByRole("button", { name: "Set" }));
 
 	// Assert
@@ -3459,8 +4105,8 @@ test("an open range menu writes nothing once the grid stops taking edits", async
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
 		currentVersion: "v8",
 	});
-	await act(() => queryClient.invalidateQueries());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => queryClient.invalidateQueries());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 	// Act
 	await user.click(menu.getByRole("menuitem", { name: /^Clear/ }));

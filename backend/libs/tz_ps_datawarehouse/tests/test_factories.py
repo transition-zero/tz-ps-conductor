@@ -42,7 +42,9 @@ from tz_ps_models import (
     ProjectModel,
     StoredVersionInput,
     VersionId,
+    WorkflowKey,
     WorkflowRunRequest,
+    WorkflowSave,
 )
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
@@ -443,3 +445,26 @@ def test_the_package_root_publishes_no_backend(name: str) -> None:
     # Assert
     assert name not in tz_ps_datawarehouse.__all__
     assert not hasattr(tz_ps_datawarehouse, name)
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT])
+def test_opening_keeps_an_unassigned_project_that_still_holds_a_workflow(
+    tmp_path: Path, kind: WarehouseKind
+) -> None:
+    """The cleanup deletes the reserved project with no cascade, so the delete refuses one
+    that holds a workflow. That refusal runs as the warehouse is built, so nothing above it
+    can catch it: it would fail construction rather than leave the project standing."""
+    # Arrange
+    storage = _storage(tmp_path, kind)
+    first = build_warehouse(build_warehouse_dependencies(storage))
+    first.projects.create(ProjectModel(name=""))
+    first.workflows.add(
+        WorkflowSave(key=WorkflowKey("", "raise-gas"), code="# plan\n", title="First")
+    )
+
+    # Act
+    reopened = build_warehouse(build_warehouse_dependencies(storage))
+
+    # Assert
+    assert reopened.projects.exists("")
+    assert reopened.workflows.exists(WorkflowKey("", "raise-gas"))

@@ -5,6 +5,7 @@ import importlib.metadata
 import importlib.util
 import json
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -15,6 +16,7 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import HandoverKeys, LogLine, ObjectKey
 from tz_ps_ports import (
+    MeasuresRequestRecord,
     NetworkHandover,
     ObjectStore,
     SolverDependencies,
@@ -32,7 +34,10 @@ from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import dependencies, solve_process
 from tz_ps_conductor.dependencies import ENV_VAR
 from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
-from tz_ps_conductor.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
+from tz_ps_conductor.solve_process import (
+    MEASURES_NICENESS,
+    SOLVE_RUNTIME_ENTRY_POINT_GROUP,
+)
 
 _POLL_SECONDS = 0.05
 
@@ -164,6 +169,67 @@ class TestBuildPreparedSolve:
             solver_dependencies.limits.spill_directory,
             solver_dependencies.limits.memory_limit_bytes,
         ) == (tmp_path, 429_496_729)
+
+
+def _build_measures_request() -> MeasuresRequestRecord:
+    return MeasuresRequestRecord(
+        framework="pypsa",
+        solve_id="run-1",
+        measures=("supply",),
+        handover=HandoverKeys(
+            topology=ObjectKey("measures/topology.json"),
+            series=ObjectKey("measures/series.parquet"),
+            run_values=ObjectKey("measures/run_values.parquet"),
+        ),
+    )
+
+
+class _MeasuresRegistry(_Registry):
+    def __init__(self) -> None:
+        super().__init__()
+        self.solver = _UnsolvedMeasuresWriter()
+
+
+class _UnsolvedMeasuresWriter(_UnsolvedSolver):
+    measures_revision = "7"
+
+    def write_measures(self, request: object) -> None:
+        raise AssertionError("the measures process writes once the measures are prepared")
+
+
+class TestBuildPreparedMeasures:
+    def test_the_measures_spill_into_their_own_directory_under_their_own_query_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A quarter of the measures limit, which is not a quarter of the solve limit."""
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        registry = self._build_registry(monkeypatch)
+
+        # Act
+        solve_process.build_prepared_measures(
+            _storage(tmp_path), _build_measures_request(), tmp_path, _DiscardedLog()
+        )
+
+        # Assert
+        (solver_dependencies,) = registry.dependencies
+        assert solver_dependencies.limits is not None
+        assert (
+            solver_dependencies.limits.spill_directory,
+            solver_dependencies.limits.memory_limit_bytes,
+            solver_dependencies.limits.solve_memory_limit_bytes,
+        ) == (tmp_path, 512 * 1024**2, 2 * 1024**3)
+
+    def _build_registry(self, monkeypatch: pytest.MonkeyPatch) -> _MeasuresRegistry:
+        registry = _MeasuresRegistry()
+        monkeypatch.setattr(solve_process, "SolverRegistry", registry)
+        monkeypatch.setattr(solve_process, "load_solve_runtime", lambda framework: None)
+        monkeypatch.setattr(solve_process, "set_low_process_priority", lambda: None)
+        monkeypatch.setattr(
+            solve_process, "configure_forwarded_logging", lambda config, write_log_record: None
+        )
+        monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
+        return registry
 
 
 class _Stop(Exception):
@@ -357,3 +423,68 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
 
     # HiGHS writes its banner to stdout when a solver is created, ahead of the script's line.
     assert completed.stdout.splitlines()[-1] == "False True"
+
+
+def _run_the_pypsa_solve_runtime_with(
+    tmp_path: Path, gurobipy: str
+) -> subprocess.CompletedProcess[str]:
+    package = tmp_path / "gurobipy"
+    package.mkdir()
+    (package / "__init__.py").write_text(gurobipy, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-c", _LOAD_THE_SOLVE_RUNTIME, "pypsa", "gurobipy"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=TIMEOUT_SECONDS,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+    )
+
+
+def test_loading_the_pypsa_solve_runtime_imports_gurobipy_that_creating_the_solver_does_not(
+    tmp_path: Path,
+) -> None:
+    # Act
+    completed = _run_the_pypsa_solve_runtime_with(tmp_path, "")
+
+    # Assert
+    assert (completed.returncode, completed.stdout.splitlines()[-1]) == (0, "False True")
+
+
+def test_a_gurobipy_that_cannot_be_imported_does_not_stop_the_pypsa_solve_runtime_loading(
+    tmp_path: Path,
+) -> None:
+    # Act
+    completed = _run_the_pypsa_solve_runtime_with(
+        tmp_path, 'raise ImportError("built for another Python")'
+    )
+
+    # Assert
+    assert (completed.returncode, completed.stdout.splitlines()[-1]) == (0, "False False")
+
+
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="this platform has no setpriority")
+class TestTheMeasuresProcessPriority:
+    def test_it_takes_the_lowest_priority_on_linux(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        asked: list[tuple[int, int, int]] = []
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(os, "setpriority", lambda *given: asked.append(tuple(given)))
+
+        # Act
+        solve_process.set_low_process_priority()
+
+        # Assert
+        assert asked == [(os.PRIO_PROCESS, 0, MEASURES_NICENESS)]
+
+    def test_it_leaves_another_platform_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        asked: list[tuple[int, int, int]] = []
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(os, "setpriority", lambda *given: asked.append(tuple(given)))
+
+        # Act
+        solve_process.set_low_process_priority()
+
+        # Assert
+        assert asked == []

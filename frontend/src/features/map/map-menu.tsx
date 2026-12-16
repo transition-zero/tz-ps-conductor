@@ -10,6 +10,7 @@ import {
 	ContextMenuGroup,
 	ContextMenuItem,
 	ContextMenuLabel,
+	ContextMenuSeparator,
 	ContextMenuSub,
 	ContextMenuSubContent,
 	ContextMenuSubTrigger,
@@ -72,6 +73,7 @@ export function MapMenu({
 				<PanelRightIcon />
 				{t`Open in inspector`}
 			</ContextMenuItem>
+			<ContextMenuSeparator />
 			<ContextMenuItem onClick={() => onSelect(selection)}>
 				<ComponentGlyph glyph={MAP_TYPE_GLYPH[selection.type]} />
 				{select[selection.type]}

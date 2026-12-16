@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetRunQueryKey,
@@ -7,6 +8,8 @@ import {
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
+import { holdHandover, writesNetwork } from "@/features/drafts/draft-lock";
+import { useWritesNetwork } from "@/features/drafts/use-writes-network";
 import { track } from "@/features/product-tips/track";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
@@ -96,6 +99,17 @@ export function CancelSolve() {
 				]),
 		},
 	});
+	const writes = useWritesNetwork({ project, name });
+	// Mounted in the shell, so it outlives the network page it was opened on.
+	const route = useParams({ strict: false });
+	const here =
+		route.project === project &&
+		route.name === name &&
+		route.version === undefined;
+	const lost = target !== null && (!writes || !here);
+	useEffect(() => {
+		if (lost) close();
+	}, [lost, close]);
 	const number = version.data?.version_number;
 	const open = target !== null && (cancel.isPending || live !== undefined);
 	const settled =
@@ -154,8 +168,16 @@ export function CancelSolve() {
 						className="me-auto"
 						disabled={cancel.isPending}
 						onClick={() => {
-							if (target)
-								cancel.mutate({ id: target.runId }, { onSettled: close });
+							if (target === null || !here) return;
+							void holdHandover(project, name, async () =>
+								writesNetwork(project, name)
+									? cancel
+											.mutateAsync({ id: target.runId })
+											.catch(() => undefined)
+									: undefined,
+							).finally(() => {
+								if (useCancelSolve.getState().target === target) close();
+							});
 						}}
 					>
 						{t`Cancel solve`}

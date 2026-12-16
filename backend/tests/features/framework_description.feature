@@ -107,7 +107,7 @@ Feature: Describing the installed frameworks over HTTP
     Examples:
       | url_token          | glyph         | rank | visibility   |
       | buses              | node          | 10   | always       |
-      | stores             | store         | 80   | when_present |
+      | transformers       | transformer   | 40   | when_present |
       | line_types         | standard_type | 140  | on_expand    |
       | carriers           | carrier       | 90   | always       |
       | global_constraints | constraint    | 100  | always       |
@@ -204,6 +204,20 @@ Feature: Describing the installed frameworks over HTTP
       | generators    | active      |
       | generators    | build_year  |
       | storage_units | inflow      |
+
+  Scenario Outline: A Calliope component type ranks the inputs a modeller must look at
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "calliope" is read
+    Then the API answers 200
+    And its ranked inputs are, in rank order, <inputs>
+    And its ranked outputs are, in rank order, none
+
+    Examples:
+      | url_token  | inputs                                                                                                                                                                              |
+      | techs      | base_tech, carrier_in, carrier_out, link_from, link_to, flow_cap_max, storage_cap_max, lifetime, source_use_max, source_use_equals, sink_use_equals, flow_out_eff, cost_flow_cap, cost_storage_cap, cost_flow_out, cost_interest_rate|
+      | tech_nodes | tech, node, flow_cap_max, storage_cap_max, lifetime, source_use_max, source_use_equals, sink_use_equals, flow_out_eff, cost_flow_cap, cost_storage_cap, cost_flow_out, cost_interest_rate      |
+      | nodes      | latitude, longitude                                                                                                                                                                 |
+      | globals    | mode, objective, ensure_feasibility                                                                                                                                                 |
 
   # A curve's x is the quantity its breakpoints measure, which is not always the capacity
   # that scales it: a Store's marginal cost varies against p_pu but is scaled by e_nom.

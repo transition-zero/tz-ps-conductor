@@ -14,10 +14,11 @@ and E7 (Solve) branch from `main` once E0's last rung merges; E2 and E7 depend o
 not on E1.
 
 `frontend/` stays as it is, the reference frontend for exercising backend features, with
-its in-flight stacks (James D's measures, Thomas's workflow runs, Jed's Sienna). Nothing is
-mirrored between the trees, and no PR or issue on `frontend/` is touched. The desktop app,
-its nightly beta builds, the Dockerfile, the wheel and the release workflows keep building
-from `frontend/` only. `frontend-next/` is for local development and CI only.
+its in-flight stacks (`@jdunkerley`'s measures, `@thomaschristopherking`'s workflow runs,
+`@jed72`'s Sienna). Nothing is mirrored between the trees, and no PR or issue on
+`frontend/` is touched. The desktop app, its nightly beta builds, the Dockerfile, the
+wheel and the release workflows keep building from `frontend/` only. `frontend-next/` is
+for local development and CI only.
 
 E0 **ports no code** from `frontend/`.
 
@@ -28,8 +29,8 @@ E0 **ports no code** from `frontend/`.
 - The flip that replaces `frontend/` with `frontend-next/`: #1556.
 - The chart library, the route URL scheme, and every shadcn primitive but `button`,
   `tooltip` and `toast`.
-- Thomas's workflow-runs UI, which stays in `frontend/`: it has no design, and it exists to
-  test the backend.
+- `@thomaschristopherking`'s workflow-runs UI, which stays in `frontend/`: it has no
+  design, and it exists to test the backend.
 - Visual baselines: each later epic's e2e rung adds its own at 1440×900.
 
 ### Owner actions (not a rung's work)

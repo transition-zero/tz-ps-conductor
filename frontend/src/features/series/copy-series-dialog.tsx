@@ -20,6 +20,7 @@ import {
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { typeLabel } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { own } from "@/lib/own";
 import { Button } from "@/ui/button";
@@ -161,6 +162,12 @@ function CopySeriesContent({
 				createId,
 			);
 			if (outcome === "stored") {
+				track("series_edited", {
+					via: "copy_from_component",
+					component_type: address.type,
+					attribute,
+					cells: values.length,
+				});
 				onDone();
 			} else setRefusedAt(value);
 		},
@@ -515,7 +522,8 @@ function CopySeriesContent({
 						<Skeleton className="h-14 w-full" />
 					) : (
 						<SeriesPanelStatistics
-							className="sm:grid-cols-6"
+							withLength
+							className="max-sm:grid-cols-3 max-sm:*:last:col-span-2"
 							statistics={seriesStatistics(sourceData.values)}
 						/>
 					)}
@@ -612,7 +620,7 @@ function QueryAlert({
 				{problemOf(error)?.detail ?? fallback}
 			</span>
 			<Button type="button" variant="outline" size="sm" onClick={onRetry}>
-				{t`Retry`}
+				{t`Try again`}
 			</Button>
 		</div>
 	);

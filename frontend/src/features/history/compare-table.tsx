@@ -24,6 +24,7 @@ import {
 } from "@/features/history/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel, weightingLabel } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { componentTypeLink } from "@/features/shell/tab-links";
 import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
@@ -378,6 +379,7 @@ function CompareTableGroup({
 				<Link
 					{...at(versions.to)}
 					aria-label={t`Open table for ${label}`}
+					onClick={() => track("change_opened", { section: "components" })}
 					className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 				>
 					{t`Open table`}
@@ -517,12 +519,12 @@ function CompareSectionList({
 			case "derived_values":
 				return kind === "added"
 					? [
-							t`${plural(n, { one: "# derived value added", other: "# derived values added" })}`,
-							t`Derived values added`,
+							t`${plural(n, { one: "# custom statistic added", other: "# custom statistics added" })}`,
+							t`Custom statistics added`,
 						]
 					: [
-							t`${plural(n, { one: "# derived value removed", other: "# derived values removed" })}`,
-							t`Derived values removed`,
+							t`${plural(n, { one: "# custom statistic removed", other: "# custom statistics removed" })}`,
+							t`Custom statistics removed`,
 						];
 			case "series":
 				return kind === "added"
@@ -614,7 +616,7 @@ function CompareSectionGroup({
 		snapshot_weightings: t`Snapshot weightings`,
 		description: t`Description`,
 		constraints: t`Custom constraints`,
-		derived_values: t`Derived values`,
+		derived_values: t`Custom statistics`,
 		series: t`Series`,
 	}[section];
 	return (

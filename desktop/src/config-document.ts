@@ -13,19 +13,19 @@ import { isDeepStrictEqual } from "node:util";
 
 export const CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG";
 export const DEFAULT_ROOT = "~/tz-ps-conductor";
-/** The default before the rename, which `tz-ps-conductor migrate-root` moves. */
-export const FORMER_DEFAULT_ROOT = "~/tz-ps-composer";
 const DEFAULT_CONFIG_FILE = "config.json";
-const MAPPING_SECTIONS = ["storage", "http_server"];
+const MAPPING_SECTIONS = ["storage", "http_server", "mcp"];
 const GIB = 1024 ** 3;
 // The backend's SOLVE_LIMIT_FLOOR_BYTES, SMALLEST_DERIVED_SOLVE_LIMIT_BYTES,
-// MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT and
-// MEASURES_BACKFILL_PROCESSES, in compute_config.py.
+// MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT,
+// MEASURES_BACKFILL_PROCESSES, DEFAULT_MEASURES_LIMIT_BYTES and
+// MOST_OF_THE_VISIBLE_MEMORY, in compute_config.py.
 const SOLVE_LIMIT_FLOOR_BYTES = 4 * GIB;
 const SMALLEST_SOLVE_LIMIT_BYTES = 256 * 1024 ** 2;
 const MAXIMUM_QUERY_LIMIT_BYTES = GIB;
 const QUERY_LIMITS_PER_SOLVE_LIMIT = 4;
 const MEASURES_BACKFILL_PROCESSES = 1;
+const DEFAULT_MEASURES_LIMIT_BYTES = 2 * GIB;
 // Fixed, whatever the fraction is: the floor's cap and the line past which solves warn.
 const SHARE_OF_MEMORY_FOR_SOLVES = 0.8;
 const LOG_LEVELS = new Set(["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
@@ -68,6 +68,11 @@ export interface OwnedSettings {
 	readonly "logging.file.level": string;
 	readonly "telemetry.enabled": boolean;
 	readonly "telemetry.endpoint": string | undefined;
+	readonly "mcp.enabled": boolean;
+	readonly "mcp.allow_deletes": boolean;
+	/** `null` is the document's own, which the backend refuses. */
+	readonly "gurobi.package_path": string | null | undefined;
+	readonly "gurobi.licence_file": string | null | undefined;
 }
 
 export type OwnedKey = keyof OwnedSettings;
@@ -87,21 +92,32 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"logging.file.level": "INFO",
 	"telemetry.enabled": false,
 	"telemetry.endpoint": undefined,
+	"mcp.enabled": false,
+	"mcp.allow_deletes": false,
+	"gurobi.package_path": undefined,
+	"gurobi.licence_file": undefined,
 };
 
 const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
 // The backend reads a missing `storage.warehouse_kind` as GIT only when git is
 // installed, and otherwise falls back to NON_VERSIONED; a written GIT never falls back.
 // A missing no limit reads as `readOwnedSettings` derives it, not as its default.
+// A written `mcp.enabled: false` keeps the `mcp` section when AI agents are turned off.
 const WRITTEN_AT_DEFAULT: ReadonlySet<OwnedKey> = new Set([
 	"storage.warehouse_kind",
 	"compute.solve_memory_unlimited",
+	"mcp.enabled",
 ]);
 const MEMORY_DERIVED_FROM: readonly OwnedKey[] = [
 	"durable.worker_concurrency",
 	"compute.solve_memory_fraction",
 	"compute.solve_memory_limit_bytes",
 ];
+// The backend refuses a null for these, so a read keeps it for Save to repair.
+const STRICT_BOOLEANS: ReadonlySet<OwnedKey> = new Set([
+	"mcp.enabled",
+	"mcp.allow_deletes",
+]);
 // The backend's own defaults are two solves, each with a share of memory.
 const LAID_OVER_BACKEND: readonly OwnedKey[] = [
 	"durable.worker_concurrency",
@@ -230,11 +246,15 @@ export function readOwnedSettings(document: ConfigDocument): OwnedSettings {
 	for (const key of OWNED_KEYS) {
 		const value = readAt(document, key.split("."));
 		settings[key] =
-			key === "logging.file"
-				? value === null
-					? null
-					: undefined
-				: (value ?? DEFAULT_SETTINGS[key]);
+			value === null && STRICT_BOOLEANS.has(key)
+				? null
+				: key === "logging.file" || isGurobiKey(key)
+					? value === null
+						? null
+						: key === "logging.file"
+							? undefined
+							: (value ?? undefined)
+					: (value ?? DEFAULT_SETTINGS[key]);
 	}
 	if (readAt(document, ["compute", "solve_memory_unlimited"]) == null) {
 		settings["compute.solve_memory_unlimited"] =
@@ -318,20 +338,29 @@ export function writeConfigDocument(
 	writeFileAtomically(file, `${JSON.stringify(document, null, 2)}\n`);
 }
 
+/** What a memory check reads: the machine, and the settings that decide how many
+ * processes share it. */
+export interface MemoryPlan {
+	readonly memoryBytes: number;
+	readonly solves: number;
+	/** The measures job's own limit, from the document. Left out, the job takes the
+	 * backend's default. */
+	readonly measuresBytes?: number;
+}
+
 /** The backend's rule for a solve's default limits, which a test on each side pins to
  * the same machines. */
 export function calculateSolveMemory(
-	memoryBytes: number,
+	plan: MemoryPlan,
 	fraction: number,
-	solves: number,
 ): SolveMemory {
-	const budget = Math.floor(fraction * memoryBytes);
+	const budget = Math.floor(fraction * plan.memoryBytes);
 	const floor = Math.min(
 		SOLVE_LIMIT_FLOOR_BYTES,
-		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes),
+		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * plan.memoryBytes),
 	);
 	const solveBytes = Math.max(
-		Math.floor(budget / (solves + MEASURES_BACKFILL_PROCESSES)),
+		Math.floor(budget / (plan.solves + MEASURES_BACKFILL_PROCESSES)),
 		floor,
 	);
 	return {
@@ -340,20 +369,42 @@ export function calculateSolveMemory(
 			MAXIMUM_QUERY_LIMIT_BYTES,
 			Math.floor(solveBytes / QUERY_LIMITS_PER_SOLVE_LIMIT),
 		),
-		overcommitted: isOvercommitted(memoryBytes, solves, solveBytes),
+		overcommitted: isOvercommitted(plan, solveBytes),
 	};
 }
 
-/** The solves and the measures backfill together may use more than 80% of the memory. */
-export function isOvercommitted(
-	memoryBytes: number,
-	solves: number,
-	solveBytes: number,
-): boolean {
+/** The solves and the measures backfill together may use more than 80% of the memory.
+ * The backfill's one process takes the larger of the two limits, because it takes the
+ * measures limit and an export in the same slot takes the solve limit. */
+export function isOvercommitted(plan: MemoryPlan, solveBytes: number): boolean {
+	const backfillBytes =
+		MEASURES_BACKFILL_PROCESSES *
+		Math.max(
+			solveBytes,
+			plan.measuresBytes ?? calculateMeasuresMemory(plan.memoryBytes),
+		);
 	return (
-		(solves + MEASURES_BACKFILL_PROCESSES) * solveBytes >
-		SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes
+		plan.solves * solveBytes + backfillBytes >
+		SHARE_OF_MEMORY_FOR_SOLVES * plan.memoryBytes
 	);
+}
+
+/** The backend's default measures limit, which the backfill's process takes in place of
+ * the solve limit. */
+export function calculateMeasuresMemory(memoryBytes: number): number {
+	return Math.min(
+		DEFAULT_MEASURES_LIMIT_BYTES,
+		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes),
+	);
+}
+
+/** The measures job's limit as the document sets it, which no setting of the window
+ * owns. */
+export function findMeasuresLimit(
+	document: ConfigDocument,
+): number | undefined {
+	const value = readAt(document, ["compute", "measures_memory_limit_bytes"]);
+	return typeof value === "number" ? value : undefined;
 }
 
 /** The range "Solves at once" takes (decision 19). The backend takes any count from 1, so
@@ -368,6 +419,7 @@ export function describeSolvesRange(machine: Machine): string {
 export function validateSettings(
 	settings: OwnedSettings,
 	machine: Machine,
+	platform: NodeJS.Platform = process.platform,
 ): Partial<Record<OwnedKey, string>> {
 	const errors: Partial<Record<OwnedKey, string>> = {};
 	const fraction = settings["compute.solve_memory_fraction"];
@@ -399,8 +451,8 @@ export function validateSettings(
 		limit === undefined &&
 		!unlimited &&
 		errors["compute.solve_memory_fraction"] === undefined &&
-		calculateSolveMemory(machine.memoryBytes, fraction, solves).solveBytes <
-			SMALLEST_SOLVE_LIMIT_BYTES
+		calculateSolveMemory({ memoryBytes: machine.memoryBytes, solves }, fraction)
+			.solveBytes < SMALLEST_SOLVE_LIMIT_BYTES
 	) {
 		errors["durable.worker_concurrency"] =
 			"Each solve would get less than 256 MB. Use fewer solves or more memory.";
@@ -427,6 +479,12 @@ export function validateSettings(
 	if (settings["telemetry.enabled"] === true && endpoint === undefined) {
 		errors["telemetry.enabled"] = "Set an endpoint under Advanced first";
 	}
+	if (typeof settings["mcp.enabled"] !== "boolean") {
+		errors["mcp.enabled"] = "Use true or false";
+	}
+	if (typeof settings["mcp.allow_deletes"] !== "boolean") {
+		errors["mcp.allow_deletes"] = "Use true or false";
+	}
 	if (
 		settings["storage.warehouse_settings.git_path"] !== undefined &&
 		settings["storage.warehouse_kind"] !== "GIT"
@@ -434,7 +492,58 @@ export function validateSettings(
 		errors["storage.warehouse_settings.git_path"] =
 			"Used only with version history on";
 	}
+	for (const key of GUROBI_KEYS) {
+		const error = checkGurobiPath(settings, key, platform);
+		if (error !== undefined) {
+			errors[key] = error;
+		}
+	}
 	return errors;
+}
+
+const GUROBI_KEYS = ["gurobi.package_path", "gurobi.licence_file"] as const;
+
+function isGurobiKey(key: OwnedKey): key is (typeof GUROBI_KEYS)[number] {
+	return (GUROBI_KEYS as readonly string[]).includes(key);
+}
+
+/** The backend refuses one key without the other, a null, and a path that is not
+ * absolute once `~` is expanded. Python's rules differ by platform: on Windows `\foo` has
+ * no drive, so it is not absolute, and `~\` expands. */
+function checkGurobiPath(
+	settings: OwnedSettings,
+	key: (typeof GUROBI_KEYS)[number],
+	platform: NodeJS.Platform,
+): string | undefined {
+	const value = settings[key];
+	const other =
+		settings[GUROBI_KEYS.find((name) => name !== key) as typeof key];
+	if (value === undefined) {
+		return other === undefined
+			? undefined
+			: key === "gurobi.package_path"
+				? "Set the Gurobi folder too, or remove the licence file"
+				: "Set the licence file too, or remove the Gurobi folder";
+	}
+	return typeof value === "string" &&
+		!value.includes("\0") &&
+		isAbsoluteConfigPath(value, platform)
+		? undefined
+		: "Use an absolute path";
+}
+
+function isAbsoluteConfigPath(
+	value: string,
+	platform: NodeJS.Platform,
+): boolean {
+	if (platform === "win32") {
+		return (
+			/^~([\\/]|$)/.test(value) ||
+			/^[A-Za-z]:[\\/]/.test(value) ||
+			/^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/.test(value)
+		);
+	}
+	return value.startsWith("/") || value === "~" || value.startsWith("~/");
 }
 
 /** Never repeats the endpoint, which can carry a password. */
@@ -574,8 +683,16 @@ export function isMapping(value: unknown): value is ConfigDocument {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function expandHome(value: string, home: string): string {
-	return value === "~" || value.startsWith("~/")
-		? path.join(home, value.slice(1))
+/** `~\` expands too on Windows, as Python's `expanduser` does. */
+export function expandHome(
+	value: string,
+	home: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const windows = platform === "win32";
+	return value === "~" ||
+		value.startsWith("~/") ||
+		(windows && value.startsWith("~\\"))
+		? (windows ? path.win32 : path.posix).join(home, value.slice(1))
 		: value;
 }

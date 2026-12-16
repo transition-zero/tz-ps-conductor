@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Set
 from typing import Any, NamedTuple
 
+from tz_ps_expressions import ChangedInputs, build_carried_figures
 from tz_ps_models import (
     ComponentKey,
     SeriesIdentity,
@@ -22,9 +23,16 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.errors import ComponentsChangeRefusedError
-from tz_ps_datawarehouse.warehouse import ComponentsChange, PutComponent
+from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
+    PutComponent,
+    SeriesChange,
+    VersionContent,
+)
 
 _PARQUET = "parquet"
+_METADATA = "metadata"
+_FRAMEWORK_NAME = "framework_name"
 
 
 class ParentHoldings(NamedTuple):
@@ -90,7 +98,7 @@ def _build_label(key: ComponentKey) -> str:
     return f"{key.component_type} {key.name!r}"
 
 
-def build_document_with_components(
+def _build_document_with_components(
     document: Mapping[str, Any], change: ComponentsChange
 ) -> dict[str, Any]:
     """``document`` is the parent's stored document. The answer holds no output, and a kept
@@ -99,19 +107,13 @@ def build_document_with_components(
     replaced = put.keys() | change.removed_components
     parameters = list(document.get("parameters") or [])
     by_identity = {_build_identity(parameter): parameter for parameter in parameters}
+    kept = [
+        body for body in document.get("components") or [] if _build_body_key(body) not in replaced
+    ]
+    put_bodies = {key: held.component.serialize_stored_body("json") for key, held in put.items()}
     edited = {
         **document,
-        "components": sorted(
-            [
-                *(
-                    body
-                    for body in document.get("components") or []
-                    if _build_body_key(body) not in replaced
-                ),
-                *(held.component.serialize_stored_body("json") for held in put.values()),
-            ],
-            key=_build_body_key,
-        ),
+        "components": sorted([*kept, *put_bodies.values()], key=_build_body_key),
         "parameters": sorted(
             [
                 *(entry for entry in parameters if _build_parameter_key(entry) not in replaced),
@@ -129,6 +131,55 @@ def build_document_with_components(
     if change.constraints is not None:
         edited = build_document_with_constraints(edited, change.constraints)
     return document_without_results(edited)
+
+
+def build_document_of_a_components_change(
+    parent: Mapping[str, Any], change: ComponentsChange, content: VersionContent | SeriesChange
+) -> dict[str, Any]:
+    """The document a write of ``change`` onto ``parent`` stores.
+
+    It carries the parent's figure answers only where ``content`` is ``change`` itself: a
+    write that also writes series writes values the change is silent about, so it carries
+    nothing.
+    """
+    built = _build_document_with_components(parent, change)
+    if not isinstance(content, ComponentsChange):
+        return built
+    return _build_document_with_carried_figures(built, parent, change)
+
+
+def _build_document_with_carried_figures(
+    built: dict[str, Any], parent: Mapping[str, Any], change: ComponentsChange
+) -> dict[str, Any]:
+    """``built`` with each figure answer of ``parent`` that ``change`` cannot have moved,
+    which ``document_without_results`` took out with the outputs."""
+    carried = build_carried_figures(
+        parent.get(_METADATA) or {},
+        str(parent.get(_FRAMEWORK_NAME) or ""),
+        build_changed_inputs(change),
+    )
+    if not carried:
+        return built
+    return {**built, _METADATA: {**(built.get(_METADATA) or {}), **carried}}
+
+
+def build_changed_inputs(change: ComponentsChange) -> ChangedInputs:
+    """Each component type this change writes a component of, which is every type a figure
+    it moves can read.
+
+    A put component counts whatever it writes, because what the parent holds apart from a
+    component's body does not say which of its attributes a put replaces. This form holds
+    no timesteps, so no figure over the timestep set moves.
+    """
+    return ChangedInputs(
+        {
+            key.component_type
+            for key in (
+                *change.removed_components,
+                *(put.component.component_key for put in change.put_components),
+            )
+        }
+    )
 
 
 def _list_put_parameters(
@@ -175,13 +226,19 @@ def list_renamed_series(change: ComponentsChange) -> dict[SeriesIdentity, Series
 
 
 def is_kept_in_place(
-    parent: Mapping[str, Any], written: Mapping[str, Any], change: ComponentsChange
+    parent_parameters: Iterable[Mapping[str, Any]],
+    written: Mapping[str, Any],
+    change: ComponentsChange,
 ) -> bool:
     """Whether ``written`` can hold the parent's partitions as they are: no series it holds
     in parquet takes another series' rows, and it drops no series from a partition it still
     names. A partition is named by any parameter of its pair, as ``parse_partition_pairs``
-    names the partitions that a write keeps."""
-    held = _list_parquet_series(parent)
+    names the partitions that a write keeps.
+
+    ``parent_parameters`` are the parent's parameters without its results, which is all of
+    the parent this reads.
+    """
+    held = _list_parquet_series_of(parent_parameters)
     if any(source in held for source in list_renamed_series(change).values()):
         return False
     kept = _list_parquet_series(written)
@@ -194,10 +251,12 @@ def is_kept_in_place(
 
 
 def _list_parquet_series(document: Mapping[str, Any]) -> set[SeriesIdentity]:
+    return _list_parquet_series_of(document.get("parameters") or [])
+
+
+def _list_parquet_series_of(parameters: Iterable[Mapping[str, Any]]) -> set[SeriesIdentity]:
     return {
-        _build_identity(parameter)
-        for parameter in document.get("parameters") or []
-        if parameter.get("form") == _PARQUET
+        _build_identity(parameter) for parameter in parameters if parameter.get("form") == _PARQUET
     }
 
 

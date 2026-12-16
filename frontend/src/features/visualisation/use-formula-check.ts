@@ -2,13 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	checkNetworkDerivedValues,
-	getCheckNetworkDerivedValuesUrl,
+	getGetNetworkQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useState } from "react";
 import type { ExpressionCheck } from "@/features/expressions/expression-editor";
+import { CHECK_PAUSE_MS } from "@/features/expressions/utils";
 import { problemOf } from "@/lib/errors";
-
-const CHECK_PAUSE = 350;
 
 /**
  * The server's check of a chart formula once typing pauses, with `refusal`'s reason, such
@@ -18,16 +17,21 @@ export function useFormulaCheck(
 	network: Pick<Network, "project" | "name" | "version_id">,
 	expression: string,
 	refusal: (expression: string) => string | undefined,
-): { check: ExpressionCheck; canApply: boolean } {
+): {
+	check: ExpressionCheck;
+	canApply: boolean;
+	unit: string | null | undefined;
+} {
 	const { project, name, version_id: version = null } = network;
 	const [checking, setChecking] = useState(expression);
 	useEffect(() => {
-		const pause = setTimeout(() => setChecking(expression), CHECK_PAUSE);
+		const pause = setTimeout(() => setChecking(expression), CHECK_PAUSE_MS);
 		return () => clearTimeout(pause);
 	}, [expression]);
 	const query = useQuery({
 		queryKey: [
-			getCheckNetworkDerivedValuesUrl(project, name),
+			// Under the network's own key, so `removePath` on the network reaches it.
+			`${getGetNetworkQueryKey(project, name)[0]}/derived-values:check`,
 			version,
 			checking,
 		],
@@ -68,5 +72,7 @@ export function useFormulaCheck(
 		canApply:
 			problems !== undefined &&
 			!problems.some(({ severity }) => severity === "error"),
+		// Undefined until the check of what is typed lands; null where none is worked out.
+		unit: current ? (query.data.derived_values[0]?.unit ?? null) : undefined,
 	};
 }

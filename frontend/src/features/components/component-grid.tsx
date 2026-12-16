@@ -6,9 +6,11 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	type ComponentProps,
 	createContext,
 	type ReactNode,
 	type Ref,
+	type RefObject,
 	use,
 	useLayoutEffect,
 	useMemo,
@@ -24,17 +26,36 @@ import {
 	type DataGridHandle,
 	type DataGridMenuItem,
 	type DataGridProps,
+	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
+import {
+	ColumnChecklist,
+	ColumnChecklistContext,
+	type ColumnChecklistSource,
+} from "@/features/components/column-checklist";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
 import {
+	heldCell,
+	isMissing,
+	isNumeric,
+	seriesShownOn,
+	withOutputValues,
+} from "@/features/components/shown-cell";
+import {
+	type EditGrid,
+	trackingCells,
+} from "@/features/components/track-edits";
+import { useComponentGridUsage } from "@/features/components/use-component-grid-usage";
+import {
 	type EditScope,
 	EditScopeContext,
 } from "@/features/components/use-edit-scope";
 import { useGroupLabels } from "@/features/components/use-group-labels";
+import { LiveRowsContext } from "@/features/components/use-live-row";
 import {
 	SetCellsContext,
 	type TypeNoun,
@@ -42,13 +63,12 @@ import {
 } from "@/features/components/use-range-writes";
 import {
 	canStartSeries,
+	columnWidth,
 	deletedMessage,
-	hasNoValue,
+	headerWidth,
 	isSet,
-	isStatisticName,
 	isTrueFalse,
 	type OutputValues,
-	requiredEmpty,
 	requiredMessage,
 	seriesLabel,
 	seriesStepsLabel,
@@ -56,23 +76,41 @@ import {
 	type TypeSeries,
 	tickId,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import {
+	breaksInCell,
+	isExpressionField,
+	isMultilineField,
+} from "@/features/constraints/constraint-fields";
+import type { ExpressionMarks } from "@/features/constraints/use-constraint-marks";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	type BatchRefusal,
 	shownOrEmpty,
 	shownValue,
 } from "@/features/drafts/utils";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
+import { ExpressionText } from "@/features/expressions/expression-text";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
+import { cssColour } from "@/features/networks/utils";
 import {
-	type SeriesCardContext,
 	SeriesHoverCard,
+	type SeriesHoverCardContext,
 } from "@/features/series/series-hover-card";
 import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
-import { ChartLineIcon, PlusIcon, Undo2Icon } from "@/ui/icons";
+import { Checkbox } from "@/ui/checkbox";
+import {
+	ChartLineIcon,
+	CircleAlertIcon,
+	PlusIcon,
+	TriangleAlertIcon,
+	Undo2Icon,
+} from "@/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -83,23 +121,39 @@ export interface ComponentGridProps
 		| "compact"
 		| "rowClasses"
 		| "foot"
+		| "shrinkToRows"
+		| "clearOf"
+		| "onQuickFiltered"
+		| "onFocusCellHidden"
+		| "noMatch"
 	> {
 	label: string;
+	// The url token of the type shown.
+	type: string;
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	rows: DraftRow[];
 	series: TypeSeries;
 	// The series of `series` that only the draft holds, drawn as draft edits.
 	draftSeries?: TypeSeries;
+	// The time axis shown; a series removal made over a draft on another one is refused,
+	// as is one made while the axis could not be read.
+	timesteps?: readonly string[];
+	timestepsFailed?: boolean;
 	outputs?: OutputValues;
 	quickFilter?: string;
-	rowFilter?: (row: DraftRow) => boolean;
+	searchCleared?: RefObject<boolean>;
+	rowFilter?: ((row: DraftRow) => boolean) | null;
+	// The page's column filters, in place of the grid's own; `rowFilter` applies them.
+	checklists?: ColumnChecklistSource;
 	noRows: ReactNode;
 	onShownChange?: (count: number, filtered: boolean) => void;
-	// Absent on an earlier version, whose grid edits nothing.
+	// Absent where the grid edits nothing, as on an earlier version or in a reader.
 	editing?: EditScope;
+	// The grid its edits are counted under.
+	editGrid?: EditGrid;
 	refusals?: readonly BatchRefusal[];
-	// The ids of the ticked rows (`tickId`); a grid that edits nothing has no checkboxes.
+	// The ids of the ticked rows (`tickId`); without `onTickedChange` it has no checkboxes.
 	ticked?: readonly string[];
 	onTickedChange?: (keys: string[]) => void;
 	// The ids of the ticked rows the grid shows, which the menu's Delete counts.
@@ -128,8 +182,12 @@ export interface ComponentGridProps
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Enter or a double-click on an expression or multi-line text the cell does not edit.
+	onOpenInForm?: (row: DraftRow, field: string) => void;
+	// The server check's problems with a row's expression, drawn on its cell.
+	expressionMarks?: ExpressionMarks;
 	// Previews a series' chip on hover and focus.
-	seriesCard?: SeriesCardContext;
+	seriesCard?: SeriesHoverCardContext;
 	// Offers "Add series" on an empty cell of a field that takes one.
 	onAddSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// Whether a series cell's chip opens it; false keeps the chip as text.
@@ -255,6 +313,63 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 	);
 }
 
+const ExpressionMarksContext = createContext<ExpressionMarks | undefined>(
+	undefined,
+);
+
+function ExpressionCell({ row, text }: { row: DraftRow; text: string }) {
+	const { t } = useLingui();
+	const problems = use(ExpressionMarksContext)?.(row);
+	const error = problems?.some(({ severity }) => severity === "error");
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={<span className="block min-w-0 truncate font-mono" />}
+			>
+				{problems !== undefined && (
+					<span
+						aria-hidden
+						className={cn(
+							"pointer-events-none absolute inset-y-0 start-0 w-0.5",
+							error ? "bg-destructive" : "bg-warning",
+						)}
+					/>
+				)}
+				<ExpressionText text={text} />
+				{problems?.map(({ severity, message, position }) => (
+					<span key={`${severity}:${position}:${message}`} className="sr-only">
+						{severity === "error"
+							? t`Error: ${message}`
+							: t`Warning: ${message}`}
+					</span>
+				))}
+			</TooltipTrigger>
+			<TooltipContent className="flex max-w-xl flex-col gap-1.5 font-mono break-all whitespace-pre-wrap">
+				{text}
+				{problems?.map(({ severity, message, position }) => {
+					const Icon =
+						severity === "error" ? CircleAlertIcon : TriangleAlertIcon;
+					return (
+						<span
+							key={`${severity}:${position}:${message}`}
+							className="flex items-start gap-1.5 font-sans"
+						>
+							<Icon
+								aria-hidden
+								className={cn(
+									"mt-px size-3.5 shrink-0",
+									severity === "error" ? "text-destructive" : "text-warning",
+								)}
+							/>
+							{message}
+						</span>
+					);
+				})}
+			</TooltipContent>
+		</Tooltip>
+	);
+}
+
 // Read by each cell, as `DeletedReferenceContext` is, so a draft change reaches it.
 const SeriesOpenedContext = createContext<
 	{ row: string; field: string } | undefined
@@ -264,7 +379,7 @@ const SeriesOpensContext = createContext<
 	((row: DraftRow, field: FieldDescription) => boolean) | undefined
 >(undefined);
 
-const SeriesCardSource = createContext<SeriesCardContext | undefined>(
+const SeriesCardSource = createContext<SeriesHoverCardContext | undefined>(
 	undefined,
 );
 
@@ -276,7 +391,7 @@ const chipLook = (draft: boolean) =>
 			: "border-border-strong bg-card text-foreground-secondary",
 	);
 
-function SeriesChipFace({
+export function SeriesChipFace({
 	text,
 	short,
 	draft,
@@ -293,6 +408,46 @@ function SeriesChipFace({
 				{short}
 			</span>
 		</span>
+	);
+}
+
+// Spreads the rest so the hover card's trigger can render it.
+export function SeriesChipButton({
+	label,
+	short,
+	draft,
+	open,
+	onOpen,
+	onClick,
+	...rest
+}: {
+	label: string;
+	short: string;
+	draft: boolean;
+	open?: boolean;
+	onOpen: () => void;
+} & Omit<ComponentProps<"button">, "children">) {
+	return (
+		<button
+			{...rest}
+			type="button"
+			aria-label={label}
+			aria-expanded={open}
+			onClick={(event) => {
+				onClick?.(event);
+				event.stopPropagation();
+				onOpen();
+			}}
+			className={cn(
+				chipLook(draft),
+				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
+				open && "bg-accent text-foreground",
+			)}
+		>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{short}</span>
+		</button>
 	);
 }
 
@@ -320,24 +475,13 @@ function SeriesChip({
 		return <SeriesChipFace text={text} short={short} draft={draft} />;
 	const open = opened?.row === row.key && opened.field === field.name;
 	const chip = (
-		<button
-			type="button"
-			aria-label={text}
-			aria-expanded={open}
-			onClick={(event) => {
-				event.stopPropagation();
-				onOpen();
-			}}
-			className={cn(
-				chipLook(draft),
-				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
-				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
-				open && "bg-accent text-foreground",
-			)}
-		>
-			<ChartLineIcon className="size-3.5 shrink-0" />
-			<span className="truncate">{short}</span>
-		</button>
+		<SeriesChipButton
+			label={text}
+			short={short}
+			draft={draft}
+			open={open}
+			onOpen={onOpen}
+		/>
 	);
 	return card === undefined ? (
 		chip
@@ -347,6 +491,7 @@ function SeriesChip({
 			field={field}
 			row={row}
 			savedSteps={savedSteps}
+			onOpen={onOpen}
 		>
 			{chip}
 		</SeriesHoverCard>
@@ -359,22 +504,10 @@ const NO_OUTPUTS: OutputValues = {};
 // the name a letter or two.
 const NOTED_NAME_WIDTH = 270;
 
-const isNumeric = (field: FieldDescription) =>
-	field.value_type === "float" || field.value_type === "int";
-
-const rowId = (row: DraftRow) => row.key;
-
 const sameKeys = (a: readonly string[], b: readonly string[]) =>
 	a.length === b.length && a.every((key, at) => key === b[at]);
 
 const NO_SERIES: TypeSeries = {};
-
-// A row the draft changes has no results of its own.
-const seriesShownOn = (
-	series: TypeSeries,
-	field: FieldDescription,
-	row: DraftRow,
-) => (field.is_output && row.status !== undefined ? NO_SERIES : series);
 
 type Words = {
 	series: (steps: number) => string;
@@ -396,18 +529,17 @@ function shownOf(
 	i18n: I18n,
 	words: Words,
 ): Shown {
-	const steps = stepsOf(series, field.name, key);
-	if (steps !== undefined)
+	const held = heldCell(field, row, key, series);
+	if (held.kind === "none") return held;
+	if (held.kind === "series")
 		return {
 			kind: "series",
-			text: words.series(steps),
-			short: words.steps(steps),
+			text: words.series(held.steps),
+			short: words.steps(held.steps),
 		};
-	const own = isSet(row, field.name);
-	const value = own ? row[field.name] : field.default;
-	if (hasNoValue(field, value)) return { kind: "none" };
+	const { kind, value } = held;
 	return {
-		kind: own ? "value" : "default",
+		kind,
 		text: shownValue(i18n, isNumeric(field) ? unboundedAsNumber(value) : value),
 		value,
 	};
@@ -438,33 +570,9 @@ function exportValue(
 	return null;
 }
 
-// A statistic is headed by its display name; its prefixed column name heads its CSV
-// column, which the import then knows to ignore.
-const headerOf = (field: FieldDescription) =>
-	isStatisticName(field.name) ? field.display_name : field.name;
-
-// About 7px a character of the header's 12.5px type, plus padding, the filter button
-// and the ⓘ; a series label needs 190.
-function columnWidth(
-	field: FieldDescription,
-	series: TypeSeries,
-	counted: boolean,
-): number {
-	return Math.max(
-		headerWidth(field, counted),
-		Object.hasOwn(series, field.name) ? 190 : 136,
-	);
-}
-
-// Fitting a column to its content measures the cells, as the header renders after it.
-function headerWidth(field: FieldDescription, counted = false): number {
-	return (
-		headerOf(field).length * 7.5 +
-		72 +
-		(hasFieldHelp(field) ? 30 : 0) +
-		(counted ? 80 : 0)
-	);
-}
+// The series badge: 40px of icon, padding and border around a "1,234 series" label.
+const besideName = (counted: number) =>
+	counted > 0 ? 40 + `${counted.toLocaleString("en")} series`.length * 6.5 : 0;
 
 function DraftedCell({
 	row,
@@ -479,7 +587,8 @@ function DraftedCell({
 	field: string;
 	label: string;
 	numeric: boolean;
-	saved: string;
+	// None where the cell's own hover card shows it whole.
+	saved: string | undefined;
 	// Revert takes back component edits only.
 	revertible?: boolean;
 	children: ReactNode;
@@ -491,7 +600,7 @@ function DraftedCell({
 		<span
 			title={saved}
 			className={cn(
-				"group/cell flex w-full items-center gap-1",
+				"group/cell flex h-full w-full items-center gap-1",
 				numeric && "justify-end",
 			)}
 		>
@@ -570,13 +679,14 @@ function NameCell({
 	);
 }
 
-// A cell holds a series, a curve or an output, none of which it edits, and a row the
-// draft deletes edits nothing.
-function editableIn(field: FieldDescription, series: TypeSeries) {
+// A cell holds a series, a curve, an output or text over several lines, none of which
+// it edits, and a row the draft deletes edits nothing.
+function editableIn(field: FieldDescription, series: TypeSeries, type: string) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
 		return (
 			!field.is_output &&
+			!breaksInCell(type, field.name, value) &&
 			row.status !== "deleted" &&
 			stepsOf(series, field.name, row.key) === undefined &&
 			(typeof value !== "object" || value === null)
@@ -586,17 +696,23 @@ function editableIn(field: FieldDescription, series: TypeSeries) {
 
 export function ComponentGrid({
 	label,
+	type,
 	fields,
 	visible,
 	rows,
 	series,
 	draftSeries = NO_SERIES,
+	timesteps,
+	timestepsFailed = false,
 	outputs = NO_OUTPUTS,
 	quickFilter,
+	searchCleared,
 	rowFilter,
+	checklists,
 	noRows,
 	onShownChange,
 	editing,
+	editGrid = "components",
 	refusals = NO_REFUSALS,
 	ticked = NO_TICKS,
 	onTickedChange,
@@ -609,6 +725,7 @@ export function ComponentGrid({
 	onRestoreRow,
 	rowMenuItems,
 	deletedReference,
+	expressionMarks,
 	focusCell,
 	onFocusCellUsed,
 	identity,
@@ -616,6 +733,7 @@ export function ComponentGrid({
 	besideFields,
 	nameNote,
 	onOpenSeries,
+	onOpenInForm,
 	seriesCard,
 	onAddSeries,
 	opensSeries: chipOpens,
@@ -636,12 +754,7 @@ export function ComponentGrid({
 		[fields],
 	);
 	const shownRows = useMemo(
-		() =>
-			rows.map((row) =>
-				outputs[row.key] === undefined
-					? row
-					: { ...row, body: { ...row.body, ...outputs[row.key] } },
-			),
+		() => withOutputValues(rows, outputs),
 		[rows, outputs],
 	);
 	const shownClasses = useMemo(
@@ -655,11 +768,22 @@ export function ComponentGrid({
 		() => (besideFields === undefined ? fields : [...fields, ...besideFields]),
 		[fields, besideFields],
 	);
+	const usage = useComponentGridUsage({
+		grid: type === CUSTOM_CONSTRAINTS ? "constraints" : editGrid,
+		checklists,
+		quickFilter,
+		searchCleared,
+		onShownChange,
+	});
 	const writes = useRangeWrites({
 		editing,
+		grid: editGrid,
 		rows,
 		fields: rangeFields,
 		series,
+		draftSeries,
+		timesteps,
+		timestepsFailed,
 		ticked,
 		shownTicked,
 		noun,
@@ -668,12 +792,16 @@ export function ComponentGrid({
 		onDeleteRows,
 		onRestoreRow,
 	});
+	const liveRows = useMemo(
+		() => new Map(rows.map((row) => [tickId(row), row])),
+		[rows],
+	);
 	const onSelectionChange = useMemo(
 		() =>
-			editing === undefined || onTickedChange === undefined
+			onTickedChange === undefined
 				? undefined
 				: (chosen: DraftRow[]) => onTickedChange(chosen.map(tickId)),
-		[editing, onTickedChange],
+		[onTickedChange],
 	);
 	// The same array while the keys are, so a row update that leaves them alone does not
 	// have the grid apply them over a tick clicked since.
@@ -684,7 +812,7 @@ export function ComponentGrid({
 		const ids = new Set(rows.map(tickId));
 		if (ticked.some((id) => !ids.has(id))) return lastKeys.current;
 		const wanted = new Set(ticked);
-		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
+		const keys = rows.filter((row) => wanted.has(tickId(row))).map(tickId);
 		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
 		return lastKeys.current;
 	}, [rows, ticked]);
@@ -692,7 +820,7 @@ export function ComponentGrid({
 	const lastShown = useRef<readonly string[]>(shownTicked);
 	const onShownSelectionChange = useMemo(
 		() =>
-			editing === undefined || onShownTickedChange === undefined
+			onShownTickedChange === undefined
 				? undefined
 				: (shown: DraftRow[]) => {
 						const keys = shown.map(tickId);
@@ -700,7 +828,7 @@ export function ComponentGrid({
 						lastShown.current = keys;
 						onShownTickedChange(keys);
 					},
-		[editing, onShownTickedChange],
+		[onShownTickedChange],
 	);
 	// The columns read only whether the grid edits, not the scope; a cell reads the
 	// scope from context, and Space from `scope`. They are still
@@ -711,8 +839,12 @@ export function ComponentGrid({
 	}, [editing]);
 	// An editor open when the grid stops editing keeps the last scope, which writes
 	// nothing, until the page closes it.
-	const [lastScope, setLastScope] = useState(editing);
-	if (editing !== undefined && editing !== lastScope) setLastScope(editing);
+	const tracked = useMemo(
+		() => editing && trackingCells(editing, editGrid),
+		[editing, editGrid],
+	);
+	const [lastScope, setLastScope] = useState(tracked);
+	if (tracked !== undefined && tracked !== lastScope) setLastScope(tracked);
 	const inertScope = useMemo(
 		() =>
 			lastScope && {
@@ -721,11 +853,13 @@ export function ComponentGrid({
 				revert: () => {},
 				revertible: () => false,
 				rename: undefined,
+				deleteRows: undefined,
+				restoreRow: undefined,
 				retry: () => {},
 			},
 		[lastScope],
 	);
-	const editorScope = editing ?? inertScope;
+	const editorScope = tracked ?? inertScope;
 	// Stays true once the grid has edited, so an editor open when it stops keeps its
 	// definition; a cell is editable only while `scope` holds a scope.
 	const editable = editorScope !== undefined;
@@ -737,13 +871,17 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		addSeries.current = onAddSeries;
 	}, [onAddSeries]);
+	const openInForm = useRef(onOpenInForm);
+	useLayoutEffect(() => {
+		openInForm.current = onOpenInForm;
+	}, [onOpenInForm]);
 	const menuItems = useMemo(() => {
 		const range = writes?.menuItems;
 		if (range === undefined && rowMenuItems === undefined) return undefined;
 		return (cells: CellRange) => {
 			const [rowId] = cells.rowIds;
 			const [colId] = cells.colIds;
-			const row = rows.find((each) => each.key === rowId);
+			const row = rows.find((each) => tickId(each) === rowId);
 			const own =
 				rowMenuItems === undefined ||
 				row === undefined ||
@@ -777,6 +915,7 @@ export function ComponentGrid({
 		};
 	}, [writes, rows, fields, series, onAddSeries, rowMenuItems, t]);
 	const opensSeries = onOpenSeries !== undefined;
+	const checks = checklists !== undefined;
 	const addsSeries = onAddSeries !== undefined;
 	const noted = useMemo(
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
@@ -819,12 +958,8 @@ export function ComponentGrid({
 			row === undefined
 				? ({ kind: "none" } as const)
 				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
-		// A row the draft adds shows a dash, not the default, in a required field it
-		// leaves empty.
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
-			row?.status === "created" &&
-			requiredEmpty(field, row.body) &&
-			stepsOf(series, field.name, row.key) === undefined;
+			row !== undefined && isMissing(field, row, series);
 		// Under a series only the draft holds, the saved value is the static one.
 		const savedText = (
 			field: FieldDescription,
@@ -850,48 +985,78 @@ export function ComponentGrid({
 		const draftHeld = (field: FieldDescription, row: DraftRow) =>
 			(row.status === undefined || row.status === "updated") &&
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
+		const columnFilter = (
+			colId: string,
+			filter: DataGridColumn<DraftRow>["filter"],
+		): Partial<DataGridColumn<DraftRow>> =>
+			checks
+				? { filter: false, headerFilter: <ColumnChecklist colId={colId} /> }
+				: { filter };
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
-			const canEdit = editableIn(field, series);
+			const canEdit = editableIn(field, series, type);
+			const editsInCell = (row: DraftRow) =>
+				scope.current !== undefined &&
+				canEdit(row) &&
+				scope.current.editable(row);
+			const expression = isExpressionField(type, field.name);
 			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
+			const flip = (row: DraftRow) => {
+				const edit = scope.current?.edit;
+				if (
+					edit === undefined ||
+					!canEdit(row) ||
+					scope.current?.editable(row) === false
+				)
+					return false;
+				const value = missing(field, row)
+					? undefined
+					: isSet(row.body, field.name)
+						? row.body[field.name]
+						: field.default;
+				edit(row, field.name, value !== true);
+				return true;
+			};
 			return {
 				colId: field.name,
-				headerName: headerOf(field),
+				headerName: field.name,
 				headerHint: field.display_name,
 				exportHeader: field.name,
-				...((hasFieldHelp(field) || counted > 0) && {
+				...(counted > 0 && {
+					headerBadge: (
+						<Badge
+							variant="outline"
+							{...(seriesLink && {
+								render: (
+									<Link
+										{...seriesLink(field.name)}
+										// A grid header sorts on a click that reaches it.
+										onClick={(event) => event.stopPropagation()}
+									/>
+								),
+							})}
+						>
+							<ChartLineIcon />
+							{t`${i18n.number(counted)} series`}
+						</Badge>
+					),
+				}),
+				...((hasFieldHelp(field) || expression) && {
 					headerEnd: (
-						<span className="flex items-center gap-1.5">
-							{counted > 0 && (
-								<Badge
-									variant="outline"
-									title={t`${i18n.number(counted)} series`}
-									className="px-1"
-									{...(seriesLink && {
-										render: (
-											<Link
-												{...seriesLink(field.name)}
-												// A grid header sorts on a click that reaches it.
-												onClick={(event) => event.stopPropagation()}
-											/>
-										),
-									})}
-								>
-									<ChartLineIcon />
-									<span className="sr-only">{t`${i18n.number(counted)} series`}</span>
-								</Badge>
-							)}
-							{hasFieldHelp(field) && (
-								<FieldHelp
-									label={field.display_name}
-									attribute={
-										isStatisticName(field.name) ? undefined : field.name
-									}
-									unit={field.unit}
-									description={field.description}
-								/>
-							)}
-						</span>
+						<FieldHelp
+							label={field.display_name}
+							attribute={field.name}
+							unit={field.unit}
+							description={field.description}
+							link={
+								expression
+									? {
+											href: EXPRESSION_LANGUAGE_URL,
+											text: t`The expression language`,
+										}
+									: undefined
+							}
+						/>
 					),
 				}),
 				// Sort and the column filter take the number a numeric cell shows, and the
@@ -918,6 +1083,7 @@ export function ComponentGrid({
 						? `${cell.text} ${cell.value}`
 						: cell.text;
 				},
+				...(isBool && { cellRendererParams: BOOL_CELL_PARAMS }),
 				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 					if (data === undefined) return null;
 					if (missing(field, data))
@@ -939,8 +1105,18 @@ export function ComponentGrid({
 						held ||
 						(data.status !== "deleted" && data.changed.includes(field.name));
 					const plain =
-						cell.kind === "none" ? (
+						isBool && (cell.kind === "value" || cell.kind === "default") ? (
+							<BoolCell
+								label={t`${field.display_name} of ${data.body.name}`}
+								checked={cell.value === true}
+								fallback={cell.kind !== "value"}
+								readOnly={!editable || !editsInCell(data)}
+								onFlip={() => flip(data)}
+							/>
+						) : cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : expression ? (
+							<ExpressionCell row={data} text={cell.text} />
 						) : cell.kind === "series" ? (
 							<span
 								data-slot="series-cell"
@@ -969,14 +1145,13 @@ export function ComponentGrid({
 								)}
 							</span>
 						) : (
-							<span
-								className={cn(
-									"min-w-0 truncate",
-									cell.kind === "default" && "text-foreground-faint italic",
-								)}
-							>
-								{cell.text}
-							</span>
+							<CellText
+								text={cell.text}
+								fallback={cell.kind === "default"}
+								swatch={
+									field.name === "color" ? cssColour(cell.text) : undefined
+								}
+							/>
 						);
 					const startable =
 						addsSeries && cell.kind !== "series" && canStartSeries(field, data);
@@ -993,12 +1168,7 @@ export function ComponentGrid({
 								titled={refusalAt(refusals, data.key, field.name) === undefined}
 							>
 								{startable ? (
-									<span
-										className={cn(
-											"flex w-full min-w-0 items-center gap-2",
-											numeric && "justify-end",
-										)}
-									>
+									<span className="flex w-full min-w-0 items-center gap-2">
 										{!numeric && plain}
 										<button
 											type="button"
@@ -1016,7 +1186,9 @@ export function ComponentGrid({
 											<PlusIcon className="size-3" />
 											{t`Add series`}
 										</button>
-										{numeric && plain}
+										{numeric && (
+											<span className="ms-auto flex min-w-0">{plain}</span>
+										)}
 									</span>
 								) : (
 									plain
@@ -1030,7 +1202,7 @@ export function ComponentGrid({
 							field={field.name}
 							label={field.display_name}
 							numeric={numeric}
-							saved={savedText(field, data, held)}
+							saved={expression ? undefined : savedText(field, data, held)}
 							revertible={!held}
 						>
 							{value}
@@ -1043,42 +1215,36 @@ export function ComponentGrid({
 					exportValue(field, row.body, row.key, seriesOf(field, row)),
 				// A cell shows set or default, which its value cannot tell apart.
 				equals: () => false,
-				filter: isNumeric(field) ? "number" : "text",
+				...columnFilter(field.name, isNumeric(field) ? "number" : "text"),
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, series, counted > 0),
-				minWidth: headerWidth(field, counted > 0),
-				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				initialWidth: columnWidth(field.name, besideName(counted)),
+				minWidth: headerWidth(field.name, besideName(counted)),
+				...(field.is_output && {
+					cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
+				}),
+				...((expression || isMultilineField(type, field.name)) && {
+					onOpen: (row: DraftRow) => {
+						if (!editsInCell(row)) openInForm.current?.(row, field.name);
+					},
+				}),
 				...(editable && {
-					editable: (row: DraftRow) =>
-						scope.current !== undefined && canEdit(row),
+					editable: editsInCell,
 					editor: isBool ? BoolEditor : FieldEditor,
 				}),
-				...(editable &&
-					isBool && {
-						onSpace: (row: DraftRow) => {
-							const edit = scope.current?.edit;
-							if (edit === undefined || !canEdit(row)) return false;
-							const value = missing(field, row)
-								? undefined
-								: isSet(row.body, field.name)
-									? row.body[field.name]
-									: field.default;
-							edit(row, field.name, value !== true);
-							return true;
-						},
-					}),
+				...(editable && isBool && { onSpace: flip }),
 			};
 		};
 		const groups: DataGridColumnGroup<DraftRow>[] = [];
 		for (const field of shownFields) {
-			const statistic = isStatisticName(field.name);
-			const key = statistic ? "statistics" : (field.group ?? "other");
+			const key = field.group ?? "other";
 			const own = [
 				fieldColumn(field),
 				...(beside?.[field.name] ?? []).map((column) => ({
 					...column,
+					...(column.colId !== undefined &&
+						columnFilter(column.colId, column.filter)),
 					hide: !visible.has(field.name),
 				})),
 			];
@@ -1087,9 +1253,7 @@ export function ComponentGrid({
 			else {
 				groups.push({
 					groupId: key,
-					headerName: statistic
-						? t`Statistics`
-						: labels[field.group ?? "other"],
+					headerName: labels[field.group ?? "other"],
 					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
 					children: own,
 				});
@@ -1101,7 +1265,21 @@ export function ComponentGrid({
 				headerName: t`Identity`,
 				band: GREY_BAND,
 				muted: true,
-				children: identity ?? [
+				children: identity?.map((column) =>
+					column.colId === "name"
+						? {
+								...column,
+								...columnFilter("name", "text"),
+								...(editable && {
+									editable: (row: DraftRow) =>
+										row.status !== "deleted" &&
+										scope.current?.rename !== undefined &&
+										scope.current.editable(row),
+									editor: NameEditor,
+								}),
+							}
+						: column,
+				) ?? [
 					{
 						colId: "name",
 						headerName: "name",
@@ -1121,13 +1299,15 @@ export function ComponentGrid({
 						// A delete or a restore leaves the name as it was.
 						equals: () => false,
 						pinned: "left",
-						filter: "text",
+						...columnFilter("name", "text"),
 						initialWidth: noted ? NOTED_NAME_WIDTH : 170,
 						minWidth: noted ? NOTED_NAME_WIDTH : 160,
 						cellClass: "font-medium",
 						...(editable && {
 							editable: (row: DraftRow) =>
-								row.status !== "deleted" && scope.current?.rename !== undefined,
+								row.status !== "deleted" &&
+								scope.current?.rename !== undefined &&
+								scope.current.editable(row),
 							editor: NameEditor,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
@@ -1153,49 +1333,148 @@ export function ComponentGrid({
 		opensSeries,
 		addsSeries,
 		seriesLink,
+		type,
+		checks,
 	]);
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<SeriesCardSource value={seriesCard}>
-				<SeriesOpensContext value={chipOpens}>
-					<SeriesOpenedContext value={openedSeries}>
-						<EditScopeContext value={editorScope}>
-							<SetCellsContext value={writes?.set}>
-								<DataGrid<DraftRow>
-									{...grid}
-									ref={ref}
-									aria-label={label}
-									look="sheet"
-									fitContent
-									framed={false}
-									columns={columns}
-									rows={shownRows}
-									rowId={rowId}
-									rowClasses={shownClasses}
-									uncounted={isDeleted}
-									quickFilter={quickFilter}
-									rowFilter={rowFilter}
-									onShownChange={onShownChange}
-									noRows={noRows}
-									focusCell={focusCell}
-									onSelectionChange={onSelectionChange}
-									onShownSelectionChange={onShownSelectionChange}
-									selected={onSelectionChange && tickedKeys}
-									cellRange
-									onCellRangeClear={writes?.clear}
-									onCellRangeFillDown={writes?.fillDown}
-									onCellRangeSpace={writes?.space}
-									onPaste={writes?.paste}
-									menuItems={menuItems}
-									onFocusCellUsed={onFocusCellUsed}
-								/>
-							</SetCellsContext>
-							{writes?.dialog}
-						</EditScopeContext>
-					</SeriesOpenedContext>
-				</SeriesOpensContext>
-			</SeriesCardSource>
+			<ExpressionMarksContext value={expressionMarks}>
+				<SeriesCardSource value={seriesCard}>
+					<SeriesOpensContext value={chipOpens}>
+						<SeriesOpenedContext value={openedSeries}>
+							<EditScopeContext value={editorScope}>
+								<LiveRowsContext value={liveRows}>
+									<SetCellsContext value={writes?.set}>
+										<ColumnChecklistContext value={checklists}>
+											<DataGrid<DraftRow>
+												{...grid}
+												ref={ref}
+												aria-label={label}
+												look="sheet"
+												headerEndOnHover
+												fitContent
+												fillWidth
+												framed={false}
+												columns={columns}
+												rows={shownRows}
+												rowId={tickId}
+												rowClasses={shownClasses}
+												uncounted={isDeleted}
+												quickFilter={quickFilter}
+												rowFilter={rowFilter}
+												onShownChange={usage.onShownChange}
+												onUsage={usage.onUsage}
+												noRows={noRows}
+												focusCell={focusCell}
+												onSelectionChange={onSelectionChange}
+												onShownSelectionChange={onShownSelectionChange}
+												selected={onSelectionChange && tickedKeys}
+												cellRange
+												onCellRangeClear={writes?.clear}
+												onCellRangeFillDown={writes?.fillDown}
+												onCellRangeSpace={writes?.space}
+												onPaste={writes?.paste}
+												menuItems={menuItems}
+												onFocusCellUsed={onFocusCellUsed}
+											/>
+										</ColumnChecklistContext>
+									</SetCellsContext>
+									{writes?.dialog}
+								</LiveRowsContext>
+							</EditScopeContext>
+						</SeriesOpenedContext>
+					</SeriesOpensContext>
+				</SeriesCardSource>
+			</ExpressionMarksContext>
 		</DeletedReferenceContext>
+	);
+}
+
+// A double-click on the box is the box's to handle, not a request for the editor.
+const BOOL_CELL_PARAMS = {
+	suppressMouseEventHandling: ({ event }: { event: Event | null }) =>
+		event?.type === "dblclick" &&
+		event.target instanceof Element &&
+		event.target.closest("[role=checkbox]") !== null,
+};
+
+// Out of the tab order, so Enter on the cell opens its editor rather than pressing the
+// box.
+function BoolCell({
+	label,
+	checked,
+	fallback,
+	readOnly,
+	onFlip,
+}: {
+	label: string;
+	checked: boolean;
+	fallback: boolean;
+	readOnly: boolean;
+	onFlip: () => void;
+}) {
+	const clicks = useRef(1);
+	return (
+		<span className="flex h-full items-center">
+			<Checkbox
+				aria-label={label}
+				tabIndex={-1}
+				checked={checked}
+				readOnly={readOnly}
+				// The cell takes focus, not the box: the first edit unmounts the box when
+				// it marks the cell changed, which would drop focus out of the grid.
+				onMouseDown={(event) => {
+					event.preventDefault();
+					event.currentTarget
+						.closest<HTMLElement>('[role="gridcell"]')
+						?.focus();
+				}}
+				onClick={(event) => {
+					clicks.current = event.detail;
+				}}
+				onCheckedChange={() => {
+					if (clicks.current <= 1) onFlip();
+				}}
+				className={cn(
+					"border-foreground-faint",
+					fallback && "opacity-60",
+					readOnly && "cursor-default",
+				)}
+			/>
+		</span>
+	);
+}
+
+function CellText({
+	text,
+	fallback,
+	swatch,
+}: {
+	text: string;
+	fallback: boolean;
+	swatch: string | undefined;
+}) {
+	const shown = (
+		<span
+			className={cn(
+				"min-w-0 truncate",
+				// An italic glyph overhangs its box; the margin keeps it in line with numbers.
+				fallback && "-me-0.5 pe-0.5 text-foreground-faint italic",
+			)}
+		>
+			{text}
+		</span>
+	);
+	if (swatch === undefined) return shown;
+	return (
+		<span className="flex min-w-0 items-center gap-1.5">
+			<span
+				aria-hidden
+				className="size-3 shrink-0 rounded-sm border border-border-strong"
+				style={{ backgroundColor: swatch }}
+			/>
+			{shown}
+		</span>
 	);
 }

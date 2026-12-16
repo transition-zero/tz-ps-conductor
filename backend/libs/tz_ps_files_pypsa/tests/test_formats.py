@@ -18,7 +18,8 @@ def test_the_pypsa_netcdf_format_is_described_once() -> None:
         described.title,
         described.file_extension,
         described.is_self_contained,
-    ) == ("pypsa-netcdf", "PyPSA", "PyPSA NetCDF", ".nc", True)
+        described.holds_results,
+    ) == ("pypsa-netcdf", "PyPSA", "PyPSA NetCDF", ".nc", True, True)
 
 
 def test_the_pypsa_netcdf_format_reads_and_writes() -> None:

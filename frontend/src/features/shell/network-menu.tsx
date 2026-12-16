@@ -12,9 +12,17 @@ import {
 	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import {
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
+import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { changesLink, changesPair } from "@/features/history/utils";
@@ -40,14 +48,12 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
-	DropdownMenuShortcut,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import {
 	CircleStopIcon,
 	CopyIcon,
 	EllipsisIcon,
-	FolderInputIcon,
 	GitCompareIcon,
 	PencilIcon,
 	Trash2Icon,
@@ -79,7 +85,7 @@ function CompareVersionsItem({
 				disabled={pair === null}
 				render={
 					pair === null ? undefined : (
-						<Link {...changesLink(project, name, pair)} />
+						<Link {...changesLink(project, name, pair, "network_menu")} />
 					)
 				}
 			>
@@ -94,13 +100,31 @@ export function NetworkMenu() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const access = useDraftAccess();
+	const writes = access === "writer";
 	const keepsHistory = keepsNetworkHistory(
 		useQuery(getGetCapabilitiesQueryOptions()).data,
 	);
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const deleteNetwork = useDeleteNetwork();
-	const [deleting, setDeleting] = useState(false);
+	const deleteNetwork = useDeleteNetwork({
+		mutation: {
+			onSuccess: (_, deleted) =>
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({
+						project: deleted.project,
+						network: deleted.name,
+					}),
+				}),
+		},
+	});
+	// The network the confirmation was opened for: the menu outlives a move to another.
+	const [deleting, setDeleting] = useState<{ project: string; name: string }>();
+	if (
+		deleting !== undefined &&
+		(deleting.project !== project || deleting.name !== name || !writes)
+	)
+		setDeleting(undefined);
 	const latest = liveOrLatest(
 		useQuery({
 			...recentRunsQueryOptions(project, name),
@@ -141,16 +165,44 @@ export function NetworkMenu() {
 		});
 	};
 
-	const remove = async () => {
+	const remove = async (target: { project: string; name: string }) => {
+		const { project, name } = target;
+		const done = await holdHandover(
+			project,
+			name,
+			async () => {
+				if (!writesNetwork(project, name)) return undefined;
+				await removeNow(target);
+				return true;
+			},
+			false,
+		);
+		return done === undefined ? writeRefusal(project, name) : undefined;
+	};
+
+	const removeNow = async ({
+		project,
+		name,
+	}: {
+		project: string;
+		name: string;
+	}) => {
 		await navigate({ to: "/" });
+		const sentAt = Date.now();
 		try {
+			if (!writesNetwork(project, name)) {
+				toast.add({ title: writeRefusal(project, name), type: "error" });
+				return;
+			}
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
 			toast.add({ title: t`Deleted ${name}`, type: "success" });
+			void forgetNetworkOnDelete(project, name, sentAt);
 		} catch (error) {
-			if (isApiNotFound(error))
+			if (isApiNotFound(error)) {
 				toast.add({ title: t`Deleted ${name}`, type: "success" });
-			else
+				void forgetNetworkOnDelete(project, name, sentAt);
+			} else
 				toast.add({
 					title: t`Could not delete ${name}`,
 					description: problemOf(error)?.detail,
@@ -160,13 +212,14 @@ export function NetworkMenu() {
 			const networkPath = getGetNetworkQueryKey(project, name)[0];
 			removePath(queryClient, networkPath);
 			void invalidatePath(queryClient, networkPath);
+			// Every run list, because the Activity tray keys its own on a limit alone.
+			void invalidatePath(queryClient, getListRunsQueryKey()[0]);
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
 				getListNetworksQueryKey(project),
 			])
 				void queryClient.invalidateQueries({ queryKey });
 		}
-		return undefined;
 	};
 
 	return (
@@ -181,8 +234,11 @@ export function NetworkMenu() {
 				>
 					<EllipsisIcon strokeWidth={1.75} />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-84">
-					{!readOnly && (
+				<DropdownMenuContent
+					align="end"
+					className="w-max max-w-(--available-width) min-w-55"
+				>
+					{writes && (
 						<DropdownMenuItem onClick={() => void rename()}>
 							<PencilIcon />
 							{t`Rename…`}
@@ -198,15 +254,6 @@ export function NetworkMenu() {
 						<CopyIcon />
 						{t`Make a copy…`}
 					</DropdownMenuItem>
-					{!readOnly && (
-						<DropdownMenuItem disabled>
-							<FolderInputIcon />
-							{t`Move to project…`}
-							<DropdownMenuShortcut className="tracking-normal">
-								{t`Coming soon`}
-							</DropdownMenuShortcut>
-						</DropdownMenuItem>
-					)}
 					<ExportMenuItems
 						separated
 						project={project}
@@ -224,7 +271,7 @@ export function NetworkMenu() {
 							}
 						/>
 					)}
-					{!readOnly && (
+					{writes && (
 						<>
 							<DropdownMenuSeparator />
 							{drafted && latest !== undefined && isInFlight(latest) && (
@@ -255,7 +302,7 @@ export function NetworkMenu() {
 							<DropdownMenuItem
 								variant="destructive"
 								disabled={renaming}
-								onClick={() => setDeleting(true)}
+								onClick={() => setDeleting({ project, name })}
 							>
 								<Trash2Icon />
 								{t`Delete…`}
@@ -265,11 +312,19 @@ export function NetworkMenu() {
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ConfirmDeleteDialog
-				open={deleting}
-				onOpenChange={setDeleting}
+				open={deleting !== undefined}
+				onOpenChange={(open) => {
+					if (!open) setDeleting(undefined);
+				}}
 				kind="network"
-				name={name}
-				onDelete={remove}
+				name={deleting?.name ?? name}
+				onDelete={() =>
+					deleting === undefined ||
+					deleting.project !== project ||
+					deleting.name !== name
+						? Promise.resolve(writeRefusal(project, name))
+						: remove(deleting)
+				}
 			/>
 		</>
 	);

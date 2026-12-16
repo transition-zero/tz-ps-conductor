@@ -225,9 +225,10 @@ export const getExport = async (id: string, options?: Parameters<typeof customFe
 
 
 export const getGetExportQueryKey = (id: string,) => {
-    return [
+    const queryKey = [
     `/exports/${id}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getExport>>, ErrorType<Error>>;
     }
 
 
@@ -246,7 +247,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> }
 }
 
 export type GetExportQueryResult = NonNullable<Awaited<ReturnType<typeof getExport>>>
@@ -267,7 +268,7 @@ export function useGetExport<TData = Awaited<ReturnType<typeof getExport>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
  * says why.
@@ -282,7 +283,7 @@ export function useGetExport<TData = Awaited<ReturnType<typeof getExport>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
  * says why.
@@ -291,7 +292,7 @@ export function useGetExport<TData = Awaited<ReturnType<typeof getExport>>, TErr
 export function useGetExport<TData = Awaited<ReturnType<typeof getExport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
  * says why.
@@ -300,11 +301,11 @@ export function useGetExport<TData = Awaited<ReturnType<typeof getExport>>, TErr
 export function useGetExport<TData = Awaited<ReturnType<typeof getExport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> } {
 
   const queryOptions = getGetExportQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -329,7 +330,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetExportSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getExport>>>
@@ -344,7 +345,7 @@ export type GetExportSuspenseQueryError = ErrorType<Error>
 export function useGetExportSuspense<TData = Awaited<ReturnType<typeof getExport>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
  * says why.
@@ -353,7 +354,7 @@ export function useGetExportSuspense<TData = Awaited<ReturnType<typeof getExport
 export function useGetExportSuspense<TData = Awaited<ReturnType<typeof getExport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
  * says why.
@@ -362,7 +363,7 @@ export function useGetExportSuspense<TData = Awaited<ReturnType<typeof getExport
 export function useGetExportSuspense<TData = Awaited<ReturnType<typeof getExport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> }
 /**
  * Poll this until `status` is `succeeded`, `failed` or `cancelled`. A failed export
  * says why.
@@ -371,11 +372,11 @@ export function useGetExportSuspense<TData = Awaited<ReturnType<typeof getExport
 export function useGetExportSuspense<TData = Awaited<ReturnType<typeof getExport>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> } {
 
   const queryOptions = getGetExportSuspenseQueryOptions(id,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -470,9 +471,9 @@ export const useCancelExport = <TError = ErrorType<Error>,
 
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -494,9 +495,10 @@ export const getExportFile = async (id: string, options?: Parameters<typeof cust
 
 
 export const getGetExportFileQueryKey = (id: string,) => {
-    return [
+    const queryKey = [
     `/exports/${id}/file`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getExportFile>>, ErrorType<Error>>;
     }
 
 
@@ -515,7 +517,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> }
 }
 
 export type GetExportFileQueryResult = NonNullable<Awaited<ReturnType<typeof getExportFile>>>
@@ -524,9 +526,9 @@ export type GetExportFileQueryError = ErrorType<Error>
 
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -541,12 +543,12 @@ export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -561,12 +563,12 @@ export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -575,12 +577,12 @@ export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile
 export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -589,11 +591,11 @@ export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile
 export function useGetExportFile<TData = Awaited<ReturnType<typeof getExportFile>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> } {
 
   const queryOptions = getGetExportFileQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -618,7 +620,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetExportFileSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getExportFile>>>
@@ -627,9 +629,9 @@ export type GetExportFileSuspenseQueryError = ErrorType<Error>
 
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -638,12 +640,12 @@ export type GetExportFileSuspenseQueryError = ErrorType<Error>
 export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getExportFile>>, TError = ErrorType<Error>>(
  id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -652,12 +654,12 @@ export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getEx
 export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getExportFile>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -666,12 +668,12 @@ export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getEx
 export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getExportFile>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> }
 /**
  * The file, as an attachment named by the export's `file_name`. The media type
- * follows the file extension: `application/x-netcdf` for `.nc`, and
- * `application/octet-stream` for an extension with no known type. The response
- * streams, so a browser writes the file while it arrives.
+ * follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+ * and is `application/octet-stream` for an extension with no known type. The
+ * response streams, so a browser writes the file while it arrives.
  *
  * A full download deletes the file, and so does a restart of the server. A
  * download that breaks keeps it, so the client can ask again.
@@ -680,11 +682,11 @@ export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getEx
 export function useGetExportFileSuspense<TData = Awaited<ReturnType<typeof getExportFile>>, TError = ErrorType<Error>>(
  id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getExportFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> } {
 
   const queryOptions = getGetExportFileSuspenseQueryOptions(id,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExportFile>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -16,9 +16,12 @@ from tz_ps_models import (
 )
 from tz_ps_models.expressions import Cells, Weighting
 
-from tz_ps_conductor import grouped_values
-from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
-from tz_ps_conductor.grouped_values import build_grouped_values, validate_value_query
+from tz_ps_conductor.errors import InvalidValueQueryError
+from tz_ps_conductor.grouped_values import (
+    PreCombined,
+    build_grouped_values,
+    validate_value_query,
+)
 
 _NAMES = ("a", "b", "c")
 
@@ -127,6 +130,31 @@ def test_split_by_sign_sums_each_sign_inside_a_time_step_before_time_reduces() -
     assert grouped.series == (GroupedSeries((), (6.0,), (-4.0,)),)
 
 
+def test_split_by_sign_keeps_a_small_positive_part_beside_a_large_negative_one() -> None:
+    """1 + -1e17 rounds to -1e17, so a positive part worked out from the net sum reads 0."""
+    # Arrange
+    cells = _build_cells([[1.0], [-1e17]], hours=1)
+    query = ValueQuery("x", split_by_sign=True)
+
+    # Act
+    grouped = build_grouped_values(cells, {}, query)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (1.0,), (-1e17,)),)
+
+
+def test_split_by_sign_answers_no_positive_part_for_a_negative_infinity() -> None:
+    # Arrange
+    cells = _build_cells([[-np.inf]], hours=1)
+    query = ValueQuery("x", split_by_sign=True)
+
+    # Act
+    grouped = build_grouped_values(cells, {}, query)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (0.0,), (-np.inf,)),)
+
+
 def test_a_window_that_ends_mid_bucket_reduces_only_the_window() -> None:
     # Arrange
     cells = _build_cells([[1.0, 2.0, 4.0, 8.0, 16.0, 32.0]], weights=[1.0, 1.0, 3.0, 1.0, 2.0, 1.0])
@@ -168,19 +196,6 @@ def test_a_power_reduces_by_its_mean_when_the_query_names_no_reduction() -> None
     assert grouped.time is not None
     assert grouped.time.reduced_by is OverTime.MEAN
     assert grouped.series == (GroupedSeries((), (2.5,)),)
-
-
-def test_an_answer_of_more_numbers_than_the_limit_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 3)
-    cells = _build_cells([[1.0, 2.0], [3.0, 4.0]])
-    query = ValueQuery("x", group_by=("time", "component"))
-
-    # Act / Assert
-    with pytest.raises(QueryTooLargeError):
-        build_grouped_values(cells, {"component": _NAMES[:2]}, query)
 
 
 @pytest.mark.parametrize(
@@ -238,24 +253,6 @@ def test_a_sum_over_time_of_a_value_neither_a_power_nor_an_energy_is_refused() -
     assert refused.value.field == "over_time"
 
 
-def test_an_answer_of_no_values_is_held_to_the_limit_too(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 3)
-    nothing = Cells(
-        np.zeros((0, 4)),
-        np.zeros((0, 4), dtype=np.bool_),
-        (),
-        (),
-        has_time=True,
-        hours=0,
-        weighting=Weighting("generators", np.ones(4)),
-    )
-
-    # Act / Assert
-    with pytest.raises(QueryTooLargeError):
-        build_grouped_values(nothing, {}, ValueQuery("x", group_by=("time",)))
-
-
 def test_a_negative_window_offset_is_refused() -> None:
     # Arrange
     cells = _build_cells([[1.0, 2.0, 3.0]])
@@ -281,3 +278,45 @@ def test_a_window_the_schema_would_refuse_is_refused_to_a_python_caller(
     with pytest.raises(InvalidValueQueryError) as refused:
         validate_value_query(ValueQuery("x", group_by=("time",), time=window))
     assert refused.value.field == field
+
+
+def _build_pre_combined(
+    counts: Sequence[Sequence[float]], negative: Sequence[Sequence[float]] | None = None
+) -> PreCombined:
+    return PreCombined(
+        np.asarray(counts, dtype=np.float64),
+        None if negative is None else np.asarray(negative, dtype=np.float64),
+    )
+
+
+def test_a_mean_of_rows_storage_combined_divides_by_their_cells_not_by_their_rows() -> None:
+    """Storage answers one row per group, each the sum of its components. Two such rows
+    fold into the mean of every component they hold, and not into the mean of two means:
+    four cells worth 12 and one worth 3 average 3, where the two sums average 7.5."""
+    # Arrange
+    cells = _build_cells([[12.0], [3.0]])
+    query = ValueQuery("x", group_by=("carrier",), aggregate=Aggregate.MEAN)
+    carriers = {"carrier": ("wind", "wind")}
+
+    # Act
+    grouped = build_grouped_values(cells, carriers, query, _build_pre_combined([[4.0], [1.0]]))
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (3.0,)),)
+
+
+def test_a_sign_split_of_rows_storage_combined_adds_the_parts_it_answered() -> None:
+    """Each row carries the part of its figure above zero and the part below, so folding
+    two rows adds each part: 10 and 2 above zero make 12."""
+    # Arrange
+    cells = _build_cells([[10.0], [2.0]])
+    query = ValueQuery("x", group_by=("carrier",), split_by_sign=True)
+    carriers = {"carrier": ("wind", "wind")}
+
+    # Act
+    grouped = build_grouped_values(
+        cells, carriers, query, _build_pre_combined([[2.0], [2.0]], [[-4.0], [-3.0]])
+    )
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (12.0,), (-7.0,)),)

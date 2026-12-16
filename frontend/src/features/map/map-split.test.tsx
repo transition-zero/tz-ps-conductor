@@ -20,7 +20,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
@@ -33,6 +33,7 @@ import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { i18n } from "@/i18n";
 import { PYPSA } from "@/test/components";
+import { findCellOf } from "@/test/grid-rows";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
@@ -54,12 +55,27 @@ import {
 import {
 	act,
 	fireEvent,
+	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
+
+const drawing = vi.hoisted(() => ({ broken: false }));
+vi.mock("@/features/map/use-map-drawing", async (actual) => {
+	const { useMapDrawing } =
+		await actual<typeof import("@/features/map/use-map-drawing")>();
+	return {
+		useMapDrawing: (...args: Parameters<typeof useMapDrawing>) => {
+			if (drawing.broken) throw new TypeError("clustering broke");
+			return useMapDrawing(...args);
+		},
+	};
+});
 
 const MAP = networkMap({
 	buses: [
@@ -261,45 +277,48 @@ test("a column's help opens inside Full view", async () => {
 	expect(dialog).toContainElement(card as HTMLElement);
 });
 
+test("the Map's table filters a column from its header, as the Components grid does", async () => {
+	// Arrange
+	await openSplit();
+
+	// Act
+	act(() => tab(/^Lines/).click());
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Filter bus0" }),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.headerFilterButton("bus0")),
+	).toBeNull();
+});
+
 test("a column's filter opens inside Full view, where Esc closes only the filter and returns to its header", async () => {
 	// Arrange
-	// jsdom has no checkVisibility, and AG Grid's fallback, an offsetParent, is always
-	// null there, so it would take the header for hidden and return focus nowhere.
-	Object.defineProperty(HTMLElement.prototype, "checkVisibility", {
-		configurable: true,
-		value: () => true,
-	});
-	onTestFinished(() => {
-		Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
-	});
 	await openSplit();
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
 	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
-	// jsdom applies no Tailwind, and AG Grid places a popup against a positioned parent.
-	dialog.style.position = "fixed";
 	await within(dialog).findByRole("grid", { name: "Buses" });
-	const button = await screen.findByTestId(
-		gridTestId.headerFilterButton("v_nom"),
-	);
+	const button = await within(dialog).findByRole("button", {
+		name: "Filter v_nom",
+	});
 	// The panels' resize handle takes every pointerdown in jsdom, where everything
 	// measures at 0,0.
 	act(() => button.click());
-	const input = await screen.findByTestId(
-		gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
-	);
-	const hosted = dialog.contains(input);
-	act(() => input.focus());
+	const popover = await screen.findByRole("dialog", { name: "Filter v_nom" });
+	const hosted = dialog.contains(popover);
 
 	// Act
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
 	expect(hosted).toBe(true);
-	await waitFor(() => expect(input).not.toBeInTheDocument());
+	await waitFor(() => expect(popover).not.toBeInTheDocument());
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBe(dialog);
-	expect(document.activeElement?.closest(".ag-header-cell")).toHaveAttribute(
-		"col-id",
-		"v_nom",
+	await waitFor(() =>
+		expect(document.activeElement).toBe(
+			within(dialog).getByRole("button", { name: "Filter v_nom" }),
+		),
 	);
 });
 
@@ -366,8 +385,11 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 	expect(await screen.findByText("kV")).toBeInTheDocument();
 	expect(within(grid).queryByText("marginal_price")).not.toBeInTheDocument();
 	expect(
-		listed.map((url) => [url.pathname.split("/").at(-1), url.search]),
-	).toContainEqual(["buses", "?version=v2"]);
+		listed.map((url) => [
+			url.pathname.split("/").at(-1),
+			url.searchParams.get("version"),
+		]),
+	).toContainEqual(["buses", "v2"]);
 });
 
 test("a tab in Map view opens Split on that type", async () => {
@@ -502,6 +524,23 @@ test("a generator's name flies the map to its bus", async () => {
 	);
 });
 
+test("a double-click on a placed row's name flies the map once and opens its editor", async () => {
+	// Arrange
+	await openSplit();
+	await userEvent.click(tab(/^Generators/));
+
+	// Act
+	await userEvent.dblClick(
+		within(await row("Generators", "wind")).getByRole("button", {
+			name: "wind",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveFocus();
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalledOnce();
+});
+
 const rightClickName = async (rowElement: HTMLElement) => {
 	await userEvent.pointer({
 		keys: "[MouseRight]",
@@ -523,7 +562,7 @@ test("a row's right-click menu opens its inspector form, and reads Close inspect
 
 	// Assert
 	expect(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		await screen.findByRole("form", { name: "North" }),
 	).toBeInTheDocument();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 	const capital = await menuOf("Capital");
@@ -554,7 +593,9 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		(await menuOf()).getByRole("menuitem", { name: "Edit…" }),
 	);
 	const aside = within(
-		await screen.findByRole("complementary", { name: "Edit North" }),
+		(await screen.findByRole("form", { name: "North" })).closest(
+			"aside",
+		) as HTMLElement,
 	);
 	const voltage = await aside.findByRole("textbox", { name: /^v_nom$/ });
 	await userEvent.clear(voltage);
@@ -570,7 +611,7 @@ test("Close inspector from the row's menu asks Discard your input? while the for
 		await screen.findByRole("dialog", { name: "Discard your input?" }),
 	).toBeVisible();
 	expect(
-		screen.getByRole("complementary", { name: "Edit North", hidden: true }),
+		screen.getByRole("form", { name: "North", hidden: true }),
 	).toBeInTheDocument();
 
 	// Act
@@ -603,7 +644,9 @@ test("Map | Split carries across networks and versions", async () => {
 	await screen.findByRole("grid", { name: "Buses" });
 
 	// Act
-	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
+	await act(async () =>
+		router.navigate({ href: "/projects/gb/networks/other/map" }),
+	);
 
 	// Assert
 	expect(
@@ -611,13 +654,15 @@ test("Map | Split carries across networks and versions", async () => {
 	).toBeInTheDocument();
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v1/map` }),
+	);
 
 	// Assert
 	expect(
 		await screen.findByRole("grid", { name: "Buses" }),
 	).toBeInTheDocument();
-	expect(listed.map((url) => url.search)).toContain("?version=v1");
+	expect(listed.map((url) => url.searchParams.get("version"))).toContain("v1");
 });
 
 test("a selection carried between the current map and a version's scrolls the new table to its row", async () => {
@@ -628,7 +673,7 @@ test("a selection carried between the current map and a version's scrolls the ne
 	let scrolled = watchScroll();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: `${NETWORK}/versions/v1/map?selected=buses/South`,
 		}),
@@ -636,14 +681,16 @@ test("a selection carried between the current map and a version's scrolls the ne
 
 	// Assert
 	await waitFor(() =>
-		expect(listed.map((url) => url.search)).toContain("?version=v1"),
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v1",
+		),
 	);
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
 
 	// Act
 	scrolled = watchScroll();
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/map?selected=buses/South` }),
 	);
 
@@ -658,7 +705,7 @@ test("Split chosen in an earlier visit opens as Split", async () => {
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 400 }, version: 0 }),
 	);
-	await act(() => useMapLayout.persist.rehydrate());
+	await act(async () => useMapLayout.persist.rehydrate());
 
 	// Act
 	await openMap();
@@ -824,7 +871,7 @@ test("Back moves the table to the earlier selection's tab", async () => {
 	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	await waitFor(() =>
@@ -839,7 +886,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 260 }, version: 0 }),
 	);
-	await act(() => useMapLayout.persist.rehydrate());
+	await act(async () => useMapLayout.persist.rehydrate());
 	const scrolled = watchScroll();
 
 	// Act
@@ -852,9 +899,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 	expect(line).toHaveAttribute("aria-selected", "true");
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1] ?? 0);
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
-	expect(
-		await screen.findByRole("complementary", { name: "Edit n-c" }),
-	).toBeVisible();
+	expect(await screen.findByRole("form", { name: "n-c" })).toBeVisible();
 });
 
 test("a tab chosen after a selection stays until the selection changes", async () => {
@@ -974,6 +1019,172 @@ test("the row menu opens from the keyboard, from the name cell", async () => {
 	).toBeInTheDocument();
 });
 
+test("a column choice holding no input of its own, as Results picked on the Components grid stores, leaves the table its default columns", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+
+	// Act
+	await openSplit();
+
+	// Assert
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	expect(
+		await within(grid).findByRole("columnheader", { name: /^v_nom/ }),
+	).toBeInTheDocument();
+	expect(localStorage.getItem(key)).toBe(JSON.stringify(["marginal_price"]));
+});
+
+test("a Link's choice from Results on the Components grid, its buses and an output, leaves the table its default columns", async () => {
+	// Arrange
+	const toBus = {
+		kind: "component" as const,
+		component_types: ["Bus"],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	};
+	serveNetwork({
+		fields: {
+			...FIELDS,
+			links: [
+				...(FIELDS.links ?? []).map((each) =>
+					each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+				),
+				field("p0", { is_output: true, group: "results" }),
+			],
+		},
+		rows: ROWS,
+		ports: { links: [{ ...BUS_PORTS, references: toBus }] },
+	});
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "p0"]),
+	);
+	await openSplit();
+
+	// Act
+	await userEvent.click(tab(/^Links/));
+
+	// Assert
+	const links = await screen.findByRole("grid", { name: "Links" });
+	expect(
+		await within(links).findByRole("columnheader", { name: /^p_nom/ }),
+	).toBeInTheDocument();
+});
+
+test("on an earlier version, a Link's choice from Results leaves the table its default columns while the framework's types are read", async () => {
+	// Arrange
+	const toBus = {
+		kind: "component" as const,
+		component_types: ["Bus"],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	};
+	serveNetwork({
+		fields: {
+			...FIELDS,
+			links: [
+				...(FIELDS.links ?? []).map((each) =>
+					each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+				),
+				field("p0", { is_output: true, group: "results" }),
+			],
+		},
+		rows: ROWS,
+		ports: { links: [{ ...BUS_PORTS, references: toBus }] },
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
+	);
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "p0"]),
+	);
+	await openSplit(`${NETWORK}/versions/v1/map`);
+
+	// Act
+	await userEvent.click(tab(/^Links/));
+
+	// Assert
+	const links = await screen.findByRole("grid", { name: "Links" });
+	expect(
+		await within(links).findByRole("columnheader", { name: /^p_nom/ }),
+	).toBeInTheDocument();
+});
+
+test("unticking every column the table lists leaves it without them", async () => {
+	// Arrange
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	const header = (name: RegExp) =>
+		within(grid).queryByRole("columnheader", { name });
+	await waitFor(() => expect(header(/^v_nom/)).toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show v_nom" }),
+	);
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show x" }));
+
+	// Assert
+	await waitFor(() => expect(header(/^v_nom/)).not.toBeInTheDocument());
+	expect(header(/^x/)).not.toBeInTheDocument();
+});
+
+test("a column toggled on the table's defaults keeps the outputs the Components grid's choice names", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	await within(grid).findByRole("columnheader", { name: /^x/ });
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show x" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(grid).queryByRole("columnheader", { name: /^x/ }),
+		).not.toBeInTheDocument(),
+	);
+	expect(new Set(JSON.parse(localStorage.getItem(key) ?? "[]"))).toEqual(
+		new Set(["v_nom", "marginal_price"]),
+	);
+});
+
+test("unticking every column the table lists over the Components grid's Results choice leaves the table without them", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	const header = (name: RegExp) =>
+		within(grid).queryByRole("columnheader", { name });
+	await waitFor(() => expect(header(/^x/)).toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show x" }),
+	);
+	await waitFor(() => expect(header(/^x/)).not.toBeInTheDocument());
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show v_nom" }));
+
+	// Assert
+	await waitFor(() => expect(header(/^v_nom/)).not.toBeInTheDocument());
+	expect(header(/^x/)).not.toBeInTheDocument();
+	expect(JSON.parse(localStorage.getItem(key) ?? "")).toEqual([]);
+});
+
 test("Columns hides and shows a column", async () => {
 	// Arrange
 	await openSplit();
@@ -983,7 +1194,7 @@ test("Columns hides and shows a column", async () => {
 	await waitFor(() => expect(vNom()).toBeInTheDocument());
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	await userEvent.click(
 		await screen.findByRole("checkbox", { name: "Show v_nom" }),
 	);
@@ -1055,7 +1266,7 @@ test("a reveal waiting for its tab's rows is dropped when Back clears the select
 	const scrolled = watchScroll();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 	await waitFor(() => expect(router.state.location.search).toEqual({}));
 	release();
 
@@ -1136,7 +1347,7 @@ test("a type's rows wait for its columns", async () => {
 
 	// Act
 	await userEvent.click(tab(/^Lines/));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(screen.queryByText("n-c")).not.toBeInTheDocument();
@@ -1327,7 +1538,7 @@ test("a filter on a bus the next version drops is gone", async () => {
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1352,7 +1563,7 @@ test("the chip holds a long bus name in full for assistive technology", async ()
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
-test("an empty tab under the filter keeps its headers with Add a row under them", async () => {
+test("an empty tab under the filter keeps its headers with Add a load under them", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1365,7 +1576,9 @@ test("an empty tab under the filter keeps its headers with Add a row under them"
 	expect(
 		await table.findByRole("columnheader", { name: /^name/ }),
 	).toBeVisible();
-	expect(await table.findByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(
+		await table.findByRole("button", { name: "Add a load" }),
+	).toBeVisible();
 	expect(table.queryByText(/^No /)).toBeNull();
 });
 
@@ -1412,7 +1625,7 @@ test("Back to a selection outside the filter clears it", async () => {
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
 	);
-	await act(() => useInspector.getState().close());
+	await act(async () => useInspector.getState().close());
 	await showNorthInTable();
 	click("buses", named("buses", "North"));
 	await waitFor(() =>
@@ -1421,7 +1634,7 @@ test("Back to a selection outside the filter clears it", async () => {
 	expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	await waitFor(() =>
@@ -1460,7 +1673,7 @@ test("a filter dropped with its bus does not come back with it", async () => {
 	await showNorthInTable();
 	const moveTo = async (version: string) => {
 		current = version;
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -1513,20 +1726,22 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 		`${NETWORK}/versions/v1/map?selected=buses/South`,
 	);
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: `${NETWORK}/versions/v3/map?selected=buses/North`,
 		}),
 	);
 	await waitFor(() =>
-		expect(listed.map((url) => url.search)).toContain("?version=v3"),
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v3",
+		),
 	);
 	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
 	const outgoing = screen.getByRole("region", { name: "Component table" });
 	watchScroll();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	const scrolled = (table: HTMLElement) =>
@@ -1579,8 +1794,7 @@ describe("the draft", () => {
 			series: {},
 		});
 
-	const cell = (name: string, column: string) =>
-		screen.findByTestId(gridTestId.cell(name, column));
+	const cell = findCellOf;
 
 	test("the Split table shows a drafted value, marked as changed", async () => {
 		// Arrange
@@ -1619,7 +1833,7 @@ describe("the draft", () => {
 		await userEvent.type(input, "900{Enter}");
 
 		// Assert
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			await storedInIndexedDb(
 				"conductor",
@@ -1669,7 +1883,7 @@ describe("the draft", () => {
 			series: {},
 		});
 		await openSplit();
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		await userEvent.click(tab(/^Lines/));
 		const power = await cell("n-c", "s_nom");
 
@@ -1678,7 +1892,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(screen.queryByRole("textbox")).toBeNull();
-		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	});
 
 	test("a value edited in Full view is saved from its bar", async () => {
@@ -1693,7 +1907,7 @@ describe("the draft", () => {
 		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
 		await userEvent.clear(input);
 		await userEvent.type(input, "900{Enter}");
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 
 		// Act
 		await userEvent.click(
@@ -1779,7 +1993,7 @@ describe("the draft", () => {
 
 		// Act
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -1803,7 +2017,7 @@ describe("the draft", () => {
 		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
 		await userEvent.clear(input);
 		await userEvent.type(input, `${value}{Enter}`);
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 	};
 
 	test("⌘S in Full view opens Save a new version", async () => {
@@ -1890,11 +2104,11 @@ describe("the draft", () => {
 
 		// Assert
 		const band = await within(dialog).findByRole("region", {
-			name: "Stale draft",
+			name: "Draft behind",
 		});
 		expect(within(band).getByRole("button", { name: "Discard" })).toBeVisible();
 		expect(
-			within(band).getByRole("button", { name: /^Re-apply/ }),
+			within(band).getByRole("button", { name: /^Move changes to/ }),
 		).toBeVisible();
 	});
 
@@ -2001,6 +2215,64 @@ describe("the draft", () => {
 			await panel.findByText("Added in the draft; edit it in Components"),
 		).toBeVisible();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	const CREATED_G9 = {
+		op: "create",
+		type: "generators",
+		name: "G9",
+		id: "c9",
+		body: { bus: "North", p_nom: 50 },
+	};
+
+	test("a link to a row the draft adds selects that row", async () => {
+		// Arrange
+		seed([CREATED_G9]);
+
+		// Act
+		await openSplit(`${NETWORK}/map?selected=generators%2FG9`);
+
+		// Assert
+		expect(await row("Generators", /^G9/)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+	});
+
+	test("a link to a row the draft adds below the table's rows scrolls to it", async () => {
+		// Arrange
+		seed(
+			Array.from({ length: 20 }, (_, at) => ({
+				...CREATED_G9,
+				name: `G${10 + at}`,
+				id: `c${10 + at}`,
+			})),
+		);
+		const scrolled = watchScroll();
+
+		// Act
+		await openSplit(`${NETWORK}/map?selected=generators%2FG29`);
+
+		// Assert
+		expect(await row("Generators", /^G29/)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+	});
+
+	test("a click on the name of a row the draft adds selects that row", async () => {
+		// Arrange
+		seed([CREATED_G9]);
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		const added = await row("Generators", /^G9/);
+
+		// Act
+		await userEvent.click(within(added).getByRole("button", { name: "G9" }));
+
+		// Assert
+		await waitFor(() => expect(added).toHaveAttribute("aria-selected", "true"));
 	});
 
 	test("a bus filter shows the rows at that bus with their draft values, added rows among them", async () => {
@@ -2141,9 +2413,7 @@ describe("the draft", () => {
 		);
 
 		// Assert
-		expect(
-			await screen.findByRole("complementary", { name: "Edit n-c2" }),
-		).toBeVisible();
+		expect(await screen.findByRole("form", { name: "n-c2" })).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 
@@ -2204,10 +2474,10 @@ describe("the draft", () => {
 		await cell("wind", "name");
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 		// Assert
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			await storedInIndexedDb(
 				"conductor",
@@ -2220,6 +2490,35 @@ describe("the draft", () => {
 		await waitFor(async () =>
 			expect(await cell("New generator 1", "name")).toHaveFocus(),
 		);
+	});
+
+	test("the toolbar's Add adds a row, whose name the grid then renames", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		await userEvent.dblClick(await cell("New generator 1", "name"));
+		const editor = await screen.findByRole("textbox", { name: "Name" });
+
+		// Act
+		await userEvent.clear(editor);
+		await userEvent.type(editor, "Coast{Enter}");
+
+		// Assert
+		expect(await cell("Coast", "name")).toBeInTheDocument();
+		await act(async () => draftsSettled());
+		expect(
+			JSON.stringify(
+				await storedInIndexedDb(
+					"conductor",
+					DRAFT_STORE,
+					draftKey("gb", "zonal"),
+				),
+			),
+		).toContain('"Coast"');
 	});
 
 	test("Add a row under a bus filter clears the filter so the new row shows", async () => {
@@ -2236,7 +2535,7 @@ describe("the draft", () => {
 		expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Add an? / }));
 
 		// Assert
 		expect(await cell("New generator 1", "name")).toBeInTheDocument();
@@ -2255,12 +2554,27 @@ describe("the draft", () => {
 		await cell("wind", "name");
 
 		// Assert
-		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	});
 
 	test("an earlier version's table edits nothing", async () => {
 		// Arrange
 		await openSplit(`${NETWORK}/versions/v1/map`);
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+
+		// Act
+		await userEvent.dblClick(power);
+
+		// Assert
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("a reader's table edits nothing", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await openSplit();
+		await screen.findByText("Editing in another tab");
 		await userEvent.click(tab(/^Lines/));
 		const power = await cell("n-c", "s_nom");
 
@@ -2414,7 +2728,7 @@ describe("the draft", () => {
 		act(() => {
 			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
 		});
-		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 		// Assert
 		expect(
@@ -2451,4 +2765,83 @@ test("an earlier version's table shows its rows when the framework's types canno
 		await screen.findByTestId(gridTestId.cell("n-c", "s_nom")),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a throw in the map's drawing stays in the map, and the table still works", async () => {
+	// Arrange
+	drawing.broken = true;
+	onTestFinished(() => {
+		drawing.broken = false;
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"The map could not be drawn",
+	);
+	await userEvent.click(tab(/^Buses/));
+	expect(await screen.findByRole("grid", { name: "Buses" })).toBeVisible();
+});
+
+// Usage events
+
+const toggles = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "panel_toggled");
+
+test("the Map | Split switch sends panel_toggled for the map's table", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openMap();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Split" }));
+	await screen.findByRole("grid", { name: "Buses" });
+	await userEvent.click(screen.getByRole("button", { name: "Map" }));
+
+	// Assert
+	expect(toggles(track)).toEqual([
+		["panel_toggled", { panel: "map_table", open: "yes" }],
+		["panel_toggled", { panel: "map_table", open: "no" }],
+	]);
+});
+
+test("the table's Close table and Show table send panel_toggled", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSplit();
+	await screen.findByRole("grid", { name: "Buses" });
+	track.mockClear();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Close table" }));
+	await userEvent.click(screen.getByRole("button", { name: "Show table" }));
+
+	// Assert
+	expect(toggles(track)).toEqual([
+		["panel_toggled", { panel: "map_table", open: "no" }],
+		["panel_toggled", { panel: "map_table", open: "yes" }],
+	]);
+});
+
+test("Show in table sends map_filtered", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openMap();
+	rightClick("buses", named("buses", "North"));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByRole("grid", { name: "Buses" })).toBeVisible();
+	expect(
+		track.mock.calls.filter(([event]) => event === "map_filtered"),
+	).toEqual([["map_filtered"]]);
+	expect(toggles(track)).toEqual([]);
 });

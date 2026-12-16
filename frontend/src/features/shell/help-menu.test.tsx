@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { renderWithRouter, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const MAP = "/projects/Aurelia/networks/High%20wind%202030/map";
 const open = vi.fn();
@@ -44,7 +45,7 @@ afterEach(() => {
 async function openForm(location: string, kind: string) {
 	await renderWithRouter({ initialLocation: location });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Help and feedback" }),
+		await screen.findByRole("button", { name: "Feedback" }),
 	);
 	await userEvent.click(await screen.findByRole("button", { name: kind }));
 }
@@ -64,7 +65,7 @@ test("Report a bug opens a labelled issue naming the route pattern, not the proj
 	const url = await send("Report a bug", "The map is blank");
 
 	// Assert
-	expect(url.pathname).toBe("/transition-zero/tz-ps-composer/issues/new");
+	expect(url.pathname).toBe("/transition-zero/tz-ps-conductor/issues/new");
 	expect(url.searchParams.get("title")).toBe("The map is blank");
 	expect(url.searchParams.get("labels")).toBe("type:bug");
 	const body = url.searchParams.get("body") ?? "";
@@ -97,7 +98,7 @@ test("Suggest an idea opens a discussion in the ideas category", async () => {
 	const url = await send("Suggest an idea", "Compare two runs");
 
 	// Assert
-	expect(url.pathname).toBe("/transition-zero/tz-ps-composer/discussions/new");
+	expect(url.pathname).toBe("/transition-zero/tz-ps-conductor/discussions/new");
 	expect(url.searchParams.get("category")).toBe("ideas");
 	expect(url.searchParams.get("title")).toBe("Compare two runs");
 });
@@ -129,20 +130,30 @@ test("Back returns from a form to the menu", async () => {
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
-test("Documentation links to the wiki in a new tab", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: "/" });
+test.each([
+	["Report a bug", [], { kind: "bug" }],
+	["Suggest an idea", [], { kind: "idea" }],
+	["Send feedback", [], { kind: "feedback", rating: "none" }],
+	["Send feedback", ["Like"], { kind: "feedback", rating: "like" }],
+	[
+		"Send feedback",
+		["Like", "Dislike"],
+		{ kind: "feedback", rating: "dislike" },
+	],
+])(
+	"%s rated %j sends feedback_opened with %j on Open on GitHub",
+	async (kind, ratings, properties) => {
+		// Arrange
+		const track = startUserpilot();
+		await openForm("/", kind);
+		for (const rating of ratings)
+			await userEvent.click(screen.getByRole("button", { name: rating }));
+		expect(track).not.toHaveBeenCalled();
 
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Help and feedback" }),
-	);
+		// Act
+		await send(kind, "Some words");
 
-	// Assert
-	const link = await screen.findByRole("link", { name: "Documentation" });
-	expect(link).toHaveAttribute(
-		"href",
-		"https://github.com/transition-zero/tz-ps-conductor/wiki",
-	);
-	expect(link).toHaveAttribute("target", "_blank");
-});
+		// Assert
+		expect(track.mock.calls).toEqual([["feedback_opened", properties]]);
+	},
+);

@@ -14,23 +14,20 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from tz_ps_models import ProjectAlias
 
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
-    SERIES_DIRECTORY,
     build_network_record_path,
     build_project_aliases_path,
     build_project_record_path,
     build_rename_intent_path,
-    build_run_values_path,
-    build_series_directory,
     list_network_record_paths,
     list_rename_intent_paths,
     record_lock,
     record_lock_if_present,
+    rename_views_if_present,
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
-    SERIES_KEY,
     StoredNetwork,
-    find_run_values_name,
+    rename_record_sidecars,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError
 
@@ -135,17 +132,8 @@ def move_network(root: Path, old_path: Path, payload: dict[str, Any], new_projec
     which holds its lock file, because Windows cannot rename it."""
     document = payload["network"]
     new_path = build_network_record_path(root, new_project, document["name"])
-    series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
-    source = build_series_directory(old_path, series)
-    new_path.parent.mkdir(parents=True, exist_ok=True)
-    if source.is_dir():
-        os.replace(source, build_series_directory(new_path, series))
-    run_values = find_run_values_name(payload)
-    if run_values is not None and build_run_values_path(old_path, run_values).is_file():
-        os.replace(
-            build_run_values_path(old_path, run_values),
-            build_run_values_path(new_path, run_values),
-        )
+    rename_record_sidecars(old_path, new_path, payload)
+    rename_views_if_present(old_path, new_path)
     held = old_path.stat()
     moved = {**payload, "network": {**document, "project_name": new_project}}
     write_atomically(old_path, json.dumps(moved, indent=2) + "\n")

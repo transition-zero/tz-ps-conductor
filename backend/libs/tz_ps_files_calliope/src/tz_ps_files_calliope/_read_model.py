@@ -5,12 +5,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Any
 
 import pandas as pd
 import xarray as xr
 from tz_ps_calliope import ReadModel
-from tz_ps_calliope.conductor_attribute import CONDUCTOR_ATTRIBUTE
+from tz_ps_calliope.conductor_attribute import (
+    CONDUCTOR_ATTRIBUTE,
+    build_attribute_without_constraints,
+    has_constraints,
+)
 from tz_ps_calliope.math_yaml import hash_math_content
 from tz_ps_calliope.registry import Dtype, EntryKind, load_registry, read_registry_version
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, GLOBAL_NAME
@@ -41,12 +45,6 @@ def listify(value: Any) -> list[Any]:
     return list(value)
 
 
-# A file exported before the rename applies its constraints under this name. Its attribute
-# is no longer read, so the maths and its lookups are left out as well; kept, they would
-# apply on every solve as maths the user cannot see as constraints.
-_OLD_CONSTRAINTS_MATH_NAME: Final = "composer_constraints"
-
-
 def _read_mapping(parent: Mapping[str, Any], key: str, path: str) -> Mapping[str, Any]:
     """The mapping ``parent`` holds under ``key``, empty when it holds nothing."""
     value = parent.get(key)
@@ -71,12 +69,10 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     elif conductor is not None and not applies_constraints_math:
         # The attribute outlives an edit that removes the maths, and the constraints it holds
         # are then not the ones the file solves under.
-        _log_conductor_attribute_left_out()
-        conductor = None
-    if _OLD_CONSTRAINTS_MATH_NAME in math:
-        _log_old_constraints_math_left_out()
-    for name in (CONSTRAINTS_MATH_NAME, _OLD_CONSTRAINTS_MATH_NAME):
-        inputs = _remove_constraint_lookups(inputs, math, name)
+        if has_constraints(conductor):
+            _log_constraints_left_out()
+        conductor = build_attribute_without_constraints(conductor)
+    inputs = _remove_constraint_lookups(inputs, math)
     applied = _build_math(init, math)
     custom = _list_custom_inputs(applied)
     validate_inputs(inputs, custom.keys())
@@ -101,7 +97,7 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     return read
 
 
-def _log_conductor_attribute_left_out() -> None:
+def _log_constraints_left_out() -> None:
     logger.warning(
         "The file holds the `%s` attribute but no `%s` maths, so its constraints are left out.",
         CONDUCTOR_ATTRIBUTE,
@@ -120,20 +116,9 @@ def _log_constraints_math_left_out() -> None:
     )
 
 
-def _log_old_constraints_math_left_out() -> None:
-    logger.warning(
-        "The file holds the `%s` maths of a build from before Composer was renamed "
-        "Conductor, so the maths and its constraints are left out.",
-        _OLD_CONSTRAINTS_MATH_NAME,
-        extra=NetworkFileWarning.build_log_extra("constraints"),
-    )
-
-
-def _remove_constraint_lookups(
-    inputs: xr.Dataset, files: Mapping[str, Any], name: str
-) -> xr.Dataset:
-    path = f"math.init.{name}"
-    maths = _read_mapping(files, name, path)
+def _remove_constraint_lookups(inputs: xr.Dataset, files: Mapping[str, Any]) -> xr.Dataset:
+    path = f"math.init.{CONSTRAINTS_MATH_NAME}"
+    maths = _read_mapping(files, CONSTRAINTS_MATH_NAME, path)
     declared = _read_mapping(maths, "lookups", f"{path}.lookups")
     return inputs.drop_vars([name for name in inputs.data_vars if name in declared])
 
@@ -251,7 +236,7 @@ def _build_math(
     built_in = load_registry().math_files
     applied: dict[str, Mapping[str, Any] | None] = {}
     for name in listify(init.get("extra_math")):
-        if name in (CONSTRAINTS_MATH_NAME, _OLD_CONSTRAINTS_MATH_NAME):
+        if name == CONSTRAINTS_MATH_NAME:
             continue
         content = _read_math_file(files, name)
         is_pinned = name in built_in and _is_pinned(name, content)

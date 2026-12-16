@@ -37,6 +37,7 @@ import {
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
 import { ON_MAC } from "@/features/drafts/constants";
+import { EXPRESSION_LANGUAGE_URL } from "@/features/expressions/constants";
 import { ExpressionProblems } from "@/features/expressions/expression-problems";
 import {
 	type ExpressionPreviewSource,
@@ -60,10 +61,10 @@ import { useDebounced } from "@/hooks/use-debounced";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
 
-/** The network an expression is written for: its framework names what completes, and its rows the values. */
+/** The network an expression is written for: its framework names what completes, its rows the values, and its timesteps how long a rolling window lasts. */
 export type ExpressionNetwork = Pick<
 	Network,
-	"project" | "name" | "framework" | "version_id"
+	"project" | "name" | "framework" | "version_id" | "timesteps"
 >;
 
 export interface ExpressionCheck {
@@ -114,6 +115,10 @@ export type ExpressionEditorProps = {
 	check?: ExpressionCheck;
 	/** What "Matches" previews a reference with; none hides it. */
 	preview?: ExpressionPreviewSource;
+	/** Set where the form around the box refuses its text, beside what the check finds. */
+	invalid?: boolean;
+	/** The id of the form's own reason for refusing it, read with the box. */
+	describedBy?: string;
 	ref?: Ref<HTMLTextAreaElement>;
 } & (
 	| { readOnly?: false; onChange: (value: string) => void }
@@ -135,6 +140,8 @@ export function ExpressionEditor({
 	check,
 	preview,
 	readOnly = false,
+	invalid: refused = false,
+	describedBy,
 	ref,
 }: ExpressionEditorProps) {
 	const { t } = useLingui();
@@ -183,7 +190,8 @@ export function ExpressionEditor({
 		[value, problems],
 	);
 	const invalid =
-		problems?.some(({ severity }) => severity === "error") ?? false;
+		refused ||
+		(problems?.some(({ severity }) => severity === "error") ?? false);
 	// The marks follow every keystroke; the status speaks only once the text holds still.
 	// Every edit restarts the quiet, even one that brings back the text before it.
 	const [edit, setEdit] = useState({ value, revision: 0 });
@@ -271,6 +279,20 @@ export function ExpressionEditor({
 			setCursor(at + 1);
 			return true;
 		}
+		if (
+			event.key === " " &&
+			afterIn(value, at) &&
+			!WORD.test(value[at] ?? "") &&
+			!/^\s*\(/u.test(value.slice(at))
+		) {
+			event.preventDefault();
+			write(at, at, " ()", `${value.slice(0, at)} ()${value.slice(at)}`);
+			pendingCursor.current = at + 2;
+			setCursor(at + 2);
+			setChosen(undefined);
+			setOpen(true);
+			return true;
+		}
 		const closer = PAIRS[event.key];
 		const before = value[at - 1] ?? "";
 		const after = value[at] ?? "";
@@ -346,7 +368,7 @@ export function ExpressionEditor({
 			htmlFor={id}
 			required={required}
 			invalid={invalid}
-			end={
+			help={
 				<FieldHelp
 					label={label}
 					description={[
@@ -356,6 +378,10 @@ export function ExpressionEditor({
 					]
 						.filter(Boolean)
 						.join(" ")}
+					link={{
+						href: EXPRESSION_LANGUAGE_URL,
+						text: t`The expression language`,
+					}}
 				/>
 			}
 			below={
@@ -386,7 +412,12 @@ export function ExpressionEditor({
 					spellCheck={false}
 					autoComplete="off"
 					aria-required={required}
-					aria-describedby={`${id}-check ${id}-cursor ${id}-matches`}
+					aria-describedby={[
+						describedBy,
+						`${id}-check ${id}-cursor ${id}-matches`,
+					]
+						.filter(Boolean)
+						.join(" ")}
 					{...(!readOnly && {
 						"aria-autocomplete": "list",
 						"aria-controls": showing ? listId : undefined,
@@ -602,6 +633,26 @@ function decoded(completion: Completion | undefined): Completion | undefined {
 		return completion;
 	}
 	return { ...completion, typed: completion.typed.replace(/\\(.)/gu, "$1") };
+}
+
+// Whether the caret sits right after a filter's `in` or `not in`, whose list takes
+// brackets. `in` also lexes as IN where it is a name (`].in`) or a value (`= in`); only
+// after a key is it the keyword.
+function afterIn(text: string, cursor: number): boolean {
+	const before = text.slice(0, cursor);
+	const tokens = tokenStream(before)
+		.getTokens()
+		.filter(
+			({ type }) =>
+				type !== ExpressionParser.EOF && type !== ExpressionParser.WS,
+		);
+	const last = tokens.at(-1);
+	const negated = tokens.at(-2)?.type === ExpressionParser.NOT;
+	return (
+		last?.type === ExpressionParser.IN &&
+		last.stop === [...before].length - 1 &&
+		tokens.at(negated ? -3 : -2)?.type === ExpressionParser.WORD
+	);
 }
 
 // The quoted value the caret is inside, if any, and whether it sits on its closing quote.

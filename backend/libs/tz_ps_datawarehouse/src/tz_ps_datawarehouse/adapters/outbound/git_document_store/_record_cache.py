@@ -45,6 +45,13 @@ class RecordCache:
                 _, evicted = self._held.popitem(last=False)
                 self._held_labels -= len(evicted.timesteps)
 
+    def discard_record(self, commit_sha: str) -> None:
+        """Every held record of that commit, for a write that changed what a read of it
+        answers without making a version of its own."""
+        with self._lock:
+            for key in [held for held in self._held if held[0] == commit_sha]:
+                self._held_labels -= len(self._held.pop(key).timesteps)
+
 
 def _build_unshared_record(record: NetworkRecord) -> NetworkRecord:
     """A frozen record still holds two dicts, so each caller gets its own."""

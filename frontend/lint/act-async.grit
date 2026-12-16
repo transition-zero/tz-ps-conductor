@@ -1,0 +1,29 @@
+// What: an awaited act takes an async callback, and no test imports act from react.
+// Why: an awaited sync callback lets React flush after Testing Library unsets
+//   IS_REACT_ACT_ENVIRONMENT, and React logs "not configured to support act" for
+//   each update in that flush. Nothing fails, so CI stays green while the log fills.
+//   React's own act never sets the flag at all.
+// Fails: await act(() => vi.advanceTimersByTime(10));
+//   import { act } from "react";
+// Passes: await act(async () => vi.advanceTimersByTime(10));
+//   act(() => vi.advanceTimersByTime(10));
+//   import { act } from "@/test/render";
+// Scope: src/, set in biome.json
+
+language js
+
+or {
+	`await act($callback)` as $act where {
+		$callback <: JsArrowFunctionExpression(),
+		not $callback <: r"async\b[\s\S]*",
+		register_diagnostic(span=$act, message="Give an awaited act an async callback, so React flushes with the act flag still set.")
+	},
+	`import { $imports } from $source` where {
+		$source <: r"[\"']react[\"']",
+		$imports <: contains or {
+			JsShorthandNamedImportSpecifier(local_name=r"act"),
+			JsNamedImportSpecifier(name=r"act")
+		} as $act,
+		register_diagnostic(span=$act, message="Take act from @/test/render: React's own act never sets the act flag.")
+	}
+}

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,10 +13,12 @@ import numpy as np
 import pandas as pd
 import pypsa
 import pytest
-from tz_ps_models import ComponentModel
+from pydantic import ValidationError
+from tz_ps_models import ComponentModel, NetworkFileWarning
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
+from tz_ps_conductor.errors import SourceNameRefusedError
 from tz_ps_conductor.network import Network
 
 # Real PyPSA v1.3.0 standard type names, named once so a version rename is a
@@ -136,6 +140,47 @@ class TestImportPypsaNetwork:
         assert isinstance(network, Network)
         assert network.name == pypsa_n.name
         _validate_example_1(network, solved=True)
+
+
+class TestImportPypsaNetworkWithANameNoNetworkCanHold:
+    @pytest.mark.parametrize(
+        ("source_name", "reason"),
+        [
+            ("Scenario from https://example.org/paper", "may not contain /"),
+            ("why?", "may not contain ?"),
+            ("run #2", "may not contain #"),
+            ("", "name must be non-empty"),
+            (" padded", "has leading/trailing whitespace"),
+        ],
+    )
+    def test_the_error_names_the_reason_and_the_way_round_it(
+        self, source_name: str, reason: str
+    ) -> None:
+        with pytest.raises(SourceNameRefusedError) as refused:
+            Network.import_network(FRAMEWORK_NAME, pypsa.Network(name=source_name))
+
+        assert reason in str(refused.value)
+        assert "pass `name`" in str(refused.value)
+
+    def test_a_given_name_replaces_it(self) -> None:
+        imported = Network.import_network(FRAMEWORK_NAME, pypsa.Network(name="a/b"), name="study")
+
+        assert imported.name == "study"
+
+    def test_a_given_name_no_network_can_hold_is_refused_as_before(self) -> None:
+        with pytest.raises(ValidationError) as refused:
+            Network.import_network(FRAMEWORK_NAME, pypsa.Network(name="study"), name="a/b")
+
+        assert "may not contain /" in str(refused.value)
+
+    def test_a_file_with_such_a_name_is_refused_the_same_way(self, tmp_path: Path) -> None:
+        path = tmp_path / "study.nc"
+        pypsa.Network(name="a/b").export_to_netcdf(path)
+
+        with pytest.raises(SourceNameRefusedError, match="may not contain /"):
+            Network.load_network_file(FRAMEWORK_NAME, path)
+
+        assert Network.load_network_file(FRAMEWORK_NAME, path, name="study").name == "study"
 
 
 class TestImportPypsaNetworkUnsupportedComponentType:
@@ -403,3 +448,34 @@ class TestPypsaIsUnaffectedByValueKinds:
                 np.testing.assert_array_equal(
                     getattr(component, parameter.attribute), parameter.values
                 )
+
+
+def _list_file_warnings(caplog: pytest.LogCaptureFixture) -> list[NetworkFileWarning]:
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    return [warning for warning in found if warning is not None]
+
+
+def test_a_derived_value_the_pypsa_network_refuses_is_reported_and_left_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    network = pypsa.Network()
+    network.add("Bus", "zone")
+    network.add("Generator", "gas", bus="zone", p_nom=100.0)
+    network.meta = {
+        "conductor": {
+            "derived_values": [
+                {"name": "capacity", "expression": "sum(Generator.p_nom)"},
+                {"name": "broken", "expression": "Nope.p_nom"},
+            ]
+        }
+    }
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        imported = Network.import_network(FRAMEWORK_NAME, network)
+
+    # Assert
+    [warning] = _list_file_warnings(caplog)
+    assert warning.location == "derived_values.broken.expression"
+    assert [value.name for value in imported.derived_values] == ["capacity"]

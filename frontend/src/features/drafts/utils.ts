@@ -278,9 +278,7 @@ export function mapBatchProblem(
 }
 
 export type DraftPatch =
-	| { patch: SeriesPatch }
-	| { problems: string[] }
-	| { stale: true };
+	{ patch: SeriesPatch } | { problems: string[] } | { stale: true };
 
 /** Save sends no series of a component the draft deletes, itself or by a cascade. */
 export const seriesKept = (

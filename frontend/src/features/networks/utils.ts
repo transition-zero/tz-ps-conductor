@@ -1,4 +1,5 @@
 import { plural, t } from "@lingui/core/macro";
+import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type {
 	ComponentBody,
@@ -12,15 +13,75 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import type { NetworkSummaryStatus } from "@tz-ps-conductor/sdk/generated/model/networkSummaryStatus";
+import type { RunStatus } from "@tz-ps-conductor/sdk/generated/model/runStatus";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { nameInUse, nextNewName } from "@/features/forms/names";
-import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
+import { NETWORKS_PAGE_SIZE, SEEDED_AT } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import type { QueuedFile } from "@/features/networks/use-import-queue";
 import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { resetPath, updateListItems } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
+
+export function resetNetworkPath(
+	queryClient: QueryClient,
+	address: { project: string; name: string },
+) {
+	void resetPath(
+		queryClient,
+		getGetNetworkQueryKey(address.project, address.name)[0],
+	);
+}
+
+/**
+ * Answers the read the page that opens next makes, so that page waits on nothing.
+ * `resetNetworkPath` drops this seed, so call that first. The seed is stale, so the
+ * page reads the network again behind what it draws: an import carries the version it
+ * wrote, which a save in another tab leaves behind.
+ */
+/** Call this after a rename this tab made, before the caller invalidates. */
+export async function renameInLists(
+	queryClient: QueryClient,
+	{ project, from, to }: { project: string; from: string; to: string },
+) {
+	const paths = [
+		getListAllNetworksQueryKey()[0],
+		getListNetworksQueryKey(project)[0],
+	];
+	const write = () => {
+		for (const path of paths)
+			updateListItems<NetworkSummary>(queryClient, path, (item) =>
+				item.project === project && item.name === from
+					? { ...item, name: to }
+					: item,
+			);
+	};
+	// Write first: a cancel answers a read in flight with the state it finds, so a read
+	// cancelled after the write answers the new name instead of the old one.
+	write();
+	await Promise.all(
+		paths.map((path) => queryClient.cancelQueries({ queryKey: [path] })),
+	);
+	// Write again: a read the cancel is too late for holds the old name, and writes it
+	// after the first write.
+	write();
+}
+
+export function seedCachedNetwork(queryClient: QueryClient, network: Network) {
+	queryClient.setQueryData(
+		getGetNetworkQueryKey(network.project, network.name),
+		network,
+		{ updatedAt: SEEDED_AT },
+	);
+}
 
 export function networkOverviewQueryOptions(
 	project: string,
@@ -84,6 +145,17 @@ export function typeLabel(token: string): string {
 		globals: t`Globals`,
 	};
 	return known[token] ?? tokenLabel(token);
+}
+
+/** A component type's plural in lower case, as "generators", from the framework's types. */
+export function typePlural(
+	types: readonly ComponentTypeSummary[],
+	type: string,
+): string {
+	const token = types.find(
+		({ component_type }) => component_type === type,
+	)?.url_token;
+	return token ? typeNoun(token) : type.toLocaleLowerCase();
 }
 
 // One of a type, for a count of one; undefined for a type it does not know.
@@ -185,6 +257,10 @@ export function typeNoun(token: string): string {
 			message: "global constraints",
 			context: "a component type inside a sentence",
 		}),
+		custom_constraints: t({
+			message: "custom constraints",
+			context: "a component type inside a sentence",
+		}),
 		shapes: t({
 			message: "shapes",
 			context: "a component type inside a sentence",
@@ -267,6 +343,10 @@ export function typeNounOne(token: string): string | undefined {
 		}),
 		global_constraints: t({
 			message: "global constraint",
+			context: "a single component of a type, inside a sentence",
+		}),
+		custom_constraints: t({
+			message: "custom constraint",
 			context: "a single component of a type, inside a sentence",
 		}),
 		shapes: t({
@@ -405,8 +485,7 @@ export function buildPlace({
 }
 
 export type DialogRefusal =
-	| { stale: true; detail?: string }
-	| { stale: false; detail: string };
+	{ stale: true; detail?: string } | { stale: false; detail: string };
 
 export function isStale(error: unknown): boolean {
 	const type = problemOf(error)?.type;
@@ -531,18 +610,43 @@ export function calmColour(colour: string): string {
 		.join("")}`;
 }
 
-export const networkRow = (network: Network): NetworkSummary => ({
-	project: network.project,
-	name: network.name,
-	framework: network.framework,
-	created_at: network.created_at,
-	updated_at: network.updated_at,
-	version_id: network.version_id ?? "",
-	status: network.status ?? "not_run",
-	unfinished_run_status: null,
-	component_counts: network.component_counts ?? {},
-	snapshot_count: network.timesteps?.length ?? 0,
-});
+/**
+ * What a network's "Last solve" reads: its latest run's status where it has a run,
+ * otherwise what its current version holds. `results_without_a_run` is the one state
+ * neither carries a word for: the version holds results that no run we can show
+ * produced, as an import of a solved file leaves. A solve that ends infeasible or
+ * invalid records a failed run, and only the version says which of the two it was, so
+ * a failed run reads the version's word there.
+ */
+export type LastSolve =
+	RunStatus | NetworkSummaryStatus | "results_without_a_run";
+
+export const readLastSolve = (network: NetworkSummary): LastSolve => {
+	const run = network.latest_run_status;
+	if (run === null || run === undefined) {
+		return network.status === "succeeded"
+			? "results_without_a_run"
+			: network.status;
+	}
+	return run === "failed" &&
+		(network.status === "infeasible" || network.status === "invalid")
+		? network.status
+		: run;
+};
+
+/**
+ * Whether `readLastSolve` takes its word from the network's current version rather
+ * than from a run, so the version's `updated_at` is the time of what the word names.
+ * A run carries its own time, which a summary does not hold.
+ */
+export const isLastSolveOnTheVersion = (network: NetworkSummary): boolean => {
+	const run = network.latest_run_status;
+	if (run === null || run === undefined) return true;
+	return (
+		run === "failed" &&
+		(network.status === "infeasible" || network.status === "invalid")
+	);
+};
 
 /** Keeps the rows whose name contains `search` anywhere, in any case. */
 export function filterByName<T extends { name: string }>(

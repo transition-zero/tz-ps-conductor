@@ -168,6 +168,30 @@ def test_a_constant_parameter_on_an_output_attribute_is_not_exported() -> None:
     assert rows == {}
 
 
+def test_a_series_on_an_output_attribute_is_not_exported() -> None:
+    # Arrange
+    network = _build_two_node_network()
+    timesteps = list(network.model.timesteps)
+    frames = {
+        ("TechNode", "flow_out[carriers=power]"): pd.DataFrame(
+            {"ccgt@region1": [1.0, 2.0]}, index=timesteps
+        ),
+        ("TechNode", "source_use_max"): pd.DataFrame({"ccgt@region1": [3.0, 4.0]}, index=timesteps),
+    }
+
+    # Act
+    exported = build_model_definition(network.model, frames)
+
+    # Assert
+    exported_families = {
+        family
+        for name, table in exported.data_tables.items()
+        if name.startswith("series__")
+        for family in table.columns.get_level_values("inputs")
+    }
+    assert exported_families == {"source_use_max"}
+
+
 @pytest.mark.parametrize(
     "column",
     [

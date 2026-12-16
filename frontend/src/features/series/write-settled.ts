@@ -13,7 +13,7 @@ export function writeSettled(
 	network: string,
 	// Names the series a refused write must leave out of later Undo steps; none where it
 	// wrote components too, which clears them instead.
-	address: SeriesAddress | undefined,
+	address: SeriesAddress | readonly SeriesAddress[] | undefined,
 	run: (settle: (outcome: WriteOutcome) => void) => number | undefined,
 	// Keeps Undo where the write empties the draft, so the work it removed can come back.
 	keepEmptied = false,
@@ -32,7 +32,13 @@ export function writeSettled(
 						address === undefined
 							? undefined
 							: (laters, before, now) =>
-									withSeriesAs(laters, before, now, address),
+									(Array.isArray(address) ? address : [address]).reduce<
+										ReturnType<typeof withSeriesAs>
+									>(
+										(mended, at) =>
+											mended && withSeriesAs(mended, before, now, at),
+										[...laters],
+									),
 					);
 		};
 		useDraftUndo.getState().undoable(

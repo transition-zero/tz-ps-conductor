@@ -7,6 +7,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
+	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -21,7 +22,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import {
 	rememberUpload,
 	useImportTray,
@@ -29,6 +37,7 @@ import {
 import {
 	MISALIGNED_SERIES,
 	REFUSED_LINK_BUS,
+	SKIPPED_ROW,
 	UNREADABLE_WORDS,
 	UNSHOWN_ERROR,
 } from "@/test/import-messages";
@@ -74,6 +83,14 @@ function anImport(overrides: Partial<NetworkImport> = {}): NetworkImport {
 // The place in front of the server's words, as a client renders one message.
 const REFUSED_LINK_BUS_LINE = `Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`;
 const MISALIGNED_SERIES_LINE = `Generator p_max_pu: ${MISALIGNED_SERIES.message}`;
+
+function deferred() {
+	let settle: () => void = () => {};
+	const promise = new Promise<void>((resolve) => {
+		settle = resolve;
+	});
+	return { promise, settle };
+}
 
 function problem(status: number, slug: string, detail: string) {
 	return HttpResponse.json(
@@ -126,7 +143,7 @@ test("a running import shows in the top bar, and the popover names its step", as
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("SciGRID 2035")).toBeVisible();
 	expect(tray.getByText(/Saving components/)).toBeVisible();
-	expect(tray.getByText("into vn")).toBeVisible();
+	expect(tray.getByText(/· into vn$/)).toBeVisible();
 });
 
 test("Cancel cancels the import, drops it from the tray and sends network_imported as cancelled once", async () => {
@@ -147,7 +164,9 @@ test("Cancel cancels the import, drops it from the tray and sends network_import
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
-	expect(track).toHaveBeenCalledTimes(1);
+	expect(
+		track.mock.calls.filter(([event]) => event === "network_imported"),
+	).toHaveLength(1);
 	expect(track).toHaveBeenCalledWith("network_imported", {
 		framework: "calliope",
 		outcome: "cancelled",
@@ -178,8 +197,112 @@ test("a cancel refused as import-finished shows the import as it ended", async (
 	expect(tray.getByRole("button", { name: "Try another file" })).toBeVisible();
 });
 
-test("a failed row shows the first place the file was refused at, and never the server's listing", async () => {
+test("a failed row lists every place the file was refused at, and never the server's listing", async () => {
 	// Arrange
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems: [REFUSED_LINK_BUS, MISALIGNED_SERIES],
+	});
+	await showTray(current);
+
+	// Act
+	const tray = await openTray("Activity: 1 failed");
+
+	// Assert
+	expect(await tray.findByText(MISALIGNED_SERIES_LINE)).toBeVisible();
+	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
+	expect(tray.queryByText(UNSHOWN_ERROR)).toBeNull();
+	expect(tray.queryByText("The import failed.")).toBeNull();
+});
+
+test("a failed row whose import located nothing shows the server's words with a way to copy them", async () => {
+	// Arrange
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		load_failure_reason: "unreadable_content",
+		error: UNREADABLE_WORDS,
+		problems: [],
+	});
+	await showTray(current);
+
+	// Act
+	const tray = await openTray("Activity: 1 failed");
+
+	// Assert
+	expect(await tray.findByText(UNREADABLE_WORDS)).toBeVisible();
+	expect(tray.getByRole("button", { name: "Copy the error" })).toBeVisible();
+	expect(tray.getByRole("button", { name: "Choose format" })).toBeVisible();
+});
+
+test("a failed row keeps the import's warnings in a part that starts closed", async () => {
+	// Arrange
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems: [REFUSED_LINK_BUS],
+		warnings: [SKIPPED_ROW],
+	});
+	await showTray(current);
+	const tray = await openTray("Activity: 1 failed");
+	const warning = () => tray.queryByText(`Carrier: ${SKIPPED_ROW.message}`);
+	const fold = await tray.findByRole("button", { name: "1 warning" });
+	expect(warning()).toBeNull();
+
+	// Act
+	await userEvent.click(fold);
+
+	// Assert
+	expect(warning()).toBeVisible();
+});
+
+test("a failed row another tab ended reads the import again, not the record this tab last held", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getGetImportMockHandler(() => {
+			reads += 1;
+			return current;
+		}),
+	);
+	await showTray(current);
+	// The record this tab holds is the import as it was still running.
+	await waitFor(() => expect(reads).toBe(1));
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems: [REFUSED_LINK_BUS],
+		warnings: [SKIPPED_ROW],
+	});
+	act(() => useImportTray.getState().update(current));
+
+	// Act
+	const tray = await openTray("Activity: 1 failed");
+
+	// Assert
+	expect(await tray.findByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
+	expect(await tray.findByRole("button", { name: "1 warning" })).toBeVisible();
+	expect(tray.queryByText("The import failed.")).toBeNull();
+	expect(reads).toBe(2);
+});
+
+test("a failed row the server cannot answer for falls back to the stored problem", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		http.get("*/imports/:id", () => {
+			reads += 1;
+			return problem(503, "unavailable", "Try again later.");
+		}),
+	);
 	await showTray(
 		anImport({
 			status: "failed",
@@ -194,32 +317,10 @@ test("a failed row shows the first place the file was refused at, and never the 
 	const tray = await openTray("Activity: 1 failed");
 
 	// Assert
+	await waitFor(() => expect(reads).toBe(1));
 	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
 	expect(tray.queryByText(MISALIGNED_SERIES_LINE)).toBeNull();
 	expect(tray.queryByText(UNSHOWN_ERROR)).toBeNull();
-	expect(tray.queryByText("The import failed.")).toBeNull();
-});
-
-test("a failed row whose import located nothing reads as the failure sentence alone", async () => {
-	// Arrange
-	await showTray(
-		anImport({
-			status: "failed",
-			finished_at: new Date().toISOString(),
-			failure_reason: "network-file-unreadable",
-			load_failure_reason: "unreadable_content",
-			error: UNREADABLE_WORDS,
-			problems: [],
-		}),
-	);
-
-	// Act
-	const tray = await openTray("Activity: 1 failed");
-
-	// Assert
-	expect(tray.getByText("The import failed.")).toBeVisible();
-	expect(tray.queryByText(UNREADABLE_WORDS)).toBeNull();
-	expect(tray.getByRole("button", { name: "Choose format" })).toBeVisible();
 });
 
 test("an import that fails is counted as failed, and toasts", async () => {
@@ -248,7 +349,7 @@ test("an import that fails is counted as failed, and toasts", async () => {
 	);
 });
 
-test("a success stays in the tray until opened", async () => {
+test("a success stays in the tray until dismissed", async () => {
 	// Arrange
 	vi.useFakeTimers({
 		shouldAdvanceTime: true,
@@ -271,6 +372,50 @@ test("a success stays in the tray until opened", async () => {
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
+});
+
+test("Open in the tray draws no network while the read is held, then Page not found", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	const asked = deferred();
+	const held = deferred();
+	onTestFinished(() => held.settle());
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			asked.settle();
+			await held.promise;
+			throw problem(404, "network-not-found", "No such network.");
+		}),
+	);
+	await showTray(anImport());
+	// The import holds the network it wrote, and the tray can open it long after a delete.
+	current = anImport({
+		status: "succeeded",
+		finished_at: new Date().toISOString(),
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "SciGRID 2035",
+		}),
+	});
+	await trayPoll();
+	const tray = await openTray("Activity");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Open" }));
+	await asked.promise;
+	await act(async () => {});
+
+	// Assert
+	expect(
+		screen.queryByRole("heading", { level: 1, name: "SciGRID 2035" }),
+	).toBeNull();
+	held.settle();
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
 });
 
 test("after three failed checks the entry says it cannot check, and Stop following drops it", async () => {
@@ -363,7 +508,7 @@ test("a check that answers again after failures clears Can't check", async () =>
 
 	// Act
 	failing = false;
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	expect(await tray.findByText(/Saving components/)).toBeVisible();
@@ -575,7 +720,8 @@ test("Try another file reopens the dialog with the name and project, and keeps t
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
-			mcp_server: available,
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
+			mcp_server: { ...available, allows_deletes: false },
 			network_files: {
 				...available,
 				formats: [
@@ -672,7 +818,9 @@ test("Import as refused by the server sends network_imported as failed with the 
 
 	// Assert
 	await screen.findByText("Storage is down.");
-	expect(track).toHaveBeenCalledTimes(1);
+	expect(
+		track.mock.calls.filter(([event]) => event === "network_imported"),
+	).toHaveLength(1);
 	expect(track).toHaveBeenCalledWith("network_imported", {
 		framework: "pypsa",
 		outcome: "failed",

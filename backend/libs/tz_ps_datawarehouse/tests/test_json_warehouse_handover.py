@@ -519,10 +519,11 @@ class TestAParentThatKeepsItsNumbersInParquet:
             rows: Any,
             copy_from_update: Any = None,
             copy_from_previous_version: Any = None,
+            group_plan: Any = None,
         ) -> None:
             written["rows"] = list(rows)
             written["copy_from_previous_version"] = copy_from_previous_version
-            original(dataset, rows, copy_from_update, copy_from_previous_version)
+            original(dataset, rows, copy_from_update, copy_from_previous_version, group_plan)
 
         monkeypatch.setattr(StoredSeries, "write", _capture)
         solved = build_solved_handover(

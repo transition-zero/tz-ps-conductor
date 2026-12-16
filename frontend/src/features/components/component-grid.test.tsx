@@ -8,10 +8,21 @@ import {
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { useTypeList } from "@/features/components/use-type-list";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import { captureDownloads } from "@/test/download";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	cleanup,
@@ -165,7 +176,7 @@ test("a header's ⓘ opens its field's help, with the unit, on click, without so
 	expect(header).toHaveAttribute("aria-sort", "none");
 });
 
-test("a header's ⓘ is reached with Tab and opened with Enter, without sorting", async () => {
+test("a header's ⓘ is reached with Tab, after its filter, and opened with Enter, without sorting", async () => {
 	// Arrange
 	await open();
 	const header = await screen.findByRole("columnheader", {
@@ -174,7 +185,7 @@ test("a header's ⓘ is reached with Tab and opened with Enter, without sorting"
 	act(() => header.focus());
 
 	// Act
-	await userEvent.keyboard("{Tab}");
+	await userEvent.keyboard("{Tab}{Tab}");
 
 	// Assert
 	const about = within(header).getByRole("button", {
@@ -192,7 +203,7 @@ test("a header's ⓘ is reached with Tab and opened with Enter, without sorting"
 	expect(header).toHaveAttribute("aria-sort", "none");
 });
 
-test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to the next header", async () => {
+test("Shift+Tab from a header's ⓘ returns to its filter, then its header, and Tab goes on to the next header", async () => {
 	// Arrange
 	await open();
 	const header = await screen.findByRole("columnheader", {
@@ -202,8 +213,16 @@ test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to th
 		name: "About Marginal cost",
 	});
 	act(() => header.focus());
-	await userEvent.keyboard("{Tab}");
+	await userEvent.keyboard("{Tab}{Tab}");
 	expect(about).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+	// Assert
+	expect(
+		within(header).getByRole("button", { name: "Filter marginal_cost" }),
+	).toHaveFocus();
 
 	// Act
 	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
@@ -212,7 +231,7 @@ test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to th
 	expect(header).toHaveFocus();
 
 	// Act
-	await userEvent.keyboard("{Tab}{Tab}");
+	await userEvent.keyboard("{Tab}{Tab}{Tab}");
 
 	// Assert
 	expect(
@@ -249,7 +268,7 @@ test("a column fitted to its content is never narrower than its header", async (
 	);
 });
 
-test("a cell shows its value and an unset field its default, a true/false one as text", async () => {
+test("a cell shows its value and an unset field its default, a true/false one as a tick box", async () => {
 	// Act
 	await open();
 
@@ -257,7 +276,9 @@ test("a cell shows its value and an unset field its default, a true/false one as
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 	expect(cell("Z1 gas", "efficiency")).toHaveTextContent("0.5");
 	expect(cell("Z2 gas", "efficiency")).toHaveTextContent("1");
-	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
+	expect(
+		within(cell("Z1 gas", "p_nom_extendable")).getByRole("checkbox"),
+	).not.toBeChecked();
 	expect(cell("Z1 gas", "carrier")).toHaveTextContent("gas");
 	expect(within(cell("Z2 gas", "efficiency")).getByText("1")).toHaveClass(
 		"text-foreground-faint",
@@ -291,11 +312,11 @@ test("when a newer version's series fail to read, the card says so and Columns a
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(await screen.findByText("No series.")).toBeVisible();
-	expect(screen.getByRole("button", { name: "Columns" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: /^Columns/ })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
@@ -385,7 +406,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(asked).toBe(true));
 
 	// Assert
@@ -839,7 +860,7 @@ test("a click on a column's header sorts the rows by it", async () => {
 
 describe("Columns", () => {
 	async function openColumns() {
-		await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		return within(await screen.findByRole("dialog", { name: "Columns" }));
 	}
 
@@ -911,7 +932,7 @@ describe("Columns", () => {
 		).toBeNull();
 	});
 
-	test("Default columns goes back to the type's defaults", async () => {
+	test("The Default view goes back to the type's defaults", async () => {
 		// Arrange
 		await open();
 		const columns = await openColumns();
@@ -921,8 +942,11 @@ describe("Columns", () => {
 		await waitFor(() => expect(leafColumns()).not.toContain("carrier"));
 
 		// Act
+		await userEvent.click(columns.getByRole("button", { name: /^View/ }));
 		await userEvent.click(
-			columns.getByRole("button", { name: "Default columns" }),
+			within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", {
+				name: /^Default/,
+			}),
 		);
 
 		// Assert
@@ -1079,14 +1103,18 @@ describe("?only=", () => {
 		expect(screen.getByText("Only 1 generators")).toBeVisible();
 	});
 
-	test("names that match no row show the grid's no-match note, not an empty type", async () => {
+	test("names that match no row show the no-match message, not an empty type", async () => {
 		// Act
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/generators?only=Z9`,
 		});
 
 		// Assert
-		expect(await screen.findByText("No matching rows")).toBeVisible();
+		expect(
+			await screen.findByText("No generators match these filters", {
+				ignore: "[role=status]",
+			}),
+		).toBeVisible();
 		expect(screen.queryByText("No generators in this network")).toBeNull();
 	});
 
@@ -1131,11 +1159,11 @@ describe("under a base path", () => {
 
 	test("two names still show those two rows", async () => {
 		// Arrange
-		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+		vi.stubEnv("BASE_URL", "/tz-ps-conductor/");
 
 		// Act
 		await renderWithRouter({
-			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=Z1%20gas&only=Z3%20wind`,
+			initialLocation: `/tz-ps-conductor${NETWORK}/components/generators?only=Z1%20gas&only=Z3%20wind`,
 		});
 
 		// Assert
@@ -1146,17 +1174,56 @@ describe("under a base path", () => {
 
 	test("a typed 1e3 is read back as the router rewrote it, 1000", async () => {
 		// Arrange
-		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+		vi.stubEnv("BASE_URL", "/tz-ps-conductor/");
 
 		// Act
 		const { router } = await renderWithRouter({
-			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=1e3`,
+			initialLocation: `/tz-ps-conductor${NETWORK}/components/generators?only=1e3`,
 		});
 
 		// Assert
-		expect(await screen.findByText("No matching rows")).toBeVisible();
+		expect(
+			await screen.findByText("No generators match these filters", {
+				ignore: "[role=status]",
+			}),
+		).toBeVisible();
 		expect(router.history.location.search).toBe("?only=1000");
 	});
+});
+
+test("the folded filter filters the rows, says so on its button, and Escape clears before it closes", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Show the filter" }),
+	);
+	const popout = within(
+		await screen.findByRole("dialog", { name: "Filter rows" }),
+	);
+
+	// Act
+	await userEvent.type(
+		popout.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
+	const filtered = screen.getByRole("button", {
+		name: "Show the filter, rows filtered",
+	});
+	await userEvent.keyboard("{Escape}");
+	const clearedOpen = screen.queryByRole("dialog", { name: "Filter rows" });
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(filtered).toBeVisible();
+	expect(clearedOpen).not.toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Filter rows" })).toBeNull(),
+	);
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"",
+	);
+	expect(shownNames()).toHaveLength(GENERATORS.length);
 });
 
 test("a new type opens with an empty filter and every row", async () => {
@@ -1197,6 +1264,55 @@ test("a new type opens with an empty filter and every row", async () => {
 });
 
 describe("the type switcher", () => {
+	test("on a wide window is a menu while the list shows, as it is once the list is hidden", async () => {
+		// Arrange
+		const real = window.matchMedia;
+		vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+			...real(query),
+			matches: query === "(min-width: 64rem)",
+		}));
+		onTestFinished(() => {
+			vi.mocked(window.matchMedia).mockRestore();
+			useTypeList.setState({ hidden: false });
+		});
+		await open();
+		const title = () => within(screen.getByRole("heading", { level: 1 }));
+		const shown = title().getByRole("button", { name: /^Generators/ });
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Hide components list" }),
+		);
+
+		// Assert
+		expect(shown).toBeVisible();
+		expect(title().getByRole("button", { name: /^Generators/ })).toBeVisible();
+	});
+
+	test("shows each type's edits in the draft, as the list does", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v7",
+			entries: [
+				{ op: "create", type: "generators", name: "G9", id: "g9", body: {} },
+			],
+			series: {},
+		});
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
+
+		// Assert
+		const menu = within(await screen.findByRole("menu"));
+		expect(
+			menu.getByRole("menuitem", { name: /^Generators/ }),
+		).toHaveTextContent("1 edited in your draft");
+		expect(
+			menu.getByRole("menuitem", { name: /^Loads/ }),
+		).not.toHaveTextContent("edited in your draft");
+	});
+
 	test("lists the types with their counts and opens the one picked", async () => {
 		// Arrange
 		const { router } = await open();
@@ -1218,7 +1334,7 @@ describe("the type switcher", () => {
 		);
 	});
 
-	test("Show advanced types reveals the types behind Advanced fields", async () => {
+	test("Show advanced types in the switcher reveals the same types as the list", async () => {
 		// Arrange
 		await open();
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
@@ -1305,7 +1421,7 @@ describe("Export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 		expect(track.mock.calls).toEqual([
 			["results_exported", { what: "grid", table: "generator" }],
 		]);
@@ -1454,7 +1570,7 @@ test("an empty type on the latest version draws its columns and Add a row, with 
 	expect(
 		await screen.findByRole("columnheader", { name: "e_nom" }),
 	).toBeVisible();
-	expect(screen.getByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Add a store" })).toBeVisible();
 	expect(screen.queryByText("No stores in this network")).toBeNull();
 	expect(screen.queryByText("About Store.")).toBeNull();
 });
@@ -1474,7 +1590,7 @@ test("an empty type on an earlier version gives only its description", async () 
 
 	// Assert
 	expect(await screen.findByText("About Store.")).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add an? / })).toBeNull();
 	expect(screen.queryByText("No stores in this network")).toBeNull();
 });
 
@@ -1523,7 +1639,34 @@ test("Full view takes the page over, and Escape leaves it", async () => {
 	expect(
 		screen.queryByRole("dialog", { name: "Generators, full view" }),
 	).toBeNull();
-	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
+});
+
+test("Full view fills the window under the map's bar, naming Components, and Exit full view hands focus back", async () => {
+	// Arrange
+	await open();
+	const trigger = screen.getByRole("button", { name: "Full view" });
+
+	// Act
+	await userEvent.click(trigger);
+
+	// Assert
+	const full = screen.getByRole("dialog", { name: "Generators, full view" });
+	expect(within(full).getByRole("link", { name: "Conductor" })).toBeVisible();
+	expect(within(full).getByText("Components")).toBeVisible();
+	expect(full).toHaveFocus();
+	expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
+
+	// Act
+	await userEvent.click(
+		within(full).getByRole("button", { name: "Exit full view" }),
+	);
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
+	).toBeNull();
+	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
 });
 
 test("Escape leaves Full view from a cell of the grid", async () => {
@@ -1557,7 +1700,7 @@ test("in Full view, Escape in Filter rows first clears the filter, then leaves F
 
 	// Assert
 	expect(filter).toHaveValue("");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 	expect(full()).toBeVisible();
 
 	// Act
@@ -1582,7 +1725,9 @@ test("while the rows load, Columns and Export wait", async () => {
 	});
 
 	// Assert
-	expect(await screen.findByRole("button", { name: "Columns" })).toBeDisabled();
+	expect(
+		await screen.findByRole("button", { name: /^Columns/ }),
+	).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
@@ -1611,7 +1756,10 @@ describe("an earlier version", () => {
 		expect(shownNames()).toEqual(["Z1 gas"]);
 		expect(cell("Z1 gas", "p_nom")).toHaveTextContent("10");
 		expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
-		expect(screen.queryByRole("checkbox")).toBeNull();
+		const boxes = screen.queryAllByRole("checkbox");
+		expect(boxes).not.toHaveLength(0);
+		for (const box of boxes)
+			expect(box).toHaveAttribute("aria-readonly", "true");
 		await waitFor(() => expect(downloads).toHaveLength(1));
 	});
 });
