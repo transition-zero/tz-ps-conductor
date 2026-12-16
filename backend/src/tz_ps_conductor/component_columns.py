@@ -60,7 +60,7 @@ class ColumnsRequest:
     aggregates: tuple[SeriesAggregate, ...] = ()
     limit: int | None = None
     offset: int = 0
-    coordinates: Mapping[str, str] = field(default_factory=dict)
+    coordinates: Mapping[str, str] = field(default_factory=dict, hash=False)
     """The key of one label for each dimension named. Each column then answers what its
     attribute holds at those labels: the member of a component that holds one, else the
     attribute's own value. With none, a column answers what is stored under its name."""
@@ -95,9 +95,9 @@ def build_aggregate_attributes(request: ColumnsRequest, document: NetworkDocumen
     """Every attribute a column of this read answers that the version holds as a series,
     beside the ones the request names.
 
-    ``document`` is the read of ``ColumnSelection(request.types)``, so each series in it is
-    one a column answers, a port family's member included. Narrowing by the named
-    attributes alone would leave a member's series out of the scan.
+    ``document`` is the read of ``build_column_selection(request)``, so each series in it
+    is one a column answers, a port family's member and a label's member included.
+    Narrowing by the named attributes alone would leave a member's series out of the scan.
     """
     named = {attribute for columns in request.types for attribute in columns.attributes}
     return sorted(named | {series.identity.attribute for series in document.series})
@@ -136,14 +136,15 @@ def validate_labels(
         return
     for columns in request.types:
         declared = spellings.get_declared_type(columns.component_type)
-        families = [
-            family.base
-            for family in declared.port_families
-            if family.pattern in columns.port_patterns
+        results = [
+            *(name for name in sorted(columns.attributes) if declared.is_output_attribute(name)),
+            *sorted(
+                family.name
+                for family in declared.port_families
+                if not family.input and family.pattern in columns.port_patterns
+            ),
         ]
-        for attribute in (*sorted(columns.attributes), *sorted(families)):
-            if not declared.is_output_attribute(attribute):
-                continue
+        for attribute in results:
             unnamed = find_unnamed_dimension(attribute, request.coordinates, held)
             if unnamed is not None:
                 raise LabelRequiredError(attribute, unnamed)
@@ -273,17 +274,17 @@ def _build_page(
             {
                 attribute: found
                 for attribute, stored in names.items()
-                if (found := _list_components_read_from_a_member(attribute, stored, components))
+                if stored is not None
+                and (found := _list_components_read_from_a_member(attribute, stored, components))
             },
         ),
         frozenset(_build_stored_key(component) for component in components),
         {
             (_build_stored_key(component), name): attribute
             for attribute, stored in names.items()
+            if stored is not None
             for component, name in zip(components, stored, strict=True)
-        }
-        if request.coordinates
-        else {},
+        },
     )
 
 
@@ -307,12 +308,13 @@ def _build_effective_names(
     components: Sequence[Mapping[str, Any]],
     held: Mapping[SeriesIdentity, Any],
     dimensions: Sequence[str],
-) -> dict[str, list[str]]:
-    """For each column, the name each component on the page is read under: the column's
-    own, or for a read by label the member that holds the component's value there."""
+) -> dict[str, list[str] | None]:
+    """For each column, the name each component on the page is read under: for a read by
+    label the member that holds the component's value there, else the column's own. None
+    for a read with no coordinate, where every component is read under the column's name."""
     attributes = sorted(columns.attributes | _build_used_ports(columns, components, held))
     if not request.coordinates:
-        return {attribute: [attribute] * len(components) for attribute in attributes}
+        return dict.fromkeys(attributes)
     valued = _build_valued_names(components, held)
     families = {
         family
@@ -422,7 +424,7 @@ def _build_parameter_identity(parameter: Mapping[str, Any]) -> SeriesIdentity:
 
 
 def _build_columns(
-    names: Mapping[str, Sequence[str]],
+    names: Mapping[str, Sequence[str] | None],
     declared: ComponentType,
     components: Sequence[Mapping[str, Any]],
     held: Mapping[SeriesIdentity, Any],
@@ -435,13 +437,15 @@ def _build_columns(
 
 def _build_column(
     attribute: str,
-    stored: Sequence[str],
+    stored: Sequence[str] | None,
     declared: ComponentType,
     components: Sequence[Mapping[str, Any]],
     held: Mapping[SeriesIdentity, Any],
 ) -> list[ColumnValue]:
     parameter_type = declared.find_parameter_type(attribute)
     value_type = None if parameter_type is None else parameter_type.value_type
+    if stored is None:
+        return [_build_value(component, attribute, held, value_type) for component in components]
     return [
         _build_value(component, name, held, value_type)
         for component, name in zip(components, stored, strict=True)

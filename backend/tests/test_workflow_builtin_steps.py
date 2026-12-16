@@ -4,7 +4,15 @@ import math
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, WorkflowRunStatus
+from tz_ps_models import (
+    AuthoringStep,
+    DimensionLabel,
+    NetworkDimension,
+    NetworkRef,
+    StepStatus,
+    VersionInfo,
+    WorkflowRunStatus,
+)
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import build_network_ref, save_another_version
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
@@ -155,6 +163,61 @@ def test_change_refuses_an_add_or_a_scale_of_an_unset_attribute(changed: object)
     error_type, message = _read_failure(run, "raise")
     assert error_type == "UnsetAttributeError"
     assert message is not None and "'marginal_cost'" in message
+
+
+def _save_with_a_limit_only_one_label_holds() -> None:
+    """Gas holds a ``p_nom_max`` of 7 in the stochastic scenario "high" and none of its own."""
+    Project.create("Demo")
+    network = Network(name="short-of-supply", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = "Demo"
+    network.timesteps = ("t0", "t1")
+    network.dimensions = [
+        NetworkDimension(
+            name="scenario",
+            labels=(DimensionLabel(key="low", name="Low"), DimensionLabel(key="high", name="High")),
+            data={"weight": (0.4, 0.6)},
+        )
+    ]
+    network.add_component("Bus", "bus")
+    network.add_component("Generator", "gas", bus="bus", p_nom=30.0)
+    network.get_component_handle("Generator", "gas").set_member("p_nom_max", 7.0, scenario="high")
+    network.save(title="v1")
+
+
+def test_change_sets_an_attribute_that_only_a_member_holds() -> None:
+    # Arrange
+    _save_with_a_limit_only_one_label_holds()
+
+    # Act
+    run = get_finished_run(
+        _build_raise_gas(("p_nom_max", Set(5.0))).run(project=RUN_PROJECT, base=_base())
+    )
+
+    # Assert
+    gas = (
+        Project.get("Demo").get_network("short-of-supply").get_component_handle("Generator", "gas")
+    )
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED, _read_failure(run, "raise")
+    assert gas.find_value("p_nom_max", scenario="low") == 5.0
+    assert gas.find_value("p_nom_max", scenario="high") == 7.0
+
+
+@pytest.mark.parametrize("changed", [Add(5.0), Scale(2.0)], ids=["add", "scale"])
+def test_change_refuses_an_add_or_a_scale_of_an_attribute_that_only_a_member_holds(
+    changed: object,
+) -> None:
+    # Arrange
+    _save_with_a_limit_only_one_label_holds()
+
+    # Act
+    run = get_finished_run(
+        _build_raise_gas(("p_nom_max", changed)).run(project=RUN_PROJECT, base=_base())
+    )
+
+    # Assert
+    error_type, message = _read_failure(run, "raise")
+    assert error_type == "UnsetAttributeError"
+    assert message is not None and "'p_nom_max'" in message
 
 
 @pytest.mark.parametrize("changed", [Add(5.0), Scale(2.0)], ids=["add", "scale"])

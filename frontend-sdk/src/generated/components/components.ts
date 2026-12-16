@@ -946,7 +946,10 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1027,7 +1030,10 @@ export type GetComponentColumnsQueryError = ErrorType<void | Error>
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1070,7 +1076,10 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1113,7 +1122,10 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1150,7 +1162,10 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1224,7 +1239,10 @@ export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1261,7 +1279,10 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1298,7 +1319,10 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1335,7 +1359,10 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * solve has written one, and `aggregate` answers that series' number.
  * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
  * version holds. Before a solve writes one, the column answers null, as it does for
- * any attribute the component holds no value of.
+ * any attribute the component holds no value of. On a network that
+ * holds a dimension, a solve writes such an attribute once for each label, so naming
+ * it with no label answers 422 `label-required`; name the member in full, as
+ * `p_nom_opt[scenario=low]`.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.

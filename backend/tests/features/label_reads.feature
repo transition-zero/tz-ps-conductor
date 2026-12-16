@@ -311,3 +311,44 @@ Feature: Reading the values of one label
     And the scenarios network is saved
     When the scenarios call [series(project.read_series("plain")), project.read_series("plain", coordinates={"scenario": "high"})] is made
     Then the scenarios call is refused with UnknownDimensionError naming "'scenario'"
+
+  Scenario Outline: A request over HTTP that names a result and no label is refused as needing a label
+    Given the scenarios network is solved
+    When the scenarios network is requested over HTTP with <request>
+    Then the HTTP request answers 422 with the problem "label-required" naming "'<named>'", "'scenario'"
+
+    Examples:
+      | request                                                                             | named     |
+      | GET /components:columns?type=generators&attribute=generators.p_nom_opt              | p_nom_opt |
+      | GET /components:columns?type=links&port_family=links.p                              | p         |
+      | GET /results/series?attribute=p                                                     | p         |
+      | GET /results/series:index?attribute=p                                               | p         |
+      | GET /results/series/generators/p/gas                                                | p         |
+      | POST /results/series:csv {"type": "generators", "attribute": "p", "components": []} | p         |
+
+  Scenario: A columns request over HTTP that names a result and no label is refused before a solve too
+    Given the scenarios network is saved
+    When the scenarios network is requested over HTTP with GET /components:columns?type=generators&attribute=generators.p_nom_opt
+    Then the HTTP request answers 422 with the problem "label-required" naming "'p_nom_opt'", "'scenario'"
+
+  Scenario: A columns request over HTTP that would be refused is not answered as unchanged
+    Given the scenarios network is saved
+    When the scenarios network is requested over HTTP with GET /components:columns?type=generators&attribute=generators.p_nom_opt and If-None-Match: *
+    Then the HTTP request answers 422 with the problem "label-required" naming "'p_nom_opt'", "'scenario'"
+
+  Scenario Outline: A request over HTTP that names no result by its plain name is answered as before
+    Given the scenarios network is solved
+    When the scenarios network is requested over HTTP with <request>
+    Then the HTTP request answers 200
+
+    Examples:
+      | request                                                                                              |
+      | GET /results                                                                                         |
+      | GET /results/series                                                                                  |
+      | GET /results/series:index                                                                            |
+      | GET /results/series/generators/p%5Bscenario%3Dlow%5D/gas                                             |
+      | GET /results/series?attribute=p%5Bscenario%3Dlow%5D                                                  |
+      | GET /components/generators?outputs=true                                                              |
+      | GET /components:columns?type=generators&attribute=generators.marginal_cost                           |
+      | GET /components:columns?type=generators&attribute=generators.p_nom_opt%5Bscenario%3Dlow%5D           |
+      | POST /results/series:csv {"type": "generators", "attribute": "p[scenario=low]", "components": []}    |

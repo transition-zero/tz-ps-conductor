@@ -376,8 +376,8 @@ class UnknownLabelError(ModelsError):
 class LabelRequiredError(ModelsError):
     def __init__(self, attribute: str, dimension: str) -> None:
         super().__init__(
-            f"{attribute!r} holds a value for each label of the dimension {dimension!r} and "
-            f"none of its own, so a read of it must name a label of {dimension!r}"
+            f"{attribute!r} has no value of its own, so a read of it must name a label of the "
+            f"dimension {dimension!r}"
         )
         self.attribute = attribute
         self.dimension = dimension

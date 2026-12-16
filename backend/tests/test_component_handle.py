@@ -207,3 +207,22 @@ def test_set_curve_refuses_a_boolean_level_in_a_numeric_attribute() -> None:
         handle.set_curve(capital_cost={0: True, 1: 2.0})
 
     assert handle.find_curve("capital_cost") is None
+
+
+def test_a_read_with_no_coordinate_on_a_network_with_no_dimension_does_no_work_for_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    def refuse(*_arguments: object) -> None:
+        raise AssertionError("the read looked for members on a network that holds no dimension")
+
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Generator", "wind", bus="a", marginal_cost=3.0)
+    handle = network.get_component_handle("Generator", "wind")
+    monkeypatch.setattr("tz_ps_conductor.component_handle.find_effective_value", refuse)
+
+    # Act
+    found = handle.find_value("marginal_cost")
+
+    # Assert
+    assert found == 3.0

@@ -518,8 +518,10 @@ def _find_objective(solved: Network) -> float | None:
 def _build_changed_value(
     handle: ComponentHandle[ComponentModel], attribute: str, changed: AttributeChange
 ) -> object:
-    held = handle.find_value(attribute)
     component = handle.component
+    # The component's own value: the handle refuses an attribute that only members hold,
+    # and Set must still give such an attribute a value of its own.
+    held = component.find_value(attribute)
     if is_series_value(held):
         raise AttributeHasSeriesError(
             f"{component.component_type} {component.name!r} holds a time series in "

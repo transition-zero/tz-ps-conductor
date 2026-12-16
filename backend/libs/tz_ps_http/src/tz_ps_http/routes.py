@@ -174,7 +174,11 @@ from tz_ps_conductor import (
     get_warehouse,
 )
 from tz_ps_conductor.capabilities import Capabilities
-from tz_ps_conductor.component_columns import ColumnsRequest, validate_request
+from tz_ps_conductor.component_columns import (
+    ColumnsRequest,
+    validate_labels,
+    validate_request,
+)
 from tz_ps_conductor.component_edits import (
     ComponentEdit,
     ComponentEditKind,
@@ -3319,7 +3323,9 @@ def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
         "An attribute a solve writes reads as any other: its column answers `Series` once "
         "a solve has written one, and `aggregate` answers that series' number. Before a "
         "solve writes one, the column answers null, as it does for any attribute the "
-        "component holds no value of.\n\n"
+        "component holds no value of. On a network that holds a dimension, a solve writes "
+        "such an attribute once for each label, so naming it with no label answers 422 "
+        "`label-required`; name the member in full, as `p_nom_opt[scenario=low]`.\n\n"
         "A type the network holds none of answers empty columns. A url token the framework "
         "does not declare, and a qualified name that names no type the request reads, "
         "answer 422 `unknown-component-type`; an attribute a type has not got, and a port "
@@ -3352,6 +3358,7 @@ def get_component_columns(
     # Before the validator, so a conditional request cannot answer 304 for a selection
     # this read would refuse.
     validate_request(request, spellings)
+    validate_labels(request, spellings, record.dimensions)
     etag = _build_columns_etag(
         record, get_framework_or_fallback(record.framework_name).revision, request
     )

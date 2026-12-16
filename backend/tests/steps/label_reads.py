@@ -1,8 +1,15 @@
 from __future__ import annotations
 
-import pytest
-from pytest_bdd import parsers, then
+import ast
+import json
+from collections.abc import Generator
+from contextlib import ExitStack
 
+import pytest
+from httpx2 import Response
+from pytest_bdd import parsers, then, when
+
+from tests.steps.api_client import build_client, network_url
 from tests.steps.network_dimensions import ScenariosContext
 from tests.steps.pypsa_stochastic_solve import StochasticSolveContext, _read_solved
 from tests.support.held_values import normalise_held_value
@@ -11,6 +18,7 @@ from tests.support.label_reads import (
     list_column_members,
     list_column_values,
 )
+from tz_ps_conductor import Project
 from tz_ps_conductor.component_columns import ComponentColumns
 
 
@@ -132,3 +140,49 @@ def label_reads_then_the_dispatch(
         for name in ("gas", "solar")
     }
     _assert_equal(_answer_of(scenarios_context), {"generators": {"p": dispatch}})
+
+
+@when(
+    parsers.re(
+        r"the scenarios network is requested over HTTP with (?P<method>GET|POST) (?P<path>\S+)"
+        r"(?: (?P<body>\{.*\}))?(?: and If-None-Match: (?P<tag>\S+))?$"
+    ),
+    target_fixture="label_reads_response",
+)
+def label_reads_when_requested_over_http(
+    scenarios_context: ScenariosContext,
+    method: str,
+    path: str,
+    body: str | None,
+    tag: str | None,
+) -> Generator[Response]:
+    project = Project.get(scenarios_context.project_name)
+    assert scenarios_context.network is not None
+    name = scenarios_context.network.name
+    url = f"{network_url(project.name, name)}{path}"
+    with ExitStack() as stack:
+        client = build_client(stack)
+        if method == "GET":
+            response: Response = client.get(url, headers={"If-None-Match": tag} if tag else {})
+        else:
+            version = project.get_results_record(name).version.version_id
+            response = client.post(url, json={**json.loads(body or "{}"), "version": version})
+        yield response
+
+
+@then(
+    parsers.re(
+        r"the HTTP request answers (?P<status>\d+)"
+        r'(?: with the problem "(?P<slug>[^"]+)" naming (?P<names>.+))?$'
+    )
+)
+def label_reads_then_the_request_answers(
+    label_reads_response: Response, status: str, slug: str | None, names: str | None
+) -> None:
+    assert label_reads_response.status_code == int(status), label_reads_response.text
+    if slug is None:
+        return
+    problem = label_reads_response.json()
+    assert problem["type"] == f"/problems/{slug}"
+    for named in ast.literal_eval(f"({names},)"):
+        assert named in problem["detail"]

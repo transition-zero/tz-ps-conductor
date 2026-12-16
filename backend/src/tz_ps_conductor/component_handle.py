@@ -259,6 +259,8 @@ class ComponentHandle(Generic[_ComponentT_co]):
         dimension is."""
         self._validate_component_is_held()
         dimensions = self._network.model.dimensions
+        if not coordinates and not dimensions:
+            return self._held.find_value(attribute)
         validate_coordinates(coordinates, dimensions)
         return find_effective_value(
             self._held, attribute, coordinates, [dimension.name for dimension in dimensions]

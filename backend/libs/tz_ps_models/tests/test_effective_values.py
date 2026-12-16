@@ -70,6 +70,15 @@ class TestTheNameAValueIsHeldUnder:
         assert refused.value.attribute == "p_nom_opt"
         assert refused.value.dimension == "scenario"
 
+    def test_the_refusal_of_a_member_one_label_holds_claims_no_value_for_each_label(self) -> None:
+        with pytest.raises(LabelRequiredError) as refused:
+            find_effective_name("p_nom_max", {}, {"p_nom_max[scenario=high]"}, ["scenario"])
+
+        assert str(refused.value) == (
+            "'p_nom_max' has no value of its own, so a read of it must name a label of the "
+            "dimension 'scenario'"
+        )
+
     def test_a_label_with_no_member_and_no_plain_value_reads_nothing(self) -> None:
         held = {"p_nom_max[scenario=high]"}
 
