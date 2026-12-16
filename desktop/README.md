@@ -78,8 +78,8 @@ Diagnostics**. Userpilot receives an id for the install, which kind of page you 
 which actions you take, such as saving a version or starting a run, with counts, the
 framework and the kind of component, and what you do in its tips and surveys; never a
 project, network or file name, nor any model data. While it is off, the app blocks every
-request to a Userpilot host. A local or pull request build carries no Userpilot token, so
-it never loads Userpilot.
+request to a Userpilot host. A local, pull request or nightly build carries no Userpilot
+token, so it never loads Userpilot. A release, a release candidate and a beta carry one.
 
 Userpilot is told each page's route pattern, such as `/projects/$project`, never its
 address, which holds project and network names; guides target those patterns. The one
