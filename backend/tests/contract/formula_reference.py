@@ -38,6 +38,7 @@ from tz_ps_models import (
     RunValueKind,
     SeriesIdentity,
     ValueKind,
+    ValueQuery,
 )
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import PyPSAFramework
@@ -416,7 +417,7 @@ def test_a_scalar_case_is_answered_by_the_compiled_aggregate(
     compiled aggregate did."""
     # Arrange
     client = request.getfixturevalue(case.fixture.value)
-    count_reads = _count_the_compiled_reads(monkeypatch)
+    count_reads = _count_the_compiled_reads(monkeypatch, case.expression)
 
     # Act
     _expect_the_reference(client, case)
@@ -449,14 +450,20 @@ def _get_case(case_id: str) -> ExpressionCase:
     return found[0]
 
 
-def _count_the_compiled_reads(monkeypatch: pytest.MonkeyPatch) -> Callable[[], int]:
+def _count_the_compiled_reads(
+    monkeypatch: pytest.MonkeyPatch, expression: str
+) -> Callable[[], int]:
+    """Counts the reads of ``expression`` alone. The patch is process-wide, and a tidy-up
+    job's part of another test reads on a daemon thread that outlives it, so counting every
+    read counts that one too."""
     reads = 0
     answer_from_storage = value_queries._read_aggregate_groups
 
-    def count_and_read(*arguments: Any) -> Any:
+    def count_and_read(plan: Any, query: ValueQuery, read_aggregate: Any) -> Any:
         nonlocal reads
-        reads += 1
-        return answer_from_storage(*arguments)
+        if query.expression == expression:
+            reads += 1
+        return answer_from_storage(plan, query, read_aggregate)
 
     monkeypatch.setattr(value_queries, "_read_aggregate_groups", count_and_read)
     return lambda: reads
