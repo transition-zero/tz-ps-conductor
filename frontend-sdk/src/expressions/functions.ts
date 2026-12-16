@@ -29,11 +29,7 @@ const ARITY_MESSAGES: Record<string, string> = {
 };
 
 export type FunctionGroup =
-	| "collapsing"
-	| "inputs_only"
-	| "elementwise"
-	| "conditional"
-	| "run_level";
+	"collapsing" | "inputs_only" | "elementwise" | "conditional" | "run_level";
 
 const GROUP_FLAGS = {
 	collapsing: "over",

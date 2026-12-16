@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from concurrent.futures import Future
 from typing import NamedTuple
 
@@ -18,7 +18,9 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import list_name_spans
+from tz_ps_datawarehouse.renames import (
+    list_name_spans,
+)
 from tz_ps_models import (
     RESULTS_RUN_ID,
     FailureReason,
@@ -60,8 +62,8 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
-from tz_ps_runner.run_names import (
-    RunNetworkNames,
+from tz_ps_runner.run_networks import (
+    RunNetworks,
     build_spans_since_creation,
     build_spans_since_creation_date,
 )
@@ -203,11 +205,6 @@ class Runner:
         bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
-    def read_run_network_names(self) -> RunNetworkNames:
-        return RunNetworkNames(
-            self.projects.list_aliases(), self.networks.list_aliases(), self.networks
-        )
-
     def read_run_count(self, filter: RunFilter | None = None) -> int:
         return self.runs.read_count(self._build_filter_across_renames(filter))
 
@@ -251,6 +248,12 @@ class Runner:
         }
         latest = self.runs.read_latest_runs(spans_by_network)
         return {key: view.latest_attempt.status for key, view in latest.items()}
+
+    def read_run_networks(self, runs: Sequence[Run]) -> RunNetworks:
+        """What each of ``runs`` must be told about its network: the name the warehouse
+        holds for it now, and whether the warehouse still holds it. One read answers the
+        whole page."""
+        return RunNetworks(runs, self.networks, self.projects)
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status

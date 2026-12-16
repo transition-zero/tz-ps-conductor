@@ -60,6 +60,11 @@ import {
 import { NoMatchingRows } from "@/features/components/no-matching-rows";
 import { ResultsBanner } from "@/features/components/results-banner";
 import {
+	type AddFrom,
+	trackAdded,
+	trackingApplied,
+} from "@/features/components/track-edits";
+import {
 	TypeCard,
 	TypeCardHeader,
 	type TypeCardHeaderHandle,
@@ -147,6 +152,7 @@ import {
 	typeNounOne,
 } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { addSeries } from "@/features/series/add-series";
 import type { SeriesHoverCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
@@ -254,6 +260,8 @@ interface PanelRequest {
 	// Starts the series in the draft, from the data as it stands once the switch is
 	// accepted, and opens the panel when that is stored.
 	add?: boolean;
+	// The control an add in the panel was opened from.
+	from?: AddFrom;
 }
 
 export interface ComponentsPageProps {
@@ -352,6 +360,11 @@ export function ComponentsPageCard({
 	// A confirmed delete hands focus on once it is written; the dialog then moves none.
 	const confirmed = useRef(false);
 	const [quickFilter, setQuickFilter] = useState("");
+	const searchCleared = useRef(false);
+	const clearSearch = useCallback(() => {
+		searchCleared.current = true;
+		setQuickFilter("");
+	}, []);
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
 	const [view, setView] = useState<{
@@ -415,7 +428,7 @@ export function ComponentsPageCard({
 		ref: fullView,
 		trigger: fullViewTrigger,
 		region,
-	} = useFullView(label);
+	} = useFullView(label, "components");
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
@@ -654,6 +667,7 @@ export function ComponentsPageCard({
 		outputValues,
 		picker,
 	} = useColumnViews({
+		grid: "components",
 		project,
 		name,
 		version,
@@ -768,10 +782,10 @@ export function ComponentsPageCard({
 			useSaveVersion.getState().focus !== null
 		)
 			clearedFilters.current = true;
-		setQuickFilter("");
+		clearSearch();
 		if (targetColumn !== "name" && !visible.has(targetColumn))
 			reveal(targetColumn);
-	}, [target, targetColumn, visible, reveal, quickFilter]);
+	}, [target, targetColumn, visible, reveal, quickFilter, clearSearch]);
 	const [addedFocus, setAddedFocus] = useState<{
 		rowId: string;
 		colId: string;
@@ -998,7 +1012,7 @@ export function ComponentsPageCard({
 		"generic";
 	// Clears what would hide the new row, and answers whether anything was set.
 	const unhide = () => {
-		setQuickFilter("");
+		clearSearch();
 		if (only.size > 0)
 			void navigate({
 				to: ".",
@@ -1010,7 +1024,7 @@ export function ComponentsPageCard({
 		return quickFilter !== "" || only.size > 0;
 	};
 	// Only the Add menu changes what its main click remembers.
-	const addRow = async (remember: boolean) => {
+	const addRow = async (remember: boolean, from: AddFrom) => {
 		if (editing === undefined) return;
 		const cleared = unhide();
 		const base = noun.one;
@@ -1019,6 +1033,7 @@ export function ComponentsPageCard({
 		if (scopeGeneration.current !== generation) return;
 		const added = editing.addRow(t`New ${base}`, starting);
 		if (added === undefined) return;
+		trackAdded(type, "row", 1, "components", from);
 		if (remember) useAddWay.getState().setWay("row");
 		clearedFilters.current = cleared;
 		const row = draftRowsNow().find((each) => each.key === added);
@@ -1692,6 +1707,10 @@ export function ComponentsPageCard({
 	const panelScope =
 		panel === undefined || !writes ? undefined : (editing ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
+	const appliedScope = useMemo(
+		() => panelScope && trackingApplied(panelScope, "panel"),
+		[panelScope],
+	);
 	const carriers = useQuery({
 		...referenceRowsQueryOptions(project, name, "carriers", panelScope?.base),
 		// Only a component's own panel colours its carrier.
@@ -1938,6 +1957,12 @@ export function ComponentsPageCard({
 									? 520
 									: 360
 						}
+						onResized={(reset) =>
+							trackSettled("panel_resized", {
+								panel: "side_panel",
+								reset: reset ? "yes" : "no",
+							})
+						}
 						grid={
 							<TypeCard
 								ref={setGridCard}
@@ -1957,7 +1982,10 @@ export function ComponentsPageCard({
 									counts={shownCounts}
 									{...(hidesRows && { shown: shownRows })}
 									quickFilter={quickFilter}
-									onQuickFilterChange={setQuickFilter}
+									onQuickFilterChange={(text) => {
+										searchCleared.current = false;
+										setQuickFilter(text);
+									}}
 									listCovered={full}
 									filterEnd={
 										<>
@@ -2064,11 +2092,11 @@ export function ComponentsPageCard({
 											disabled={!showsGrid || editing === undefined}
 											onRepeat={
 												way === "panel"
-													? () => requestPanel({})
-													: () => addRow(true)
+													? () => requestPanel({ from: "toolbar" })
+													: () => addRow(true, "toolbar")
 											}
-											onAddRow={() => addRow(true)}
-											onAddInPanel={() => requestPanel({})}
+											onAddRow={() => addRow(true, "menu")}
+											onAddInPanel={() => requestPanel({ from: "menu" })}
 											onImport={() => {
 												setDropped(undefined);
 												setImporting(true);
@@ -2203,6 +2231,7 @@ export function ComponentsPageCard({
 											})}
 											{...(globals && { nameNote: globals.nameNote })}
 											quickFilter={quickFilter}
+											searchCleared={searchCleared}
 											rowFilter={filtersRows ? rowFilter : null}
 											onShownChange={(count, filtered) => {
 												onShownChange(count, filtered);
@@ -2236,7 +2265,10 @@ export function ComponentsPageCard({
 											}
 											foot={
 												addsRows ? (
-													<AddRow noun={noun} onAdd={() => addRow(false)} />
+													<AddRow
+														noun={noun}
+														onAdd={() => addRow(false, "footer")}
+													/>
 												) : undefined
 											}
 											clearOf={barUp ? bar : undefined}
@@ -2462,7 +2494,7 @@ export function ComponentsPageCard({
 												shownColumns={visible}
 												colours={colours}
 												headingId={panelHeading}
-												editing={panelScope}
+												editing={appliedScope}
 												seriesAxis={axis?.length ? axis : undefined}
 												axisReading={
 													rowsNetwork === undefined && !atRows.isError
@@ -2502,6 +2534,16 @@ export function ComponentsPageCard({
 																	bodies,
 																	withSeries,
 																);
+																if (outcome === "stored")
+																	trackAdded(
+																		type,
+																		panel.source?.mode === "duplicate"
+																			? "duplicate"
+																			: "panel",
+																		bodies.length,
+																		"components",
+																		panel.from,
+																	);
 																if (
 																	outcome === "stored" ||
 																	outcome === "refused"
@@ -2518,7 +2560,7 @@ export function ComponentsPageCard({
 												onAdded={(names, mounted) => {
 													if (!mounted || !focusInForm()) return;
 													const cleared = quickFilter !== "" || only.size > 0;
-													setQuickFilter("");
+													clearSearch();
 													// One history step for both, so neither undoes the other.
 													if (askedToAdd) takeOff(["add", "only"]);
 													else unhide();

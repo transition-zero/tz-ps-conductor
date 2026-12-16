@@ -22,6 +22,8 @@ function run(status: Run["status"], extra: Partial<Run> = {}): Run {
 		id: "r-1",
 		status,
 		failure_reason: null,
+		started_at: null,
+		finished_at: null,
 		...extra,
 	}) as Run;
 }
@@ -82,6 +84,62 @@ test.each([
 		expect(runEnds(track)).toEqual([["run_ended", properties]]);
 	},
 );
+
+test.each([
+	["59.9", "under_1m"],
+	["60", "1m_10m"],
+	["599", "1m_10m"],
+	["600", "10m_1h"],
+	["3600", "over_1h"],
+] as const)(
+	"a run that solved for %s seconds sends run_ended with a duration of %s",
+	async (seconds, duration) => {
+		// Arrange
+		const track = startUserpilot();
+		const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+		const current = { run: run("running") };
+		answerRunsWith(current);
+		await act(async () => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+		const started = Date.parse("2026-12-15T09:00:00Z");
+
+		// Act
+		current.run = run("succeeded", {
+			started_at: new Date(started).toISOString(),
+			finished_at: new Date(started + Number(seconds) * 1000).toISOString(),
+		});
+		await act(async () =>
+			queryClient.refetchQueries(getGetRunQueryOptions("r-1")),
+		);
+
+		// Assert
+		expect(runEnds(track)).toEqual([
+			["run_ended", { outcome: "succeeded", duration }],
+		]);
+	},
+);
+
+test("a run that never started sends run_ended with no duration", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+	const current = { run: run("queued") };
+	answerRunsWith(current);
+	await act(async () => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+
+	// Act
+	current.run = run("failed", {
+		failure_reason: "out_of_memory",
+		finished_at: "2026-12-15T09:00:00Z",
+	});
+	await act(async () =>
+		queryClient.refetchQueries(getGetRunQueryOptions("r-1")),
+	);
+
+	// Assert
+	expect(runEnds(track)).toEqual([
+		["run_ended", { outcome: "failed", reason: "out_of_memory" }],
+	]);
+});
 
 test("a run seen to end in a listing sends run_ended", async () => {
 	// Arrange

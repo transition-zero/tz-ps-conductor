@@ -36,6 +36,14 @@ export function isInFlight(
 }
 
 /**
+ * Whether a run is left over from a network the server no longer holds, so nothing it
+ * points at still exists. A run that is still solving is not one, so a user watching a
+ * solve still sees it end.
+ */
+export const isWithoutItsNetwork = (run: Run) =>
+	run.is_network_absent && !isInFlight(run);
+
+/**
  * Whether `run` ended since the read `before`: in flight then, or absent then and newer
  * than every run it held. A run can start and end between two reads. An older one
  * absent then is a run a delete brought into the page, and it ended long ago.

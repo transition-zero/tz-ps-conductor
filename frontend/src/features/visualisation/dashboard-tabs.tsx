@@ -7,6 +7,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { dashboardLink } from "@/features/shell/tab-links";
 import {
 	copyName,
@@ -66,6 +68,8 @@ export interface DashboardTabsProps {
 	state: "saving" | "unsaved" | "saved";
 }
 
+type RenameVia = UsageEvents["dashboard_renamed"]["via"];
+
 export function DashboardTabs({
 	project,
 	name,
@@ -79,6 +83,11 @@ export function DashboardTabs({
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const [renaming, setRenaming] = useState<string>();
+	const renamingVia = useRef<RenameVia>(undefined);
+	const startRenaming = (id: string, via: RenameVia) => {
+		renamingVia.current = via;
+		setRenaming(id);
+	};
 	// The tab being dragged and the place it would land.
 	const [dragged, setDragged] = useState<{ id: string; at: number }>();
 	const list = useRef<HTMLDivElement>(null);
@@ -89,11 +98,15 @@ export function DashboardTabs({
 	const ids = dashboards.map(({ id }) => id);
 	const names = all.map((each) => each.name);
 	// A reorder moves the tabs shown, and leaves a hidden one where it was.
-	const reorder = (order: readonly string[]) => {
+	const reorder = async (
+		order: readonly string[],
+		via: UsageEvents["dashboard_reordered"]["via"],
+	) => {
 		let at = 0;
-		return actions.reorder(
+		await actions.reorder(
 			all.map(({ id }) => (ids.includes(id) ? (order[at++] ?? id) : id)),
 		);
+		track("dashboard_reordered", { via });
 	};
 	const shown = dashboards.find(({ id }) => id === active);
 	const keptBeforeSolve = (dashboard: Dashboard) =>
@@ -188,8 +201,9 @@ export function DashboardTabs({
 	const add = async () => {
 		try {
 			const created = await actions.add(newDashboardName(names), []);
+			track("dashboard_added");
 			await open(created.id);
-			setRenaming(created.id);
+			startRenaming(created.id, undefined);
 		} catch (error) {
 			failed(t`The dashboard was not added`)(error);
 		}
@@ -201,6 +215,7 @@ export function DashboardTabs({
 				dashboard.cards,
 				{ needsResults: dashboard.needs_results },
 			);
+			track("dashboard_duplicated");
 			await open(created.id);
 		} catch (error) {
 			failed(t`The dashboard was not duplicated`)(error);
@@ -210,7 +225,7 @@ export function DashboardTabs({
 		const from = ids.indexOf(id);
 		const order = ids.filter((each) => each !== id);
 		order.splice(from + by, 0, id);
-		reorder(order).catch(failed(t`The dashboards were not reordered`));
+		reorder(order, "menu").catch(failed(t`The dashboards were not reordered`));
 	};
 	const remove = async (dashboard: Dashboard) => {
 		const shownAt = ids.indexOf(dashboard.id);
@@ -224,6 +239,7 @@ export function DashboardTabs({
 			failed(t`The dashboard was not deleted`)(error);
 			return;
 		}
+		track("dashboard_deleted");
 		const deleted = dashboard.name;
 		const toastId: string = toast.add({
 			title: t`Deleted ${deleted}`,
@@ -237,7 +253,10 @@ export function DashboardTabs({
 							needsResults: dashboard.needs_results,
 							layout: dashboard.layout,
 						})
-						.then((restored) => open(restored.id))
+						.then((restored) => {
+							track("dashboard_delete_undone");
+							return open(restored.id);
+						})
 						.catch(failed(t`The dashboard was not brought back`));
 				},
 			},
@@ -321,12 +340,21 @@ export function DashboardTabs({
 					if (source.initialIndex === source.index) return;
 					const order = ids.filter((id) => id !== source.id);
 					order.splice(source.index, 0, String(source.id));
-					reorder(order).catch(failed(t`The dashboards were not reordered`));
+					reorder(order, "drag").catch(
+						failed(t`The dashboards were not reordered`),
+					);
 				}}
 			>
 				<Tabs
 					value={active ?? null}
-					onValueChange={(id) => void open(String(id))}
+					onValueChange={(id) => {
+						const opened = dashboards.find((each) => each.id === String(id));
+						track("dashboard_opened", {
+							default: opened?.layout == null ? "no" : "yes",
+							dashboards: dashboards.length,
+						});
+						void open(String(id));
+					}}
 					className="min-w-0 flex-row gap-0"
 				>
 					<TabsList
@@ -349,7 +377,16 @@ export function DashboardTabs({
 								onRenaming={(next) =>
 									setRenaming(next ? dashboard.id : undefined)
 								}
-								onRename={(next) => actions.rename(dashboard.id, next)}
+								onDoubleClick={() =>
+									startRenaming(dashboard.id, "double_click")
+								}
+								onRename={async (next) => {
+									if (await actions.rename(dashboard.id, next))
+										track(
+											"dashboard_renamed",
+											renamingVia.current ? { via: renamingVia.current } : {},
+										);
+								}}
 							/>
 						))}
 					</TabsList>
@@ -361,7 +398,7 @@ export function DashboardTabs({
 					>
 						<DashboardTabsMenu
 							name={shown.name}
-							onRename={() => setRenaming(shown.id)}
+							onRename={() => startRenaming(shown.id, "menu")}
 							onDuplicate={() => void duplicate(shown)}
 							onMoveLeft={at > 0 ? () => move(shown.id, -1) : undefined}
 							onMoveRight={
@@ -372,6 +409,7 @@ export function DashboardTabs({
 									? () =>
 											actions
 												.restoreDefault(shown.id)
+												.then(() => track("dashboard_defaults_restored"))
 												.catch(failed(t`The default was not restored`))
 									: undefined
 							}
@@ -425,6 +463,7 @@ function DashboardTab({
 	active,
 	renaming,
 	onRenaming,
+	onDoubleClick,
 	onRename,
 }: {
 	dashboard: Dashboard;
@@ -434,6 +473,7 @@ function DashboardTab({
 	active: boolean;
 	renaming: boolean;
 	onRenaming: (renaming: boolean) => void;
+	onDoubleClick: () => void;
 	onRename: (name: string) => Promise<void>;
 }) {
 	const { t } = useLingui();
@@ -546,7 +586,7 @@ function DashboardTab({
 							"h-full flex-none gap-2 rounded-none border-0 py-0 ps-3 font-normal text-inherit after:hidden data-active:bg-transparent data-active:font-medium",
 							active ? "pe-0" : "pe-3",
 						)}
-						onDoubleClick={() => onRenaming(true)}
+						onDoubleClick={onDoubleClick}
 					>
 						{icon}
 						{name}

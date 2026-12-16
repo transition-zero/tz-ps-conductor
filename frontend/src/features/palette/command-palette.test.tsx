@@ -45,6 +45,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 // ON_MAC is read once at import; onPlatform changes the platform per test.
 vi.mock("@/features/drafts/constants", async () => {
@@ -2662,4 +2663,129 @@ test("in a network, before typing, Components lists the types it holds above Rec
 		]),
 	);
 	expect(groups()[0]).toBe("Components");
+});
+
+const sent = (track: ReturnType<typeof startUserpilot>, event: string) =>
+	track.mock.calls.filter(([name]) => name === event);
+
+test("Ctrl+K and the Search pill each send search_opened with how it opened", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: "/" });
+	const pill = await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	await openWithKeys();
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await userEvent.click(pill);
+
+	// Assert
+	expect(sent(track, "search_opened")).toEqual([
+		["search_opened", { via: "shortcut" }],
+		["search_opened", { via: "search_pill" }],
+	]);
+});
+
+test("Enter on a Navigate entry sends search_result_picked for an action", async () => {
+	// Arrange
+	withNoProjects();
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+	await userEvent.keyboard("{ArrowDown}");
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(sent(track, "search_result_picked")).toEqual([
+		["search_result_picked", { kind: "action" }],
+	]);
+});
+
+test("picking a project, then a network, sends search_result_picked for each", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getListAllNetworksMockHandler(({ request }) =>
+			page(
+				new URL(request.url).searchParams.get("search") === "2030"
+					? [summary("GB zonal", "GB zonal 2030 central")]
+					: [],
+			),
+		),
+	);
+	await openAndType("/", "ZONAL");
+
+	// Act
+	await userEvent.click(
+		await palette().findByRole("option", { name: "GB zonal" }),
+	);
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await userEvent.click(screen.getByRole("button", { name: "Search" }));
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"2030",
+	);
+	await userEvent.click(
+		await palette().findByRole("option", { name: /GB zonal 2030 central/ }),
+	);
+
+	// Assert
+	expect(sent(track, "search_result_picked")).toEqual([
+		["search_result_picked", { kind: "project" }],
+		["search_result_picked", { kind: "network" }],
+	]);
+});
+
+test("in a network, picking a component type sends component_type_opened from search, and a component its own kind", async () => {
+	// Arrange
+	arrangeComponents();
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "Search" }));
+	await userEvent.type(palette().getByRole("combobox"), "gen");
+	const types = within(
+		await palette().findByRole("group", { name: "Component types" }),
+	);
+
+	// Act
+	await userEvent.click(types.getByRole("option", { name: /Generators/ }));
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await userEvent.click(screen.getByRole("button", { name: "Search" }));
+	await userEvent.type(palette().getByRole("combobox"), "Bus NI S");
+	const found = within(
+		await palette().findByRole("group", { name: "Components" }),
+	);
+	await userEvent.click(await found.findByRole("option", { name: /NI South/ }));
+
+	// Assert
+	expect(sent(track, "search_result_picked")).toEqual([
+		["search_result_picked", { kind: "component_type" }],
+		["search_result_picked", { kind: "component" }],
+	]);
+	expect(sent(track, "component_type_opened")).toEqual([
+		[
+			"component_type_opened",
+			{ component_type: "generators", advanced: "no", via: "search" },
+		],
+	]);
+});
+
+test("typing sends search_typed once, with the count of results, after the results hold still", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await openAndType("/", "zonal");
+	await waitFor(() => expect(groupRows("Projects")).toEqual(["GB zonal"]));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent(track, "search_typed")).toEqual([
+			["search_typed", { result_count: 1 }],
+		]),
+	);
 });

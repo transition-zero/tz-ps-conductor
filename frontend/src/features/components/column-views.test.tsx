@@ -40,6 +40,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -1700,4 +1701,25 @@ test("a stored set of the required fields and the outputs reads Results", async 
 		expect(leafColumns()).toEqual(["name", "bus", "p_nom_opt", "p"]),
 	);
 	expect(viewButton()).toHaveAccessibleName("Columns: Results");
+});
+
+test("each view picked is sent by its name, Unit Commitment's as the catalogue spells it", async () => {
+	// Arrange
+	arrangeUnitCommitment();
+	const track = startUserpilot();
+	await open();
+
+	// Act
+	await pick(/^Unit Commitment/);
+	await pick(/^Essential/);
+	await pick(/^Default/);
+
+	// Assert
+	expect(
+		track.mock.calls.filter(([event]) => event === "column_view_picked"),
+	).toEqual([
+		["column_view_picked", { grid: "components", view: "unit_commitment" }],
+		["column_view_picked", { grid: "components", view: "essential" }],
+		["column_view_picked", { grid: "components", view: "default" }],
+	]);
 });

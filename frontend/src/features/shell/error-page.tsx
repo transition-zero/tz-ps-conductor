@@ -5,7 +5,9 @@ import {
 	Link,
 	useRouter,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
+import { problemSlug } from "@/features/product-tips/problem-slug";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
@@ -32,9 +34,13 @@ function Layout({
 	className?: string;
 	children: ReactNode;
 }) {
+	const problem = problemOf(error);
 	const message =
-		problemOf(error)?.detail ??
-		(error instanceof Error ? error.message : undefined);
+		problem?.detail ?? (error instanceof Error ? error.message : undefined);
+	const slug = problemSlug(problem?.type);
+	useEffect(() => {
+		if (slug !== undefined) trackSettled("error_shown", { type: slug });
+	}, [slug]);
 	return (
 		<Empty role="alert" className={className}>
 			<EmptyHeader className="max-w-lg">

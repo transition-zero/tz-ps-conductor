@@ -1,3 +1,4 @@
+import { track } from "@/features/product-tips/track";
 import { saveFile } from "@/lib/save-file";
 import { seriesHeader, writeSeriesCsv } from "./csv";
 
@@ -13,4 +14,5 @@ export function saveSeriesTemplate(
 			type: "text/csv",
 		}),
 	);
+	track("series_template_downloaded");
 }

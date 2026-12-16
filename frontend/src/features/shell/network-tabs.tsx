@@ -39,7 +39,16 @@ export function NetworkTabs() {
 		{ label: t`Statistics`, Icon: Sigma, link: links.statistics },
 		{ label: t`Visualisation`, Icon: CustomResults, link: links.visualisation },
 		...(keepsHistory
-			? [{ label: t`History`, Icon: History, link: links.history }]
+			? [
+					{
+						label: t`History`,
+						Icon: History,
+						link: {
+							...links.history,
+							state: { compareFrom: "history_tab" as const },
+						},
+					},
+				]
 			: []),
 	];
 

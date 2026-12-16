@@ -6,6 +6,7 @@ import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated
 import { useEffect, useRef } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { TooltipButton } from "@/components/tooltip-button";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolverLog } from "@/features/solve/solver-log";
 import { useLogsSheetHeight } from "@/features/solve/use-logs-sheet-height";
@@ -73,6 +74,7 @@ export function LogsSheet({
 				useLogsSheetHeight.setState({
 					height: Math.round((share / 100) * (above + sheet)),
 				});
+				trackSettled("panel_resized", { panel: "solve_log", reset: "no" });
 			}}
 		>
 			<ResizablePanel id="logs-gap" panelRef={gap} minSize={TOP_GAP_PX} />
@@ -86,6 +88,7 @@ export function LogsSheet({
 				onDoubleClick={() => {
 					panel.current?.resize(DEFAULT_SIZE);
 					useLogsSheetHeight.setState({ height: null });
+					trackSettled("panel_resized", { panel: "solve_log", reset: "yes" });
 				}}
 				className="pointer-events-auto z-10 bg-transparent aria-[orientation=horizontal]:after:h-2.5 pointer-coarse:aria-[orientation=horizontal]:after:h-5"
 			/>

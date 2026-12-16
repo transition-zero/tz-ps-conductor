@@ -1125,7 +1125,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"restartToInstall",
 				"setChannel",
 			],
-			productTips: ["onTokenChange", "stop", "token"],
+			productTips: ["onTokenChange", "stop", "takeStartFailure", "token"],
 		},
 		require: "undefined",
 		process: "undefined",

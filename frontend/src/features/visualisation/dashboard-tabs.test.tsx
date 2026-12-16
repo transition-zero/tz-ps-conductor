@@ -25,6 +25,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 
@@ -889,4 +890,147 @@ test("a renamed last dashboard shown before a solve is still kept", async () => 
 	// Assert
 	expect(summary).toHaveAttribute("aria-disabled", "true");
 	expect(summary).toHaveAccessibleDescription(KEEP_ONE);
+});
+
+const changes = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) =>
+		[
+			"dashboard_added",
+			"dashboard_duplicated",
+			"dashboard_renamed",
+			"dashboard_reordered",
+			"dashboard_deleted",
+			"dashboard_delete_undone",
+			"dashboard_defaults_restored",
+		].includes(event),
+	);
+
+test("a click on a tab sends dashboard_opened, saying whether it is a starting view and how many there are", async () => {
+	// Arrange
+	const track = startUserpilot();
+	dashboards = dashboardsServer([
+		...DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
+		{ id: "saved-1", name: "Mine", cards: [] },
+	]);
+	server.use(...dashboards.handlers);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(await tab("Mine"));
+	await userEvent.click(await tab("Overview"));
+
+	// Assert
+	expect(
+		track.mock.calls.filter(([event]) => event === "dashboard_opened"),
+	).toEqual([
+		["dashboard_opened", { default: "no", dashboards: 2 }],
+		["dashboard_opened", { default: "yes", dashboards: 2 }],
+	]);
+});
+
+test("New dashboard sends dashboard_added, and a rename by double click says so", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New dashboard" }),
+	);
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await renameTo("Dispatch", "Flows");
+
+	// Assert
+	await waitFor(() =>
+		expect(changes(track)).toEqual([
+			["dashboard_added"],
+			["dashboard_renamed", { via: "double_click" }],
+		]),
+	);
+});
+
+test("Rename from the menu sends dashboard_renamed from the menu, and a title rename from the title", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: PAGE });
+	await menu("Overview", "Rename");
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await waitFor(() => expect(field).toHaveFocus());
+	await userEvent.clear(field);
+	await userEvent.type(field, "Summary{Enter}");
+	await waitFor(() => expect(changes(track)).toHaveLength(1));
+
+	// Act
+	await userEvent.click(await title());
+	const again = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await waitFor(() => expect(again).toHaveFocus());
+	await userEvent.clear(again);
+	await userEvent.type(again, "Totals{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(changes(track)).toEqual([
+			["dashboard_renamed", { via: "menu" }],
+			["dashboard_renamed", { via: "title" }],
+		]),
+	);
+});
+
+test("a rename the server refuses sends no dashboard_renamed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await renameTo("Overview", "Dispatch");
+
+	// Assert
+	expect(
+		await screen.findByText("Another dashboard has this name"),
+	).toBeVisible();
+	expect(changes(track)).toEqual([]);
+});
+
+test("Move right, Duplicate, Delete and its Undo each send their own event", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: `${PAGE}/saved-1` });
+
+	// Act
+	await menu("Dispatch", "Move right");
+	await waitFor(() =>
+		expect(tabNames()).toEqual(["Overview", "Storage", "Dispatch"]),
+	);
+	await menu("Dispatch", "Duplicate");
+	await screen.findByRole("tab", { name: "Dispatch copy", selected: true });
+	await menu("Dispatch copy", "Delete");
+	await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(changes(track)).toEqual([
+			["dashboard_reordered", { via: "menu" }],
+			["dashboard_duplicated"],
+			["dashboard_deleted"],
+			["dashboard_delete_undone"],
+		]),
+	);
+});
+
+test("Restore default sends dashboard_defaults_restored", async () => {
+	// Arrange
+	const track = startUserpilot();
+	dashboards = dashboardsServer(
+		DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
+	);
+	server.use(...dashboards.handlers, getQueryNetworkValuesMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await menu("Overview", "Restore default");
+
+	// Assert
+	await waitFor(() =>
+		expect(changes(track)).toEqual([["dashboard_defaults_restored"]]),
+	);
 });

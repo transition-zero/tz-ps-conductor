@@ -301,14 +301,14 @@ export function dashboardActions(
 	/**
 	 * Shows the name at once and saves it, with any change to the cards, after the writes
 	 * before it. Rejects only where the name is taken; on any other refusal the old name
-	 * comes back with a toast.
+	 * comes back with a toast, and it resolves false.
 	 */
-	async function rename(shown: string, next: string): Promise<void> {
+	async function rename(shown: string, next: string): Promise<boolean> {
 		await store();
 		const id = real(shown);
 		const view = viewOf(id);
 		const state = unsavedOf(id)?.state;
-		if (view === undefined || state === "conflict") return;
+		if (view === undefined || state === "conflict") return false;
 		clearTimeout(timers.get(keyOf(id)));
 		hold(id, {
 			draft: { ...view, name: next },
@@ -316,10 +316,11 @@ export function dashboardActions(
 		});
 		try {
 			await put(id);
+			return true;
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 412) {
 				refused(id, error);
-				return;
+				return false;
 			}
 			const now = unsavedOf(id);
 			if (now) {
@@ -344,6 +345,7 @@ export function dashboardActions(
 					},
 				},
 			});
+			return false;
 		}
 	}
 

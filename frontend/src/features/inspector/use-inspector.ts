@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { DraftRecord } from "@/features/drafts/record";
+import { track } from "@/features/product-tips/track";
 
 export type InspectorTarget = {
 	framework: string;
@@ -37,8 +38,16 @@ export const useInspector = create<{
 	shown: null,
 	unsaved: false,
 	asking: null,
-	open: (target) => set({ target, shown: target }),
-	close: () => set({ target: null, unsaved: false, asking: null }),
+	open: (target) => {
+		if (get().target === null)
+			track("panel_toggled", { panel: "inspector", open: "yes" });
+		set({ target, shown: target });
+	},
+	close: () => {
+		if (get().target !== null)
+			track("panel_toggled", { panel: "inspector", open: "no" });
+		set({ target: null, unsaved: false, asking: null });
+	},
 	closed: () => set((state) => (state.target === null ? { shown: null } : {})),
 	setUnsaved: (unsaved) => set({ unsaved }),
 	guard: (action) => {

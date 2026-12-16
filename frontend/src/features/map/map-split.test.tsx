@@ -62,6 +62,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere } from "@/test/web-locks";
 
 const drawing = vi.hoisted(() => ({ broken: false }));
@@ -2782,4 +2783,65 @@ test("a throw in the map's drawing stays in the map, and the table still works",
 	);
 	await userEvent.click(tab(/^Buses/));
 	expect(await screen.findByRole("grid", { name: "Buses" })).toBeVisible();
+});
+
+// Usage events
+
+const toggles = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "panel_toggled");
+
+test("the Map | Split switch sends panel_toggled for the map's table", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openMap();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Split" }));
+	await screen.findByRole("grid", { name: "Buses" });
+	await userEvent.click(screen.getByRole("button", { name: "Map" }));
+
+	// Assert
+	expect(toggles(track)).toEqual([
+		["panel_toggled", { panel: "map_table", open: "yes" }],
+		["panel_toggled", { panel: "map_table", open: "no" }],
+	]);
+});
+
+test("the table's Close table and Show table send panel_toggled", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSplit();
+	await screen.findByRole("grid", { name: "Buses" });
+	track.mockClear();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Close table" }));
+	await userEvent.click(screen.getByRole("button", { name: "Show table" }));
+
+	// Assert
+	expect(toggles(track)).toEqual([
+		["panel_toggled", { panel: "map_table", open: "no" }],
+		["panel_toggled", { panel: "map_table", open: "yes" }],
+	]);
+});
+
+test("Show in table sends map_filtered", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openMap();
+	rightClick("buses", named("buses", "North"));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByRole("grid", { name: "Buses" })).toBeVisible();
+	expect(
+		track.mock.calls.filter(([event]) => event === "map_filtered"),
+	).toEqual([["map_filtered"]]);
+	expect(toggles(track)).toEqual([]);
 });

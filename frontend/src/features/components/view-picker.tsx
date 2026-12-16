@@ -11,6 +11,7 @@ import {
 import type { SaveViewDialogProps } from "@/features/components/save-view-dialog";
 import type { SavedView } from "@/features/components/use-saved-views";
 import { useViewLabels } from "@/features/components/use-view-labels";
+import type { UsageGrid } from "@/features/product-tips/grid-usage";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -37,6 +38,8 @@ export interface ViewPickerEntry {
 }
 
 export interface ColumnViewsProps {
+	// Names the grid and the type it shows in usage events.
+	usage: { grid: UsageGrid; componentType: string };
 	// Every view whose columns are those shown, the field naming the first; none
 	// reads Custom. Undefined until the grid's columns are known, naming no view.
 	matched: readonly PickedView[] | undefined;

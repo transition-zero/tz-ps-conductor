@@ -17,6 +17,9 @@ import { NetworkMenu } from "@/features/networks/network-menu";
 import { QuickLook } from "@/features/networks/quick-look";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { readLastSolve } from "@/features/networks/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { trackGrid } from "@/features/product-tips/grid-usage";
+import { track } from "@/features/product-tips/track";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -38,7 +41,12 @@ const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 const networkId = (network: NetworkSummary) =>
 	`${network.project}/${network.name}`;
 
-type QuickLookCell = Cell & { onQuickLook: (network: NetworkSummary) => void };
+type QuickLookCell = Cell & {
+	onQuickLook: (
+		network: NetworkSummary,
+		from: UsageEvents["preview_opened"]["from"],
+	) => void;
+};
 
 function NameCell({ data, onQuickLook }: QuickLookCell) {
 	const { t } = useLingui();
@@ -60,7 +68,7 @@ function NameCell({ data, onQuickLook }: QuickLookCell) {
 				size="icon-xs"
 				aria-label={t`Quick look at ${data.name}`}
 				title={t`Quick look`}
-				onClick={() => onQuickLook(data)}
+				onClick={() => onQuickLook(data, "button")}
 				className="text-foreground-faint opacity-0 focus-visible:opacity-100 in-[.ag-row-hover]:opacity-100"
 			>
 				<InfoIcon className="size-3.5" />
@@ -105,7 +113,10 @@ function CountCell({ data, value, column }: Cell<number>) {
 
 function ActionsCell({ data, onQuickLook }: QuickLookCell) {
 	return data ? (
-		<NetworkMenu network={data} onQuickLook={() => onQuickLook(data)} />
+		<NetworkMenu
+			network={data}
+			onQuickLook={() => onQuickLook(data, "row_menu")}
+		/>
 	) : null;
 }
 
@@ -149,8 +160,10 @@ export function NetworksTable({
 	}>();
 	const columns = useMemo<DataGridColumn<NetworkSummary>[]>(() => {
 		const sorts = { sortable: sortable && !serverSort, ...SORTS };
-		const onQuickLook = (network: NetworkSummary) =>
+		const onQuickLook: QuickLookCell["onQuickLook"] = (network, from) => {
+			track("preview_opened", { what: "network_quick_look", from });
 			setLook({ network, open: true });
+		};
 		const count = (type: string, headerName: string, width: number) => ({
 			...PLAIN,
 			...sorts,
@@ -236,6 +249,7 @@ export function NetworksTable({
 	return (
 		<>
 			<DataGrid
+				onUsage={trackGrid("networks")}
 				ref={ref}
 				onSelectionChange={onSelectionChange}
 				aria-label={t`Networks`}

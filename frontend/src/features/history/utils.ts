@@ -71,12 +71,13 @@ export function changesLink(
 	project: string,
 	name: string,
 	pair: { from: string; to: string },
+	compareFrom?: "overview" | "breadcrumb" | "network_menu",
 ) {
 	return linkOptions({
 		to: "/projects/$project/networks/$name/versions",
 		params: { project, name },
 		search: pair,
-		state: { canGoBack: true },
+		state: { canGoBack: true, compareFrom },
 	});
 }
 

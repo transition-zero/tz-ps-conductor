@@ -30,6 +30,11 @@ import { ComponentGrid } from "@/features/components/component-grid";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { NoMatchingRows } from "@/features/components/no-matching-rows";
+import {
+	type AddFrom,
+	trackAdded,
+	trackTypeOpened,
+} from "@/features/components/track-edits";
 import { useColumnFilters } from "@/features/components/use-column-filters";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useStartingValues } from "@/features/components/use-starting-values";
@@ -40,6 +45,7 @@ import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
 	gridFields,
+	isAdvancedType,
 	referenceFields,
 	savedRowId,
 	tickId,
@@ -330,6 +336,7 @@ export function MapTable({
 		axis,
 		axisError,
 	} = useColumnViews({
+		grid: "map_table",
 		project,
 		name,
 		version: pinned,
@@ -392,7 +399,7 @@ export function MapTable({
 		rowId: string;
 		colId: string;
 	}>();
-	const addRow = async () => {
+	const addRow = async (from: AddFrom) => {
 		if (editing === undefined) return;
 		onClearFilter();
 		const base = noun.one;
@@ -400,7 +407,9 @@ export function MapTable({
 		const starting = await start();
 		if (scopeGeneration.current !== generation) return;
 		const added = editing.addRow(t`New ${base}`, starting);
-		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
+		if (added === undefined) return;
+		trackAdded(type, "row", 1, "map_table", from);
+		setAddedFocus({ rowId: added, colId: "name" });
 	};
 	const { one } = noun;
 	const clearAddedFocus = useCallback(() => setAddedFocus(undefined), []);
@@ -618,7 +627,7 @@ export function MapTable({
 						title={t`Add ${one}`}
 						disabled={loading || Boolean(error)}
 						className={cn(ADD_OUTLINE, "@max-3xl/toolbar:px-2")}
-						onClick={addRow}
+						onClick={() => addRow("toolbar")}
 					>
 						<PlusIcon />
 						<span className="@max-3xl/toolbar:sr-only">{t`Add ${one}`}</span>
@@ -654,6 +663,17 @@ export function MapTable({
 													: undefined
 											}
 											aria-label={t`Open in Components`}
+											onClick={() =>
+												trackTypeOpened(
+													type,
+													isAdvancedType(
+														typeItems ?? [],
+														network.data?.component_counts ?? {},
+														type,
+													),
+													"map_table",
+												)
+											}
 											className={buttonVariants({
 												variant: "ghost",
 												size: "icon",
@@ -730,13 +750,16 @@ export function MapTable({
 									outputs={outputValues}
 									identity={IDENTITY}
 									editing={editing}
+									editGrid="map_table"
 									rowMenuItems={rowMenuItems}
 									noun={noun}
 									selectOnArrival={picked === null ? null : idOf(picked)}
 									focusCell={focusCell}
 									onFocusCellUsed={clearAddedFocus}
 									foot={
-										addsRows ? <AddRow noun={noun} onAdd={addRow} /> : undefined
+										addsRows ? (
+											<AddRow noun={noun} onAdd={() => addRow("footer")} />
+										) : undefined
 									}
 									scrollTo={reveal === null ? null : idOf(reveal)}
 									onScrolledTo={clearReveal}

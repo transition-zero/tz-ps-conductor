@@ -22,6 +22,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { SETTLE_MS } from "@/features/product-tips/track-settled";
 import { captureDownloads } from "@/test/download";
 import {
 	act,
@@ -935,4 +936,128 @@ describe("Copy and Download", () => {
 			fake.reads.slice(shownReads).map((read) => read.get("after")),
 		).toEqual(["0", "10000", "0"]);
 	});
+});
+
+const logUses = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "log_used");
+
+test("levels picked in a run send log_used once they settle, with the last level", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const fake = new FakeLog().serve();
+	fake.write(["WARN tight", "ERROR:pypsa:Infeasible"]);
+	fake.ended = true;
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(2));
+
+	// Act
+	await userEvent.click(card().getByRole("button", { name: "Error" }));
+	await userEvent.click(card().getByRole("button", { name: "Warn" }));
+	await tick(SETTLE_MS);
+
+	// Assert
+	expect(logUses(track)).toEqual([
+		["log_used", { action: "level_filter", level: "warn", where: "run_card" }],
+	]);
+	await userEvent.click(card().getByRole("button", { name: "All" }));
+	await tick(SETTLE_MS);
+	expect(logUses(track).at(-1)).toEqual([
+		"log_used",
+		{ action: "level_filter", where: "run_card" },
+	]);
+});
+
+test("a search sends log_used once typing settles, without its text", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const fake = new FakeLog().serve();
+	fake.write(["Writing objective.", "Presolving model"]);
+	fake.ended = true;
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(2));
+
+	// Act
+	await userEvent.type(
+		card().getByRole("searchbox", { name: "Search log" }),
+		"objective",
+	);
+	await tick(SETTLE_MS);
+
+	// Assert
+	expect(logUses(track)).toEqual([
+		["log_used", { action: "search", where: "run_card" }],
+	]);
+});
+
+test("Copy the log sends log_used once the lines are copied", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const fake = new FakeLog().serve();
+	fake.write(["line 1"]);
+	fake.ended = true;
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(1));
+
+	// Act
+	await userEvent.click(card().getByRole("button", { name: "Copy the log" }));
+	await screen.findByText("Copied.");
+	await tick(SETTLE_MS);
+
+	// Assert
+	expect(logUses(track)).toEqual([
+		["log_used", { action: "copy", where: "run_card" }],
+	]);
+});
+
+test("Wrap lines in the sheet sends log_used from the sheet", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const fake = new FakeLog().serve();
+	fake.write(["line 1"]);
+	fake.ended = true;
+	await openPage();
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Succeeded/ }),
+	);
+	const sheet = within(
+		await screen.findByRole("region", { name: "Solver logs" }),
+	);
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Wrap lines" }));
+	await tick(SETTLE_MS);
+
+	// Assert
+	expect(logUses(track)).toEqual([
+		["log_used", { action: "wrap", where: "sheet" }],
+	]);
+});
+
+test("Jump to latest sends log_used", async () => {
+	// Arrange
+	const track = startUserpilot();
+	shown = run("running");
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 3);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(3));
+	const box = viewport();
+	let height = 300;
+	Object.defineProperty(box, "clientHeight", { value: 100 });
+	Object.defineProperty(box, "scrollHeight", { get: () => height });
+	box.scrollTop = 0;
+	fireEvent.scroll(box);
+	fake.numbered(4, 6);
+	height = 600;
+	await tick(2_000);
+	await waitFor(() => expect(shownLines()).toHaveLength(6));
+
+	// Act
+	await userEvent.click(card().getByRole("button", { name: "Jump to latest" }));
+	await tick(SETTLE_MS);
+
+	// Assert
+	expect(logUses(track)).toEqual([
+		["log_used", { action: "jump_to_latest", where: "run_card" }],
+	]);
 });

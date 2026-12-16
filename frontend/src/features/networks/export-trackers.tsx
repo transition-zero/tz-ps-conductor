@@ -18,6 +18,7 @@ import {
 	useExportTray,
 } from "@/features/networks/use-export-tray";
 import { isFinished } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { downloadFile } from "@/lib/save-file";
 import { toast } from "@/ui/toast";
@@ -85,6 +86,7 @@ function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 		if (exported.status !== "succeeded" || !exported.has_file) return;
 		downloadFile(apiUrl(getGetExportFileUrl(exported.id)), exported.file_name);
 		markSaved(exported.id);
+		track("network_exported", { format: exported.format });
 		const file = exported.file_name;
 		toast.add({ title: t`Exported ${file}`, type: "success" });
 	}, [exported, dataUpdatedAt, t]);

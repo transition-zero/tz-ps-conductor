@@ -56,6 +56,9 @@ import {
 	searchComponents,
 	type TypeNames,
 } from "@/features/palette/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -123,6 +126,7 @@ export function CommandPalette({
 
 type Row = {
 	value: string;
+	kind: UsageEvents["search_result_picked"]["kind"];
 	content: ReactNode;
 	run: () => void;
 	takesFocus?: boolean;
@@ -362,6 +366,7 @@ function CommandPaletteBody({
 
 	const networkItem = (network: Network | NetworkSummary): Row => ({
 		value: JSON.stringify(["network", network.project, network.name]),
+		kind: "network",
 		content: <NetworkRow network={network} />,
 		run: () =>
 			navigate({
@@ -371,6 +376,7 @@ function CommandPaletteBody({
 	});
 	const projectItem = (name: string): Row => ({
 		value: JSON.stringify(["project", name]),
+		kind: "project",
 		content: (
 			<>
 				<CustomFolder />
@@ -382,6 +388,7 @@ function CommandPaletteBody({
 	});
 	const typeItem = (type: ComponentTypeSummary): Row => ({
 		value: JSON.stringify(["type", type.url_token]),
+		kind: "component_type",
 		content: (
 			<>
 				<ComponentGlyph glyph={type.display.glyph} />
@@ -391,18 +398,25 @@ function CommandPaletteBody({
 				</span>
 			</>
 		),
-		run: () =>
-			navigate({
+		run: () => {
+			track("component_type_opened", {
+				component_type: type.url_token,
+				advanced: type.display.visibility === "on_expand" ? "yes" : "no",
+				via: "search",
+			});
+			void navigate({
 				to: "/projects/$project/networks/$name/components/$type",
 				params: {
 					project: project ?? "",
 					name: networkName ?? "",
 					type: type.url_token,
 				},
-			}),
+			});
+		},
 	});
-	const componentItem = ({ type, key, name: component }: Named) => ({
+	const componentItem = ({ type, key, name: component }: Named): Row => ({
 		value: JSON.stringify(["component", type.url_token, key]),
+		kind: "component",
 		// The grid focuses the component's cell.
 		takesFocus: true,
 		content: (
@@ -463,6 +477,7 @@ function CommandPaletteBody({
 		.map(({ label, icon: Icon, ...entry }) => ({
 			...entry,
 			value: JSON.stringify(["navigate", label]),
+			kind: "action" as const,
 			content: (
 				<>
 					<Icon />
@@ -638,6 +653,14 @@ function CommandPaletteBody({
 				)
 			: shown;
 	const empty = !loading && listed.length === 0;
+	const resultCount =
+		typing && settled && !loading
+			? shown.reduce((count, { rows }) => count + (rows?.length ?? 0), 0)
+			: undefined;
+	useEffect(() => {
+		if (resultCount !== undefined)
+			trackSettled("search_typed", { result_count: resultCount });
+	}, [resultCount]);
 	const failures = [
 		...new Set(groups.flatMap(({ failed }) => (failed ? [failed] : []))),
 	];
@@ -735,11 +758,12 @@ function CommandPaletteBody({
 								/>
 							))
 						) : (
-							rows.map(({ value, content, run, takesFocus = false }) => (
+							rows.map(({ value, kind, content, run, takesFocus = false }) => (
 								<CommandItem
 									key={value}
 									value={value}
 									onSelect={() => {
+										track("search_result_picked", { kind });
 										onPick(takesFocus);
 										run();
 									}}
