@@ -665,6 +665,9 @@ def _deepest_form_the_model_takes() -> WorkflowForm:
     return form
 
 
+# mutmut's trampoline adds frames to every call, so the stack runs out inside it and the
+# builder never raises the RecursionError this test reads.
+@pytest.mark.inspects_code
 def test_a_document_nested_as_deep_as_the_form_takes_is_built_or_refused_at_its_place() -> None:
     """The nesting goes in through the model, as a request's does. On macOS and Linux the
     builder's copy of it raises ``RecursionError``, which must become a refusal at its
