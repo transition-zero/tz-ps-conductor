@@ -287,7 +287,8 @@ A refusal of any of them saves nothing.
   the node in every read of it.
 - `move_node`: `{{"op": "move_node", "id": ..., "position": ..., "readers": "follow"}}`.
 - `duplicate_node`: the same with `position` optional. The copy goes after the original, with
-  new ids, and reads what the original reads.
+  new ids, and reads what the original reads. A loop until is the exception: it has no field
+  to name its start in, so its copy starts from what stands above the copy.
 - `remove_node`: `{{"op": "remove_node", "id": ...}}`. An If or a loop goes with every node
   in it.
 
@@ -302,14 +303,24 @@ What an edit does to the reads around it:
   `"readers": "keep"` to pin the node below to what it read before. A loop until has no input
   to pin, and neither has the empty branch of an If or the end of a loop's body or of a
   branch, so `keep` is refused there.
-- A node that leaves its place, removed or moved, leaves the node below what it read.
+- A node that leaves its place, removed or moved, leaves the node below what it read, or the
+  plain value it held as its input. Where the place does not give that already, the edit
+  writes it into the node below; a node put directly above that one later in the same edit is
+  read in its place.
+- To replace a node, add the new one after it and then remove the old one, in one edit. The
+  new node takes what the old one read, and the node below reads the new one.
 - A read by name of a removed node is refused: update its reader in the same edit. An input
   that names the node just above it counts as a read by position.
-- Any other read that would change in a node you did not name is refused.
+- Any other read that would change in a node you did not name is refused, with what to do
+  instead. An update that sets and clears nothing does not name its node, and a rename alone
+  does not either.
 
-The answer's `rewired` names each read that changed, with what it `was` and is `now`, and
-`pinned` each read the edit wrote out to keep. A loop's `carry` is what each pass passes on,
-and an If's `branch` what it gives out. restore_workflow_version undoes an edit.
+The answer's `rewired` names each read that changed, with what it `was` and is `now`; null is
+a side that reads no node and no input. Where both sides would read the same, such as the
+`$loop_input` of two loops, each also names its `loop` or its `function`. `pinned` names each
+input the edit wrote out, with the read or the plain value it wrote. A loop's `carry` is what
+each pass passes on, and an If's `branch` what it gives out. restore_workflow_version undoes
+an edit.
 
 ## Running a workflow
 

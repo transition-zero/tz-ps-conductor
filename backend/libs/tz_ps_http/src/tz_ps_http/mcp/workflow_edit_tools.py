@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Sequence
-from typing import Annotated, Any, NotRequired
+from typing import Annotated, Any, NotRequired, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
@@ -10,7 +10,7 @@ from mcp.types import CallToolResult
 from pydantic import Field, JsonValue
 from tz_ps_models import StorableText
 from tz_ps_workflow import ProjectWorkflows
-from tz_ps_workflow.edits import EditedWorkflow, NodeSlot, SlotField, Source
+from tz_ps_workflow.edits import EditedWorkflow, NodeSlot, PlainValue, SlotField, Source
 from tz_ps_workflow.errors import (
     DuplicateStepNameError,
     StepPackageBrokenError,
@@ -19,7 +19,6 @@ from tz_ps_workflow.errors import (
     WorkflowEditError,
     WorkflowError,
 )
-from tz_ps_workflow.graph import iterate_graph_steps
 
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.mcp.errors import WorkflowEditRefusedError
@@ -63,8 +62,10 @@ _STEP_NOT_AVAILABLE = (
 class WorkflowEditWrite(WorkflowWrite):
     """``ids`` holds the id of each node an add_node or a duplicate_node put in, in the order
     of the operations. ``rewired`` holds each read that changed, as ``{node, read, was,
-    now}``, with ``function`` in place of ``node`` for a function's result, and ``pinned``
-    each read the edit wrote out to keep, as ``{node, read, to}``."""
+    now}``, with ``function`` in place of ``node`` for a function's result. Null is an end
+    that no node and no input supplies. An end holds ``loop`` or ``function`` beside the read
+    where both ends read the same otherwise. ``pinned`` holds each input the edit wrote out, as
+    ``{node, read, to}``."""
 
     ids: NotRequired[list[str]]
     rewired: NotRequired[list[dict[str, Any]]]
@@ -131,27 +132,13 @@ def _build_title(operations: Sequence[OperationEntry]) -> str:
 
 
 def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
-    graph = edited.stored.workflow._graph
-    in_functions = {
-        step.step_id
-        for function in graph.functions
-        for step in iterate_graph_steps(function.build_graph())
-    }
-
-    def build_read(owner: str, slot: NodeSlot, source: Source | None) -> JsonValue:
-        is_in_function = slot.field is SlotField.RESULT or owner in in_functions
-        if source is None:
-            return None
-        return build_form_read(source.reference, is_in_function=is_in_function)
-
     return {
         "ids": list(edited.given_ids),
         "rewired": [
             {
                 "function" if read.slot.field is SlotField.RESULT else "node": read.owner,
                 "read": _build_slot(read.slot),
-                "was": build_read(read.owner, read.slot, read.was),
-                "now": build_read(read.owner, read.slot, read.now),
+                **_build_ends(read.was, read.now),
             }
             for read in edited.rewired
         ],
@@ -159,11 +146,38 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
             {
                 "node": pin.step_id,
                 "read": _build_slot(pin.slot),
-                "to": build_read(pin.step_id, pin.slot, pin.to),
+                "to": _build_read(pin.to),
             }
             for pin in edited.pinned
         ],
     }
+
+
+def _build_ends(was: Source | None, now: Source | None) -> dict[str, JsonValue]:
+    """``$loop_input`` and ``$param`` name no loop and no function, so two ends that the form
+    writes alike say which they mean."""
+    ends = {"was": _build_read(was), "now": _build_read(now)}
+    if was is None or now is None or ends["was"] != ends["now"]:
+        return ends
+    return {"was": _build_scoped_read(was), "now": _build_scoped_read(now)}
+
+
+def _build_read(source: Source | PlainValue | None) -> JsonValue:
+    match source:
+        case None:
+            return None
+        case PlainValue():
+            return build_form_read(source.value, is_in_function=False)
+        case Source():
+            return build_form_read(
+                source.reference, is_in_function=source.function_name is not None
+            )
+
+
+def _build_scoped_read(source: Source) -> JsonValue:
+    held = cast("dict[str, JsonValue]", _build_read(source))
+    scope = {"loop": source.loop_id, "function": source.function_name}
+    return held | {name: value for name, value in scope.items() if value is not None}
 
 
 def _build_slot(slot: NodeSlot) -> JsonValue:

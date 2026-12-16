@@ -41,7 +41,9 @@ def build_source_text(source: Source) -> str:
             output = previous.reference
             return f"{'.'.join((output.step_id, *output.attributes))!r} of the pass before"
         case Var() as variable:
-            return repr(variable.name)
+            named = repr(variable.name)
+            function = source.function_name
+            return named if function is None else f"{named} of the function {function!r}"
         case LoopInput():
             return f"the input of a pass of {source.loop_id!r}"
         case LoopItem():

@@ -11,6 +11,7 @@ from tz_ps_workflow._edit_operations import (
     AddNode,
     After,
     Before,
+    Block,
     DuplicateNode,
     EditOperation,
     End,
@@ -23,6 +24,7 @@ from tz_ps_workflow._edit_operations import (
     Start,
     UpdateNode,
 )
+from tz_ps_workflow._expected_reads import ExpectedReads, Taken, build_renamed_source
 from tz_ps_workflow._graph import Step, WorkflowGraph, iterate_graph_steps, iterate_steps
 from tz_ps_workflow._graph_blocks import (
     Items,
@@ -31,6 +33,7 @@ from tz_ps_workflow._graph_blocks import (
     find_block_loop,
     find_input_above,
     find_step_index_from,
+    get_block_function,
     get_place,
     get_position_place,
     get_step,
@@ -41,17 +44,31 @@ from tz_ps_workflow._kept_reads import (
     build_nothing_to_keep_refusal,
     build_unkept_end_refusal,
 )
-from tz_ps_workflow._node_values import build_step_with_values
-from tz_ps_workflow._open_graph import build_open_steps
-from tz_ps_workflow._read_sources import Source, build_source
-from tz_ps_workflow._reader_pins import build_pinned_step, find_step_flow, is_read_by_position
+from tz_ps_workflow._node_values import build_step_with_values, normalise_slot
+from tz_ps_workflow._open_graph import build_bound_graph, build_open_steps
+from tz_ps_workflow._read_sources import (
+    PlainValue,
+    Scope,
+    Source,
+    Sources,
+    build_source,
+    build_sources,
+)
+from tz_ps_workflow._reader_pins import (
+    NodeRead,
+    build_pinned_step,
+    build_unpinned_step,
+    find_step_flow,
+    get_input_value,
+    has_read_from_above,
+    iterate_first_reads,
+)
 from tz_ps_workflow._reference_names import (
-    Names,
     build_renamed_graph,
     build_renamed_step,
     build_renamed_value,
 )
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._references import Output, Reference
 from tz_ps_workflow._workflow_so_far import WorkflowSoFar
 from tz_ps_workflow.errors import (
     DuplicateStepError,
@@ -62,28 +79,43 @@ from tz_ps_workflow.errors import (
 
 @dataclass(frozen=True)
 class Pin:
+    """An input that the edit wrote out: a read, or the plain value that a node which left its
+    place held."""
+
     step_id: str
     slot: NodeSlot
-    to: Source
+    to: Source | PlainValue
+
+
+@dataclass(frozen=True)
+class RemovedNode:
+    """``flow`` is what the node took as its input, and ``source`` what that is in the block
+    where the node stood."""
+
+    flow: Reference | PlainValue | None
+    source: Taken
 
 
 @dataclass
 class EditNotes:
     """Every id is the one the node has after the operations applied so far."""
 
+    expected: ExpectedReads
     named: set[str] = field(default_factory=set)
-    added: set[str] = field(default_factory=set)
-    arrived: set[str] = field(default_factory=set)
-    """The nodes added, and those that a move put in another place."""
+    """The nodes whose reads an operation states, which the guard does not judge."""
 
-    removed: set[str] = field(default_factory=set)
-    departures: dict[str, Source | None] = field(default_factory=dict)
-    """What each node read as its input when it left its place, which its readers now read."""
+    added: set[str] = field(default_factory=set)
+    removed: dict[str, RemovedNode | None] = field(default_factory=dict)
+    """None for a node that went with the frame around it."""
 
     new_ids: dict[str, str] = field(default_factory=dict)
     """The id a node had before the edit, to the one it has now, for each node renamed."""
 
-    pins: list[Pin] = field(default_factory=list)
+    pins: dict[NodeRead, Pin] = field(default_factory=dict)
+    bridged: set[NodeRead] = field(default_factory=set)
+    """The pins that a node which left its place caused. Each was a read by position and is one
+    again when a node is put directly above it."""
+
     given_ids: list[str] = field(default_factory=list)
 
     def record_rename(self, old_id: str, new_id: str, originals: Iterable[str]) -> None:
@@ -93,33 +125,36 @@ class EditNotes:
             original = old_id
         if original is not None:
             self.new_ids[original] = new_id
-        for ids in (self.named, self.added, self.arrived):
+        for ids in (self.named, self.added):
             if old_id in ids:
                 ids.remove(old_id)
                 ids.add(new_id)
-        self.departures = {
-            names.get(left, left): None if flow is None else _rename(flow, names)
-            for left, flow in self.departures.items()
+        self.expected.record_rename(names)
+        self.removed = {
+            step_id: node
+            and RemovedNode(
+                build_renamed_value(node.flow, names), build_renamed_source(node.source, names)
+            )
+            for step_id, node in self.removed.items()
         }
-        self.pins = [
-            Pin(names.get(pin.step_id, pin.step_id), pin.slot, _rename(pin.to, names))
-            for pin in self.pins
+        renamed = [
+            Pin(names.get(pin.step_id, pin.step_id), pin.slot, build_renamed_source(pin.to, names))
+            for pin in self.pins.values()
         ]
+        self.pins = {(pin.step_id, pin.slot): pin for pin in renamed}
+        self.bridged = {(names.get(step_id, step_id), slot) for step_id, slot in self.bridged}
         self.given_ids = [names.get(given, given) for given in self.given_ids]
 
-
-def _rename(source: Source, names: Names) -> Source:
-    return replace(
-        source,
-        reference=build_renamed_value(source.reference, names),
-        loop_id=None if source.loop_id is None else names.get(source.loop_id, source.loop_id),
-    )
+    def discard_pins(self, reads: Iterable[NodeRead]) -> None:
+        for read in reads:
+            self.pins.pop(read, None)
+            self.bridged.discard(read)
 
 
 class GraphEditor:
     def __init__(self, graph: WorkflowGraph) -> None:
         self.graph = graph
-        self.notes = EditNotes()
+        self.notes = EditNotes(ExpectedReads(build_sources(build_bound_graph(graph))))
         self._original_ids = frozenset(step.step_id for step in iterate_graph_steps(graph))
 
     def read_so_far(self) -> WorkflowSoFar:
@@ -139,9 +174,10 @@ class GraphEditor:
                 self._remove(operation.step_id)
             case _:
                 assert_never(operation)
+        self._clear_needless_bridges()
 
     def _add(self, operation: AddNode) -> None:
-        steps = build_open_steps(operation.node._list_steps())
+        steps = build_open_steps(operation.node._list_steps(), operation.node._ids_by_position)
         if len(steps) != 1:
             raise NodePositionError(f"an AddNode adds one node, and its node holds {len(steps)}")
         self._add_new(steps[0], operation.position, operation.readers)
@@ -175,48 +211,74 @@ class GraphEditor:
                 )
 
     def _add_at(self, step: Step, place: Place, readers: Readers) -> None:
-        items = read_blocks(self.graph)[place.block]
         if readers is Readers.KEEP:
-            items = self._build_kept_items(step, items, place)
+            self._set_pins_below(step, place)
+        else:
+            self._clear_bridges_below(place)
+        items = read_blocks(self.graph)[place.block]
         self._set_items(place, (*items[: place.index], step, *items[place.index :]))
-        self.notes.arrived.add(step.step_id)
+        self._record_arrival(step)
 
-    def _build_kept_items(self, new: Step, items: Items, place: Place) -> Items:
-        """The items with the node that stands below the place pinned to what it reads now."""
+    def _record_arrival(self, step: Step) -> None:
+        self.notes.expected.record_arrival(step.step_id, self._build_sources())
+
+    def _clear_bridges_below(self, place: Place) -> None:
+        below = self._find_step_below(place)
+        if below is not None:
+            self._set_step(below.step_id, self._build_unbridged_step(below))
+
+    def _build_unbridged_step(self, step: Step) -> Step:
+        bridged = frozenset(self.notes.bridged.intersection(iterate_first_reads(step)))
+        self.notes.discard_pins(bridged)
+        return build_unpinned_step(step, bridged)
+
+    def _set_pins_below(self, new: Step, place: Place) -> None:
+        """Pins the node that stands below the place to what it reads now."""
         above = find_input_above(self.graph, place)
-        source = self._build_source(above, place)
-        index = find_step_index_from(items, place.index)
-        if index is None:
+        source = None if above is None else build_source(above, self._build_scope(place.block))
+        below = self._find_step_below(place)
+        if below is None:
             if isinstance(place.block, FrameBlock):
                 raise build_unkept_end_refusal(self.graph, place.block, source, new.step_id)
-            return items
-        below = cast(Step, items[index])
+            return
+        self.notes.bridged.difference_update(iterate_first_reads(below))
+        if not has_read_from_above(self.graph, below):
+            return
         if above is None or source is None:
-            if is_read_by_position(self.graph, below):
-                raise build_nothing_to_keep_refusal(below, new.step_id)
-            return items
+            raise build_nothing_to_keep_refusal(below, new.step_id)
         pinned = build_pinned_step(self.graph, below, above)
         if pinned.free_reads:
             raise build_free_read_refusal(self.graph, pinned.free_reads[0], source, new.step_id)
         self._record_pins(pinned.pins, source)
-        return (*items[:index], pinned.step, *items[index + 1 :])
+        self._set_step(below.step_id, pinned.step)
 
-    def _build_source(self, reference: Reference | None, place: Place) -> Source | None:
-        if reference is None:
-            return None
-        return build_source(reference, find_block_loop(self.graph, place.block))
+    def _find_step_below(self, place: Place) -> Step | None:
+        items = read_blocks(self.graph)[place.block]
+        index = find_step_index_from(items, place.index)
+        return None if index is None else cast(Step, items[index])
 
-    def _record_pins(self, pins: Iterable[tuple[str, NodeSlot]], to: Source) -> None:
-        self.notes.pins.extend(Pin(step_id, slot, to) for step_id, slot in pins)
+    def _build_scope(self, block: Block) -> Scope:
+        function = get_block_function(self.graph, block)
+        name = None if function is None else function.name
+        return Scope(name, find_block_loop(self.graph, block))
+
+    def _build_sources(self) -> Sources:
+        return build_sources(build_bound_graph(self.graph))
+
+    def _record_pins(self, reads: Iterable[NodeRead], to: Source | PlainValue) -> None:
+        self.notes.pins.update({read: Pin(*read, to) for read in reads})
 
     def _update(self, operation: UpdateNode) -> None:
-        place = get_place(self.graph, operation.step_id)
         step = build_step_with_values(
             self.graph, get_step(self.graph, operation.step_id), operation.set, operation.clear
         )
-        items = read_blocks(self.graph)[place.block]
-        self._set_items(place, (*items[: place.index], step, *items[place.index + 1 :]))
-        self.notes.named.add(operation.step_id)
+        self._set_step(operation.step_id, step)
+        slots = [
+            normalise_slot(self.graph, step, slot) for slot in (*operation.set, *operation.clear)
+        ]
+        self.notes.discard_pins((operation.step_id, slot) for slot in slots)
+        if slots:
+            self.notes.named.add(operation.step_id)
         if operation.new_id is not None and operation.new_id != operation.step_id:
             self._rename(operation.step_id, operation.new_id)
 
@@ -235,16 +297,17 @@ class GraphEditor:
             )
         place = get_place(self.graph, operation.step_id)
         self.notes.named |= moved
-        before, flow = self.graph, find_step_flow(self.graph, step)
+        before, left = self.graph, self._build_left_node(step, place)
         self._set_items(place, self._list_items_without(place))
         target = get_position_place(self.graph, operation.position)
         if target == place:
             self.graph = before
+            if operation.readers is Readers.FOLLOW:
+                self._clear_bridges_below(replace(place, index=place.index + 1))
+                self._record_arrival(step)
             return
-        source = self._build_source(flow, place)
-        self._update_readers_left(place, flow)
-        self._add_at(step, target, operation.readers)
-        self.notes.departures[step.step_id] = source
+        self._set_bridge_below(step.step_id, left, place)
+        self._add_at(self._build_unbridged_step(step), target, operation.readers)
 
     def _add_copy(self, operation: DuplicateNode) -> None:
         original = get_step(self.graph, operation.step_id)
@@ -254,7 +317,7 @@ class GraphEditor:
             names[held.step_id] = so_far.build_free_id(held.step_id, names.values())
         copy = build_renamed_step(original, names)
         flow = find_step_flow(self.graph, original)
-        if flow is not None:
+        if isinstance(flow, Reference):
             copy = build_pinned_step(self.graph, copy, flow).step
         self.notes.named.add(operation.step_id)
         self._add_new(copy, operation.position or After(operation.step_id), operation.readers)
@@ -262,27 +325,70 @@ class GraphEditor:
     def _remove(self, step_id: str) -> None:
         step = get_step(self.graph, step_id)
         place = get_place(self.graph, step_id)
-        flow = find_step_flow(self.graph, step)
-        source = self._build_source(flow, place)
+        left = self._build_left_node(step, place)
         self._set_items(place, self._list_items_without(place))
-        self._update_readers_left(place, flow)
-        self.notes.departures[step_id] = source
-        self.notes.removed |= {held.step_id for held in iterate_steps((step,))}
+        held = {held.step_id for held in iterate_steps((step,))}
+        self.notes.discard_pins([read for read in self.notes.pins if read[0] in held])
+        self.notes.removed |= dict.fromkeys(held) | {step_id: left}
+        self._update_bridges_to(step_id, left)
+        self._set_bridge_below(step_id, left, place)
 
-    def _update_readers_left(self, place: Place, flow: Reference | None) -> None:
+    def _build_left_node(self, step: Step, place: Place) -> RemovedNode:
+        """Called while the node stands at the place. What it reads from a node that the edit
+        removed is what that node read, where it means the same here."""
+        flow, scope = find_step_flow(self.graph, step), self._build_scope(place.block)
+        while isinstance(flow, Output) and not flow.attributes:
+            removed = self.notes.removed.get(flow.step_id)
+            if removed is None or _build_taken(removed.flow, scope) != removed.source:
+                break
+            flow = removed.flow
+        return RemovedNode(flow, _build_taken(flow, scope))
+
+    def _set_bridge_below(self, step_id: str, left: RemovedNode, place: Place) -> None:
         """What read the node that left the place by position reads what that node read. Nothing
         is written where the place gives that already, and a read with no field to write it in
         is left for the guard."""
-        if flow is None or flow == find_input_above(self.graph, place):
+        below = self._find_step_below(place)
+        if (
+            below is not None
+            and left.flow is not None
+            and left.flow != find_input_above(self.graph, place)
+        ):
+            self._set_bridge(below, left)
+        self.notes.expected.record_departure(step_id, left.source, self._build_sources())
+
+    def _set_bridge(self, reader: Step, left: RemovedNode) -> None:
+        if left.flow is None or left.source is None:
             return
+        pinned = build_pinned_step(self.graph, reader, left.flow)
+        self._record_pins(pinned.pins, left.source)
+        self.notes.bridged.update(pinned.pins)
+        self._set_step(reader.step_id, pinned.step)
+
+    def _update_bridges_to(self, step_id: str, left: RemovedNode) -> None:
+        """A read that this edit pinned to the node it now removes takes what that node read."""
+        for read in sorted(self.notes.bridged):
+            reader_id, _ = read
+            scope = self._build_scope(get_place(self.graph, reader_id).block)
+            if (
+                self.notes.pins[read].to == Source(Output(step_id))
+                and _build_taken(left.flow, scope) == left.source
+            ):
+                reader = self._build_unbridged_step(get_step(self.graph, reader_id))
+                self._set_step(reader_id, reader)
+                self._set_bridge(reader, left)
+
+    def _clear_needless_bridges(self) -> None:
+        """Forgets a pin where the place of its node gives the same."""
+        for step_id, _slot in sorted(self.notes.bridged):
+            step, place = get_step(self.graph, step_id), get_place(self.graph, step_id)
+            if get_input_value(step) == find_input_above(self.graph, place):
+                self._set_step(step_id, self._build_unbridged_step(step))
+
+    def _set_step(self, step_id: str, step: Step) -> None:
+        place = get_place(self.graph, step_id)
         items = read_blocks(self.graph)[place.block]
-        index = find_step_index_from(items, place.index)
-        if index is None:
-            return
-        pinned = build_pinned_step(self.graph, cast(Step, items[index]), flow)
-        source = build_source(flow, find_block_loop(self.graph, place.block))
-        self._record_pins(pinned.pins, source)
-        self._set_items(place, (*items[:index], pinned.step, *items[index + 1 :]))
+        self._set_items(place, (*items[: place.index], step, *items[place.index + 1 :]))
 
     def _list_items_without(self, place: Place) -> Items:
         items = read_blocks(self.graph)[place.block]
@@ -299,3 +405,7 @@ def _find_anchor(position: Position) -> str | None:
         case Start() | End():
             block = position.block
             return block.frame_id if isinstance(block, FrameBlock) else None
+
+
+def _build_taken(flow: Reference | PlainValue | None, scope: Scope) -> Taken:
+    return build_source(flow, scope) if isinstance(flow, Reference) else flow

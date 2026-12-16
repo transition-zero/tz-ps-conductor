@@ -396,9 +396,23 @@ does not judge it.
 **Every changed read is reported,** for named nodes too: `rewired`, a list of `{node,
 read, was, now}`, where `read` names the slot (`"input"`, `{"keyword": "limit"}`,
 `"start"`, `"carry"`, `{"branch": "then"}`, `"result"`, `{"test": 0, "field":
-"condition"}`) and `was` and `now` are the sources, written as form reads. A pin is
-reported in `pinned`, a list of `{node, read, to}`. An agent that did not mean a rewire
-reads it there and restores the version.
+"condition"}`) and `was` and `now` are the sources, written as form reads. A source is null
+where no node and no input supplies the read. `$param` and `$loop_input` name no function and
+no loop, so where both ends would be written alike, each also holds `function` or `loop`: a
+step moved from one loop to another reads `{"$loop_input": {}, "loop": "a"}` and then
+`{"$loop_input": {}, "loop": "b"}`. A read that a node gains or loses, such as a call's
+argument set for the first time, is reported too. A pin is reported in `pinned`, a list of
+`{node, read, to}`, when the stored workflow writes it out. An agent that did not mean a
+rewire reads it there and restores the version.
+
+**An operation that sets nothing names nothing.** An `update_node` with no `set` and no
+`clear`, or with a `new_id` alone, does not stop the guard judging its node.
+
+**A refusal names a remedy that the edit then takes,** and the slot decides which. An input,
+an argument or a for each's `start` can be updated. A loop until's start, a loop's carry and
+what an If's branch gives hold no field, so the remedy is to add or move a node to the place
+that supplies them. A function's result, and a test (until 5b), cannot be set, so the remedy
+is to leave the node they read in place.
 
 ### Removing a node from a chain
 
@@ -409,7 +423,9 @@ Decision 4, decided: A.
   chain does when a step leaves it. Where reading by position after the removal gives
   that source, nothing is written; where it does not, because the removed node read an
   explicit input, the reader is pinned to that input. A loop's carry or an If's
-  fall-through that the removed node supplied takes what the removed node read. The check
+  fall-through that the removed node supplied takes what the removed node read. A removed
+  node whose input was a plain value or null leaves its reader that value, written into the
+  reader's input; a reader that can hold none is refused. The check
   then decides whether the bridged read fits; each bridged read is in `rewired`. An
   explicit `$output` of the removed node is not bridged, because its `attributes` name
   fields of the removed node's output; it is refused, naming the reader, unless the batch
@@ -420,7 +436,14 @@ Decision 4, decided: A.
   the same path.
 
 A move is a removal at its old place and an insert at its new one, so it bridges at the
-first and joins at the second.
+first and joins at the second. A node can move more than once in a batch, and each departure
+bridges its own readers.
+
+**A read that a bridge wrote out is still a read by position** until the batch ends. A node
+put directly above the reader later in the batch, with `readers: "follow"`, joins the chain
+and takes the pin away, so "remove, then add" replaces a node as "add after it, then remove
+it" does. A pin that `readers: "keep"` wrote, and an input the agent gave, also one inside an
+added node, stay as they are.
 
 ### Renames
 
@@ -432,7 +455,9 @@ afterwards, and the guard compares sources after the rename.
 
 `duplicate_node` copies the node and every node inside it under fresh ids, points the
 copy's reads of its own nodes at the copies, and reads what flows into the original where
-the original reads by position, as the editor's `insertCopy` does. The node that followed
+the original reads by position, as the editor's `insertCopy` does. A copied loop until starts
+from what stands above the copy, because it has no field to name its start in; the editor
+does the same. The node that followed
 the original joins the chain and reads the copy, unless `readers: "keep"`.
 
 **Inline a use and Make a function are not offered** (Decision 5,

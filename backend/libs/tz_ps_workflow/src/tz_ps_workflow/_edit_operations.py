@@ -114,6 +114,9 @@ class UpdateNode:
 
 @dataclass(frozen=True)
 class MoveNode:
+    """A move to the place the node has changes no order, and states that the node below reads
+    it."""
+
     step_id: str
     position: Position
     readers: Readers = Readers.FOLLOW

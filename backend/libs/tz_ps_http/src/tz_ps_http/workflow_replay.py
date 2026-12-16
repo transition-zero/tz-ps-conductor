@@ -444,9 +444,12 @@ def _replay_step(
         )
         for name, given in given_keywords.items()
     }
-    arguments += _build_the_unnamed_input(block, node, annotations, keywords, place)
+    unnamed = _build_the_unnamed_input(block, node, annotations, keywords, place)
+    arguments += unnamed
     arguments += annotations.read_positional_arguments(keywords)
     _run_builder_call(lambda: block.add_step(node.id, function, *arguments, **keywords), place)
+    if unnamed:
+        block._add_ids_by_position((node.id,))
     catalog.record_output(node.id, annotations.answer_type)
 
 
