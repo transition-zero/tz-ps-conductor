@@ -122,7 +122,8 @@ def _read_scenario_weightings(dataset: xr.Dataset) -> pd.DataFrame:
         if _holds_variable_over(dataset, _SCENARIO_WEIGHT, _SCENARIO)
         else float("nan")
     )
-    return pd.DataFrame({_WEIGHT: weights}, index=scenarios, dtype=float)
+    # A weight that is no number is refused with the dimension, by the import.
+    return pd.DataFrame({_WEIGHT: weights}, index=scenarios)
 
 
 def _build_scenario_groups(

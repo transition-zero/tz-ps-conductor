@@ -14,16 +14,20 @@ import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
 from pydantic import BaseModel
+from tz_ps_datawarehouse import NetworkNotFoundError
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
     ImportRequest,
     Inconsistency,
+    InvalidDimensionsError,
     InvalidNetworkFileError,
     InvalidNetworkValuesError,
     LocatedMessage,
     NetworkFileWarning,
+    NetworkKey,
 )
+from tz_ps_models.dimensions import DimensionProblem
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.references import UnresolvedReference
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
@@ -38,7 +42,10 @@ from tz_ps_conductor.dependencies import (
     clear_dependencies,
     get_import_staging_space,
     get_network_file_formats,
+    get_series_staging_space,
+    get_warehouse,
 )
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.import_staging import ImportStagingSpace
 from tz_ps_conductor.logging_config import add_log_handler
 from tz_ps_conductor.network_file_formats import get_importable_format
@@ -735,3 +742,102 @@ def test_a_load_failure_leaves_out_a_one_word_detail_a_caller_branches_on(
 
     # Assert
     assert outcome.detail == _build_expected_text(LoadFailureReason.LOAD_FAILED)
+
+
+def _refuse_the_labels() -> None:
+    raise InvalidDimensionsError(
+        [DimensionProblem("scenario.labels", "the dimension has 3 labels, and a save takes 2")]
+    )
+
+
+def test_a_replayed_save_over_a_lowered_label_limit_finds_the_network_it_saved(
+    build_imports: BuildImports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    saved = SimpleNamespace(authoring_import_id="import-1", version_id="v7")
+    monkeypatch.setattr(_Project, "list_versions", lambda *_: [saved], raising=False)
+    imports = build_imports(lambda: None, _refuse_the_labels)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is None, outcome
+    assert outcome.version_id == "v7"
+
+
+def test_a_label_limit_refusal_stands_where_another_import_saved_the_network(
+    build_imports: BuildImports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    saved = SimpleNamespace(authoring_import_id="import-0", version_id="v7")
+    monkeypatch.setattr(_Project, "list_versions", lambda *_: [saved], raising=False)
+    imports = build_imports(lambda: None, _refuse_the_labels)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+
+
+def test_a_label_limit_refusal_stands_where_no_network_is_saved(
+    build_imports: BuildImports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def find_no_network(*_: object) -> object:
+        raise NetworkNotFoundError(NetworkKey(project="acme", name="iberia"))
+
+    monkeypatch.setattr(_Project, "list_versions", find_no_network, raising=False)
+    imports = build_imports(lambda: None, _refuse_the_labels)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    assert ["3 labels" in problem.message for problem in outcome.problems] == [True]
+
+
+def test_a_replayed_save_of_a_stochastic_file_finds_its_network_under_a_lowered_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path / "root")}}))
+    clear_dependencies()
+    path = tmp_path / "stochastic.nc"
+    path.write_bytes(read_upload("stochastic.nc"))
+    request = ImportRequest(
+        project="acme",
+        name="valley",
+        framework="PyPSA",
+        format="pypsa-netcdf",
+        file_name="stochastic.nc",
+        staged_file="0123.nc",
+    )
+
+    def build(max_labels: int) -> NetworkImports:
+        return NetworkImports(
+            projects=Project.build_factory(
+                get_warehouse(),
+                get_series_staging_space(),
+                dimension_limits=DimensionLimits(max_labels),
+            ),
+            store=SimpleNamespace(get=lambda _: SimpleNamespace(request=request)),
+            staging=SimpleNamespace(build_path=lambda _: path),  # type: ignore[arg-type]
+            executor=SimpleNamespace(),
+            jobs=RecordingJobSubmitter(),
+        )
+
+    Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
+    saved = build(2).save_read_network("import-1")
+
+    # Act
+    replayed = build(1).save_read_network("import-1")
+    other = build(1).save_read_network("import-2")
+
+    # Assert
+    assert saved.version_id is not None, saved
+    assert replayed.version_id == saved.version_id, replayed
+    assert other.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    clear_dependencies()

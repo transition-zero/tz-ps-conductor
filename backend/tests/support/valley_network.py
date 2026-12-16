@@ -66,5 +66,9 @@ def build_valley_with_investment_periods() -> pypsa.Network:
 
 
 def solve_in_pypsa(network: pypsa.Network) -> pypsa.Network:
-    network.optimize(solver_name="highs", log_to_console=False, include_objective_constant=False)
+    solved = network.optimize(
+        solver_name="highs", log_to_console=False, include_objective_constant=False
+    )
+    # A file that already holds an objective would otherwise pass on the loaded value.
+    assert solved == ("ok", "optimal"), solved
     return network

@@ -10,7 +10,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import pandas as pd
 import pypsa
 import pytest
 from fastapi.testclient import TestClient
@@ -30,6 +29,7 @@ from tests.steps.network_file_uploads import (
     build_location,
     read_upload,
 )
+from tests.support.pypsa_frames import assert_equal_frames
 from tests.support.waits import wait_until
 
 _TERMINAL_EXPORT_STATUSES = ("succeeded", "failed", "cancelled")
@@ -410,23 +410,4 @@ def _(export_context: ExportContext, file_name: str) -> None:
         == uploaded.scenario_weightings["weight"].to_dict()
     )
     assert downloaded.objective == pytest.approx(uploaded.objective)
-    for component_type in ("Generator", "Load", "Link", "Bus"):
-        held, wanted = downloaded.components[component_type], uploaded.components[component_type]
-        numbers = wanted.static.select_dtypes("number").columns
-        pd.testing.assert_frame_equal(
-            held.static.reindex(wanted.static.index)[numbers],
-            wanted.static[numbers],
-            check_dtype=False,
-            check_names=False,
-        )
-        for attribute, frame in wanted.dynamic.items():
-            if frame.empty:
-                assert held.dynamic[attribute].empty, (component_type, attribute)
-                continue
-            pd.testing.assert_frame_equal(
-                held.dynamic[attribute].reindex(columns=frame.columns),
-                frame,
-                check_dtype=False,
-                check_names=False,
-                check_freq=False,
-            )
+    assert_equal_frames(downloaded, uploaded)

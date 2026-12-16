@@ -131,6 +131,16 @@ class _HeldRead:
             self.dropped_warnings += collector.dropped
 
 
+def _find_version_saved_by(project: Project, name: str, import_id: str) -> VersionId | None:
+    try:
+        versions = project.list_versions(name)
+    except NetworkNotFoundError:
+        return None
+    if not versions or versions[0].authoring_import_id != import_id:
+        return None
+    return versions[0].version_id
+
+
 @dataclass(frozen=True)
 class NetworkImports:
     projects: ProjectFactory
@@ -290,12 +300,14 @@ class NetworkImports:
                 description=request.description or "",
                 import_id=import_id,
             ).version_id
-        except NetworkAlreadyExistsError:
-            first = project.list_versions(request.name)[0]
-            if first.authoring_import_id != import_id:
+        except (NetworkAlreadyExistsError, InvalidDimensionsError):
+            # A replay checks the labels again before it reaches the network it saved, and
+            # the limit may have been lowered since.
+            saved = _find_version_saved_by(project, request.name, import_id)
+            if saved is None:
                 raise
             logger.info("import %r found the network it saved before it stopped", import_id)
-            return first.version_id
+            return saved
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         # A step that raised after the read leaves the network held.

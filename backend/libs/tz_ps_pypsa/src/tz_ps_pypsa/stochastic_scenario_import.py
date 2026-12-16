@@ -16,6 +16,7 @@ from typing import Any, override
 
 import numpy as np
 import pandas as pd
+from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -28,7 +29,12 @@ from tz_ps_models import (
     NetworkModel,
     NetworkStatus,
 )
-from tz_ps_models.dimensions import WEIGHT, build_label_key, list_dimension_problems
+from tz_ps_models.dimensions import (
+    WEIGHT,
+    DimensionProblem,
+    build_label_key,
+    list_dimension_problems,
+)
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.network_import import (
     IMPORT_WORDS_BEYOND_THE_CAP,
@@ -107,15 +113,29 @@ def import_stochastic_network(
 
 def _build_dimension(weights: pd.Series) -> NetworkDimension:
     labels: list[DimensionLabel] = []
-    for scenario in weights.index:
+    numbers: list[float] = []
+    refused: list[DimensionProblem] = []
+    for position, (scenario, weight) in enumerate(weights.items()):
         name = str(scenario)
         key = build_label_key(name, {label.key for label in labels})
-        labels.append(DimensionLabel(key=key, name=name))
-    dimension = NetworkDimension(
-        name=SCENARIO,
-        labels=tuple(labels),
-        data={WEIGHT: tuple(float(weight) for weight in weights)},
-    )
+        try:
+            labels.append(DimensionLabel(key=key, name=name))
+        except ValidationError as failure:
+            reason = failure.errors()[0]["msg"].removeprefix("Value error, ")
+            refused.append(DimensionProblem(f"{SCENARIO}.labels[{position}].name", reason))
+        try:
+            numbers.append(float(weight))
+        except (TypeError, ValueError):
+            refused.append(
+                DimensionProblem(
+                    f"{SCENARIO}.data.{WEIGHT}",
+                    f"the weight of the stochastic scenario {name!r} is {weight!r}, which is "
+                    "not a number",
+                )
+            )
+    if refused:
+        raise InvalidNetworkFileError(build_dimension_problems(refused, _CORRECT_THE_SCENARIOS))
+    dimension = NetworkDimension(name=SCENARIO, labels=tuple(labels), data={WEIGHT: tuple(numbers)})
     problems = list_dimension_problems(
         (dimension,), framework_name=FRAMEWORK_NAME, declared=DIMENSION_TYPES
     )

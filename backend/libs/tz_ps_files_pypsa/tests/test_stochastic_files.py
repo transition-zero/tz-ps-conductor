@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -89,7 +90,9 @@ def _town_at(position: int, count: int) -> list[float]:
 
 
 def _solve(network: pypsa.Network) -> pypsa.Network:
-    network.optimize(solver_name="highs", log_to_console=False)
+    solved = network.optimize(solver_name="highs", log_to_console=False)
+    # A file that already holds an objective would otherwise pass on the loaded value.
+    assert solved == ("ok", "optimal"), solved
     return network
 
 
@@ -345,6 +348,41 @@ class TestTheImport:
             "Correct the stochastic scenarios in the file, then import it again."
         )
 
+    def test_a_weight_that_is_text_is_refused_with_a_message(self, tmp_path: Path) -> None:
+        # Arrange
+        def write_text_weights(dataset: xr.Dataset) -> xr.Dataset:
+            dataset["scenario_weight"] = ("scenario", np.array(["half", "half"], dtype=object))
+            return dataset
+
+        path = _rewrite(_write(_build_valley(), tmp_path), write_text_weights)
+
+        # Act
+        with pytest.raises(InvalidNetworkFileError) as refused:
+            _import_file(path)
+
+        # Assert
+        assert [problem.type for problem in refused.value.problems] == ["dimensions-invalid"] * 2
+        assert (
+            f"The weight of the stochastic scenario {_WET!r} is 'half', which is not a number."
+            in refused.value.problems[0].message
+        )
+
+    def test_a_scenario_name_no_label_can_hold_is_refused_with_a_message(self) -> None:
+        # Arrange
+        network = _build_valley({"wet\x00year": 0.7, "dry": 0.3})
+
+        # Act
+        with pytest.raises(InvalidNetworkFileError) as refused:
+            import_pypsa_network(network, name="imported")
+
+        # Assert
+        (problem,) = refused.value.problems
+        assert problem.type == "dimensions-invalid"
+        assert "holds the NUL character" in problem.message
+        assert problem.message.endswith(
+            "Correct the stochastic scenarios in the file, then import it again."
+        )
+
     def test_a_text_value_that_differs_between_scenarios_is_refused_at_its_place(self) -> None:
         # Arrange
         network = _build_valley()
@@ -583,22 +621,28 @@ def _read_back(model: NetworkModel, tmp_path: Path) -> pypsa.Network:
 
 
 def _assert_equal_frames(written: pypsa.Network, expected: pypsa.Network) -> None:
-    """Every number and series the two hold for a component, matched by scenario and name."""
+    """The two hold the same components and series columns, and every number, bus
+    reference and series of each, matched by scenario and name."""
     for component_type in ("Bus", "Link", "Load", "Generator"):
         held, wanted = written.components[component_type], expected.components[component_type]
-        numbers = wanted.static.select_dtypes("number").columns
+        assert set(held.static.index) == set(wanted.static.index), component_type
+        columns = [
+            *wanted.static.select_dtypes("number").columns,
+            *(column for column in ("bus", "bus0", "bus1") if column in wanted.static.columns),
+        ]
         pd.testing.assert_frame_equal(
-            held.static.reindex(wanted.static.index)[numbers],
-            wanted.static[numbers],
+            held.static.reindex(wanted.static.index)[columns],
+            wanted.static[columns],
             check_dtype=False,
             check_names=False,
         )
         for attribute, frame in wanted.dynamic.items():
+            other = held.dynamic[attribute]
+            assert set(other.columns) == set(frame.columns), (component_type, attribute)
             if frame.empty:
-                assert held.dynamic[attribute].empty, (component_type, attribute)
                 continue
             pd.testing.assert_frame_equal(
-                held.dynamic[attribute].reindex(columns=frame.columns),
+                other.reindex(columns=frame.columns),
                 frame,
                 check_dtype=False,
                 check_names=False,
@@ -958,6 +1002,8 @@ class TestASeriesEqualToTheDefaultInOneScenario:
         for component in again.components:
             for parameter in component.parameters:
                 assert not np.isnan(parameter.values).any(), (component.name, parameter.attribute)
+        held = build_pypsa_network(again).get_switchable_as_dense("Generator", "p_max_pu")
+        assert {scenario: held[(scenario, "dear")].tolist() for scenario in weights} == expected
         assert _solve(build_pypsa_network(again)).objective == pytest.approx(
             _solve(build_pypsa_network(model)).objective, rel=1e-9
         )
@@ -1058,4 +1104,54 @@ def test_a_series_member_of_no_value_over_a_plain_constant_reads_back_and_solves
         written.generators_t.p_set.reindex(columns=solved.generators_t.p_set.columns).to_numpy(),
         solved.generators_t.p_set.to_numpy(),
     )
+    assert _solve(written).objective == pytest.approx(solved.objective, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("component_type", "added"),
+    [
+        ("Generator", {"bus": "hub", "p_nom": 10.0, "marginal_cost": 50.0}),
+        ("Link", {"bus0": "far", "bus1": "hub", "p_nom": 10.0, "marginal_cost": 50.0}),
+    ],
+)
+def test_a_series_pypsa_keeps_for_one_component_alone_is_written_for_every_component(
+    component_type: str, added: dict[str, Any], tmp_path: Path
+) -> None:
+    """pypsa keeps the series variable for the component whose series differs from the
+    default, and leaves out the one whose every column equals it."""
+    # Arrange
+    network = pypsa.Network(name="plants")
+    network.set_snapshots(pd.date_range("2031-01-01", periods=2, freq="h").to_list())
+    network.add("Bus", ["hub", "far"])
+    network.add("Load", "works", bus="hub", p_set=12.0)
+    network.add("Generator", "source", bus="far", p_nom=100.0)
+    network.add("Generator", "backup", bus="hub", p_nom=100.0, marginal_cost=1000.0)
+    network.add(component_type, ["first", "second"], **added)
+    network.set_scenarios({"a": 0.5, "b": 0.5})
+    model = import_pypsa_network(network, name="plants")
+    first = _component(model, component_type, "first")
+    first.set_parameter(_constant_member("p_max_pu", 0.5), check_capability=False)
+    for label in ("a", "b"):
+        first.set_parameter(
+            _series(f"p_max_pu[scenario={label}]", [1.0, 1.0]), check_capability=False
+        )
+    _component(model, component_type, "second").set_parameter(
+        _series("p_max_pu", [0.2, 0.8]), check_capability=False
+    )
+    solved = _solve(build_pypsa_network(model))
+
+    # Act
+    written = _read_back(model, tmp_path)
+
+    # Assert
+    held = written.get_switchable_as_dense(component_type, "p_max_pu")
+    read: dict[Any, list[float]] = {
+        column: held[column].tolist() for column in held.columns if column[1] in {"first", "second"}
+    }
+    assert read == {
+        ("a", "first"): [1.0, 1.0],
+        ("a", "second"): [0.2, 0.8],
+        ("b", "first"): [1.0, 1.0],
+        ("b", "second"): [0.2, 0.8],
+    }
     assert _solve(written).objective == pytest.approx(solved.objective, rel=1e-9)

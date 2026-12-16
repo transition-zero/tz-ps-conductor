@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pandas as pd
 import pypsa
 import pytest
 import xarray as xr
@@ -24,6 +23,7 @@ from tz_ps_runner import JobStatus
 from tests.steps.network_dimensions import ScenariosContext
 from tests.steps.pypsa_stochastic_solve import StochasticSolveContext
 from tests.support.held_values import normalise_held_value
+from tests.support.pypsa_frames import assert_equal_frames
 from tests.support.valley_network import (
     DRY,
     WET,
@@ -475,31 +475,6 @@ def stochastic_file_then_result_members(
     )
 
 
-def _assert_equal_frames(written: pypsa.Network, expected: pypsa.Network) -> None:
-    """Every number and series the two hold for a component, matched by stochastic
-    scenario and name."""
-    for component_type in ("Bus", "Link", "Load", "Generator"):
-        held, wanted = written.components[component_type], expected.components[component_type]
-        numbers = wanted.static.select_dtypes("number").columns
-        pd.testing.assert_frame_equal(
-            held.static.reindex(wanted.static.index)[numbers],
-            wanted.static[numbers],
-            check_dtype=False,
-            check_names=False,
-        )
-        for attribute, frame in wanted.dynamic.items():
-            if frame.empty:
-                assert held.dynamic[attribute].empty, (component_type, attribute)
-                continue
-            pd.testing.assert_frame_equal(
-                held.dynamic[attribute].reindex(columns=frame.columns),
-                frame,
-                check_dtype=False,
-                check_names=False,
-                check_freq=False,
-            )
-
-
 @then(
     "PyPSA reads the exported file with the stochastic scenarios, weights and values of the "
     "first file"
@@ -513,7 +488,7 @@ def stochastic_file_then_the_export_equals_the_file(
         exported.scenario_weightings["weight"].to_dict()
         == first.scenario_weightings["weight"].to_dict()
     )
-    _assert_equal_frames(exported, first)
+    assert_equal_frames(exported, first)
 
 
 @then("PyPSA reads the exported file with the objective of the first file")

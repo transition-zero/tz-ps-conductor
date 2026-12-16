@@ -38,13 +38,13 @@ def write_pypsa_netcdf(model: NetworkModel, path: Path) -> None:
         network.export_to_netcdf(path, compression=_NO_COMPRESSION)
         return
     dataset = network.export_to_netcdf(None, compression=_NO_COMPRESSION)
-    _set_series_of_every_scenario(dataset, network)
+    dataset = _build_dataset_with_every_series(dataset, network)
     # As pypsa writes its own dataset: a string column is not writable with the option on.
     with pd.option_context("future.infer_string", False):
         dataset.to_netcdf(path)
 
 
-def _set_series_of_every_scenario(dataset: xr.Dataset, network: pypsa.Network) -> None:
+def _build_dataset_with_every_series(dataset: xr.Dataset, network: pypsa.Network) -> xr.Dataset:
     """pypsa leaves out each column of a series that equals the attribute's default, and
     reads a column it left out from the component's constant, or with no value where
     another scenario of the component kept one. Each series the network holds is written
@@ -57,6 +57,8 @@ def _set_series_of_every_scenario(dataset: xr.Dataset, network: pypsa.Network) -
             scenarios = np.sort(frame.columns.get_level_values(0).unique().to_numpy())
             names = np.sort(frame.columns.get_level_values(1).unique().to_numpy())
             grid = pd.MultiIndex.from_product([scenarios, names])
+            # Assigned over the names pypsa kept, the array would be cut to them.
+            dataset = dataset.drop_vars([name, f"{name}_i"], errors="ignore")
             dataset[name] = xr.DataArray(
                 frame.reindex(columns=grid).to_numpy().reshape(len(frame.index), *grid.levshape),
                 dims=[_SNAPSHOTS, _SCENARIO, f"{name}_i"],
@@ -66,6 +68,7 @@ def _set_series_of_every_scenario(dataset: xr.Dataset, network: pypsa.Network) -
                     f"{name}_i": names,
                 },
             )
+    return dataset
 
 
 def _validate_no_curve_with_scenarios(model: NetworkModel) -> None:
