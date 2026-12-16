@@ -290,8 +290,9 @@ saved as one version. A refusal of any of them saves nothing.
   the node in every read of it.
 - `move_node`: `{{"op": "move_node", "id": ..., "position": ..., "readers": "follow"}}`.
 - `duplicate_node`: the same with `position` optional. The copy goes after the original, with
-  new ids, and reads what the original reads. A loop until is the exception: it has no field
-  to name its start in, so its copy starts from what stands above the copy.
+  new ids, and reads what the original reads. A loop until and an empty branch of an If are
+  the exceptions: neither has a field to name a read in, so a copied loop until starts from
+  what stands above the copy, and a copied If's empty branch gives that out.
 - `remove_node`: `{{"op": "remove_node", "id": ...}}`. An If or a loop goes with every node
   in it.
 
@@ -352,7 +353,13 @@ What an edit does to the reads around it:
 - A node that leaves its place, removed or moved, leaves the node below what it read, or the
   plain value it held as its input. Where the place does not give that already, the edit
   writes it into the node below; a node put directly above that one later in the same edit is
-  read in its place.
+  read in its place. A node that takes no input read nothing there, so removing or moving it
+  hands nothing on, and neither does an If whose branches each start with such a node or with
+  one that names its input. The node below then needs an input, also after later operations of
+  the edit: set or clear its `input`, move it, or add a node in that place. Until then
+  `"readers": "keep"` above it is refused, and a node that reads it gets nothing from it when it
+  leaves too.
+- A moved node that names no input reads what stands above its new place.
 - To replace a node, add the new one after it and then remove the old one, in one edit. The
   new node takes what the old one read, and the node below reads the new one.
 - A read by name of a removed node is refused: update its reader in the same edit. An input
@@ -361,14 +368,14 @@ What an edit does to the reads around it:
   instead. An update that sets and clears nothing does not name its node, and a rename alone
   does not either.
 
-The answer's `rewired` names each read that changed, with what it `was` and is `now`; null
-is a side that reads no node and no input. Where both sides would read the same, such as the
-`$loop_input` of two loops, each also names its `loop` or its `function`. A read of a
-removed input or parameter whose name another one now has is written `"<name> (removed)"`.
-`pinned` names each input the edit wrote out, with the read or the plain value it wrote.
-`dropped` names each plain value that a call gave a parameter you removed, as `{{"node",
-"parameter", "value"}}`, and is left out when there is none. A loop's `carry` is what each
-pass passes on, and an If's `branch` what it gives out.
+The answer's `rewired` names each read of a node or an input that changed, with what it `was`
+and is `now`; null is a side that reads neither, and a changed plain value is not listed.
+Where both sides would read the same, such as the `$loop_input` of two loops, each also names
+its `loop` or its `function`. A read of a removed input or parameter whose name another one
+now has is written `"<name> (removed)"`. `pinned` names each input the edit wrote out, with
+the read or the plain value it wrote. `dropped` names each plain value that a call gave a
+parameter you removed, as `{{"node", "parameter", "value"}}`, and is left out when there is
+none. A loop's `carry` is what each pass passes on, and an If's `branch` what it gives out.
 restore_workflow_version undoes an edit.
 
 ## Running a workflow

@@ -2,41 +2,48 @@
 
 from __future__ import annotations
 
-from tz_ps_workflow._edit_operations import FrameBlock, SlotField
-from tz_ps_workflow._graph import Step, WorkflowGraph
+from tz_ps_workflow._bridges import Reader
+from tz_ps_workflow._edit_operations import FrameBlock
+from tz_ps_workflow._graph import LoopStep, Step, WorkflowGraph
 from tz_ps_workflow._graph_blocks import BODY, find_step_before, get_step, read_blocks
-from tz_ps_workflow._read_sources import Source
-from tz_ps_workflow._reader_pins import FreeRead
-from tz_ps_workflow._source_text import build_kind_text, build_source_text
+from tz_ps_workflow._read_sources import PlainValue, Source
+from tz_ps_workflow._source_text import build_kind_text, build_taken_text
 from tz_ps_workflow.errors import ReadNotKeptError
 
 
 def build_free_read_refusal(
-    graph: WorkflowGraph, read: FreeRead, source: Source, new_id: str
+    graph: WorkflowGraph, reader: Reader, taken: Source | PlainValue | None, new_id: str
 ) -> ReadNotKeptError:
-    frame = get_step(graph, read.step_id)
-    held, new = build_source_text(source), repr(new_id)
-    if read.slot.field is SlotField.START:
+    held, new = build_taken_text(taken), repr(new_id)
+    if not isinstance(reader, FrameBlock):
+        step = get_step(graph, reader)
+        if not isinstance(step, LoopStep):
+            return _build_refusal(
+                step,
+                f"holds a read alone as its input, so it cannot keep {held}",
+                f"let it read {new}, or put the new node below it",
+            )
         return _build_refusal(
-            frame,
+            step,
             f"starts from what flows into it, and has no input to keep it reading {held}",
             f"let it start from {new}, or put the new node below the loop",
         )
+    frame = get_step(graph, reader.frame_id)
     return _build_refusal(
         frame,
-        f"gives what flows into it when it takes its empty branch {read.slot.key!r}, and has "
+        f"gives what flows into it when it takes its empty branch {reader.branch!r}, and has "
         f"no input to keep it giving {held}",
         f"let it give {new}, or put the new node below the {build_kind_text(frame)}",
     )
 
 
 def build_unkept_end_refusal(
-    graph: WorkflowGraph, block: FrameBlock, above: Source | None, new_id: str
+    graph: WorkflowGraph, block: FrameBlock, taken: Source | PlainValue | None, new_id: str
 ) -> ReadNotKeptError:
     frame = get_step(graph, block.frame_id)
     items = read_blocks(graph)[block]
     last = find_step_before(items, len(items))
-    held = "nothing" if above is None else build_source_text(above)
+    held = build_taken_text(taken)
     if block.branch == BODY:
         return _build_refusal(
             frame,
@@ -53,10 +60,11 @@ def build_unkept_end_refusal(
     )
 
 
-def build_nothing_to_keep_refusal(below: Step, new_id: str) -> ReadNotKeptError:
+def build_nothing_to_keep_refusal(below: Step, new_id: str, *, is_first: bool) -> ReadNotKeptError:
+    why = "has no node above it" if is_first else "stood below a node that took no input"
     return _build_refusal(
         below,
-        "has no node above it, so it reads nothing that it could keep",
+        f"{why}, so it reads nothing that it could keep",
         f"let it read {new_id!r}, or put the new node below it",
     )
 

@@ -66,9 +66,8 @@ class Source:
 
     def build_renamed(self, names: Names) -> Source:
         function_name = self.function_name
-        scope = names if function_name is None else names.build_function_scope(function_name)
         return Source(
-            build_renamed_value(self.reference, scope),
+            build_renamed_value(self.reference, names.build_function_scope(function_name)),
             None if self.loop_id is None else names.steps.get(self.loop_id, self.loop_id),
             None if function_name is None else names.functions.get(function_name) or function_name,
         )

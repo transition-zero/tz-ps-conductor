@@ -138,7 +138,7 @@ def _build_operation(entry: OperationEntry, place: str) -> EditOperation | Build
 
 
 def _build_inputs(entry: SetInputsEntry, so_far: WorkflowSoFar, place: str) -> SetVariables:
-    replay = GraphReplay.build(so_far.graph, None)
+    replay = GraphReplay.build(so_far.graph, None, None)
     variables = replay.build_variables(so_far.graph.name, entry.inputs, f"{place}.inputs")
     return SetVariables(variables, _build_renamed_from(entry.inputs))
 
@@ -157,7 +157,7 @@ def _build_added_function(
         steps=naming.build_nodes(entry.steps),
         result=entry.result,
     )
-    replay = GraphReplay.build(so_far.graph, None)
+    replay = GraphReplay.build(so_far.graph, None, None)
     return AddFunction(entry.name, replay.build_function(function, place))
 
 
@@ -165,7 +165,7 @@ def _build_function_update(
     entry: UpdateFunctionEntry, so_far: WorkflowSoFar, place: str
 ) -> UpdateFunction:
     function = so_far.find_function_at(Start(FunctionBlock(entry.name)))
-    replay = GraphReplay.build(so_far.graph, function)
+    replay = GraphReplay.build(so_far.graph, function, None)
     if entry.new_name is not None:
         replay.validate_function_name(entry.new_name, f"{place}.new_name")
     parameters = None
@@ -206,18 +206,18 @@ def _build_check_id(entry: TestEntry) -> FinishCheckId:
 
 def _build_add(entry: AddNodeEntry, so_far: WorkflowSoFar, place: str) -> AddNode | AddFinishCheck:
     position = _build_position(entry.position)
-    replay = GraphReplay.build(so_far.graph, so_far.find_function_at(position))
     loop_id = so_far.find_loop_at(position)
+    replay = GraphReplay.build(so_far.graph, so_far.find_function_at(position), loop_id)
     if isinstance(entry.node, AddedFinishedWhen):
-        carried = None if loop_id is None else replay.find_carried_type(loop_id)
-        return AddFinishCheck(
-            replay.build_value(entry.node.condition, None, f"{place}.node.condition"),
-            replay.build_value(entry.node.value, carried, f"{place}.node.value"),
-            position,
-        )
-    given = replay.find_type(so_far.find_input_at(position), loop_id)
+        with _locate_refusal(loop_id):
+            return AddFinishCheck(
+                replay.build_value(entry.node.condition, None, f"{place}.node.condition"),
+                replay.build_stop_value(entry.node.value, f"{place}.node.value"),
+                position,
+            )
+    above = so_far.find_input_at(position)
     node = _NodeNaming(so_far, set(_iterate_given_ids([entry.node]))).build_node(entry.node)
-    return AddNode(replay.build_node(node, f"{place}.node", given), position, entry.readers)
+    return AddNode(replay.build_node(node, f"{place}.node", above), position, entry.readers)
 
 
 def _iterate_given_ids(nodes: Sequence[AddedNode]) -> Iterator[str]:
@@ -293,22 +293,22 @@ class _NodeNaming:
 def _build_test_update(
     entry: UpdateTestEntry, so_far: WorkflowSoFar, place: str
 ) -> UpdateFinishCheck:
-    replay = GraphReplay.build(so_far.graph, so_far.find_function_around(entry.test.loop))
-    given = (
-        (FinishCheckField.CONDITION, entry.set.condition, None),
-        (FinishCheckField.VALUE, entry.set.value, replay.find_carried_type(entry.test.loop)),
-    )
-    with _locate_refusal(entry.test.loop):
-        values = {
-            field: replay.build_value(value, annotation, f"{place}.set.{field}")
-            for field, value, annotation in given
-            if value is not MISSING
-        }
+    loop_id, values = entry.test.loop, dict[FinishCheckField, object]()
+    replay = GraphReplay.build(so_far.graph, so_far.find_function_around(loop_id), loop_id)
+    with _locate_refusal(loop_id):
+        if entry.set.condition is not MISSING:
+            values[FinishCheckField.CONDITION] = replay.build_value(
+                entry.set.condition, None, f"{place}.set.condition"
+            )
+        if entry.set.value is not MISSING:
+            values[FinishCheckField.VALUE] = replay.build_stop_value(
+                entry.set.value, f"{place}.set.value"
+            )
     return UpdateFinishCheck(_build_check_id(entry.test), values)
 
 
 @contextmanager
-def _locate_refusal(step_id: str) -> Iterator[None]:
+def _locate_refusal(step_id: str | None) -> Iterator[None]:
     try:
         yield
     except InvalidWorkflowError as refusal:
@@ -318,7 +318,9 @@ def _locate_refusal(step_id: str) -> Iterator[None]:
 
 def _build_update(entry: UpdateNodeEntry, so_far: WorkflowSoFar, place: str) -> UpdateNode:
     step = so_far.get_step(entry.id)
-    replay = GraphReplay.build(so_far.graph, so_far.find_function_around(entry.id))
+    replay = GraphReplay.build(
+        so_far.graph, so_far.find_function_around(entry.id), so_far.find_loop_around(entry.id)
+    )
     with _locate_refusal(entry.id):
         values = dict(_iterate_values(entry.set, step, replay, f"{place}.set"))
     return UpdateNode(

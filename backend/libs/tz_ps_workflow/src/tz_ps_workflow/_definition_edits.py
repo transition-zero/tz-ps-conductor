@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import cast
 
+from tz_ps_workflow._bridges import Bridges, build_bridged_graph, find_flow
 from tz_ps_workflow._edit_operations import RemoveFunction, SetVariables, UpdateFunction
 from tz_ps_workflow._functions import find_call_input_parameter, validate_new_function_name
 from tz_ps_workflow._graph import (
@@ -17,9 +18,7 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._graph_blocks import (
     build_graph_with_step,
-    find_input_above,
     get_function_named,
-    get_place,
     get_step,
 )
 from tz_ps_workflow._name_history import NameHistory
@@ -60,7 +59,7 @@ class DefinitionChange:
 
 
 def build_variables_change(
-    graph: WorkflowGraph, operation: SetVariables, history: NameHistory
+    graph: WorkflowGraph, operation: SetVariables, history: NameHistory, bridges: Bridges
 ) -> DefinitionChange:
     ordered = sorted(operation.variables, key=lambda variable: variable.has_default)
     variables = build_checked_variables(graph.name, ordered)
@@ -71,13 +70,13 @@ def build_variables_change(
         _Owner("variable", f"the workflow {graph.name!r}"),
     )
     reused = _find_reused_names(variables, renames, operation.renamed_from, history, None)
-    _validate_no_reader_of_a_reused_name(graph, reused, None)
+    _validate_no_reader_of_a_reused_name(build_bridged_graph(graph, bridges), reused, None)
     names = Names(variables=renames)
     return DefinitionChange(replace(build_renamed_graph(graph, names), variables=variables), names)
 
 
 def build_function_change(
-    graph: WorkflowGraph, operation: UpdateFunction, history: NameHistory
+    graph: WorkflowGraph, operation: UpdateFunction, history: NameHistory, bridges: Bridges
 ) -> DefinitionChange:
     function = get_function_named(graph, operation.name)
     name = function.name if operation.new_name is None else operation.new_name
@@ -92,7 +91,8 @@ def build_function_change(
         reused = _find_reused_names(
             parameters, renames, operation.renamed_from, history, function.name
         )
-        _validate_no_reader_of_a_reused_name(graph, reused, function.name)
+        bridged = build_bridged_graph(graph, bridges)
+        _validate_no_reader_of_a_reused_name(bridged, reused, function.name)
     names = Names(functions={function.name: name}, parameters={function.name: renames})
     renamed = build_renamed_graph(graph, names)
     functions = tuple(
@@ -113,16 +113,16 @@ def build_function_change(
         if renames.get(parameter, parameter) is None and not isinstance(value, Reference)
     )
     return _build_change_with_moved_inputs(
-        graph, function, DefinitionChange(changed, names, dropped)
+        graph, bridges, function, DefinitionChange(changed, names, dropped)
     )
 
 
 def _build_change_with_moved_inputs(
-    before: WorkflowGraph, function: FunctionDefinition, change: DefinitionChange
+    before: WorkflowGraph, bridges: Bridges, function: FunctionDefinition, change: DefinitionChange
 ) -> DefinitionChange:
     """Where the parameter that took each call's input is gone or is no longer first, the input
     goes with it or becomes its argument, so it never reaches the parameter now first. An input
-    that a call reads by position is the one it has in ``before``."""
+    that a call reads by position is the one that ``before`` and its bridges give it."""
     graph, names = change.graph, change.names
     name = names.functions.get(function.name) or function.name
     taken = find_call_input_parameter(function)
@@ -138,7 +138,8 @@ def _build_change_with_moved_inputs(
         is_flowing = is_read_by_position(before, call)
         given = None if is_by_position(call.input) else call.input
         if is_flowing:
-            given = find_input_above(before, get_place(before, call.step_id))
+            flow = find_flow(before, bridges, call.step_id)
+            given = flow if isinstance(flow, Reference) else None
         moved = cast(CallStep, get_step(graph, call.step_id))
         entry = None if moved_to is None or given is None else (moved_to, given)
         moved_inputs[call.step_id] = entry if is_flowing else None

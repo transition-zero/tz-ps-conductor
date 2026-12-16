@@ -30,7 +30,8 @@ def build_edited_workflow(
     editor = GraphEditor(build_open_graph(graph))
     for operation in operations:
         editor.run(operation(editor.read_so_far()) if callable(operation) else operation)
-    reads = build_read_changes(editor.graph, editor.notes)
+    editor.set_bridged_inputs()
+    reads = build_read_changes(editor.graph, editor.notes, editor.list_moved_checks())
     workflow = build_workflow(build_bound_graph(editor.graph))
     return WorkflowEdit(
         workflow, tuple(editor.list_given_ids()), reads, tuple(editor.list_dropped_values())

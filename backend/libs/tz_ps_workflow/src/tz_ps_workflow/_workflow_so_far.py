@@ -36,6 +36,10 @@ class WorkflowSoFar:
     def find_function_at(self, position: Position) -> FunctionDefinition | None:
         return get_block_function(self.graph, get_position_place(self.graph, position).block)
 
+    def find_loop_around(self, step_id: str) -> str | None:
+        """The innermost loop whose pass runs the node."""
+        return find_block_loop(self.graph, get_place(self.graph, step_id).block)
+
     def find_input_at(self, position: Position) -> Reference | None:
         """What a node put at the position reads when it names no input."""
         return find_input_above(self.graph, get_position_place(self.graph, position))

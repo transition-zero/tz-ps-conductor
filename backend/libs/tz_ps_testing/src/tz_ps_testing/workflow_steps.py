@@ -96,6 +96,11 @@ def get_stage(net: Network, generator: str) -> Stage:
     return Stage.FINAL
 
 
+@step(name="testing.list_stages", version=1, recovery=Recovery.RECOMPUTE)
+def list_stages(net: Network) -> tuple[Stage, ...]:
+    return tuple(Stage)
+
+
 @step(name="testing.get_fuel_or_dispatch", version=1, recovery=Recovery.RECOMPUTE)
 def get_fuel_or_dispatch(net: Network, generator: str) -> Fuel | Dispatch:
     """Both members take the text ``gas``, so a form cannot say which one it means."""

@@ -34,8 +34,11 @@ class Names:
     functions: Mapping[str, str | None] = field(default_factory=dict)
     parameters: Mapping[str, Mapping[str, str | None]] = field(default_factory=dict)
 
-    def build_function_scope(self, function_name: str) -> Names:
-        """For what stands in the function, where a ``Var`` reads a parameter."""
+    def build_function_scope(self, function_name: str | None) -> Names:
+        """For what stands in the function, where a ``Var`` reads a parameter. None is the
+        workflow itself."""
+        if function_name is None:
+            return self
         return replace(self, variables=self.parameters.get(function_name, {}))
 
 

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass, field
-from typing import assert_never, cast
+from dataclasses import dataclass
+from typing import TypeAlias, assert_never, cast
 
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._edit_operations import (
@@ -18,7 +18,7 @@ from tz_ps_workflow._edit_operations import (
     RemoveFinishCheck,
     UpdateFinishCheck,
 )
-from tz_ps_workflow._graph import FinishCheck, LoopStep, WorkflowGraph
+from tz_ps_workflow._graph import FinishCheck, LoopStep, WorkflowGraph, iterate_graph_steps
 from tz_ps_workflow._graph_blocks import (
     BODY,
     Items,
@@ -43,12 +43,35 @@ class NewFinishCheck:
     came_in: str | None = None
 
 
-@dataclass
-class FinishCheckEditor:
-    """``_marks`` holds an entry for each test of a loop, in order: the new test that it is,
-    or None for one that the edit did not add."""
+@dataclass(eq=False)
+class StoredFinishCheck:
+    """One test that the workflow held before the edit, wherever other operations put it.
+    ``origin`` is where it stood, under the id that its loop has now."""
 
-    _marks: dict[str, list[NewFinishCheck | None]] = field(default_factory=dict)
+    origin: FinishCheckId
+
+
+_Mark: TypeAlias = NewFinishCheck | StoredFinishCheck
+
+
+@dataclass(frozen=True)
+class MovedFinishCheck:
+    was: FinishCheckId
+    now: FinishCheckId
+
+
+class FinishCheckEditor:
+    """``_marks`` holds what stands for each test of a loop, in order."""
+
+    def __init__(self, graph: WorkflowGraph) -> None:
+        self._marks: dict[str, list[_Mark]] = {
+            loop.step_id: [
+                StoredFinishCheck(FinishCheckId(loop.step_id, index))
+                for index in range(len(loop.finish_checks))
+            ]
+            for loop in iterate_graph_steps(graph)
+            if isinstance(loop, LoopStep)
+        }
 
     def build_graph(
         self, graph: WorkflowGraph, operation: FinishCheckOperation, new: NewFinishCheck
@@ -84,8 +107,11 @@ class FinishCheckEditor:
     def record_rename(self, old_id: str, new_id: str) -> None:
         if old_id in self._marks:
             self._marks[new_id] = self._marks.pop(old_id)
-        for mark in {mark for marks in self._marks.values() for mark in marks if mark}:
-            if mark.came_in == old_id:
+        for mark in [mark for marks in self._marks.values() for mark in marks]:
+            if isinstance(mark, StoredFinishCheck):
+                if mark.origin.loop_id == old_id:
+                    mark.origin = FinishCheckId(new_id, mark.origin.index)
+            elif mark.came_in == old_id:
                 mark.came_in = new_id
 
     def find_id(self, new: NewFinishCheck, step_ids: Collection[str]) -> FinishCheckId | None:
@@ -100,28 +126,33 @@ class FinishCheckEditor:
             None,
         )
 
+    def list_moved(self, step_ids: Collection[str]) -> list[MovedFinishCheck]:
+        """Each test of the stored workflow that now stands in another loop."""
+        return [
+            MovedFinishCheck(mark.origin, FinishCheckId(loop_id, index))
+            for loop_id, marks in self._marks.items()
+            if loop_id in step_ids
+            for index, mark in enumerate(marks)
+            if isinstance(mark, StoredFinishCheck) and mark.origin.loop_id != loop_id
+        ]
+
     def _build_with_check(
-        self, graph: WorkflowGraph, place: Place, check: FinishCheck, mark: NewFinishCheck | None
+        self, graph: WorkflowGraph, place: Place, check: FinishCheck, mark: _Mark
     ) -> WorkflowGraph:
         items = read_blocks(graph)[place.block]
         index = sum(isinstance(item, FinishCheck) for item in items[: place.index])
-        self._get_marks(graph, _get_loop_id(place)).insert(index, mark)
+        self._marks[_get_loop_id(place)].insert(index, mark)
         return build_graph_with_block(
             graph, place.block, (*items[: place.index], check, *items[place.index :])
         )
 
     def _build_without_check(
         self, graph: WorkflowGraph, check: FinishCheckId, place: Place
-    ) -> tuple[WorkflowGraph, NewFinishCheck | None]:
-        mark = self._get_marks(graph, check.loop_id).pop(check.index)
+    ) -> tuple[WorkflowGraph, _Mark]:
+        mark = self._marks[check.loop_id].pop(check.index)
         items = read_blocks(graph)[place.block]
         left = (*items[: place.index], *items[place.index + 1 :])
         return build_graph_with_block(graph, place.block, left), mark
-
-    def _get_marks(self, graph: WorkflowGraph, loop_id: str) -> list[NewFinishCheck | None]:
-        """Called before the change, while the graph holds the tests that the marks count."""
-        loop = cast(LoopStep, get_step(graph, loop_id))
-        return self._marks.setdefault(loop_id, [None] * len(loop.finish_checks))
 
 
 def _build_with_values(graph: WorkflowGraph, operation: UpdateFinishCheck) -> WorkflowGraph:
