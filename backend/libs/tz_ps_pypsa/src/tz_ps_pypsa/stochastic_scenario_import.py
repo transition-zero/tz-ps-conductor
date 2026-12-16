@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from numbers import Real
 from typing import Any, override
 
 import numpy as np
 import pandas as pd
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     ComponentType,
     DimensionLabel,
@@ -39,7 +40,7 @@ from tz_ps_models.values import is_series_value
 # Imported for their loggers, which must exist before the first scenario is read.
 from tz_ps_pypsa import dynamics, results  # noqa: F401
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
-from tz_ps_pypsa.statics import _is_scalar_equal
+from tz_ps_pypsa.scalar_values import is_scalar_equal
 from tz_ps_pypsa.stochastic_scenarios import (
     DIMENSION_TYPES,
     SCENARIO,
@@ -82,10 +83,13 @@ def import_stochastic_network(
     with _EachWarningOnce():
         first_scenario, first_label = scenarios[0]
         model = import_one_network(_ScenarioView(pypsa_network, first_scenario))
+        # Read before any member is set: a member the model gains is no value of the first
+        # scenario, and the next scenario must not be compared with it.
+        plain_inputs = _build_inputs_of_each_component(model)
         _set_results_as_members(model, model, first_label)
         for scenario, label in scenarios[1:]:
             held = _import_later_scenario(pypsa_network, scenario, label, import_one_network)
-            kept.add(_set_members(model, held, label))
+            kept.add(_set_members(model, held, label, plain_inputs))
             _set_results_as_members(model, held, label)
     problems = kept.list_problems()
     if problems:
@@ -202,11 +206,24 @@ def _set_results_as_members(model: NetworkModel, held: NetworkModel, label: Dime
             target.set_parameter(member, check_capability=False)
 
 
+def _build_inputs_of_each_component(model: NetworkModel) -> dict[ComponentKey, dict[str, Any]]:
+    return {
+        component.component_key: _build_inputs(
+            component, model.find_component_type(component.component_type)
+        )
+        for component in model.components
+    }
+
+
 def _set_members(
-    model: NetworkModel, held: NetworkModel, label: DimensionLabel
+    model: NetworkModel,
+    held: NetworkModel,
+    label: DimensionLabel,
+    plain_inputs: Mapping[ComponentKey, Mapping[str, Any]],
 ) -> list[LocatedMessage]:
     """Gives ``model`` a member of ``label`` for each input of ``held`` that differs from
-    the value ``model`` holds for it, and answers each difference no member can hold."""
+    the one in ``plain_inputs``, the inputs of the first scenario, and answers each
+    difference no member can hold."""
     problems: list[LocatedMessage] = []
     keys = dict.fromkeys(
         [component.component_key for component in model.components]
@@ -218,12 +235,13 @@ def _set_members(
             _log_component_of_some_scenarios(key.component_type, key.name, label)
             continue
         declared = model.find_component_type(key.component_type)
-        problems.extend(_set_component_members(plain, own, declared, label))
+        problems.extend(_set_component_members(plain, plain_inputs[key], own, declared, label))
     return problems
 
 
 def _set_component_members(
     plain: ComponentModel,
+    plain_values: Mapping[str, Any],
     own: ComponentModel,
     declared: ComponentType | None,
     label: DimensionLabel,
@@ -233,7 +251,7 @@ def _set_component_members(
         for attribute in sorted({*plain.unmapped, *own.unmapped})
         if not _is_equal(plain.unmapped.get(attribute), own.unmapped.get(attribute))
     ]
-    plain_values, own_values = _build_inputs(plain, declared), _build_inputs(own, declared)
+    own_values = _build_inputs(own, declared)
     for attribute in sorted({*plain_values, *own_values}):
         default = _find_default(declared, attribute)
         plain_value = plain_values.get(attribute, default)
@@ -288,7 +306,7 @@ def _is_equal(one: Any, other: Any) -> bool:
         if not (is_series_value(one) and is_series_value(other)):
             return False
         return bool(np.array_equal(np.asarray(one), np.asarray(other), equal_nan=True))
-    return _is_scalar_equal(one, other)
+    return is_scalar_equal(one, other)
 
 
 def _build_member(attribute: str, value: Any, label: DimensionLabel) -> Parameter | None:

@@ -5,7 +5,7 @@ peaker's fuel costs more."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import pandas as pd
 import pypsa
@@ -21,7 +21,11 @@ PEAKER_COST = 70.0
 DRY_PEAKER_COST = 120.0
 
 
-def build_valley(weights: Mapping[str, float] = WEIGHTS) -> pypsa.Network:
+def build_valley(
+    weights: Mapping[str, float] = WEIGHTS, differing: Sequence[str] | None = None
+) -> pypsa.Network:
+    """``differing`` names each stochastic scenario that holds the higher cost and demand,
+    the last one alone when it is not given."""
     network = pypsa.Network(name="valley")
     network.set_snapshots(pd.date_range("2031-03-01", periods=4, freq="h").to_list())
     network.add("Bus", ["north", "south"])
@@ -45,9 +49,9 @@ def build_valley(weights: Mapping[str, float] = WEIGHTS) -> pypsa.Network:
         marginal_cost=PEAKER_COST,
     )
     network.set_scenarios(dict(weights))
-    last = list(network.scenarios)[-1]
-    network.generators.loc[(last, "peaker"), "marginal_cost"] = DRY_PEAKER_COST
-    network.loads_t.p_set[(last, "town")] = list(DRY_TOWN)
+    for scenario in [list(network.scenarios)[-1]] if differing is None else differing:
+        network.generators.loc[(scenario, "peaker"), "marginal_cost"] = DRY_PEAKER_COST
+        network.loads_t.p_set[(scenario, "town")] = list(DRY_TOWN)
     return network
 
 

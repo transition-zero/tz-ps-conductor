@@ -18,6 +18,7 @@ from tz_ps_models import (
     NetworkExport,
     NetworkStatus,
 )
+from tz_ps_pypsa.stochastic_scenarios import find_scenario_member
 from tz_ps_runner import JobStatus
 
 from tests.steps.network_dimensions import ScenariosContext
@@ -150,6 +151,19 @@ def stochastic_file_given_three_scenarios(
     _write(stochastic_file_context, build_valley(weights), tmp_path)
 
 
+@given(
+    parsers.parse(
+        'a file PyPSA wrote of the valley network with the stochastic scenarios "low", "high", '
+        '"mid" and "base" at 0.25 each, where "{first}" and "{second}" differ'
+    )
+)
+def stochastic_file_given_four_scenarios(
+    stochastic_file_context: StochasticFileContext, tmp_path: Path, first: str, second: str
+) -> None:
+    weights = dict.fromkeys(("low", "high", "mid", "base"), 0.25)
+    _write(stochastic_file_context, build_valley(weights, (first, second)), tmp_path)
+
+
 @given(parsers.parse("a file of the valley network whose weights are {first:g} and {second:g}"))
 def stochastic_file_given_weights(
     stochastic_file_context: StochasticFileContext, tmp_path: Path, first: float, second: float
@@ -217,6 +231,21 @@ def _import(context: StochasticFileContext, path: Path, project: str, name: str)
         )
     except Exception as error:  # noqa: BLE001 - the refusal is what a scenario asserts
         context.errors.append(error)
+        return
+    _assert_every_member_is_of_a_label(_stored(project, name))
+
+
+def _assert_every_member_is_of_a_label(network: Network) -> None:
+    keys = {label.key for dimension in network.dimensions for label in dimension.labels}
+    for component in network.components:
+        for parameter in component.parameters:
+            if "[" not in parameter.attribute:
+                continue
+            member = find_scenario_member(parameter.attribute)
+            assert member is not None and member.key in keys, (
+                component.name,
+                parameter.attribute,
+            )
 
 
 @when(parsers.parse('the stored network "{name}" is solved'))
@@ -317,6 +346,28 @@ def stochastic_file_then_a_component_reads(
     assert component is not None
     held = normalise_held_value(component.find_value(attribute))
     assert held == eval(expected)  # noqa: S307 - text from the feature file
+
+
+@then(
+    parsers.re(
+        r'the stored "(?P<network>[^"]+)" (?P<component_type>\w+) "(?P<name>[^"]+)" holds only '
+        r"the parameters (?P<names>.+)$"
+    )
+)
+def stochastic_file_then_the_parameters(
+    stochastic_file_context: StochasticFileContext,
+    network: str,
+    component_type: str,
+    name: str,
+    names: str,
+) -> None:
+    component = _stored(stochastic_file_context.project_name, network).find_component(
+        component_type, name
+    )
+    assert component is not None
+    assert sorted(parameter.attribute for parameter in component.parameters) == re.findall(
+        r'"([^"]*)"', names
+    )
 
 
 @then(parsers.parse('the stored network "{name}" holds {count:d} members'))

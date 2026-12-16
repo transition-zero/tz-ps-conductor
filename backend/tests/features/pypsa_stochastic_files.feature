@@ -77,6 +77,17 @@ Feature: A PyPSA file with stochastic scenarios
     Then the stored network "valley" holds the label keys "high-gas", "high-gas-2", "high-gas-3"
     And the stored "valley" Generator "peaker" reads marginal_cost[scenario=high-gas-3] as 120.0
 
+  Scenario: A member of one stochastic scenario gives no member to a later one
+    Given a file PyPSA wrote of the valley network with the stochastic scenarios "low", "high", "mid" and "base" at 0.25 each, where "high" and "base" differ
+    When the file is imported into "acme" as network "valley"
+    Then the stored network "valley" holds the label keys "low", "high", "mid", "base"
+    And the stored "valley" Generator "peaker" holds only the parameters "marginal_cost[scenario=base]", "marginal_cost[scenario=high]"
+    And the stored "valley" Load "town" holds only the parameters "p_set", "p_set[scenario=base]", "p_set[scenario=high]"
+    And the stored "valley" Generator "peaker" reads marginal_cost as 70.0
+    And the stored "valley" Generator "peaker" reads marginal_cost[scenario=high] as 120.0
+    When the stored network "valley" is exported to a PyPSA file
+    Then PyPSA reads the exported file with the stochastic scenarios, weights and values of the first file
+
   Scenario: A file with more stochastic scenarios than the limit is refused and saves nothing
     Given the server takes 2 labels in a dimension at most
     And a file PyPSA wrote of the valley network with the stochastic scenarios "one" at 0.5, "two" at 0.25 and "three" at 0.25

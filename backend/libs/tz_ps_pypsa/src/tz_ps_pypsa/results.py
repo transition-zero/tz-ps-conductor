@@ -39,12 +39,12 @@ from tz_ps_models.parameter import (
 from tz_ps_models.values import MetadataValue
 
 from tz_ps_pypsa.models import component_types
+from tz_ps_pypsa.scalar_values import is_scalar_equal
 from tz_ps_pypsa.statics import (
     _find_imported_component_type,
     _get_first_column,
     _has_no_name,
     _is_missing,
-    _is_scalar_equal,
 )
 
 logger = logging.getLogger(__name__)
@@ -296,7 +296,7 @@ def _is_non_default(value: Any, default: MetadataValue | None) -> bool:
     if default is None:
         return True
     try:
-        return not _is_scalar_equal(value, default)
+        return not is_scalar_equal(value, default)
     except (ValueError, TypeError):
         return True
 

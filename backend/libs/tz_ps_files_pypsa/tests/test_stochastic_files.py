@@ -8,7 +8,7 @@ costs more.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +30,7 @@ from tz_ps_models import (
 from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import UnwritableNetworkError
 from tz_ps_pypsa.statics import import_pypsa_network
+from tz_ps_pypsa.stochastic_scenarios import find_scenario_member
 
 _WET = "Wet Year 2031"
 _DRY = "Année Sèche"
@@ -41,7 +42,11 @@ _TOWN = [2.0, 3.0, 4.0, 3.0]
 _DRY_TOWN = [2.5, 3.5, 4.5, 3.5]
 
 
-def _build_valley(weights: dict[str, float] | None = None) -> pypsa.Network:
+def _build_valley(
+    weights: dict[str, float] | None = None, differing: Sequence[int] | None = None
+) -> pypsa.Network:
+    """``differing`` holds the position of each scenario whose peaker cost and town demand
+    are its own, the last one alone when it is not given."""
     network = pypsa.Network(name="valley")
     network.set_snapshots(pd.date_range("2031-03-01", periods=4, freq="h").to_list())
     network.add("Bus", ["north", "south"])
@@ -66,9 +71,20 @@ def _build_valley(weights: dict[str, float] | None = None) -> pypsa.Network:
     )
     network.set_scenarios(_WEIGHTS if weights is None else weights)
     scenarios = list(network.scenarios)
-    network.generators.loc[(scenarios[-1], "peaker"), "marginal_cost"] = 120.0
-    network.loads_t.p_set[(scenarios[-1], "town")] = _DRY_TOWN
+    for position in [len(scenarios) - 1] if differing is None else differing:
+        network.generators.loc[(scenarios[position], "peaker"), "marginal_cost"] = _cost_at(
+            position, len(scenarios)
+        )
+        network.loads_t.p_set[(scenarios[position], "town")] = _town_at(position, len(scenarios))
     return network
+
+
+def _cost_at(position: int, count: int) -> float:
+    return 120.0 + 10.0 * (count - 1 - position)
+
+
+def _town_at(position: int, count: int) -> list[float]:
+    return [value + (count - 1 - position) for value in _DRY_TOWN]
 
 
 def _solve(network: pypsa.Network) -> pypsa.Network:
@@ -92,7 +108,24 @@ def _rewrite(source: Path, change: Callable[[xr.Dataset], xr.Dataset]) -> Path:
 
 
 def _import_file(path: Path) -> NetworkModel:
-    return import_pypsa_network(load_pypsa_network(path), name="imported")
+    model = import_pypsa_network(load_pypsa_network(path), name="imported")
+    _assert_every_member_is_of_a_label(model)
+    return model
+
+
+def _assert_every_member_is_of_a_label(model: NetworkModel) -> None:
+    """``validate_members`` passes a name that does not parse as a member, so a name with
+    two coordinates would be saved as it is."""
+    keys = {label.key for dimension in model.dimensions for label in dimension.labels}
+    for component in model.components:
+        for parameter in component.parameters:
+            if "[" not in parameter.attribute:
+                continue
+            member = find_scenario_member(parameter.attribute)
+            assert member is not None and member.key in keys, (
+                component.name,
+                parameter.attribute,
+            )
 
 
 def _component(model: NetworkModel, component_type: str, name: str) -> ComponentModel:
@@ -125,7 +158,9 @@ def imported(request: pytest.FixtureRequest, tmp_path: Path) -> NetworkModel:
     """The valley network, read from the file PyPSA writes and from PyPSA's own object."""
     network = _build_valley()
     if request.param == "memory":
-        return import_pypsa_network(network, name="imported")
+        model = import_pypsa_network(network, name="imported")
+        _assert_every_member_is_of_a_label(model)
+        return model
     return _import_file(_write(network, tmp_path))
 
 
@@ -543,6 +578,94 @@ def _assert_equal_frames(written: pypsa.Network, expected: pypsa.Network) -> Non
                 check_names=False,
                 check_freq=False,
             )
+
+
+_FOUR = {"low": 0.25, "high": 0.25, "mid": 0.25, "base": 0.25}
+_THREE = {"low": 0.5, "high": 0.25, "mid": 0.25}
+
+
+@pytest.mark.parametrize(
+    ("weights", "differing"),
+    [
+        (_THREE, (1,)),
+        (_THREE, (2,)),
+        (_THREE, (1, 2)),
+        (_FOUR, (1,)),
+        (_FOUR, (2,)),
+        (_FOUR, (3,)),
+        (_FOUR, (1, 3)),
+        (_FOUR, (1, 2, 3)),
+    ],
+)
+class TestMoreThanTwoScenarios:
+    def test_each_scenario_that_differs_holds_one_member_and_no_other_does(
+        self, weights: dict[str, float], differing: tuple[int, ...], tmp_path: Path
+    ) -> None:
+        # Arrange
+        keys = list(weights)
+        path = _write(_build_valley(weights, differing), tmp_path)
+
+        # Act
+        model = _import_file(path)
+
+        # Assert
+        assert _list_parameter_names(model, "Generator", "peaker") == sorted(
+            f"marginal_cost[scenario={keys[position]}]" for position in differing
+        )
+        assert _list_parameter_names(model, "Load", "town") == sorted(
+            ["p_set", *(f"p_set[scenario={keys[position]}]" for position in differing)]
+        )
+        assert _list_parameter_names(model, "Generator", "wind") == ["p_max_pu"]
+        assert _list_parameter_names(model, "Link", "tie") == []
+        peaker, town = _component(model, "Generator", "peaker"), _component(model, "Load", "town")
+        assert peaker.metadata["marginal_cost"] == 70.0
+        for position in differing:
+            key = keys[position]
+            assert peaker.find_value(f"marginal_cost[scenario={key}]") == _cost_at(
+                position, len(keys)
+            )
+            np.testing.assert_array_equal(
+                _held_series(town.find_value(f"p_set[scenario={key}]")),
+                _town_at(position, len(keys)),
+            )
+        model.validate_dimensions()
+        model.validate_members()
+
+    def test_pypsa_reads_the_written_file_with_the_values_of_every_scenario(
+        self, weights: dict[str, float], differing: tuple[int, ...], tmp_path: Path
+    ) -> None:
+        # Arrange
+        model = _import_file(_write(_build_valley(weights, differing), tmp_path))
+
+        # Act
+        written = _read_back(model, tmp_path)
+
+        # Assert
+        assert written.scenario_weightings["weight"].to_dict() == weights
+        _assert_equal_frames(written, pypsa.Network(str(tmp_path / "valley.nc")))
+
+    def test_a_solved_file_holds_each_result_once_for_each_scenario(
+        self, weights: dict[str, float], differing: tuple[int, ...], tmp_path: Path
+    ) -> None:
+        # Arrange
+        path = _write(_solve(_build_valley(weights, differing)), tmp_path)
+
+        # Act
+        model = _import_file(path)
+
+        # Assert
+        names = [
+            parameter.attribute
+            for component in model.components
+            for parameter in component.parameters
+        ]
+        assert [name for name in names if name.count("[") > 1] == []
+        assert sorted(
+            name
+            for name in _list_parameter_names(model, "Generator", "wind")
+            if "p_nom_opt" in name
+        ) == sorted(f"p_nom_opt[scenario={key}]" for key in weights)
+        _assert_equal_frames(_read_back(model, tmp_path), pypsa.Network(str(path)))
 
 
 class TestTheWriter:
