@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TypeAlias
 
 from tz_ps_workflow._blocks import Branch
-from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._node_ids import build_free_step_id
 
 
 class SlotField(StrEnum):
@@ -140,20 +138,3 @@ class RemoveNode:
 
 
 EditOperation: TypeAlias = AddNode | UpdateNode | MoveNode | DuplicateNode | RemoveNode
-
-
-@dataclass(frozen=True)
-class WorkflowSoFar:
-    """The workflow as the operations before one left it. A node of ``graph`` that names no
-    input holds no reference to what it reads yet."""
-
-    graph: WorkflowGraph
-    removed_ids: frozenset[str] = frozenset()
-
-    def build_free_id(self, name: str, also_taken: Iterable[str] = ()) -> str:
-        """An id for a new node called after ``name``, as the workflow editor builds one."""
-        return build_free_step_id(self.graph, name, (*also_taken, *self.removed_ids))
-
-
-BuildOperation: TypeAlias = Callable[[WorkflowSoFar], EditOperation]
-"""For a caller whose operation depends on what the operations before it left."""

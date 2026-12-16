@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Any, NotRequired, TypedDict, cast
 
@@ -14,14 +14,11 @@ from tz_ps_models import (
     VersionId,
     WorkflowRecord,
     WorkflowRunRecord,
-    WorkflowVersionInfo,
 )
-from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
-from tz_ps_workflow.errors import WorkflowError
+from tz_ps_workflow import ProjectWorkflows
 
 from tz_ps_conductor.dependencies import get_workflow_run_store
 from tz_ps_http import schemas
-from tz_ps_http.errors import InvalidWorkflowError, UnreadableWorkflowError
 from tz_ps_http.mcp.errors import (
     CheckTooLargeError,
     CopyVersionsDisagreeError,
@@ -37,8 +34,6 @@ from tz_ps_http.mcp.errors import (
     UnreadableFormError,
     VersionTooLargeError,
     WorkflowAnswerTooLargeError,
-    WorkflowRefusedError,
-    WriteAnswerTooLargeError,
 )
 from tz_ps_http.mcp.tool_support import (
     CREATES,
@@ -53,11 +48,20 @@ from tz_ps_http.mcp.tool_support import (
     raise_refusals_as_tool_errors,
     validate_current_workflow_version,
 )
+from tz_ps_http.mcp.workflow_write_answers import (
+    StoredVersionId,
+    WorkflowWrite,
+    build_capped_write_answer,
+    build_write_answer,
+    build_write_facts,
+    open_with_a_form,
+    raise_check_refusals_as_unsaved,
+    validate_the_receipt_fits,
+)
 from tz_ps_http.schemas import MAX_PAGE_LIMIT
 from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm
 from tz_ps_http.workflow_reads import (
-    build_stored_form_or_reason,
     build_workflow_check,
     read_latest_run_name,
     read_stored_workflow,
@@ -68,12 +72,6 @@ from tz_ps_http.workflow_replay import build_workflow
 from tz_ps_http.workflow_writes import copy_under_a_named_destination, read_the_copy_precondition
 
 _BRANCHES = ("then", "otherwise", "body")
-_ELLIPSIS = "…"
-_UNENCODABLE_FORM = "the form holds a character that cannot be written as UTF-8"
-# Longer than the id any adapter mints, so a refusal before a write holds after it.
-_LONGEST_VERSION_ID = "0" * 64
-
-_StoredVersionId = Annotated[str, Field(pattern=STORED_VERSION_PATTERN)]
 
 
 class LatestRun(TypedDict):
@@ -202,28 +200,6 @@ class WorkflowVersionPage(TypedDict):
     offset: int
     next_offset: int | None
     versions: list[dict[str, Any]]
-
-
-class WorkflowWrite(TypedDict):
-    """``form`` is left out with ``form_omitted`` after a restore, when the answer would be
-    over the response cap, and when the version does not convert to a form, which
-    ``form_reason`` explains. ``title`` is left out (``title_omitted``) when the answer
-    would be over the cap without a form, and then ``form_reason`` is cut short, or left
-    out. Under a cap that holds no more than the receipt, only ``name`` and ``version_id``
-    remain, with ``facts_omitted``."""
-
-    project: NotRequired[str]
-    name: str
-    version_id: str
-    version_number: NotRequired[int]
-    version_count: NotRequired[int]
-    title: NotRequired[str]
-    title_omitted: NotRequired[bool]
-    created_at: NotRequired[str]
-    facts_omitted: NotRequired[bool]
-    form: NotRequired[dict[str, Any]]
-    form_omitted: NotRequired[bool]
-    form_reason: NotRequired[str]
 
 
 def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
@@ -370,8 +346,8 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``name``, which the project must not hold. A form the check refuses is refused,
         naming the step and parameter, and nothing is saved.
         """
-        with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
-            _validate_the_receipt_fits(cap, form.name)
+        with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
+            validate_the_receipt_fits(cap, form.name)
             workflows = ProjectWorkflows.get(project)
             stored = run_and_locate_document_refusals(
                 lambda: workflows.add(
@@ -380,14 +356,14 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                     description=description if description.strip() else build_version_note(ctx),
                 )
             )
-        return _build_write_answer(cap, project, stored)
+        return build_write_answer(cap, project, stored)
 
     @server.tool(annotations=REPLACES)
     def save_workflow(
         ctx: Context,
         project: str,
         workflow: str,
-        expected_version_id: _StoredVersionId,
+        expected_version_id: StoredVersionId,
         form: WorkflowForm,
         title: StorableText = "save",
     ) -> Annotated[CallToolResult, WorkflowWrite]:
@@ -397,8 +373,8 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         rename_workflow renames. A form the check refuses is refused, naming the step and
         parameter, and nothing is saved.
         """
-        with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
-            _validate_the_receipt_fits(cap, workflow)
+        with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
+            validate_the_receipt_fits(cap, workflow)
             workflows = ProjectWorkflows.get(project)
             current = validate_current_workflow_version(workflows, workflow, expected_version_id)
             if form.name != workflow:
@@ -412,14 +388,14 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                     moved_from=workflow,
                 )
             )
-        return _build_write_answer(cap, project, stored)
+        return build_write_answer(cap, project, stored)
 
     @server.tool(annotations=REPLACES)
     def rename_workflow(
         ctx: Context,
         project: str,
         workflow: str,
-        expected_version_id: _StoredVersionId,
+        expected_version_id: StoredVersionId,
         to_name: str,
     ) -> Annotated[CallToolResult, WorkflowWrite]:
         """Rename the workflow to ``to_name``, a name the project does not hold: its whole
@@ -427,13 +403,13 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         under the new name goes on top. A workflow whose stored code does not read back
         into a form is not renamed.
         """
-        with raise_refusals_as_tool_errors(), _raise_check_refusals_as_unsaved():
-            _validate_the_receipt_fits(cap, to_name)
+        with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
+            validate_the_receipt_fits(cap, to_name)
             workflows = ProjectWorkflows.get(project)
             current = validate_current_workflow_version(workflows, workflow, expected_version_id)
             if to_name == workflow:
                 raise RenameToOwnNameError(workflow)
-            read = _open_with_a_form(workflows, workflow, current)
+            read = open_with_a_form(workflows, workflow, current)
             with _raise_a_moved_head_over_a_taken_name(workflows, workflow, current):
                 # The parsed code, not its form: the form writes an Enum given to a parameter
                 # that also takes a str as the bare value, so the step would receive the str.
@@ -449,15 +425,15 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                         "to_name",
                     )
                 )
-        return _build_write_answer(cap, project, stored)
+        return build_write_answer(cap, project, stored)
 
     @server.tool(annotations=CREATES)
     def copy_workflow(
         project: str,
         workflow: str,
         to_name: str,
-        version_id: _StoredVersionId | None = None,
-        expected_version_id: _StoredVersionId | None = None,
+        version_id: StoredVersionId | None = None,
+        expected_version_id: StoredVersionId | None = None,
         title: StorableText | None = None,
     ) -> Annotated[CallToolResult, WorkflowWrite]:
         """Store a version of the workflow as the first version of a new workflow named
@@ -468,7 +444,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         version's title unless ``title`` is given.
         """
         with raise_refusals_as_tool_errors():
-            _validate_the_receipt_fits(cap, to_name)
+            validate_the_receipt_fits(cap, to_name)
             _validate_the_copy_guard(version_id, expected_version_id)
             body = schemas.StoredWorkflowCopy(name=to_name, version_id=version_id, title=title)
             stored = copy_under_a_named_destination(
@@ -477,14 +453,14 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
                 body,
                 read_the_copy_precondition(workflow, body, as_version_id(expected_version_id)),
             )
-        return _build_write_answer(cap, project, stored)
+        return build_write_answer(cap, project, stored)
 
     @server.tool(annotations=REMOVES)
     def restore_workflow_version(
         project: str,
         workflow: str,
-        version_id: _StoredVersionId,
-        expected_version_id: _StoredVersionId,
+        version_id: StoredVersionId,
+        expected_version_id: StoredVersionId,
         title: StorableText | None = None,
     ) -> Annotated[CallToolResult, WorkflowWrite]:
         """Store the code of an earlier version as a new version on top of
@@ -492,7 +468,7 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
         version. The answer holds no form; read it with get_workflow.
         """
         with raise_refusals_as_tool_errors():
-            _validate_the_receipt_fits(cap, workflow)
+            validate_the_receipt_fits(cap, workflow)
             workflows = ProjectWorkflows.get(project)
             current = validate_current_workflow_version(workflows, workflow, expected_version_id)
             if VersionId(version_id) == current:
@@ -500,31 +476,8 @@ def add_workflow_tools(server: MCPServer, cap: ResponseCap) -> None:
             record = workflows.restore_version(
                 workflow, VersionId(version_id), expected_version_id=current, title=title
             )
-        facts = _build_write_facts(project, record.key.name, record.version, record.version_count)
-        return _build_capped_write_answer(cap, facts, None, None)
-
-
-@contextmanager
-def _raise_check_refusals_as_unsaved() -> Iterator[None]:
-    try:
-        yield
-    except InvalidWorkflowError as refusal:
-        raise WorkflowRefusedError(
-            refusal.location, str(refusal), refusal.step_id, refusal.parameter
-        ) from refusal
-
-
-def _open_with_a_form(
-    workflows: ProjectWorkflows, name: str, version_id: VersionId
-) -> StoredWorkflow:
-    try:
-        stored = workflows.open(name, version_id=version_id)
-    except WorkflowError as unreadable:
-        raise UnreadableWorkflowError(name, str(unreadable)) from unreadable
-    form, reason = build_stored_form_or_reason(stored)
-    if form is None:
-        raise UnreadableWorkflowError(name, reason or "")
-    return stored
+        facts = build_write_facts(project, record.key.name, record.version, record.version_count)
+        return build_capped_write_answer(cap, facts, None, None)
 
 
 @contextmanager
@@ -552,99 +505,6 @@ def _validate_the_copy_guard(version_id: str | None, expected: str | None) -> No
         raise UnguardedCurrentCopyError
     if version_id is not None and expected is not None and expected != version_id:
         raise CopyVersionsDisagreeError(version_id, expected)
-
-
-def _build_write_answer(cap: ResponseCap, project: str, stored: StoredWorkflow) -> CallToolResult:
-    form, reason = build_stored_form_or_reason(stored)
-    dumped = None if form is None else form.model_dump(mode="json")
-    if dumped is not None and not _is_encodable(dumped):
-        dumped, reason = None, _UNENCODABLE_FORM
-    elif reason is not None and not _is_encodable(reason):
-        reason = _UNENCODABLE_FORM
-    facts = _build_write_facts(project, stored.key.name, stored.version, stored.version_count)
-    return _build_capped_write_answer(cap, facts, dumped, reason)
-
-
-def _build_capped_write_answer(
-    cap: ResponseCap, facts: WorkflowWrite, form: dict[str, Any] | None, reason: str | None
-) -> CallToolResult:
-    """The version is stored by now, so nothing here may turn it into an error. The form,
-    then the title, then ``form_reason`` give way to the cap, then the rest of the facts;
-    ``name`` and ``version_id`` never do."""
-    answer: dict[str, Any] = dict(facts)
-    for answer in _iterate_write_answers(facts, form, reason, cap.max_bytes):
-        size = _calculate_size_if_encodable(answer)
-        if size is not None and size <= cap.max_bytes:
-            break
-    return build_result(answer)
-
-
-def _iterate_write_answers(
-    facts: WorkflowWrite, form: dict[str, Any] | None, reason: str | None, max_bytes: int
-) -> Iterator[dict[str, Any]]:
-    """Each answer slimmer than the one before; the last is the receipt."""
-    if form is not None:
-        yield {**facts, "form": form}
-    omitted: dict[str, Any] = {**facts, "form_omitted": True}
-    if reason is not None:
-        omitted["form_reason"] = reason
-    yield omitted
-    untitled = {key: value for key, value in omitted.items() if key != "title"}
-    untitled["title_omitted"] = True
-    yield untitled
-    if reason is not None:
-        shorter = _build_answer_with_a_shorter_reason(untitled, max_bytes)
-        if shorter is not None:
-            yield shorter
-        yield {key: value for key, value in untitled.items() if key != "form_reason"}
-    yield _build_receipt(facts["name"], facts["version_id"])
-
-
-def _build_receipt(name: str, version_id: str) -> dict[str, Any]:
-    return {"name": name, "version_id": version_id, "facts_omitted": True, "form_omitted": True}
-
-
-def _validate_the_receipt_fits(cap: ResponseCap, name: str) -> None:
-    """Checked before a write, which cannot be taken back when its answer is too large."""
-    size = _calculate_size_if_encodable(_build_receipt(name, _LONGEST_VERSION_ID))
-    if size is not None and size > cap.max_bytes:
-        raise WriteAnswerTooLargeError(name, size, cap.max_bytes)
-
-
-def _calculate_size_if_encodable(answer: Mapping[str, Any]) -> int | None:
-    try:
-        return calculate_response_bytes(answer)
-    except UnicodeEncodeError:
-        return None
-
-
-def _is_encodable(value: Any) -> bool:
-    return _calculate_size_if_encodable({"value": value}) is not None
-
-
-def _build_answer_with_a_shorter_reason(
-    answer: dict[str, Any], max_bytes: int
-) -> dict[str, Any] | None:
-    """Cutting a byte of the reason cuts at least a byte of the JSON, so the answer fits."""
-    reason = answer["form_reason"].encode()
-    kept = len(reason) - (calculate_response_bytes(answer) - max_bytes) - len(_ELLIPSIS.encode())
-    if kept <= 0:
-        return None
-    return {**answer, "form_reason": reason[:kept].decode(errors="ignore") + _ELLIPSIS}
-
-
-def _build_write_facts(
-    project: str, name: str, version: WorkflowVersionInfo, version_count: int
-) -> WorkflowWrite:
-    return {
-        "project": project,
-        "name": name,
-        "version_id": str(version.version_id),
-        "version_number": version.version_number,
-        "version_count": version_count,
-        "title": version.title,
-        "created_at": version.created_at.isoformat(),
-    }
 
 
 def _build_listed_workflow(

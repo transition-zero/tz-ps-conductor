@@ -65,6 +65,9 @@ class WorkflowEditError(WorkflowError):
     refusal of the workflow that the edit builds is the builder's own error."""
 
 
+class NodeNotFoundError(WorkflowEditError): ...
+
+
 class BlockNotFoundError(WorkflowEditError): ...
 
 

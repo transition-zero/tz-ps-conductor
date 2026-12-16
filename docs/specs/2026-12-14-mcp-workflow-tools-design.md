@@ -24,9 +24,9 @@ the HTTP API.
    the network edit tools refuse one.
 4. **Overnight:** design, then a council review, then the first rungs as draft PRs.
 
-Some decisions below read one of these answers in a way the owner has not confirmed:
-Decisions 1 and 5 read answer 1 or 2, and Decisions 7 and 8 read answer 3. Each says so,
-and each is **pending owner ruling**.
+Some decisions below read one of these answers. The owner confirmed Decisions 1 and 5, which
+read answer 1 or 2, on 2026-12-15. Decisions 7 and 8 read answer 3 in a way the owner has not
+confirmed: each says so, and each is **pending owner ruling**.
 
 ## Goals
 
@@ -113,7 +113,7 @@ server's own (`READ_ONLY`, `CREATES`, `REPLACES`, `REMOVES` and `CANCELS` in
 ### Operation write
 
 One tool, `edit_workflow` (REMOVES, because a batch may remove), on the recommendation of
-Decision 1, **pending owner ruling**. It takes `project`, `workflow`,
+Decision 1 (decided). It takes `project`, `workflow`,
 `expected_version_id`, `title?` and `operations`: an ordered list, applied in order to the
 form of `expected_version_id`, checked once, and saved as one version. A refusal of any
 operation, of the guard, or of the check saves nothing.
@@ -345,8 +345,7 @@ own binding, not from a second set of rules.
 
 ### How an operation treats the reads around it
 
-Decision 3 and Decision 4 hold the choice. The drafts are built on Decision 3 A and
-Decision 4 A, **pending owner ruling**.
+Decision 3 A and Decision 4 A (both decided) hold the choice.
 
 **An insert joins the chain** (Decision 3 A). An `add_node`, a `duplicate_node` or the
 arrival end of a `move_node` puts the node where the editor would, and the node below,
@@ -403,7 +402,7 @@ reads it there and restores the version.
 
 ### Removing a node from a chain
 
-Decision 4. The drafts are built on A, **pending owner ruling**.
+Decision 4, decided: A.
 
 - **A. Removal bridges.** A node that read the removed node by position takes what the
   removed node read in the same slot: the chain closes over the gap, as the editor's
@@ -436,8 +435,8 @@ copy's reads of its own nodes at the copies, and reads what flows into the origi
 the original reads by position, as the editor's `insertCopy` does. The node that followed
 the original joins the chain and reads the copy, unless `readers: "keep"`.
 
-**Inline a use and Make a function are not offered** (Decision 5, **pending owner
-ruling**). That qualifies answer 1's "full parity": an agent that wants either writes the
+**Inline a use and Make a function are not offered** (Decision 5,
+decided). That qualifies answer 1's "full parity": an agent that wants either writes the
 result with `save_workflow`, and `check_workflow` first if it wants.
 
 ## The whole-workflow write
@@ -677,7 +676,7 @@ what the run store holds.
     `workflow_reads.py`;
   - rung 3: the run start (`_open_at_the_version_the_modeller_saw`, `_create_run`) joins
     `workflow_writes.py`.
-- **The edit semantics** (Decision 2 A, **pending owner ruling**): a service in
+- **The edit semantics** (Decision 2 A, decided): a service in
   `tz_ps_workflow`, `ProjectWorkflows.edit(name, operations, *, expected_version_id,
   title)`, over the library's own graph and its binding of a by-position read. It applies
   the operations, works out the sources, pins and guards, runs the check, saves, and
@@ -761,9 +760,8 @@ epic cannot merge before that stack does, because rung 11 brings functions and p
 refusals.
 
 **Rungs 1 to 4 are safe to build as drafts now:** they rest on decisions whose
-recommended option follows an existing tool or route. **Rungs 5 and 6 wait for the
-owner's ruling on Decision 3**, and on Decisions 1, 2, 4 and 5, which shape the same
-code.
+recommended option follows an existing tool or route. **Rungs 5 and 6 rest on Decisions 1
+to 5**, which the owner decided on 2026-12-15.
 
 1. **Reads, the check and the resources.** `workflow_reads.py` with the helpers its tools
    need. `list_workflows`, `get_workflow` (with the cap's fallbacks and `nodes`),
@@ -787,26 +785,27 @@ code.
    the preview message reworded; `build_workflow` and `explain_workflow_run`. *Tests:*
    outputs, the cap, the prompts in the reference test, the BDD journey of a run from a
    step.
-5. **Node operations** (waits for Decision 3). The edit service in `tz_ps_workflow` and
+5. **Node operations.** The edit service in `tz_ps_workflow` and
    `edit_workflow` with `add_node`, `update_node`, `move_node`, `duplicate_node` and
    `remove_node`, calls included; sources, the chain, `readers`, the guard, bridging,
    `rewired`. If the PR is large it splits in two: 5a the simple edits (a step's or a
    call's values, add and remove outside frames), 5b frames and finished-when tests.
    *Tests:* the node cases above.
-6. **Inputs and functions** (waits for Decision 3). `set_inputs`, `add_function`,
+6. **Inputs and functions.** `set_inputs`, `add_function`,
    `update_function`, `remove_function` in the same batch as the node operations.
    *Tests:* renames that rewrite reads and arguments, the cross-kind batches, the
    refusals of a read input, a read parameter and a used function.
 
 ## Decisions
 
-Each is beyond the four answers. The first option is the recommendation. Every one is
-**pending owner ruling**; the drafts are built on the option marked **(drafts)**.
+Each is beyond the four answers. The first option is the recommendation. The owner decided
+Decisions 1 to 5 on 2026-12-15. Every other one is **pending owner ruling**; the drafts are
+built on the option marked **(drafts)**.
 
-1. **The shape of the operation tools.** Reads answer 2's "small operation tools", so it
-   is pending owner ruling. Rungs 5 and 6.
+1. **The shape of the operation tools.** Decided (owner, 2026-12-15): B. Reads answer 2's
+   "small operation tools". Rungs 5 and 6.
    - **B. One `edit_workflow` taking an ordered list of operations of every kind, checked
-     once (drafts).** Any mix is one version and one check, so a change across kinds
+     once.** Any mix is one version and one check, so a change across kinds
      (a required parameter and its calls' arguments, an input's type and its reader) is
      one batch. 16 tools, 47 in all. Its annotation is the most destructive of its
      operations (REMOVES), so a cautious client asks before every edit. It reads answer
@@ -819,9 +818,9 @@ Each is beyond the four answers. The first option is the recommendation. Every o
      reader still cannot, and that refusal points at `save_workflow`.
    - C. A tool per single operation, no batches. The simplest schemas; a version for
      every small change, the most tools, and every cross-kind change refused.
-2. **Where the edit semantics live.** Rungs 5 and 6.
+2. **Where the edit semantics live.** Decided (owner, 2026-12-15): A. Rungs 5 and 6.
    - **A. A service in `tz_ps_workflow` (`ProjectWorkflows.edit`), with the form's
-     translation at the transport (drafts).** The transport rule holds, and a notebook can
+     translation at the transport.** The transport rule holds, and a notebook can
      use it. The builder is append-only today, so the library gains graph-level insert,
      move and remove: a larger change than B.
    - B. `tz_ps_http/workflow_form_edits.py`, over the form, beside `WorkflowForm` and
@@ -829,9 +828,10 @@ Each is beyond the four answers. The first option is the recommendation. Every o
      `tz_ps_http/CLAUDE.md`. It needs the owner's explicit approval, and the exception is
      then written into `tz_ps_http/CLAUDE.md` as the one place the package applies an
      edit.
-3. **How an insert or a move treats the reads below it.** Rungs 5 and 6.
+3. **How an insert or a move treats the reads below it.** Decided (owner, 2026-12-15): A.
+   Rungs 5 and 6.
    - **A. The insert joins the chain; `readers: "keep"` pins; one guard over sources;
-     every changed read reported (drafts).** As the editor behaves when the new output
+     every changed read reported.** As the editor behaves when the new output
      fits, and the meaning of an insert into a chain. An If and a loop until cannot be
      pinned, so `keep` refuses there with a remedy.
    - B. Pin every by-position reader below an insert, always. Conservative, but an
@@ -841,15 +841,15 @@ Each is beyond the four answers. The first option is the recommendation. Every o
      with the editor case by case, at the cost of two implementations that drift.
    - D. Apply the operations literally and let the check refuse what no longer type
      checks. A node could then silently read another node of the same type.
-4. **Removing a node from a chain.** Rungs 5 and 6.
+4. **Removing a node from a chain.** Decided (owner, 2026-12-15): A. Rungs 5 and 6.
    - **A. Removal bridges: a by-position reader takes what the removed node read, if the
      check accepts, reported in `rewired`; an explicit `$output` of the removed node is
-     refused (drafts).** The chain closes as it opened.
+     refused.** The chain closes as it opened.
    - B. Removal refuses any read it would move, naming each reader and the path: update
      the reader in the same batch, or in a call before, then remove.
-5. **Inline a use and Make a function.** Qualifies answer 1's full parity, so it needs
-   the owner's explicit ruling. Rung 5.
-   - **A. Not offered (drafts).** The agent writes the result with `save_workflow`. Their
+5. **Inline a use and Make a function.** Decided (owner, 2026-12-15): A. Qualifies answer
+   1's full parity. Rung 5.
+   - **A. Not offered.** The agent writes the result with `save_workflow`. Their
      rules took five council rounds in the editor (PR #3475, Decision 18).
    - B. Port them with Decision 18's conservative rules.
    - C. Offer them where the guard of Decision 3 passes. Simpler than B, but an inline

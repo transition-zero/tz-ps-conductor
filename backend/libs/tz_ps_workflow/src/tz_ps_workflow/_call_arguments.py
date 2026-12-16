@@ -34,7 +34,7 @@ def build_call_with_arguments(call: StepCall, named: Mapping[str, object]) -> St
         if parameter.name not in keywords:
             break
         value = keywords.pop(parameter.name)
-        if parameter.kind is inspect.Parameter.VAR_POSITIONAL and isinstance(value, tuple):
+        if parameter.kind is inspect.Parameter.VAR_POSITIONAL and isinstance(value, list | tuple):
             positional.extend(value)
         else:
             positional.append(value)

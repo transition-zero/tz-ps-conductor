@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Sequence
+from typing import Annotated, Any, NotRequired
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+from mcp.types import CallToolResult
+from pydantic import Field, JsonValue
+from tz_ps_models import StorableText
+from tz_ps_workflow import ProjectWorkflows
+from tz_ps_workflow.edits import EditedWorkflow, NodeSlot, SlotField, Source
+from tz_ps_workflow.errors import (
+    DuplicateStepNameError,
+    StepPackageBrokenError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
+    WorkflowEditError,
+    WorkflowError,
+)
+from tz_ps_workflow.graph import iterate_graph_steps
+
+from tz_ps_http.errors import InvalidWorkflowError
+from tz_ps_http.mcp.errors import WorkflowEditRefusedError
+from tz_ps_http.mcp.tool_support import (
+    REMOVES,
+    ResponseCap,
+    build_version_note,
+    raise_refusals_as_tool_errors,
+    validate_current_workflow_version,
+)
+from tz_ps_http.mcp.workflow_edit_entries import OperationEntry
+from tz_ps_http.mcp.workflow_edit_operations import build_operations
+from tz_ps_http.mcp.workflow_write_answers import (
+    StoredVersionId,
+    WorkflowWrite,
+    build_write_answer,
+    open_with_a_form,
+    raise_check_refusals_as_unsaved,
+    validate_the_receipt_fits,
+)
+from tz_ps_http.workflow_forms import build_form_read
+from tz_ps_http.workflow_reads import run_and_locate_document_refusals
+
+_OPERATION_TITLES = {
+    "add_node": "add",
+    "update_node": "update",
+    "move_node": "move",
+    "duplicate_node": "duplicate",
+    "remove_node": "remove",
+}
+
+# Each says that this server lacks a step, and not that the edit is wrong.
+_STEP_NOT_AVAILABLE = (
+    DuplicateStepNameError,
+    StepPackageBrokenError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
+)
+
+
+class WorkflowEditWrite(WorkflowWrite):
+    """``ids`` holds the id of each node an add_node or a duplicate_node put in, in the order
+    of the operations. ``rewired`` holds each read that changed, as ``{node, read, was,
+    now}``, with ``function`` in place of ``node`` for a function's result, and ``pinned``
+    each read the edit wrote out to keep, as ``{node, read, to}``."""
+
+    ids: NotRequired[list[str]]
+    rewired: NotRequired[list[dict[str, Any]]]
+    pinned: NotRequired[list[dict[str, Any]]]
+
+
+def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
+    @server.tool(annotations=REMOVES)
+    def edit_workflow(
+        ctx: Context,
+        project: str,
+        workflow: str,
+        expected_version_id: StoredVersionId,
+        operations: Annotated[list[OperationEntry], Field(min_length=1)],
+        title: StorableText | None = None,
+    ) -> Annotated[CallToolResult, WorkflowEditWrite]:
+        """Change nodes of a workflow without sending its whole form: add, update, move,
+        duplicate or remove steps, calls and frames. The operations apply in order to
+        ``expected_version_id``, the version_id you last read, are checked once, and save one
+        version; a refusal of any of them saves nothing.
+
+        A node added between two joins the chain: the node below, when it names no input,
+        reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
+        removed node leaves its readers what it read. Check ``rewired``, which names every
+        read that changed.
+        """
+        with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
+            validate_the_receipt_fits(cap, workflow)
+            workflows = ProjectWorkflows.get(project)
+            current = validate_current_workflow_version(workflows, workflow, expected_version_id)
+            open_with_a_form(workflows, workflow, current)
+            edited = run_and_locate_document_refusals(
+                lambda: _run_and_locate_edit_refusals(
+                    lambda: workflows.edit(
+                        workflow,
+                        build_operations(operations),
+                        expected_version_id=current,
+                        title=_build_title(operations) if title is None else title,
+                        description=build_version_note(ctx),
+                    )
+                )
+            )
+        return build_write_answer(cap, project, edited.stored, _build_edit_facts(edited))
+
+
+def _run_and_locate_edit_refusals(edit: Callable[[], EditedWorkflow]) -> EditedWorkflow:
+    try:
+        return edit()
+    except WorkflowEditError as refusal:
+        raise WorkflowEditRefusedError(str(refusal)) from refusal
+    except _STEP_NOT_AVAILABLE:
+        raise
+    except WorkflowError as refusal:
+        raise InvalidWorkflowError(
+            "operations", str(refusal), refusal.step_id, refusal.parameter
+        ) from refusal
+
+
+def _build_title(operations: Sequence[OperationEntry]) -> str:
+    counts = Counter(_OPERATION_TITLES[operation.op] for operation in operations)
+    return ", ".join(
+        f"{verb} {count} node{'' if count == 1 else 's'}" for verb, count in counts.items()
+    )
+
+
+def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
+    graph = edited.stored.workflow._graph
+    in_functions = {
+        step.step_id
+        for function in graph.functions
+        for step in iterate_graph_steps(function.build_graph())
+    }
+
+    def build_read(owner: str, slot: NodeSlot, source: Source | None) -> JsonValue:
+        is_in_function = slot.field is SlotField.RESULT or owner in in_functions
+        if source is None:
+            return None
+        return build_form_read(source.reference, is_in_function=is_in_function)
+
+    return {
+        "ids": list(edited.given_ids),
+        "rewired": [
+            {
+                "function" if read.slot.field is SlotField.RESULT else "node": read.owner,
+                "read": _build_slot(read.slot),
+                "was": build_read(read.owner, read.slot, read.was),
+                "now": build_read(read.owner, read.slot, read.now),
+            }
+            for read in edited.rewired
+        ],
+        "pinned": [
+            {
+                "node": pin.step_id,
+                "read": _build_slot(pin.slot),
+                "to": build_read(pin.step_id, pin.slot, pin.to),
+            }
+            for pin in edited.pinned
+        ],
+    }
+
+
+def _build_slot(slot: NodeSlot) -> JsonValue:
+    match slot.field:
+        case SlotField.KEYWORD | SlotField.ARGUMENT | SlotField.BRANCH:
+            return {str(slot.field): slot.key}
+        case SlotField.TEST:
+            return {"test": slot.index, "field": slot.key}
+        case _:
+            return str(slot.field)

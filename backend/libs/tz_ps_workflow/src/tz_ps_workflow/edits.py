@@ -6,7 +6,6 @@ from tz_ps_workflow._edit_operations import (
     After,
     Before,
     Block,
-    BuildOperation,
     DuplicateNode,
     EditOperation,
     End,
@@ -21,12 +20,12 @@ from tz_ps_workflow._edit_operations import (
     Start,
     UpdateNode,
     WorkflowBlock,
-    WorkflowSoFar,
 )
 from tz_ps_workflow._graph_editor import Pin
 from tz_ps_workflow._project_workflows import EditedWorkflow
 from tz_ps_workflow._read_guard import RewiredRead
 from tz_ps_workflow._read_sources import Source
+from tz_ps_workflow._workflow_so_far import BuildOperation, WorkflowSoFar
 
 __all__ = [
     "AddNode",

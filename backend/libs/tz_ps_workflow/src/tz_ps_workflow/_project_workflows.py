@@ -16,7 +16,7 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
-from tz_ps_workflow._edit_operations import BuildOperation, EditOperation
+from tz_ps_workflow._edit_operations import EditOperation
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._graph_editor import Pin
@@ -37,6 +37,7 @@ from tz_ps_workflow._registry import STEP_ENTRY_POINT_GROUP, discover_step_modul
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow._workflow_edit import build_edited_workflow
+from tz_ps_workflow._workflow_so_far import BuildOperation
 from tz_ps_workflow.errors import UnknownStepError
 
 

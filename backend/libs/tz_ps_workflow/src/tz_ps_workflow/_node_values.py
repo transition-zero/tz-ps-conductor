@@ -52,13 +52,13 @@ def build_step_with_values(
         for slot in cleared:
             if slot in values:
                 raise SlotNotHeldError(
-                    f"the edit both sets and clears {build_slot_text(slot)} of {step.step_id!r}; "
+                    f"the edit of {step.step_id!r} both sets and clears {build_slot_text(slot)}; "
                     "name it in one of the two"
                 )
             if slot.field not in _OPTIONAL_FIELDS:
                 raise SlotNotHeldError(
-                    f"{build_slot_text(slot)} of the {build_kind_text(step)} {step.step_id!r} "
-                    "is required, so it cannot be cleared; set another value"
+                    f"the {build_kind_text(step)} {step.step_id!r} requires "
+                    f"{build_slot_text(slot)}, so an edit cannot clear it; set another value"
                 )
         match step:
             case StepCall():

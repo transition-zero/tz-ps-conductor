@@ -270,6 +270,47 @@ same id. Each write that succeeds stores one version, even a save of the
 form you read; a form the check refuses saves nothing. A write answers its version and,
 when it fits, the form it stored.
 
+## Editing part of a workflow
+
+edit_workflow changes nodes without the whole form. Its `operations` apply in order, so a
+later one sees what an earlier one did, and they are checked once and saved as one version.
+A refusal of any of them saves nothing.
+
+- `add_node`: `{{"op": "add_node", "node": {{...}}, "position": ..., "readers": "follow"}}`.
+  `node` is a step or a call as the form writes it. Leave its `id` out to have one built,
+  which the answer's `ids` gives.
+- `update_node`: `{{"op": "update_node", "id": ..., "set": {{...}}, "clear": [...],
+  "new_id": ...}}`. `set` writes the fields it names, and `keywords` and `arguments` keep each
+  key you leave out. `clear` takes a field out: `{{"field": "input"}}` makes a node read by
+  position again, and `{{"keyword": "<name>"}}` or `{{"argument": "<name>"}}` goes back to the
+  parameter's default. Null in `set` is the value null, not a cleared field. `new_id` renames
+  the node in every read of it.
+- `move_node`: `{{"op": "move_node", "id": ..., "position": ..., "readers": "follow"}}`.
+- `duplicate_node`: the same with `position` optional. The copy goes after the original, with
+  new ids, and reads what the original reads.
+- `remove_node`: `{{"op": "remove_node", "id": ...}}`. An If or a loop goes with every node
+  in it.
+
+A position is `{{"after": "<node id>"}}`, `{{"before": "<node id>"}}`, `{{"start": <block>}}` or
+`{{"end": <block>}}`. A block is `"workflow"`, `{{"function": "<name>"}}`, or
+`{{"frame": "<node id>", "branch": ...}}`, whose branch is `body` in a loop and `then` or
+`otherwise` in an If.
+
+What an edit does to the reads around it:
+
+- A node put between two joins the chain: the node below reads it by position. Send
+  `"readers": "keep"` to pin the node below to what it read before. A loop until has no input
+  to pin, and neither has the empty branch of an If or the end of a loop's body or of a
+  branch, so `keep` is refused there.
+- A node that leaves its place, removed or moved, leaves the node below what it read.
+- A read by name of a removed node is refused: update its reader in the same edit. An input
+  that names the node just above it counts as a read by position.
+- Any other read that would change in a node you did not name is refused.
+
+The answer's `rewired` names each read that changed, with what it `was` and is `now`, and
+`pinned` each read the edit wrote out to keep. A loop's `carry` is what each pass passes on,
+and an If's `branch` what it gives out. restore_workflow_version undoes an edit.
+
 ## Running a workflow
 
 run_workflow starts a run of a workflow's current version and answers at once; the run

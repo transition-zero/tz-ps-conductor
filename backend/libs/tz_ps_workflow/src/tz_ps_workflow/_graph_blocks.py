@@ -29,7 +29,7 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._open_graph import find_function_input
 from tz_ps_workflow._references import LoopInput, Output, Reference
-from tz_ps_workflow.errors import BlockNotFoundError, StepNotFoundError
+from tz_ps_workflow.errors import BlockNotFoundError, NodeNotFoundError
 
 BODY: Final = "body"
 THEN: Final = "then"
@@ -122,7 +122,7 @@ def get_place(graph: WorkflowGraph, step_id: str) -> Place:
         for index, item in enumerate(items):
             if not isinstance(item, FinishCheck) and item.step_id == step_id:
                 return Place(block, index)
-    raise StepNotFoundError(f"the workflow {graph.name!r} holds no node {step_id!r}")
+    raise NodeNotFoundError(f"the workflow {graph.name!r} holds no node {step_id!r}")
 
 
 def get_step(graph: WorkflowGraph, step_id: str) -> Step:

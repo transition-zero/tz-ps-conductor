@@ -198,6 +198,7 @@ def test_save_workflow_refuses_a_stale_version_before_it_checks_the_form(
         ("save_workflow", {"form": RAISE_GAS_FORM}, "save"),
         ("rename_workflow", {"to_name": "raise-gas-2"}, "save"),
         ("restore_workflow_version", {"version_id": "first"}, "restore_version"),
+        ("edit_workflow", {"operations": [{"op": "remove_node", "id": "check-gas"}]}, "save"),
     ],
 )
 def test_a_workflow_write_refuses_a_write_that_lands_after_its_own_check(
@@ -259,6 +260,10 @@ def test_save_workflow_refuses_a_form_that_names_another_workflow(call_tool: Cal
         ("rename_workflow", {"workflow": _NAME, "to_name": "raise-gas-2"}),
         ("restore_workflow_version", {"workflow": _NAME, "version_id": "v1"}),
         ("copy_workflow", {"workflow": _NAME, "to_name": "raise-gas-2"}),
+        (
+            "edit_workflow",
+            {"workflow": _NAME, "operations": [{"op": "remove_node", "id": "check-gas"}]},
+        ),
     ],
 )
 def test_a_workflow_write_refuses_latest_as_the_version_it_read(
@@ -804,6 +809,7 @@ def test_a_check_refusal_of_a_write_holds_what_the_route_s_refusal_places(
         ("save_workflow", True, True),
         ("rename_workflow", True, True),
         ("restore_workflow_version", True, False),
+        ("edit_workflow", True, False),
     ],
 )
 def test_a_workflow_write_is_annotated_as_what_it_changes(

@@ -46,10 +46,18 @@ from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.errors import UnresolvedAnnotationError, WorkflowError, WorkflowNameClashError
 from tz_ps_workflow.graph import (
     Absolute,
+    CallStep,
     Comparison,
     ComparisonOperator,
+    ConditionStep,
     Division,
+    ForEachStep,
+    FunctionDefinition,
+    LoopStep,
+    Step,
+    StepCall,
     Subtraction,
+    WorkflowGraph,
     find_input_name,
     get_annotations,
     remove_metadata,
@@ -651,15 +659,19 @@ class _StepCatalog:
     def set_function_scope(self, parameters: Mapping[str, Any]) -> Iterator[None]:
         """For the ``with`` block alone, a ``Var`` reads a parameter and no variable."""
         held = dict(self.declared)
-        self.declared.clear()
-        self.declared.update(parameters)
-        self._function_depth.append(None)
+        self.start_function(parameters)
         try:
             yield
         finally:
             self._function_depth.pop()
             self.declared.clear()
             self.declared.update(held)
+
+    def start_function(self, parameters: Mapping[str, Any]) -> None:
+        """As ``set_function_scope``, for the rest of the catalog's life."""
+        self.declared.clear()
+        self.declared.update(parameters)
+        self._function_depth.append(None)
 
     def record_function(self, name: str, parameters: Mapping[str, Any], result: Any) -> None:
         """The type of each parameter, in order, so a call's argument is turned back by the
@@ -1178,3 +1190,84 @@ def _validate_strictly(given: JsonValue, annotation: Any) -> _Converted:
         return _Converted(True, TypeAdapter(annotation).validate_python(given, strict=True))
     except ValidationError:
         return _Converted(False)
+
+
+@dataclass(frozen=True)
+class GraphReplay:
+    """Builds the nodes and the values of an edit against a workflow that stands, where
+    ``build_workflow`` reads the same shapes against the form that holds them. ``function`` is
+    the one whose steps the edit changes, or None for the steps of the workflow."""
+
+    catalog: _StepCatalog
+
+    @classmethod
+    def build(cls, graph: WorkflowGraph, function: FunctionDefinition | None) -> GraphReplay:
+        catalog = _StepCatalog.build()
+        for held in graph.functions:
+            parameters = {parameter.name: parameter.value_type for parameter in held.parameters}
+            with catalog.set_function_scope(parameters):
+                _record_outputs(catalog, held.steps, next(iter(parameters.values()), None))
+                result_type = catalog.find_declared_type(held.result)
+            catalog.record_function(held.name, parameters, result_type)
+        for variable in graph.variables:
+            catalog.record_variable(variable.name, variable.value_type)
+        _record_outputs(catalog, graph.steps, None)
+        if function is not None:
+            catalog.start_function(
+                {parameter.name: parameter.value_type for parameter in function.parameters}
+            )
+        return cls(catalog)
+
+    def build_node(self, node: WorkflowNode, place: str) -> Branch:
+        """The node alone in a block, which holds a read by position for where it goes."""
+        block = Branch()
+        _replay_node(block, node, self.catalog, place, None)
+        return block
+
+    def build_value(self, given: JsonValue, annotation: Any, place: str) -> Any:
+        return _build_value(given, annotation, place, self.catalog)
+
+    def build_step_input(
+        self, function: Callable[..., object], given: JsonValue, place: str
+    ) -> Any:
+        annotations = _build_annotated_parameters(function, place)
+        return _build_value(given, annotations.input_type, place, self.catalog)
+
+    def build_step_keyword(self, call: StepCall, name: str, given: JsonValue, place: str) -> Any:
+        annotations = _build_annotated_parameters(call.function, place)
+        return _build_named_keyword(call.step_id, given, annotations, name, place, self.catalog)
+
+    def build_call_argument(
+        self, function_name: str, name: str, given: JsonValue, place: str
+    ) -> Any:
+        parameters = self.catalog.function_parameters.get(function_name, {})
+        return _build_value(given, parameters.get(name), place, self.catalog)
+
+
+def _record_outputs(catalog: _StepCatalog, steps: Iterable[Step], given: Any) -> Any:
+    """Records the type of each step as ``_replay_block`` does, and answers the last one's, or
+    ``given``, the type of what the block gives its first node."""
+    for step in steps:
+        catalog.record_output(step.step_id, _record_inner_outputs(catalog, step, given))
+        given = catalog.outputs.get(step.step_id)
+    return given
+
+
+def _record_inner_outputs(catalog: _StepCatalog, step: Step, given: Any) -> Any:
+    """Answers the type of the step itself."""
+    match step:
+        case StepCall():
+            return get_annotations(step.function).get("return")
+        case CallStep():
+            return catalog.function_results.get(step.function_name)
+        case ConditionStep():
+            then = _record_outputs(catalog, step.then, given)
+            otherwise = _record_outputs(catalog, step.otherwise, given)
+            return then if then == otherwise else None
+        case LoopStep():
+            _record_outputs(catalog, step.steps, given)
+            return given
+        case ForEachStep():
+            carried = catalog.find_declared_type(step.start) or given
+            _record_outputs(catalog, step.steps, carried)
+            return carried

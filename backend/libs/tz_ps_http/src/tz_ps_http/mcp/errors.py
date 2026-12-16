@@ -274,6 +274,11 @@ class WorkflowRefusedError(McpError):
         super().__init__(f"the workflow would be refused at {place}: {detail}; nothing was saved")
 
 
+class WorkflowEditRefusedError(McpError):
+    def __init__(self, detail: str) -> None:
+        super().__init__(f"{detail}; nothing was saved")
+
+
 class IdempotencyKeyOfAnotherVersionError(McpError):
     def __init__(self, idempotency_key: str, run_id: str, started: str, asked: str) -> None:
         super().__init__(

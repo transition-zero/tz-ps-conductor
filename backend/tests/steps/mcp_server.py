@@ -256,6 +256,34 @@ def _(mcp_context: McpContext, workflow: str, project: str) -> None:
     )
 
 
+@when(
+    parsers.parse(
+        'an MCP client adds a step to workflow "{workflow}" of "{project}" that sets the '
+        'capacity of "{generator}" to {capacity_mw:d} MW'
+    )
+)
+def _(
+    mcp_context: McpContext, workflow: str, project: str, generator: str, capacity_mw: int
+) -> None:
+    read = _call(mcp_context, "get_workflow", {"project": project, "workflow": workflow})
+    keywords = {
+        "component_type": "Generator",
+        "name": generator,
+        "p_nom": {"$set": float(capacity_mw)},
+    }
+    node = {"kind": "step", "step": "workflow.change", "keywords": keywords}
+    _call(
+        mcp_context,
+        "edit_workflow",
+        {
+            "project": project,
+            "workflow": workflow,
+            "expected_version_id": read["version_id"],
+            "operations": [{"op": "add_node", "node": node, "position": {"after": "load"}}],
+        },
+    )
+
+
 @then(parsers.parse('the MCP tools are "{names}"'))
 def _(mcp_context: McpContext, names: str) -> None:
     assert sorted(mcp_context.tools) == names.split(", ")
@@ -512,6 +540,17 @@ def _(mcp_context: McpContext, step_key: str, network: str, project: str) -> Non
     )
     assert (named["project"], named["name"]) == (project, network)
     assert record.version.authoring_step == AuthoringStep(workflow_run_id=run_id, step_key=step_key)
+
+
+@then(
+    parsers.parse(
+        'generator "{generator}" of network "{network}" of "{project}" has a capacity of '
+        "{capacity_mw:d} MW"
+    )
+)
+def _(generator: str, network: str, project: str, capacity_mw: int) -> None:
+    held = Project.get(project).get_network(network).find_component("Generator", generator)
+    assert getattr(held, "p_nom", None) == capacity_mw
 
 
 @then(parsers.parse("the MCP workflow run has succeeded with {count:d} steps"))

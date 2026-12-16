@@ -3,13 +3,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from tz_ps_workflow._edit_operations import BuildOperation, EditOperation
+from tz_ps_workflow._edit_operations import EditOperation
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._graph_editor import GraphEditor
 from tz_ps_workflow._open_graph import build_bound_graph, build_open_graph
 from tz_ps_workflow._read_guard import ReadChanges, build_read_changes
 from tz_ps_workflow._rebuilt_workflow import build_workflow
 from tz_ps_workflow._workflow import Workflow
+from tz_ps_workflow._workflow_so_far import BuildOperation
 
 
 @dataclass(frozen=True)

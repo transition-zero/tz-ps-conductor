@@ -22,7 +22,6 @@ from tz_ps_workflow._edit_operations import (
     RemoveNode,
     Start,
     UpdateNode,
-    WorkflowSoFar,
 )
 from tz_ps_workflow._graph import Step, WorkflowGraph, iterate_graph_steps, iterate_steps
 from tz_ps_workflow._graph_blocks import (
@@ -53,6 +52,7 @@ from tz_ps_workflow._reference_names import (
     build_renamed_value,
 )
 from tz_ps_workflow._references import Reference
+from tz_ps_workflow._workflow_so_far import WorkflowSoFar
 from tz_ps_workflow.errors import (
     DuplicateStepError,
     NodePositionError,
