@@ -88,7 +88,7 @@ jobs:
     uses: ./.github/workflows/e2e.yml
 
   # Empty versions build 0.0.0 and run the update test, as a PR always has. sign: false
-  # keeps the release environment and the self-hosted Mac out of every PR.
+  # keeps the release environment out of every PR.
   desktop:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'

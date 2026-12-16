@@ -113,8 +113,8 @@ runs:
 
     # codesign counts an identity as valid only when its chain reaches Apple's root
     # through the keychain search list. Neither the .p12 nor electron-builder carries
-    # this intermediate, and the self-hosted Mac has no Xcode to install it; without
-    # it electron-builder signs ad hoc and skips notarization. Valid until 2031-09-17.
+    # this intermediate; without it electron-builder signs ad hoc and skips
+    # notarization. Valid until 2031-09-17.
     # The caller removes the keychain in a step that always runs.
     - name: Add Apple's Developer ID intermediate to the keychain search list
       if: inputs.sign == 'true' && runner.os == 'macOS'
