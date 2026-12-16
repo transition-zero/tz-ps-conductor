@@ -791,16 +791,22 @@ class TestTheWriter:
         assert "stochastic scenarios" in problem.message
 
 
-def _build_two_plants() -> NetworkModel:
+def _build_two_plants(
+    weights: dict[str, float] | None = None, availability: float | None = None
+) -> NetworkModel:
     """A load of 12 that a plant of 10 at 50 per MWh and a backup at 1000 per MWh meet, in
-    the stochastic scenarios "a" and "b" at 0.5 each."""
+    the stochastic scenarios "a" and "b" at 0.5 each unless ``weights`` names others.
+    ``availability`` is the plain p_max_pu of the plant, PyPSA's default of 1 when it is
+    not given."""
     network = pypsa.Network(name="plants")
     network.set_snapshots(pd.date_range("2031-01-01", periods=3, freq="h").to_list())
     network.add("Bus", "hub")
     network.add("Load", "works", bus="hub", p_set=12.0)
     network.add("Generator", "dear", bus="hub", p_nom=10.0, marginal_cost=50.0)
+    if availability is not None:
+        network.generators.loc["dear", "p_max_pu"] = availability
     network.add("Generator", "backup", bus="hub", p_nom=100.0, marginal_cost=1000.0)
-    network.set_scenarios({"a": 0.5, "b": 0.5})
+    network.set_scenarios({"a": 0.5, "b": 0.5} if weights is None else weights)
     return import_pypsa_network(network, name="plants")
 
 
@@ -808,32 +814,81 @@ def _series(attribute: str, values: Sequence[float]) -> Parameter:
     return Parameter(attribute=attribute, values=np.array(values, dtype=float))
 
 
+def _constant_member(attribute: str, value: float) -> Parameter:
+    return Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(value,))
+
+
 _AVAILABLE = [1.0, 1.0, 1.0]
 _HALF = [0.5, 0.6, 0.7]
+_FLAT_HALF = [0.5, 0.5, 0.5]
+_BOTH = {"a": 0.5, "b": 0.5}
+_ONE = {"a": 1.0}
 
 
 @pytest.mark.parametrize(
-    ("series", "expected"),
+    ("weights", "availability", "series", "expected"),
     [
         pytest.param(
+            _BOTH,
+            None,
             [_series("p_max_pu[scenario=a]", _HALF)],
             {"a": _HALF, "b": _AVAILABLE},
             id="a member of the first label and no plain series",
         ),
         pytest.param(
+            _BOTH,
+            None,
             [_series("p_max_pu[scenario=b]", _HALF)],
             {"a": _AVAILABLE, "b": _HALF},
             id="a member of a later label and no plain series",
         ),
         pytest.param(
+            _BOTH,
+            None,
             [_series("p_max_pu", _HALF), _series("p_max_pu[scenario=b]", _AVAILABLE)],
             {"a": _HALF, "b": _AVAILABLE},
             id="a plain series and a member equal to the default",
         ),
         pytest.param(
+            _BOTH,
+            None,
             [_series("p_max_pu", _AVAILABLE), _series("p_max_pu[scenario=b]", _HALF)],
             {"a": _AVAILABLE, "b": _HALF},
             id="a plain series equal to the default and a member",
+        ),
+        pytest.param(
+            _BOTH,
+            0.5,
+            [
+                _series("p_max_pu[scenario=a]", _AVAILABLE),
+                _series("p_max_pu[scenario=b]", _AVAILABLE),
+            ],
+            {"a": _AVAILABLE, "b": _AVAILABLE},
+            id="a plain constant and a series member equal to the default in every label",
+        ),
+        pytest.param(
+            _BOTH,
+            0.5,
+            [
+                _series("p_max_pu[scenario=a]", _AVAILABLE),
+                _constant_member("p_max_pu[scenario=b]", 1.0),
+            ],
+            {"a": _AVAILABLE, "b": _AVAILABLE},
+            id="a plain constant, a series member and a constant member equal to the default",
+        ),
+        pytest.param(
+            _BOTH,
+            0.5,
+            [_series("p_max_pu[scenario=a]", _AVAILABLE)],
+            {"a": _AVAILABLE, "b": _FLAT_HALF},
+            id="a plain constant and a series member equal to the default in one label",
+        ),
+        pytest.param(
+            _ONE,
+            0.5,
+            [_series("p_max_pu[scenario=a]", _AVAILABLE)],
+            {"a": _AVAILABLE},
+            id="one label, a plain constant and a series member equal to the default",
         ),
     ],
 )
@@ -842,27 +897,39 @@ class TestASeriesEqualToTheDefaultInOneScenario:
     reads the column back with no value where another scenario of the component has one."""
 
     @staticmethod
-    def _build(series: Sequence[Parameter]) -> NetworkModel:
-        model = _build_two_plants()
+    def _build(
+        weights: dict[str, float], availability: float | None, series: Sequence[Parameter]
+    ) -> NetworkModel:
+        model = _build_two_plants(weights, availability)
         for parameter in series:
             _component(model, "Generator", "dear").set_parameter(parameter, check_capability=False)
         return model
 
     def test_pypsa_reads_every_column_of_the_series_from_the_written_file(
-        self, series: Sequence[Parameter], expected: dict[str, list[float]], tmp_path: Path
+        self,
+        weights: dict[str, float],
+        availability: float | None,
+        series: Sequence[Parameter],
+        expected: dict[str, list[float]],
+        tmp_path: Path,
     ) -> None:
         # Act
-        written = _read_back(self._build(series), tmp_path)
+        written = _read_back(self._build(weights, availability, series), tmp_path)
 
         # Assert
-        held = written.generators_t.p_max_pu
-        assert {scenario: held[(scenario, "dear")].tolist() for scenario in ("a", "b")} == expected
+        held = written.get_switchable_as_dense("Generator", "p_max_pu")
+        assert {scenario: held[(scenario, "dear")].tolist() for scenario in weights} == expected
 
     def test_pypsa_solves_the_written_file_to_the_objective_of_the_network(
-        self, series: Sequence[Parameter], expected: dict[str, list[float]], tmp_path: Path
+        self,
+        weights: dict[str, float],
+        availability: float | None,
+        series: Sequence[Parameter],
+        expected: dict[str, list[float]],
+        tmp_path: Path,
     ) -> None:
         # Arrange
-        model = self._build(series)
+        model = self._build(weights, availability, series)
         solved = _solve(build_pypsa_network(model))
 
         # Act
@@ -872,10 +939,15 @@ class TestASeriesEqualToTheDefaultInOneScenario:
         assert written.objective == pytest.approx(solved.objective, rel=1e-9)
 
     def test_the_written_file_imports_again_with_every_value_and_the_same_solve(
-        self, series: Sequence[Parameter], expected: dict[str, list[float]], tmp_path: Path
+        self,
+        weights: dict[str, float],
+        availability: float | None,
+        series: Sequence[Parameter],
+        expected: dict[str, list[float]],
+        tmp_path: Path,
     ) -> None:
         # Arrange
-        model = self._build(series)
+        model = self._build(weights, availability, series)
         path = tmp_path / "again.nc"
         PyPSANetCDF().write(model, path)
 
@@ -958,3 +1030,32 @@ class TestANumberWhoseDefaultIsNotFinite:
         np.testing.assert_equal(
             written.generators[attribute].to_dict(), network.generators[attribute].to_dict()
         )
+
+
+@pytest.mark.parametrize("labels", [("a",), ("a", "b")])
+def test_a_series_member_of_no_value_over_a_plain_constant_reads_back_and_solves_alike(
+    labels: tuple[str, ...], tmp_path: Path
+) -> None:
+    """p_set has no default, so the member is a series of no value."""
+    # Arrange
+    model = _build_two_plants()
+    dear = _component(model, "Generator", "dear")
+    dear.set_parameter(
+        Parameter(attribute="p_set", value_kind=ValueKind.CONSTANT, values=(4.0,)),
+        check_capability=False,
+    )
+    for label in labels:
+        dear.set_parameter(
+            _series(f"p_set[scenario={label}]", [float("nan")] * 3), check_capability=False
+        )
+    solved = _solve(build_pypsa_network(model))
+
+    # Act
+    written = _read_back(model, tmp_path)
+
+    # Assert
+    np.testing.assert_array_equal(
+        written.generators_t.p_set.reindex(columns=solved.generators_t.p_set.columns).to_numpy(),
+        solved.generators_t.p_set.to_numpy(),
+    )
+    assert _solve(written).objective == pytest.approx(solved.objective, rel=1e-9)

@@ -26,6 +26,7 @@ from tests.steps.pypsa_stochastic_solve import StochasticSolveContext
 from tests.support.held_values import normalise_held_value
 from tests.support.valley_network import (
     DRY,
+    WET,
     build_valley,
     build_valley_with_investment_periods,
     solve_in_pypsa,
@@ -195,6 +196,21 @@ def stochastic_file_given_a_text_difference(
 ) -> None:
     network = build_valley()
     network.generators.loc[(DRY, "peaker"), "bus"] = bus
+    _write(stochastic_file_context, network, tmp_path)
+
+
+@given(
+    parsers.parse(
+        "a file PyPSA wrote of the valley network whose wind has a p_nom_max of {limit:g} and "
+        'a ramp_limit_up of {ramp:g} in "Wet Year 2031" alone'
+    )
+)
+def stochastic_file_given_numbers_in_the_first_scenario(
+    stochastic_file_context: StochasticFileContext, tmp_path: Path, limit: float, ramp: float
+) -> None:
+    network = build_valley()
+    network.generators.loc[(WET, "wind"), "p_nom_max"] = limit
+    network.generators.loc[(WET, "wind"), "ramp_limit_up"] = ramp
     _write(stochastic_file_context, network, tmp_path)
 
 
@@ -371,6 +387,29 @@ def stochastic_file_then_the_parameters(
     assert sorted(parameter.attribute for parameter in component.parameters) == re.findall(
         r'"([^"]*)"', names
     )
+
+
+@then(
+    parsers.parse(
+        'the stored "{network}" {component_type} "{name}" holds the constant member '
+        "{attribute} equal to {expected}"
+    )
+)
+def stochastic_file_then_a_constant_member(
+    stochastic_file_context: StochasticFileContext,
+    network: str,
+    component_type: str,
+    name: str,
+    attribute: str,
+    expected: str,
+) -> None:
+    component = _stored(stochastic_file_context.project_name, network).find_component(
+        component_type, name
+    )
+    assert component is not None
+    held = component.find_value(attribute)
+    assert isinstance(held, float), held
+    np.testing.assert_equal(held, float(expected))
 
 
 @then(parsers.parse('the stored network "{name}" holds {count:d} members'))

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Hashable, Mapping
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pypsa
 import xarray as xr
@@ -44,21 +45,26 @@ def write_pypsa_netcdf(model: NetworkModel, path: Path) -> None:
 
 
 def _set_series_of_every_scenario(dataset: xr.Dataset, network: pypsa.Network) -> None:
-    """pypsa leaves out each column of a series that equals the attribute's default. With
-    scenarios, a component that keeps a column for one scenario then reads back with no
-    value in the others, so each column pypsa left out of such a series is written here."""
+    """pypsa leaves out each column of a series that equals the attribute's default, and
+    reads a column it left out from the component's constant, or with no value where
+    another scenario of the component kept one. Each series the network holds is written
+    here whole, in pypsa's own layout, so the file reads back as the network."""
     for components in network.components:
         for attribute, frame in components.dynamic.items():
-            name = f"{components.list_name}_t_{attribute}"
-            if name not in dataset or _SCENARIO not in dataset[name].dims:
+            if frame.empty or not isinstance(frame.columns, pd.MultiIndex):
                 continue
-            held = dataset[name]
-            grid = pd.MultiIndex.from_product(
-                [held.coords[_SCENARIO].to_numpy(), held.coords[f"{name}_i"].to_numpy()]
-            )
-            values = frame.reindex(columns=grid).to_numpy()
-            dataset[name] = held.transpose(_SNAPSHOTS, _SCENARIO, f"{name}_i").copy(
-                data=values.reshape(held.sizes[_SNAPSHOTS], *grid.levshape)
+            name = f"{components.list_name}_t_{attribute}"
+            scenarios = np.sort(frame.columns.get_level_values(0).unique().to_numpy())
+            names = np.sort(frame.columns.get_level_values(1).unique().to_numpy())
+            grid = pd.MultiIndex.from_product([scenarios, names])
+            dataset[name] = xr.DataArray(
+                frame.reindex(columns=grid).to_numpy().reshape(len(frame.index), *grid.levshape),
+                dims=[_SNAPSHOTS, _SCENARIO, f"{name}_i"],
+                coords={
+                    _SNAPSHOTS: dataset.coords[_SNAPSHOTS],
+                    _SCENARIO: scenarios,
+                    f"{name}_i": names,
+                },
             )
 
 

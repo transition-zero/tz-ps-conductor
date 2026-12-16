@@ -89,6 +89,15 @@ Feature: A PyPSA file with stochastic scenarios
     When the stored network "valley" is exported to a PyPSA file
     Then PyPSA reads the exported file with the stochastic scenarios, weights and values of the first file
 
+  Scenario: A number set in the first stochastic scenario alone leaves its default as a member
+    Given a file PyPSA wrote of the valley network whose wind has a p_nom_max of 100 and a ramp_limit_up of 0.5 in "Wet Year 2031" alone
+    When the file is imported into "acme" as network "valley"
+    Then the stored "valley" Generator "wind" reads p_nom_max as 100.0
+    And the stored "valley" Generator "wind" holds the constant member p_nom_max[scenario=ann-e-s-che] equal to inf
+    And the stored "valley" Generator "wind" holds the constant member ramp_limit_up[scenario=ann-e-s-che] equal to nan
+    When the stored network "valley" is exported to a PyPSA file
+    Then PyPSA reads the exported file with the stochastic scenarios, weights and values of the first file
+
   Scenario: A file with more stochastic scenarios than the limit is refused and saves nothing
     Given the server takes 2 labels in a dimension at most
     And a file PyPSA wrote of the valley network with the stochastic scenarios "one" at 0.5, "two" at 0.25 and "three" at 0.25
