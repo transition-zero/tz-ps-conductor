@@ -76,6 +76,10 @@ class PlainValue:
 
     value: object
 
+    def build_renamed(self, names: Names) -> PlainValue:
+        """A change or a test held as a plain value can read a node inside it."""
+        return PlainValue(build_renamed_value(self.value, names))
+
 
 @dataclass(frozen=True)
 class OwnedSlot:
@@ -94,7 +98,7 @@ def build_sources(graph: WorkflowGraph) -> Sources:
         scope = Scope(function.name)
         sources.update(_iterate_block_sources(graph, function.steps, scope))
         result = OwnedSlot(function.name, NodeSlot(SlotField.RESULT))
-        sources[result] = _build_sources_of(function.result, scope)
+        sources[result] = build_value_sources(function.result, scope)
     sources.update(_iterate_block_sources(graph, graph.steps, Scope()))
     return sources
 
@@ -114,7 +118,7 @@ def _iterate_block_sources(
 ) -> Iterator[tuple[OwnedSlot, tuple[Source, ...]]]:
     for step in steps:
         for slot, value in _iterate_slot_values(graph, step):
-            yield OwnedSlot(step.step_id, slot), _build_sources_of(value, scope)
+            yield OwnedSlot(step.step_id, slot), build_value_sources(value, scope)
         match step:
             case ConditionStep():
                 yield from _iterate_block_sources(graph, step.then, scope)
@@ -177,10 +181,10 @@ def _iterate_loop_sources(
     for index, check in enumerate(checks):
         for key, value in (("condition", check.condition), ("value", check.value)):
             slot = OwnedSlot(loop.step_id, NodeSlot(SlotField.TEST, key, index))
-            yield slot, _build_sources_of(value, scope)
+            yield slot, build_value_sources(value, scope)
 
 
-def _build_sources_of(value: object, scope: Scope) -> tuple[Source, ...]:
+def build_value_sources(value: object, scope: Scope) -> tuple[Source, ...]:
     return tuple(build_source(reference, scope) for reference in _iterate_references(value))
 
 

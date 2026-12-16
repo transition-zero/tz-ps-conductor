@@ -23,12 +23,13 @@ from tz_ps_workflow import (
     LoopBody,
     LoopInput,
     Output,
+    PassNumber,
     ProjectWorkflows,
     StoredWorkflow,
     Var,
     Workflow,
 )
-from tz_ps_workflow.steps import OnInfeasible, list_years, load, save, solve
+from tz_ps_workflow.steps import Add, OnInfeasible, list_years, load, save, solve
 
 from tz_ps_conductor import Network, Project
 
@@ -2395,3 +2396,432 @@ def test_readers_keep_is_refused_where_the_node_below_cannot_hold_a_plain_value(
         "the for each 'each' holds a read alone as its input, so it cannot keep the value 7.0; "
         "send readers \"follow\" to let it read 'new'"
     )
+
+
+def _build_transit(*, reader: str = "step") -> Workflow:
+    """``cut`` names ``start`` as its input, past ``aside``, and ``mid`` stands above ``coal``,
+    which is what ``reader`` says."""
+    workflow = (
+        _build_years()
+        .add_step("start", read_objective, 9.0, amount=2.0)
+        .add_step("aside", read_objective, amount=2.0)
+        .add_step("cut", read_objective, Output("start"), amount=2.0)
+        .add_step("mid", read_objective, amount=2.0)
+    )
+    body = LoopBody().add_step("in-loop", read_objective, amount=1.0)
+    if reader == "step":
+        workflow.add_step("coal", read_objective, amount=2.0)
+    elif reader == "for-each":
+        workflow.add_for_each("coal", items=Output("years-of-base"), body=body)
+    else:
+        body.set_finished_when(PassNumber() >= 2, value=Output("in-loop"))
+        workflow.add_loop_until("coal", max_passes=3, body=body)
+    return workflow.add_step("last", read_objective, amount=2.0)
+
+
+def _build_objective_add_reading(read: str, node_id: str, **position: Any) -> dict[str, Any]:
+    add = _build_objective_add(node_id, **position)
+    return {**add, "node": {**add["node"], "input": _build_read(read)}}
+
+
+@pytest.mark.parametrize("reader", ["step", "for-each", "loop-until"])
+@pytest.mark.parametrize(
+    "operations",
+    [
+        pytest.param(
+            [_build_move("cut", after="mid"), _build_move("cut", after="coal")], id="move"
+        ),
+        pytest.param([_build_move("cut", after="mid"), _build_removal("cut")], id="move-remove"),
+        pytest.param(
+            [
+                _build_objective_add_reading("start", "new", before="coal"),
+                _build_move("new", after="last"),
+            ],
+            id="add-move",
+        ),
+        pytest.param(
+            [
+                _build_objective_add_reading("start", "new", before="coal"),
+                {"op": "update_node", "id": "coal", "new_id": "coal-2"},
+                {"op": "update_node", "id": "mid", "new_id": "mid-2"},
+                _build_removal("new"),
+            ],
+            id="add-rename-remove",
+        ),
+    ],
+)
+def test_a_node_that_comes_above_a_reader_and_leaves_again_changes_nothing_there(
+    call_tool: CallTool, reader: str, operations: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    stored = _store(_build_transit(reader=reader))
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *operations))
+
+    # Assert
+    rewired = _read_rewired(answer)
+    assert not {"coal", "coal-2"} & set(rewired)
+    assert not {"coal", "coal-2"} & {pin["node"] for pin in answer["pinned"]}
+
+
+def test_a_node_that_came_above_a_reader_hands_the_node_below_it_what_the_reader_read(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_transit())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_objective_add_reading("start", "new", before="coal"),
+            _build_removal("new"),
+            _build_removal("coal"),
+        )
+    )
+
+    # Assert
+    assert _read_rewired(answer) == {"last": (_build_read("coal"), _build_read("mid"))}
+
+
+def _build_rename(node_id: str, new_id: str) -> dict[str, Any]:
+    return {"op": "update_node", "id": node_id, "new_id": new_id}
+
+
+@pytest.mark.parametrize("new_id", ["x", "x-2"], ids=["its-own-id", "a-new-id"])
+def test_a_node_that_came_and_left_hands_nothing_to_a_reader_whose_place_changed(
+    call_tool: CallTool, new_id: str
+) -> None:
+    # Arrange
+    stored = _store(_build_transit())
+    operations = [
+        _build_objective_add_reading("start", "x", before="coal"),
+        _build_objective_add("y", after="mid"),
+        _build_rename("x", new_id),
+        _build_removal(new_id),
+    ]
+    update = {"op": "update_node", "id": "coal", "set": {"input": _build_read("y")}}
+
+    # Act
+    result = _edit(call_tool, stored, *operations)
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'coal' would read 'y' as its input where it read 'mid', and no operation names "
+        "it; update 'coal' in the same edit to name what it reads"
+    )
+    _read_answer(_edit(call_tool, stored, *operations, update))
+
+
+def test_a_node_that_came_and_left_hands_nothing_to_a_node_that_the_edit_moved_below_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_transit())
+    operations = [
+        _build_move("last", before="coal"),
+        _build_objective_add_reading("start", "x", before="last"),
+        _build_removal("x"),
+    ]
+
+    # Act
+    result = _edit(call_tool, stored, *operations)
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'last' would read 'mid' as its input in place of a node that left, and no "
+        "operation says what it reads instead; update 'last' in the same edit"
+    )
+    again = _build_move("last", after="mid")
+    assert "last" in _read_rewired(_read_answer(_edit(call_tool, stored, *operations, again)))
+
+
+def test_a_node_that_takes_the_freed_id_of_one_that_came_hands_on_what_it_took(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_transit())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_objective_add("x", after="last"),
+            _build_rename("x", "other"),
+            _build_rename("cut", "x"),
+            _build_removal("x"),
+        )
+    )
+
+    # Assert
+    assert _read_rewired(answer)["mid"][1] == _build_read("start")
+
+
+@pytest.mark.parametrize("is_swapped", [False, True])
+def test_an_if_whose_branches_took_one_thing_from_two_places_hands_on_neither(
+    call_tool: CallTool, is_swapped: bool
+) -> None:
+    # Arrange
+    steps = [
+        Branch().add_step("first", read_objective, amount=2.0),
+        Branch().add_step("second", read_objective, Output("z"), amount=2.0),
+    ]
+    then, otherwise = reversed(steps) if is_swapped else steps
+    outer = (
+        Branch()
+        .add_step("p", read_objective, Output("start"), amount=2.0)
+        .add_condition("inner", Var("is_gas"), then=then, otherwise=otherwise)
+    )
+    workflow = (
+        Workflow(_NAME)
+        .add_variable("is_gas", bool, default=True)
+        .add_step("start", read_objective, 9.0, amount=2.0)
+        .add_step("other", read_objective, 8.0, amount=2.0)
+        .add_step("z", read_objective, Output("start"), amount=2.0)
+        .add_step("cut", read_objective, Output("other"), amount=2.0)
+        .add_condition("outer", Var("is_gas"), then=outer, otherwise=Branch())
+        .add_step("last", read_objective, amount=2.0)
+    )
+    stored = _store(workflow)
+
+    # Act
+    order = ("cut", "p", "second", "z", "inner", "outer")
+    result = _edit(call_tool, stored, *(_build_removal(node) for node in order))
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'last' would read 'other' as its input where it read 'outer'"
+    )
+
+
+_CHANGE_STEPS = """\
+from tz_ps_workflow import Recovery, step
+from tz_ps_workflow.steps import Add
+
+
+@step(name="changes.add_amount", version=1, recovery=Recovery.RECOMPUTE)
+def add_amount(change: float | Add, amount: float = 1.0) -> float:
+    return amount
+"""
+
+
+@pytest.fixture()
+def change_steps(install_step_package: InstallStepPackage) -> Any:
+    install_step_package(
+        "change-steps", {"change_steps": _CHANGE_STEPS}, {"changes": "change_steps"}
+    )
+    return importlib.import_module("change_steps")
+
+
+@pytest.mark.parametrize("is_reused", [False, True])
+@pytest.mark.parametrize("is_removed_first", [True, False])
+def test_a_rename_reaches_a_read_inside_a_value_that_a_removed_node_left(
+    call_tool: CallTool, change_steps: Any, is_removed_first: bool, is_reused: bool
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow(_NAME)
+        .add_step("source", change_steps.add_amount, 1.0)
+        .add_step("middle", change_steps.add_amount)
+        .add_step("cut", change_steps.add_amount, Add(Output("source")))
+        .add_step("reader", change_steps.add_amount)
+    )
+    stored = _store(workflow)
+    operations = [
+        _build_removal("cut"),
+        {"op": "update_node", "id": "source", "new_id": "renamed"},
+    ]
+    if not is_removed_first:
+        operations.reverse()
+    if is_reused:
+        node = {"kind": "step", "step": "changes.add_amount", "id": "source", "input": 5}
+        operations.append({"op": "add_node", "node": node, "position": {"start": "workflow"}})
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *operations))
+
+    # Assert
+    change = {"$add": _build_read("renamed")}
+    assert _get_node(answer["form"]["steps"], "reader")["input"] == change
+    assert answer["pinned"] == [{"node": "reader", "read": "input", "to": change}]
+    assert _read_rewired(answer)["reader"] == (_build_read("cut"), _build_read("renamed"))
+
+
+def _build_handed_branch() -> Workflow:
+    """``cut``, inside a branch of the If, names ``load`` as its input, past ``aside``."""
+    then = (
+        Branch()
+        .add_step("cut", set_marginal_cost, Output("load"), generator="gas", cost_per_mwh=1.0)
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+    )
+    otherwise = Branch().add_step(
+        "raise-coal", set_marginal_cost, generator="coal", cost_per_mwh=80.0
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_gas", bool, default=True)
+        .add_step("load", load, Var("base"))
+        .add_step("aside", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise)
+        .add_step("late", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+_ADD_ABOVE_PICK = {
+    "op": "add_node",
+    "node": _build_cost_node(id="scale"),
+    "position": {"before": "pick"},
+}
+
+
+@pytest.mark.parametrize(
+    "operations",
+    [
+        *_list_orders(_build_removal("cut"), _ADD_ABOVE_PICK),
+        *_list_orders(_build_removal("cut"), {**_ADD_ABOVE_PICK, "readers": "keep"}),
+        *_list_orders(
+            _build_removal("cut"),
+            {"op": "duplicate_node", "id": "load", "position": {"before": "pick"}},
+        ),
+        *_list_orders(_build_removal("cut"), _build_move("pick", after="late")),
+    ],
+)
+def test_a_change_above_an_if_leaves_what_a_node_inside_its_branch_handed_over(
+    call_tool: CallTool, operations: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    stored = _store(_build_handed_branch())
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *operations))
+
+    # Assert
+    pick = _get_node(answer["form"]["steps"], "pick")
+    assert _get_node(pick["then"], "raise-gas")["input"] == _build_read("load")
+    assert {"node": "raise-gas", "read": "input", "to": _build_read("load")} in answer["pinned"]
+
+
+def test_readers_keep_lets_a_loop_read_the_node_that_it_must_keep(call_tool: CallTool) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step("raise", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=1.0)
+    )
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("x", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .add_step("aside", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_step("cut", set_marginal_cost, Output("x"), generator="gas", cost_per_mwh=1.0)
+        .add_loop_until("raise-loop", max_passes=5, body=body)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = _store(workflow)
+    move = {**_build_move("x", before="raise-loop"), "readers": "keep"}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, _build_removal("cut"), move))
+
+    # Assert
+    assert _read_rewired(answer)["raise-loop"] == (_build_read("cut"), _build_read("x"))
+    assert "raise-loop" not in {pin["node"] for pin in answer["pinned"]}
+
+
+def test_readers_keep_lets_a_loop_s_body_pass_on_the_node_that_it_must_keep(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("x", read_objective, amount=1.0)
+        .add_step("aside", read_objective, amount=1.0)
+        .add_step("cut", read_objective, Output("x"), amount=1.0)
+    )
+    workflow = (
+        _build_years()
+        .add_step("objective", read_objective, 9.0, amount=2.0)
+        .add_for_each("add-up", items=Output("years-of-base"), body=body)
+    )
+    stored = _store(workflow)
+    end = {"frame": "add-up", "branch": "body"}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_removal("cut"),
+            {**_build_move("x", end=end), "readers": "keep"},
+        )
+    )
+
+    # Assert
+    assert _read_rewired(answer)["add-up"] == (_build_read("cut"), _build_read("x"))
+
+
+@pytest.mark.parametrize("place", ["loop", "function"])
+def test_a_copy_put_where_its_read_means_another_value_is_refused_until_the_edit_names_it(
+    call_tool: CallTool, place: str
+) -> None:
+    # Arrange
+    if place == "loop":
+        workflow = (
+            _build_years()
+            .add_step("objective", read_objective, 9.0, amount=2.0)
+            .add_for_each(
+                "a",
+                items=Output("years-of-base"),
+                body=LoopBody().add_step("first", read_objective, amount=1.0),
+            )
+            .add_for_each(
+                "b",
+                items=Output("years-of-base"),
+                body=LoopBody().add_step("work", read_objective, amount=1.0),
+            )
+        )
+        node, end, work = "first", {"frame": "b", "branch": "body"}, "work"
+    else:
+        twice = [
+            FunctionBody()
+            .add_parameter("net", Network)
+            .add_step(step_id, set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+            .set_result(Output(step_id))
+            for step_id in ("first", "work")
+        ]
+        workflow = (
+            _build_costs()
+            .add_function("a", twice[0])
+            .add_function("b", twice[1])
+            .add_step("again", load, Var("base"))
+            .add_call("call-a", "a")
+            .add_call("call-b", "b")
+        )
+        node, end, work = "first", {"function": "b"}, "work"
+    stored = _store(workflow)
+    copy = {"op": "duplicate_node", "id": node, "position": {"end": end}}
+    update = {"op": "update_node", "id": "first-2", "set": {"input": _build_read(work)}}
+
+    # Act
+    refused = _edit(call_tool, stored, copy)
+    beside = _edit(call_tool, stored, copy, update)
+
+    # Assert
+    assert refused.is_error
+    assert (
+        _read_text(refused)
+        .removeprefix("Error executing tool edit_workflow: ")
+        .startswith(
+            "the node 'first-2' would read 'work' as its input where the node that it copies "
+            "reads what this place cannot give, and no operation says what it reads instead; "
+            "update 'first-2' in the same edit to name what it reads"
+        )
+    )
+    assert "first-2" in str(_read_answer(beside)["form"])

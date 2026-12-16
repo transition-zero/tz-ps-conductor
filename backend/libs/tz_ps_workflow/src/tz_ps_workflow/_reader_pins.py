@@ -20,7 +20,8 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._graph_blocks import find_input_above, get_place, get_step
 from tz_ps_workflow._open_graph import is_by_position
-from tz_ps_workflow._read_sources import PlainValue
+from tz_ps_workflow._read_sources import PlainValue, Scope, Source, build_value_sources
+from tz_ps_workflow._reference_names import Names, build_renamed_value
 from tz_ps_workflow._references import Reference
 
 NodeRead: TypeAlias = tuple[str, NodeSlot]
@@ -28,6 +29,17 @@ NodeRead: TypeAlias = tuple[str, NodeSlot]
 
 Flow: TypeAlias = Reference | PlainValue
 """What a node takes as its input, as a field of a node holds it."""
+
+
+def build_renamed_flow(flow: Flow | None, names: Names) -> Flow | None:
+    if isinstance(flow, PlainValue):
+        return flow.build_renamed(names)
+    return build_renamed_value(flow, names)
+
+
+def build_flow_sources(flow: Flow | None, scope: Scope) -> tuple[Source, ...]:
+    """What the flow reads where it stands in the scope; empty for a value that reads nothing."""
+    return build_value_sources(flow.value if isinstance(flow, PlainValue) else flow, scope)
 
 
 def can_hold_flow(step: Step, flow: Flow) -> bool:
