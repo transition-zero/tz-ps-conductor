@@ -9366,7 +9366,7 @@ paths:
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: send a `coordinate` for each dimension,
             or name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
             So does a read that names no `attribute` and leaves out a dimension the
             network holds.
             A `coordinate` that names a dimension the network does not hold answers
@@ -9497,7 +9497,7 @@ paths:
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: send a `coordinate` for each dimension,
             or name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
             So does a read that names no `attribute` and leaves out a dimension the
             network holds.
             A `coordinate` that names a dimension the network does not hold answers
@@ -9577,7 +9577,7 @@ paths:
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: name each dimension in `coordinates`,
             or name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
             A dimension of `coordinates` that the network does not hold answers
             `unknown-dimension`, and a key its dimension does not hold answers
             `unknown-label`. An `attribute` that names a label of a dimension that
@@ -9698,7 +9698,7 @@ paths:
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: send a `coordinate` for each dimension,
             or name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
             A `coordinate` that names a dimension the network does not hold answers
             `unknown-dimension`, and one that names a label its dimension does not hold
             answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
@@ -9757,7 +9757,7 @@ paths:
         any attribute the component holds no value of. On a network that
         holds a dimension, a solve writes such an attribute once for each label, so naming
         it with no label answers 422 `label-required`; name the member in full, as
-        `p_nom_opt[scenario=low]`.
+        `{attribute}[{dimension}={key}]`.
 
         A type the network holds none of answers empty columns and a `total` of 0.
       parameters:
@@ -9868,7 +9868,7 @@ paths:
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: send a `coordinate` for each dimension,
             or name the member in full, as
-            `p_nom_opt[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
             A `coordinate` that names a dimension the network does not hold answers
             `unknown-dimension`, and one that names a label its dimension does not hold
             answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
