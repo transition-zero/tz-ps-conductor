@@ -5,8 +5,6 @@ from typing import Final, NamedTuple
 from tz_ps_models import MethodPrecondition, MethodWarning, NetworkDimension, NetworkModel
 from tz_ps_models.attribute_names import build_member_name, find_member_name
 
-from tz_ps_pypsa.statics import STANDARD_TYPE_COMPONENTS
-
 SCENARIO: Final = "scenario"
 
 NO_STOCHASTIC_SCENARIOS: Final = MethodPrecondition(
@@ -113,6 +111,10 @@ def list_stochastic_method_warnings(model: NetworkModel) -> list[MethodWarning]:
                 ),
             )
         )
+    # Imported here, as import_network imports statics: the package imports this module,
+    # and statics pulls in pandas.
+    from tz_ps_pypsa.statics import STANDARD_TYPE_COMPONENTS
+
     if any(component_type in STANDARD_TYPE_COMPONENTS for component_type, _ in held):
         warnings.append(
             MethodWarning(
