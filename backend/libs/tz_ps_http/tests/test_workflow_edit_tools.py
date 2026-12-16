@@ -3338,17 +3338,21 @@ def test_a_value_is_read_by_the_type_that_a_removed_node_left_to_a_loop(
     call_tool: CallTool, read: dict[str, Any], position: dict[str, Any]
 ) -> None:
     # Arrange
-    stages, loaded = Output("stages"), Output("load")
-    first = LoopBody().add_step("first-tag", get_stage, loaded, generator="gas")
-    second = LoopBody().add_step("second-tag", get_stage, loaded, generator="gas")
+    stages = Output("stages")
+    bodies = [
+        LoopBody()
+        .add_step(f"{name}-load", load, Var("base"))
+        .add_step(f"{name}-tag", get_stage, generator="gas")
+        for name in ("first", "second")
+    ]
     stored = _store(
         Workflow(_NAME)
         .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("stage", get_stage, generator="gas")
-        .add_step("stages", list_stages, loaded)
-        .add_for_each("first-passes", items=stages, body=first, start=Output("stage"))
-        .add_for_each("stage-passes", items=stages, body=second)
+        .add_step("stages", list_stages, Output("load"))
+        .add_for_each("first-passes", items=stages, body=bodies[0], start=Output("stage"))
+        .add_for_each("stage-passes", items=stages, body=bodies[1])
     )
     node = _build_empty_if(id="is-final", condition=_build_is_final(read))
 
