@@ -44,8 +44,8 @@ export function startStage(error: Error): StartStage | undefined {
 export const NO_USERPILOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_NO_USERPILOT";
 
 /** The desktop release workflow stamps the token into the packaged `package.json`, so a
- * local or pull request build has none. A non-empty `NO_USERPILOT_VARIABLE` withholds
- * the token from a build that has one; nothing can supply one. */
+ * local, pull request or nightly build has none. A non-empty `NO_USERPILOT_VARIABLE`
+ * withholds the token from a build that has one; nothing can supply one. */
 export function readUserpilotToken(
 	appPath: string,
 	env: NodeJS.ProcessEnv = process.env,

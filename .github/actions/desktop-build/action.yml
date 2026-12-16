@@ -15,8 +15,8 @@ inputs:
     default: "false"
   user_pilot_token:
     description: >-
-      The Userpilot app token, stamped into a release or release candidate build so its
-      product tips can load. The caller leaves it out of a nightly.
+      The Userpilot app token, stamped into a release, release candidate or beta build so
+      its product tips can load. A nightly build gets none.
     required: false
   csc_link:
     description: The base64 of the Developer ID Application .p12 that signs the macOS app

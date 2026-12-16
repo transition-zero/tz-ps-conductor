@@ -40,7 +40,7 @@ on:
         description: A token with Self-hosted runners read on the organization, to see whether the self-hosted Mac is online
         required: false
       USER_PILOT_TOKEN:
-        description: The Userpilot app token, stamped into a release or release candidate build so its product tips can load; a nightly version is stamped with none
+        description: The Userpilot app token, stamped into a release, release candidate or beta build so its product tips can load; a nightly version is stamped with none
         required: false
       CSC_LINK:
         description: The base64 of the Developer ID Application .p12 that signs a release's macOS app
@@ -144,8 +144,8 @@ jobs:
         with:
           sign: false
           # A push or same-repository pull_request run reads the repository's secrets
-          # too, so the token is stamped only when a release calls with a version. A
-          # nightly carries none, so its users get no product tips.
+          # too, so the token is stamped only when a release, a release candidate or a
+          # beta calls with its version.
           user_pilot_token: >-
             ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
             && secrets.USER_PILOT_TOKEN || '' }}
