@@ -18,7 +18,6 @@ def _plan(
     *,
     open_issues: list[dict[str, object]],
     legs: dict[str, str] | None = None,
-    mac: str = "online",
     kind: str = "nightly",
     legs_the_release_does_not_wait_on: tuple[str, ...] = (),
 ) -> dict[str, str]:
@@ -28,7 +27,7 @@ def _plan(
     plan = tmp_path / "plan"
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), str(issues), str(plan)]
-        + ["--sha", _SHA, "--run-url", _URL, "--mac", mac, "--kind", kind]
+        + ["--sha", _SHA, "--run-url", _URL, "--kind", kind]
         + [f"--leg={name}={result}" for name, result in (legs or _GREEN).items()]
         + [
             f"--leg-the-release-does-not-wait-on={name}"
@@ -140,25 +139,7 @@ def test_any_leg_that_did_not_pass_counts_as_a_failure(tmp_path: Path, result: s
     assert plan["action"] == "create"
 
 
-def test_an_offline_mac_opens_an_issue_that_says_so(tmp_path: Path) -> None:
-    # Act
-    plan = _plan(tmp_path, open_issues=[], legs=_GREEN | {"macOS": "skipped"}, mac="offline")
-
-    # Assert
-    assert plan["action"] == "create"
-    assert "| macOS | not run: the self-hosted Mac was offline |" in plan["body.md"]
-
-
-def test_an_unchecked_mac_opens_an_issue_that_says_so(tmp_path: Path) -> None:
-    # Act
-    plan = _plan(tmp_path, open_issues=[], legs=_GREEN | {"macOS": "skipped"}, mac="unchecked")
-
-    # Assert
-    assert plan["action"] == "create"
-    assert "could not be checked" in plan["body.md"]
-
-
-def test_an_online_mac_whose_leg_passed_is_not_reported_offline(tmp_path: Path) -> None:
+def test_a_leg_that_passed_is_reported_passed_beside_one_that_failed(tmp_path: Path) -> None:
     # Act
     plan = _plan(tmp_path, open_issues=[], legs=_GREEN | {"Linux": "failure"})
 
