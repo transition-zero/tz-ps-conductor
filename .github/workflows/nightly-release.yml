@@ -34,8 +34,14 @@ defaults:
 #
 # Nothing is built unless the backend's drift checks pass, its tests pass first on every
 # platform, and the frontend, frontend SDK and end-to-end suites pass, as before a release.
-# One leg is left out: reading a storage root the last published release filled runs its
-# own code, so that leg reports and does not hold a night's release back.
+# Three legs are left out, and each one reports rather than holding a night's release back:
+#
+#   - reading a storage root the last published release filled, which runs that release's
+#     own code;
+#   - the formula query benchmark, where only a read at least ten times slower than one of
+#     its references stops the night, through the formula-query-regression gate;
+#   - measuring the benchmark's release reference, which no job waits on.
+#
 # The platform tests are: Linux on every Python requires-python admits, with the Calliope
 # tests on the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
 # run on GitHub's macos-15, and wait for the self-hosted Mac, which signs the app: a Mac
@@ -208,10 +214,80 @@ jobs:
       contents: read
     uses: ./.github/workflows/e2e.yml
 
+  # Times every formula query against the elec-scale network. It runs on the self-hosted
+  # Mac, so it waits for the same online check the signing does.
+  formula-query-benchmark:
+    needs: [plan, mac]
+    if: ${{ needs.plan.outputs.skip != 'true' && needs.mac.outputs.online == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/formula-query-benchmark.yml
+    # A real nightly from main is the one run that may replace the thirty-entry window.
+    # A dry run measures and compares, as the tracking issue leg reports nothing on one.
+    with:
+      write_history: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+
+  # The reference the benchmark compares against, measured once for each release tag.
+  # Nothing waits on it: it takes the one self-hosted Mac for up to five hours to measure a
+  # tag that says nothing about tonight's code. It waits on the two legs that need that
+  # runner, the benchmark and the desktop build, because a job with no `needs` of its own
+  # would queue in front of them and delay tonight's release by as long as it runs.
+  formula-query-release-reference:
+    needs: [plan, mac, formula-query-benchmark, desktop]
+    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' && needs.mac.outputs.online == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/formula-query-release-reference.yml
+    # A timing taken on another machine, or over another network, is no reference, so the
+    # leg measures the tag again when either differs from what the stored timing carries.
+    with:
+      runner: ${{ needs.formula-query-benchmark.outputs.runner }}
+      shape: ${{ needs.formula-query-benchmark.outputs.shape }}
+
+  # Only a read at least ten times slower than its reference stops the night. A benchmark
+  # that could not run at all answers no verdict, and this passes: the leg is reported by
+  # the tracking issue and the Slack alert, as reading the last release's data is, rather
+  # than holding a release back for something that measured nothing (owner, 2026-12-08).
+  formula-query-regression:
+    needs: [plan, formula-query-benchmark]
+    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The verdict is an artifact and not an output of the called workflow, because a
+      # called job that fails publishes an empty output and the benchmark job fails on a
+      # regression. An absent artifact is a benchmark that could not run.
+      - name: Read the benchmark's verdict
+        id: verdict
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # The attempt is in the name because a re-run keeps the earlier attempt's
+          # artifacts, and this attempt's verdict is the only one that says anything about
+          # tonight's code.
+          name: formula-query-verdict-${{ github.run_attempt }}
+          path: verdict
+
+      - name: Stop the release on a tenfold regression
+        run: |
+          held=$(cat verdict/verdict.txt 2>/dev/null || echo none)
+          if [ "$held" = "yes" ]; then
+            echo "::error::a formula query is at least ten times slower than its reference, so nothing is released tonight"
+            exit 1
+          fi
+          echo "no formula query regressed tenfold (verdict: $held)"
+
   # A job runs only when every job it needs succeeded, so a failed or skipped leg, an
   # offline Mac's included, stops the release here.
   build:
-    needs: [plan, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e]
+    needs:
+      [plan, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e,
+      formula-query-regression]
     if: ${{ needs.plan.outputs.skip != 'true' }}
     uses: ./.github/workflows/build-wheel.yml
     with:
@@ -358,7 +434,9 @@ jobs:
           done
 
   tracking-issue:
-    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data]
+    needs:
+      [plan, mac, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk,
+      e2e, reads-the-last-release-data, formula-query-benchmark, formula-query-regression]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -386,6 +464,13 @@ jobs:
           E2E: ${{ needs.e2e.result }}
           READS_THE_LAST_RELEASE_DATA: ${{ needs.reads-the-last-release-data.result }}
           READS_THE_LAST_RELEASE_DATA_LEG: Linux, reading the last release's data
+          FORMULA_QUERY_BENCHMARK: ${{ needs.formula-query-benchmark.result }}
+          FORMULA_QUERY_BENCHMARK_LEG: macOS ARM64, the formula query benchmark
+          # The benchmark fails on any verdict it must report, and the release waits on
+          # none of that. The gate fails on the one verdict that stops the night, so it is
+          # the leg that says whether a formula query held the release back.
+          FORMULA_QUERY_REGRESSION: ${{ needs.formula-query-regression.result }}
+          FORMULA_QUERY_REGRESSION_LEG: The formula query release gate
         run: |
           gh label create "$LABEL" --force --color D93F0B \
             --description "A failure of the nightly tests"
@@ -397,7 +482,10 @@ jobs:
             --leg "Drift checks=$DRIFT" --leg "Frontend=$FRONTEND" \
             --leg "Frontend SDK=$FRONTEND_SDK" --leg "End-to-end=$E2E" \
             --leg "$READS_THE_LAST_RELEASE_DATA_LEG=$READS_THE_LAST_RELEASE_DATA" \
-            --leg-the-release-does-not-wait-on "$READS_THE_LAST_RELEASE_DATA_LEG"
+            --leg "$FORMULA_QUERY_BENCHMARK_LEG=$FORMULA_QUERY_BENCHMARK" \
+            --leg "$FORMULA_QUERY_REGRESSION_LEG=$FORMULA_QUERY_REGRESSION" \
+            --leg-the-release-does-not-wait-on "$READS_THE_LAST_RELEASE_DATA_LEG" \
+            --leg-the-release-does-not-wait-on "$FORMULA_QUERY_BENCHMARK_LEG"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)
@@ -414,7 +502,10 @@ jobs:
           esac
 
   alert:
-    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data, build, desktop, publish, tracking-issue]
+    needs:
+      [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, frontend,
+      frontend-sdk, e2e, reads-the-last-release-data, formula-query-benchmark,
+      formula-query-regression, build, desktop, publish, tracking-issue]
     if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

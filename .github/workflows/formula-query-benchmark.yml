@@ -1,0 +1,251 @@
+name: Formula query benchmark
+
+# Times every formula query of the shared catalogue against a network of the published
+# elec.nc shape, and compares each timing with three references
+# (docs/specs/2026-12-07-formula-query-correctness-and-benchmark-design.md, #3136).
+# backend/ci_scripts/build_elec_scale_fixture.py generates the network, so no copy of
+# elec.nc and no credentials reach a runner; measure_value_queries.py times the reads and
+# compare_value_query_timings.py decides the verdict. It runs on the self-hosted macOS
+# ARM64 runner, because a hosted runner's variance would make a 2 times warning noise.
+# The timings live in two artifacts and never in the Actions cache or a committed file:
+# formula-query-timing-history holds the last 30 nightlies, and
+# formula-query-timing-release holds the run taken on the last release tag, which
+# formula-query-release-reference.yml measures. A run warns at a ratio of 2 and fails at
+# 10. The nightly release calls this workflow and stops the night's release on a fail, and
+# its tracking issue and Slack alert report this leg.
+on:
+  # The nightly release calls this, so a tenfold regression can stop the night. There is no
+  # schedule of its own: a second run each night would take the self-hosted Mac twice and
+  # halve how far back the thirty-entry history reaches.
+  #
+  # The verdict reaches the caller as the formula-query-verdict artifact and never as a
+  # workflow output: a called job that fails publishes an empty output, and this job fails
+  # on the one verdict the caller must act on.
+  workflow_call:
+    inputs:
+      write_history:
+        # Only the nightly may write the window. Every run of this workflow uploads under
+        # one artifact name, and the next night reads the newest of that name, so a run
+        # started by hand would take a slot of the thirty and pull the week's median
+        # towards today.
+        description: Whether this run may replace the thirty-entry timing history.
+        type: boolean
+        default: false
+    outputs:
+      runner:
+        # The release leg measures a tag again when the machine or the network changed,
+        # because a timing of either is no reference. A benchmark that failed answers an
+        # empty string, and the release leg then leaves the tag as measured.
+        description: The machine key tonight's timings are comparable within.
+        value: ${{ jobs.benchmark.outputs.runner }}
+      shape:
+        description: The network tonight's timings were taken over.
+        value: ${{ jobs.benchmark.outputs.shape }}
+  # A run started by hand measures and compares, and writes no history: it takes no input,
+  # so a human cannot take a slot of the thirty the release gate reads medians over.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formula-query-benchmark
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: backend
+
+env:
+  HISTORY_ARTIFACT: formula-query-timing-history
+  RELEASE_ARTIFACT: formula-query-timing-release
+  # The attempt is in the name because a re-run keeps the earlier attempt's artifacts. An
+  # attempt that loses its runner uploads nothing, and the gate would read the earlier
+  # attempt's verdict as tonight's and stop a release on a night that measured nothing.
+  VERDICT_ARTIFACT: formula-query-verdict-${{ github.run_attempt }}
+  # The roots live outside the workspace, so a checkout does not remove one, and are keyed
+  # on the builder's own text: a change to the shape or the series makes a new key.
+  ROOTS: ${{ github.workspace }}/../formula-query-roots
+
+jobs:
+  benchmark:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 300
+    outputs:
+      runner: ${{ steps.runner.outputs.runner }}
+      shape: ${{ steps.runner.outputs.shape }}
+    permissions:
+      contents: read
+      # Reads the artifacts of earlier runs.
+      actions: read
+    steps:
+      # The caller reads the verdict artifact, and a re-run keeps the earlier attempt's
+      # artifacts. Without this, an attempt that fails before the comparison leaves the
+      # earlier attempt's verdict in place, and the gate reads it as tonight's. It runs
+      # before the checkout, because a checkout that fails leaves the same stale verdict.
+      - name: Hold a verdict that stops no release
+        working-directory: ${{ runner.temp }}
+        run: echo no >"$RUNNER_TEMP/verdict.txt"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Resolve the Python version
+        id: resolve
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
+        run: uv python install ${{ steps.resolve.outputs.version }}
+
+      - name: Sync dependencies
+        env:
+          UV_PYTHON: ${{ steps.resolve.outputs.version }}
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry
+          --no-group calliope-registry --all-extras --no-install-package calliope
+
+      # The newest unexpired one from this branch, else from the default branch. The step
+      # mutation-tests.yml uses, which carries state with no cache entry and no push.
+      - name: Find the timing history of an earlier run
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(ci_scripts/find_newest_artifact.sh "$HISTORY_ARTIFACT")
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Download the timing history
+        if: steps.history.outputs.run-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.HISTORY_ARTIFACT }}
+          run-id: ${{ steps.history.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: references/history
+
+      # The history reaches the next night as an artifact that expires 90 days after the
+      # run that uploaded it, and only the comparison writes a new one. This copy, and the
+      # download above it, run before the build and the measurement for that reason: a
+      # night that cannot measure re-uploads the window and loses one entry, where a copy
+      # taken after the measurement would lose the window itself.
+      - name: Hold the window the comparison may not reach
+        id: window
+        if: steps.history.outputs.run-id != ''
+        run: cp ../references/history/history.json "$RUNNER_TEMP/history.json"
+
+      - name: Find the timing of the last release tag
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(ci_scripts/find_newest_artifact.sh "$RELEASE_ARTIFACT")
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Download the timing of the last release tag
+        if: steps.release.outputs.run-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.RELEASE_ARTIFACT }}
+          run-id: ${{ steps.release.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: references/release
+
+      - name: Build the elec-scale network, unless the last run's is still current
+        id: root
+        run: ci_scripts/build_benchmark_root.sh "$ROOTS"
+
+      - name: Time every catalogue case
+        id: measure
+        run: >-
+          uv run --no-sync python ci_scripts/measure_value_queries.py
+          --root "${{ steps.root.outputs.root }}"
+          --json "$RUNNER_TEMP/timings.json"
+
+      # The script writes the verdict before it exits, so a failing comparison still
+      # answers the caller. The verdict holds yes for a tenfold regression alone: a run
+      # that proves nothing fails this leg and releases anyway.
+      - name: Compare with the three references
+        id: compare
+        run: >-
+          uv run --no-sync python ci_scripts/compare_value_query_timings.py
+          --current "$RUNNER_TEMP/timings.json"
+          --run-id "${{ github.run_id }}"
+          --history ../references/history/history.json
+          --release ../references/release/release.json
+          --write-history "$RUNNER_TEMP/history.json"
+          --report "$RUNNER_TEMP/report.md"
+          --write-verdict "$RUNNER_TEMP/verdict.txt"
+          --write-runner "$RUNNER_TEMP/runner.txt"
+          --write-shape "$RUNNER_TEMP/shape.txt"
+
+      - name: Name what tonight's timings compare within
+        id: runner
+        if: always()
+        run: |
+          held=$(cat "$RUNNER_TEMP/runner.txt" 2>/dev/null || true)
+          echo "runner=$held" >>"$GITHUB_OUTPUT"
+          held=$(cat "$RUNNER_TEMP/shape.txt" 2>/dev/null || true)
+          echo "shape=$held" >>"$GITHUB_OUTPUT"
+
+      # The caller reads this to decide whether tonight's release goes out, so it is
+      # written whatever the comparison decided. An absent artifact is a benchmark that
+      # could not run, which stops no release.
+      - name: Keep the verdict for the caller
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.VERDICT_ARTIFACT }}
+          path: ${{ runner.temp }}/verdict.txt
+          retention-days: 14
+          if-no-files-found: error
+
+      # The report is appended, never written over the summary another step filled. A night
+      # that fails before the comparison has no report, and says so rather than failing a
+      # second step for the one fault.
+      - name: Show the report in the run's summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/report.md" ]; then
+            cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "the comparison wrote no report" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Written whatever the comparison decided, so one bad night does not lose the window.
+      # A night with no window to hold and no comparison has nothing to keep, and an upload
+      # of nothing would fail a second step for the one fault.
+      - name: Keep the timing history
+        if: >-
+          always() && inputs.write_history && (steps.window.outcome == 'success'
+          || steps.compare.outcome == 'success' || steps.compare.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.HISTORY_ARTIFACT }}
+          path: ${{ runner.temp }}/history.json
+          # Thirty daily entries must outlive the 14 days the other workflows keep.
+          retention-days: 90
+          if-no-files-found: error
+          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
+          # name must replace one rather than fail on it.
+          overwrite: true
+
+      # The measurement writes the file once it has timed every case, so a night that could
+      # not measure has no timings to keep.
+      - name: Keep this run's timings
+        if: always() && steps.measure.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula-query-timings
+          path: ${{ runner.temp }}/timings.json
+          retention-days: 90
+          if-no-files-found: error
+          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
+          # name must replace one rather than fail on it.
+          overwrite: true

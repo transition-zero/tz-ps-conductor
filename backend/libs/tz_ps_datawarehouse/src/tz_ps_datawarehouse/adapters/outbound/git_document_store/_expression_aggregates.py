@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from opentelemetry import trace
 from tz_ps_expression_sql import (
     MEASURES_TABLE,
     SERIES_TABLE,
@@ -54,9 +55,12 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import AggregateOutOfMemoryError, MisindexedMeasureError
+from tz_ps_datawarehouse.phases import ANSWER_SQL_SPAN, SERIES_VALIDATION_SPAN
 
 if TYPE_CHECKING:
     import duckdb
+
+_tracer = trace.get_tracer(__name__)
 
 _PARAMETERS = "parameters"
 
@@ -122,12 +126,14 @@ def _read_aggregate_in(
     named = _NamedSeries.build(plan, document)
     proven = read_proven_series(connection, files.aggregates, named.held_apart)
     _create_series_view(connection, plan, named, files.stored)
-    _validate_series_shape(connection, plan, named.list_unproven(proven))
+    with _tracer.start_as_current_span(SERIES_VALIDATION_SPAN):
+        _validate_series_shape(connection, plan, named.list_unproven(proven))
     _create_measure_keys(connection, plan)
     shape = _read_measure_shape(connection, plan, files.run_values)
     _validate_measure_shape(plan, shape)
     _create_measures_view(connection, plan, files.run_values, shape)
-    found = read_aggregate_columns(connection, statement)
+    with _tracer.start_as_current_span(ANSWER_SQL_SPAN):
+        found = read_aggregate_columns(connection, statement)
     return build_aggregate_answer(statement, found)
 
 

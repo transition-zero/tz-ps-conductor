@@ -1376,6 +1376,11 @@ _NIGHTLY_ONLY = {
 }
 _RELEASE_ONLY_NEEDS = {"reads-the-last-release-data"}
 
+_NIGHTLY_ONLY_NEEDS = {"formula-query-regression"}
+"""The gate that stops a night when a formula query is at least ten times slower than its
+reference. A release waits on no benchmark: the leg holds the one self-hosted Mac for
+hours, and nothing may delay a release for that long (owner, 2026-12-08)."""
+
 
 def _get_builder(jobs: dict[str, Any]) -> str:
     [builder] = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
@@ -1397,7 +1402,7 @@ def test_a_release_and_a_nightly_build_only_after_the_same_legs() -> None:
     release_needs = set(_needs(release[_get_builder(release)]))
 
     assert release_needs - nightly_needs == _RELEASE_ONLY_NEEDS
-    assert nightly_needs <= release_needs
+    assert nightly_needs - release_needs == _NIGHTLY_ONLY_NEEDS
     for name in release_needs - {"plan"}:
         assert _build_comparable_leg(release[name], {}) == _build_comparable_leg(
             nightly[name], _NIGHTLY_ONLY.get(name, {})

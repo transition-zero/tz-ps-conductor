@@ -70,9 +70,11 @@ def find_function(name: str) -> FunctionSignature | None:
     return FunctionSignature(name=name, **{**held, "arguments": tuple(held["arguments"])})
 
 
-def list_functions(group: str) -> frozenset[str]:
-    """``group`` is ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional`` or
-    ``run_level``."""
+def list_functions(group: str | None = None) -> frozenset[str]:
+    """Every function the language declares, or only those of ``group``, which is
+    ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional`` or ``run_level``."""
+    if group is None:
+        return frozenset(_load_table()["functions"])
     flag = _GROUP_FLAGS[group]
     return frozenset(name for name, held in _load_table()["functions"].items() if held[flag])
 
