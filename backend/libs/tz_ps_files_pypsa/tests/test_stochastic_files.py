@@ -18,6 +18,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so the import can build components
 import xarray as xr
 from tz_ps_files_pypsa import PyPSANetCDF, load_pypsa_network
+from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -126,6 +127,9 @@ def _assert_every_member_is_of_a_label(model: NetworkModel) -> None:
                 component.name,
                 parameter.attribute,
             )
+        # An import sets a member as a parameter alone, so no other holder has one.
+        for name in (*component.metadata, *component.unmapped):
+            assert "[" not in name, (component.name, name)
 
 
 def _component(model: NetworkModel, component_type: str, name: str) -> ComponentModel:
@@ -358,6 +362,27 @@ class TestTheImport:
         )
         assert f"differs in the stochastic scenario {_DRY!r}" in problem.message
 
+    def test_a_number_pypsa_does_not_declare_that_differs_is_refused_for_that_reason(
+        self,
+    ) -> None:
+        # Arrange
+        network = _build_valley()
+        network.generators["site_score"] = 1.0
+        network.generators.loc[(_DRY, "wind"), "site_score"] = 2.0
+
+        # Act
+        with pytest.raises(InvalidNetworkFileError) as refused:
+            import_pypsa_network(network, name="imported")
+
+        # Assert
+        (problem,) = refused.value.problems
+        assert (problem.type, problem.location) == (
+            "value-by-stochastic-scenario",
+            "Generator.wind.site_score",
+        )
+        assert "PyPSA does not declare the attribute" in problem.message
+        assert "only a number or a series" not in problem.message
+
     def test_a_switch_that_differs_between_scenarios_is_refused_at_its_place(self) -> None:
         # Arrange
         network = _build_valley()
@@ -455,6 +480,7 @@ class TestTheImport:
         assert [f"no value in the stochastic scenario {_DRY!r}" in w.message for w in located] == [
             True
         ]
+        assert "a solve does not use the default of the attribute there" in located[0].message
 
     def test_a_warning_about_a_value_the_scenarios_share_is_reported_once(
         self, caplog: pytest.LogCaptureFixture
@@ -763,3 +789,172 @@ class TestTheWriter:
             "Generator.wind.marginal_cost",
         )
         assert "stochastic scenarios" in problem.message
+
+
+def _build_two_plants() -> NetworkModel:
+    """A load of 12 that a plant of 10 at 50 per MWh and a backup at 1000 per MWh meet, in
+    the stochastic scenarios "a" and "b" at 0.5 each."""
+    network = pypsa.Network(name="plants")
+    network.set_snapshots(pd.date_range("2031-01-01", periods=3, freq="h").to_list())
+    network.add("Bus", "hub")
+    network.add("Load", "works", bus="hub", p_set=12.0)
+    network.add("Generator", "dear", bus="hub", p_nom=10.0, marginal_cost=50.0)
+    network.add("Generator", "backup", bus="hub", p_nom=100.0, marginal_cost=1000.0)
+    network.set_scenarios({"a": 0.5, "b": 0.5})
+    return import_pypsa_network(network, name="plants")
+
+
+def _series(attribute: str, values: Sequence[float]) -> Parameter:
+    return Parameter(attribute=attribute, values=np.array(values, dtype=float))
+
+
+_AVAILABLE = [1.0, 1.0, 1.0]
+_HALF = [0.5, 0.6, 0.7]
+
+
+@pytest.mark.parametrize(
+    ("series", "expected"),
+    [
+        pytest.param(
+            [_series("p_max_pu[scenario=a]", _HALF)],
+            {"a": _HALF, "b": _AVAILABLE},
+            id="a member of the first label and no plain series",
+        ),
+        pytest.param(
+            [_series("p_max_pu[scenario=b]", _HALF)],
+            {"a": _AVAILABLE, "b": _HALF},
+            id="a member of a later label and no plain series",
+        ),
+        pytest.param(
+            [_series("p_max_pu", _HALF), _series("p_max_pu[scenario=b]", _AVAILABLE)],
+            {"a": _HALF, "b": _AVAILABLE},
+            id="a plain series and a member equal to the default",
+        ),
+        pytest.param(
+            [_series("p_max_pu", _AVAILABLE), _series("p_max_pu[scenario=b]", _HALF)],
+            {"a": _AVAILABLE, "b": _HALF},
+            id="a plain series equal to the default and a member",
+        ),
+    ],
+)
+class TestASeriesEqualToTheDefaultInOneScenario:
+    """PyPSA 1.4.0 leaves a column equal to the attribute's default out of a file, and
+    reads the column back with no value where another scenario of the component has one."""
+
+    @staticmethod
+    def _build(series: Sequence[Parameter]) -> NetworkModel:
+        model = _build_two_plants()
+        for parameter in series:
+            _component(model, "Generator", "dear").set_parameter(parameter, check_capability=False)
+        return model
+
+    def test_pypsa_reads_every_column_of_the_series_from_the_written_file(
+        self, series: Sequence[Parameter], expected: dict[str, list[float]], tmp_path: Path
+    ) -> None:
+        # Act
+        written = _read_back(self._build(series), tmp_path)
+
+        # Assert
+        held = written.generators_t.p_max_pu
+        assert {scenario: held[(scenario, "dear")].tolist() for scenario in ("a", "b")} == expected
+
+    def test_pypsa_solves_the_written_file_to_the_objective_of_the_network(
+        self, series: Sequence[Parameter], expected: dict[str, list[float]], tmp_path: Path
+    ) -> None:
+        # Arrange
+        model = self._build(series)
+        solved = _solve(build_pypsa_network(model))
+
+        # Act
+        written = _solve(_read_back(model, tmp_path))
+
+        # Assert
+        assert written.objective == pytest.approx(solved.objective, rel=1e-9)
+
+    def test_the_written_file_imports_again_with_every_value_and_the_same_solve(
+        self, series: Sequence[Parameter], expected: dict[str, list[float]], tmp_path: Path
+    ) -> None:
+        # Arrange
+        model = self._build(series)
+        path = tmp_path / "again.nc"
+        PyPSANetCDF().write(model, path)
+
+        # Act
+        again = _import_file(path)
+
+        # Assert
+        for component in again.components:
+            for parameter in component.parameters:
+                assert not np.isnan(parameter.values).any(), (component.name, parameter.attribute)
+        assert _solve(build_pypsa_network(again)).objective == pytest.approx(
+            _solve(build_pypsa_network(model)).objective, rel=1e-9
+        )
+
+
+@pytest.mark.parametrize("source", ["memory", "file"])
+@pytest.mark.parametrize(
+    ("attribute", "value", "default"),
+    [
+        ("ramp_limit_up", 0.5, float("nan")),
+        ("p_nom_max", 100.0, float("inf")),
+        ("e_sum_min", 5.0, float("-inf")),
+    ],
+)
+class TestANumberWhoseDefaultIsNotFinite:
+    """The registry holds such a default as text."""
+
+    @staticmethod
+    def _build(attribute: str, value: float, position: int) -> pypsa.Network:
+        network = _build_valley()
+        scenario = list(network.scenarios)[position]
+        network.generators.loc[(scenario, "wind"), attribute] = value
+        return network
+
+    @staticmethod
+    def _import(network: pypsa.Network, source: str, tmp_path: Path) -> NetworkModel:
+        if source == "file":
+            return _import_file(_write(network, tmp_path))
+        model = import_pypsa_network(network, name="imported")
+        _assert_every_member_is_of_a_label(model)
+        return model
+
+    def test_set_in_the_first_scenario_alone_it_leaves_the_default_as_a_member(
+        self, attribute: str, value: float, default: float, source: str, tmp_path: Path
+    ) -> None:
+        # Act
+        model = self._import(self._build(attribute, value, 0), source, tmp_path)
+
+        # Assert
+        wind = _component(model, "Generator", "wind")
+        assert wind.find_value(attribute) == value
+        member = wind.find_value(f"{attribute}[scenario={_DRY_KEY}]")
+        assert isinstance(member, float)
+        np.testing.assert_equal(member, default)
+        model.validate_dimensions()
+        model.validate_members()
+
+    def test_set_in_a_later_scenario_alone_it_is_a_member_over_the_default(
+        self, attribute: str, value: float, default: float, source: str, tmp_path: Path
+    ) -> None:
+        # Act
+        model = self._import(self._build(attribute, value, 1), source, tmp_path)
+
+        # Assert
+        wind = _component(model, "Generator", "wind")
+        np.testing.assert_equal(wind.metadata.get(attribute, default), default)
+        assert wind.find_value(f"{attribute}[scenario={_DRY_KEY}]") == value
+
+    def test_pypsa_reads_the_written_file_with_the_value_of_each_scenario(
+        self, attribute: str, value: float, default: float, source: str, tmp_path: Path
+    ) -> None:
+        # Arrange
+        network = self._build(attribute, value, 0)
+        model = self._import(network, source, tmp_path)
+
+        # Act
+        written = _read_back(model, tmp_path)
+
+        # Assert
+        np.testing.assert_equal(
+            written.generators[attribute].to_dict(), network.generators[attribute].to_dict()
+        )

@@ -29,12 +29,13 @@ from tz_ps_models import (
     NetworkStatus,
 )
 from tz_ps_models.dimensions import WEIGHT, build_label_key, list_dimension_problems
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.network_import import (
     IMPORT_WORDS_BEYOND_THE_CAP,
     KeptProblems,
     build_dimension_problems,
 )
-from tz_ps_models.parameter import Parameter, ValueKind
+from tz_ps_models.parameter import Parameter, ValueKind, ValueType
 from tz_ps_models.values import is_series_value
 
 # Imported for their loggers, which must exist before the first scenario is read.
@@ -53,9 +54,14 @@ _PACKAGE_LOGGERS = f"{__package__}."
 # The key a reader's warning carries its place under, which that type keeps to itself.
 _LOCATION = next(iter(NetworkFileWarning.build_log_extra(SCENARIO)))
 _SCENARIO_LEVELS = 2
+_NUMBERS = frozenset({ValueType.FLOAT, ValueType.INT})
 
 _VALUE_BY_SCENARIO = "value-by-stochastic-scenario"
 _CORRECT_THE_SCENARIOS = "Correct the stochastic scenarios in the file, then import it again."
+_IS_NO_NUMBER = "only a number or a series can differ between stochastic scenarios"
+_IS_NOT_DECLARED = (
+    "PyPSA does not declare the attribute, so its value cannot differ between stochastic scenarios"
+)
 _MAKE_THE_VALUE_EQUAL = (
     "Give it one value in every stochastic scenario of the file, then import the file again."
 )
@@ -247,7 +253,7 @@ def _set_component_members(
     label: DimensionLabel,
 ) -> list[LocatedMessage]:
     problems = [
-        _build_problem(plain, attribute, label)
+        _build_problem(plain, attribute, label, _IS_NOT_DECLARED)
         for attribute in sorted({*plain.unmapped, *own.unmapped})
         if not _is_equal(plain.unmapped.get(attribute), own.unmapped.get(attribute))
     ]
@@ -260,7 +266,7 @@ def _set_component_members(
             continue
         member = _build_member(attribute, own_value, label)
         if member is None:
-            problems.append(_build_problem(plain, attribute, label))
+            problems.append(_build_problem(plain, attribute, label, _IS_NO_NUMBER))
             continue
         if member.value_kind is ValueKind.SERIES and bool(np.isnan(member.values).all()):
             _log_series_of_no_value(plain, attribute, label)
@@ -290,11 +296,16 @@ def _build_inputs(component: ComponentModel, declared: ComponentType | None) -> 
 
 def _find_default(declared: ComponentType | None, attribute: str) -> Any:
     """What a scenario holds where it sets no value. A number with no declared default is
-    NaN, as PyPSA holds it."""
+    NaN, as PyPSA holds it, and the registry spells a default that is not finite as text.
+    """
     found = None if declared is None else declared.find_parameter_type(attribute)
     if found is None:
         return None
-    return float("nan") if found.default is None else found.default
+    if found.default is None:
+        return float("nan")
+    if isinstance(found.default, str) and found.value_type in _NUMBERS:
+        return NON_FINITE_BY_SPELLING.get(found.default, found.default)
+    return found.default
 
 
 def _is_equal(one: Any, other: Any) -> bool:
@@ -319,7 +330,7 @@ def _build_member(attribute: str, value: Any, label: DimensionLabel) -> Paramete
 
 
 def _build_problem(
-    component: ComponentModel, attribute: str, label: DimensionLabel
+    component: ComponentModel, attribute: str, label: DimensionLabel, reason: str
 ) -> LocatedMessage:
     return LocatedMessage(
         type=_VALUE_BY_SCENARIO,
@@ -327,8 +338,7 @@ def _build_problem(
         name=component.name,
         attribute=attribute,
         message=(
-            f"The value differs in the stochastic scenario {label.name!r}, and only a "
-            f"number or a series can differ between stochastic scenarios. "
+            f"The value differs in the stochastic scenario {label.name!r}, and {reason}. "
             f"{_MAKE_THE_VALUE_EQUAL}"
         ),
     )
@@ -349,7 +359,8 @@ def _log_series_of_no_value(
 ) -> None:
     logger.warning(
         "The series holds no value in the stochastic scenario %r. The import kept it as the "
-        "file holds it",
+        "file holds it, so a solve does not use the default of the attribute there, as PyPSA "
+        "does not when it solves the file",
         label.name,
         extra=NetworkFileWarning.build_log_extra(
             component.component_type, component.name, attribute

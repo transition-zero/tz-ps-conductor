@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import pypsa
+import xarray as xr
 from tz_ps_models import OBJECTIVE, OBJECTIVE_CONSTANT, LocatedMessage, NetworkModel
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import MetadataValue, normalise_timestep
@@ -22,6 +23,8 @@ although its docstring says that ``None`` disables compression."""
 
 
 _CURVE_WITH_SCENARIOS = "curve-with-stochastic-scenarios"
+_SCENARIO = "scenario"
+_SNAPSHOTS = "snapshots"
 
 
 def write_pypsa_netcdf(model: NetworkModel, path: Path) -> None:
@@ -30,7 +33,33 @@ def write_pypsa_netcdf(model: NetworkModel, path: Path) -> None:
     _validate_no_curve_with_scenarios(model)
     network = build_pypsa_network_with_snapshots(model, _build_snapshots(model.timesteps))
     _set_objective(network, model.metadata)
-    network.export_to_netcdf(path, compression=_NO_COMPRESSION)
+    if not network.has_scenarios:
+        network.export_to_netcdf(path, compression=_NO_COMPRESSION)
+        return
+    dataset = network.export_to_netcdf(None, compression=_NO_COMPRESSION)
+    _set_series_of_every_scenario(dataset, network)
+    # As pypsa writes its own dataset: a string column is not writable with the option on.
+    with pd.option_context("future.infer_string", False):
+        dataset.to_netcdf(path)
+
+
+def _set_series_of_every_scenario(dataset: xr.Dataset, network: pypsa.Network) -> None:
+    """pypsa leaves out each column of a series that equals the attribute's default. With
+    scenarios, a component that keeps a column for one scenario then reads back with no
+    value in the others, so each column pypsa left out of such a series is written here."""
+    for components in network.components:
+        for attribute, frame in components.dynamic.items():
+            name = f"{components.list_name}_t_{attribute}"
+            if name not in dataset or _SCENARIO not in dataset[name].dims:
+                continue
+            held = dataset[name]
+            grid = pd.MultiIndex.from_product(
+                [held.coords[_SCENARIO].to_numpy(), held.coords[f"{name}_i"].to_numpy()]
+            )
+            values = frame.reindex(columns=grid).to_numpy()
+            dataset[name] = held.transpose(_SNAPSHOTS, _SCENARIO, f"{name}_i").copy(
+                data=values.reshape(held.sizes[_SNAPSHOTS], *grid.levshape)
+            )
 
 
 def _validate_no_curve_with_scenarios(model: NetworkModel) -> None:

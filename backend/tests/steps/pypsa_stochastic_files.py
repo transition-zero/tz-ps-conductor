@@ -246,6 +246,9 @@ def _assert_every_member_is_of_a_label(network: Network) -> None:
                 component.name,
                 parameter.attribute,
             )
+        # An import sets a member as a parameter alone, so no other holder has one.
+        for name in (*component.metadata, *component.unmapped):
+            assert "[" not in name, (component.name, name)
 
 
 @when(parsers.parse('the stored network "{name}" is solved'))
@@ -555,6 +558,36 @@ def stochastic_file_then_the_export_holds_results(
         np.testing.assert_allclose(
             exported.generators_t.p[(scenario, name)].to_numpy(),
             _held_series(component.find_value(f"p[scenario={key}]")),
+        )
+
+
+@then(
+    parsers.parse(
+        "the exported file imports again with the solved network's {attribute} of "
+        '{component_type} "{name}" in "{first_key}" as "{first}" and "{second_key}" as "{second}"'
+    )
+)
+def stochastic_file_then_the_export_imports_with_results(
+    stochastic_file_context: StochasticFileContext,
+    stochastic_solve_context: StochasticSolveContext,
+    attribute: str,
+    component_type: str,
+    name: str,
+    first_key: str,
+    first: str,
+    second_key: str,
+    second: str,
+) -> None:
+    assert stochastic_file_context.exported_path is not None
+    again = Network.load_network_file("PyPSA", stochastic_file_context.exported_path)
+    assert stochastic_solve_context.solved is not None
+    solved = stochastic_solve_context.solved.find_component(component_type, name)
+    imported = again.find_component(component_type, name)
+    assert solved is not None and imported is not None
+    for key_again, key in ((first_key, first), (second_key, second)):
+        np.testing.assert_allclose(
+            _held_series(imported.find_value(f"{attribute}[scenario={key_again}]")),
+            _held_series(solved.find_value(f"{attribute}[scenario={key}]")),
         )
 
 

@@ -60,6 +60,7 @@ Feature: A PyPSA file with stochastic scenarios
     And in the exported file the Generator "gas" has a marginal_cost of 60.0 in "Low gas price" and 100.0 in "High gas price"
     And in the exported file the Generator "solar" has a p_max_pu of [0.0, 0.5, 1.0, 0.2] in "Low gas price" and [0.0, 0.25, 0.5, 0.1] in "High gas price"
     And the exported file holds the solved network's p_nom_opt and p of Generator "gas" in "Low gas price" as "low" and "High gas price" as "high"
+    And the exported file imports again with the solved network's marginal_price of Bus "DE" in "low-gas-price" as "low" and "high-gas-price" as "high"
     And PyPSA solves the exported file to the solved network's objective
 
   Scenario: A file Conductor exported imports again with keys made from the names
