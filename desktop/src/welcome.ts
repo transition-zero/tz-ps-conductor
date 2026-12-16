@@ -42,8 +42,8 @@ export interface NewsletterForm {
 	readonly formId: string;
 }
 
-/** The desktop release workflow stamps the HubSpot form into the packaged
- * `package.json`, as it does the Userpilot token. */
+/** Only a release build has the form: the release workflow stamps it into the
+ * packaged `package.json`. */
 export function readNewsletterForm(
 	appPath: string,
 ): NewsletterForm | undefined {

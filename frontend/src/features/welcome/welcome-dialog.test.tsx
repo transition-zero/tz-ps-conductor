@@ -967,12 +967,13 @@ test("subscribes once, as Conductor, and keeps the subscribed state when the ste
 	const track = startUserpilot();
 	const bodies: unknown[] = [];
 	let answer: () => void = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
 	server.use(
 		http.post(SUBMIT_URL, async ({ request }) => {
 			bodies.push(await request.json());
-			await new Promise<void>((resolve) => {
-				answer = resolve;
-			});
+			await answered;
 			return HttpResponse.json({ inlineMessage: "Thanks" });
 		}),
 	);
@@ -983,6 +984,7 @@ test("subscribes once, as Conductor, and keeps the subscribed state when the ste
 	const user = await subscribeAs("ada@example.com");
 	const subscribe = screen.getByRole("button", { name: "Subscribe" });
 	await waitFor(() => expect(subscribe).toBeDisabled());
+	expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
 	await act(async () => answer());
 	await screen.findByText("ada@example.com", { exact: false });
 	await user.click(screen.getByRole("button", { name: "Back" }));
@@ -1063,4 +1065,21 @@ test("drops an email typed but not sent when the step is left", async () => {
 
 	// Assert
 	expect(screen.getByLabelText("Email address")).toHaveValue("");
+});
+
+test("sends no newsletter event once usage data is switched off, and still subscribes", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER, usageData: false });
+	const track = startUserpilot();
+	server.use(http.post(SUBMIT_URL, () => HttpResponse.json({})));
+	await openWelcome();
+
+	// Act
+	await subscribeAs("ada@example.com");
+
+	// Assert
+	await screen.findByText(/as ada@example\.com/);
+	expect(track.mock.calls.map(([name]) => name)).not.toContain(
+		"newsletter_subscribed",
+	);
 });

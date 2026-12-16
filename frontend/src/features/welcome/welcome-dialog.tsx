@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
 import {
 	skipToken,
 	useIsMutating,
@@ -129,11 +130,11 @@ async function subscribe(
 		if (response.ok) {
 			return undefined;
 		}
-		const body: { errors?: { errorType?: string }[] } = await response
-			.json()
-			.catch(() => ({}));
-		return response.status === 400 &&
-			body.errors?.some((error) => error.errorType === "INVALID_EMAIL")
+		const body: unknown =
+			response.status === 400 ? await response.json().catch(() => null) : null;
+		const errors = (body as { errors?: unknown } | null)?.errors;
+		return Array.isArray(errors) &&
+			errors.some((error) => error?.errorType === "INVALID_EMAIL")
 			? { reason: "invalid_email" }
 			: { reason: "http_error", status: response.status };
 	} catch (error) {
@@ -242,7 +243,8 @@ function DesktopSteps({
 	const queryClient = useQueryClient();
 	const [step, setStep] = useState(0);
 	const [subscribed, setSubscribed] = useState<string>();
-	const start = view.newsletter === undefined ? UPDATES : UPDATES + 1;
+	const updates = view.newsletter !== undefined;
+	const start = updates ? UPDATES + 1 : UPDATES;
 	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
 	const stage = useMutation({
 		mutationKey: WELCOME,
@@ -297,7 +299,7 @@ function DesktopSteps({
 
 	if (step === 0) {
 		return (
-			<WelcomeStep desktop updates={view.newsletter !== undefined}>
+			<WelcomeStep desktop updates={updates}>
 				<Button variant="ghost" size="lg" onClick={onSkip}>
 					{t`Skip setup`}
 				</Button>
@@ -309,7 +311,7 @@ function DesktopSteps({
 	}
 	return (
 		<>
-			<StepsHeader step={step} updates={view.newsletter !== undefined} />
+			<StepsHeader step={step} updates={updates} />
 			{step === SOLVER && <SolverStep welcome={welcome} view={view} />}
 			{step === DATA && (
 				<DataStep view={view} welcome={welcome} onChange={onChange} />
@@ -320,6 +322,7 @@ function DesktopSteps({
 			{step === UPDATES && view.newsletter !== undefined && (
 				<NewsletterStep
 					form={view.newsletter}
+					tracked={view.usageData !== false}
 					subscribed={subscribed}
 					onSubscribed={setSubscribed}
 				/>
@@ -355,7 +358,7 @@ function DesktopSteps({
 				>
 					{t`Back`}
 				</Button>
-				{step === UPDATES && step < start && subscribed === undefined ? (
+				{step === UPDATES && updates && subscribed === undefined ? (
 					<Button
 						variant="outline"
 						size="lg"
@@ -934,30 +937,47 @@ function McpConnect({ url }: { url: string }) {
 	);
 }
 
+/** `tracked` is the usage data switch as staged, since Userpilot runs until Finish. */
 function NewsletterStep({
 	form,
+	tracked,
 	subscribed,
 	onSubscribed,
 }: {
 	form: NewsletterForm;
+	tracked: boolean;
 	subscribed: string | undefined;
 	onSubscribed: (email: string) => void;
 }) {
 	const { t } = useLingui();
-	const [email, setEmail] = useState("");
 	const send = useMutation({
+		// Under WELCOME, so Back and Skip wait for it and a second send cannot start.
+		mutationKey: [...WELCOME, "newsletter"],
 		mutationFn: (address: string) => subscribe(form, address),
 		// Offline must fail at once rather than wait for a connection.
 		networkMode: "always",
 		onSuccess: (failure, address) => {
 			if (failure === undefined) {
-				track("newsletter_subscribed");
 				onSubscribed(address);
+			}
+			if (!tracked) {
+				return;
+			}
+			if (failure === undefined) {
+				track("newsletter_subscribed");
 			} else {
 				track("newsletter_subscribe_failed", failure);
 			}
 		},
 	});
+	const email = useForm({
+		defaultValues: { email: "" },
+		onSubmit: ({ value }) => send.mutate(value.email.trim()),
+	});
+	const empty = useStore(
+		email.store,
+		(state) => state.values.email.trim() === "",
+	);
 	const error =
 		send.data === undefined || send.isPending
 			? undefined
@@ -975,31 +995,32 @@ function NewsletterStep({
 					className="flex flex-col gap-2"
 					onSubmit={(event) => {
 						event.preventDefault();
-						send.mutate(email.trim());
+						void email.handleSubmit();
 					}}
 				>
 					<label htmlFor="welcome-newsletter-email" className="font-medium">
 						{t`Email address`}
 					</label>
 					<div className="flex gap-3">
-						<Input
-							id="welcome-newsletter-email"
-							type="email"
-							autoComplete="email"
-							placeholder={t`Enter your email`}
-							value={email}
-							onChange={(event) => setEmail(event.target.value)}
-							aria-invalid={error !== undefined}
-							aria-describedby={
-								error === undefined ? undefined : "welcome-newsletter-error"
-							}
-							className="h-10"
-						/>
-						<Button
-							type="submit"
-							size="lg"
-							disabled={send.isPending || email.trim() === ""}
-						>
+						<email.Field name="email">
+							{(field) => (
+								<Input
+									id="welcome-newsletter-email"
+									type="email"
+									autoComplete="email"
+									placeholder={t`Enter your email`}
+									value={field.state.value}
+									onChange={(event) => field.handleChange(event.target.value)}
+									onBlur={field.handleBlur}
+									aria-invalid={error !== undefined}
+									aria-describedby={
+										error === undefined ? undefined : "welcome-newsletter-error"
+									}
+									className="h-10"
+								/>
+							)}
+						</email.Field>
+						<Button type="submit" size="lg" disabled={send.isPending || empty}>
 							{send.isPending && <Loader2Icon className="animate-spin" />}
 							{t`Subscribe`}
 						</Button>
