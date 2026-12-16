@@ -35,6 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const HISTORY = "/projects/gb/networks/zonal/versions";
 
@@ -308,7 +309,12 @@ beforeEach(() => {
 				formats: [],
 			},
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 });
@@ -505,6 +511,23 @@ test("added and removed components each get a row that opens to their names", as
 });
 
 // Links out
+
+test("Open table sends change_opened for components", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
+	const links = await group("Links");
+
+	// Act
+	await userEvent.click(
+		links.getByRole("link", { name: "Open table for Links" }),
+	);
+
+	// Assert
+	expect(
+		track.mock.calls.filter(([event]) => event === "change_opened"),
+	).toEqual([["change_opened", { section: "components" }]]);
+});
 
 test("Open table goes to the type at Compare's version, and a value to its own column's version with ?only=", async () => {
 	// Arrange

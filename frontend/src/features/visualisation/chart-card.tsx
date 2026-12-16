@@ -40,6 +40,8 @@ import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { typeLabel, typePlural } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import type { CardSearch } from "@/features/shell/tab-links";
 import {
 	CardContextMenu,
@@ -178,12 +180,14 @@ export interface ChartCardProps {
 	menu?: (onReset: (() => void) | undefined) => ChartCardMenuProps;
 	/** Opens the card's editor; left out in the editor itself. */
 	onEdit?: (search?: CardSearch) => void;
-	/** In the editor: where its settings go, on which tab, and how to hide them. */
+	/** In the editor: where its settings go, on which tab, and how to hide and show them. */
 	editor?: {
 		panel: HTMLElement | null;
+		hidden: boolean;
 		tab: CustomiseTab;
 		onTab: (tab: CustomiseTab) => void;
 		onHide: () => void;
+		onShow: () => void;
 		/** The type the card reads, as its answer names it, for the editor's heading. */
 		onType: (type: string | undefined) => void;
 	};
@@ -455,9 +459,11 @@ export function ChartCard({
 	useEffect(() => () => clearTimeout(pause.current), []);
 	// A zoom paused under an earlier page window is dropped when its timer fires.
 	const committedPageKey = useRef(pageKey);
+	const committedHome = useRef(home);
 	useEffect(() => {
 		committedPageKey.current = pageKey;
-	}, [pageKey]);
+		committedHome.current = home;
+	}, [pageKey, home]);
 	// A change of options starts the chart over, on its opening window with no hidden entries.
 	const startOver = () => {
 		clearTimeout(pause.current);
@@ -475,6 +481,13 @@ export function ChartCard({
 				}
 			: undefined;
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
+		trackSettled("time_window_changed", {
+			scope: "card",
+			cleared:
+				window === null || sameWindow(window, committedHome.current)
+					? "yes"
+					: "no",
+		});
 		setShown(window);
 		clearTimeout(pause.current);
 		const key = committedPageKey.current;
@@ -604,7 +617,7 @@ export function ChartCard({
 								startOver();
 								onChange({ filter: { ...settings.filter, conditions: [] } });
 								// The button goes with its state, so the focus goes to Customise, or
-								// in the editor to the header's first button.
+								// to the header's first button where there is none.
 								(
 									customiseRef.current ??
 									header.current?.querySelector<HTMLElement>("button")
@@ -865,6 +878,11 @@ export function ChartCard({
 		store,
 	});
 	const menuProps = menu?.(onReset);
+	const openFullView = (via: "button" | "card_menu") => {
+		if (!onEdit) return;
+		track("full_view_toggled", { open: "yes", where: "card", via });
+		onEdit({ panel: "hidden" });
+	};
 	// The header's actions as menu items: a narrow header moves them into the ⋯ menu, and
 	// the right-click menu always has them.
 	const ownActions = (
@@ -875,7 +893,7 @@ export function ChartCard({
 				noImage={!chart}
 				onExport={exporter.run}
 			/>
-			<CardMenuItem onClick={() => onEdit?.({ panel: "hidden" })}>
+			<CardMenuItem onClick={() => openFullView("card_menu")}>
 				{t`Full view`}
 			</CardMenuItem>
 			<CardMenuSeparator />
@@ -894,7 +912,7 @@ export function ChartCard({
 		>
 			<header
 				ref={header}
-				className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm"
+				className="flex h-11 min-w-0 shrink-0 items-center gap-2.5 border-b ps-4 pe-2 text-sm"
 			>
 				{handle}
 				{several ? (
@@ -938,6 +956,17 @@ export function ChartCard({
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
 				<div className="ms-auto flex shrink-0 items-center gap-3 @max-2xl:gap-1">
+					{editor && (
+						<CustomiseButton
+							settings={settings}
+							catalogue={catalogue}
+							network={network}
+							folded={folded}
+							open={!editor.hidden}
+							triggerRef={customiseRef}
+							onClick={editor.hidden ? editor.onShow : editor.onHide}
+						/>
+					)}
 					{editor
 						? editor.panel &&
 							createPortal(
@@ -988,7 +1017,7 @@ export function ChartCard({
 										size="icon-sm"
 										aria-label={t`Full view`}
 										className={menu && MOVED}
-										onClick={() => onEdit({ panel: "hidden" })}
+										onClick={() => openFullView("button")}
 									/>
 								}
 							>

@@ -35,6 +35,7 @@ import {
 	isGone,
 	networkOverviewQueryOptions,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { CustomStatisticPanelGone } from "@/features/statistics/custom-statistic-panel-gone";
 import { CustomStatisticValue } from "@/features/statistics/custom-statistic-value";
@@ -395,6 +396,7 @@ function CustomStatisticForm({
 					t`Custom statistic saved`,
 				);
 				if (saved) {
+					track("custom_statistic_saved");
 					setWritten(true);
 					onDone(statistic.name);
 				}

@@ -519,12 +519,14 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
     from tz_ps_conductor.export_process import build_prepared_export
     from tz_ps_conductor.solve_process import build_prepared_measures, build_prepared_solve
 
+    limits = build_memory_limits()
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
         build_prepared_measures=functools.partial(build_prepared_measures, storage),
         build_prepared_export=functools.partial(build_prepared_export, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
-        memory_limit_bytes=build_memory_limits().solve_memory_limit_bytes,
+        memory_limit_bytes=limits.solve_memory_limit_bytes,
+        measures_memory_limit_bytes=limits.measures_memory_limit_bytes,
         poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
     )
 
@@ -578,6 +580,7 @@ def _build_durable_runner_dependencies(
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
         scheduled_jobs=_find_scheduled_jobs(_build_tidy_up_jobs(solvers, handover)),
+        executor_mark=_root_lock,
     )
 
 
@@ -692,7 +695,11 @@ def _is_git_fallback(storage: StorageConfig) -> bool:
 
 
 def build_capabilities(
-    *, serves_mcp: bool = False, mcp_own_port: int | None = None, mcp_failure: str | None = None
+    *,
+    serves_mcp: bool = False,
+    mcp_own_port: int | None = None,
+    mcp_failure: str | None = None,
+    mcp_allows_deletes: bool = False,
 ) -> Capabilities:
     reason = (
         CapabilityReason.GIT_NOT_INSTALLED
@@ -705,7 +712,9 @@ def build_capabilities(
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
         workflow_runs=build_workflow_runs(_has_a_workflow_engine()),
-        mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port, mcp_failure),
+        mcp_server=build_mcp_server_capability(
+            serves_mcp, mcp_own_port, mcp_failure, mcp_allows_deletes
+        ),
     )
 
 

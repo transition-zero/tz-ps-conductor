@@ -13,6 +13,7 @@ import {
 } from "@/components/column-checklist";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import {
 	formulaSettings,
 	ROWS_COLUMN,
@@ -376,6 +377,7 @@ export function TableSettings({
 							const [column] = moved.splice(from, 1);
 							if (column) moved.splice(to, 0, column);
 							onChange(withColumns(card, moved));
+							trackSettled("column_moved", { grid: "table_card_settings" });
 						}}
 					>
 						<ColumnChecklistList

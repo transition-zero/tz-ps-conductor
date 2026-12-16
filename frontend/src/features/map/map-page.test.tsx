@@ -26,6 +26,7 @@ import { clusterIndex } from "@/features/map/draw-zoom";
 import { MapPage } from "@/features/map/map-page";
 import type { MapData } from "@/features/map/map-reads";
 import { drawNetwork } from "@/features/map/network";
+import { useMapLayout } from "@/features/map/use-map-layout";
 import { PYPSA } from "@/test/components";
 import {
 	type DrawnFeature,
@@ -55,6 +56,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const AURELIA = networkMap({
 	buses: [
@@ -461,7 +463,7 @@ test("several buses without coordinates are counted in the plural", async () => 
 	expect(await screen.findByText("2 buses not shown")).toBeVisible();
 });
 
-test("a network without buses says so instead of drawing a map", async () => {
+test("a network without buses draws the map with its table open", async () => {
 	// Arrange
 	serveMap(networkMap({}));
 
@@ -469,8 +471,11 @@ test("a network without buses says so instead of drawing a map", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
 	// Assert
-	expect(await screen.findByText("This network has no buses")).toBeVisible();
-	expect(screen.queryByTestId("map")).toBeNull();
+	expect(await screen.findByTestId("map")).toBeInTheDocument();
+	expect(
+		await screen.findByRole("region", { name: "Component table" }),
+	).toBeVisible();
+	useMapLayout.setState({ split: false });
 });
 
 test("a network whose buses all lack coordinates says so instead of drawing a map", async () => {
@@ -3551,4 +3556,103 @@ test("the map's pane never scrolls, so a tooltip that sticks out cannot add a sc
 	const scroller = document.getElementById("map-pane")?.firstElementChild;
 	expect(scroller).toBeInstanceOf(HTMLElement);
 	expect((scroller as HTMLElement).style.overflow).toBe("hidden");
+});
+
+// Usage events
+
+const sent = (track: ReturnType<typeof startUserpilot>, name: string) =>
+	track.mock.calls.filter(([event]) => event === name);
+
+test("Show on map sends map_layers_changed once as it closes, for the last layer changed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const popover = await openShowOnMap();
+	await userEvent.click(popover.getByRole("checkbox", { name: "Links" }));
+	await userEvent.click(popover.getByRole("checkbox", { name: "Bus names" }));
+	expect(sent(track, "map_layers_changed")).toEqual([]);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent(track, "map_layers_changed")).toEqual([
+			["map_layers_changed", { layer: "bus_names", shown: "no" }],
+		]),
+	);
+});
+
+test("Only sends map_layers_changed for the layer kept, and Reset sends none", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	let popover = await openShowOnMap();
+	await userEvent.click(popover.getByRole("button", { name: "Only Links" }));
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Show on the map" }),
+		).toBeNull(),
+	);
+	popover = await openShowOnMap();
+	await userEvent.click(popover.getByRole("button", { name: "Reset" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Show on the map" }),
+		).toBeNull(),
+	);
+	expect(sent(track, "map_layers_changed")).toEqual([
+		["map_layers_changed", { layer: "links", shown: "yes" }],
+	]);
+});
+
+test("opening the Legend sends map_legend_opened", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await openLegend(AURELIA);
+
+	// Assert
+	expect(sent(track, "map_legend_opened")).toEqual([["map_legend_opened"]]);
+});
+
+test("Full view sends full_view_toggled for the button, the bar's Exit and Escape", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const enter = async () =>
+		userEvent.click(
+			await screen.findByRole("button", { name: "Full view", pressed: false }),
+		);
+
+	// Act
+	await enter();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Full view", pressed: true }),
+	);
+	await enter();
+	await userEvent.click(screen.getByRole("button", { name: "Exit full view" }));
+	await enter();
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	const map = { where: "map" };
+	expect(sent(track, "full_view_toggled")).toEqual([
+		["full_view_toggled", { open: "yes", ...map, via: "button" }],
+		["full_view_toggled", { open: "no", ...map, via: "button" }],
+		["full_view_toggled", { open: "yes", ...map, via: "button" }],
+		["full_view_toggled", { open: "no", ...map, via: "exit_bar" }],
+		["full_view_toggled", { open: "yes", ...map, via: "button" }],
+		["full_view_toggled", { open: "no", ...map, via: "escape" }],
+	]);
 });

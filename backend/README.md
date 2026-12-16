@@ -633,6 +633,149 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 `network-file-unreadable` with the reader's `error`. When the import succeeds,
 `network` holds the new network and `warnings` holds the reader's warnings.
 
+## Windows of timesteps in a custom constraint
+
+A reduction in a custom constraint on a PyPSA network can work over a window of timesteps.
+The constraint then has one row for each window, and for each component where a side
+keeps components. This section holds the rules for a window. The
+[expression language](https://github.com/transition-zero/tz-ps-conductor/wiki/Expression-Language)
+page describes the rest of the language.
+
+```
+sum(Generator["gas"].p, over=day) <= 1600
+sum(Generator["gas"].p, over=month) <= 40000
+sum(Generator["gas"].p, over=rolling(24)) <= 1600
+```
+
+| Value of `over=` | The constraint has a row for |
+| --- | --- |
+| `day` | each calendar day |
+| `month` | each calendar month |
+| `rolling(N)` | each run of N timesteps in a row |
+
+A window reduces time and keeps components. `sum(Generator["gas"].p, over=day) <= 1600`
+has one row for each day, and `sum(Generator.p, over=day) <= 1600` has one row for each
+generator in each day.
+
+`sum`, `mean`, `count`, `min` and `max` take a window. `min`, `max` and `count` work over
+inputs only, as they do with `over=time`. `week` and `year` are not windows.
+
+A windowed side can stand against a number, a value with no time, or a side with the
+same window:
+
+```
+mean(Generator["gas"].p, over=month) >= 300
+sum(Generator["gas"].p, over=day) <= 0.5 * sum(Load["demand"].p_set, over=day)
+```
+
+### How a window weights a timestep
+
+A window weights each timestep as `over=time` does, with the `generators` snapshot
+weighting.
+
+- `sum` multiplies each timestep by its weighting. The sum of a power is an energy, so
+  the limit of 1,600 above is 1,600 MWh on hourly timesteps, and on 3-hourly timesteps
+  with a weighting of 3.
+- `count` gives the weighted hours of the window.
+- `mean` divides the weighted sum by the weighted hours of the window.
+- `min` and `max` do not use the weighting.
+
+### Calendar periods
+
+- **Each timestep label must be a date, and the labels must be in order of time.** A
+  label is a date, or a date and a time, such as `2030-01-01` or `2030-01-01 06:00`. The
+  check, the save and the solve refuse any other label, and the message names it:
+  "`over=day` needs a date for each timestep, and `t0` is not one."
+- **A period is read from the date and time written in the label,** whatever UTC offset
+  the label carries. A chart puts the same timesteps in a day or a month.
+- **A month belongs to one year.** January 2030 and January 2031 are two periods.
+- **A period's row sits at the period's first timestep.** The results hold the period's
+  value, slack, dual and binding there, and nothing at the period's other timesteps.
+
+#### A period that the timesteps cut short
+
+A period holds only the timesteps that are present. Where the timesteps start or end
+part-way through a period, the limit of that period covers only part of a day or month,
+and a `>=` limit there can be impossible to meet. The check gives a warning, and the save
+and the solve continue. For 24 hourly timesteps from 12:00:
+
+> The first day starts part-way through, at `2030-01-01 12:00`, and the last ends
+> part-way through, at `2030-01-02 11:00`, so their limits cover only part of a day.
+
+A first or last period counts as cut only when it is short of its length by more than
+its largest weighting. For example, hourly timesteps from 01:00 give no warning.
+
+#### Weightings that are not the lengths of the timesteps
+
+On a sampled network, the weighting of a timestep can stand for many days. A `sum` or a
+`count` over a period multiplies by that weighting. If the timesteps of one day have a
+total weighting of 1,248 hours, `sum(Generator["gas"].p, over=day) <= 1600` limits 52
+days of dispatch to 1,600 MWh. The constraint is valid, so the check gives a warning and
+does not refuse it. For two such days:
+
+> Days sum 2,496 weighted hours in total, not 48, so each limit covers about 52 days of
+> dispatch.
+
+The check follows these rules:
+
+- A period's length comes from the real times of its labels, UTC offsets included. A day
+  of 23 hours at a clock change is therefore not a mismatch.
+- A period is allowed its largest weighting. It warns only when its weighted hours differ
+  from its length by more than the largest weighting in the period. This allows for a
+  timestep that crosses the boundary of the period.
+- A period that the timesteps cut short is left out of this check, because it has its
+  own warning.
+- When no remaining period warns alone, the check compares the total over the remaining
+  periods, with the largest weighting among them as the allowance.
+- A constraint gets one warning, not one for each period.
+- Only `sum` and `count` multiply by the weighting, so a constraint with only `mean`,
+  `min` or `max` over a period gets no such warning.
+
+Hourly timesteps with a weighting of 1, and 3-hourly timesteps with a weighting of 3,
+give no warning. Labels one day apart with the default weighting of 1 do: each day sums
+1 weighted hour, not 24.
+
+### Rolling windows
+
+- **The size is a count of timesteps, not a duration.** On 3-hourly timesteps,
+  `rolling(8)` covers 24 hours. The labels do not have to be dates.
+- **A row at a timestep holds the window that starts there:** that timestep and the
+  N-1 timesteps after it. The last N-1 timesteps start no whole window, so they have no
+  row. A `>=` limit is therefore never held on part of a window.
+- **A rolling constraint has no total.** A timestep counts in up to N windows, so the
+  sum of the rows has no meaning. The results API answers `"total": null` for each row,
+  and the MCP tool `read_constraint_cells` answers an empty `totals`.
+- **The size is a whole number from 1 to 999,999,999, and at most the count of
+  timesteps.** A larger size has no whole window. The check, the save and the solve
+  refuse it. A slice of a stored network, and new timesteps for it, are refused when
+  they leave fewer timesteps than the size. A workflow's `slice_year` step slices a
+  network in memory, so the refusal for that slice comes at the solve.
+- **A message states the hours where it can.** Where every label is a date and the
+  labels are evenly apart, a message gives the length in hours:
+  "`over=rolling(5)` needs 5 timesteps (60 hours), and the network has 4 (48 hours)."
+- **A rolling window gets no warning for the weightings.** A rolling `sum` still
+  multiplies each timestep by its weighting.
+
+### What a window cannot do
+
+| Form | Refusal |
+| --- | --- |
+| A windowed side against a side for each timestep, such as `sum(Generator["gas"].p, over=day) <= Generator["gas"].p` | "One side has a value for each day and the other a value for each timestep. Reduce the other side with `over=day` too, or over all of time." |
+| Two different windows, such as `over=day` against `over=rolling(24)` | "One side has a value for each day and the other a value for each `rolling(24)` window. Use the same window on both sides." |
+| A second reduction over time, such as `sum(sum(Generator.p, over=day))` | "This value is already reduced for each day, so `sum` can't reduce it over time again." |
+| A window on a value with no time, such as `Generator.p_nom` | "`over=day` needs a value over time." |
+| A window in a derived value | "A window such as `over=day` works only in a constraint." |
+| A window on a Calliope network | The check accepts it, and the run fails as invalid: "Custom constraint `windowed` uses `over=day`, and Calliope cannot build a window yet." |
+
+The first row is stricter than `over=time`, which accepts
+`sum(Generator["gas"].p, over=time) <= Generator["gas"].p`. A second reduction is refused
+because an outer sum over time would weight each window again. A reduction over
+components is accepted: `sum(sum(Generator.p, over=day), over=components) <= 5000`.
+
+A constraint is stored as text, so a window needs no migration. An app older than
+windows refuses a stored window, so it can neither save nor solve that network until the
+constraint is rewritten.
+
 ## Layout
 
 ```
@@ -711,12 +854,15 @@ framework now declares and the version does not hold, such as a measure an updat
 It works out only what a version lacks, from that stored version, in a process of its own
 as a solve does, and adds it to the version. One firing of the schedule fills one version
 at a time, so a version imported while the server runs is filled within the next few
-minutes without a restart. The process takes the solve memory limit, and the schedule's
-queue runs one part at a time across every process, so one such process runs beside the
-solves. When the backfill cannot work out a version's measures, it records the reason on
-the version and does not try that version again until a release of the service changes how
-measures are worked out. A PostgreSQL warehouse keeps no measures, so there the job finds
-nothing to do.
+minutes without a restart. The process takes `compute.measures_memory_limit_bytes` and not
+the solve limit, and the schedule's queue runs one part at a time across every process, so
+one such process runs beside the solves. When the backfill cannot work out a version's
+measures, it records the reason on the version and does not try that version again while
+the service runs. A restart tries each recorded failure once more, and so does a release
+that changes how measures are worked out. A version whose statistics do not fit that limit
+therefore reports each missing measure as unavailable, and the job leaves the machine's
+memory to the user's own work. A PostgreSQL warehouse keeps no measures, so there the job
+finds nothing to do.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -740,26 +886,44 @@ when the solve starts. Left out, the limit is worked out when the service starts
 `compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
 process can see, divided by `durable.worker_concurrency` plus one. The one is the
 [measures backfill](#the-measures-backfill) or an export, which share the scheduled jobs'
-queue and therefore run one solve-sized process between them beside the solves. The memory the process can see is
-the container's cgroup limit when one is set (v2 `memory.max`, v1
-`memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
-than 256 MiB, the service does not start, and its error names the memory it saw. A solve
-gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
-`solve_memory_fraction` is), so all the solves together may use more than the fraction.
-Only the process's own cgroup files are read. On a host that limits Conductor through a
-systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
-`compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
-refused, since a quarter of it would leave the queries no memory.
+queue and therefore run one solve-sized process between them beside the solves. The
+backfill takes `compute.measures_memory_limit_bytes` instead, which this section describes
+further down. Budget that slot at the larger of the two limits. A derived solve limit is
+never less than the default measures limit, so a deployment that sets neither limit
+budgets the slot at the solve limit. The memory the process can see is the container's
+cgroup limit when one is set (v2 `memory.max`, v1 `memory.limit_in_bytes`), and otherwise
+the machine's total. If that leaves a solve less than 256 MiB, the service does not start,
+and its error names the memory it saw. A solve gets at least 4 GiB, but never more than
+80% of the visible memory (a fixed share, whatever `solve_memory_fraction` is), so all the
+solves together may use more than the fraction. Only the process's own cgroup files are
+read. On a host that limits Conductor through a systemd slice without a cgroup namespace,
+set `compute.solve_memory_fraction` or `compute.solve_memory_limit_bytes` explicitly. A
+`solve_memory_limit_bytes` below 4 is refused, since a quarter of it would leave the
+queries no memory.
 
 `compute.memory_limit_bytes` is the memory a solve's queries may use before they spill to
 disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 
-| Memory the process can see | Each solve (2 at once) | Its queries |
-| --- | --- | --- |
-| 2 GiB container | 1.6 GiB | 409.6 MiB |
-| 8 GiB machine | 4 GiB | 1 GiB |
-| 16 GiB machine | 4.27 GiB | 1 GiB |
-| 32 GiB machine | 8.53 GiB | 1 GiB |
+`compute.measures_memory_limit_bytes` is the memory the process of the
+[measures backfill](#the-measures-backfill) may use, which is not the solve limit. Left
+out, it is the lower of 2 GiB and 80% of the memory the process can see. It is a fixed
+figure and not a share of the machine, because nobody starts that job and nobody waits for
+it, so a large machine does not give it more. Its queries get a quarter of it, never
+more than 1 GiB, and `compute.memory_limit_bytes` does not change that. The limit is always
+set: `compute.solve_memory_unlimited` leaves it as it is.
+
+The two limits are worked out apart, so a `solve_memory_limit_bytes` that you set below
+the default measures limit leaves the job a limit above the slot the solves reserve for it.
+On a 4 GiB container with two workers and a 1 GiB solve limit, each solve takes 1 GiB and
+the measures job takes 2 GiB, which is the whole container before the API's own memory. Set
+`measures_memory_limit_bytes` as well wherever you set a solve limit below the default.
+
+| Memory the process can see | Each solve (2 at once) | Its queries | The measures job | Its queries |
+| --- | --- | --- | --- | --- |
+| 2 GiB container | 1.6 GiB | 409.6 MiB | 1.6 GiB | 409.6 MiB |
+| 8 GiB machine | 4 GiB | 1 GiB | 2 GiB | 512 MiB |
+| 16 GiB machine | 4.27 GiB | 1 GiB | 2 GiB | 512 MiB |
+| 32 GiB machine | 8.53 GiB | 1 GiB | 2 GiB | 512 MiB |
 
 A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
 goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
@@ -773,12 +937,14 @@ often reports its own error. A solve limit must be above
 ```
 
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
-container: `durable.worker_concurrency` plus one, for the measures backfill or an export, times
-`solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
-container's limit.
+container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus one slot for
+the measures backfill or an export, plus the memory the API uses, must be less than the
+container's limit. That slot takes the larger of `solve_memory_limit_bytes` and
+`compute.measures_memory_limit_bytes`, so a small solve limit does not make it smaller.
 
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
-and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
+and `solve_memory_fraction` is then ignored; the measures job keeps its own limit. A solve
+larger than the machine then uses swap,
 where the machine has it, and can take a long time; without swap, or inside a container
 whose own limit it reaches, the solve is killed and fails as `solver_error` (below).
 The queries still spill: left out, `compute.memory_limit_bytes` is a quarter of the memory
@@ -853,10 +1019,17 @@ reason `retries_exhausted`.
 - **Recovery is a take-over, `takeover_seconds` after a process stops.** Each launch has an
   executor id of its own and writes a heartbeat every `heartbeat_seconds`. A live process
   continues the work of a process whose last heartbeat is older than `takeover_seconds`:
-  its solves and imports, and each workflow run whose step packages it has. A restarted
-  process does not know its old id, so its own interrupted work continues after that
-  limit, 5 minutes by default, not at once. The HTTP app's lifespan builds the runner when
-  the process starts, so the take-over runs without waiting for traffic.
+  its solves and imports, and each workflow run whose step packages it has. The HTTP app's
+  lifespan builds the runner when the process starts, so the take-over runs without
+  waiting for traffic.
+- **The next server on a storage root continues a solve at once.** A server that stops
+  ends each solve process and each workflow run, and removes its heartbeat. A server that
+  ends without its stop, such as a kill, leaves its executor id in
+  `<root_path>/state/conductor.lock`, and the next server on that root removes the
+  heartbeat of that id when it starts. A stop during an import, an export or a backfill
+  keeps the heartbeat, so all work of that process then continues after
+  `takeover_seconds`, 5 minutes by default. So does the work of a notebook that is killed,
+  because a notebook takes no root lock.
 - **A process paused for longer than `takeover_seconds` looks stopped.** A live process
   then takes over its workflow runs and runs the current step again. When the paused
   process continues, it also runs that step to the end, so the side effects of the step

@@ -29,6 +29,7 @@ from tz_ps_models.figures import Figure
 from tz_ps_models.framework_guide import FrameworkGuide
 from tz_ps_models.group_look import GroupLook
 from tz_ps_models.measures import BuiltIn, Measure
+from tz_ps_models.network_map import NetworkMap
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, MethodWarning, RunMethod
 from tz_ps_models.run_warning import RunWarning
@@ -327,6 +328,24 @@ class Framework(Protocol):
         return None
 
     @property
+    def unscaled_cost_attribute(self) -> str | None:
+        """The attribute that holds an investment cost a solve charges in full, whatever
+        the hours the ``money_weighting_name`` weighting sums to, on a component
+        ``is_extendable`` answers True for. A slice that changes those hours then warns. A
+        component that holds ``part_year_cost_attribute`` is charged that cost instead, so
+        it does not warn. None where no cost is charged that way."""
+        return None
+
+    @property
+    def supports_chart_filters(self) -> bool:
+        return False
+
+    def is_extendable(self, component: ComponentModel) -> bool:
+        """Whether a solve chooses this component's capacity. Read only where
+        ``unscaled_cost_attribute`` is set."""
+        return False
+
+    @property
     def has_curve_start_rule(self) -> bool:
         """Whether a curve's first breakpoint may not be above 0, on a generic component
         too."""
@@ -397,6 +416,12 @@ class Framework(Protocol):
     def group_looks(self) -> Mapping[str, GroupLook]:
         """By group key, where its values have a colour and a label of their own."""
         return {}
+
+    @property
+    def network_map(self) -> NetworkMap | None:
+        """What a map of this framework's networks reads, or None for a framework whose
+        networks no map draws."""
+        return None
 
     @property
     def guide(self) -> FrameworkGuide:

@@ -4,6 +4,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
+import { trackRemoved } from "@/features/components/track-edits";
 import type {
 	CellsSettled,
 	EditScope,
@@ -516,11 +517,9 @@ export function useConstraintEditScope({
 					(outcome, refused) => {
 						if (outcome !== "stored") return;
 						tell(refused);
-						clearMarks(
-							rows
-								.filter((row) => !refusedRows.has(tickId(row)))
-								.map((row) => ({ row })),
-						);
+						const deleted = rows.filter((row) => !refusedRows.has(tickId(row)));
+						trackRemoved(CUSTOM_CONSTRAINTS, deleted.length);
+						clearMarks(deleted.map((row) => ({ row })));
 					},
 				);
 			},

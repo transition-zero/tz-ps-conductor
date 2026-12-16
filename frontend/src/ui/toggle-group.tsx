@@ -6,7 +6,7 @@ import { Toggle } from "@/ui/toggle";
 
 // The design draws a page's switch at `default`, and one in a dialog at `sm`, or `xs` for a compact one.
 const toggleGroupItemVariants = cva(
-	"shrink-0 focus-visible:z-10 [&_svg:not([class*='size-'])]:size-3.5",
+	"shrink-0 focus-visible:z-10 dark:data-pressed:bg-brand-soft dark:data-pressed:inset-ring dark:data-pressed:inset-ring-brand-line [&_svg:not([class*='size-'])]:size-3.5",
 	{
 		variants: {
 			size: {

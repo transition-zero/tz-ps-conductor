@@ -47,7 +47,6 @@ import {
 	columnId,
 	type DataGridColumn,
 	type DataGridColumnOrGroup,
-	isColumnGroup,
 	leafColumns,
 	toColDefs,
 	withColumnIds,
@@ -110,8 +109,6 @@ const ROW_SELECTION = {
 	enableClickSelection: false,
 } as const;
 
-const SELECTION_COLUMN = "ag-Grid-SelectionColumn";
-
 export const SHEET_SELECTION_COLUMN = {
 	pinned: "left",
 	width: 44,
@@ -148,6 +145,19 @@ export const fromGridSort = <T extends string>(
 		(value) =>
 			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
 	);
+
+export type DataGridUsage =
+	| { event: "sorted"; direction: "asc" | "desc" | "none" }
+	| {
+			event: "filtered";
+			kind: "search" | "values" | "number";
+			// The quick filter, if set, and the grid's own column filters.
+			filters: number;
+			shown: number;
+			cleared: boolean;
+	  }
+	| { event: "resized" }
+	| { event: "moved" };
 
 export interface DataGridProps<TRow> {
 	"aria-label": string;
@@ -207,6 +217,9 @@ export interface DataGridProps<TRow> {
 	// Columns move only with it.
 	onColumnOrderChange?: (colIds: string[]) => void;
 	onSortChange?: (sort: DataGridSort | null) => void;
+	// Each sort, filter, column drag and column resize a person makes. A filter is told
+	// once the rows it leaves show, and each change of the quick filter is a filter.
+	onUsage?: (usage: DataGridUsage) => void;
 	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
 	// Shown when filters leave none of the rows, in place of the grid's own message.
@@ -400,6 +413,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	pinnedBottomRows,
 	onColumnOrderChange,
+	onUsage,
 	noRows,
 	noMatch,
 	foot,
@@ -866,14 +880,20 @@ export function DataGrid<TRow>({
 			if (scroll) observer.observe(scroll);
 			resized.current = { observer, header };
 		}
-		// An overlay scrollbar takes no room of its own.
+		// An overlay scrollbar takes no room of its own, so it is given room under the last
+		// row while the columns overflow, or it covers that row.
+		const track = scroll?.querySelector<HTMLElement>(
+			".ag-body-horizontal-scroll-viewport",
+		);
+		const overflows = track != null && track.scrollWidth > track.clientWidth;
+		const count = api.getDisplayedRowCount();
 		const scrollbar =
 			scroll === null ||
 			scroll === undefined ||
-			scroll.classList.contains("ag-scrollbar-invisible")
+			(scroll.classList.contains("ag-scrollbar-invisible") &&
+				(count === 0 || !overflows))
 				? 0
 				: scroll.offsetHeight;
-		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
 				? rows.length === 0 && noRows == null
@@ -972,33 +992,28 @@ export function DataGrid<TRow>({
 	// The grid filters on the text of the last keystroke the browser has painted, and
 	// leaves out the ones in between, so typing stays quick over many rows.
 	const filterText = useDeferredValue(quickFilter);
+	const quickSeen = useRef(quickFilter ?? "");
 
 	if (rows.length === 0 && empty !== undefined) {
 		return <>{empty}</>;
 	}
 
-	const [first] = columns;
-	const tickBand =
-		look === "sheet" &&
-		onSelectionChange !== undefined &&
-		first !== undefined &&
-		isColumnGroup(first)
-			? first.band
-			: undefined;
 	const at = `[data-grid-scope="${quoted(scope)}"]`;
 	const rules = [
+		// The foot continues the grid and draws the line above itself, so with no rows the
+		// header's corners stay square, and the last row draws no line of its own.
+		...(foot === undefined
+			? []
+			: [
+					`${at} .ag-root-wrapper { border-end-start-radius: 0; border-end-end-radius: 0; }`,
+					`${at} :is(.ag-row-last, .ag-grid-pinned-left-cells, .ag-grid-scrolling-cells) { border-bottom-color: transparent; }`,
+				]),
 		...(range.heads.length === 0
 			? []
 			: [
 					`${range.heads
 						.map((colId) => `${at} .ag-header-cell[col-id="${quoted(colId)}"]`)
 						.join(", ")} { ${RANGE_HEAD_STYLE} }`,
-				]),
-		// AG Grid's id for the empty group cell over its tick column holds the column's.
-		...(tickBand === undefined
-			? []
-			: [
-					`${at} .ag-header-group-cell-no-group[col-id*="${SELECTION_COLUMN}"] { box-shadow: inset 0 -3px 0 ${tickBand}; }`,
 				]),
 	];
 	const reportShownTicks =
@@ -1118,12 +1133,13 @@ export function DataGrid<TRow>({
 				// A header dragged out of the grid would otherwise hide its column for good.
 				suppressDragLeaveHidesColumns
 				onColumnMoved={
-					onColumnOrderChange &&
-					(({ api, finished }) => {
-						if (finished)
-							onColumnOrderChange(
-								api.getAllGridColumns().map((column) => column.getColId()),
-							);
+					(onColumnOrderChange || onUsage) &&
+					(({ api, finished, source }) => {
+						if (!finished) return;
+						onColumnOrderChange?.(
+							api.getAllGridColumns().map((column) => column.getColId()),
+						);
+						if (source === "uiColumnMoved") onUsage?.({ event: "moved" });
 					})
 				}
 				pinnedBottomRowData={pinnedBottomRows}
@@ -1161,14 +1177,31 @@ export function DataGrid<TRow>({
 							api.isColumnFilterPresent(),
 					);
 					onQuickFiltered?.(quickFiltered(api));
+					const quick = api.getGridOption("quickFilterText") ?? "";
+					if (quick !== quickSeen.current) {
+						quickSeen.current = quick;
+						onUsage?.(filtered(api, "search", uncounted, !quick));
+					}
 					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
 				onFilterChanged={(event) => {
 					range.clear();
-					if (event.source === "columnFilter")
-						onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+					if (event.source !== "columnFilter") return;
+					onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+					const colId = event.columns.at(-1)?.getColId();
+					onUsage?.(
+						filtered(
+							event.api,
+							colId !== undefined && leafOf(colId)?.filter === "number"
+								? "number"
+								: "values",
+							uncounted,
+							colId === undefined ||
+								event.api.getColumnFilterModel(colId) === null,
+						),
+					);
 				}}
 				onCellFocused={range.focusMoved}
 				onDisplayedColumnsChanged={({ api }) => {
@@ -1184,8 +1217,10 @@ export function DataGrid<TRow>({
 						restoreSiblings(api);
 						revealed.current = undefined;
 					}
-					if (finished && source === "uiColumnResized")
+					if (finished && source === "uiColumnResized") {
 						keepWidths(columns ?? []);
+						onUsage?.({ event: "resized" });
+					}
 					if (finished && source === "autosizeColumns") {
 						keepWidths(columns ?? []);
 						fillColumns(api);
@@ -1261,19 +1296,24 @@ export function DataGrid<TRow>({
 					})
 				}
 				onSortChanged={
-					controlled || onSelectionChange || cellRange
+					controlled || onSelectionChange || cellRange || onUsage
 						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
 								range.clear();
 								if (onSelectionChange && selected === undefined)
 									api.deselectAll();
-								if (!controlled || source !== "uiColumnSorted") return;
+								if (source !== "uiColumnSorted") return;
 								const sorted = changed?.find((column) => column.getSort());
 								const direction = sorted?.getSort();
-								onSortChange?.(
+								const next =
 									sorted && (direction === "asc" || direction === "desc")
 										? { colId: sorted.getColId(), direction }
-										: null,
-								);
+										: null;
+								onUsage?.({
+									event: "sorted",
+									direction: next?.direction ?? "none",
+								});
+								if (!controlled) return;
+								onSortChange?.(next);
 								api.applyColumnState({
 									state: sortColId
 										? [{ colId: sortColId, sort: sortDirection }]
@@ -1545,6 +1585,23 @@ function quickFiltered<TRow>(
 			kept.add(id);
 	});
 	return kept;
+}
+
+function filtered<TRow>(
+	api: GridApi<TRow>,
+	kind: "search" | "values" | "number",
+	uncounted: ((row: TRow) => boolean) | undefined,
+	cleared: boolean,
+): DataGridUsage {
+	return {
+		event: "filtered",
+		kind,
+		filters:
+			Object.keys(api.getFilterModel()).length +
+			(api.isQuickFilterPresent() ? 1 : 0),
+		shown: shownCount(api, uncounted),
+		cleared,
+	};
 }
 
 function shownCount<TRow>(

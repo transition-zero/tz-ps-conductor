@@ -12,12 +12,16 @@ from dataclasses import dataclass
 import numpy as np
 from tz_ps_models import (
     ComponentKey,
+    ComponentType,
+    NetworkNoSeries,
     NetworkStatus,
     Parameter,
     RunResult,
 )
 from tz_ps_models.parameter import ValueKind
+from tz_ps_runner.fold import build_run_result
 
+from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.schemas import (
@@ -87,6 +91,32 @@ def build_component_outputs(
 
 def build_outputs(result: RunResult) -> OutputsByType:
     return _build_nested_outputs(_build_output_series(result))
+
+
+def read_page_outputs(
+    holder: Project, name: str, page: NetworkNoSeries, declared: ComponentType
+) -> ComponentOutputs:
+    """What the solve left for the components of ``page``, which holds components of
+    ``declared`` alone: none for a version that is not solved."""
+    status = page.record.version.status
+    names = [body["name"] for body in page.bodies]
+    if status is not NetworkStatus.SUCCEEDED or not names:
+        return build_component_outputs(status, {}, {}, {})
+    version_id = page.record.version.version_id
+    token = declared.url_token
+    held = build_outputs(build_run_result(page.results_model)).get(token, {})
+    index = holder.get_output_series_index(
+        name, version_id=version_id, url_tokens=(token,), component_names=names
+    )
+    single_values = holder.read_single_value_outputs(index).get(token, {})
+    longer_lengths: dict[str, dict[str, int]] = {}
+    for series in index.series:
+        if series.length > 1:
+            identity = series.identity
+            longer_lengths.setdefault(identity.attribute, {})[identity.component_name] = (
+                series.length
+            )
+    return build_component_outputs(status, held, single_values, longer_lengths)
 
 
 def _build_output_series(result: RunResult) -> list[OutputSeries]:

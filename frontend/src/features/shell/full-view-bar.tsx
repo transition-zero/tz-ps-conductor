@@ -6,6 +6,7 @@ import { DraftHeaderControls } from "@/features/drafts/draft-header-controls";
 import { ReaderBanner } from "@/features/drafts/reader-banner";
 import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
+import { track } from "@/features/product-tips/track";
 import { RunControls } from "@/features/runs/run-controls";
 import conductorIcon from "@/features/shell/conductor-icon.svg";
 import {
@@ -39,6 +40,7 @@ export function FullViewBar({
 					<Link
 						to="/"
 						aria-label={t`Conductor`}
+						onClick={() => track("breadcrumb_used", { part: "home" })}
 						className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
 					>
 						<img src={conductorIcon} alt="" className="size-5.5" />

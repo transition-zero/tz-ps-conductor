@@ -5,6 +5,7 @@ import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useRef } from "react";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { track } from "@/features/product-tips/track";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useAppliedFixes } from "@/features/runs/use-applied-fixes";
@@ -231,21 +232,27 @@ function RunCardBody({
 						</Link>
 					) : next !== undefined ? (
 						<Link
-							{...tabLinks(project, name, next.versionId).components}
+							{...tabLinks(project, name, next.versionId).visualisation}
 							className={buttonVariants({ variant: "outline" })}
 						>
 							<CustomResults />
-							{t`View results`}
+							{t`View visualisations`}
 						</Link>
 					) : failed ? (
 						<Button
 							variant="outline"
-							onClick={() =>
+							onClick={() => {
+								track("panel_toggled", {
+									panel: "solve_log",
+									open: "yes",
+									from: "view_log",
+									run_status: "failed",
+								});
 								logSlot.current?.scrollIntoView({
 									behavior: "smooth",
 									block: "center",
-								})
-							}
+								});
+							}}
 						>
 							<ScrollTextIcon />
 							{t`View log`}

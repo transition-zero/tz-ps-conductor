@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import linopy
 import numpy as np
@@ -23,15 +23,18 @@ from tz_ps_expressions import (
     Number,
     Operation,
     Operator,
+    Window,
     is_one_name,
 )
 from tz_ps_models import FailureReason
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
+    Period,
     Quantity,
     Selection,
 )
+from tz_ps_models.snapshot_windows import UnreadableLabel, build_period_keys
 from tz_ps_ports import SolveError
 from tz_ps_pypsa.network_lookup import NetworkLookup
 
@@ -58,6 +61,8 @@ _FLOWS = {
 """PyPSA solves a link's flow as one variable, ``p``, which is ``p0``; ``p1`` is minus the
 efficiency times it. A line's and a transformer's is ``s``, which is ``p0``; ``p1`` is minus
 it."""
+
+_PERIOD = "period"
 
 _COLLAPSED: Mapping[str | None, tuple[str, ...]] = {
     None: (NAME, SNAPSHOT),
@@ -164,6 +169,8 @@ class CellBuilder:
         if node.function == "total_timestep_weight":
             return Cells(xr.DataArray(float(self._weights.sum())), {})
         argument = self.build(node.arguments[0])
+        if node.window is not None:
+            return Cells(self._build_windowed(node, argument.value), argument.component_types)
         dims = _COLLAPSED.get(node.over, ())
         types = {} if NAME in dims else argument.component_types
         value = argument.value
@@ -180,6 +187,67 @@ class CellBuilder:
             case "min" | "max" if isinstance(value, xr.DataArray):
                 return Cells(self._build_extreme(node.function, value, dims), types)
         raise self.build_error("does not resolve on PyPSA")
+
+    def _build_windowed(self, node: Call, value: Value) -> Value:
+        """One cell for each window, on the ``snapshot`` dimension at the window's first
+        timestep, so that two windowed sides align and a row is stored at that timestep."""
+        window = node.window
+        if isinstance(value, xr.DataArray) and value.size == 0 and SNAPSHOT not in value.dims:
+            # A selection that matches nothing has no timesteps to group, and counts as zero.
+            value = value * xr.zeros_like(self._weights)
+        if window is None or SNAPSHOT not in value.dims:
+            raise self.build_error("does not resolve on PyPSA")
+        match node.function:
+            case "sum":
+                return self._build_window_sum(window, _build_scaled(value, self._weights))
+            case "mean":
+                hours = self._build_window_sum(window, self._weights)
+                assert isinstance(hours, xr.DataArray)
+                weighted = self._build_window_sum(window, _build_scaled(value, self._weights))
+                return weighted / hours.where(hours != 0, 1.0)
+            case "count":
+                ones = xr.ones_like(value if isinstance(value, xr.DataArray) else value.const)
+                return self._build_window_sum(window, ones * self._weights)
+            case "min" if isinstance(value, xr.DataArray):
+                return self._build_at_firsts(window, self._build_split(window, value).min())
+            case "max" if isinstance(value, xr.DataArray):
+                return self._build_at_firsts(window, self._build_split(window, value).max())
+        raise self.build_error("does not resolve on PyPSA")
+
+    def _build_window_sum(self, window: Window, value: Value) -> Value:
+        return self._build_at_firsts(window, self._build_split(window, value).sum())
+
+    def _build_split(self, window: Window, value: Value) -> Any:
+        if isinstance(window, Period):
+            return value.groupby(self._build_period_firsts(window))
+        return value.rolling({SNAPSHOT: window.size})
+
+    def _build_at_firsts(self, window: Window, reduced: Value) -> Value:
+        """A rolling window comes labelled by its last timestep. linopy keeps the partial
+        windows at the start, where xarray gives NaN; the slice from ``size - 1`` drops
+        both."""
+        if isinstance(window, Period):
+            positions = np.asarray(reduced.indexes[_PERIOD].to_numpy(), dtype=np.int64)
+            return reduced.rename({_PERIOD: SNAPSHOT}).assign_coords(
+                {SNAPSHOT: self._snapshots[positions]}
+            )
+        whole = reduced.isel({SNAPSHOT: slice(window.size - 1, None)})
+        return whole.assign_coords({SNAPSHOT: self._snapshots[: whole.sizes[SNAPSHOT]]})
+
+    def _build_period_firsts(self, period: Period) -> xr.DataArray:
+        """For each snapshot, the position of the first snapshot of its period."""
+        keys = build_period_keys([str(label) for label in self._snapshots], period)
+        if isinstance(keys, UnreadableLabel):
+            raise self.build_error("does not resolve on PyPSA")
+        firsts: dict[int, int] = {}
+        for position, key in enumerate(keys):
+            firsts.setdefault(key, position)
+        return xr.DataArray(
+            [firsts[key] for key in keys],
+            coords={SNAPSHOT: self._snapshots},
+            dims=SNAPSHOT,
+            name=_PERIOD,
+        )
 
     def _build_sum(self, value: Value, dims: Sequence[str]) -> Value:
         """Over time weighted by each snapshot's weighting, as PyPSA weights energy."""

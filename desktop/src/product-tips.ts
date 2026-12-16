@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Preferences } from "./preferences.ts";
+import {
+	BackendCrashedError,
+	BackendStartError,
+	RootInUseError,
+} from "./supervisor.ts";
 
 /** `window.desktop.productTips` in the main window, which the web app's
  * `features/product-tips` reads. */
@@ -11,6 +16,29 @@ export interface DesktopProductTips {
 	/** Blocks Userpilot until the app restarts, for a page that cannot start it
 	 * safely. */
 	stop(): Promise<void>;
+	/** How the start before this one failed, if it did; answered once per session. */
+	takeStartFailure(): Promise<StartStage | undefined>;
+}
+
+const START_STAGES = ["backend_exit", "backend_timeout", "other"] as const;
+export type StartStage = (typeof START_STAGES)[number];
+
+export function isStartStage(value: unknown): value is StartStage {
+	return START_STAGES.includes(value as StartStage);
+}
+
+/** `undefined` for another Conductor holding the data folder, which is not a failure
+ * of this one. */
+export function startStage(error: Error): StartStage | undefined {
+	if (error instanceof RootInUseError) {
+		return undefined;
+	}
+	if (error instanceof BackendCrashedError) {
+		return error.timedOut ? "backend_timeout" : "backend_exit";
+	}
+	return error instanceof BackendStartError && error.exit !== undefined
+		? "backend_exit"
+		: "other";
 }
 
 export const NO_USERPILOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_NO_USERPILOT";
@@ -46,7 +74,7 @@ export function isUserpilotUrl(url: string): boolean {
 	}
 }
 
-type Choices = Pick<Preferences, "productTips">;
+type Choices = Pick<Preferences, "productTips" | "lastStartFailure">;
 
 /** Userpilot loads only with a token and the setting on. `onChange` hears each change
  * to that. */
@@ -55,6 +83,7 @@ export class ProductTips {
 	readonly #choices: Choices;
 	readonly #onChange: (token: string | undefined) => void;
 	#stopped = false;
+	#startFailure: StartStage | undefined;
 
 	constructor(
 		token: string | undefined,
@@ -92,6 +121,34 @@ export class ProductTips {
 	 * reload would lose where the user is going. */
 	stop(): void {
 		this.#stopped = true;
+	}
+
+	/** Kept until the next start succeeds, since nothing can be sent before then. */
+	startFailed(error: Error): void {
+		const stage = startStage(error);
+		if (stage === undefined) {
+			return;
+		}
+		try {
+			this.#choices.lastStartFailure = stage;
+		} catch {}
+	}
+
+	startSucceeded(): void {
+		const stage = this.#choices.lastStartFailure;
+		if (stage === undefined) {
+			return;
+		}
+		this.#startFailure = stage;
+		try {
+			this.#choices.lastStartFailure = undefined;
+		} catch {}
+	}
+
+	takeStartFailure(): StartStage | undefined {
+		const stage = this.#startFailure;
+		this.#startFailure = undefined;
+		return stage;
 	}
 
 	allows(url: string): boolean {

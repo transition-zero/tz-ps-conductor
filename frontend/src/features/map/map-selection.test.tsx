@@ -2559,8 +2559,8 @@ test("a refresh that leaves nothing to draw closes the inspector", async () => {
 	);
 
 	// Assert
-	expect(await screen.findByText("This network has no buses")).toBeVisible();
-	expect(useInspector.getState().target).toBeNull();
+	await waitFor(() => expect(useInspector.getState().target).toBeNull());
+	expect(screen.getByTestId("map")).toBeInTheDocument();
 });
 
 test("a field held only as a time series shows without opening its group, a port among them", async () => {
@@ -4455,8 +4455,7 @@ describe("editing", () => {
 		act(() => {
 			queryClient.setQueryData(
 				getGetNetworkQueryKey("gb", "zonal"),
-				(was: { version_id: string } | undefined) =>
-					was && { ...was, version_id: "v3" },
+				(was) => was && { ...was, version_id: "v3" },
 			);
 		});
 		await settleAt(queryClient, "v3");
@@ -4719,7 +4718,6 @@ describe("editing", () => {
 				within(aside).getByRole("button", { name: "Apply to draft" }),
 			).toBeDisabled(),
 		);
-		expect(screen.queryByText("This network has no buses")).toBeNull();
 
 		// Act
 		await userEvent.keyboard("{Escape}");
@@ -4728,8 +4726,8 @@ describe("editing", () => {
 		);
 
 		// Assert
-		expect(await screen.findByText("This network has no buses")).toBeVisible();
-		expect(useInspector.getState().target).toBeNull();
+		await waitFor(() => expect(useInspector.getState().target).toBeNull());
+		expect(screen.getByTestId("map")).toBeInTheDocument();
 	});
 
 	test("a refresh whose map is not found keeps the map and the input until it is discarded, with Apply waiting", async () => {
@@ -4900,8 +4898,7 @@ describe("editing", () => {
 		act(() => {
 			queryClient.setQueryData(
 				getGetNetworkQueryKey("gb", "zonal"),
-				(was: { version_id: string } | undefined) =>
-					was && { ...was, version_id: "v3" },
+				(was) => was && { ...was, version_id: "v3" },
 			);
 		});
 		await settleAt(queryClient, "v3");
@@ -4974,8 +4971,7 @@ describe("editing", () => {
 		act(() => {
 			queryClient.setQueryData(
 				getGetNetworkQueryKey("gb", "zonal"),
-				(was: { version_id: string } | undefined) =>
-					was && { ...was, version_id: "v3" },
+				(was) => was && { ...was, version_id: "v3" },
 			);
 		});
 		await settleAt(queryClient, "v3");

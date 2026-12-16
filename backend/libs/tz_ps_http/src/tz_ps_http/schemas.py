@@ -171,11 +171,6 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-class UnfinishedRunStatus(StrEnum):
-    QUEUED = "queued"
-    RUNNING = "running"
-
-
 def _validate_a_trimmed_name(name: str) -> str:
     if name.strip() != name:
         raise ValueError(f"name {name!r} has leading/trailing whitespace")
@@ -463,7 +458,7 @@ class NetworkSummary(BaseModel):
     updated_at: datetime
     version_id: str
     status: NetworkStatus
-    unfinished_run_status: UnfinishedRunStatus | None
+    latest_run_status: RunStatus | None
     component_counts: dict[str, int]
     snapshot_count: int
 
@@ -940,12 +935,16 @@ class NetworkFilesCapability(Capability):
     formats: list[NetworkFileFormat]
 
 
+class McpServerCapability(Capability):
+    allows_deletes: bool
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
     workflow_runs: Capability
-    mcp_server: Capability
+    mcp_server: McpServerCapability
 
 
 class NewerRelease(BaseModel):
@@ -1104,6 +1103,7 @@ class Run(BaseModel):
     error: str | None = None
     failure_reason: FailureReason | None = None
     network: NetworkRef | None = None
+    is_network_absent: bool
     output_version_id: str | None = None
     submitted_at: datetime
     started_at: datetime | None = None

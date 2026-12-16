@@ -273,9 +273,9 @@ describe("Export", () => {
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-		expect(track.mock.calls).toEqual([
-			["results_exported", { what: "constraints" }],
-		]);
+		expect(
+			track.mock.calls.filter(([name]) => name === "results_exported"),
+		).toEqual([["results_exported", { what: "constraints" }]]);
 	});
 });
 
@@ -451,7 +451,7 @@ test("a network with no custom constraints shows its grid with only Add a row", 
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Add a row" }),
+		await screen.findByRole("button", { name: /^Add an? / }),
 	).toBeVisible();
 	expect(screen.queryByText("No custom constraints")).toBeNull();
 	expect(

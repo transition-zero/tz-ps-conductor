@@ -3,8 +3,7 @@ import { create } from "zustand";
 type Place = { project: string; network: string };
 
 export type Request =
-	| ({ kind: "add" } & Place)
-	| ({ kind: "actions"; statistic: string } & Place);
+	({ kind: "add" } & Place) | ({ kind: "actions"; statistic: string } & Place);
 
 // A key or click after a focus request means the person has gone elsewhere. Returns a
 // function that stops watching.

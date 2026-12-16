@@ -21,11 +21,19 @@ import type {
 	PanelProps,
 	SeparatorProps,
 } from "react-resizable-panels";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { SETTLE_MS } from "@/features/product-tips/track-settled";
 import { useLogsSheetHeight } from "@/features/solve/use-logs-sheet-height";
 import { overviewReads } from "@/test/overview-reads";
-import { act, renderWithRouter, screen, userEvent } from "@/test/render";
+import {
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+} from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 // jsdom lays nothing out, so the library is replaced by one that reports the props the
 // sheet passes and lets a test play the layouts it would announce.
@@ -163,6 +171,10 @@ beforeEach(() => {
 	);
 });
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 async function openSheet() {
 	await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
@@ -264,3 +276,46 @@ test.each([
 		expect(panels.resize).toHaveBeenCalledWith(asked);
 	},
 );
+
+test("a run of resizes sends panel_resized once it pauses", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSheet();
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+	// Act
+	act(() => {
+		panels.onLayoutChanged?.({ "logs-gap": 40, "logs-sheet": 60 }, USER);
+		panels.onLayoutChanged?.({ "logs-gap": 45, "logs-sheet": 55 }, USER);
+		panels.onLayoutChanged?.(
+			{ "logs-gap": 50, "logs-sheet": 50 },
+			{ ...USER, isUserInteraction: false },
+		);
+		vi.advanceTimersByTime(SETTLE_MS);
+	});
+
+	// Assert
+	expect(
+		track.mock.calls.filter(([event]) => event === "panel_resized"),
+	).toEqual([["panel_resized", { panel: "solve_log", reset: "no" }]]);
+});
+
+test("a double-click on the handle sends panel_resized as a reset", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openSheet();
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+	// Act
+	act(() => {
+		fireEvent.doubleClick(
+			screen.getByRole("separator", { name: "Resize the solver log" }),
+		);
+		vi.advanceTimersByTime(SETTLE_MS);
+	});
+
+	// Assert
+	expect(
+		track.mock.calls.filter(([event]) => event === "panel_resized"),
+	).toEqual([["panel_resized", { panel: "solve_log", reset: "yes" }]]);
+});

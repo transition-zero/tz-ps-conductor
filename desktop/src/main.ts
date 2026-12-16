@@ -28,7 +28,7 @@ import {
 	SOLVERS_FOLDER,
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
-import { isMcpServed } from "./mcp.ts";
+import { readServedMcp } from "./mcp.ts";
 import { type Notice, parseNotice, solvePath } from "./notifications.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
@@ -257,10 +257,10 @@ function run(): void {
 				: await isGurobiOffered(backendOrigin),
 		isGitInstalled: () => settings.isGitInstalled(),
 		backendOrigin: () => backendOrigin,
-		servesMcp: async () =>
+		readServedMcp: async () =>
 			backendOrigin === undefined
 				? undefined
-				: await isMcpServed(backendOrigin),
+				: await readServedMcp(backendOrigin),
 		gurobi: gurobiOptions(installation, solversFolder),
 		onApplying: () => {
 			backendOrigin = undefined;
@@ -312,6 +312,7 @@ function run(): void {
 
 	function showBackend({ url, pid }: ReadyBackend): void {
 		log(`Backend ${pid} listening at ${url}`);
+		productTips.startSucceeded();
 		backendOrigin = new URL(url).origin;
 		backendUrl = url;
 		applyingSettings = false;
@@ -350,6 +351,7 @@ function run(): void {
 	async function failed(error: Error): Promise<void> {
 		console.error(error.message);
 		desktopLog.append("ERROR", describeFailure(error));
+		productTips.startFailed(error);
 		const rootInUse = error instanceof RootInUseError;
 		const options = {
 			type: "error" as const,
@@ -820,6 +822,10 @@ function run(): void {
 		ipcMain.handle(
 			"product-tips:stop",
 			fromBackend(() => productTips.stop()),
+		);
+		ipcMain.handle(
+			"product-tips:take-start-failure",
+			fromBackend(() => productTips.takeStartFailure()),
 		);
 		ipcMain.handle(
 			"updates:get-state",

@@ -11,7 +11,7 @@ import pytest
 import tz_ps_pypsa
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import McpSettings, build_mcp_server, run_tools, tool_support
 from tz_ps_models import (
     JobAttempt,
@@ -81,6 +81,52 @@ def test_a_solve_is_followed_to_its_end_and_names_the_version_it_wrote(
     assert isinstance(ended["objective"], float)
     written = Project.get("aus").get_network_record("grid", version_id=ended["output_version_id"])
     assert written.version.status is NetworkStatus.SUCCEEDED
+    assert (
+        ended["input_version_number"],
+        ended["input_version_title"],
+        ended["input_version_number_is_shared"],
+    ) == (1, "create network", False)
+    assert (
+        ended["output_version_number"],
+        ended["output_version_title"],
+        ended["output_version_number_is_shared"],
+    ) == (2, written.version.title, False)
+
+
+def test_a_run_names_no_version_of_a_network_created_again_under_its_name(
+    call_tool: CallTool,
+    three_node: str,
+    solve: Callable[..., Any],
+    list_as_created_again: Callable[[str], None],
+) -> None:
+    # Arrange
+    ended = solve(three_node)
+    list_as_created_again("grid")
+
+    # Act
+    read = _content(call_tool("get_run", {"run_id": ended["run_id"], "wait_seconds": 0}))
+
+    # Assert
+    assert (read["input_version_number"], read["input_version_title"]) == (None, None)
+    assert (read["output_version_number"], read["output_version_title"]) == (None, None)
+    assert read["input_version_id"] == three_node
+
+
+def test_a_run_names_its_network_under_the_name_a_rename_gave_it(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    ended = solve(three_node)
+    Project.get("aus").rename_network("grid", "mesh")
+
+    # Act
+    read = _content(call_tool("get_run", {"run_id": ended["run_id"], "wait_seconds": 0}))
+    listed = _content(call_tool("list_runs", {"project": "aus", "network": "mesh"}))
+
+    # Assert
+    assert (read["project"], read["network"]) == ("aus", "mesh")
+    assert [(run["project"], run["network"]) for run in listed["runs"]] == [("aus", "mesh")]
+    assert read["writes"] == "results"
 
 
 def test_get_run_answers_at_once_when_asked_to_wait_0_seconds(
@@ -147,6 +193,23 @@ def test_a_key_used_for_another_request_is_refused(call_tool: CallTool, three_no
     # Assert
     assert result.is_error
     assert "retry-1" in _text(result)
+
+
+def test_the_tools_report_a_run_whose_network_was_deleted(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    ended = solve(three_node)
+    assert _content(call_tool("get_run", {"run_id": ended["run_id"]}))["is_network_absent"] is False
+
+    # Act
+    Project.get("aus").delete_network("grid")
+
+    # Assert
+    listed = _content(call_tool("list_runs", {}))["runs"]
+    assert [run["is_network_absent"] for run in listed] == [True]
+    read = _content(call_tool("get_run", {"run_id": ended["run_id"]}))
+    assert read["is_network_absent"] is True
 
 
 def test_list_runs_finds_a_run_by_the_version_it_read(
@@ -610,3 +673,117 @@ def test_get_run_refuses_a_log_page_the_run_s_own_state_leaves_no_room_for(
     assert "log_limit 0" in _text(refused)
     assert without_its_log["log"] is None
     assert without_its_log["status"] == "succeeded"
+
+
+def test_get_run_refuses_a_log_attempt_that_holds_no_line(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    held = _content(call_tool("get_run", {"run_id": run_id}))["log"]["attempt"]
+    absent = {**held, "attempt": held["attempt"] + 1}
+
+    # Act
+    refused = call_tool("get_run", {"run_id": run_id, "log_attempt": absent})
+
+    # Assert
+    assert refused.is_error
+    assert _text(refused).endswith(
+        f"run {run_id!r} holds no log line of attempt {absent['attempt']} of job "
+        f"{held['job_id']!r}; send no log_attempt to read the newest attempt, whose "
+        "log.attempt names it"
+    )
+
+
+def test_get_run_refuses_a_log_attempt_that_holds_no_line_when_it_reads_after_a_seq(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    held = _content(call_tool("get_run", {"run_id": run_id}))["log"]["attempt"]
+    absent = {**held, "job_id": "no-such-job"}
+
+    # Act
+    refused = call_tool("get_run", {"run_id": run_id, "log_attempt": absent, "log_after": 0})
+
+    # Assert
+    assert refused.is_error
+    assert "holds no log line of attempt" in _text(refused)
+
+
+def test_get_run_answers_no_line_after_the_last_line_of_an_attempt_that_holds_lines(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    last = _content(call_tool("get_run", {"run_id": run_id}))["log"]
+
+    # Act
+    read = _content(
+        call_tool(
+            "get_run",
+            {"run_id": run_id, "log_attempt": last["attempt"], "log_after": last["next_after"]},
+        )
+    )
+
+    # Assert
+    assert read["log"]["lines"] == []
+    assert read["log"]["is_complete"] is True
+
+
+def test_get_run_waits_for_no_time_unless_the_client_asks(tools: dict[str, Tool]) -> None:
+    # Act
+    wait = tools["get_run"].input_schema["properties"]["wait_seconds"]
+
+    # Assert
+    assert wait["default"] == 0.0
+
+
+def test_the_solve_tools_say_that_a_run_continues_in_the_background(
+    tools: dict[str, Tool],
+) -> None:
+    # Act
+    solve_network = " ".join((tools["solve_network"].description or "").split())
+    get_run = " ".join((tools["get_run"].description or "").split())
+
+    # Assert
+    assert (
+        "The run continues in the background while Conductor runs, and a quit of Conductor "
+        "stops it: tell the user both, then leave the run. Read its state with get_run when "
+        "the user asks." in solve_network
+    )
+    assert get_run.startswith("Read a run's state at once.")
+    assert "Call again" not in get_run
+
+
+def test_the_instructions_tell_the_client_to_leave_a_solve_in_the_background(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    async def read() -> str:
+        async with Client(build_mcp_server(mcp_settings)) as client:
+            return client.instructions or ""
+
+    # Act
+    instructions = anyio.run(read)
+
+    # Assert
+    assert "a quit of Conductor stops the solve" in instructions
+    assert "call get_run only when the user asks for the status" in instructions
+    assert "get_run until its status" not in instructions
+
+
+def test_a_run_s_log_names_its_attempt_by_job_and_attempt_alone(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+
+    # Act
+    held = _content(call_tool("get_run", {"run_id": run_id}))["log"]["attempt"]
+    again = _content(call_tool("get_run", {"run_id": run_id, "log_attempt": held, "log_after": 0}))
+
+    # Assert
+    assert set(held) == {"job_id", "attempt"}
+    assert again["log"]["attempt"] == held
+    assert again["log"]["lines"]

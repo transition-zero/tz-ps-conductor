@@ -31,6 +31,7 @@ import {
 	test,
 	vi,
 } from "vitest";
+import { READ_RUNS } from "@/features/home/constants";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
 import { heardElsewhere } from "@/test/other-tabs";
@@ -54,6 +55,7 @@ function run(id: string, status: Run["status"], startedMinutesAgo: number) {
 		id,
 		status,
 		network: { project: "gb", name: id, version_id: "v1" },
+		is_network_absent: false,
 		started_at: minutesAgo(startedMinutesAgo),
 		submitted_at: minutesAgo(startedMinutesAgo),
 	});
@@ -80,7 +82,7 @@ function network(
 		updated_at: minutesAgo(5),
 		version_id: "v1",
 		status: "not_run",
-		unfinished_run_status: null,
+		latest_run_status: null,
 		component_counts: { buses: 3, lines: 2, generators: 1 },
 		snapshot_count: 24,
 		...overrides,
@@ -108,7 +110,7 @@ async function networkRows() {
 const lastSolves = async () => (await networkRows()).map((cells) => cells[6]);
 
 function serveSolving(
-	networks = [network("solving", { unfinished_run_status: "running" })],
+	networks = [network("solving", { latest_run_status: "running" })],
 	latest = run("first", "running", 1),
 ) {
 	const served = {
@@ -281,6 +283,34 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 	expect(reads).toBe(first);
 });
 
+test.each([
+	["running", /^r1Running/],
+	["succeeded", /^r1Succeeded/],
+] as const)(
+	"while MCP is served, a solve started elsewhere that is %s at the next read appears in the recent runs",
+	async (status, name) => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		let answer: Run[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities({ mcp: true })),
+			getListRunsMockHandler(() => page(answer)),
+		);
+		await renderWithRouter({ initialLocation: "/" });
+		await (await section("Projects")).findByRole("link", { name: /^gb/ });
+		expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
+		answer = [run("r1", status, 1)];
+
+		// Act
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+		// Assert
+		expect(
+			await (await section("Recent runs")).findByRole("link", { name }),
+		).toBeVisible();
+	},
+);
+
 test("while MCP is served, a failed read of the capabilities stops the project list poll", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -321,6 +351,96 @@ test("while MCP is served, a failed read of the capabilities stops the project l
 
 	// Assert
 	expect(reads).toBe(stopped);
+});
+
+test("Recent runs leaves out a run of a deleted network and fills its place", async () => {
+	// Arrange
+	const listed = [
+		{ ...run("gone", "succeeded", 1), is_network_absent: true },
+		...["r1", "r2", "r3", "r4"].map((id, at) => run(id, "succeeded", at + 2)),
+	];
+	// The handler honours `limit`, so the section only fills its four cards if it reads
+	// more runs than it draws.
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			const asked = Number(new URL(request.url).searchParams.get("limit"));
+			return page(listed.slice(0, asked));
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const cards = await (await section("Recent runs")).findAllByRole("link");
+	expect(cards.map((card) => card.textContent)).toEqual([
+		expect.stringMatching(/^r1/),
+		expect.stringMatching(/^r2/),
+		expect.stringMatching(/^r3/),
+		expect.stringMatching(/^r4/),
+	]);
+});
+
+test("Recent runs does not poll for a queued run it read but does not draw", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	// Arrange
+	let reads = 0;
+	const listed = [
+		...["r1", "r2", "r3", "r4"].map((id, at) => run(id, "succeeded", at + 2)),
+		run("queued-but-unseen", "queued", 1),
+	];
+	// Only Home's own read: the tray keys its list on a different limit, and it polls for
+	// the queued run by design.
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === String(READ_RUNS))
+				reads += 1;
+			return page(listed);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Recent runs")).findByRole("link", { name: /^r1/ });
+	const stopped = reads;
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+
+	// Assert
+	expect(reads).toBe(stopped);
+});
+
+test("a run still solving a deleted network keeps its card, and the card links nowhere", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([{ ...run("going", "running", 1), is_network_absent: true }]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const runs = await section("Recent runs");
+	expect(await runs.findByText("going")).toBeVisible();
+	// The network is gone, so its solve page would answer not found.
+	expect(runs.queryByRole("link")).toBeNull();
+});
+
+test("Recent runs is not drawn when every run it read names a deleted network", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([{ ...run("gone", "succeeded", 1), is_network_absent: true }]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	await screen.findByRole("region", { name: "Projects" });
+	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
 });
 
 test("a power flow that partly converged says so on its card, and a clean success does not", async () => {
@@ -478,7 +598,13 @@ test("a run with no stored network reads Workflow run and does not link", async 
 	// Arrange
 	server.use(
 		getListRunsMockHandler(
-			page([getGetRunResponseMock({ status: "succeeded", network: null })]),
+			page([
+				getGetRunResponseMock({
+					status: "succeeded",
+					network: null,
+					is_network_absent: false,
+				}),
+			]),
 		),
 	);
 
@@ -643,7 +769,11 @@ test("networks list as the server orders them, even after a header click, each w
 					snapshot_count: 8760,
 				}),
 				network("draft", { project: "za" }),
-				network("base", { project: "vn", status: "succeeded" }),
+				network("base", {
+					project: "vn",
+					status: "succeeded",
+					latest_run_status: "succeeded",
+				}),
 			]);
 		}),
 	);
@@ -660,6 +790,48 @@ test("networks list as the server orders them, even after a header click, each w
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
 	expect(listed?.searchParams.get("limit")).toBe("6");
+});
+
+test("a network whose version holds results but has no run reads Results, no run", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([
+				network("imported", { status: "succeeded" }),
+				network("cancelled", {
+					status: "not_run",
+					latest_run_status: "cancelled",
+				}),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(await lastSolves()).toEqual(["Results, no run", "Cancelled"]);
+});
+
+test("a network whose solve ended infeasible reads Infeasible, not the run's Failed", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([
+				network("infeasible", {
+					status: "infeasible",
+					latest_run_status: "failed",
+				}),
+				network("broken", { status: "failed", latest_run_status: "failed" }),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(await lastSolves()).toEqual(["Infeasible", "Failed"]);
 });
 
 test("the Networks section's View all opens every network with the Networks tab lit", async () => {
@@ -744,9 +916,12 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 test("a network the list reports queued reads Running from its own run, and its outcome once that run ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	const settledNetwork = network("settled", { status: "succeeded" });
+	const settledNetwork = network("settled", {
+		status: "succeeded",
+		latest_run_status: "succeeded",
+	});
 	const served = serveSolving([
-		network("solving", { unfinished_run_status: "queued" }),
+		network("solving", { latest_run_status: "queued" }),
 		settledNetwork,
 	]);
 	await renderWithRouter({ initialLocation: "/" });
@@ -755,7 +930,10 @@ test("a network the list reports queued reads Running from its own run, and its 
 	);
 	expect(served.networkReads).toBe(1);
 	await waitFor(() => expect(served.runReads).toHaveLength(1));
-	served.networks = [network("solving", { status: "failed" }), settledNetwork];
+	served.networks = [
+		network("solving", { status: "failed", latest_run_status: "failed" }),
+		settledNetwork,
+	];
 	served.latest = run("first", "failed", 1);
 	const projectReads = listProjectsUrls.length;
 
@@ -781,14 +959,16 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
-	served.networks = [network("solving", { status: "succeeded" })];
+	served.networks = [
+		network("solving", { status: "succeeded", latest_run_status: "succeeded" }),
+	];
 	served.latest = run("first", "succeeded", 1);
 	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Succeeded"]));
 	served.networks = [
 		network("solving", {
 			status: "succeeded",
-			unfinished_run_status: "running",
+			latest_run_status: "running",
 		}),
 	];
 	served.latest = run("second", "running", 0);
@@ -869,7 +1049,7 @@ test("a queued network reads Queued before its run is read", async () => {
 	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(
-			page([network("waiting", { unfinished_run_status: "queued" })]),
+			page([network("waiting", { latest_run_status: "queued" })]),
 		),
 	);
 

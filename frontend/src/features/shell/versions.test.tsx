@@ -23,7 +23,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
-import { holdElsewhere } from "@/test/web-locks";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const TITLES = [
@@ -58,7 +58,7 @@ function capabilities(networkHistory: boolean) {
 		run_measures: capability,
 		network_files: { ...capability, formats: [] },
 		workflow_runs: capability,
-		mcp_server: capability,
+		mcp_server: { ...capability, allows_deletes: false },
 	});
 }
 
@@ -816,4 +816,70 @@ test("a restore refused as stale sends no version_restored", async () => {
 	await dialog.findByRole("alert");
 	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track).not.toHaveBeenCalled();
+});
+
+test.each([/Initial version/, "Open History"])(
+	"picking %s in the badge menu sends breadcrumb_used for the version switcher",
+	async (item) => {
+		// Arrange
+		const track = startUserpilot();
+		await renderWithRouter({ initialLocation: NETWORK });
+		const menu = await openMenu();
+
+		// Act
+		await userEvent.click(await menu.findByRole("menuitem", { name: item }));
+
+		// Assert
+		expect(track.mock.calls).toEqual([
+			["breadcrumb_used", { part: "version_switcher" }],
+		]);
+	},
+);
+
+function writerElsewhere() {
+	const key = "gb/zonal";
+	let letGo = () => {};
+	void anotherTab()
+		.locks.request(
+			`conductor.draft/${key}`,
+			() =>
+				new Promise<void>((resolve) => {
+					letGo = resolve;
+				}),
+		)
+		.catch(() => undefined);
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.onmessage = ({ data }) => {
+		if (data?.kind !== "release" || data.key !== key) return;
+		channel.postMessage({ kind: "releasing", key, id: data.id });
+		channel.postMessage({ kind: "released", key, id: data.id });
+		letGo();
+	};
+	onTestFinished(() => channel.close());
+}
+
+test("Take over in the restore bar sends draft_taken_over from the restore bar", async () => {
+	// Arrange
+	const track = startUserpilot();
+	writerElsewhere();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+	const menu = await openMenu();
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+	await screen.findByRole("button", { name: "Restore this version…" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Take over" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Restore this version…" }),
+		).toBeEnabled(),
+	);
+	expect(
+		track.mock.calls.filter(([event]) => event === "draft_taken_over"),
+	).toEqual([["draft_taken_over", { from: "restore_bar" }]]);
 });

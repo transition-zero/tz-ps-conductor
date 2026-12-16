@@ -70,11 +70,14 @@ from tz_ps_models import (
     Referrer,
     RunMethod,
     StoredVersionInput,
+    TimestepGapsWarning,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnresolvedReference,
+    UnscaledInvestmentWarning,
     VersionId,
     VersionInfo,
+    find_gaps,
     find_total_objective,
     get_series_fields,
     list_dependents,
@@ -122,6 +125,7 @@ from tz_ps_conductor.errors import (
     InvalidComponentAttributesError,
     NetworkNotSavedError,
     NetworkNotSolvedError,
+    SourceNameRefusedError,
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
@@ -253,6 +257,17 @@ def _get_registered(name: str) -> Framework:
         ) from None
 
 
+def _find_network_name_refusal(refusal: ValidationError) -> str | None:
+    # A component has a `name` field too, so the model that refused is checked as well.
+    if refusal.title != NetworkModel.__name__:
+        return None
+    for error in refusal.errors():
+        if error["loc"] == ("name",):
+            cause = error.get("ctx", {}).get("error")
+            return error["msg"] if cause is None else str(cause)
+    return None
+
+
 def _validate_registered_instance(framework: Framework) -> None:
     if _get_registered(framework.name) is not framework:
         raise UnknownFrameworkError(
@@ -316,14 +331,24 @@ class Network:
         cls, framework: Framework | str, network: Any, *, name: str | None = None
     ) -> Network:
         """Import a Network model via a framework, named ``name`` when given, else
-        after the source.
+        after the source. Raises ``SourceNameRefusedError`` when the source's own name is
+        one no network can hold.
 
         A name must be registered. An instance is used as given, registered or not, so the
         network's later edits build generic components and its `framework` raises
         UnknownFrameworkError when the instance is not registered.
         """
         framework = _get_registered(framework) if isinstance(framework, str) else framework
-        inner_model = framework.import_network(network, name=name)
+        try:
+            inner_model = framework.import_network(network, name=name)
+        except ValidationError as refusal:
+            reason = None if name is not None else _find_network_name_refusal(refusal)
+            if reason is None:
+                raise
+            raise SourceNameRefusedError(
+                f"{reason}. The name comes from the network being imported: "
+                "pass `name` to give the network another name."
+            ) from refusal
         remove_refused_constraints(inner_model)
         remove_refused_derived_values(inner_model)
         return cls._build_around(inner_model)
@@ -1387,13 +1412,28 @@ class Network:
 
         Raises TimestepsSliceRefusedError, changing nothing, when a label is not on the
         axis, repeats, or is out of axis order, or when ``keep`` is empty. Warns
-        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one.
+        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds
+        one, UnscaledInvestmentWarning when ``NetworkModel.find_unscaled_investment`` finds
+        one, and TimestepGapsWarning when ``keep`` leaves a gap.
 
         ``Project.slice_timesteps`` cuts a stored network without reading one.
         """
         kept = build_kept_indices(self._model.timesteps, keep)
         if len(kept) == len(self._model.timesteps):
             return
+        kept_weightings = build_kept_snapshot_weightings(self._model.snapshot_weightings, kept)
+        kept_timesteps = tuple(self._model.timesteps[index] for index in kept)
+        # Before the cut, so a warning filter that raises one leaves the network whole.
+        # The copy holds no cut series, which neither search reads.
+        preview: NetworkModel = self._model.model_copy(
+            update={"timesteps": kept_timesteps, "snapshot_weightings": kept_weightings}
+        )
+        if found := preview.find_part_year_investment():
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        if unscaled := preview.find_unscaled_investment(self._model.calculate_money_hours()):
+            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
+        if gaps := find_gaps(kept):
+            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
         kept_indices = np.asarray(kept, dtype=np.intp)
         for component in self._model.components:
             for parameter in component.parameters:
@@ -1403,13 +1443,9 @@ class Network:
                 component.set_parameter(
                     parameter.model_copy(update={"values": values}), check_capability=False
                 )
-        self._model.snapshot_weightings = build_kept_snapshot_weightings(
-            self._model.snapshot_weightings, kept
-        )
-        self._model.timesteps = tuple(self._model.timesteps[index] for index in kept)
+        self._model.snapshot_weightings = kept_weightings
+        self._model.timesteps = kept_timesteps
         self._model.clear_results()
-        if found := self._model.find_part_year_investment():
-            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""

@@ -15,6 +15,7 @@ from tz_ps_models import (
     GroupLook,
     Measure,
     MethodWarning,
+    NetworkMap,
     NetworkModel,
     RunMethod,
     RunWarning,
@@ -42,11 +43,22 @@ from tz_ps_pypsa.method_warnings import list_method_warnings
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
+from tz_ps_pypsa.network_map import NETWORK_MAP
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.presets import VIEW_PRESETS
 from tz_ps_pypsa.run_warnings import build_run_warnings
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 from tz_ps_pypsa.starting_views import read_starting_views
+
+_EXTENDABLE_SWITCHES = ("p_nom_extendable", "s_nom_extendable", "e_nom_extendable")
+
+
+def _is_switched_on(component: ComponentModel, switch: str) -> bool:
+    # set_parameter keeps a constant in the parameter slot and empties the field beside it.
+    parameter = component.find_parameter(switch)
+    if parameter is None:
+        return getattr(component, switch, None) is True
+    return bool(parameter.values[0])
 
 
 class PyPSAFramework(Framework):
@@ -86,6 +98,10 @@ class PyPSAFramework(Framework):
         return {"carrier": GroupLook("Carrier", "color", "nice_name")}
 
     @property
+    def network_map(self) -> NetworkMap:
+        return NETWORK_MAP
+
+    @property
     def guide(self) -> FrameworkGuide:
         return build_pypsa_guide(self.version)
 
@@ -116,6 +132,19 @@ class PyPSAFramework(Framework):
     @property
     def part_year_cost_attribute(self) -> str | None:
         return "overnight_cost"
+
+    @property
+    def unscaled_cost_attribute(self) -> str | None:
+        return "capital_cost"
+
+    @property
+    def supports_chart_filters(self) -> bool:
+        return True
+
+    def is_extendable(self, component: ComponentModel) -> bool:
+        if getattr(component, "active", None) is False:
+            return False
+        return any(_is_switched_on(component, switch) for switch in _EXTENDABLE_SWITCHES)
 
     @property
     def has_curve_start_rule(self) -> bool:

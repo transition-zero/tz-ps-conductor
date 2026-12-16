@@ -10,7 +10,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NoReturn, Protocol, override
@@ -125,9 +125,9 @@ _IMPORT_OUTCOME_ATTEMPTS: Final = 4
 
 _RUN_WORKFLOW_PREFIX: Final = "workflow-run:"
 
-_SCHEDULED_PART_PREFIX: Final = "scheduled-job-part:"
+SCHEDULED_PART_PREFIX: Final = "scheduled-job-part:"
 
-_SCHEDULE_PREFIX: Final = "sched-"
+SCHEDULE_PREFIX: Final = "sched-"
 
 _TRIGGER_MARK: Final = "trigger-"
 
@@ -165,6 +165,18 @@ class JobCompletion(Protocol):
     def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
+class ExecutorMark(Protocol):
+    """Where the process that owns a storage root names its executor for the owner after it.
+
+    An implementer must answer an id only when the process that wrote it has ended, and
+    ended without its own stop: a start discards the beat of that executor, and another
+    process then takes over work that would still run there."""
+
+    def find_unstopped_executor_id(self) -> str | None: ...
+
+    def write_executor_id(self, executor_id: str) -> None: ...
+
+
 @dataclass(frozen=True)
 class DurableRuntime:
     system_database_url: str
@@ -185,6 +197,13 @@ class DurableRuntime:
     submits_the_jobs_due_at_start: bool = True
     """False saves each schedule and submits none of its firings, so a caller that waits on
     one firing submits its own and gets the work rather than a firing that found it done."""
+    executor_mark: ExecutorMark | None = None
+    """``None`` for a process that owns no storage root, such as a notebook. The work of a
+    process that ended without its stop then waits the take-over limit."""
+    stop_the_solves: Callable[[], None] | None = None
+    """Called by the stop once no take-over can start, and before it decides whether the
+    beat goes. It must end each solve this process runs and refuse every later one, because
+    a solve that still runs keeps the beat. ``None`` leaves each solve to keep it."""
 
 
 _lock = threading.Lock()
@@ -270,6 +289,7 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
+    _write_the_executor_to_the_mark(runtime, executor_id)
     # Before the launch, because the launch recovers interrupted workflows at once, and a
     # stop in this process refuses every run until this call.
     _start_the_workflow_runs(runtime)
@@ -289,6 +309,26 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     _take_over_loop.start()
 
 
+def _write_the_executor_to_the_mark(runtime: DurableRuntime, executor_id: str) -> None:
+    """A failure here costs the take-over limit and no more, as a failure to discard a beat
+    at the stop does."""
+    mark = runtime.executor_mark
+    if mark is None:
+        return
+    try:
+        unstopped = mark.find_unstopped_executor_id()
+        if unstopped is not None:
+            logger.warning(
+                "executor %r ended without its stop, so its beat goes and this process "
+                "takes its work over at once",
+                unstopped,
+            )
+            _discard_the_beat(runtime, unstopped)
+        mark.write_executor_id(executor_id)
+    except Exception:
+        logger.exception("could not write executor %r to the mark", executor_id)
+
+
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
     # A new queue goes here too, or no process takes its work.
     queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, build_run_queue_name(executor_id)]
@@ -305,6 +345,8 @@ def stop_durable_runtime() -> None:
         if _runtime is None:
             return
         _stop_take_over()
+        if _runtime.stop_the_solves is not None:
+            _runtime.stop_the_solves()
         _stop_the_work_of_this_process(_runtime, _dbos)
         _dbos = None
         _runtime = None
@@ -810,7 +852,7 @@ def _submit_part_of_scheduled_job(job_name: str, scheduled_at: datetime, part: i
 def _build_scheduled_part_workflow_id(job_name: str, scheduled_at: datetime, part: int) -> str:
     """The firing and the part, so a part submitted again after a recovery is the workflow
     DBOS already holds and runs once."""
-    return f"{_SCHEDULED_PART_PREFIX}{job_name}:{scheduled_at.isoformat()}:{part}"
+    return f"{SCHEDULED_PART_PREFIX}{job_name}:{scheduled_at.isoformat()}:{part}"
 
 
 @DBOS.step()
@@ -843,7 +885,7 @@ def _is_a_later_firing(workflow_id: str, job_name: str, scheduled_at: datetime) 
 def _read_firing_time(workflow_id: str, job_name: str) -> datetime | None:
     """DBOS names a cron firing ``sched-<job>-<time>`` and a start-up firing
     ``sched-<job>-trigger-<time>``, and an id of another shape names no firing time."""
-    prefix = f"{_SCHEDULE_PREFIX}{job_name}-"
+    prefix = f"{SCHEDULE_PREFIX}{job_name}-"
     if not workflow_id.startswith(prefix):
         return None
     stamp = workflow_id.removeprefix(prefix).removeprefix(_TRIGGER_MARK)

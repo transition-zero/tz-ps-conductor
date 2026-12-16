@@ -45,6 +45,8 @@ import { useMapLayout } from "@/features/map/use-map-layout";
 import { useMapPointer } from "@/features/map/use-map-pointer";
 import { useMapTable } from "@/features/map/use-map-table";
 import { fitPadding, holdsKey } from "@/features/map/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { cn } from "@/lib/utils";
 import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 
@@ -64,6 +66,7 @@ export function MapView({
 	selected,
 	onSelect,
 	onRefreshRetry,
+	empty = false,
 }: {
 	network: Network;
 	keys: MapKeys;
@@ -77,6 +80,8 @@ export function MapView({
 	onSelect: (selected: string | undefined) => void;
 	// Set while a failed read of a newer map leaves this one drawn.
 	onRefreshRetry?: () => void;
+	// A network with no buses opens with its table, where they are added.
+	empty?: boolean;
 }) {
 	const { t } = useLingui();
 	const [basemap, setBasemap] = useState({
@@ -92,11 +97,15 @@ export function MapView({
 	const enterFull = () => {
 		setFull(true);
 		section.current?.focus();
+		track("full_view_toggled", { open: "yes", where: "map", via: "button" });
 	};
-	const exitFull = () => {
+	const exitFull = (via: UsageEvents["full_view_toggled"]["via"]) => {
 		setFull(false);
 		trigger.current?.focus();
+		track("full_view_toggled", { open: "no", where: "map", via });
 	};
+	const toggleTable = (open: boolean) =>
+		track("panel_toggled", { panel: "map_table", open: open ? "yes" : "no" });
 	const map = useRef<MapRef | null>(null);
 	// Set by the Split toggle; the pane has its new height only at the map's next resize.
 	const refit = useRef(false);
@@ -112,6 +121,17 @@ export function MapView({
 		name: keys.keyOf(drawn.type, drawn.name),
 	});
 	const split = useMapLayout((state) => state.split);
+	// Only as the view opens, so Close still closes the table.
+	const opensSplit = useRef(empty);
+	useEffect(() => {
+		if (opensSplit.current) useMapLayout.setState({ split: true });
+	}, []);
+	// A refresh that leaves nothing on the map closes what was inspected on it, unless
+	// the inspector holds input, which waits to be discarded.
+	useEffect(() => {
+		const inspector = useInspector.getState();
+		if (empty && !inspector.unsaved) inspector.close();
+	}, [empty]);
 	const type = useMapTable((state) => state.type);
 	const { bus, counts, members, flies, filterFade, setFilter } = useBusFilter(
 		network,
@@ -160,7 +180,11 @@ export function MapView({
 		/>
 	);
 	const showType = (next: MapType) => {
-		useMapTable.setState({ type: next, reveal: null });
+		useMapTable.setState(({ type }) => ({
+			type: next,
+			reveal: null,
+			...(next !== type && { filters: null }),
+		}));
 		useMapLayout.setState({ split: true });
 	};
 	// A fly the prompt holds runs on the map drawn when it is confirmed.
@@ -225,8 +249,12 @@ export function MapView({
 			picked={selection?.type === type ? selection.name : null}
 			container={section}
 			onType={showType}
-			onOpen={() => useMapLayout.setState({ split: true })}
+			onOpen={() => {
+				toggleTable(true);
+				useMapLayout.setState({ split: true });
+			}}
 			onClose={() => {
+				toggleTable(false);
 				section.current?.focus();
 				useMapLayout.setState({ split: false });
 			}}
@@ -333,6 +361,7 @@ export function MapView({
 								pick(next);
 								setFilter(next.name);
 								useMapLayout.setState({ split: true });
+								track("map_filtered");
 							}),
 						onSelect: (hit) =>
 							useInspector.getState().guard(() => {
@@ -352,7 +381,7 @@ export function MapView({
 				trigger={trigger}
 				container={section}
 				onHiddenChange={setKindsOff}
-				onFull={full ? exitFull : enterFull}
+				onFull={full ? () => exitFull("button") : enterFull}
 				onSplit={() => {
 					refit.current = true;
 				}}

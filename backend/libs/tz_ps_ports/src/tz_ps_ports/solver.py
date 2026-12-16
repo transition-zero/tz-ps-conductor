@@ -13,6 +13,11 @@ from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 
 
+def _read_nothing_held() -> int:
+    """The held memory of a process no limit applies to."""
+    return 0
+
+
 @dataclass(frozen=True)
 class SolveLimits:
     """How much memory a solve may use on this machine, and where it puts what does not
@@ -26,12 +31,17 @@ class SolveLimits:
     memory_limit_bytes: int
     spill_directory: Path
     solve_memory_limit_bytes: int | None = None
-    """What the whole solve process may use, ``None`` for no limit. A solver compares its
-    size estimate with it."""
+    """What the whole process may use, ``None`` for no limit. A solver compares its size
+    estimate with it."""
 
     visible_memory_bytes: int | None = None
     """The memory of the machine, or of its container. A solver with no limit compares its
     size estimate with it."""
+
+    read_held_memory_bytes: Callable[[], int] = field(default=_read_nothing_held)
+    """What the process holds already, above what it held when its limit applied. A solver
+    that works in parts takes it off the budget of each part. The process that applies the
+    limit owns the reader, so a process with no limit answers nothing held."""
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0
@@ -270,6 +280,9 @@ class Solver(Protocol):
 
         Raise ``TransientSolveError(detail)`` when the failure is environmental and a
         retry may succeed. Anything else is treated as permanent.
+
+        A solver that runs the solve elsewhere raises ``SolveStoppedError`` when the stop
+        of this process ends it. A caller must let it pass, and record no outcome for it.
         """
         ...
 

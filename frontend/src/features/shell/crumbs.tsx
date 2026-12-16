@@ -18,7 +18,7 @@ import {
 	type RefObject,
 	useState,
 } from "react";
-import { takeOverDraft } from "@/features/drafts/draft-lock";
+import { takeOver } from "@/features/drafts/take-over";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -30,6 +30,8 @@ import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNameBeingSaved } from "@/features/networks/use-name-being-saved";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -59,6 +61,10 @@ import {
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 
+type CrumbPart = UsageEvents["breadcrumb_used"]["part"];
+
+const used = (part: CrumbPart) => () => track("breadcrumb_used", { part });
+
 type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
@@ -68,6 +74,7 @@ type FooterItem = {
 
 function Switcher({
 	id,
+	part,
 	trigger,
 	label,
 	className,
@@ -81,6 +88,7 @@ function Switcher({
 	container,
 }: {
 	id?: string;
+	part: CrumbPart;
 	trigger: ReactNode;
 	label: string;
 	title?: string;
@@ -149,7 +157,12 @@ function Switcher({
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
 								) : link ? (
-									<DropdownMenuItem key={label} label={label} render={link}>
+									<DropdownMenuItem
+										key={label}
+										label={label}
+										render={link}
+										onClick={used(part)}
+									>
 										<Icon />
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
@@ -229,6 +242,7 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 				<DropdownMenuItem
 					key={name}
 					render={<Link to="/projects/$project" params={{ project: name }} />}
+					onClick={used("project_switcher")}
 				>
 					<span className="min-w-0 flex-1 truncate">{name}</span>
 					{name === project && <CheckIcon />}
@@ -259,6 +273,7 @@ export function ProjectCrumb({
 					to="/projects/$project"
 					params={{ project }}
 					title={project}
+					onClick={used("project")}
 					className={cn(QUIET_CRUMB, "text-foreground-secondary")}
 				>
 					<span className="truncate">{project}</span>
@@ -269,6 +284,7 @@ export function ProjectCrumb({
 	return (
 		<>
 			<Switcher
+				part="project_switcher"
 				label={t`Project ${project}, switch project`}
 				container={container}
 				className="ms-1 max-w-60"
@@ -334,6 +350,7 @@ function NetworkList({
 				<DropdownMenuItem
 					key={network.name}
 					render={<Link {...placeLink(project, network.name, null, place)} />}
+					onClick={used("network_switcher")}
 				>
 					<span className="min-w-0 flex-1 truncate">{network.name}</span>
 					{network.name === current && <CheckIcon />}
@@ -365,6 +382,7 @@ export function NetworkCrumb({
 				to="/projects/$project/networks/$name"
 				params={{ project, name: inUrl }}
 				title={name}
+				onClick={used("network")}
 				className={cn(QUIET_CRUMB, "font-medium text-foreground")}
 			>
 				<span className="truncate">{name}</span>
@@ -373,6 +391,7 @@ export function NetworkCrumb({
 	return (
 		<>
 			<Switcher
+				part="network_switcher"
 				label={t`Network ${name}, switch network`}
 				title={name}
 				container={container}
@@ -421,7 +440,7 @@ function VersionItem({
 	const { title } = version;
 	return (
 		<div className="group/row relative w-0 min-w-full">
-			<DropdownMenuItem render={link}>
+			<DropdownMenuItem render={link} onClick={used("version_switcher")}>
 				<span className="w-7 shrink-0 text-sm font-medium text-foreground-secondary tabular-nums">
 					{t`v${number}`}
 				</span>
@@ -475,7 +494,7 @@ function VersionList({
 	const changesOf = (version: NetworkVersion) => {
 		const pair = changesPair(data.items, version.version_id);
 		return pair === null ? undefined : (
-			<Link {...changesLink(project, name, pair)} />
+			<Link {...changesLink(project, name, pair, "breadcrumb")} />
 		);
 	};
 	return (
@@ -584,7 +603,7 @@ function DraftBlock({
 				<div className="flex items-center gap-1 ps-4.5">
 					{reads && (
 						<DropdownMenuItem
-							onClick={() => void takeOverDraft(project, name)}
+							onClick={() => void takeOver(project, name, "version_switcher")}
 							className="h-8 w-auto border bg-card px-2.5"
 						>
 							{t`Take over`}
@@ -700,6 +719,7 @@ export function VersionBadge({
 	return (
 		<Switcher
 			id={VERSION_CHIP_ID}
+			part="version_switcher"
 			// Starts with the chip's text, so a voice command naming what it shows reaches it.
 			label={
 				locked
@@ -771,6 +791,7 @@ export function VersionBadge({
 										to="/projects/$project/networks/$name/versions"
 										params={{ project, name }}
 										search={readOnly ? { version: readOnly.version_id } : {}}
+										state={{ compareFrom: "breadcrumb" }}
 									/>
 								),
 							},

@@ -25,11 +25,11 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import WarehouseKind
+from tz_ps_models.series_table import SeriesItem
 from tz_ps_testing.paths import REPOSITORY
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persistence
-from tz_ps_conductor.series_patch import SeriesItem
 
 pytestmark = [
     pytest.mark.last_release_data,

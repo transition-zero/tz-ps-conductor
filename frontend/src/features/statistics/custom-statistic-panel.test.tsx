@@ -44,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const WIND_SHARE: DerivedValue = {
 	name: "Wind share",
@@ -483,7 +484,12 @@ function capabilities({ history = true, runValues = true } = {}) {
 				formats: [],
 			},
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 }
@@ -575,6 +581,49 @@ test("a valid statistic saves with If-Match and the whole new list, closes, and 
 			builtIn.getAllByRole("listitem").map((item) => item.textContent),
 		).toContain("Supply4,000MWh"),
 	);
+});
+
+const statisticEvents = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => String(event).startsWith("custom_"));
+
+test("a saved statistic sends custom_statistic_saved", async () => {
+	// Arrange
+	const track = startUserpilot();
+	setUp();
+	await openTab();
+	const dialog = await addFromTab();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() =>
+		expect(statisticEvents(track)).toEqual([["custom_statistic_saved"]]),
+	);
+});
+
+test("a refused save sends no custom_statistic_saved", async () => {
+	// Arrange
+	const track = startUserpilot();
+	setUp({
+		refuseWrite: () =>
+			problem(412, "/problems/precondition-failed", "Changed."),
+	});
+	await openTab();
+	const dialog = await addFromTab();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("zonal changed since you opened it."),
+	).toBeVisible();
+	expect(statisticEvents(track)).toEqual([]);
 });
 
 test("a valid statistic saved from the tab shows there with its value", async () => {
@@ -2244,6 +2293,24 @@ test("confirming Delete saves the list without the statistic with If-Match, remo
 	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
+test("a confirmed Delete sends custom_statistic_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	setUp({ derived: TWO });
+	await openTab();
+	await choose("Wind share", "Delete");
+
+	// Act
+	await userEvent.click(
+		within(await confirm()).getByRole("button", { name: "Delete" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(statisticEvents(track)).toEqual([["custom_statistic_deleted"]]),
+	);
+});
+
 test("a statistic deleted from the tab is gone from the tab", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
@@ -3642,11 +3709,20 @@ test("a network deleted while the delete confirm is open closes it and says so",
 		refuseWrite: () =>
 			problem(412, "/problems/precondition-failed", "Changed."),
 	});
-	await openTab();
+	const { queryClient } = await openTab();
 	await choose("Wind share", "Delete");
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await within(dialog).findByText("zonal changed since you opened it.");
+	// Reload must start its own read after the network disappears.
+	await waitFor(() =>
+		expect(
+			queryClient.isFetching({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+				exact: true,
+			}),
+		).toBe(0),
+	);
 	server.use(
 		getGetNetworkMockHandler(() => {
 			throw problem(404, "/problems/network-not-found", "No network zonal.");

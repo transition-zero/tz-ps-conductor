@@ -52,8 +52,8 @@ def build_summary_page(
     limit: int,
     offset: int,
 ) -> NetworkSummaryPage:
-    needle = normalise_name_case(search)
-    found = (summary for summary in summaries if needle in normalise_name_case(summary.key.name))
+    needle = search.casefold()
+    found = (summary for summary in summaries if needle in summary.key.name.casefold())
     ordered = list_summaries_in_order(found, order)
     return NetworkSummaryPage(items=tuple(ordered[offset : offset + limit]), total=len(ordered))
 

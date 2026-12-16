@@ -38,7 +38,7 @@ from tz_ps_models.expressions import AttributeFacts, AttributeKind, ExpressionPr
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
-from tz_ps_solver_support import write_run_values
+from tz_ps_solver_support import open_connection, open_run_value_parts, write_run_values
 from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.solved_handover import write_solved_handover
 from tz_ps_testing.stub_framework import StubFramework
@@ -236,7 +236,12 @@ class _WritingSolver:
             ],
             columns=list(RUN_VALUES_COLUMNS),
         )
-        write_run_values(handover, frame, sorted({row[0] for row in self._rows}), None)
+        with (
+            open_connection(handover, None) as connection,
+            open_run_value_parts(connection, None) as parts,
+        ):
+            parts.write_part(frame)
+            write_run_values(handover, parts, sorted({row[0] for row in self._rows}))
         return handover
 
 

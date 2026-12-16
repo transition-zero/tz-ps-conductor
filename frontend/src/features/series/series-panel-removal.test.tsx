@@ -43,6 +43,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -249,8 +250,27 @@ test("several files dropped over the open panel go to the network drop, as befor
 	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
 });
 
+const removals = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "series_removed");
+
+test("a confirmed Remove sends series_removed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await removeSeries();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Remove series" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(removals(track)).toEqual([["series_removed", { count: 1 }]]),
+	);
+});
+
 test("a refused Remove says so in a toast", async () => {
 	// Arrange
+	const track = startUserpilot();
 	const { user, dialog } = await removeSeries();
 	refuseIndexedDbWrites();
 
@@ -263,6 +283,7 @@ test("a refused Remove says so in a toast", async () => {
 			"The series was not removed: it was not saved to your draft.",
 		),
 	).toBeVisible();
+	expect(removals(track)).toEqual([]);
 });
 
 test("an output's panel offers no Remove and takes no drop", async () => {

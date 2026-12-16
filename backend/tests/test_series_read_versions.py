@@ -139,3 +139,27 @@ def test_the_index_is_filtered_by_the_framework_of_the_version_it_lists(
     # Assert
     assert index.record.version.version_id == written.version_id
     assert [held.identity.identifier for held in index.series] == ["Load.demand.p_set"]
+
+
+def test_a_value_comparison_of_a_type_only_one_versions_framework_declares_finds_none(
+    renaming_framework: None,
+) -> None:
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    warehouse.networks.add(_build_network(tz_ps_pypsa.FRAMEWORK_NAME), "create network")
+    body = json.dumps({"loads": {"p_set": {"demand": [1.0, 2.0]}}}).encode("utf-8")
+    owner = Project.get("acme")
+    written = owner.write_series("baseline", [body], title="update series").version
+    changed = warehouse.networks.update(
+        NetworkKey(project="acme", name="baseline"),
+        _build_network(_RENAMING_FRAMEWORK),
+        "change framework",
+    )
+    compared = owner.compare_versions("baseline", written.version_id, changed.version_id)
+
+    # Act
+    differences = owner.read_series_value_differences(compared, url_tokens=("demands",))
+
+    # Assert
+    assert differences == ()

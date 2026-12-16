@@ -17,6 +17,7 @@ import {
 	type DataGridHandle,
 } from "@/components/data-grid";
 import { FieldHelp } from "@/features/forms/field-help";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import { seriesHeader } from "@/features/series/csv";
 import { MeasureSeriesCard } from "@/features/statistics/measure-series-card";
 import {
@@ -274,6 +275,7 @@ export function BuiltInTable({
 					<SeriesOpenContext value={onSeriesOpen}>
 						<div className={cn("flex flex-col", className)}>
 							<DataGrid
+								onUsage={trackGrid("statistics")}
 								ref={ref}
 								aria-label={t`Built-in statistics`}
 								look="sheet"

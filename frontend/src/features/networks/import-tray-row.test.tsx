@@ -164,7 +164,9 @@ test("Cancel cancels the import, drops it from the tray and sends network_import
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
-	expect(track).toHaveBeenCalledTimes(1);
+	expect(
+		track.mock.calls.filter(([event]) => event === "network_imported"),
+	).toHaveLength(1);
 	expect(track).toHaveBeenCalledWith("network_imported", {
 		framework: "calliope",
 		outcome: "cancelled",
@@ -719,7 +721,7 @@ test("Try another file reopens the dialog with the name and project, and keeps t
 			network_history: available,
 			run_measures: available,
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },
-			mcp_server: available,
+			mcp_server: { ...available, allows_deletes: false },
 			network_files: {
 				...available,
 				formats: [
@@ -816,7 +818,9 @@ test("Import as refused by the server sends network_imported as failed with the 
 
 	// Assert
 	await screen.findByText("Storage is down.");
-	expect(track).toHaveBeenCalledTimes(1);
+	expect(
+		track.mock.calls.filter(([event]) => event === "network_imported"),
+	).toHaveLength(1);
 	expect(track).toHaveBeenCalledWith("network_imported", {
 		framework: "pypsa",
 		outcome: "failed",

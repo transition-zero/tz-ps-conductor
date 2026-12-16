@@ -30,6 +30,7 @@ import {
 import { VersionPanel } from "@/features/history/version-panel";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRestoreVersion } from "@/features/networks/use-restore-version";
+import type { UsageEvents } from "@/features/product-tips/events";
 import { isApiNotFound } from "@/lib/errors";
 
 declare module "@tanstack/react-router" {
@@ -37,6 +38,7 @@ declare module "@tanstack/react-router" {
 		historyChecked?: boolean;
 		canGoBack?: boolean;
 		pickOrder?: string[];
+		compareFrom?: UsageEvents["versions_compared"]["from"];
 	}
 }
 
@@ -78,7 +80,11 @@ export function HistoryPage({
 		...order.filter((id) => live.includes(id)),
 	];
 
-	const show = (next: Pair, pickOrder?: string[]) =>
+	const show = (
+		next: Pair,
+		pickOrder?: string[],
+		compareFrom?: "version_history" | "draft_row",
+	) =>
 		navigate({
 			to: "/projects/$project/networks/$name/versions",
 			params: { project, name },
@@ -88,6 +94,7 @@ export function HistoryPage({
 			state: (previous) => ({
 				...previous,
 				historyChecked: true,
+				compareFrom,
 				...(pickOrder === undefined ? {} : { pickOrder }),
 			}),
 		});
@@ -99,10 +106,14 @@ export function HistoryPage({
 
 	const choose = (next: Pair, id: string) => {
 		const kept = [next.from, next.to];
-		void show(next, [
-			...aged.filter((each) => each !== id && kept.includes(each)),
-			...(kept.includes(id) ? [id] : []),
-		]);
+		void show(
+			next,
+			[
+				...aged.filter((each) => each !== id && kept.includes(each)),
+				...(kept.includes(id) ? [id] : []),
+			],
+			id === DRAFT_PICK ? "draft_row" : "version_history",
+		);
 	};
 	const { rows } = buildHistory(items ?? [], current);
 	const steps = [

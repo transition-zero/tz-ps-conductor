@@ -11,6 +11,7 @@ import {
 } from "@/features/drafts/series-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
+import { track } from "@/features/product-tips/track";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import type { CsvRead } from "@/lib/csv";
 import { shownNumber } from "@/lib/format-number";
@@ -192,6 +193,12 @@ function LoadSeriesContent({
 				createId,
 			);
 			if (outcome === "stored") {
+				track("series_edited", {
+					via: "load_file",
+					component_type: address.type,
+					attribute,
+					cells: column.values.length,
+				});
 				onDone();
 				return;
 			}

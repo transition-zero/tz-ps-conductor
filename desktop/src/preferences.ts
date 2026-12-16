@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Rectangle } from "electron";
+import { isStartStage, type StartStage } from "./product-tips.ts";
 import {
 	channelOf,
 	isUpdateChannel,
@@ -15,6 +16,7 @@ interface Stored {
 	welcomeShown?: boolean;
 	refusedUpdates?: string[];
 	mainWindow?: Rectangle;
+	lastStartFailure?: StartStage;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -73,6 +75,15 @@ export class Preferences {
 		this.#write({ mainWindow });
 	}
 
+	/** Set when the app gave up starting, until a start succeeds. */
+	get lastStartFailure(): StartStage | undefined {
+		return this.#stored.lastStartFailure;
+	}
+
+	set lastStartFailure(lastStartFailure: StartStage | undefined) {
+		this.#write({ lastStartFailure });
+	}
+
 	get refusedUpdates(): readonly string[] {
 		return this.#stored.refusedUpdates ?? [];
 	}
@@ -114,6 +125,9 @@ function read(file: string): Stored {
 		value.refusedUpdates.every((refused) => typeof refused === "string")
 	) {
 		stored.refusedUpdates = value.refusedUpdates;
+	}
+	if (isStartStage(value.lastStartFailure)) {
+		stored.lastStartFailure = value.lastStartFailure;
 	}
 	const window = value.mainWindow as Record<string, unknown> | undefined;
 	if (

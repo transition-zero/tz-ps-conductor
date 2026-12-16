@@ -28,6 +28,7 @@ from tz_ps_expressions import (
     Number,
     Operation,
     Operator,
+    build_window_text,
     is_one_name,
 )
 from tz_ps_models.expressions import (
@@ -121,6 +122,11 @@ class MathsBuilder:
     def _build_call(self, node: Call) -> CompiledSide:
         if node.function == "total_timestep_weight":
             return CompiledSide(_HOURS)
+        if node.window is not None:
+            raise self.build_error(
+                f"uses `over={build_window_text(node.window)}`, and Calliope cannot build a "
+                "window yet"
+            )
         if node.function not in ("sum", "mean") or len(node.arguments) != 1:
             raise self.build_error("does not resolve on Calliope")
         argument = self.build(node.arguments[0])

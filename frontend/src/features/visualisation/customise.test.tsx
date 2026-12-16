@@ -42,12 +42,7 @@ import {
 import type { DashboardList } from "@/features/visualisation/dashboards";
 import type { Card, Dashboard } from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
-import {
-	ALL_ON_ONE,
-	DEFAULT_CARDS,
-	dashboardsServer,
-	presetCard,
-} from "@/test/dashboards";
+import { DEFAULT_CARDS, dashboardsServer, presetCard } from "@/test/dashboards";
 import {
 	act,
 	cleanup,
@@ -311,6 +306,23 @@ async function selectOptions(popover: HTMLElement, label: string) {
 	return options.map((option) => option.textContent);
 }
 
+// Only the presets these tests open: every card on the page is drawn and queried, and
+// a page of all of them takes seconds to render on a loaded CI runner.
+const SHOWN = DEFAULT_CARDS.filter(({ id }) =>
+	[
+		"dispatch",
+		"curtailment",
+		"emissions",
+		"installed-capacity",
+		"capacity-by-bus",
+		"availability",
+		"line-capacity",
+		"marginal-cost",
+		"capital-cost",
+		"input-investment-cost",
+	].includes(id),
+);
+
 function withCards(cards: Card[]) {
 	dashboards = dashboardsServer([{ id: "default", name: "Overview", cards }]);
 	server.use(...dashboards.handlers);
@@ -321,9 +333,7 @@ const changedPreset = (id: string, change: Partial<ChartSettings>) =>
 
 function withChanged(id: string, change: Partial<ChartSettings>) {
 	withCards(
-		DEFAULT_CARDS.map((each) =>
-			each.id === id ? changedPreset(id, change) : each,
-		),
+		SHOWN.map((each) => (each.id === id ? changedPreset(id, change) : each)),
 	);
 }
 
@@ -342,7 +352,9 @@ async function expectSaved(expected: object) {
 }
 
 beforeEach(() => {
-	dashboards = dashboardsServer(ALL_ON_ONE);
+	dashboards = dashboardsServer([
+		{ id: "default", name: "Overview", cards: [...SHOWN] },
+	]);
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -1014,7 +1026,12 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 				formats: [],
 			},
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 	respond = (body) => ({
@@ -1674,7 +1691,12 @@ test("a built-in worked out from stored measures is not offered where the server
 				formats: [],
 			},
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2995,6 +3017,32 @@ test("changing a row's attribute empties its values, and Remove takes the row aw
 
 	// Assert
 	expect(within(drawer).queryByText("Choose buses…")).toBeNull();
+});
+
+test("an empty filter on a reference asks for its type's plural, not its own name's", async () => {
+	// Arrange
+	addField(
+		"generators",
+		field("bus0", "From bus", {
+			value_type: "string",
+			references: {
+				kind: "component",
+				component_types: ["Bus"],
+				type_from_field: null,
+				component_type: null,
+				strength: null,
+				also_catalogue: false,
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+
+	// Act
+	await addFilter(drawer, /^From bus bus0/);
+
+	// Assert
+	expect(await within(drawer).findByText("Choose buses…")).toBeTruthy();
 });
 
 test("a yes/no row is a Yes | No toggle, sent in the route's own spelling", async () => {
@@ -4564,7 +4612,10 @@ test("in full view Clear filters gives the focus to the card's first button", as
 	// Assert
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
-			within(full).getByRole("button", { name: "Export" }),
+			within(full).getByRole("button", {
+				name: /^Customise/,
+				expanded: false,
+			}),
 		),
 	);
 });

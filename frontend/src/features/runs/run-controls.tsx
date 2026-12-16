@@ -8,6 +8,8 @@ import { writesNetwork } from "@/features/drafts/draft-lock";
 import { readDraftRecord } from "@/features/drafts/store";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolveDialog } from "@/features/runs/solve-dialog";
@@ -26,6 +28,9 @@ import { Button, buttonVariants } from "@/ui/button";
 import { CustomSavePlay, PlayIcon, SaveIcon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+
+type RunStatus = NonNullable<UsageEvents["panel_toggled"]["run_status"]>;
+const LOG_STATUSES = new Set<string>(["running", "succeeded", "failed"]);
 
 export function RunControls({
 	project,
@@ -52,7 +57,17 @@ export function RunControls({
 	const holdPill = (element: HTMLElement | null) => {
 		pill.current = element;
 	};
+	const toggled = (shown: Run, open: boolean, fromPill = false) =>
+		track("panel_toggled", {
+			panel: "solve_log",
+			open: open ? "yes" : "no",
+			...(fromPill && { from: "status_pill" }),
+			...(LOG_STATUSES.has(shown.status) && {
+				run_status: shown.status as RunStatus,
+			}),
+		});
 	const closeLogs = () => {
+		if (logsRun) toggled(logsRun, false);
 		setLogsFor(null);
 		pill.current?.focus();
 	};
@@ -94,7 +109,11 @@ export function RunControls({
 								? t`Hide the solver log`
 								: t`Show the solver log`
 						}
-						onClick={() => setLogsFor(logsFor?.id === run.id ? null : run)}
+						onClick={() => {
+							const open = logsFor?.id !== run.id;
+							toggled(run, open, true);
+							setLogsFor(open ? run : null);
+						}}
 					>
 						<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
 						<RunStatusLabel run={run} objective />

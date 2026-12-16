@@ -17,6 +17,7 @@ import {
 } from "@/features/constraints/constraint-results";
 import { GlobalConstraintFigure } from "@/features/constraints/global-constraint-figure";
 import type { DraftRow } from "@/features/drafts/draft";
+import { trackGrid } from "@/features/product-tips/grid-usage";
 import { track } from "@/features/product-tips/track";
 import { saveFile } from "@/lib/save-file";
 import { Download } from "@/ui/icons";
@@ -140,6 +141,7 @@ export function ConstraintCellsPanel({
 				}
 			/>
 			<DataGrid<CellRow>
+				onUsage={trackGrid("constraint_cells")}
 				aria-label={t`Cells of ${name}`}
 				look="sheet"
 				framed={false}
