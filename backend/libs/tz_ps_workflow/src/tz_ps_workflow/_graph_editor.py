@@ -336,8 +336,9 @@ class GraphEditor:
 
     def _update_function(self, operation: UpdateFunction) -> None:
         before = get_function_named(self.graph, operation.name)
+        notes = self.notes
         change = build_function_change(
-            self.graph, operation, self.notes.definitions, self.notes.bridges
+            self.graph, operation, notes.definitions, notes.bridges, notes.unstated_inputs
         )
         self._update_definitions(change)
         self.notes.update_pin_slots(change.names, before, change.graph)

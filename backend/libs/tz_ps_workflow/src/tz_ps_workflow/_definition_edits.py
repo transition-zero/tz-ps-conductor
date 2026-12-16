@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from typing import cast
 
@@ -76,7 +76,11 @@ def build_variables_change(
 
 
 def build_function_change(
-    graph: WorkflowGraph, operation: UpdateFunction, history: NameHistory, bridges: Bridges
+    graph: WorkflowGraph,
+    operation: UpdateFunction,
+    history: NameHistory,
+    bridges: Bridges,
+    unstated_inputs: Set[str],
 ) -> DefinitionChange:
     function = get_function_named(graph, operation.name)
     name = function.name if operation.new_name is None else operation.new_name
@@ -113,16 +117,21 @@ def build_function_change(
         if renames.get(parameter, parameter) is None and not isinstance(value, Reference)
     )
     return _build_change_with_moved_inputs(
-        graph, bridges, function, DefinitionChange(changed, names, dropped)
+        graph, bridges, unstated_inputs, function, DefinitionChange(changed, names, dropped)
     )
 
 
 def _build_change_with_moved_inputs(
-    before: WorkflowGraph, bridges: Bridges, function: FunctionDefinition, change: DefinitionChange
+    before: WorkflowGraph,
+    bridges: Bridges,
+    unstated_inputs: Set[str],
+    function: FunctionDefinition,
+    change: DefinitionChange,
 ) -> DefinitionChange:
     """Where the parameter that took each call's input is gone or is no longer first, the input
     goes with it or becomes its argument, so it never reaches the parameter now first. An input
-    that a call reads by position is the one that ``before`` and its bridges give it."""
+    that a call reads by position is the one that ``before`` and its bridges give it, except
+    that of ``unstated_inputs``, which no operation asked for."""
     graph, names = change.graph, change.names
     name = names.functions.get(function.name) or function.name
     taken = find_call_input_parameter(function)
@@ -138,7 +147,8 @@ def _build_change_with_moved_inputs(
         is_flowing = is_read_by_position(before, call)
         given = None if is_by_position(call.input) else call.input
         if is_flowing:
-            flow = find_flow(before, bridges, call.step_id)
+            is_stated = call.step_id not in unstated_inputs
+            flow = find_flow(before, bridges, call.step_id) if is_stated else None
             given = flow if isinstance(flow, Reference) else None
         moved = cast(CallStep, get_step(graph, call.step_id))
         entry = None if moved_to is None or given is None else (moved_to, given)
