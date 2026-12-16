@@ -275,7 +275,8 @@ def is_secure_endpoint(url: str) -> bool:
         parsed.port  # noqa: B018  Raises for a port that is not a number in 0 to 65535.
     except ValueError:
         return False
-    if parsed.scheme != "https" or not parsed.netloc:
+    # The hostname, not the authority: "https://:443" carries a port and no host to reach.
+    if parsed.scheme != "https" or not parsed.hostname:
         return False
     # A query or a fragment would come before the appended lookup path.
     return not parsed.query and not parsed.fragment

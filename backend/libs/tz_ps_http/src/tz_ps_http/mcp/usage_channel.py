@@ -139,8 +139,13 @@ def _build_longpoll_url(endpoint: str) -> str:
     """The lookup answers the WebSocket address of an older ingest version. The transport
     here is Phoenix's plain-HTTP one, so no dependency carries a socket."""
     without_transport = endpoint.removesuffix("/websocket")
-    parsed = urllib.parse.urlsplit(without_transport.replace("/v0/", "/v1/"))
-    if parsed.scheme not in {"ws", "wss"} or not parsed.netloc:
+    try:
+        parsed = urllib.parse.urlsplit(without_transport.replace("/v0/", "/v1/"))
+        parsed.port  # noqa: B018  Raises for a port that is not a number in 0 to 65535.
+    except ValueError:
+        # Refused here, so the address is never cached and the next event looks it up again.
+        raise UsageChannelError from None
+    if parsed.scheme not in {"ws", "wss"} or not parsed.hostname:
         raise UsageChannelError
     return urllib.parse.urlunsplit(("https", parsed.netloc, f"{parsed.path}/longpoll", "", ""))
 

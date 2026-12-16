@@ -456,7 +456,13 @@ def test_every_field_of_an_event_is_an_enum_a_bool_or_a_bounded_number() -> None
             if is_closed or annotation is bool:
                 continue
             assert annotation is int, f"{name} is {annotation}"
-            assert field.metadata, f"{name} is an unbounded number"
+            bounds = {
+                bound
+                for constraint in field.metadata
+                for bound in ("ge", "le")
+                if hasattr(constraint, bound)
+            }
+            assert bounds == {"ge", "le"}, f"{name} is bounded by {bounds or 'nothing'}"
 
 
 def test_the_tool_name_takes_only_a_registered_tool() -> None:
@@ -1016,6 +1022,32 @@ def test_the_lookup_answers_the_longpoll_address() -> None:
     assert ingest.requests[0].path == f"{LOOKUP_PATH}{_APP_TOKEN}"
 
 
+@pytest.mark.parametrize(
+    "endpoint",
+    ["wss://analytex.example:invalid/v0/events/websocket", "wss://:443/v0/events/websocket"],
+)
+def test_an_endpoint_the_channel_cannot_reach_is_looked_up_again(endpoint: str) -> None:
+    """An endpoint refused after the address was built would be cached, and every later event
+    of the process would then fail without asking the lookup again."""
+    # Arrange
+    with _FakeIngest(endpoint=endpoint) as ingest:
+        channel = UsageChannel(
+            ChannelSettings(
+                lookup_url=ingest.url,
+                app_token=_APP_TOKEN,
+                user_id=f"{USER_ID_PREFIX}-{'0' * 32}",
+                page=SERVER_PAGE,
+            )
+        )
+
+        # Act / Assert
+        for _ in range(2):
+            with pytest.raises(UsageChannelError):
+                channel.write_event("mcp_tool_called", {})
+
+    assert len(ingest.requests) == 2
+
+
 def test_the_channel_joins_identifies_and_tracks() -> None:
     """Userpilot accepts an event only for a user it holds, so the identify comes before the
     track, and the join comes before both."""
@@ -1332,6 +1364,28 @@ def test_a_record_that_cannot_be_replaced_leaves_no_temporary_file(
     assert "the record of the usage user id was not written" in caplog.text
 
 
+def test_a_record_that_cannot_be_written_leaves_no_temporary_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A write that fails before it answers leaves the caller no name to discard, so the
+    write discards its own file."""
+
+    # Arrange
+    def close_the_handle_and_raise(handle: int, *arguments: object, **keywords: object) -> None:
+        os.close(handle)
+        raise OSError
+
+    monkeypatch.setattr(os, "fdopen", close_the_handle_and_raise)
+
+    # Act
+    with caplog.at_level("WARNING"):
+        read_usage_user_id(tmp_path)
+
+    # Assert
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert "the record of the usage user id was not written" in caplog.text
+
+
 def test_the_record_decides_which_id_a_start_sends_under(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1375,6 +1429,8 @@ def test_a_record_the_folder_cannot_answer_is_written_again(tmp_path: Path) -> N
         "analytex",
         "https://[broken",
         "https:///v1",
+        "https://:443/v1",
+        "https://user@/v1",
         "https://analytex.example?query=1",
         "https://analytex.example#part",
     ],

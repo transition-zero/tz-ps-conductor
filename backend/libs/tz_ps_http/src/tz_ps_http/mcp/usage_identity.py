@@ -76,9 +76,15 @@ def _write_user_id(state_path: Path, user_id: str) -> None:
 
 
 def _write_the_temporary_record(state_path: Path, user_id: str) -> str:
+    """Discards its own file when the write fails, because the caller holds no name for one
+    this call did not return."""
     handle, temporary = tempfile.mkstemp(dir=state_path, suffix=".tmp")
-    with os.fdopen(handle, "w", encoding="utf-8") as writing:
-        writing.write(json.dumps({"user_id": user_id}))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as writing:
+            writing.write(json.dumps({"user_id": user_id}))
+    except OSError:
+        _discard_the_temporary_record(temporary)
+        raise
     return temporary
 
 
