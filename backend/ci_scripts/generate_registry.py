@@ -200,6 +200,22 @@ def normalise_unit(row: dict[str, str]) -> dict[str, str]:
     return row
 
 
+SHADOW_PRICE_NOTE = (
+    "On a network with stochastic scenarios, the shadow price of each stochastic scenario "
+    "is multiplied by the weight of that stochastic scenario."
+)
+"""PyPSA weights every dual it assigns to a network with scenarios, and Conductor stores
+each as reported. A GlobalConstraint's `mu` is not one of them: none is stored there."""
+
+
+def add_description_note(row: dict[str, str]) -> dict[str, str]:
+    attribute = row.get("attribute", "")
+    is_shadow_price = attribute == "marginal_price" or attribute.startswith("mu_")
+    if not is_shadow_price or row.get("status") != "Output":
+        return row
+    return {**row, "description": f"{row['description'].rstrip('.')}. {SHADOW_PRICE_NOTE}"}
+
+
 def content_hash(registry: dict[str, Any]) -> str:
     """Return the sha256 of the registry's canonical JSON, excluding the hash itself."""
     payload = {key: value for key, value in registry.items() if key != "content_hash"}
@@ -302,7 +318,10 @@ def build_registry(version: str) -> dict[str, Any]:
     for row in sorted(index, key=lambda item: item["component"]):
         list_name = row["list_name"]
         attrs_url = f"{RAW_BASE}/{tag}/pypsa/data/component_attrs/{list_name}.csv"
-        attributes = [normalise_unit(row) for row in read_csv_rows(fetch_text(attrs_url))]
+        attributes = [
+            add_description_note(normalise_unit(row))
+            for row in read_csv_rows(fetch_text(attrs_url))
+        ]
         entry: dict[str, Any] = {
             "list_name": list_name,
             "description": row["description"],

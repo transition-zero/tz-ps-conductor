@@ -159,3 +159,32 @@ def test_the_model_is_answered_alongside_the_network() -> None:
     assert read.model.name == "example-1"
     # Compared through the registry, which tidies a name, rather than by spelling.
     assert Framework.get(read.model.framework_name) is Framework.get(FRAMEWORK_NAME)
+
+
+@requires_pypsa
+def test_a_series_member_arrives_as_the_series_of_its_stochastic_scenario() -> None:
+    # Arrange
+    document = _document(
+        [_PARQUET_TAGGED, {**_PARQUET_TAGGED, "attribute": "p_set[scenario=high]"}]
+    )
+    document["dimensions"] = [
+        {
+            "name": "scenario",
+            "labels": [{"key": "low", "name": "Low"}, {"key": "high", "name": "High"}],
+            "data": {"weight": [0.4, 0.6]},
+        }
+    ]
+    member: list[Row] = [
+        ("Load", "load_1", "p_set[scenario=high]", step, value)
+        for step, value in enumerate((300.0, 400.0, 350.0))
+    ]
+
+    # Act
+    read = read_input_handover(_handover_of(document, _LOAD_SERIES + member), None)
+
+    # Assert
+    held = read.network.loads_t.p_set
+    assert {column: held[column].tolist() for column in held.columns} == {
+        ("Low", "load_1"): [100.0, 200.0, 150.0],
+        ("High", "load_1"): [300.0, 400.0, 350.0],
+    }

@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 from tz_ps_models import TypeGlyph, TypeVisibility
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_pypsa.registry.type_display import DISPLAY_BY_URL_TOKEN
 from tz_ps_testing.type_sections import list_section_problems
+
+
+def test_importing_the_package_does_not_load_pandas() -> None:
+    # A child process, because another test of this run may already have imported pandas.
+    result = subprocess.run(
+        [sys.executable, "-c", "import sys, tz_ps_pypsa; print('pandas' in sys.modules)"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "False"
 
 
 def test_every_entry_is_scoped_to_pypsa() -> None:

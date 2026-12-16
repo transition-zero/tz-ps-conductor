@@ -85,7 +85,7 @@ Ordered by impact. A wrong answer with no warning comes first, because a user ca
 | 2 | [Custom constraints sum over the whole horizon only](#2-custom-constraints-sum-over-the-whole-horizon-only) | Wrong answer, refused | 4 | None |
 | 3 | [No access to the optimisation model](#3-no-access-to-the-optimisation-model) | No API | 11 | Some, case by case |
 | 4 | [Investment periods, and `build_year` and `lifetime` ignored](#4-investment-periods) | No API, silent loss | 1 | None |
-| 5 | [Stochastic scenarios](#5-stochastic-scenarios) | No API | 1 | Extensive form by hand |
+| 5 | [Stochastic scenarios](#5-stochastic-scenarios) | Closed for the Python library | 0 | Not needed |
 | 6 | [Power flow](#6-power-flow) | No API | 2, and 1 left out | None |
 | 7 | [Security-constrained optimisation](#7-security-constrained-optimisation) | No API | 1 | None |
 | 8 | [Network analysis: PTDF, BODF, topology](#8-network-analysis) | No API | 1 | Compute in PyPSA |
@@ -113,9 +113,8 @@ cannot hold for each snapshot, and it cannot pick a time window.
 
 What works: a linear relation between capacities, with coefficients. This covers the
 battery charger ratio in 3-node-cem, the CHP capacity ratio in power-to-gas-boiler-chp, the
-Store and Link sizes in replace-generator-storage-units-with-store, the shared capacities of
-the stochastic extensive form, and the flow-based domain in both fbmc examples, which has
-one snapshot. Each matches PyPSA exactly, with duals.
+Store and Link sizes in replace-generator-storage-units-with-store, and the flow-based
+domain in both fbmc examples, which has one snapshot. Each matches PyPSA exactly, with duals.
 
 ### 3. No access to the optimisation model
 
@@ -141,10 +140,22 @@ PyPSA's 17,981,241, with different capacities. This is a silent loss.
 
 ### 5. Stochastic scenarios
 
-There is no `set_scenarios`. stochastic-optimization reproduces PyPSA with an extensive form
-built by hand: one copy of the system per scenario, costs scaled by probability, and a custom
-constraint tying each capacity to the first copy's. It matches, but grows with scenarios
-times capacities, and a missing tie gives a wrong plan with no error.
+Closed for the Python library. A network holds its stochastic scenarios in `dimensions`,
+`set_member` gives an attribute a value for one stochastic scenario, and one solve passes
+them to PyPSA's `set_scenarios`. stochastic-optimization matches PyPSA for a number that
+differs between stochastic scenarios and for a series that differs between them. Each result
+is held once for each stochastic scenario, as `p_nom_opt[scenario=low]`.
+
+A network that holds stochastic scenarios has these limits:
+
+- A solve refuses custom constraints. Power flow and the two fix methods do not run.
+- No measure is worked out from its results.
+- With a global constraint, the solve reports the bus prices and no other shadow price, and
+  the run carries a warning.
+- PyPSA takes the strictest of a capacity limit's values for every stochastic scenario, and
+  reads a line's impedance and a standard type from the first stochastic scenario.
+  `list_method_availability` warns of each.
+- PyPSA's risk preference (`set_risk_preference`) has no API.
 
 ### 6. Power flow
 
@@ -292,7 +303,7 @@ the EEV and VSS evaluation in stochastic-optimization.
 | scigrid-sclopf | [dispatch_the_german_grid_with_the_n_minus_0_lopf](scigrid-sclopf/dispatch_the_german_grid_with_the_n_minus_0_lopf.ipynb) | N-0 only | 7 |
 | sector-coupling-single-node | [couple_heat_hydrogen_gas_and_vehicles_to_one_node](sector-coupling-single-node/couple_heat_hydrogen_gas_and_vehicles_to_one_node.ipynb) | With workaround | 13 |
 | simple-electricity-market-examples | [build_electricity_markets_from_one_zone_to_three](simple-electricity-market-examples/build_electricity_markets_from_one_zone_to_three.ipynb) | Yes | - |
-| stochastic-optimization | [plan_generation_under_gas_price_uncertainty](stochastic-optimization/plan_generation_under_gas_price_uncertainty.ipynb) | With workaround | 5 |
+| stochastic-optimization | [plan_generation_under_gas_price_uncertainty](stochastic-optimization/plan_generation_under_gas_price_uncertainty.ipynb) | Yes | - |
 | tracing-infeasibilities | [trace_an_infeasible_solve](tracing-infeasibilities/trace_an_infeasible_solve.ipynb) | Same status | 11 |
 | transformer-example | [optimise_transformers_with_taps_and_phase_shifts](transformer-example/optimise_transformers_with_taps_and_phase_shifts.ipynb) | Optimisation only | 6 |
 | transport-delay | [send_flow_through_a_delayed_pipeline](transport-delay/send_flow_through_a_delayed_pipeline.ipynb) | Yes | - |

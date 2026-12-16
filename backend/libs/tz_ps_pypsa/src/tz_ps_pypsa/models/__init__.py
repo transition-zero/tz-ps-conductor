@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
+# Registry hash: sha256:e03de890f10b2259173e80b5571c691871583d3df1dd1bbcc633894a30d3c38f
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -347,7 +347,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal price",
-                description="Shadow price from energy balance constraint",
+                description=(
+                    "Shadow price from energy balance constraint. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -884,7 +889,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description="Shadow price of lower `p_nom` limit",
+                description=(
+                    "Shadow price of lower `p_nom` limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -919,7 +929,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description="Shadow price of upper `p_nom` limit",
+                description=(
+                    "Shadow price of upper `p_nom` limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -966,7 +981,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu P Set",
-                description="Shadow price of fixed power generation `p_set`",
+                description=(
+                    "Shadow price of fixed power generation `p_set`. On a network "
+                    "with stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -1065,7 +1085,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Up",
-                description="Shadow price of upper ramp up limit",
+                description=(
+                    "Shadow price of upper ramp up limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -1098,7 +1123,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
-                description="Shadow price of lower ramp down limit",
+                description=(
+                    "Shadow price of lower ramp down limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -2157,7 +2187,10 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
                 description=(
-                    "Shadow price of lower `s_nom` limit $-F \\\\leq f$. Always non-negative."
+                    "Shadow price of lower `s_nom` limit $-F \\\\leq f$. Always "
+                    "non-negative. On a network with stochastic scenarios, the shadow "
+                    "price of each stochastic scenario is multiplied by the weight of "
+                    "that stochastic scenario."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -2174,7 +2207,10 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
                 description=(
-                    "Shadow price of upper `s_nom` limit $f \\\\leq F$. Always non-negative."
+                    "Shadow price of upper `s_nom` limit $f \\\\leq F$. Always "
+                    "non-negative. On a network with stochastic scenarios, the shadow "
+                    "price of each stochastic scenario is multiplied by the weight of "
+                    "that stochastic scenario."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -2864,7 +2900,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu P Set",
-                description="Shadow price of fixed dispatch `p_set`",
+                description=(
+                    "Shadow price of fixed dispatch `p_set`. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -2913,7 +2954,10 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
                 description=(
-                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always non-negative."
+                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always "
+                    "non-negative. On a network with stochastic scenarios, the shadow "
+                    "price of each stochastic scenario is multiplied by the weight of "
+                    "that stochastic scenario."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -2948,7 +2992,10 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
                 description=(
-                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always non-negative."
+                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always "
+                    "non-negative. On a network with stochastic scenarios, the shadow "
+                    "price of each stochastic scenario is multiplied by the weight of "
+                    "that stochastic scenario."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -2982,7 +3029,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Up",
-                description="Shadow price of upper ramp up limit",
+                description=(
+                    "Shadow price of upper ramp up limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -3015,7 +3067,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
-                description="Shadow price of lower ramp down limit",
+                description=(
+                    "Shadow price of lower ramp down limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -4062,7 +4119,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu P Set",
-                description="Shadow price of fixed dispatch `p_set`",
+                description=(
+                    "Shadow price of fixed dispatch `p_set`. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -4110,7 +4172,10 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
                 description=(
-                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always non-negative."
+                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always "
+                    "non-negative. On a network with stochastic scenarios, the shadow "
+                    "price of each stochastic scenario is multiplied by the weight of "
+                    "that stochastic scenario."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4145,7 +4210,10 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
                 description=(
-                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always non-negative."
+                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always "
+                    "non-negative. On a network with stochastic scenarios, the shadow "
+                    "price of each stochastic scenario is multiplied by the weight of "
+                    "that stochastic scenario."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4179,7 +4247,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Up",
-                description="Shadow price of upper ramp up limit",
+                description=(
+                    "Shadow price of upper ramp up limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -4212,7 +4285,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
-                description="Shadow price of lower ramp down limit",
+                description=(
+                    "Shadow price of lower ramp down limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -5303,7 +5381,11 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description="Shadow price of lower p_nom limit",
+                description=(
+                    "Shadow price of lower p_nom limit. On a network with stochastic "
+                    "scenarios, the shadow price of each stochastic scenario is "
+                    "multiplied by the weight of that stochastic scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -5336,7 +5418,11 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description="Shadow price of upper p_nom limit",
+                description=(
+                    "Shadow price of upper p_nom limit. On a network with stochastic "
+                    "scenarios, the shadow price of each stochastic scenario is "
+                    "multiplied by the weight of that stochastic scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -5511,7 +5597,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu State Of Charge Set",
-                description="Shadow price of fixed state of charge state_of_charge_set",
+                description=(
+                    "Shadow price of fixed state of charge state_of_charge_set. On a "
+                    "network with stochastic scenarios, the shadow price of each "
+                    "stochastic scenario is multiplied by the weight of that "
+                    "stochastic scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -5647,7 +5738,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Energy Balance",
-                description="Shadow price of storage consistency equations",
+                description=(
+                    "Shadow price of storage consistency equations. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -6103,7 +6199,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description="Shadow price of lower `e_nom` limit",
+                description=(
+                    "Shadow price of lower `e_nom` limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -6135,7 +6236,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description="Shadow price of upper `e_nom` limit",
+                description=(
+                    "Shadow price of upper `e_nom` limit. On a network with "
+                    "stochastic scenarios, the shadow price of each stochastic "
+                    "scenario is multiplied by the weight of that stochastic "
+                    "scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -6262,7 +6368,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Energy Balance",
-                description=("Shadow price of storage consistency equations (i.e. water values)"),
+                description=(
+                    "Shadow price of storage consistency equations (i.e. water "
+                    "values). On a network with stochastic scenarios, the shadow "
+                    "price of each stochastic scenario is multiplied by the weight of "
+                    "that stochastic scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -6971,7 +7082,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description="Shadow price of lower `s_nom` limit. Always non-negative.",
+                description=(
+                    "Shadow price of lower `s_nom` limit. Always non-negative. On a "
+                    "network with stochastic scenarios, the shadow price of each "
+                    "stochastic scenario is multiplied by the weight of that "
+                    "stochastic scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -6986,7 +7102,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description="Shadow price of upper `s_nom` limit. Always non-negative.",
+                description=(
+                    "Shadow price of upper `s_nom` limit. Always non-negative. On a "
+                    "network with stochastic scenarios, the shadow price of each "
+                    "stochastic scenario is multiplied by the weight of that "
+                    "stochastic scenario."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,

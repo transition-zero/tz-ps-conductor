@@ -8,6 +8,10 @@ from tz_ps_pypsa.solve_options import (
     PF_SOLVE_OPTIONS,
     PYPSA_SOLVE_OPTIONS,
 )
+from tz_ps_pypsa.stochastic_scenarios import (
+    NO_CONSTRAINTS_WITH_STOCHASTIC_SCENARIOS,
+    NO_STOCHASTIC_SCENARIOS,
+)
 
 OPTIMIZE: Final = "optimize"
 
@@ -21,6 +25,7 @@ PYPSA_METHODS: Final = (
             "Finds the dispatch, and the capacities marked extendable, that meet demand at "
             "the least total cost, and writes the results onto a new version."
         ),
+        preconditions=(NO_CONSTRAINTS_WITH_STOCHASTIC_SCENARIOS,),
         options=PYPSA_SOLVE_OPTIONS,
     ),
     RunMethod(
@@ -31,6 +36,7 @@ PYPSA_METHODS: Final = (
             "flow at each timestep, and writes them onto a new version. A timestep that "
             "does not converge is named in a warning."
         ),
+        preconditions=(NO_STOCHASTIC_SCENARIOS,),
         has_objective=False,
         options=PF_SOLVE_OPTIONS,
     ),
@@ -41,7 +47,7 @@ PYPSA_METHODS: Final = (
             "Each extendable capacity takes the optimum that run found, and stops being "
             "extendable, on a new version with no results."
         ),
-        preconditions=(HAS_RESULTS,),
+        preconditions=(NO_STOCHASTIC_SCENARIOS, HAS_RESULTS),
         writes=MethodWrites.INPUTS,
         has_objective=False,
         is_offered=False,
@@ -53,7 +59,7 @@ PYPSA_METHODS: Final = (
             "Each set-point takes the dispatch that run found, on a new version with no "
             "results, ready for a power flow."
         ),
-        preconditions=(HAS_RESULTS,),
+        preconditions=(NO_STOCHASTIC_SCENARIOS, HAS_RESULTS),
         writes=MethodWrites.INPUTS,
         has_objective=False,
         is_offered=False,

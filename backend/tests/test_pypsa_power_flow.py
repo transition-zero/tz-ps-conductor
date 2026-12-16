@@ -16,6 +16,7 @@ from tz_ps_models import (
     Run,
 )
 from tz_ps_pypsa.methods import PF
+from tz_ps_pypsa.stochastic_scenarios import NO_STOCHASTIC_SCENARIOS
 from tz_ps_runner import JobStatus, SolveRun
 from tz_ps_testing.paths import BACKEND
 
@@ -206,7 +207,7 @@ def test_the_power_flow_is_listed_writing_results_with_no_objective_and_its_opti
     # Assert
     assert list(methods) == ["optimize", "pf", "fix_optimal_capacities", "fix_optimal_dispatch"]
     method = methods[PF]
-    assert method.preconditions == ()
+    assert method.preconditions == (NO_STOCHASTIC_SCENARIOS,)
     assert method.writes is MethodWrites.RESULTS
     assert method.has_objective is False
     assert [option.name for option in method.options.options] == [

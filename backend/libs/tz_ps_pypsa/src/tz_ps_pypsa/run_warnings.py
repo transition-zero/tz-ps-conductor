@@ -18,6 +18,11 @@ absent when that error is not a finite number."""
 
 NOT_CONVERGED_TYPE: Final = "pf-not-converged"
 
+STOCHASTIC_SHADOW_PRICES_NOT_REPORTED: Final = "stochastic_shadow_prices_not_reported"
+"""Why a solve of a network with stochastic scenarios reports the bus prices alone."""
+
+SHADOW_PRICES_NOT_REPORTED_TYPE: Final = "stochastic-shadow-prices-not-reported"
+
 _NAMED_TIMESTEPS = 10
 """Past this many, the detail names the first and counts the rest; the metadata keeps every
 label."""
@@ -26,10 +31,16 @@ label."""
 def build_run_warnings(metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
     """A ``PF_NOT_CONVERGED`` that is not a JSON array of labels is read as none, as
     ``RunMeasurements`` reads a value it cannot use."""
+    warnings: list[RunWarning] = []
     labels = _parse_labels(metadata.get(PF_NOT_CONVERGED))
-    if not labels:
-        return ()
-    return (RunWarning(type=NOT_CONVERGED_TYPE, detail=_build_not_converged_detail(labels)),)
+    if labels:
+        warnings.append(
+            RunWarning(type=NOT_CONVERGED_TYPE, detail=_build_not_converged_detail(labels))
+        )
+    reason = metadata.get(STOCHASTIC_SHADOW_PRICES_NOT_REPORTED)
+    if isinstance(reason, str):
+        warnings.append(RunWarning(type=SHADOW_PRICES_NOT_REPORTED_TYPE, detail=reason))
+    return tuple(warnings)
 
 
 def _parse_labels(stored: MetadataValue | None) -> list[object]:

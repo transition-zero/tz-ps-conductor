@@ -3,11 +3,26 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
 import pypsa
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
-from tz_ps_files_pypsa.pypsa_network import UnexportableValueKindError, build_pypsa_network
-from tz_ps_models import ComponentKey, InvalidSnapshotWeightingsError, NetworkModel
+from tz_ps_files_pypsa.pypsa_network import (
+    UnexportableValueKindError,
+    build_pypsa_network,
+    build_pypsa_network_with_snapshots,
+    set_series,
+)
+from tz_ps_models import (
+    ComponentKey,
+    DimensionLabel,
+    InvalidSnapshotWeightingsError,
+    NetworkDimension,
+    NetworkModel,
+    NetworkStatus,
+    Parameter,
+)
+from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 
@@ -328,3 +343,249 @@ def _record_added_types(monkeypatch: pytest.MonkeyPatch, model: NetworkModel) ->
 
     monkeypatch.setattr(pypsa.Network, "add", record)
     return added
+
+
+def _stochastic_network(*parameters: Parameter) -> NetworkModel:
+    """One bus over two timesteps, with a load, a solar generator whose availability is a
+    series and a gas generator. The stochastic scenarios are ``low`` and ``high``, shown
+    as "Low price" and "High price", and each of ``parameters`` goes on the generator its
+    test names."""
+    model = NetworkModel.model_validate(
+        {
+            "name": "stochastic",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("h0", "h1"),
+            "components": [
+                {"component_type": "Bus", "name": "zone_1"},
+                {"component_type": "Load", "name": "load_1", "bus": "zone_1", "p_set": 1.0},
+                {
+                    "component_type": "Generator",
+                    "name": "solar",
+                    "bus": "zone_1",
+                    "p_nom": 5.0,
+                    "p_max_pu": (0.5, 1.0),
+                },
+                {
+                    "component_type": "Generator",
+                    "name": "gas",
+                    "bus": "zone_1",
+                    "p_nom": 2.0,
+                    "marginal_cost": 60.0,
+                },
+            ],
+        }
+    )
+    model.set_dimensions(
+        [
+            NetworkDimension(
+                name="scenario",
+                labels=(
+                    DimensionLabel(key="low", name="Low price"),
+                    DimensionLabel(key="high", name="High price"),
+                ),
+                data={"weight": (0.4, 0.6)},
+            )
+        ]
+    )
+    return model
+
+
+def _set_member(model: NetworkModel, name: str, parameter: Parameter) -> None:
+    generator = model.find_component(ComponentKey(name=name, component_type="Generator"))
+    assert generator is not None
+    generator.set_parameter(parameter, check_capability=False)
+
+
+def _constant(attribute: str, value: float) -> Parameter:
+    return Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(value,))
+
+
+class TestStochasticScenarios:
+    def test_each_label_is_a_pypsa_scenario_under_its_display_name_with_its_weight(self) -> None:
+        pypsa_network = build_pypsa_network(_stochastic_network())
+
+        assert pypsa_network.has_scenarios
+        assert pypsa_network.scenario_weightings["weight"].to_dict() == {
+            "Low price": 0.4,
+            "High price": 0.6,
+        }
+
+    def test_a_network_that_holds_no_dimension_builds_with_no_scenario(self) -> None:
+        model = _stochastic_network()
+        model.set_dimensions([])
+
+        pypsa_network = build_pypsa_network(model)
+
+        assert not pypsa_network.has_scenarios
+
+    def test_a_network_built_for_a_file_keeps_each_member_as_a_column_of_its_own(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(model, "gas", _constant("marginal_cost[scenario=high]", 100.0))
+
+        # Act
+        pypsa_network = build_pypsa_network_with_snapshots(model, ["h0", "h1"])
+
+        # Assert
+        assert not pypsa_network.has_scenarios
+        assert pypsa_network.generators.at["gas", "marginal_cost[scenario=high]"] == 100.0
+
+    def test_a_constant_member_is_the_value_of_its_own_scenario_alone(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(model, "gas", _constant("marginal_cost[scenario=high]", 100.0))
+
+        # Act
+        generators = build_pypsa_network(model).generators
+
+        # Assert
+        assert generators.at[("High price", "gas"), "marginal_cost"] == 100.0
+        assert generators.at[("Low price", "gas"), "marginal_cost"] == 60.0
+        assert "marginal_cost[scenario=high]" not in generators.columns
+
+    def test_a_constant_member_of_a_whole_number_attribute_keeps_the_columns_type(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(model, "gas", _constant("min_up_time[scenario=high]", 2.0))
+
+        # Act
+        generators = build_pypsa_network(model).generators
+
+        # Assert
+        assert generators.at[("High price", "gas"), "min_up_time"] == 2
+        assert generators["min_up_time"].dtype == "int64"
+
+    def test_a_series_member_is_the_series_of_its_own_scenario_alone(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(
+            model, "solar", Parameter(attribute="p_max_pu[scenario=high]", values=(0.1, 0.2))
+        )
+
+        # Act
+        held = build_pypsa_network(model).generators_t.p_max_pu
+
+        # Assert
+        assert held.columns.names == ["scenario", "name"]
+        assert {column: held[column].tolist() for column in held.columns} == {
+            ("Low price", "solar"): [0.5, 1.0],
+            ("High price", "solar"): [0.1, 0.2],
+        }
+        assert "p_max_pu[scenario=high]" not in build_pypsa_network(model).generators.columns
+
+    def test_a_series_no_scenario_changes_is_the_series_of_every_scenario(self) -> None:
+        held = build_pypsa_network(_stochastic_network()).generators_t.p_max_pu
+
+        assert {column: held[column].tolist() for column in held.columns} == {
+            ("Low price", "solar"): [0.5, 1.0],
+            ("High price", "solar"): [0.5, 1.0],
+        }
+
+    def test_a_scenario_with_no_series_of_its_own_takes_the_constant_as_a_series(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(
+            model, "gas", Parameter(attribute="marginal_cost[scenario=high]", values=(90.0, 110.0))
+        )
+
+        # Act
+        held = build_pypsa_network(model).generators_t.marginal_cost
+
+        # Assert
+        assert {column: held[column].tolist() for column in held.columns} == {
+            ("Low price", "gas"): [60.0, 60.0],
+            ("High price", "gas"): [90.0, 110.0],
+        }
+
+    def test_a_constant_member_replaces_the_series_the_other_scenarios_share(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(model, "solar", _constant("p_max_pu[scenario=high]", 0.25))
+
+        # Act
+        held = build_pypsa_network(model).generators_t.p_max_pu
+
+        # Assert
+        assert {column: held[column].tolist() for column in held.columns} == {
+            ("Low price", "solar"): [0.5, 1.0],
+            ("High price", "solar"): [0.25, 0.25],
+        }
+
+    def test_a_series_frame_laid_after_the_build_goes_to_its_scenario(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        pypsa_network = build_pypsa_network(model)
+        snapshots = pypsa_network.snapshots
+        plain = pd.DataFrame({"load_1": [1.0, 2.0]}, index=snapshots)
+        member = pd.DataFrame({"load_1": [3.0, 4.0]}, index=snapshots)
+
+        # Act
+        set_series(
+            pypsa_network,
+            model,
+            [
+                SimpleNamespace(component_type="Load", attribute="p_set", frame=plain),
+                SimpleNamespace(
+                    component_type="Load", attribute="p_set[scenario=high]", frame=member
+                ),
+            ],
+        )
+
+        # Assert
+        held = pypsa_network.loads_t.p_set
+        assert {column: held[column].tolist() for column in held.columns} == {
+            ("Low price", "load_1"): [1.0, 2.0],
+            ("High price", "load_1"): [3.0, 4.0],
+        }
+
+    def test_an_earlier_solves_results_stay_out_of_the_build(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(model, "gas", _constant("p_nom_opt[scenario=high]", 7.0))
+        _set_member(model, "solar", _constant("p_nom_opt", 5.0))
+        _set_member(model, "gas", Parameter(attribute="p[scenario=high]", values=(1.0, 2.0)))
+        _set_member(model, "gas", Parameter(attribute="p", values=(3.0, 4.0)))
+        model.status = NetworkStatus.SUCCEEDED
+
+        # Act
+        pypsa_network = build_pypsa_network(model)
+
+        # Assert
+        assert pypsa_network.generators.p_nom_opt.tolist() == [0.0, 0.0, 0.0, 0.0]
+        assert pypsa_network.generators_t.p.empty
+
+    def test_a_result_frame_laid_after_the_build_stays_out(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        pypsa_network = build_pypsa_network(model)
+        frame = pd.DataFrame({"gas": [1.0, 2.0]}, index=pypsa_network.snapshots)
+
+        # Act
+        set_series(
+            pypsa_network,
+            model,
+            [
+                SimpleNamespace(component_type="Generator", attribute=attribute, frame=frame)
+                for attribute in ("p", "p[scenario=high]")
+            ],
+        )
+
+        # Assert
+        assert pypsa_network.generators_t.p.empty
+
+    def test_a_series_frame_of_a_network_with_no_scenario_is_laid_as_it_is(self) -> None:
+        # Arrange
+        model = _single_bus_network(generator_capacity=2000)
+        model.timesteps = ("h0", "h1")
+        pypsa_network = build_pypsa_network(model)
+        frame = pd.DataFrame({"load_1": [1.0, 2.0]}, index=pypsa_network.snapshots)
+
+        # Act
+        set_series(
+            pypsa_network,
+            model,
+            [SimpleNamespace(component_type="Load", attribute="p_set", frame=frame)],
+        )
+
+        # Assert
+        assert pypsa_network.loads_t.p_set is frame

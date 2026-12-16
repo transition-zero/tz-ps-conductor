@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -173,36 +174,22 @@ def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     assert [method["name"] for method in _body(lifecycle_context)["items"]] == expected
 
 
+def _parse_needs(needs: str) -> list[str]:
+    """``nothing``, or each precondition's name in quotes."""
+    return [] if needs == "nothing" else re.findall(r'"([^"]+)"', needs)
+
+
 @then(
     parsers.parse(
-        'method "{name}" is labelled "{label}", needs nothing, writes "{writes}" and has an '
+        'method "{name}" is labelled "{label}", needs {needs}, writes "{writes}" and has an '
         "objective"
     )
 )
-def _(lifecycle_context: LifecycleContext, name: str, label: str, writes: str) -> None:
-    method = _find_method(lifecycle_context, name)
-    assert (method["label"], method["preconditions"], method["writes"]) == (label, [], writes)
-    assert method["has_objective"] is True, method
-
-
-@then(
-    parsers.parse(
-        'method "{name}" is labelled "{label}", needs "{first}" and "{second}", writes '
-        '"{writes}" and has an objective'
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    name: str,
-    label: str,
-    first: str,
-    second: str,
-    writes: str,
-) -> None:
+def _(lifecycle_context: LifecycleContext, name: str, label: str, needs: str, writes: str) -> None:
     method = _find_method(lifecycle_context, name)
     assert (method["label"], method["preconditions"], method["writes"]) == (
         label,
-        [first, second],
+        _parse_needs(needs),
         writes,
     )
     assert method["has_objective"] is True, method
@@ -210,17 +197,15 @@ def _(
 
 @then(
     parsers.parse(
-        'method "{name}" is labelled "{label}", needs "{precondition}", writes "{writes}", has '
+        'method "{name}" is labelled "{label}", needs {needs}, writes "{writes}", has '
         "no objective and takes no options"
     )
 )
-def _(
-    lifecycle_context: LifecycleContext, name: str, label: str, precondition: str, writes: str
-) -> None:
+def _(lifecycle_context: LifecycleContext, name: str, label: str, needs: str, writes: str) -> None:
     method = _find_method(lifecycle_context, name)
     assert (method["label"], method["preconditions"], method["writes"]) == (
         label,
-        [precondition],
+        _parse_needs(needs),
         writes,
     )
     assert (method["has_objective"], method["options"]) == (False, []), method
@@ -228,13 +213,17 @@ def _(
 
 @then(
     parsers.parse(
-        'method "{name}" is labelled "{label}", needs nothing, writes "{writes}" and has no '
+        'method "{name}" is labelled "{label}", needs {needs}, writes "{writes}" and has no '
         "objective"
     )
 )
-def _(lifecycle_context: LifecycleContext, name: str, label: str, writes: str) -> None:
+def _(lifecycle_context: LifecycleContext, name: str, label: str, needs: str, writes: str) -> None:
     method = _find_method(lifecycle_context, name)
-    assert (method["label"], method["preconditions"], method["writes"]) == (label, [], writes)
+    assert (method["label"], method["preconditions"], method["writes"]) == (
+        label,
+        _parse_needs(needs),
+        writes,
+    )
     assert method["has_objective"] is False, method
 
 
