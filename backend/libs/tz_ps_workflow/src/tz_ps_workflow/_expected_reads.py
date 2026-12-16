@@ -32,8 +32,12 @@ class ExpectedReads:
     def record_arrival(self, step_id: str, now: Sources) -> None:
         arrived = Source(Output(step_id))
         for slot, sources in now.items():
-            if slot in self._expected and arrived in sources:
+            if arrived in sources:
                 self._expected[slot] = sources
+
+    def is_left_with_nothing(self, slot: OwnedSlot) -> bool:
+        """Whether a node that left its place took nothing, and the slot read it."""
+        return self._expected.get(slot) == (None,)
 
     def record_rename(self, names: Names) -> None:
         self._expected = {

@@ -18,7 +18,13 @@ from tz_ps_workflow._graph import (
     StepCall,
     WorkflowGraph,
 )
-from tz_ps_workflow._graph_blocks import OTHERWISE, THEN, find_input_above, get_place
+from tz_ps_workflow._graph_blocks import (
+    OTHERWISE,
+    THEN,
+    find_input_above,
+    get_place,
+    get_step,
+)
 from tz_ps_workflow._open_graph import BY_POSITION, is_by_position
 from tz_ps_workflow._read_sources import PlainValue
 from tz_ps_workflow._references import Reference
@@ -116,7 +122,10 @@ def is_read_by_position(graph: WorkflowGraph, step: Step) -> bool:
 
 
 def find_step_flow(graph: WorkflowGraph, step: Step) -> Reference | PlainValue | None:
-    """What flows into a node of the graph: the input it holds, or what stands above it."""
+    """What flows into a node of the graph: the input it holds, or what stands above it. None
+    for a node that takes no input, which read nothing there."""
+    if not _has_input(graph, step):
+        return None
     held = _find_held_input(graph, step)
     if held is not None:
         return held
@@ -136,12 +145,42 @@ def get_input_value(step: Step) -> object:
             return step.branch_input
 
 
+def iterate_flow_reads(graph: WorkflowGraph, step: Step) -> Iterator[NodeRead]:
+    """Each read that what flows into the step supplies, the empty branch of an If included."""
+    if isinstance(step, ConditionStep):
+        for branch, steps in ((THEN, step.then), (OTHERWISE, step.otherwise)):
+            if steps:
+                yield from iterate_flow_reads(graph, steps[0])
+            else:
+                yield step.step_id, NodeSlot(SlotField.BRANCH, branch)
+    elif is_read_by_position(graph, step):
+        yield step.step_id, _get_input_slot(step)
+
+
+def is_given_by_place(graph: WorkflowGraph, step_id: str) -> bool:
+    """Whether the node's place gives it the input it holds. A place with nothing above it
+    gives nothing, so a null held there is not the same."""
+    above = find_input_above(graph, get_place(graph, step_id))
+    return above is not None and get_input_value(get_step(graph, step_id)) == above
+
+
+def _has_input(graph: WorkflowGraph, step: Step) -> bool:
+    match step:
+        case StepCall():
+            return find_input_name(step.function) is not None
+        case CallStep():
+            function = graph.find_function(step.function_name)
+            return function is not None and find_call_input_parameter(function) is not None
+        case ForEachStep() | LoopStep() | ConditionStep():
+            return True
+
+
 def _find_held_input(graph: WorkflowGraph, step: Step) -> Reference | PlainValue | None:
-    """None where the node reads by position, or takes no input."""
+    """None where the node reads by position."""
     if is_read_by_position(graph, step):
         return None
     if isinstance(step, StepCall):
-        if find_input_name(step.function) is None or not step.arguments:
+        if not step.arguments:
             return None
         value = step.arguments[0]
         return value if isinstance(value, Reference) else PlainValue(value)

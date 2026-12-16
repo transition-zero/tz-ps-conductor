@@ -9,12 +9,11 @@ from typing import TypeAlias
 
 from tz_ps_workflow._edit_operations import NodeSlot, SlotField
 from tz_ps_workflow._graph import WorkflowGraph, iterate_graph_steps
-from tz_ps_workflow._graph_blocks import find_input_above, get_place, get_step
 from tz_ps_workflow._graph_editor import EditNotes, Pin
 from tz_ps_workflow._open_graph import build_bound_graph
 from tz_ps_workflow._read_remedies import build_moved_read_remedy, build_removed_read_remedy
 from tz_ps_workflow._read_sources import OwnedSlot, PlainValue, Source, build_sources
-from tz_ps_workflow._reader_pins import get_input_value
+from tz_ps_workflow._reader_pins import is_given_by_place
 from tz_ps_workflow._reference_names import build_renamed_graph
 from tz_ps_workflow._source_text import build_slot_text, build_sources_text
 from tz_ps_workflow.errors import ReadMovedError, RemovedNodeReadError
@@ -110,8 +109,7 @@ def _list_held_pins(graph: WorkflowGraph, notes: EditNotes) -> tuple[Pin, ...]:
         pin
         for read, pin in notes.pins.items()
         if sources.get(OwnedSlot(*read)) == (() if isinstance(pin.to, PlainValue) else (pin.to,))
-        and get_input_value(get_step(graph, pin.step_id))
-        != find_input_above(graph, get_place(graph, pin.step_id))
+        and not is_given_by_place(graph, pin.step_id)
     )
 
 

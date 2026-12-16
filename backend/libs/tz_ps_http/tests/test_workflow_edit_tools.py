@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import importlib
 import re
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from mcp.types import CallToolResult, TextContent
+from tz_ps_testing.fixtures import InstallStepPackage
 from tz_ps_testing.workflow_runs import build_raise_gas_workflow
 from tz_ps_testing.workflow_steps import (
     Fuel,
@@ -1584,3 +1586,206 @@ def test_an_insert_above_an_if_joins_the_reads_in_its_branches_that_the_edit_pin
         ("raise-gas", str(_build_read("new-cut"))),
         ("pick", str(_build_read("new-cut"))),
     }
+
+
+_OTHER_INPUT_STEPS = """\
+from tz_ps_workflow import Recovery, step
+
+
+@step(name="inputs.build_amount", version=1, recovery=Recovery.RECOMPUTE)
+def build_amount(*, amount: float) -> float | None:
+    return amount
+
+
+@step(name="inputs.add_amount", version=1, recovery=Recovery.RECOMPUTE)
+def add_amount(objective: float | None = None, amount: float = 1.0) -> float | None:
+    return amount if objective is None else objective + amount
+"""
+
+
+@pytest.fixture()
+def other_input_steps(install_step_package: InstallStepPackage) -> Any:
+    """Steps that take no input, or take one that has a default, which the built-in and the
+    shared test steps lack."""
+    install_step_package(
+        "input-steps", {"input_steps": _OTHER_INPUT_STEPS}, {"inputs": "input_steps"}
+    )
+    return importlib.import_module("input_steps")
+
+
+def _build_call_with_no_input() -> Workflow:
+    body = (
+        FunctionBody()
+        .add_parameter("cost", float)
+        .add_parameter("net", Network)
+        .add_step(
+            "raise-in-function",
+            set_marginal_cost,
+            Var("net"),
+            generator="oil",
+            cost_per_mwh=Var("cost"),
+        )
+        .set_result(Output("raise-in-function"))
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("raise-oil", body)
+        .add_step("load", load, Var("base"))
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_call("aside", "raise-oil", cost=1.0, net=Output("load"))
+        .add_step("raise-coal", set_marginal_cost, generator="coal", cost_per_mwh=80.0)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_step_with_no_input(steps: Any) -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_step("raise-gas", read_objective, 1.0, amount=2.0)
+        .add_step("aside", steps.build_amount, amount=3.0)
+        .add_step("raise-coal", read_objective, amount=4.0)
+    )
+
+
+@pytest.mark.parametrize(
+    "leave",
+    [
+        pytest.param({"op": "remove_node", "id": "aside"}, id="remove"),
+        pytest.param(
+            {"op": "move_node", "id": "aside", "position": {"after": "raise-coal"}}, id="move"
+        ),
+    ],
+)
+@pytest.mark.parametrize("kind", ["call", "step"])
+def test_a_node_that_takes_no_input_leaves_no_read_to_the_node_below(
+    call_tool: CallTool, other_input_steps: Any, kind: str, leave: dict[str, Any]
+) -> None:
+    # Arrange
+    workflow = (
+        _build_call_with_no_input()
+        if kind == "call"
+        else _build_step_with_no_input(other_input_steps)
+    )
+    stored = _store(workflow)
+    update = {"op": "update_node", "id": "raise-coal", "set": {"input": _build_read("raise-gas")}}
+
+    # Act
+    refused = _edit(call_tool, stored, leave)
+
+    # Assert
+    assert _read_refusal(refused).startswith(
+        "the node 'raise-coal' would read 'raise-gas' as its input where it read 'aside', and "
+        "no operation names it; update 'raise-coal' in the same edit"
+    )
+    _read_answer(_edit(call_tool, stored, update, leave))
+
+
+@pytest.mark.parametrize("is_added_first", [True, False])
+def test_a_node_that_takes_no_input_is_replaced_by_an_add_and_a_removal_in_either_order(
+    call_tool: CallTool, is_added_first: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_call_with_no_input())
+    call = {
+        "kind": "call",
+        "id": "new",
+        "function": "raise-oil",
+        "arguments": {"cost": 2, "net": _build_read("load")},
+    }
+    anchor = "aside" if is_added_first else "raise-gas"
+    add = {"op": "add_node", "node": call, "position": {"after": anchor}}
+    remove = {"op": "remove_node", "id": "aside"}
+
+    # Act
+    operations = (add, remove) if is_added_first else (remove, add)
+    answer = _read_answer(_edit(call_tool, stored, *operations))
+
+    # Assert
+    assert {
+        "node": "raise-coal",
+        "read": "input",
+        "was": _build_read("aside"),
+        "now": _build_read("new"),
+    } in answer["rewired"]
+    assert answer["pinned"] == []
+
+
+@pytest.mark.parametrize("order", [("aside", "middle"), ("middle", "aside")])
+def test_a_node_below_a_removed_node_that_takes_no_input_hands_nothing_on_when_removed_too(
+    call_tool: CallTool, other_input_steps: Any, order: tuple[str, str]
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow(_NAME)
+        .add_step("raise-gas", read_objective, 1.0, amount=2.0)
+        .add_step("aside", other_input_steps.build_amount, amount=3.0)
+        .add_step("middle", read_objective, amount=5.0)
+        .add_step("raise-coal", read_objective, amount=4.0)
+    )
+    stored = _store(workflow)
+
+    # Act
+    result = _edit(call_tool, stored, *({"op": "remove_node", "id": node} for node in order))
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'raise-coal' would read 'raise-gas' as its input where it read 'middle'"
+    )
+
+
+@pytest.mark.parametrize("readers", ["follow", "keep"])
+def test_a_node_added_above_a_first_node_whose_input_has_a_default_is_read_by_it(
+    call_tool: CallTool, other_input_steps: Any, readers: str
+) -> None:
+    # Arrange
+    workflow = Workflow(_NAME).add_step("first", other_input_steps.add_amount, amount=2.0)
+    stored = _store(workflow)
+    node = {"kind": "step", "step": "inputs.build_amount", "id": "new", "keywords": {"amount": 5}}
+    add = {"op": "add_node", "node": node, "position": {"before": "first"}}
+
+    # Act
+    result = _edit(call_tool, stored, {**add, "readers": readers})
+
+    # Assert
+    if readers == "keep":
+        assert _read_refusal(result).startswith(
+            "the step 'first' has no node above it, so it reads nothing that it could keep; "
+            "send readers \"follow\" to let it read 'new'"
+        )
+        result = _edit(call_tool, stored, {**add, "readers": "follow"})
+    assert _read_answer(result)["rewired"] == [
+        {"node": "first", "read": "input", "was": None, "now": _build_read("new")}
+    ]
+
+
+@pytest.mark.parametrize(
+    "removed",
+    [
+        pytest.param(("first",), id="the-first-node"),
+        pytest.param(("first", "objective"), id="and-then-the-node-above-it"),
+    ],
+)
+def test_a_node_whose_input_is_null_leaves_the_node_below_the_null_as_the_first_node(
+    call_tool: CallTool, removed: tuple[str, ...]
+) -> None:
+    # Arrange
+    workflow = Workflow(_NAME)
+    if len(removed) > 1:
+        workflow.add_step("objective", read_objective, 9.0, amount=2.0)
+    workflow.add_step("first", read_objective, None, amount=2.0)
+    workflow.add_step("second", read_objective, amount=3.0)
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, *({"op": "remove_node", "id": node} for node in removed))
+    )
+
+    # Assert
+    second = _get_node(answer["form"]["steps"], "second")
+    assert "input" in second and second["input"] is None
+    assert answer["pinned"] == [{"node": "second", "read": "input", "to": None}]
+    assert answer["rewired"] == [
+        {"node": "second", "read": "input", "was": _build_read("first"), "now": None}
+    ]

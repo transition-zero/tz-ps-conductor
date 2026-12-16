@@ -47,6 +47,7 @@ from tz_ps_workflow._kept_reads import (
 from tz_ps_workflow._node_values import build_step_with_values, normalise_slot
 from tz_ps_workflow._open_graph import build_bound_graph, build_open_steps
 from tz_ps_workflow._read_sources import (
+    OwnedSlot,
     PlainValue,
     Scope,
     Source,
@@ -59,9 +60,10 @@ from tz_ps_workflow._reader_pins import (
     build_pinned_step,
     build_unpinned_step,
     find_step_flow,
-    get_input_value,
     has_read_from_above,
+    is_given_by_place,
     iterate_first_reads,
+    iterate_flow_reads,
 )
 from tz_ps_workflow._reference_names import (
     build_renamed_graph,
@@ -336,13 +338,21 @@ class GraphEditor:
     def _build_left_node(self, step: Step, place: Place) -> RemovedNode:
         """Called while the node stands at the place. What it reads from a node that the edit
         removed is what that node read, where it means the same here."""
-        flow, scope = find_step_flow(self.graph, step), self._build_scope(place.block)
+        flow, scope = self._find_taken_flow(step), self._build_scope(place.block)
         while isinstance(flow, Output) and not flow.attributes:
             removed = self.notes.removed.get(flow.step_id)
             if removed is None or _build_taken(removed.flow, scope) != removed.source:
                 break
             flow = removed.flow
         return RemovedNode(flow, _build_taken(flow, scope))
+
+    def _find_taken_flow(self, step: Step) -> Reference | PlainValue | None:
+        """A node below one that took nothing took nothing either, though it reads by position
+        what stands above its place now."""
+        reads = iterate_flow_reads(self.graph, step)
+        if any(self.notes.expected.is_left_with_nothing(OwnedSlot(*read)) for read in reads):
+            return None
+        return find_step_flow(self.graph, step)
 
     def _set_bridge_below(self, step_id: str, left: RemovedNode, place: Place) -> None:
         """What read the node that left the place by position reads what that node read. Nothing
@@ -381,8 +391,8 @@ class GraphEditor:
     def _clear_needless_bridges(self) -> None:
         """Forgets a pin where the place of its node gives the same."""
         for step_id, _slot in sorted(self.notes.bridged):
-            step, place = get_step(self.graph, step_id), get_place(self.graph, step_id)
-            if get_input_value(step) == find_input_above(self.graph, place):
+            if is_given_by_place(self.graph, step_id):
+                step = get_step(self.graph, step_id)
                 self._set_step(step_id, self._build_unbridged_step(step))
 
     def _set_step(self, step_id: str, step: Step) -> None:

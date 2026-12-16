@@ -401,7 +401,8 @@ where no node and no input supplies the read. `$param` and `$loop_input` name no
 no loop, so where both ends would be written alike, each also holds `function` or `loop`: a
 step moved from one loop to another reads `{"$loop_input": {}, "loop": "a"}` and then
 `{"$loop_input": {}, "loop": "b"}`. A read that a node gains or loses, such as a call's
-argument set for the first time, is reported too. A pin is reported in `pinned`, a list of
+argument set for the first time, is reported too. A read is of a node or an input, so a plain
+value that replaces another is not in `rewired`. A pin is reported in `pinned`, a list of
 `{node, read, to}`, when the stored workflow writes it out. An agent that did not mean a
 rewire reads it there and restores the version.
 
@@ -435,6 +436,9 @@ Decision 4, decided: A.
   `remove_node` in the same batch, or a call of its own), then remove. The guide teaches
   the same path.
 
+A node that takes no input read nothing there, so removing or moving it bridges nothing, and
+the node below is refused unless the batch names it or adds a node in that place.
+
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure
 bridges its own readers.
@@ -456,9 +460,9 @@ afterwards, and the guard compares sources after the rename.
 `duplicate_node` copies the node and every node inside it under fresh ids, points the
 copy's reads of its own nodes at the copies, and reads what flows into the original where
 the original reads by position, as the editor's `insertCopy` does. A copied loop until starts
-from what stands above the copy, because it has no field to name its start in; the editor
-does the same. The node that followed
-the original joins the chain and reads the copy, unless `readers: "keep"`.
+from what stands above the copy, and an empty branch of a copied If gives that out, because
+neither has a field to name it in; the editor does the same. The node that followed the
+original joins the chain and reads the copy, unless `readers: "keep"`.
 
 **Inline a use and Make a function are not offered** (Decision 5,
 decided). That qualifies answer 1's "full parity": an agent that wants either writes the
