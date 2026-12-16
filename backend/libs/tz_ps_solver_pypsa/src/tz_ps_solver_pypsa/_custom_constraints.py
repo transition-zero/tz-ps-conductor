@@ -14,6 +14,8 @@ import xarray as xr
 from linopy.constants import TERM_DIM
 from tz_ps_expressions import (
     ParsedConstraint,
+    RollingWindow,
+    iterate_calls,
     list_form_problems,
     parse_constraint,
 )
@@ -91,6 +93,8 @@ class AddedConstraint:
     written_left: Value
     """The left side as written, constants and all. The model's row holds every variable on
     the left and every constant on the right, so its left side is not this one."""
+    has_overlapping_rows: bool
+    """A timestep counts in several rows of a rolling window, so the rows have no total."""
 
 
 def compile_constraints(
@@ -171,7 +175,12 @@ def _add(
         mask=has_variable if has_variable.ndim else None,
     )
     types = left.component_types if left.has_components else right.component_types
-    return AddedConstraint(constraint.name, constraint.model_name, sense, types, left.value)
+    is_rolling = any(
+        isinstance(call.window, RollingWindow) for call in iterate_calls(constraint.parsed)
+    )
+    return AddedConstraint(
+        constraint.name, constraint.model_name, sense, types, left.value, is_rolling
+    )
 
 
 def _build_without_cancelled(expression: linopy.LinearExpression) -> linopy.LinearExpression:

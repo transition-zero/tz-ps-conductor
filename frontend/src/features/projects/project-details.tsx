@@ -10,6 +10,11 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useId, useState } from "react";
 import { LastSolve } from "@/features/networks/last-solve";
+import {
+	isLastSolveOnTheVersion,
+	readLastSolve,
+} from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { problemOf } from "@/lib/errors";
@@ -60,13 +65,15 @@ export function ProjectDetails({
 	const [saving, setSaving] = useState(false);
 	const neverSolved =
 		lastUpdated === null ||
-		(lastUpdated?.unfinished_run_status ?? lastUpdated?.status) === "not_run";
+		(lastUpdated !== undefined && readLastSolve(lastUpdated) === "not_run");
 
 	return (
 		<Drawer
 			open={open || saving}
 			onOpenChange={(next, { reason, event }) => {
 				if (reason === "escape-key" && event.defaultPrevented) return;
+				if (next && !open)
+					track("preview_opened", { what: "project_details", from: "button" });
 				setOpen(next);
 			}}
 			swipeDirection="right"
@@ -154,7 +161,7 @@ export function ProjectDetails({
 									lastUpdated && (
 										<>
 											<LastSolve network={lastUpdated} />
-											{lastUpdated.status !== "not_run" &&
+											{isLastSolveOnTheVersion(lastUpdated) &&
 												t({
 													context: "Last solve, after its status",
 													message: ` · ${relative(lastUpdated.updated_at)}`,
@@ -197,6 +204,7 @@ function ProjectDescription({
 				project: project.name,
 				data: { description },
 			});
+			track("project_described");
 			if (cached && cache.find({ queryKey: key, exact: true }) === cached) {
 				const interrupted =
 					queryClient.isFetching({ queryKey: key, exact: true }) > 0;

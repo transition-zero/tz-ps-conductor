@@ -28,6 +28,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { wholeText } from "@/test/text";
+import { startUserpilot } from "@/test/usage-events";
 import { anotherTab } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
@@ -266,6 +267,65 @@ test("a paste writes down from the focused cell as one Undo step", async () => {
 	// Assert
 	expect(await storedCells()).toEqual(cellsOf({ "0": "0.9" }));
 	await waitFor(() => expect(valueCell(values, 2)).toHaveTextContent("0.8"));
+});
+
+const seriesEdits = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "series_edited");
+
+test("cells typed one after another send one series_edited once editing stops", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+
+	// Act
+	await typeInto(user, values, 1, "0.5");
+	await typeInto(user, values, 2, "0.6");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.5", "2": "0.6" }));
+	await waitFor(() =>
+		expect(seriesEdits(track)).toEqual([
+			[
+				"series_edited",
+				{
+					via: "cell",
+					component_type: "generators",
+					attribute: "p_max_pu",
+					cells: 2,
+				},
+			],
+		]),
+	);
+});
+
+test("a paste sends series_edited as a paste, at once when the panel closes", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 1));
+	await user.paste("0.1\n0.2\n0.3");
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.1", "2": "0.2" }));
+	await act(async () => draftsSettled());
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Close" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(seriesEdits(track)).toEqual([
+			[
+				"series_edited",
+				{
+					via: "paste",
+					component_type: "generators",
+					attribute: "p_max_pu",
+					cells: 2,
+				},
+			],
+		]),
+	);
 });
 
 test("Fill down writes the range's top value into the steps below it", async () => {

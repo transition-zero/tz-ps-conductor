@@ -26,6 +26,7 @@ import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { useTypeName } from "@/features/component-panel/use-type-name";
+import { trackingApplied } from "@/features/components/track-edits";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
@@ -347,6 +348,10 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			),
 		).find((each) => each.key === edited.key);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
+	const appliedScope = useMemo(
+		() => panelScope && trackingApplied(panelScope, "inspector"),
+		[panelScope],
+	);
 	const asking = useInspector((state) => state.asking !== null);
 	useBeforeUnload(unsaved);
 	const blocker = useBlocker({
@@ -547,7 +552,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 							</p>
 						)
 					}
-					editing={panelScope}
+					editing={appliedScope}
 					writable={upToDate && stale === undefined}
 					noun={{
 						one: typeNounOne(target.type) ?? singular(componentType ?? ""),

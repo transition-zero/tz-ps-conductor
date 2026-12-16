@@ -13,6 +13,7 @@ export {
 	type DataGridHandle,
 	type DataGridProps,
 	type DataGridSort,
+	type DataGridUsage,
 	fromGridSort,
 	toGridSort,
 } from "@/components/data-grid/data-grid";

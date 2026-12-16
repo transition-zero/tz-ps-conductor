@@ -69,6 +69,14 @@ def build_spans_since_creation(
         created_at = networks.get_record(key).created_at
     except NetworkNotFoundError:
         return list(spans)
+    return build_spans_since_creation_date(spans, created_at)
+
+
+def build_spans_since_creation_date(
+    spans: Sequence[RunNameSpan], created_at: datetime
+) -> list[RunNameSpan]:
+    """A caller that already holds the network's creation date, such as a listing that
+    reads a page of summaries, bounds the spans without a record read of its own."""
     return [
         span
         if span.created_from is not None and span.created_from >= created_at

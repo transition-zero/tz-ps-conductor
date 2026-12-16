@@ -53,6 +53,7 @@ import {
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import type { CsvRead, CsvTable } from "@/lib/csv";
 import { own } from "@/lib/own";
@@ -645,7 +646,25 @@ function ImportSheet({
 				);
 				return;
 			}
-			if (written.created) trackSheetImportSaved(written.changed);
+			if (written.created) {
+				trackSheetImportSaved(written.changed);
+				const cells = written.changed.reduce(
+					(sum, { type, attribute, component }) =>
+						type === sent.type &&
+						attribute === sent.attribute &&
+						Object.hasOwn(sent.patch, component)
+							? sum + (sent.patch[component]?.length ?? 0)
+							: sum,
+					0,
+				);
+				if (cells > 0)
+					track("series_edited", {
+						via: "import_sheet",
+						component_type: sent.type,
+						attribute: sent.attribute,
+						cells,
+					});
+			}
 			// New or replaced as the version written over held them.
 			const heldAt =
 				at === version

@@ -7,6 +7,7 @@ import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { isGone, networkOverviewQueryOptions } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { CustomStatisticPanelGone } from "@/features/statistics/custom-statistic-panel-gone";
 import { useDeleteCustomStatistic } from "@/features/statistics/use-delete-custom-statistic";
 import { askWhenSettled } from "@/features/statistics/use-return-focus";
@@ -224,7 +225,10 @@ function DeleteForm({
 				t`Delete custom statistic ${statistic}`,
 				t`Custom statistic deleted`,
 			);
-			if (saved) onDone(true);
+			if (saved) {
+				track("custom_statistic_deleted");
+				onDone(true);
+			}
 		} finally {
 			setSubmitting(false);
 			onSubmittingChange(false);

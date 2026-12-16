@@ -36,6 +36,7 @@ const productTips: DesktopProductTips = {
 		};
 	},
 	stop: () => ipcRenderer.invoke("product-tips:stop"),
+	takeStartFailure: () => ipcRenderer.invoke("product-tips:take-start-failure"),
 };
 
 const welcome: DesktopWelcome = {

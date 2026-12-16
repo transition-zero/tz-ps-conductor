@@ -338,6 +338,7 @@ function VersionRow({
 					? {
 							to: "/projects/$project/networks/$name/versions",
 							params: { project, name },
+							state: { compareFrom: "overview" },
 						}
 					: undefined
 			}

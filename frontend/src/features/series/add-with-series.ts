@@ -8,6 +8,7 @@ import {
 	updateDraftWithSeries,
 	type WriteOutcome,
 } from "@/features/drafts/store";
+import { tokenOrNothing, track } from "@/features/product-tips/track";
 import { withLoadedSeries } from "./load-series";
 import { writeSettled } from "./write-settled";
 
@@ -33,7 +34,7 @@ export function addWithSeries(
 	held: readonly HeldSeries[],
 	axis: AxisFingerprint | undefined,
 ): Promise<WriteOutcome> {
-	return writeSettled(project, network, undefined, (settle) =>
+	const written = writeSettled(project, network, undefined, (settle) =>
 		updateDraftWithSeries(
 			project,
 			network,
@@ -66,4 +67,18 @@ export function addWithSeries(
 			settle,
 		),
 	);
+	void written.then((outcome) => {
+		if (outcome !== "stored") return;
+		const [only] = held;
+		const attribute =
+			held.length === 1 && only ? tokenOrNothing(only.attribute) : undefined;
+		track("series_edited", {
+			via: "add",
+			component_type: type,
+			...(attribute !== undefined && { attribute }),
+			cells:
+				held.reduce((sum, each) => sum + each.values.length, 0) * names.length,
+		});
+	});
+	return written;
 }

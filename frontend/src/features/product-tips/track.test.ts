@@ -46,7 +46,23 @@ test("an event is dropped, not queued, when it comes before the start", () => {
 	track("projects_deleted", { count: 2 });
 
 	// Assert
-	expect(send.mock.calls).toEqual([["projects_deleted", { count: 2 }]]);
+	expect(send.mock.calls).toEqual([["cd_projects_deleted", { count: 2 }]]);
+});
+
+test("Userpilot receives each event under the cd_ prefix, apart from Scenario Builder's", () => {
+	// Arrange
+	const send = notStartedUserpilot();
+	if (window.userpilot) window.userpilot.initialized = 1;
+
+	// Act
+	track("project_created", { source: "dialog" });
+	track("docs_opened");
+
+	// Assert
+	expect(send.mock.calls).toEqual([
+		["cd_project_created", { source: "dialog" }],
+		["cd_docs_opened"],
+	]);
 });
 
 test("a started Userpilot receives the event with exactly its properties", () => {

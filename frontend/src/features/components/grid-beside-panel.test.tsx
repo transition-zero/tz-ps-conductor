@@ -9,7 +9,14 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useSidePanelWidths } from "@/hooks/use-side-panel-width";
 import { arrange, field, NETWORK } from "@/test/components";
-import { act, renderWithRouter, screen, userEvent } from "@/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
+import { startUserpilot } from "@/test/usage-events";
 
 const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
@@ -134,4 +141,47 @@ test("the kept width opens the panel, which keeps 320 px and leaves the grid 384
 	// Assert
 	expect(panels.defaultSize).toBe(500);
 	expect(panels.minSizes).toEqual({ grid: 384, side: 320 });
+});
+
+// Past the settle time, after which a resize is sent.
+const SETTLED = { timeout: 3000 };
+
+test("a drag the user ends sends panel_resized for the side panel once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openPanel();
+
+	// Act
+	settle(45);
+	settle(30, { ...USER, isUserInteraction: false });
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(track.mock.calls).toEqual([
+				["panel_resized", { panel: "side_panel", reset: "no" }],
+			]),
+		SETTLED,
+	);
+});
+
+test("a double-click on the handle sends panel_resized as a reset", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await openPanel();
+
+	// Act
+	await userEvent.dblClick(
+		screen.getByRole("separator", { name: "Resize panel" }),
+	);
+
+	// Assert
+	await waitFor(
+		() =>
+			expect(track).toHaveBeenCalledWith("panel_resized", {
+				panel: "side_panel",
+				reset: "yes",
+			}),
+		SETTLED,
+	);
 });

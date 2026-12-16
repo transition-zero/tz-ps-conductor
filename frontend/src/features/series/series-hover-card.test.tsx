@@ -41,6 +41,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { wholeText } from "@/test/text";
+import { startUserpilot } from "@/test/usage-events";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -181,6 +182,31 @@ test("a chip hovered for 350 ms opens a card with its name, figures and chart, a
 	).toBeInTheDocument();
 	expect(reads).toHaveLength(1);
 	expect((await axe.run(shown)).violations).toEqual([]);
+});
+
+const previews = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "preview_opened");
+
+test("a card opened by hover sends preview_opened once, and one that never opens sends none", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.hover(chip("Z2 wind"));
+	await pass(200);
+	await user.unhover(chip("Z2 wind"));
+	await pass(400);
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+	await findCard();
+
+	// Assert
+	expect(previews(track)).toEqual([
+		["preview_opened", { what: "series_preview", from: "hover" }],
+	]);
 });
 
 test("in Full view, the card opens inside it", async () => {

@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useRef } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -21,7 +22,7 @@ export interface CardEditorProps {
 	panelHidden: boolean;
 	/** Left out for a card that has no settings. */
 	onShowPanel?: () => void;
-	onClose: () => void;
+	onClose: (via: "exit_bar" | "escape") => void;
 	card: ReactNode;
 	/** Where the card's settings go, given an element to render them into. */
 	panel: (into: HTMLElement | null) => void;
@@ -59,7 +60,7 @@ export function CardEditor({
 				)
 			)
 				return;
-			onClose();
+			onClose("escape");
 		};
 		window.addEventListener("keydown", onEscape);
 		return () => window.removeEventListener("keydown", onEscape);
@@ -86,7 +87,7 @@ export function CardEditor({
 			className="fixed inset-0 z-50 flex flex-col bg-background"
 		>
 			<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-3 py-1.5">
-				<Button variant="ghost" onClick={onClose}>
+				<Button variant="ghost" onClick={() => onClose("exit_bar")}>
 					<ArrowLeftIcon />
 					{dashboardName}
 				</Button>
@@ -107,7 +108,11 @@ export function CardEditor({
 				)}
 				{adding ? (
 					<>
-						<Button ref={done} variant="outline" onClick={onClose}>
+						<Button
+							ref={done}
+							variant="outline"
+							onClick={() => onClose("exit_bar")}
+						>
 							{t`Cancel`}
 						</Button>
 						<Button disabled={!adding.onAdd} onClick={adding.onAdd}>
@@ -116,7 +121,7 @@ export function CardEditor({
 						</Button>
 					</>
 				) : (
-					<Button ref={done} onClick={onClose}>
+					<Button ref={done} onClick={() => onClose("exit_bar")}>
 						<CheckIcon />
 						{t`Done`}
 					</Button>
@@ -153,6 +158,12 @@ export function CardEditor({
 					}
 					panelKey="card-editor"
 					initial={PANEL_WIDTH}
+					onResized={(reset) =>
+						trackSettled("panel_resized", {
+							panel: "card_editor",
+							reset: reset ? "yes" : "no",
+						})
+					}
 				/>
 			</div>
 		</section>

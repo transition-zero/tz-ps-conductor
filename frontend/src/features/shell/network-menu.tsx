@@ -85,7 +85,7 @@ function CompareVersionsItem({
 				disabled={pair === null}
 				render={
 					pair === null ? undefined : (
-						<Link {...changesLink(project, name, pair)} />
+						<Link {...changesLink(project, name, pair, "network_menu")} />
 					)
 				}
 			>

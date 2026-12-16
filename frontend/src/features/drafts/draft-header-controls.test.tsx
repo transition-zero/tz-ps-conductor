@@ -1828,6 +1828,75 @@ test("Take over makes a reader the writer", async () => {
 	await expectChip("V3 · Draft · 2 changes");
 });
 
+test("Take over from the version chip's menu sends draft_taken_over once this tab writes", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	writerElsewhere();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Editing in another tab");
+	await userEvent.click(await chip());
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Take over" }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Discard" })).toBeVisible();
+	await waitFor(() =>
+		expect(
+			track.mock.calls.filter(([event]) => event === "draft_taken_over"),
+		).toEqual([["draft_taken_over", { from: "version_switcher" }]]),
+	);
+});
+
+test("Take over from the Draft behind band sends draft_taken_over from the band", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([update("g1", "p_nom", 10, 20)], { baseVersion: "v6" });
+	writerElsewhere();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	const band = within(
+		await screen.findByRole("region", { name: "Draft behind" }),
+	);
+
+	// Act
+	await userEvent.click(await band.findByRole("button", { name: "Take over" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			track.mock.calls.filter(([event]) => event === "draft_taken_over"),
+		).toEqual([["draft_taken_over", { from: "band" }]]),
+	);
+});
+
+test("Take over from the header's banner sends draft_taken_over from the header", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	writerElsewhere();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Take over" }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Discard" })).toBeVisible();
+	expect(
+		track.mock.calls.filter(([event]) => event === "draft_taken_over"),
+	).toEqual([["draft_taken_over", { from: "header" }]]);
+});
+
 test("an earlier version shows no banner while another tab edits the draft", async () => {
 	// Arrange
 	writerElsewhere();

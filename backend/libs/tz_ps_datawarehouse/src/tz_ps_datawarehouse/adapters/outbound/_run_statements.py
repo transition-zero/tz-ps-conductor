@@ -3,24 +3,33 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
     ColumnElement,
     Insert,
+    Row,
     ScalarSelect,
     Select,
     Table,
     Update,
     and_,
+    case,
     false,
     func,
     or_,
     select,
 )
-from tz_ps_models import JobStatus, Outcome, RunMeasurements, RunWarning, VersionId
+from tz_ps_models import (
+    JobStatus,
+    NetworkKey,
+    Outcome,
+    RunMeasurements,
+    RunWarning,
+    VersionId,
+)
 
 from tz_ps_datawarehouse.adapters.outbound._run_kinds import (
     serialize_run_input,
@@ -30,6 +39,51 @@ from tz_ps_datawarehouse.adapters.outbound._run_records import serialize_run_war
 from tz_ps_datawarehouse.run_store import RunFilter, RunNameSpan, RunRequest
 
 LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
+
+# Spans in one latest-run query. Each is written three times, twice to place a run and
+# once to narrow the runs, and binds up to four values each time, so a batch stays under
+# the 999 bound values the oldest SQLite build takes. test_run_statements.py holds it
+# there.
+SPANS_PER_QUERY = 60
+
+
+class LatestRunQuery(NamedTuple):
+    """``networks`` reads each row's ``network_place`` back as the network it belongs to."""
+
+    statement: Select[Any]
+    networks: tuple[NetworkKey, ...]
+
+
+def _iterate_batches(
+    spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]],
+) -> Iterator[Mapping[NetworkKey, Sequence[RunNameSpan]]]:
+    """A network with more spans than one batch holds is split across batches, so
+    ``build_newest_run_rows`` decides which of its rows is the newest."""
+    batch: dict[NetworkKey, list[RunNameSpan]] = {}
+    held = 0
+    for key, spans in spans_by_network.items():
+        for span in spans:
+            batch.setdefault(key, []).append(span)
+            held += 1
+            if held == SPANS_PER_QUERY:
+                yield batch
+                batch, held = {}, 0
+    if batch:
+        yield batch
+
+
+def build_newest_run_rows(
+    rows: Iterable[tuple[NetworkKey, Row[Any]]],
+) -> dict[NetworkKey, Row[Any]]:
+    """The row of greatest ``sequence`` for each network, which is its newest run. Each
+    batch answers one row for each network whose spans it holds, and a network's spans can
+    fall in two batches."""
+    newest: dict[NetworkKey, Row[Any]] = {}
+    for key, row in rows:
+        held = newest.get(key)
+        if held is None or row.sequence > held.sequence:
+            newest[key] = row
+    return newest
 
 
 class NewRun(NamedTuple):
@@ -148,6 +202,61 @@ class RunStatements:
             .where(*self._build_columns_naming(filter))
             .order_by(runs.c.sequence.desc())
         )
+
+    def build_latest_run_queries(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> list[LatestRunQuery]:
+        """A query for each batch of ``SPANS_PER_QUERY`` spans, together holding the newest
+        run inside each network's spans.
+
+        Each row carries ``network_place``, the position in the query's ``networks`` of the
+        network whose spans the run falls inside. The window partitions on that place
+        rather than on the name the run was submitted under, because a rename frees a name
+        for a new network, so one name's runs can belong to two of them.
+        """
+        batches = _iterate_batches(spans_by_network)
+        return [self._build_latest_run_query(batch) for batch in batches]
+
+    def _build_latest_run_query(
+        self, spans_by_network: Mapping[NetworkKey, Sequence[RunNameSpan]]
+    ) -> LatestRunQuery:
+        networks = tuple(spans_by_network)
+        place = case(
+            *(
+                (
+                    or_(
+                        false(),
+                        *(self._build_columns_inside(span) for span in spans_by_network[key]),
+                    ),
+                    at,
+                )
+                for at, key in enumerate(networks)
+            ),
+            else_=None,
+        ).label("network_place")
+        inside = or_(
+            false(),
+            *(
+                self._build_columns_inside(span)
+                for spans in spans_by_network.values()
+                for span in spans
+            ),
+        )
+        newest = (
+            func.row_number()
+            .over(partition_by=[place], order_by=self._runs.c.sequence.desc())
+            .label("place_under_its_network")
+        )
+        matching = (
+            self.build_runs_with_their_latest_job_query(None)
+            .add_columns(place, newest)
+            .where(inside)
+            .subquery("matching_run")
+        )
+        statement = select(matching).where(
+            matching.c.place_under_its_network == 1, matching.c.network_place.is_not(None)
+        )
+        return LatestRunQuery(statement=statement, networks=networks)
 
     def build_run_count_query(self, filter: RunFilter | None) -> Select[Any]:
         runs = self._runs

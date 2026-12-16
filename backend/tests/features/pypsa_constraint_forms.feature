@@ -157,6 +157,82 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       []
       """
 
+  Scenario Outline: A rolling window checks with no problem on timesteps that hold it, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with <timesteps>
+    And the constraints [{"name": "c", "expression": "<expression>"}] are checked against the network
+    Then the API answers 200
+    And the check finds no problem
+
+    Examples:
+      | case                                  | timesteps                                    | expression |
+      | as many timesteps as its size         | ["t0", "t1", "t2"]                           | sum(Generator.p, over=rolling(3)) <= 1600 |
+      | labels that are not dates             | ["t0", "t1", "t2"]                           | mean(Generator.p, over=rolling(2)) <= 50 |
+      | the same window on both sides         | ["2030-01-01 00:00", "2030-01-01 12:00"]     | sum(Generator[\"gas\"].p, over=rolling(2)) <= 0.5 * sum(Load[\"demand\"].p_set, over=rolling(2)) |
+      | a size of one timestep                | ["t0"]                                       | sum(Generator.p, over=rolling(1)) <= 1600 |
+
+  Scenario Outline: A check refuses a rolling window of more timesteps than the network has, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with <timesteps>
+    And the constraints [{"name": "c", "expression": "sum(Generator.p, over=rolling(<size>)) <= 1600"}] are checked against the network
+    Then the API answers 200
+    And the check refuses "<message>" from 22 to <end>
+
+    Examples:
+      | case                                   | timesteps                                                                        | size | end | message |
+      | labels that are not dates              | ["t0", "t1", "t2"]                                                               | 4    | 32  | `over=rolling(4)` needs 4 timesteps, and the network has 3. |
+      | dates 12 hours apart state the hours   | ["2030-01-01 00:00", "2030-01-01 12:00", "2030-01-02 00:00", "2030-01-02 12:00"] | 5    | 32  | `over=rolling(5)` needs 5 timesteps (60 hours), and the network has 4 (48 hours). |
+      | dates 30 minutes apart                 | ["2030-01-01 00:00", "2030-01-01 00:30", "2030-01-01 01:00"]                     | 24   | 33  | `over=rolling(24)` needs 24 timesteps (12 hours), and the network has 3 (1.5 hours). |
+      | dates that are not evenly apart        | ["2030-01-01", "2030-02-01", "2030-03-01"]                                       | 4    | 32  | `over=rolling(4)` needs 4 timesteps, and the network has 3. |
+      | one date gives no length of a timestep | ["2030-01-01"]                                                                   | 2    | 32  | `over=rolling(2)` needs 2 timesteps, and the network has 1. |
+      | no timesteps                           | []                                                                               | 1    | 32  | `over=rolling(1)` needs 1 timestep, and the network has none. |
+
+  Scenario: A save refuses a rolling window of more timesteps than the network has, and keeps the network as it was
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with ["t0", "t1", "t2"]
+    And the network's current version is remembered
+    And the constraints of the network are replaced with [{"name": "c", "expression": "sum(Generator.p, over=rolling(4)) <= 1600"}]
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal locates "body.constraints.0.expression" from 22 to 32
+    And the refusal says "`over=rolling(4)` needs 4 timesteps, and the network has 3."
+    And the network is still at the version that was remembered
+
+  Scenario: A slice that leaves fewer timesteps than a saved rolling window holds is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with ["t0", "t1", "t2", "t3"]
+    And the constraints of the network are replaced with [{"name": "rolling", "expression": "sum(Generator.p, over=rolling(3)) <= 1600"}]
+    And the network's current version is remembered
+    And the timesteps of the network are sent the slice {"keep": ["t1", "t2"]}
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal says "`over=rolling(3)` needs 3 timesteps, and the network has 2."
+    And the network is still at the version that was remembered
+
+  Scenario: A slice that leaves as many timesteps as a saved rolling window holds is written
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with ["t0", "t1", "t2", "t3"]
+    And the constraints of the network are replaced with [{"name": "rolling", "expression": "sum(Generator.p, over=rolling(3)) <= 1600"}]
+    And the timesteps of the network are sent the slice {"keep": ["t1", "t2", "t3"]}
+    Then the API answers 200
+
+  Scenario: Fewer new timesteps than a saved rolling window holds are refused
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the timesteps of the network are replaced with ["t0", "t1", "t2", "t3"]
+    And the constraints of the network are replaced with [{"name": "rolling", "expression": "sum(Generator.p, over=rolling(3)) <= 1600"}]
+    And the network's current version is remembered
+    And the timesteps of the network are sent the body {"timesteps": ["2030-01-01 00:00", "2030-01-01 06:00"]}
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal says "`over=rolling(3)` needs 3 timesteps (18 hours), and the network has 2 (12 hours)."
+    And the network is still at the version that was remembered
+
   # Each axis below weighs a timestep by the hours it lasts, so no scenario here meets the
   # warning for weightings.
   # Labels do not say how long a timestep lasts. A first or last period is cut where a

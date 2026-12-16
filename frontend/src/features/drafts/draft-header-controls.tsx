@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useCallback, useLayoutEffect, useRef } from "react";
+import { trackUndone } from "@/features/components/track-edits";
 import { ON_MAC } from "@/features/drafts/constants";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -33,7 +34,11 @@ export function DraftHeaderControls({
 		() => useDraftUndo.getState().undo(project, name),
 		[project, name],
 	);
-	useUndoShortcut(undo, shortcut && canUndo);
+	const undoByShortcut = useCallback(() => {
+		undo();
+		trackUndone("undo_shortcut");
+	}, [undo]);
+	useUndoShortcut(undoByShortcut, shortcut && canUndo);
 	return (
 		<>
 			{count > 0 && !stale && (
@@ -44,7 +49,14 @@ export function DraftHeaderControls({
 					{t`Discard`}
 				</Button>
 			)}
-			{canUndo && <UndoButton onUndo={undo} />}
+			{canUndo && (
+				<UndoButton
+					onUndo={() => {
+						undo();
+						trackUndone("undo_button");
+					}}
+				/>
+			)}
 		</>
 	);
 }

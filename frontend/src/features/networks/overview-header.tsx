@@ -35,6 +35,7 @@ import {
 import { beginSave, endSave } from "@/features/networks/use-name-being-saved";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { renameInLists } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { invalidatePath, removePath } from "@/lib/query-client";
@@ -150,6 +151,7 @@ export function OverviewHeader({
 						reservation.cancel();
 						throw error;
 					}
+					track("network_renamed");
 					description.follow(saved);
 					queryClient.setQueryData(
 						getGetNetworkQueryKey(project, saved.name),

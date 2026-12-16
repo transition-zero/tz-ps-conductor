@@ -8,6 +8,8 @@ import {
 } from "react";
 import { inGridPopup } from "@/components/data-grid";
 import { inPlaceDialogClass } from "@/features/drafts/use-save-shortcut";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { useToastContainer } from "@/ui/toast";
@@ -16,15 +18,25 @@ import { useToastContainer } from "@/ui/toast";
  * A grid's full view: its region covers the page as a modal dialog named for `label`,
  * Tab stays in it, and an Escape that no form, menu, dialog, field or grid popup takes
  * closes it. Spread `region` on the element that holds the grid, and put `trigger` on
- * the button that opens it, which takes focus back on the way out.
+ * the button that opens it, which takes focus back on the way out. `enter` is that
+ * button's and `exit` the exit bar's, as the events they send say.
  */
-export function useFullView(label: string) {
+export function useFullView(
+	label: string,
+	where: UsageEvents["full_view_toggled"]["where"],
+) {
 	const { t } = useLingui();
 	const [full, setFull] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const enter = useCallback(() => setFull(true), []);
-	const exit = useCallback(() => setFull(false), []);
+	const enter = useCallback(() => {
+		setFull(true);
+		track("full_view_toggled", { open: "yes", where, via: "button" });
+	}, [where]);
+	const exit = useCallback(() => {
+		setFull(false);
+		track("full_view_toggled", { open: "no", where, via: "exit_bar" });
+	}, [where]);
 	const was = useRef(full);
 	useLayoutEffect(() => {
 		if (was.current === full) return;
@@ -50,12 +62,14 @@ export function useFullView(label: string) {
 			// The grid takes its keys after the document hears them, so this waits for it.
 			if (event.key === "Escape" && !taken)
 				setTimeout(() => {
-					if (!event.defaultPrevented) exit();
+					if (event.defaultPrevented) return;
+					setFull(false);
+					track("full_view_toggled", { open: "no", where, via: "escape" });
 				});
 		};
 		document.addEventListener("keydown", keys);
 		return () => document.removeEventListener("keydown", keys);
-	}, [full, exit]);
+	}, [full, where]);
 	return {
 		full,
 		enter,

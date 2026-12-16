@@ -122,8 +122,8 @@ class Dimension(StrEnum):
 class CellRow(BaseModel):
     """One component's cells, or the only row of a value with no components. ``values``
     are per timestep, aligned to the run's, where the value varies over time, with None
-    for a cell the solve held no row for; ``total`` is their sum, or the value itself
-    where it does not."""
+    for a cell the solve held no row for; ``total`` is their sum, NaN for a
+    rolling window's row, which has none, or the value itself where it does not."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

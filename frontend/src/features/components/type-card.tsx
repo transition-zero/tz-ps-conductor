@@ -13,6 +13,7 @@ import {
 import { PopupContainer } from "@/components/popup-container";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useTypeList } from "@/features/components/use-type-list";
+import { track } from "@/features/product-tips/track";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -185,7 +186,13 @@ export function TypeCardHeader({
 						title={
 							listHidden ? t`Show components list` : t`Hide components list`
 						}
-						onClick={toggleList}
+						onClick={() => {
+							toggleList();
+							track("panel_toggled", {
+								panel: "type_list",
+								open: listHidden ? "yes" : "no",
+							});
+						}}
 						className="text-muted-foreground"
 					>
 						{listHidden ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}

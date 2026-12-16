@@ -180,6 +180,7 @@ beforeEach(() => {
 				framework: "PyPSA",
 				version_id: versionId,
 				results_run_id: resultsRunId,
+				component_counts: { generators: 1423, buses: 585 },
 			});
 		}),
 		getGetNetworkVersionMockHandler(({ params }) =>
@@ -233,6 +234,8 @@ function queued() {
 	const run = getGetRunResponseMock({
 		id: "r1",
 		status: "queued",
+		method: "optimize",
+		solve_params: {},
 		network: { project: "gb", name: "zonal", version_id: versionId },
 	}) as Run;
 	listed = [run];
@@ -290,7 +293,9 @@ test("solving with the defaults sends no options and shows the run queued", asyn
 
 	// Assert
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await waitFor(() =>
 		expect(document.activeElement).toHaveAccessibleName("Cancel solve"),
 	);
@@ -757,7 +762,9 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	expect(sent).toHaveLength(2);
 	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
@@ -1090,7 +1097,9 @@ async function reopen(
 	meanwhile: () => Promise<void> = async () => {},
 ) {
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await meanwhile();
 	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
 	const again = within(
@@ -1303,6 +1312,8 @@ function solved(id: string, on: string, extra: Partial<Run> = {}) {
 		method: "optimize",
 		solve_params: {},
 		output_version_id: null,
+		started_at: null,
+		finished_at: null,
 		...extra,
 		network: { project: "gb", name: "zonal", version_id: on },
 	}) as Run;
@@ -1518,7 +1529,9 @@ test("a solve whose answer was lost claims its run once that run has succeeded, 
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	expect(sent).toHaveLength(1);
 });
 
@@ -1539,7 +1552,9 @@ test("a lost run that has since succeeded leaves Solve to claim it, rather than 
 	await userEvent.click(solve);
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	expect(sent).toHaveLength(1);
 });
 
@@ -1633,10 +1648,23 @@ test("a solve sends run_started with the framework lower-cased and saved_first n
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await settle();
 	expect(track.mock.calls).toEqual([
-		["run_started", { framework: "pypsa", saved_first: "no" }],
+		[
+			"run_started",
+			{
+				framework: "pypsa",
+				saved_first: "no",
+				method: "optimize",
+				first_run: "yes",
+				solver: "highs",
+				advanced_changed: 0,
+				network_size: "1k_10k",
+			},
+		],
 	]);
 });
 
@@ -1672,10 +1700,23 @@ test("a solve whose answer was lost sends run_started once, then run_ended as th
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await settle();
 	expect(track.mock.calls).toEqual([
-		["run_started", { framework: "pypsa", saved_first: "no" }],
+		[
+			"run_started",
+			{
+				framework: "pypsa",
+				saved_first: "no",
+				method: "optimize",
+				first_run: "yes",
+				solver: "highs",
+				advanced_changed: 0,
+				network_size: "1k_10k",
+			},
+		],
 		["run_ended", { outcome: "succeeded" }],
 	]);
 });
@@ -1702,11 +1743,24 @@ test("a run a lost solve started, seen live by the runs read anyway, is claimed 
 	await act(async () => opened.refetchQueries());
 
 	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
 	await act(async () => opened.refetchQueries());
 	await settle();
 	expect(track.mock.calls).toEqual([
-		["run_started", { framework: "pypsa", saved_first: "no" }],
+		[
+			"run_started",
+			{
+				framework: "pypsa",
+				saved_first: "no",
+				method: "optimize",
+				first_run: "yes",
+				solver: "highs",
+				advanced_changed: 0,
+				network_size: "1k_10k",
+			},
+		],
 	]);
 });
 
@@ -1756,6 +1810,10 @@ test("a solve answered with a run that already failed sends run_started, then ru
 			id: "r1",
 			status: "failed",
 			failure_reason: "no_solver_found",
+			method: "optimize",
+			solve_params: { solver: "gurobi" },
+			started_at: null,
+			finished_at: null,
 			network: { project: "gb", name: "zonal", version_id: versionId },
 		}) as Run;
 		listed = [run];
@@ -1773,7 +1831,18 @@ test("a solve answered with a run that already failed sends run_started, then ru
 	await act(async () => opened.refetchQueries());
 	await settle();
 	expect(track.mock.calls).toEqual([
-		["run_started", { framework: "pypsa", saved_first: "no" }],
+		[
+			"run_started",
+			{
+				framework: "pypsa",
+				saved_first: "no",
+				method: "optimize",
+				first_run: "yes",
+				solver: "gurobi",
+				advanced_changed: 0,
+				network_size: "1k_10k",
+			},
+		],
 		["run_ended", { outcome: "failed", reason: "no_solver_found" }],
 	]);
 });
@@ -1918,6 +1987,46 @@ test("the ticks open clear after a run that ticked them, while its other options
 	expect(
 		dialog.getByRole("checkbox", { name: "Fix optimal dispatch" }),
 	).not.toBeChecked();
+});
+
+test("a solve sends how it was set up: its method and which fixes were ticked", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(getListFrameworkMethodsMockHandler({ items: fixMethods() }));
+	runsAnswer(() => {
+		const run = getGetRunResponseMock({
+			id: "r1",
+			status: "queued",
+			method: "optimize",
+			solve_params: sent.at(-1)?.body?.solve_params ?? {},
+			network: { project: "gb", name: "zonal", version_id: versionId },
+		}) as Run;
+		listed = [run];
+		return HttpResponse.json(run, { status: 202 });
+	});
+	const dialog = await openSolve();
+	await userEvent.click(
+		dialog.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await settle();
+	expect(track.mock.calls.filter(([event]) => event === "run_started")).toEqual(
+		[
+			[
+				"run_started",
+				expect.objectContaining({
+					method: "optimize",
+					fix_capacities: "yes",
+					fix_dispatch: "no",
+				}),
+			],
+		],
+	);
 });
 
 test("a run that ticked a fix ends the chain the repeat check walks back", async () => {

@@ -16,6 +16,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -1526,4 +1527,58 @@ test("a saved view another tab deletes while the menu is open drops out of the o
 	expect(
 		menu.queryByRole("menuitem", { name: "Delete Mine" }),
 	).not.toBeInTheDocument();
+});
+
+const viewChanges = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "saved_view_changed");
+
+test("saving, renaming, picking and deleting a view, and undoing the delete, are each sent", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await open();
+
+	// Act
+	await saveAs("Mine");
+	await waitFor(() => expect(stored()["pypsa:generators"]).toHaveLength(1));
+	await renameTo("Mine", "Ours");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Rename view" })).toBeNull(),
+	);
+	await pick(/^Ours/);
+	await fromRow("Delete", "Ours");
+	await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(viewChanges(track)).toEqual([
+		["saved_view_changed", { grid: "components", action: "saved" }],
+		["saved_view_changed", { grid: "components", action: "renamed" }],
+		["saved_view_changed", { grid: "components", action: "deleted" }],
+		["saved_view_changed", { grid: "components", action: "delete_undone" }],
+	]);
+	expect(track).toHaveBeenCalledWith("column_view_picked", {
+		grid: "components",
+		view: "saved",
+	});
+});
+
+test("a delete the browser refuses to store is not sent", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	const track = startUserpilot();
+	await open();
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+		this: Storage,
+		key,
+		value,
+	) {
+		if (key === STORE) throw new DOMException("Full", "QuotaExceededError");
+		setStored.call(this, key, value);
+	});
+
+	// Act
+	await fromRow("Delete", "Mine");
+
+	// Assert
+	await screen.findByText("This browser did not save the view.");
+	expect(viewChanges(track)).toEqual([]);
 });

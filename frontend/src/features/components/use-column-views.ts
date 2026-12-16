@@ -9,8 +9,10 @@ import type {
 import { useCallback, useEffect, useMemo } from "react";
 import {
 	COLUMN_VIEWS,
+	type ColumnView,
 	identityColumns,
 	isIdentity,
+	isSaved,
 	matchingViews,
 	savedColumns,
 	savedViewId,
@@ -44,8 +46,22 @@ import type {
 } from "@/features/components/view-picker";
 import type { DraftRow } from "@/features/drafts/draft";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import type { UsageGrid } from "@/features/product-tips/grid-usage";
+import { track } from "@/features/product-tips/track";
 
 const NO_VIEWS: readonly SavedView[] = [];
+
+const VIEW_NAMES = {
+	default: "default",
+	essential: "essential",
+	unitCommitment: "unit_commitment",
+	modified: "modified",
+	results: "results",
+} as const satisfies Record<
+	ColumnView | "default",
+	UsageEvents["column_view_picked"]["view"]
+>;
 
 interface OfferedView {
 	view: PickedView;
@@ -55,6 +71,7 @@ interface OfferedView {
 }
 
 export interface ColumnViewsSource {
+	grid: UsageGrid;
 	project: string;
 	name: string;
 	// The version asked for; undefined for the current one.
@@ -82,6 +99,7 @@ export interface ColumnViewsSource {
 
 /** `listed` is what the Columns popover offers; `visible` names the columns shown. */
 export function useColumnViews({
+	grid,
 	project,
 	name,
 	version,
@@ -321,12 +339,17 @@ export function useColumnViews({
 		),
 		{ view: "default" as const, count: countShown(defaults) },
 	];
-	const onPick = (picked: PickedView) =>
+	const onPick = (picked: PickedView) => {
 		choose(
 			savedChoices.get(picked) ??
 				pickable.find(([each]) => each === picked)?.[1],
 			true,
 		);
+		track("column_view_picked", {
+			grid,
+			view: isSaved(picked) ? "saved" : VIEW_NAMES[picked],
+		});
+	};
 	const onSave = (named: string, replacing?: SavedView) =>
 		saveView(
 			framework,
@@ -347,16 +370,18 @@ export function useColumnViews({
 							familyMember(description, each) !== undefined)),
 			),
 			replacing,
+			grid,
 		);
 	const picker: Omit<ColumnViewsProps, "disabled"> = {
+		usage: { grid, componentType: type },
 		matched,
 		entries,
 		saved: description === undefined ? NO_VIEWS : shownViews,
 		onPick,
 		onSave,
 		onRename: (from, to, replacing) =>
-			renameView(framework, type, from, to, replacing),
-		onDelete: (view) => deleteView(framework, type, view),
+			renameView(framework, type, from, to, replacing, grid),
+		onDelete: (view) => deleteView(framework, type, view, grid),
 	};
 	const outputValues = useMemo(
 		() => outputValuesBeside(outputs, drafted),

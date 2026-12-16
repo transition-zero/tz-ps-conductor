@@ -39,6 +39,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -776,6 +777,58 @@ test("a copy goes into the draft, and the panel shows it", async () => {
 		).toHaveFocus(),
 	);
 	expect(copied(await stored())).toEqual(ZONAL_VALUES.p_max_pu?.["Z1 gas"]);
+});
+
+const seriesEdits = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "series_edited");
+
+test("a copy stored in the draft sends series_edited with the cells it wrote", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Copy into the draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Copy/ })).toBeNull(),
+	);
+	expect(seriesEdits(track)).toEqual([
+		[
+			"series_edited",
+			{
+				via: "copy_from_component",
+				component_type: "generators",
+				attribute: "p_max_pu",
+				cells: HOURLY.length,
+			},
+		],
+	]);
+});
+
+test("Add series sends series_edited as an add of a whole series", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	const { panel } = await openPanel("Z3 solar");
+
+	// Assert
+	await within(panel).findByRole("grid");
+	await waitFor(() =>
+		expect(seriesEdits(track)).toEqual([
+			[
+				"series_edited",
+				{
+					via: "add",
+					component_type: "generators",
+					attribute: "p_max_pu",
+					cells: HOURLY.length,
+				},
+			],
+		]),
+	);
 });
 
 test("another attribute of the component can be copied in", async () => {

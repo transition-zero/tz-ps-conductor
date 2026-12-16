@@ -195,6 +195,18 @@ function listedTokens(
 	return listed;
 }
 
+/** Whether the type list hides a declared type until its advanced types are shown. */
+export function isAdvancedType(
+	declared: readonly ComponentTypeSummary[],
+	counts: Readonly<Record<string, number>>,
+	token: string,
+): boolean {
+	return (
+		declared.some((type) => type.url_token === token) &&
+		!listedTokens(inListOrder(declared), counts, { all: false }).has(token)
+	);
+}
+
 // `shown` is listed whatever its visibility, so the open type is always in the list,
 // and a listed standard-type table brings its parent.
 export function typeSections(

@@ -273,9 +273,9 @@ describe("Export", () => {
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-		expect(track.mock.calls).toEqual([
-			["results_exported", { what: "constraints" }],
-		]);
+		expect(
+			track.mock.calls.filter(([name]) => name === "results_exported"),
+		).toEqual([["results_exported", { what: "constraints" }]]);
 	});
 });
 

@@ -30,6 +30,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 type Component = Record<string, string | null>;
 
@@ -1337,6 +1338,26 @@ test("a hover on a series' value and button charts its series too", async () => 
 	expect(
 		await screen.findByRole("img", { name: "Supply of wind" }),
 	).toBeInTheDocument();
+});
+
+test("a series card opened by hover sends preview_opened once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics`);
+	const button = await screen.findByRole("button", {
+		name: "Supply of wind over time",
+	});
+
+	// Act
+	await userEvent.hover(button);
+	await screen.findByRole("img", { name: "Supply of wind" });
+
+	// Assert
+	expect(
+		track.mock.calls.filter(([event]) => event === "preview_opened"),
+	).toEqual([["preview_opened", { what: "statistic_preview", from: "hover" }]]);
 });
 
 const SERIES_CARD = "[data-slot=series-card]";
