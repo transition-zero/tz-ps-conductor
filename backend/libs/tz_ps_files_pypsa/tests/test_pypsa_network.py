@@ -19,6 +19,7 @@ from tz_ps_models import (
     InvalidSnapshotWeightingsError,
     NetworkDimension,
     NetworkModel,
+    NetworkStatus,
     Parameter,
 )
 from tz_ps_models.parameter import ValueKind
@@ -536,6 +537,41 @@ class TestStochasticScenarios:
             ("Low price", "load_1"): [1.0, 2.0],
             ("High price", "load_1"): [3.0, 4.0],
         }
+
+    def test_an_earlier_solves_results_stay_out_of_the_build(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        _set_member(model, "gas", _constant("p_nom_opt[scenario=high]", 7.0))
+        _set_member(model, "solar", _constant("p_nom_opt", 5.0))
+        _set_member(model, "gas", Parameter(attribute="p[scenario=high]", values=(1.0, 2.0)))
+        _set_member(model, "gas", Parameter(attribute="p", values=(3.0, 4.0)))
+        model.status = NetworkStatus.SUCCEEDED
+
+        # Act
+        pypsa_network = build_pypsa_network(model)
+
+        # Assert
+        assert pypsa_network.generators.p_nom_opt.tolist() == [0.0, 0.0, 0.0, 0.0]
+        assert pypsa_network.generators_t.p.empty
+
+    def test_a_result_frame_laid_after_the_build_stays_out(self) -> None:
+        # Arrange
+        model = _stochastic_network()
+        pypsa_network = build_pypsa_network(model)
+        frame = pd.DataFrame({"gas": [1.0, 2.0]}, index=pypsa_network.snapshots)
+
+        # Act
+        set_series(
+            pypsa_network,
+            model,
+            [
+                SimpleNamespace(component_type="Generator", attribute=attribute, frame=frame)
+                for attribute in ("p", "p[scenario=high]")
+            ],
+        )
+
+        # Assert
+        assert pypsa_network.generators_t.p.empty
 
     def test_a_series_frame_of_a_network_with_no_scenario_is_laid_as_it_is(self) -> None:
         # Arrange

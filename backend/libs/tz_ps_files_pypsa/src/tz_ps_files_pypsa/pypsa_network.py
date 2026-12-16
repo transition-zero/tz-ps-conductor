@@ -85,7 +85,7 @@ def _build_network(
     # series after them, as one frame that holds every scenario.
     held_back: list[SeriesFrame] | None = None if scenarios is None else []
     for component_type, components in _build_components_by_type(model).items():
-        _add_one_type(network, component_type, components, held_back)
+        _add_one_type(network, component_type, components, held_back, model)
     if scenarios is not None and held_back is not None:
         _set_stochastic_scenarios(network, model, scenarios)
         set_series(network, model, held_back)
@@ -114,12 +114,13 @@ def _add_one_type(
     component_type: str,
     components: Sequence[ComponentModel],
     held_back: list[SeriesFrame] | None,
+    model: NetworkModel,
 ) -> None:
     """One ``add`` for the whole type: pypsa charges its validation and its frame work
     once for each call, not once for each component. A list in ``held_back`` receives the
-    series and keeps each member out of the ``add``."""
+    series and keeps each member and each result out of the ``add``."""
     grouped = _GroupedComponents.build_from_components(
-        components, holds_members=held_back is not None
+        components, scenarios_of=None if held_back is None else model
     )
     _add_without_curves(network, component_type, grouped, held_back)
     for component in grouped.holding_a_curve:
@@ -161,13 +162,13 @@ class _GroupedComponents:
     statics: dict[str, dict[str, Any]] = field(default_factory=lambda: defaultdict(dict))
     series: dict[str, dict[str, Any]] = field(default_factory=lambda: defaultdict(dict))
     holding_a_curve: list[ComponentModel] = field(default_factory=list)
-    holds_members: bool = False
+    scenarios_of: NetworkModel | None = None
 
     @classmethod
     def build_from_components(
-        cls, components: Sequence[ComponentModel], *, holds_members: bool = False
+        cls, components: Sequence[ComponentModel], *, scenarios_of: NetworkModel | None = None
     ) -> _GroupedComponents:
-        grouped = cls(holds_members=holds_members)
+        grouped = cls(scenarios_of=scenarios_of)
         for component in components:
             grouped._add_component(component)
         return grouped
@@ -185,10 +186,18 @@ class _GroupedComponents:
             self.statics[attribute][component.name] = value
         for parameter in component.parameters:
             is_series = parameter.value_kind is ValueKind.SERIES
-            if not is_series and self.holds_members and find_scenario_member(parameter.attribute):
+            if self._is_left_to_the_scenarios(component, parameter):
                 continue
             held = self.series if is_series else self.statics
             held[parameter.attribute][component.name] = _build_pypsa_value(parameter)
+
+    def _is_left_to_the_scenarios(self, component: ComponentModel, parameter: Parameter) -> bool:
+        if self.scenarios_of is None:
+            return False
+        if _is_result(self.scenarios_of, component.component_type, parameter.attribute):
+            return True
+        is_constant = parameter.value_kind is not ValueKind.SERIES
+        return is_constant and find_scenario_member(parameter.attribute) is not None
 
     def build_statics(self, defaults: pd.Series) -> dict[str, Any]:
         """Each static over ``names``, because pypsa refuses one whose index is not those
@@ -205,6 +214,13 @@ class _GroupedComponents:
             attribute: pd.DataFrame(held, index=snapshots, columns=_build_component_names(held))
             for attribute, held in self.series.items()
         }
+
+
+def _is_result(model: NetworkModel, component_type: str, attribute: str) -> bool:
+    """pypsa refuses a network whose earlier result differs between its scenarios, as
+    ``p_nom_opt`` does where a fixed ``p_nom`` differs, so no result enters that build."""
+    declared = model.find_component_type(component_type)
+    return declared is not None and declared.is_output_attribute(attribute)
 
 
 def _build_component_names(names: Iterable[str]) -> pd.Index:
@@ -282,7 +298,8 @@ def set_series(network: pypsa.Network, model: NetworkModel, frames: Iterable[Ser
     Where ``model`` holds stochastic scenarios, the frames of one attribute become one
     frame with a column for every scenario of each component named in any of them. A
     scenario takes its series member, else its constant member, else the series the
-    scenarios share, else the constant the network holds for it."""
+    scenarios share, else the constant the network holds for it. A frame of a result is
+    left out."""
     scenarios = find_stochastic_scenarios(model)
     if scenarios is None:
         for held in frames:
@@ -293,6 +310,8 @@ def set_series(network: pypsa.Network, model: NetworkModel, frames: Iterable[Ser
     shared: dict[_Family, pd.DataFrame] = {}
     members: dict[_Family, dict[str, pd.DataFrame]] = defaultdict(dict)
     for held in frames:
+        if _is_result(model, held.component_type, held.attribute):
+            continue
         member = find_scenario_member(held.attribute)
         if member is None:
             shared[_Family(held.component_type, held.attribute)] = held.frame
@@ -345,6 +364,8 @@ def _build_constant_members(
     for component in model.components:
         for parameter in component.parameters:
             if parameter.value_kind is not ValueKind.CONSTANT:
+                continue
+            if _is_result(model, component.component_type, parameter.attribute):
                 continue
             member = find_scenario_member(parameter.attribute)
             if member is not None:

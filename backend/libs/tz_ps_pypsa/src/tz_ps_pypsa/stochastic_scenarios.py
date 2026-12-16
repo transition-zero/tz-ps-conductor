@@ -5,6 +5,8 @@ from typing import Final, NamedTuple
 from tz_ps_models import MethodPrecondition, MethodWarning, NetworkDimension, NetworkModel
 from tz_ps_models.attribute_names import build_member_name, find_member_name
 
+from tz_ps_pypsa.statics import STANDARD_TYPE_COMPONENTS
+
 SCENARIO: Final = "scenario"
 
 NO_STOCHASTIC_SCENARIOS: Final = MethodPrecondition(
@@ -68,12 +70,11 @@ STANDARD_TYPE_BY_SCENARIO: Final = "standard_type_by_stochastic_scenario"
 
 _CAPACITY_LIMIT_ENDINGS: Final = ("_nom_max", "_nom_min")
 _IMPEDANCES: Final = {"Line": frozenset({"x", "r"})}
-_STANDARD_TYPES: Final = ("LineType", "TransformerType")
 
 
 def list_stochastic_method_warnings(model: NetworkModel) -> list[MethodWarning]:
-    """One warning for each way PyPSA reads a value that differs between stochastic
-    scenarios other than once for each scenario."""
+    """One warning for each way PyPSA reads a value that a stochastic scenario holds for
+    itself other than once for each scenario."""
     scenarios = find_stochastic_scenarios(model)
     if scenarios is None or not scenarios.labels:
         return []
@@ -91,9 +92,9 @@ def list_stochastic_method_warnings(model: NetworkModel) -> list[MethodWarning]:
             MethodWarning(
                 type=CAPACITY_LIMIT_BY_SCENARIO,
                 detail=(
-                    f"This version holds a capacity limit ({', '.join(limits)}) that differs "
-                    "between stochastic scenarios. PyPSA sizes a component once for every "
-                    "scenario, so the strictest of the limits holds in each of them."
+                    f"This version holds a capacity limit ({', '.join(limits)}) with a value "
+                    "of its own in a stochastic scenario. PyPSA sizes a component once for "
+                    "every scenario, so the strictest of the limits holds in each of them."
                 ),
             )
         )
@@ -105,19 +106,19 @@ def list_stochastic_method_warnings(model: NetworkModel) -> list[MethodWarning]:
             MethodWarning(
                 type=IMPEDANCE_BY_SCENARIO,
                 detail=(
-                    f"This version holds a line impedance ({', '.join(impedances)}) that "
-                    "differs between stochastic scenarios. PyPSA uses the value of the "
+                    f"This version holds a line impedance ({', '.join(impedances)}) with a "
+                    "value of its own in a stochastic scenario. PyPSA uses the value of the "
                     f"first scenario, {first}, in every scenario."
                 ),
             )
         )
-    if any(component_type in _STANDARD_TYPES for component_type, _ in held):
+    if any(component_type in STANDARD_TYPE_COMPONENTS for component_type, _ in held):
         warnings.append(
             MethodWarning(
                 type=STANDARD_TYPE_BY_SCENARIO,
                 detail=(
-                    "This version holds a standard type whose value differs between "
-                    "stochastic scenarios. PyPSA uses the type of the first scenario, "
+                    "This version holds a standard type with a value of its own in a "
+                    "stochastic scenario. PyPSA uses the type of the first scenario, "
                     f"{first}, in every scenario."
                 ),
             )

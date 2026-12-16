@@ -200,6 +200,22 @@ def normalise_unit(row: dict[str, str]) -> dict[str, str]:
     return row
 
 
+DESCRIPTION_NOTES = {
+    "marginal_price": (
+        "On a network with stochastic scenarios, each scenario's price is multiplied by "
+        "the scenario's weight."
+    )
+}
+"""What Conductor's results hold that upstream's description does not say."""
+
+
+def add_description_note(row: dict[str, str]) -> dict[str, str]:
+    note = DESCRIPTION_NOTES.get(row.get("attribute", ""))
+    if note is None:
+        return row
+    return {**row, "description": f"{row['description'].rstrip('.')}. {note}"}
+
+
 def content_hash(registry: dict[str, Any]) -> str:
     """Return the sha256 of the registry's canonical JSON, excluding the hash itself."""
     payload = {key: value for key, value in registry.items() if key != "content_hash"}
@@ -302,7 +318,10 @@ def build_registry(version: str) -> dict[str, Any]:
     for row in sorted(index, key=lambda item: item["component"]):
         list_name = row["list_name"]
         attrs_url = f"{RAW_BASE}/{tag}/pypsa/data/component_attrs/{list_name}.csv"
-        attributes = [normalise_unit(row) for row in read_csv_rows(fetch_text(attrs_url))]
+        attributes = [
+            add_description_note(normalise_unit(row))
+            for row in read_csv_rows(fetch_text(attrs_url))
+        ]
         entry: dict[str, Any] = {
             "list_name": list_name,
             "description": row["description"],

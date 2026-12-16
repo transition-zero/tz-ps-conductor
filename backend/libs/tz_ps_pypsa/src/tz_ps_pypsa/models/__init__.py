@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
+# Registry hash: sha256:10bef8b8157198911c7a6f808be6ac289e178e6fc1e31003390e64f2cd7d18cf
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -347,7 +347,11 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal price",
-                description="Shadow price from energy balance constraint",
+                description=(
+                    "Shadow price from energy balance constraint. On a network with "
+                    "stochastic scenarios, each scenario's price is multiplied by the "
+                    "scenario's weight."
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
                 kind=AttributeKind.RESULT,

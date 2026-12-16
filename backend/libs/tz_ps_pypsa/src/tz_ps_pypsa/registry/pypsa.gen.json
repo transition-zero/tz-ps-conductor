@@ -159,7 +159,7 @@
           "type": "series",
           "unit": "currency/MWh",
           "default": "0.",
-          "description": "Shadow price from energy balance constraint",
+          "description": "Shadow price from energy balance constraint. On a network with stochastic scenarios, each scenario's price is multiplied by the scenario's weight.",
           "status": "Output"
         }
       ]
@@ -4841,5 +4841,5 @@
       }
     ]
   },
-  "content_hash": "sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af"
+  "content_hash": "sha256:10bef8b8157198911c7a6f808be6ac289e178e6fc1e31003390e64f2cd7d18cf"
 }

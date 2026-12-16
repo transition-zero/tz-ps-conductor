@@ -33,3 +33,16 @@ def test_a_run_that_left_shadow_prices_out_warns_with_the_reason_it_stored() -> 
 
 def test_a_run_that_reported_every_shadow_price_carries_no_warning() -> None:
     assert PyPSAFramework().list_run_warnings({"objective": 1.0}) == ()
+
+
+def test_the_marginal_price_says_a_stochastic_scenarios_price_is_weighted() -> None:
+    bus = PyPSAFramework().find_component_type("Bus")
+    assert bus is not None
+
+    declared = bus.find_parameter_type("marginal_price")
+
+    assert declared is not None
+    assert declared.description.endswith(
+        "On a network with stochastic scenarios, each scenario's price is multiplied by "
+        "the scenario's weight."
+    )

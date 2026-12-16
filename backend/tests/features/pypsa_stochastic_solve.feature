@@ -62,6 +62,14 @@ Feature: Solving a PyPSA network with stochastic scenarios
     Then the stochastic solve succeeds with an objective of 139.03
     And every result of the solved network is a member of "low" or "high"
 
+  Scenario: A solved network whose fixed capacity differs by stochastic scenario solves again
+    Given the scenarios call net.add_component("Generator", "peaker", bus="DE", p_nom=0.5, marginal_cost=1.0) was made
+    And the scenarios call net.get_component_handle("Generator", "peaker").set_member("p_nom", 0.9, scenario="high") was made
+    And the scenarios network is solved
+    When the solved network is solved again
+    Then the solved Generator "peaker" reads p_nom_opt[scenario=low] as 0.5
+    And the solved Generator "peaker" reads p_nom_opt[scenario=high] as 0.9
+
   Scenario: A solve keeps no measures of a network with stochastic scenarios
     When the scenarios network is solved
     Then the stochastic solve succeeds with an objective of 139.03
@@ -125,6 +133,7 @@ Feature: Solving a PyPSA network with stochastic scenarios
     And the scenarios call net.get_component_handle("<type>", "<name>").set_member("<attribute>", <value>, scenario="high") was made
     When the scenarios call net.list_method_availability() is made
     Then method "optimize" warns "<warning>", saying "<detail>"
+    And method "optimize" warns "<warning>", saying "a value of its own in a stochastic scenario"
     And method "optimize" can run on the scenarios network
 
     Examples:
