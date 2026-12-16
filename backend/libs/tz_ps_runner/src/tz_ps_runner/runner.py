@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from concurrent.futures import Future
 from typing import NamedTuple
 
@@ -13,13 +13,14 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     RunFilter,
-    RunNameSpan,
     RunRequest,
     RunStore,
     UnknownResultError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
+from tz_ps_datawarehouse.renames import (
+    list_name_spans,
+)
 from tz_ps_models import (
     RESULTS_RUN_ID,
     FailureReason,
@@ -40,7 +41,6 @@ from tz_ps_models import (
     RunValueTable,
     RunView,
     SolveOptions,
-    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
@@ -62,6 +62,11 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.run_networks import (
+    RunNetworks,
+    build_spans_since_creation,
+    build_spans_since_creation_date,
+)
 from tz_ps_runner.worker import (
     LocalSolveWorker,
     find_run_method,
@@ -213,56 +218,42 @@ class Runner:
             filter.network,
         )
         if filter.network is not None:
-            spans = self._build_spans_since_creation(
-                spans, NetworkKey(project=filter.project, name=filter.network)
+            spans = build_spans_since_creation(
+                spans, NetworkKey(project=filter.project, name=filter.network), self.networks
             )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
 
-    def _build_spans_since_creation(
-        self, spans: list[RunNameSpan], key: NetworkKey
-    ) -> list[RunNameSpan]:
-        try:
-            created_at = self.networks.get_record(key).created_at
-        except NetworkNotFoundError:
-            return spans
-        return [
-            span
-            if span.created_from is not None and span.created_from >= created_at
-            else span.model_copy(update={"created_from": created_at})
-            for span in spans
-        ]
-
-    def read_unfinished_run_statuses(
+    def read_latest_run_statuses(
         self, networks: Iterable[NetworkSummary]
     ) -> dict[NetworkKey, JobStatus]:
-        """Each of ``networks`` whose latest run, the one ``list_runs`` with ``limit=1``
-        answers for it, has not ended. A run submitted before the network was created, or
-        under its name before a rename moved it there, belongs to a deleted network that had
-        the name, so it is left out."""
-        unfinished = self.runs.list(RunFilter(is_in_flight=True))
-        if not unfinished:
+        """The status of the newest run of each of ``networks``, which is the run
+        ``list_runs`` answers for it with ``limit=1``. A network with no run is left out.
+
+        A run submitted before the network was created, or under its name before a rename
+        moved it there, belongs to a deleted network that had the name, so it is left out.
+        """
+        created_at = {network.key: network.created_at for network in networks}
+        if not created_at:
             return {}
         project_aliases = self.projects.list_aliases()
         network_aliases = self.networks.list_aliases()
-        created_at = {network.key: network.created_at for network in networks}
-        found: set[NetworkKey] = set()
-        for view in unfinished:
-            if isinstance(view.run.input, StoredVersionInput):
-                network = view.run.input.network
-                key = NetworkKey(project=network.project, name=network.name)
-                moved = find_current_key(
-                    project_aliases, network_aliases, key, as_of=view.run.created_at
+        spans_by_network = {
+            key: tuple(
+                build_spans_since_creation_date(
+                    list_name_spans(project_aliases, network_aliases, key.project, key.name),
+                    created_at[key],
                 )
-                found.add(moved or key)
-        statuses: dict[NetworkKey, JobStatus] = {}
-        for key in found & created_at.keys():
-            spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
-            latest = next(iter(self.runs.list(RunFilter(spans=tuple(spans)), limit=1)), None)
-            if latest is None or latest.run.created_at < created_at[key]:
-                continue
-            if not latest.latest_attempt.status.is_terminal:
-                statuses[key] = latest.latest_attempt.status
-        return statuses
+            )
+            for key in created_at
+        }
+        latest = self.runs.read_latest_runs(spans_by_network)
+        return {key: view.latest_attempt.status for key, view in latest.items()}
+
+    def read_run_networks(self, runs: Sequence[Run]) -> RunNetworks:
+        """What each of ``runs`` must be told about its network: the name the warehouse
+        holds for it now, and whether the warehouse still holds it. One read answers the
+        whole page."""
+        return RunNetworks(runs, self.networks, self.projects)
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status

@@ -16,6 +16,7 @@ from tz_ps_models.expressions import (
     ExpressionLookup,
     Filter,
     FilterOperator,
+    Period,
     Quantity,
     Reference,
     ReferenceRules,
@@ -44,6 +45,8 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
     ParsedConstraint,
+    Window,
+    build_window_text,
     find_start,
     iterate_calls,
     iterate_references,
@@ -59,6 +62,8 @@ _WEIGHTED = frozenset({"sum", "mean", "count"})
 class Shape:
     has_components: bool
     has_time: bool
+    window: Window | None = None
+    """What one row over time covers, where that is not one timestep."""
 
 
 @dataclass(frozen=True)
@@ -248,8 +253,42 @@ def _build_combined(
     shape = Shape(
         left.shape.has_components or right.shape.has_components,
         left.shape.has_time or right.shape.has_time,
+        _find_shared_window(left.shape, right.shape, position, end),
     )
     return _Checked(shape, left.variable or right.variable, names)
+
+
+def _find_shared_window(left: Shape, right: Shape, position: int, end: int) -> Window | None:
+    """A side over a window joins a side with no time, or one over the same window."""
+    if left.window == right.window:
+        return left.window
+    if left.window is not None and right.window is not None:
+        raise _build_error(
+            "window_and_window",
+            position,
+            end,
+            left=_build_window_noun(left.window),
+            right=_build_window_noun(right.window),
+        )
+    windowed, other = (left, right) if left.window is not None else (right, left)
+    assert windowed.window is not None
+    if other.has_time:
+        raise _build_error(
+            "window_and_timesteps",
+            position,
+            end,
+            each=_build_window_noun(windowed.window),
+            window=build_window_text(windowed.window),
+        )
+    return windowed.window
+
+
+def _build_window_noun(window: Window) -> str:
+    """What follows "for each" in a message."""
+    text = build_window_text(window)
+    return (
+        text if isinstance(window, Period) else build_check_message("rolling_window", window=text)
+    )
 
 
 def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
@@ -272,11 +311,10 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     if function not in collapsing | inputs_only:
         raise _build_unknown_function_error(node, framework)
     _validate_arity(node)
-    if node.over is not None and node.over_position is not None:
+    if node.over_position is not None:
         if function not in collapsing:
             raise _build_over_error("over_function", node, function=function)
-        if node.over not in (COMPONENTS, TIME):
-            raise _build_over_error("over", node)
+        _validate_over(node, rules)
     argument = _build_checked(node.arguments[0], rules)
     if argument.is_condition and function not in list_functions("conditional"):
         raise _build_error("condition_here", find_start(node.arguments[0]), node.arguments[0].end)
@@ -288,13 +326,38 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
         return argument
     shape = argument.shape
     collapses_time = shape.has_time and node.over != COMPONENTS
+    if collapses_time and shape.window is not None:
+        raise _build_error(
+            "window_reduced",
+            node.position,
+            node.end,
+            each=_build_window_noun(shape.window),
+            function=function,
+        )
     if collapses_time and function in _WEIGHTED and argument.hours not in (0, 1):
         raise _build_error("hours", node.position, node.end, function=function)
+    if node.window is not None:
+        if not shape.has_time:
+            raise _build_over_error("window_no_time", node, window=build_window_text(node.window))
+        return _Checked(
+            Shape(shape.has_components, True, node.window), argument.variable, argument.names
+        )
     if node.over == COMPONENTS:
-        return _Checked(Shape(False, shape.has_time), argument.variable, None, argument.hours)
+        return _Checked(
+            Shape(False, shape.has_time, shape.window), argument.variable, None, argument.hours
+        )
     if node.over == TIME:
         return _Checked(Shape(shape.has_components, False), argument.variable, argument.names)
     return _Checked(Shape(False, False), argument.variable, None)
+
+
+def _validate_over(node: Call, rules: _Rules) -> None:
+    if node.window is None:
+        if node.over not in (COMPONENTS, TIME):
+            raise _build_over_error("over_in_derived" if rules.is_derived else "over", node)
+        return
+    if rules.is_derived:
+        raise _build_over_error("window_in_derived", node, window=build_window_text(node.window))
 
 
 def _validate_arity(node: Call) -> None:
@@ -307,7 +370,7 @@ def _validate_arity(node: Call) -> None:
 
 def _build_checked_run_level(node: Call) -> _Checked:
     """``total_timestep_weight()`` and ``objective()`` are one number for the whole run."""
-    if node.over is not None and node.over_position is not None:
+    if node.over_position is not None:
         raise _build_over_error("over_function", node, function=node.function)
     _validate_arity(node)
     return _SCALAR
@@ -318,7 +381,7 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
     ``where(condition, value, otherwise)`` takes ``otherwise`` there (decision 24)."""
     if not rules.is_derived:
         raise _build_error("condition_in_constraint", node.position, node.end)
-    if node.over is not None and node.over_position is not None:
+    if node.over_position is not None:
         raise _build_over_error("over_function", node, function=node.function)
     _validate_arity(node)
     condition, *values = node.arguments
@@ -360,7 +423,7 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _
 
 def _find_selection(node: Call, types: frozenset[str] | None) -> Selection | None:
     function = node.function
-    if node.over is not None and node.over_position is not None:
+    if node.over_position is not None:
         raise _build_over_error("over_function", node, function=function)
     if len(node.arguments) > 1:
         raise _build_error("arguments", node.position, node.end, function=function)

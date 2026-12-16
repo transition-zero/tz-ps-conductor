@@ -16,6 +16,7 @@ import {
 	checkStorageFolder,
 	DEFAULT_SETTINGS,
 	expandHome,
+	isOvercommitted,
 	moveRetiredKeys,
 	type OwnedSettings,
 	readConfigSource,
@@ -616,7 +617,10 @@ for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 ] as const) {
 	test(`gives a solve the backend's default limits on a ${machine}`, () => {
 		// Act
-		const memory = calculateSolveMemory(memoryBytes, 0.8, SOLVES_AT_ONCE);
+		const memory = calculateSolveMemory(
+			{ memoryBytes, solves: SOLVES_AT_ONCE },
+			0.8,
+		);
 
 		// Assert
 		expect([memory.solveBytes, memory.queryBytes]).toEqual([
@@ -628,7 +632,10 @@ for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 
 test("leaves room for the measures backfill beside the solves", () => {
 	// Act
-	const memory = calculateSolveMemory(32 * GIB, 0.8, 1);
+	const memory = calculateSolveMemory(
+		{ memoryBytes: 32 * GIB, solves: 1 },
+		0.8,
+	);
 
 	// Assert
 	expect(memory.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
@@ -637,12 +644,33 @@ test("leaves room for the measures backfill beside the solves", () => {
 test("warns when the solves together may use more than 80% of the memory", () => {
 	// Act
 	const warned = [
-		calculateSolveMemory(8 * GIB, 0.8, 4).overcommitted,
-		calculateSolveMemory(32 * GIB, 0.8, SOLVES_AT_ONCE).overcommitted,
+		calculateSolveMemory({ memoryBytes: 8 * GIB, solves: 4 }, 0.8)
+			.overcommitted,
+		calculateSolveMemory({ memoryBytes: 32 * GIB, solves: SOLVES_AT_ONCE }, 0.8)
+			.overcommitted,
 	];
 
 	// Assert
 	expect(warned).toEqual([true, false]);
+});
+
+test("warns when a small hand-set solve limit leaves the measures job no room", () => {
+	// Act
+	const warned = isOvercommitted({ memoryBytes: 4 * GIB, solves: 2 }, GIB);
+
+	// Assert
+	expect(warned).toBe(true);
+});
+
+test("warns when the measures limit the document sets passes 80% of the memory", () => {
+	// Act
+	const warned = isOvercommitted(
+		{ memoryBytes: 8 * GIB, solves: 1, measuresBytes: 7 * GIB },
+		2 * GIB,
+	);
+
+	// Assert
+	expect(warned).toBe(true);
 });
 
 test("accepts the defaults", () => {
@@ -951,6 +979,53 @@ test("writes mcp.enabled when AI clients are on, and writes it false without dro
 	expect(off).toEqual({ mcp: { import_folder: "/inbox", enabled: false } });
 	expect(readOwnedSettings(on)["mcp.enabled"]).toBe(true);
 	expect(readOwnedSettings(off)["mcp.enabled"]).toBe(false);
+});
+
+test("writes mcp.allow_deletes when AI agents may delete, and removes it when they may not", () => {
+	// Act
+	const on = applyChanges(
+		{ mcp: { enabled: true } },
+		{ "mcp.allow_deletes": true },
+	);
+	const off = applyChanges(on, { "mcp.allow_deletes": false });
+
+	// Assert
+	expect(on).toEqual({ mcp: { enabled: true, allow_deletes: true } });
+	expect(off).toEqual({ mcp: { enabled: true } });
+	expect(readOwnedSettings(on)["mcp.allow_deletes"]).toBe(true);
+	expect(readOwnedSettings(off)["mcp.allow_deletes"]).toBe(false);
+});
+
+test("refuses an mcp.allow_deletes that is not true or false", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"mcp.allow_deletes": "yes" as unknown as boolean,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({ "mcp.allow_deletes": "Use true or false" });
+});
+
+test("keeps an explicit null for either MCP switch, and refuses it", () => {
+	// Arrange
+	const settings = readOwnedSettings({
+		mcp: { enabled: null, allow_deletes: null },
+	});
+
+	// Act
+	const errors = validateSettings(settings, A_32_GIB_MACHINE);
+
+	// Assert
+	expect(settings["mcp.enabled"]).toBeNull();
+	expect(settings["mcp.allow_deletes"]).toBeNull();
+	expect(errors).toEqual({
+		"mcp.enabled": "Use true or false",
+		"mcp.allow_deletes": "Use true or false",
+	});
 });
 
 test("keeps the mcp section when AI clients are turned off", () => {

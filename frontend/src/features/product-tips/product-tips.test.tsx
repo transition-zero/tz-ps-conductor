@@ -1,8 +1,11 @@
+import { getGetVersionMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getGetProjectMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { act, renderWithRouter, waitFor } from "@/test/render";
 import { server } from "@/test/server";
 import type { DesktopProductTips } from "./desktop-bridge";
+import { EVENT_PREFIX } from "./track";
 import { loadUserpilot } from "./userpilot";
 
 const SDK = "https://js.userpilot.io/sdk/latest.js";
@@ -24,6 +27,13 @@ function inDesktopApp(token: string | undefined) {
 		stop,
 	};
 	window.desktop = { productTips };
+	server.use(
+		getGetVersionMockHandler({
+			version: "1.0.1rc2",
+			channel: "rc",
+			newer_release: null,
+		}),
+	);
 	return {
 		tell: (next: string | undefined) => act(async () => tell(next)),
 		stop,
@@ -81,13 +91,30 @@ test("starts Userpilot anonymously, without autocapture, and tells it each page'
 		pageview: "pathonly",
 		auto_capture: { enabled: false },
 	});
-	expect(userpilot.anonymous).toHaveBeenCalledOnce();
+	expect(userpilot.anonymous.mock.calls).toEqual([
+		[{ app_version: "1.0.1rc2", build: "rc" }],
+	]);
 	await waitFor(() =>
 		expect(userpilot.reload.mock.calls).toEqual([
 			[{ url: "/" }],
 			[{ url: "/projects/$project" }],
 		]),
 	);
+});
+
+test("starts Userpilot without the app's version when the server cannot say it", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	server.use(
+		http.get("*/version", () => HttpResponse.json({}, { status: 503 })),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await startSdk();
+
+	// Assert
+	expect(userpilot.anonymous.mock.calls).toEqual([[undefined]]);
 });
 
 test.each([
@@ -452,4 +479,84 @@ test("loads nothing outside the desktop app", async () => {
 	// Assert
 	expect(sdkScripts()).toHaveLength(0);
 	expect(window.userpilotSettings).toBeUndefined();
+});
+
+test("usage data turned on while the page is open is sent once Userpilot has started", async () => {
+	// Arrange
+	const desktop = inDesktopApp(undefined);
+	await renderWithRouter({ initialLocation: "/" });
+	await act(async () => {});
+
+	// Act
+	await desktop.tell("NX-test");
+	const userpilot = await startSdk();
+
+	// Assert
+	await waitFor(() =>
+		expect(userpilot.track).toHaveBeenCalledWith(
+			`${EVENT_PREFIX}usage_data_turned_on`,
+		),
+	);
+});
+
+test("a page that opens with usage data on says nothing of turning it on", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const takeStartFailure = vi.fn(() => Promise.resolve(undefined));
+	Object.assign(window.desktop?.productTips ?? {}, { takeStartFailure });
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await startSdk();
+
+	// Assert
+	await waitFor(() => expect(takeStartFailure).toHaveBeenCalled());
+	expect(userpilot.track).not.toHaveBeenCalledWith(
+		`${EVENT_PREFIX}usage_data_turned_on`,
+	);
+});
+
+test("a start that failed before this one is sent once Userpilot has started, and taken once", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const takeStartFailure = vi.fn(() => Promise.resolve("backend_timeout"));
+	Object.assign(window.desktop?.productTips ?? {}, { takeStartFailure });
+	await renderWithRouter({ initialLocation: "/" });
+	expect(takeStartFailure).not.toHaveBeenCalled();
+
+	// Act
+	const userpilot = await startSdk();
+
+	// Assert
+	await waitFor(() =>
+		expect(userpilot.track).toHaveBeenCalledWith(
+			`${EVENT_PREFIX}last_start_failed`,
+			{ stage: "backend_timeout" },
+		),
+	);
+	expect(takeStartFailure).toHaveBeenCalledTimes(1);
+});
+
+test("the theme in use is sent once Userpilot has started, and not again on the next page", async () => {
+	// Arrange
+	localStorage.setItem("vite-ui-theme", "dark");
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	const userpilot = await startSdk();
+	await waitFor(() =>
+		expect(userpilot.track).toHaveBeenCalledWith(
+			`${EVENT_PREFIX}theme_in_use`,
+			{ theme: "dark", shows: "dark" },
+		),
+	);
+	await act(async () => router.navigate({ to: "/projects" }));
+
+	// Assert
+	expect(
+		userpilot.track.mock.calls.filter(
+			([name]) => name === `${EVENT_PREFIX}theme_in_use`,
+		),
+	).toHaveLength(1);
 });

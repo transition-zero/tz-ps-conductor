@@ -7,11 +7,19 @@ import {
 } from "@/features/drafts/series-draft";
 import { readDraftRecord, updateSeries } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { tokenOrNothing } from "@/features/product-tips/track";
 import {
 	type Unless,
 	withRevert,
 	withWrite,
 } from "@/features/series/cell-edits";
+import { useSeriesEditTracking } from "@/features/series/use-series-edit-tracking";
+
+export type TypedVia = Extract<
+	UsageEvents["series_edited"]["via"],
+	"cell" | "paste"
+>;
 
 export interface SeriesWrites {
 	// One draft change, which one Undo takes back. Answers whether this tab's draft
@@ -22,6 +30,7 @@ export interface SeriesWrites {
 	write: (
 		cells: Readonly<SeriesCells>,
 		unless?: Readonly<Record<string, Unless>>,
+		via?: TypedVia,
 	) => { changed: boolean; landed: Promise<boolean> };
 	// Takes out the typed cells at `indices`, and sets `saved` (each step's saved
 	// value) wherever the draft's whole series covers the step with another value, as
@@ -57,13 +66,14 @@ export function useSeriesWrites({
 	createId?: string;
 }): SeriesWrites {
 	const { type, attribute, component } = address;
+	const tracked = useSeriesEditTracking();
 	return useMemo(() => {
 		const at = { type, attribute, component };
 		const undoable = (change: () => number | undefined, keepEmptied: boolean) =>
 			useDraftUndo.getState().undoable(project, network, change, keepEmptied);
 		const axis = axisFingerprint(labels);
 		return {
-			write: (cells, unless = {}) => {
+			write: (cells, unless = {}, via = "cell") => {
 				if (Object.keys(cells).length + Object.keys(unless).length === 0)
 					return { changed: false, landed: Promise.resolve(false) };
 				const conditional = Object.keys(unless).length > 0;
@@ -71,6 +81,16 @@ export function useSeriesWrites({
 				let settle: (landed: boolean) => void = () => {};
 				const landed = new Promise<boolean>((resolve) => {
 					settle = resolve;
+				});
+				const count = Object.keys(cells).length + Object.keys(unless).length;
+				void landed.then((applied) => {
+					if (applied)
+						tracked({
+							via,
+							component_type: type,
+							...(tokenOrNothing(attribute) !== undefined && { attribute }),
+							cells: count,
+						});
 				});
 				const before = readDraftRecord(project, network);
 				undoable(
@@ -123,5 +143,6 @@ export function useSeriesWrites({
 		component,
 		labels,
 		createId,
+		tracked,
 	]);
 }

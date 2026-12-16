@@ -336,6 +336,28 @@ export function snapshotStep(labels: readonly string[]): number | undefined {
 }
 
 /**
+ * How many hours one snapshot lasts, where every label is a date and each is as far in
+ * real time from the one before; undefined otherwise. The server states the same hours in
+ * a rolling window's messages, from `find_step_hours` in `snapshot_windows.py`.
+ */
+export function stepHours(labels: readonly string[]): number | undefined {
+	let step: number | undefined;
+	let previous: number | undefined;
+	for (const label of labels) {
+		const wall = parseLabel(label);
+		if (wall === undefined) return undefined;
+		const instant = instantOf(label, wall);
+		if (previous !== undefined) {
+			const gap = instant - previous;
+			if (gap <= 0 || (step !== undefined && gap !== step)) return undefined;
+			step = gap;
+		}
+		previous = instant;
+	}
+	return step === undefined ? undefined : step / 3_600_000;
+}
+
+/**
  * The first snapshot at least a UTC day after (`direction` 1) or before (-1) `index`;
  * the next or previous snapshot when the labels are not dates.
  */

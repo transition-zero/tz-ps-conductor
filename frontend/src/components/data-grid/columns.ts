@@ -103,8 +103,7 @@ export interface DataGridColumnGroup<TRow> {
 }
 
 export type DataGridColumnOrGroup<TRow> =
-	| DataGridColumn<TRow>
-	| DataGridColumnGroup<TRow>;
+	DataGridColumn<TRow> | DataGridColumnGroup<TRow>;
 
 export const isColumnGroup = <TRow>(
 	column: DataGridColumnOrGroup<TRow>,

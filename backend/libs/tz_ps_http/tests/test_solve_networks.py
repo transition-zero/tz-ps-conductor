@@ -83,6 +83,23 @@ def test_a_solve_is_followed_to_its_end_and_names_the_version_it_wrote(
     assert written.version.status is NetworkStatus.SUCCEEDED
 
 
+def test_a_run_names_its_network_under_the_name_a_rename_gave_it(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    ended = solve(three_node)
+    Project.get("aus").rename_network("grid", "mesh")
+
+    # Act
+    read = _content(call_tool("get_run", {"run_id": ended["run_id"], "wait_seconds": 0}))
+    listed = _content(call_tool("list_runs", {"project": "aus", "network": "mesh"}))
+
+    # Assert
+    assert (read["project"], read["network"]) == ("aus", "mesh")
+    assert [(run["project"], run["network"]) for run in listed["runs"]] == [("aus", "mesh")]
+    assert read["writes"] == "results"
+
+
 def test_get_run_answers_at_once_when_asked_to_wait_0_seconds(
     call_tool: CallTool, three_node: str
 ) -> None:
@@ -147,6 +164,23 @@ def test_a_key_used_for_another_request_is_refused(call_tool: CallTool, three_no
     # Assert
     assert result.is_error
     assert "retry-1" in _text(result)
+
+
+def test_the_tools_report_a_run_whose_network_was_deleted(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    ended = solve(three_node)
+    assert _content(call_tool("get_run", {"run_id": ended["run_id"]}))["is_network_absent"] is False
+
+    # Act
+    Project.get("aus").delete_network("grid")
+
+    # Assert
+    listed = _content(call_tool("list_runs", {}))["runs"]
+    assert [run["is_network_absent"] for run in listed] == [True]
+    read = _content(call_tool("get_run", {"run_id": ended["run_id"]}))
+    assert read["is_network_absent"] is True
 
 
 def test_list_runs_finds_a_run_by_the_version_it_read(

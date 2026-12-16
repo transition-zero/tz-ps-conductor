@@ -106,11 +106,7 @@ export interface UnreadableCard extends Placed {
 }
 
 export type Card =
-	| ChartCard
-	| TableCard
-	| MetricCard
-	| MarkdownCard
-	| UnreadableCard;
+	ChartCard | TableCard | MetricCard | MarkdownCard | UnreadableCard;
 
 type Unplaced<T> = T extends Placed ? Omit<T, "id"> : never;
 export type CardContent = Unplaced<

@@ -4455,8 +4455,7 @@ describe("editing", () => {
 		act(() => {
 			queryClient.setQueryData(
 				getGetNetworkQueryKey("gb", "zonal"),
-				(was: { version_id: string } | undefined) =>
-					was && { ...was, version_id: "v3" },
+				(was) => was && { ...was, version_id: "v3" },
 			);
 		});
 		await settleAt(queryClient, "v3");
@@ -4899,8 +4898,7 @@ describe("editing", () => {
 		act(() => {
 			queryClient.setQueryData(
 				getGetNetworkQueryKey("gb", "zonal"),
-				(was: { version_id: string } | undefined) =>
-					was && { ...was, version_id: "v3" },
+				(was) => was && { ...was, version_id: "v3" },
 			);
 		});
 		await settleAt(queryClient, "v3");
@@ -4973,8 +4971,7 @@ describe("editing", () => {
 		act(() => {
 			queryClient.setQueryData(
 				getGetNetworkQueryKey("gb", "zonal"),
-				(was: { version_id: string } | undefined) =>
-					was && { ...was, version_id: "v3" },
+				(was) => was && { ...was, version_id: "v3" },
 			);
 		});
 		await settleAt(queryClient, "v3");

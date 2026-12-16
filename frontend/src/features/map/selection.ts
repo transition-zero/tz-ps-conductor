@@ -73,6 +73,7 @@ export function enterSelection(selected: string | undefined, at: string) {
 	useMapTable.setState({
 		type: next?.type ?? "buses",
 		reveal: next && { ...next, at },
+		filters: null,
 	});
 }
 
@@ -88,7 +89,12 @@ export function revealSelection(selected: string | undefined, at: string) {
 	live?.selectRow(here ? next.name : null);
 	if (next === null || (here && live?.scrollToRow(next.name)))
 		useMapTable.setState({ reveal: null });
-	else useMapTable.setState({ type: next.type, reveal: { ...next, at } });
+	else
+		useMapTable.setState({
+			type: next.type,
+			reveal: { ...next, at },
+			...(next.type !== type && { filters: null }),
+		});
 }
 
 export const inspectorRoute = {

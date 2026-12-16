@@ -10,6 +10,7 @@ import {
 } from "@/features/map/network";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { track } from "@/features/product-tips/track";
 import { Button } from "@/ui/button";
 import { SearchIcon, ShapesIcon } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -181,7 +182,10 @@ export function MapLegend({
 	return (
 		<Popover
 			onOpenChange={(open) => {
-				if (open) return;
+				if (open) {
+					track("map_legend_opened");
+					return;
+				}
 				setAll(false);
 				setQuery("");
 			}}

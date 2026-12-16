@@ -2726,6 +2726,47 @@ def test_list_summaries_sorts_by_project_then_name_unchanged(tools: _Tools) -> N
     ]
 
 
+def test_list_summaries_keeps_one_projects_networks_and_counts_only_those(
+    tools: _Tools,
+) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+
+    # Act
+    page = tools.networks.list_summaries(project="acme", limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [
+        NetworkKey("acme", "early"),
+        NetworkKey("acme", "later"),
+    ]
+    assert page.total == 2
+
+
+def test_list_summaries_names_the_unassigned_project_by_the_empty_name(tools: _Tools) -> None:
+    # Arrange
+    for project, name in [("acme", "early"), ("", "loose")]:
+        _add_network(tools, project, name)
+
+    # Act
+    page = tools.networks.list_summaries(project="", limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("", "loose")]
+
+
+def test_list_summaries_of_a_project_with_no_networks_is_empty(tools: _Tools) -> None:
+    # Arrange
+    _add_the_listed_networks(tools)
+
+    # Act
+    page = tools.networks.list_summaries(project="nothing", limit=100)
+
+    # Assert
+    assert page.items == ()
+    assert page.total == 0
+
+
 @pytest.mark.parametrize("change", _CHANGES)
 def test_list_summaries_sorts_the_unassigned_project_as_its_token(
     tools: _Tools, change: Callable[[_Tools], None]
@@ -2961,17 +3002,23 @@ def test_list_summaries_reads_every_search_character_literally(tools: _Tools) ->
     assert [summary.key.name for summary in percent.items] == ["a%b"]
 
 
-def test_list_summaries_finds_a_search_ending_in_a_capital_sigma_inside_a_name(
+@pytest.mark.parametrize(
+    ("name", "search"), [("ΟΣΑ", "ΟΣ"), ("Straße", "STRASSE"), ("Plant-\u1c89", "Plant-\u1c89")]
+)
+def test_list_summaries_casefolds_names_before_matching(
     tools: _Tools,
+    name: str,
+    search: str,
 ) -> None:
     # Arrange
-    _add_network(tools, "acme", "ΟΣΑ")
+    _add_network(tools, "acme", name)
 
     # Act
-    page = tools.networks.list_summaries(search="ΟΣ", limit=100)
+    page = tools.networks.list_summaries(search=search, limit=100)
 
     # Assert
-    assert [summary.key.name for summary in page.items] == ["ΟΣΑ"]
+    assert [summary.key.name for summary in page.items] == [name]
+    assert page.total == 1
 
 
 def test_list_summaries_pages_through_the_matches(tools: _Tools) -> None:

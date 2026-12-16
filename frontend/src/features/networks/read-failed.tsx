@@ -1,5 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Ref } from "react";
+import { type Ref, useEffect } from "react";
+import { problemSlug } from "@/features/product-tips/problem-slug";
+import { trackSettled } from "@/features/product-tips/track-settled";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -18,6 +20,11 @@ export function ReadFailed({
 	className?: string;
 }) {
 	const { t } = useLingui();
+	const problem = problemOf(error);
+	const slug = problemSlug(problem?.type);
+	useEffect(() => {
+		if (slug !== undefined) trackSettled("error_shown", { type: slug });
+	}, [slug]);
 	return (
 		<div
 			role="alert"
@@ -25,7 +32,7 @@ export function ReadFailed({
 		>
 			{title !== undefined && <p className="font-medium">{title}</p>}
 			<p className="text-sm text-foreground-secondary">
-				{problemOf(error)?.detail ?? t`Could not load this.`}
+				{problem?.detail ?? t`Could not load this.`}
 			</p>
 			<Button ref={retryRef} variant="outline" size="sm" onClick={onRetry}>
 				{t`Try again`}

@@ -44,7 +44,7 @@ export function StaleDraftBand({
 			</span>
 			<div className="ms-auto flex shrink-0 items-center gap-1.5">
 				{reads ? (
-					<TakeOverButton project={project} name={name} size="sm" />
+					<TakeOverButton project={project} name={name} from="band" size="sm" />
 				) : (
 					<>
 						<Button

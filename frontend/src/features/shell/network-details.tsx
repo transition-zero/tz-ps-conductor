@@ -5,6 +5,7 @@ import { SEEDED_AT } from "@/features/networks/constants";
 import { NetworkFacts } from "@/features/networks/network-facts";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { Button } from "@/ui/button";
 import { InfoIcon } from "@/ui/icons";
 import {
@@ -34,7 +35,14 @@ export function NetworkDetails({
 	});
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				if (next && !open)
+					track("preview_opened", { what: "network_details", from: "button" });
+				setOpen(next);
+			}}
+		>
 			<PopoverTrigger
 				render={
 					<Button

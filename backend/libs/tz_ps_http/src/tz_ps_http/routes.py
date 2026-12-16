@@ -89,20 +89,17 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummary,
     Outcome,
-    PartYearInvestment,
     PreviewTable,
     ProjectRecord,
     ReferenceStrength,
     Run,
-    RunInput,
+    RunView,
     SavedStepOutput,
     SeriesAggregate,
-    SeriesIdentity,
     SeriesIndex,
     StepPreview,
     StepRecord,
     StorableText,
-    StoredVersionInput,
     TypeColumns,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -130,7 +127,7 @@ from tz_ps_ports import (
     ObjectStore,
     SeekableBinaryStream,
 )
-from tz_ps_runner import Runner
+from tz_ps_runner import Runner, RunNetworks
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
@@ -165,6 +162,7 @@ from tz_ps_conductor import (
     SeriesItem,
     SeriesStagingSpace,
     SeriesWriteSummary,
+    TimestepsSliceSummary,
     get_config,
     get_import_executor,
     get_import_staging_space,
@@ -228,6 +226,7 @@ from tz_ps_conductor.version_comparison import (
     WeightingSummary,
 )
 from tz_ps_http import schemas
+from tz_ps_http.column_bodies import build_columns_body
 from tz_ps_http.component_checks import (
     get_held_component,
     list_numbers_json_cannot_carry,
@@ -285,6 +284,7 @@ from tz_ps_http.results import (
 from tz_ps_http.segments import (
     WorkflowNameSegment,
     parse_if_match,
+    parse_project_query,
     parse_project_segment,
     parse_version_query,
 )
@@ -337,6 +337,7 @@ def build_capabilities_dependency(request: Request) -> Capabilities:
         serves_mcp=state.serves_mcp,
         mcp_own_port=state.mcp_own_port,
         mcp_failure=state.mcp_failure,
+        mcp_allows_deletes=state.mcp_allows_deletes,
     )
 
 
@@ -466,6 +467,7 @@ DescriptionsQuery = Annotated[bool, Query()]
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
 VersionDescriptionQuery = Annotated[StorableText | None, Query()]
 SearchQuery = Annotated[StorableText, Query()]
+ProjectQuery = Annotated[str | None, Depends(parse_project_query)]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -689,8 +691,8 @@ _NETWORK_ORDERS = {
     tags=["networks"],
     description=(
         "List every project's networks in `sort` order, ties by project then name, only "
-        "those whose name holds `search` in any case. A summary carries no time axis, "
-        "metadata or constraints."
+        "those in `project` when it is given, and only those whose name holds `search` in "
+        "any case. A summary carries no time axis, metadata or constraints."
     ),
 )
 def list_all_networks(
@@ -700,18 +702,21 @@ def list_all_networks(
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
     search: SearchQuery = "",
+    project: ProjectQuery = None,
 ) -> schemas.NetworkSummaryPage:
     page = projects.list_network_summaries(
-        _NETWORK_ORDERS[sort], search=search.strip(), limit=limit, offset=offset
+        _NETWORK_ORDERS[sort],
+        project=project,
+        search=search.strip(),
+        limit=limit,
+        offset=offset,
     )
-    unfinished = {
-        key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
-        for key, status in runner.read_unfinished_run_statuses(page.items).items()
+    latest = {
+        key: _RUN_STATUS_BY_JOB_STATUS[status]
+        for key, status in runner.read_latest_run_statuses(page.items).items()
     }
     return schemas.NetworkSummaryPage(
-        items=[
-            _build_network_summary(summary, unfinished.get(summary.key)) for summary in page.items
-        ],
+        items=[_build_network_summary(summary, latest.get(summary.key)) for summary in page.items],
         total=page.total,
         limit=limit,
         offset=offset,
@@ -809,7 +814,9 @@ def _update_network_description(
         "not count, and the results of the previous version are dropped, as they are for "
         "any other edit. The axis it already holds writes nothing. A new axis weighs each "
         "snapshot 1 unless `snapshot_weightings` names other values; with the axis already "
-        "held, they replace its weightings."
+        "held, they replace its weightings. A custom constraint the new axis breaks, such "
+        "as a calendar period over labels that are not dates, refuses the write as "
+        "`/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def write_network_timesteps(
@@ -1210,7 +1217,10 @@ def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
         "Keep only the timesteps named, in axis order, and cut every series and snapshot "
         "weighting to them, saving one new version that holds no results. Keeping every "
         "label writes nothing. `warnings` names what the version answered holds that a "
-        "solve may not expect."
+        "solve may not expect: a `part-year-investment`, and a `constraint-warning` for "
+        "each warning of a custom constraint on the kept timesteps, located by the "
+        "constraint's name. A custom constraint the kept timesteps break refuses the "
+        "slice as `/problems/invalid-constraints`, with one entry of `errors` for each."
     ),
 )
 def slice_network_timesteps(
@@ -1233,17 +1243,28 @@ def slice_network_timesteps(
     _set_etag(response, sliced.version.version_id)
     return schemas.TimestepsSliceWrite(
         **_build_version_resource(sliced.version).model_dump(),
-        warnings=_list_part_year_warnings(sliced.part_year_investment),
+        warnings=[
+            *_list_slice_warnings(sliced),
+            *(
+                schemas.WriteWarning(
+                    type="constraint-warning", location=found.name, message=found.message
+                )
+                for found in sliced.constraint_warnings
+            ),
+        ],
     )
 
 
-def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.WriteWarning]:
-    if found is None:
-        return []
+def _list_slice_warnings(sliced: TimestepsSliceSummary) -> list[schemas.WriteWarning]:
+    found_by_type = {
+        "part-year-investment": sliced.part_year_investment,
+        "unscaled-investment": sliced.unscaled_investment,
+        "timestep-gaps": sliced.gaps,
+    }
     return [
-        schemas.WriteWarning(
-            type="part-year-investment", location=found.location, message=found.message
-        )
+        schemas.WriteWarning(type=slug, location=found.location, message=found.message)
+        for slug, found in found_by_type.items()
+        if found is not None
     ]
 
 
@@ -1254,8 +1275,8 @@ def _list_part_year_warnings(found: PartYearInvestment | None) -> list[schemas.W
     responses=schemas.build_problem_responses(404, 503),
     tags=["networks"],
     description=(
-        "Delete a network and every version of it. Its runs are kept, and their results "
-        "answer 409 results-expired."
+        "Delete a network and every version of it. Its runs are kept and read as "
+        "`is_network_absent`, and their results answer 409 results-expired."
     ),
 )
 def delete_network(
@@ -2382,14 +2403,8 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-_UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
-    JobStatus.SUBMITTED: schemas.UnfinishedRunStatus.QUEUED,
-    JobStatus.RUNNING: schemas.UnfinishedRunStatus.RUNNING,
-}
-
-
 def _build_network_summary(
-    summary: NetworkSummary, unfinished_run_status: schemas.UnfinishedRunStatus | None
+    summary: NetworkSummary, latest_run_status: schemas.RunStatus | None
 ) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
         project=serialize_project_name(summary.key.project),
@@ -2399,7 +2414,7 @@ def _build_network_summary(
         updated_at=summary.updated_at,
         version_id=summary.version_id,
         status=summary.status,
-        unfinished_run_status=unfinished_run_status,
+        latest_run_status=latest_run_status,
         component_counts=_count_components_by_url_token(
             summary.framework_name, summary.component_counts
         ),
@@ -3344,20 +3359,7 @@ def get_component_columns(
     # No `immutable` header, although the client names a version: the framework also shapes
     # the body, and its revision moves while the stored version stays.
     response.headers.update(_build_validators(etag))
-    return schemas.ComponentColumns(
-        version_id=columns.version_id,
-        types={
-            section.url_token: schemas.ComponentTypeColumns(
-                name=list(section.names), columns=dict(section.columns), total=section.total
-            )
-            for section in columns.sections
-        },
-        limit=limit,
-        offset=offset,
-        aggregates=(
-            _build_aggregates_body(columns.aggregates, spellings) if request.aggregates else None
-        ),
-    )
+    return build_columns_body(columns, request, spellings)
 
 
 def _build_type_columns(
@@ -3427,26 +3429,6 @@ def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRe
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
     return _build_etag(_hash_revisions([build_version_revision(record), revision, *selection]))
-
-
-_AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
-
-
-def _build_aggregates_body(
-    aggregates: Mapping[SeriesIdentity, Mapping[SeriesAggregate, float | None]],
-    spellings: ComponentTypeSpellings,
-) -> _AggregatesBody:
-    """A series whose component type the framework no longer declares is left out, as the
-    series index leaves it out."""
-    body: _AggregatesBody = {}
-    for identity, found in aggregates.items():
-        declared = spellings.find_declared_type(identity.component_type)
-        if declared is None:
-            continue
-        for aggregate, value in found.items():
-            by_type = body.setdefault(aggregate.value, {}).setdefault(declared.url_token, {})
-            by_type.setdefault(identity.attribute, {})[identity.component_name] = value
-    return body
 
 
 @router.get(
@@ -4864,7 +4846,7 @@ def create_run(
     )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     view = runner.get_run_view(submitted.run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.get(
@@ -4875,7 +4857,9 @@ def create_run(
     tags=["runs"],
     description=(
         "One page of the runs, newest first. `project` keeps one project's runs, and "
-        "`network` beside it one network's; `network` without `project` is refused."
+        "`network` beside it one network's; `network` without `project` is refused. A "
+        "run names its network under the names that network holds now, so a rename "
+        "since the run was submitted answers the new names."
     ),
 )
 def list_runs(
@@ -4887,8 +4871,9 @@ def list_runs(
 ) -> schemas.RunPage:
     run_filter = _build_run_filter(project, network)
     views = runner.list_runs(run_filter, offset=offset, limit=limit)
+    networks = runner.read_run_networks([view.run for view in views])
     return schemas.RunPage(
-        items=[_build_run_resource(view.run, view.latest_attempt) for view in views],
+        items=[_build_run_resource(view.run, view.latest_attempt, networks) for view in views],
         total=runner.read_run_count(run_filter),
         limit=limit,
         offset=offset,
@@ -4920,7 +4905,7 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.post(
@@ -4941,7 +4926,7 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
 def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     runner.cancel(run_id)
     view = runner.get_run_view(run_id)
-    return _build_run_resource(view.run, view.latest_attempt)
+    return _build_one_run_resource(runner, view)
 
 
 @router.get(
@@ -5157,13 +5142,18 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
+def _build_one_run_resource(runner: Runner, view: RunView) -> schemas.Run:
+    return _build_run_resource(view.run, view.latest_attempt, runner.read_run_networks([view.run]))
+
+
+def _build_run_resource(run: Run, attempt: Job, networks: RunNetworks) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
-        network=_build_run_network(run.input),
+        network=_build_run_network(run, networks),
+        is_network_absent=networks.is_network_absent(run),
         output_version_id=run.output_version_id,
         submitted_at=run.created_at,
         started_at=attempt.started_at,
@@ -5177,10 +5167,10 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
     )
 
 
-def _build_run_network(input: RunInput) -> NetworkRef | None:
-    if not isinstance(input, StoredVersionInput):
+def _build_run_network(run: Run, networks: RunNetworks) -> NetworkRef | None:
+    network = networks.find_current_reference(run)
+    if network is None:
         return None
-    network = input.network
     return network.model_copy(update={"project": serialize_project_name(network.project)})
 
 

@@ -16,11 +16,16 @@ import { useExportTray } from "@/features/networks/use-export-tray";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { isFinished } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { isMcpServed } from "@/features/projects/list-poll";
 import { RunTrayRow } from "@/features/runs/run-tray-row";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import { useEndingNotices } from "@/features/runs/use-ending-notices";
-import { activityRunsQueryOptions, isInFlight } from "@/features/runs/utils";
+import {
+	activityRunsQueryOptions,
+	isInFlight,
+	isWithoutItsNetwork,
+} from "@/features/runs/utils";
 import { Button } from "@/ui/button";
 import { InfoIcon, ListChecksIcon, TriangleAlertIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
@@ -74,7 +79,9 @@ export function ActivityTray() {
 	const cantCheck = errorUpdateCount - answered.errors >= CANT_CHECK_AFTER;
 
 	const runs = (data?.items ?? []).filter(
-		(run) => isInFlight(run) || !dismissed.includes(run.id),
+		(run) =>
+			!isWithoutItsNetwork(run) &&
+			(isInFlight(run) || !dismissed.includes(run.id)),
 	);
 	const rows = [
 		...imports.map((entry) => ({
@@ -157,7 +164,13 @@ export function ActivityTray() {
 	};
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				if (next && !open) track("activity_tray_opened", { running });
+				setOpen(next);
+			}}
+		>
 			<PopoverTrigger
 				render={<Button variant="ghost" size="icon" className="relative" />}
 				aria-label={

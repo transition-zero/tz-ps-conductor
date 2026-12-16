@@ -47,7 +47,12 @@ const capabilities = (networkFiles: {
 		network_history: { is_available: true, reason: "configured", detail: "" },
 		run_measures: { is_available: true, reason: "configured", detail: "" },
 		workflow_runs: { is_available: true, reason: "configured", detail: "" },
-		mcp_server: { is_available: false, reason: "configured", detail: "" },
+		mcp_server: {
+			is_available: false,
+			reason: "configured",
+			detail: "",
+			allows_deletes: false,
+		},
 		network_files: {
 			...networkFiles,
 			reason: "configured",
@@ -220,8 +225,11 @@ test("a .nc dropped on a project page opens New network on Import file with the 
 		"true",
 	);
 	expect(dialog.getByText("elec_s_256.nc")).toBeVisible();
-	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
-		"elec_s_256",
+	// The name waits on the project's networks, which the dialog reads itself.
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"elec_s_256",
+		),
 	);
 	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 		"gb",

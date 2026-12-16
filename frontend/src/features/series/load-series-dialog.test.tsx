@@ -47,6 +47,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -235,6 +236,37 @@ test("a 3-hourly 2019 file fits the hourly 2030 axis, and Load puts the fitted s
 		Array.from(record?.values?.generators?.p_max_pu?.["Z2 wind"] ?? []),
 	).toEqual([0, 1, 2, 3, 4, 5, 6]);
 	expect(record?.seriesBaseAxis?.count).toBe(7);
+});
+
+test("a load stored in the draft sends series_edited with the cells it wrote", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+	expect(
+		track.mock.calls.filter(([event]) => event === "series_edited"),
+	).toEqual([
+		[
+			"series_edited",
+			{
+				via: "load_file",
+				component_type: "generators",
+				attribute: "p_max_pu",
+				cells: 7,
+			},
+		],
+	]);
 });
 
 test("Undo takes the whole load back", async () => {
@@ -474,6 +506,21 @@ test("Download CSV template saves every timestep with its value left empty", asy
 	expect(lines?.[1]).toBe("2030-01-01 00:00,");
 });
 
+test("Download CSV template sends series_template_downloaded", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(
+		dialog.getByRole("button", { name: "Download CSV template" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(track.mock.calls).toEqual([["series_template_downloaded"]]);
+});
+
 test("a second row named after one of the network's own labels is data, so its value is checked", async () => {
 	// Arrange
 	arrangeAxis(["peak", "off-peak"]);
@@ -529,6 +576,7 @@ test("Cancel then reopening starts with no file", async () => {
 
 test("a load the draft does not store keeps the dialog and its preview, and says so", async () => {
 	// Arrange
+	const track = startUserpilot();
 	const { user, dialog } = await openDialog();
 	await user.upload(chooser(), csv(THREE_HOURLY));
 	await dialog.findByRole("heading", {
@@ -546,6 +594,9 @@ test("a load the draft does not store keeps the dialog and its preview, and says
 	expect(
 		dialog.getByRole("heading", { name: "Fit to the network's timesteps" }),
 	).toBeVisible();
+	expect(
+		track.mock.calls.filter(([event]) => event === "series_edited"),
+	).toEqual([]);
 });
 
 test("several files dropped at once are refused rather than the first previewed", async () => {

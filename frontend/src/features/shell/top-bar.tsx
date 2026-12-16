@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SearchPill } from "@/features/palette/search-pill";
+import { track } from "@/features/product-tips/track";
 import { ActivityTray } from "@/features/shell/activity-tray";
 import conductorIcon from "@/features/shell/conductor-icon.svg";
 import { DOCS_URL } from "@/features/shell/constants";
@@ -24,6 +25,7 @@ export function TopBar() {
 				<Link
 					to="/"
 					aria-label={t`Conductor`}
+					onClick={() => track("breadcrumb_used", { part: "home" })}
 					className="group/home flex shrink-0 items-center gap-2 rounded-sm pe-1 outline-none"
 				>
 					<span className="relative flex size-8 items-center justify-center rounded-sm transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
@@ -58,12 +60,13 @@ export function TopBar() {
 					rel="noopener noreferrer"
 					aria-label={t`Documentation (opens in a new tab)`}
 					title={t`Documentation`}
+					onClick={() => track("docs_opened")}
 					className={buttonVariants({ variant: "ghost", size: "icon" })}
 				>
 					<CustomBookOpen strokeWidth={1.75} />
 				</a>
 				<HelpMenu />
-				<ThemeToggle />
+				<ThemeToggle onPick={(theme) => track("theme_changed", { theme })} />
 				<ActivityTray />
 				<SearchPill />
 			</div>

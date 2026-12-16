@@ -112,13 +112,19 @@ class CurrentNetworkIndex:
         self._update_networks(out_of_step, refs, held)
 
     def list_summaries(
-        self, order: NetworkOrder, *, search: str, limit: int, offset: int
+        self,
+        order: NetworkOrder,
+        *,
+        project: str | None = None,
+        search: str,
+        limit: int,
+        offset: int,
     ) -> NetworkSummaryPage:
         """Never answers a version that is not current: a row out of step with its ref is
         read again, and the query runs again."""
         while True:
             rows, total = self._index.read_summary_page(
-                order, search=search, limit=limit, offset=offset
+                order, project=project, search=search, limit=limit, offset=offset
             )
             held = _build_held_shas(rows)
             refs = self._read_refs_of(rows)

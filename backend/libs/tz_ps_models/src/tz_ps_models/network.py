@@ -56,6 +56,7 @@ from tz_ps_models.errors import (
     StructuredTimestepsError,
     UndeclaredComponentWarning,
 )
+from tz_ps_models.expressions import TimeAxis
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
@@ -70,6 +71,7 @@ from tz_ps_models.snapshot_weightings import (
     HOURS_IN_A_YEAR,
     PartYearInvestment,
     SnapshotWeightings,
+    UnscaledInvestment,
     WeightingProblem,
     build_full_snapshot_weightings,
     list_declared_weighting_names,
@@ -822,6 +824,16 @@ class NetworkModel(NamedModel):
             self.snapshot_weightings, self._list_declared_weighting_names(), len(self.timesteps)
         )
 
+    def build_time_axis(self) -> TimeAxis:
+        """Each timestep with the framework's ``energy_weighting_name`` weighting, or 1 where
+        it names none or is not registered."""
+        framework = self._find_framework()
+        name = None if framework is None else framework.energy_weighting_name
+        weightings = (
+            (1.0,) * len(self.timesteps) if name is None else self.build_snapshot_weightings()[name]
+        )
+        return TimeAxis(tuple(self.timesteps), tuple(weightings))
+
     def set_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
         """Replace every weighting: a name left out is 1 at every snapshot. A change drops
         the results. Raises InvalidSnapshotWeightingsError, changing nothing, for a name the
@@ -849,6 +861,35 @@ class NetworkModel(NamedModel):
         if all(component.find_value(cost) is None for component in self.components):
             return None
         return PartYearInvestment(hours, name)
+
+    def find_unscaled_investment(self, hours_before: float) -> UnscaledInvestment | None:
+        """The hours the timesteps stand for, when they are not ``hours_before`` and a
+        component the solve sizes holds the framework's ``unscaled_cost_attribute``, which
+        the solve then charges in full beside operating costs for those hours. None unless
+        the framework declares that attribute."""
+        framework = self._find_framework()
+        if framework is None or (cost := framework.unscaled_cost_attribute) is None:
+            return None
+        hours = self.calculate_money_hours()
+        if math.isclose(hours, hours_before):
+            return None
+        part_year = framework.part_year_cost_attribute
+        if not any(
+            framework.is_extendable(component)
+            and _holds_a_cost(component, cost)
+            and (part_year is None or component.find_value(part_year) is None)
+            for component in self.components
+        ):
+            return None
+        return UnscaledInvestment(hours, hours_before, framework.money_weighting_name)
+
+    def calculate_money_hours(self) -> float:
+        """The sum of the framework's money weighting, or the snapshot count where the
+        framework names none."""
+        framework = self._find_framework()
+        if framework is None or (name := framework.money_weighting_name) is None:
+            return float(len(self.timesteps))
+        return sum(self.build_snapshot_weightings()[name])
 
     def validate_snapshot_weightings(self) -> None:
         """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
@@ -1783,6 +1824,14 @@ class NetworkDiff(BaseModel):
     removed_components: tuple[ComponentModel, ...]
     changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
     """Each entry is (stored, incoming) for the same ComponentKey."""
+
+
+def _holds_a_cost(component: ComponentModel, attribute: str) -> bool:
+    """Reads the parameter first, because ``find_value`` answers None for a curve."""
+    if (parameter := component.find_parameter(attribute)) is not None:
+        return bool(np.any(parameter.values != 0.0))
+    value = component.find_value(attribute)
+    return value is not None and value != 0.0
 
 
 def _serialize_component_parameters(

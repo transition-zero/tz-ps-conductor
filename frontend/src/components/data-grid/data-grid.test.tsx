@@ -34,6 +34,7 @@ import {
 	type DataGridColumnGroup,
 	type DataGridColumnOrGroup,
 	type DataGridEditorProps,
+	type DataGridFilters,
 	type DataGridHandle,
 	gridEdition,
 } from ".";
@@ -4332,3 +4333,243 @@ test.each([
 		await waitFor(() => expect(viewportPadding()).toBe(padding));
 	},
 );
+
+describe("usage", () => {
+	test("each header click is told as a sort, the end of its cycle as none", async () => {
+		// Arrange
+		const onUsage = vi.fn();
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={SORT_COLUMNS}
+				rows={PLANTS}
+				onUsage={onUsage}
+			/>,
+		);
+		const name = await screen.findByRole("columnheader", { name: /^Name/ });
+
+		// Act
+		for (let click = 0; click < 3; click++)
+			await userEvent.click(within(name).getByText("Name"));
+
+		// Assert
+		await waitFor(() =>
+			expect(onUsage.mock.calls).toEqual([
+				[{ event: "sorted", direction: "asc" }],
+				[{ event: "sorted", direction: "desc" }],
+				[{ event: "sorted", direction: "none" }],
+			]),
+		);
+	});
+
+	test("a header click under a controlled sort is told as the sort it asks for", async () => {
+		// Arrange
+		const onUsage = vi.fn();
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={SORT_COLUMNS}
+				rows={PLANTS}
+				sort={null}
+				onSortChange={() => {}}
+				onUsage={onUsage}
+			/>,
+		);
+		const capacity = await screen.findByRole("columnheader", {
+			name: /^Capacity/,
+		});
+
+		// Act
+		await userEvent.click(within(capacity).getByText("Capacity"));
+
+		// Assert
+		await waitFor(() =>
+			expect(onUsage.mock.calls).toEqual([
+				[{ event: "sorted", direction: "desc" }],
+			]),
+		);
+	});
+
+	test("the quick filter is told once the rows it keeps show, and its clearing too", async () => {
+		// Arrange
+		const onUsage = vi.fn();
+		const grid = (quickFilter: string) => (
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				quickFilter={quickFilter}
+				onUsage={onUsage}
+			/>
+		);
+		const { rerender } = render(grid(""));
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+
+		// Act
+		rerender(grid("tarifa"));
+		await waitFor(() => expect(onUsage).toHaveBeenCalledTimes(1));
+		rerender(grid(""));
+
+		// Assert
+		await waitFor(() =>
+			expect(onUsage.mock.calls).toEqual([
+				[
+					{
+						event: "filtered",
+						kind: "search",
+						filters: 1,
+						shown: 1,
+						cleared: false,
+					},
+				],
+				[
+					{
+						event: "filtered",
+						kind: "search",
+						filters: 0,
+						shown: 3,
+						cleared: true,
+					},
+				],
+			]),
+		);
+	});
+
+	test("a column's number filter is told as a number filter with the rows it leaves", async () => {
+		// Arrange
+		const onUsage = vi.fn();
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[
+					{ field: "name", headerName: "Name", filter: "text" },
+					{ field: "capacity", headerName: "Capacity", filter: "number" },
+				]}
+				rows={PLANTS}
+				onUsage={onUsage}
+			/>,
+		);
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.headerFilterButton("capacity")),
+		);
+
+		// Act
+		await userEvent.type(
+			await screen.findByTestId(
+				gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
+			),
+			"300",
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(onUsage).toHaveBeenLastCalledWith({
+				event: "filtered",
+				kind: "number",
+				filters: 1,
+				shown: 1,
+				cleared: false,
+			}),
+		);
+	});
+
+	test("a column's text filter is told as a filter by value, and its clearing too", async () => {
+		// Arrange
+		const onUsage = vi.fn();
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[{ field: "name", headerName: "Name", filter: "text" }]}
+				rows={PLANTS}
+				onUsage={onUsage}
+			/>,
+		);
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.headerFilterButton("name")),
+		);
+		const input = await screen.findByTestId(
+			gridTestId.textFilterInstanceInput({ source: "column-filter" }),
+		);
+		await userEvent.type(input, "ta");
+		await waitFor(() =>
+			expect(onUsage).toHaveBeenLastCalledWith(
+				expect.objectContaining({ kind: "values", cleared: false }),
+			),
+		);
+
+		// Act
+		await userEvent.clear(input);
+
+		// Assert
+		await waitFor(() =>
+			expect(onUsage).toHaveBeenLastCalledWith({
+				event: "filtered",
+				kind: "values",
+				filters: 0,
+				shown: 3,
+				cleared: true,
+			}),
+		);
+	});
+
+	test("filters the page sets are not told", async () => {
+		// Arrange
+		const onUsage = vi.fn();
+		const grid = (filters: DataGridFilters) => (
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[{ field: "name", headerName: "Name", filter: "text" }]}
+				rows={PLANTS}
+				filters={filters}
+				onUsage={onUsage}
+			/>
+		);
+		const { rerender } = render(grid({}));
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+
+		// Act
+		rerender(
+			grid({ name: { filterType: "text", type: "contains", filter: "ta" } }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByTestId(gridTestId.cell("p1", "name"))).toBeNull(),
+		);
+		expect(onUsage).not.toHaveBeenCalled();
+	});
+
+	test("a column dragged wider is told once its drag ends", async () => {
+		// Arrange
+		const onUsage = vi.fn();
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				onUsage={onUsage}
+			/>,
+		);
+		const name = await screen.findByRole("columnheader", { name: /^Name/ });
+		const handle = name.querySelector(".ag-header-cell-resize") as Element;
+
+		// Act
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 5 });
+		fireEvent.mouseMove(document, { clientX: 140, clientY: 5 });
+		fireEvent.mouseMove(document, { clientX: 180, clientY: 5 });
+		expect(onUsage).not.toHaveBeenCalled();
+		fireEvent.mouseUp(document, { clientX: 180, clientY: 5 });
+
+		// Assert
+		await waitFor(() =>
+			expect(onUsage.mock.calls).toEqual([[{ event: "resized" }]]),
+		);
+	});
+});

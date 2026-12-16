@@ -19,6 +19,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -33,6 +34,7 @@ function aRun(overrides: Partial<Run> = {}): Run {
 		failure_reason: null,
 		error: null,
 		network: { project: "North Sea", name: "base-2030", version_id: "v1" },
+		is_network_absent: false,
 		warnings: [],
 		...overrides,
 	});
@@ -346,6 +348,48 @@ test("a run that finished over 24 hours ago, or was dismissed, is left out", asy
 	expect(tray.queryByText("Solved old-one")).toBeNull();
 	expect(tray.queryByText("Solved seen-one")).toBeNull();
 	expect(useDismissedRuns.getState().ids).toEqual(["dismissed"]);
+});
+
+test("a solve of a deleted network is left out once it ends", async () => {
+	// Arrange
+	await showTray(
+		aRun({
+			id: "gone",
+			status: "succeeded",
+			finished_at: minutesAgo(5),
+			is_network_absent: true,
+			network: { project: "North Sea", name: "deleted-one", version_id: "v1" },
+		}),
+		aRun({ id: "kept", status: "succeeded", finished_at: minutesAgo(5) }),
+	);
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(tray.getByText("Solved base-2030")).toBeVisible();
+	expect(tray.queryByText("Solved deleted-one")).toBeNull();
+});
+
+test("a solve of a deleted network stays listed while it still runs", async () => {
+	// Arrange
+	await showTray(
+		aRun({
+			id: "running",
+			status: "running",
+			is_network_absent: true,
+			network: { project: "North Sea", name: "deleted-one", version_id: "v1" },
+		}),
+	);
+
+	// Act
+	const tray = await openTray("Activity: 1 running");
+
+	// Assert
+	expect(tray.getByText("Solving deleted-one")).toBeVisible();
+	expect(tray.getByText(/^Running · .* · in North Sea$/)).toBeVisible();
+	// The network is gone, so its solve page would answer not found.
+	expect(tray.queryByRole("link", { name: "View" })).toBeNull();
 });
 
 test("a finished run leaves when its 24 hours run out, with nothing else happening", async () => {
@@ -755,4 +799,20 @@ test("nothing is notified for a cancelled solve", async () => {
 	// Assert
 	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
 	expect(show).not.toHaveBeenCalled();
+});
+
+test("opening the tray sends activity_tray_opened with how many are in progress", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await showTray(
+		aRun({ id: "run-1" }),
+		aRun({ id: "run-2", status: "queued", started_at: null }),
+		aRun({ id: "run-3", status: "failed", finished_at: minutesAgo(1) }),
+	);
+
+	// Act
+	await openTray("Activity: 2 running, 1 failed");
+
+	// Assert
+	expect(track.mock.calls).toEqual([["activity_tray_opened", { running: 2 }]]);
 });

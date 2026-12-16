@@ -1,15 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import { type ComponentProps, useState } from "react";
-import { takeOverDraft } from "@/features/drafts/draft-lock";
+import { type TakeOverFrom, takeOver } from "@/features/drafts/take-over";
 import { Button } from "@/ui/button";
 
 export function TakeOverButton({
 	project,
 	name,
+	from,
 	...props
 }: {
 	project: string;
 	name: string;
+	from?: TakeOverFrom;
 } & Omit<ComponentProps<typeof Button>, "onClick" | "children">) {
 	const { t } = useLingui();
 	const [taking, setTaking] = useState(false);
@@ -20,7 +22,7 @@ export function TakeOverButton({
 			disabled={taking || props.disabled}
 			onClick={() => {
 				setTaking(true);
-				void takeOverDraft(project, name).finally(() => setTaking(false));
+				void takeOver(project, name, from).finally(() => setTaking(false));
 			}}
 		>
 			{t`Take over`}

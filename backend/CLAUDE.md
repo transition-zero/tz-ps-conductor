@@ -328,13 +328,27 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   only the code that opens a connection knows that format. The warehouse's cap
   (`storage.duckdb_memory_limit_bytes`) and the solve side's (`compute.memory_limit_bytes`)
   are separate settings.
-- **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
-  `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit. The one is a measures part's process, which takes the solve limit
-  (`MEASURES_BACKFILL_PROCESSES`). **Every solve-sized process outside a solve runs on the
-  scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` names
-  too), and that queue runs one part at a time across every process, so a measures part
-  and an export never run at once. Work that spawns such a process goes on that queue.
+- **The memory limits must fit the machine:** `durable.worker_concurrency` times
+  `compute.solve_memory_limit_bytes`, plus one slot for a measures part or an export
+  (`MEASURES_BACKFILL_PROCESSES`), plus what the API uses, stays below the container's
+  limit. **Budget that one slot at the larger of `compute.solve_memory_limit_bytes` and
+  `compute.measures_memory_limit_bytes`:** an export takes the solve limit and a measures
+  part takes the measures limit. A derived solve limit is never below the default measures
+  limit, so a deployment that sets neither limit budgets the slot at the solve limit. **A
+  solve limit below the default measures limit, which is the lower of 2 GiB and 80% of the
+  visible memory, does not hold it, so a deployment that sets such a solve limit sets the
+  measures limit too.** **Every solve-sized process
+  outside a solve runs on the scheduled jobs' queue** (`SCHEDULED_JOB_QUEUE_NAME`, which
+  `EXPORT_QUEUE_NAME` names too), and that queue runs one part at a time across every
+  process, so a measures part and an export never run at once. Work that spawns such a
+  process goes on that queue.
+- **The measures job's memory is its own setting, and is always set** (owner, 2026-12-10,
+  issue 3387). `compute.measures_memory_limit_bytes` limits the process that works out a
+  stored version's statistics, and its queries get a quarter of it, the rule
+  `QUERY_LIMITS_PER_SOLVE_LIMIT` states. Left unset it is the lower of 2 GiB and 80% of the
+  visible memory: a fixed figure, so a large machine does not give background work more.
+  `compute.solve_memory_unlimited` does not remove it, and there is no second flag that
+  does.
 - **A scheduled job declares its queue with `ScheduledJob.size`.** `JobSize.SOLVE_SIZED`,
   the default, puts the job on `SCHEDULED_JOB_QUEUE_NAME` with the exports.
   `JobSize.IN_PROCESS` puts it on `IN_PROCESS_JOB_QUEUE_NAME`, which also runs one part at
@@ -592,6 +606,9 @@ section keeps only what none of them states.
   by file, so a partition split over several files reads the same on both backends and in
   an older app. `_series_files.py` holds the split, and a partition written before it is
   read as it stands and split at its first series save.
+- **An addition to the expression grammar needs no migration** (owner, 2026-12-11, #3445).
+  An older app refuses a stored expression it cannot parse or check, so it can neither save nor
+  solve that network, and its import of an exported file removes the constraint and logs it.
 
 ### Runs & durability
 
@@ -740,7 +757,10 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   off the solve because it decides how that version is written.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
-  have been renamed since.
+  have been renamed since. **Code that answers a run's network to a client resolves it
+  with `Runner.read_run_networks` instead,** which answers the name that lists the run,
+  and whether the warehouse still holds the network. It reads the renames and each named
+  project's records once, so a client never costs a read for each run of a page.
 
 ### Handover & object store
 

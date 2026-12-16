@@ -758,6 +758,15 @@ components:
             weighting that counts money: it sums to less than a year's 8760 hours
             while a component holds an investment cost that the framework charges
             for those hours only.
+            `unscaled-investment`, at the same location: the slice changed the
+            hours that weighting sums to, while a component whose capacity the solve
+            chooses holds an investment cost that the framework charges in full.
+            `timestep-gaps`, located at `timesteps`: two kept timesteps that are now
+            next to each other were not, so a limit that links one timestep to the
+            next links those two.
+            `constraint-warning`, located at the name of a custom constraint: a
+            warning of that constraint on the timesteps the version holds, such as a
+            calendar period that they cut short.
 
     NetworkSeriesWrite:
       type: object
@@ -864,13 +873,29 @@ components:
             lives, and the first server that takes the run over records it failed. The run
             routes still answer for the runs that the server holds.
         mcp_server:
-          $ref: '#/components/schemas/Capability'
+          $ref: '#/components/schemas/McpServerCapability'
           description: >-
             Whether this server serves MCP at `/api/mcp`. It does so when
             `mcp.enabled` is true: on the API's port when that host is loopback,
             or on port 8081 when `mcp.own_port` is true, as in the Docker image.
             When it does not, `is_available` is false and `reason` is
             `configured`.
+
+    McpServerCapability:
+      description: >-
+        A capability that also says what an MCP agent may delete.
+      allOf:
+        - $ref: '#/components/schemas/Capability'
+        - type: object
+          required: [allows_deletes]
+          properties:
+            allows_deletes:
+              type: boolean
+              description: >-
+                Whether the server offers an agent the tools that delete what no
+                version brings back, which is `delete_network`. It is true when
+                `mcp.allow_deletes` is true and the server serves MCP, and false
+                whenever `is_available` is false.
 
     NetworkFilesCapability:
       description: >-
@@ -2811,7 +2836,7 @@ components:
       type: object
       required:
         [project, name, framework, created_at, updated_at, version_id, status,
-         unfinished_run_status, component_counts, snapshot_count]
+         latest_run_status, component_counts, snapshot_count]
       description: >-
         A network as `Network` reports its current version, without its time axis,
         metadata, constraints or derived values.
@@ -2826,16 +2851,20 @@ components:
           type: string
           enum: [not_run, succeeded, failed, invalid, infeasible]
           description: >-
-            What the last solve made of the current version, as `Network.status`.
-            A network saved after a solve reads `not_run`.
-        unfinished_run_status:
+            Whether the current version holds results, and what the solve that
+            produced them made of it, as `Network.status`. An import of a file that
+            holds results reads `succeeded` with no run, and a save that changes the
+            inputs reads `not_run`.
+        latest_run_status:
           type: [string, 'null']
-          enum: [queued, running, null]
+          enum: [queued, running, succeeded, failed, cancelled, null]
           description: >-
-            The status of the network's latest run while it is unfinished, the run
-            `list_runs` with `project`, `network` and `limit=1` answers; null once it
-            ends, or when the network has no run. A client polls that query only for
-            a network where this is not null.
+            The status of the network's latest run, the run `list_runs` with
+            `project`, `network` and `limit=1` answers; null when the network has no
+            run. A run submitted before the network was created, or under its name
+            before a rename moved it there, belongs to a deleted network that had the
+            name, and is left out. A client polls that query only while this reads
+            `queued` or `running`.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -4166,7 +4195,11 @@ components:
 
     RunNetwork:
       type: object
-      description: The stored network, at the version, a run was submitted for.
+      description: >-
+        The stored network, at the version, a run was submitted for. `project` and
+        `name` are the names that network holds now, so a rename since the run was
+        submitted answers the new names. A name another network holds now stays as the
+        run recorded it. `version_id` stays the version the run read.
       required: [project, name]
       properties:
         project: {type: string}
@@ -4175,7 +4208,9 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at, method, solve_params, warnings, facts]
+      required:
+        [id, status, submitted_at, method, solve_params, warnings, facts,
+         is_network_absent]
       properties:
         id: {type: string}
         status:
@@ -4228,6 +4263,17 @@ components:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
           description: Null for a run that reads a handover in place of a stored network.
+        is_network_absent:
+          type: boolean
+          description: >-
+            Whether the stored network this run names is no longer held, so the run
+            cannot be opened. Its results then answer 409, with the type that fits the
+            run: `results-expired` for one that succeeded. False for a run that reads a
+            handover, which names no stored network, and false whenever the server could
+            not read the network, since a failed read is no evidence that the network is
+            gone. A network made again under a freed name does not hold the earlier runs,
+            nor does one renamed into that name, so a run submitted before the current
+            holder took the name reads as absent.
         method:
           type: string
           description: >-
@@ -5642,6 +5688,14 @@ paths:
           description: |
             Part of a network's name, in any case, every character literal. Trimmed; blank
             means no search. Applied before paging, so `total` counts the matches.
+        - name: project
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: |
+            One project's name, or `_unassigned` for the reserved project, which keeps only
+            that project's networks. Applied before paging, so `total` counts its networks.
+            A project that does not exist answers an empty page.
       responses:
         '200':
           description: One page of networks in `sort` order, ties by project then name.
@@ -5650,8 +5704,8 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkSummaryPage'}
         '422':
           description: |
-            A paging query outside its bounds, an unknown `sort`, or a `search` holding
-            the NUL character.
+            A paging query outside its bounds, an unknown `sort`, a `search` holding the
+            NUL character, or a `project` that is empty or holds the NUL character.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5767,7 +5821,8 @@ paths:
         With `cascade=true`, deletes every network and every stored workflow of the
         project and then the project. The code objects of the workflows stay, because a run
         of a stored version names the same object. Runs that solved those networks keep
-        their records, and their results answer 409 `results-expired`. A file-backed
+        their records and read as `is_network_absent`, and their results answer 409
+        `results-expired`. A file-backed
         warehouse deletes the records one at a time, so a cascade that fails part way can
         leave some of them deleted; sending it again finishes the job.
       parameters:
@@ -6165,8 +6220,8 @@ paths:
       description: |
         Deletes the network and every version of it, and the views it has saved.
         The name can then be used for a new network. Runs that solved it are kept:
-        `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
-        `results-expired`.
+        `GET /runs/{id}` still reports them with `is_network_absent` true, and
+        `GET /runs/{id}/results` answers 409 `results-expired`.
       responses:
         '204':
           description: Deleted.
@@ -6470,7 +6525,13 @@ paths:
         '422':
           description: |
             A snapshot weighting cannot be used (`/problems/invalid-snapshot-weightings`),
-            as `PUT …/snapshot-weightings` refuses it. Or a validation error
+            as `PUT …/snapshot-weightings` refuses it. Or a custom constraint the
+            network holds has an error on the new axis
+            (`/problems/invalid-constraints`), such as a calendar period over labels
+            that are not dates or are out of order: `errors` holds one entry per
+            error, located at `body.constraints.<n>.expression` with its `position`
+            and `end`, where `<n>` is the constraint's place in the network's list.
+            Change or remove the constraint first. Or a validation error
             (`validation-failed`): the body names no timesteps, or names another field,
             a label is blank, not a string or repeated, or the `If-Match` is not one
             strong entity-tag.
@@ -7337,8 +7398,13 @@ paths:
         whatever `If-Match` says. A network holding no series is sliced the same way.
 
         Each snapshot weighting keeps the value of each kept snapshot. `warnings`
-        says what the version answered holds that a solve may not expect, such as
-        investment costs charged for part of a year (`part-year-investment`).
+        says what the version answered holds that a solve may not expect: investment
+        costs charged for part of a year (`part-year-investment`), investment costs
+        charged in full after a change of the hours the timesteps stand for
+        (`unscaled-investment`), kept timesteps that were not next to each other
+        (`timestep-gaps`), and a warning of a custom constraint on the kept timesteps
+        (`constraint-warning`), such as a calendar period that the slice cuts short. A
+        `constraint-warning` is located by the constraint's name.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -7379,7 +7445,12 @@ paths:
             Validation error (`validation-failed`): `keep` is missing, empty, holds a
             blank, non-string or repeated label, or the body names another field; or a
             label is not on the network's axis or is out of axis order, located at
-            `body.keep.<n>`; or the `If-Match` is not one strong entity-tag.
+            `body.keep.<n>`; or the `If-Match` is not one strong entity-tag. Or a custom
+            constraint the network holds has an error on the kept timesteps
+            (`/problems/invalid-constraints`): `errors` holds one entry per error,
+            located at `body.constraints.<n>.expression` with its `position` and `end`,
+            where `<n>` is the constraint's place in the network's list. Change or
+            remove the constraint first.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10245,14 +10316,16 @@ paths:
         One page of the runs, newest first. `project` keeps one project's runs, and
         `network` beside it one network's. A run is listed under the names its network
         has now: a project or network renamed since the run was submitted lists it under
-        the new name and no longer under the old. A run keeps the names it was submitted
-        under in its own body, and a run whose network has since been deleted stays in
-        the unfiltered listing. `network` leaves out each run submitted before the
-        network it names was created, or under that name before a rename moved the
-        network there, and `project` each run submitted under its name before a rename
-        moved the project there: such a run belongs to the name's previous holder. A git
-        warehouse dates a network's creation to the whole second, so there a run
-        submitted earlier in that second is still listed.
+        the new name and no longer under the old, and the run's own `network` answers
+        that new name too. A run whose network has since been deleted stays in the
+        unfiltered listing, under the names that still list it: the last network name it
+        held, inside the project under the name that project holds now. A name another
+        network holds now stays as the run recorded it. `network` leaves out each run
+        submitted before the network it names was created, or under that name before a
+        rename moved the network there, and `project` each run submitted under its name
+        before a rename moved the project there: such a run belongs to the name's
+        previous holder. A git warehouse dates a network's creation to the whole second,
+        so there a run submitted earlier in that second is still listed.
       parameters:
         - name: project
           in: query

@@ -4,13 +4,16 @@ import { getListRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/run
 import { useEffect } from "react";
 import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
+import { readLastSolve } from "@/features/networks/utils";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isInFlight, refreshAfterRun } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 
 export function LastSolve({ network }: { network: NetworkSummary }) {
 	const queryClient = useQueryClient();
-	const solving = network.unfinished_run_status !== null;
+	const solving =
+		network.latest_run_status === "queued" ||
+		network.latest_run_status === "running";
 	const { data, isFetching } = useQuery(
 		getListRunsQueryOptions(
 			{ project: network.project, network: network.name, limit: 1 },
@@ -31,9 +34,7 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		if (endedRunId) void refreshAfterRun(queryClient);
 	}, [endedRunId, queryClient]);
 
-	const shown = isInFlight(run)
-		? run.status
-		: (network.unfinished_run_status ?? network.status);
+	const shown = isInFlight(run) ? run.status : readLastSolve(network);
 	const words = useLastSolveWords();
 	if (shown === "not_run")
 		return <span className="text-foreground-faint">{words.not_run}</span>;

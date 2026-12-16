@@ -41,7 +41,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import PyPSAFramework
-from tz_ps_solver_support import write_run_values
+from tz_ps_solver_support import open_connection, open_run_value_parts, write_run_values
 from tz_ps_testing.expression_cases import (
     CARRIER_OF,
     SMALL_INPUTS_EMISSIONS,
@@ -95,8 +95,8 @@ _TOO_LARGE = "query-too-large"
 
 _COMPILED_COUNT = 36
 """How many catalogue cases the compiled aggregate answers. It is the count and not a
-floor, so a change that moves any case onto the engine fails here and is read rather than
-absorbed."""
+floor, so a change that moves any case onto the grouped plan fails here and is read rather
+than absorbed."""
 
 
 @pytest.fixture
@@ -203,9 +203,12 @@ def _write_declared_results() -> None:
         for held in SMALL_SOLVED_GENERATORS
         for step in range(len(SMALL_SOLVED_TIMESTEPS))
     ]
-    write_run_values(
-        handover, pd.DataFrame(rows, columns=list(RUN_VALUES_COLUMNS)), ["supply"], limits=None
-    )
+    with (
+        open_connection(handover, None) as connection,
+        open_run_value_parts(connection, None) as parts,
+    ):
+        parts.write_part(pd.DataFrame(rows, columns=list(RUN_VALUES_COLUMNS)))
+        write_run_values(handover, parts, ["supply"])
     networks.update(
         key,
         SolveResult(RunAttempt(run_id="run-declared", attempt_id="job-declared"), handover),
@@ -419,7 +422,7 @@ def test_a_scalar_case_is_answered_by_the_compiled_aggregate(
     _expect_the_reference(client, case)
 
     # Assert
-    assert count_reads() == 1, f"{case.case_id} was answered by the engine"
+    assert count_reads() == 1, f"{case.case_id} was answered by the grouped plan"
 
 
 def test_a_grouped_case_is_refused_rather_than_answered_past_the_number_limit(

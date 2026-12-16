@@ -916,3 +916,102 @@ def test_a_solve_that_reports_its_duals_answers_no_dual_detail(
 
     # Assert
     assert summary["dual_detail"] is None
+
+
+@pytest.fixture
+def solved_with_a_rolling_window(
+    solve_network: Callable[..., str], letter_case_network: Network
+) -> str:
+    """Each load is 10, 20 then 30 MW, so the cheapest generator at each bus makes 30 MWh in
+    the first window of two timesteps and 50 MWh in the second, where the limit binds."""
+    letter_case_network.constraints = [
+        CustomConstraint(name="rolling_p", expression="sum(Generator.p, over=rolling(2)) <= 50")
+    ]
+    return solve_network(letter_case_network)
+
+
+def test_the_cells_of_a_rolling_constraint_sit_at_each_window_s_first_timestep_with_no_totals(
+    call_tool: CallTool, solved_with_a_rolling_window: str
+) -> None:
+    # Act
+    cells = _content(
+        _read_cells(
+            call_tool,
+            solved_with_a_rolling_window,
+            name="rolling_p",
+            fields=["value", "slack", "dual", "binding"],
+        )
+    )
+
+    # Assert
+    by_component = {row["component"]: row for row in cells["rows"]}
+    assert sorted(by_component) == ["build B", "gas at bus A", "gas at bus B", "gas at bus a"]
+    assert cells["timesteps"] == ["t0", "t1", "t2"]
+    assert by_component["gas at bus A"]["cells"]["value"] == [30.0, 50.0, None]
+    assert by_component["gas at bus A"]["cells"]["binding"] == [0.0, 1.0, None]
+    assert [row["totals"] for row in cells["rows"]] == [{}, {}, {}, {}]
+
+
+def test_only_binding_keeps_the_first_timestep_of_a_rolling_window_that_binds(
+    call_tool: CallTool, solved_with_a_rolling_window: str
+) -> None:
+    # Act
+    cells = _content(
+        _read_cells(call_tool, solved_with_a_rolling_window, name="rolling_p", only_binding=True)
+    )
+
+    # Assert
+    assert cells["timesteps"] == ["t1"]
+
+
+def test_a_filter_that_matches_no_row_of_a_rolling_constraint_is_refused_naming_the_filter(
+    call_tool: CallTool, solved_with_a_rolling_window: str
+) -> None:
+    # Act
+    result = _read_cells(
+        call_tool,
+        solved_with_a_rolling_window,
+        name="rolling_p",
+        component_type="Generator",
+        component_names=["nobody"],
+    )
+
+    # Assert
+    assert result.is_error
+    assert "nobody" in _text(result)
+
+
+def test_the_summary_counts_the_rows_and_the_binding_cells_of_a_rolling_constraint(
+    call_tool: CallTool, solved_with_a_rolling_window: str
+) -> None:
+    # Act
+    summary = _content(call_tool("get_results_summary", _NETWORK))
+
+    # Assert
+    (rolling,) = _group(summary, "custom_constraints")["rows"]
+    assert (rolling["row_count"], rolling["binding_count"]) == (4, 3)
+    assert [row["binding_count"] for row in rolling["top_rows"]] == [1, 1, 1, 0]
+
+
+def test_the_rows_of_a_rolling_constraint_page_by_their_binding_count(
+    call_tool: CallTool, solved_with_a_rolling_window: str
+) -> None:
+    # Act
+    summary = _content(call_tool("get_results_summary", {**_NETWORK, "constraint": "rolling_p"}))
+
+    # Assert
+    (group,) = summary["groups"]
+    assert group["total"] == 4
+    assert [(row["component"], row["binding_count"]) for row in group["rows"]][-1] == ("build B", 0)
+
+
+def test_the_description_of_a_cell_read_says_a_rolling_window_has_no_totals(
+    tools: dict[str, Tool],
+) -> None:
+    # Act
+    description = " ".join((tools["read_constraint_cells"].description or "").split())
+
+    # Assert
+    assert "A constraint over a rolling window holds no ``totals``" in description
+    assert "Its cell at a timestep holds the window that starts there" in description
+    assert "one fewer than the window's size, are null" in description

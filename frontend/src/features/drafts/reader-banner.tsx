@@ -21,7 +21,7 @@ export function ReaderBanner({
 					? t`This tab could not start editing`
 					: t`Editing in another tab`}
 			</span>
-			<TakeOverButton project={project} name={name} />
+			<TakeOverButton project={project} name={name} from="header" />
 		</div>
 	);
 }

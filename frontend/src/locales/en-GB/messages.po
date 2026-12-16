@@ -506,6 +506,7 @@ msgstr "{0} MWh"
 msgid "{0} new"
 msgstr "{0} new"
 
+#. placeholder {0}: now.target.name
 #. placeholder {0}: shown.name
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/delete-custom-statistic-dialog.tsx
@@ -808,8 +809,8 @@ msgstr "{count, plural, one {{step}, {start} to {end} · # timestep} other {{ste
 msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
-#: src/features/map/map-page.tsx
-#: src/features/networks/network-card.tsx
+#: src/features/map/use-drawn-map.ts
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/visualisation/filters.ts
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
@@ -1846,6 +1847,15 @@ msgstr "{rest} and {last}"
 msgid "{rest} or {last}"
 msgstr "{rest} or {last}"
 
+#: src/features/expressions/expression-reference.tsx
+msgid "{rolling, plural, one {# timestep.} other {# timesteps.}}"
+msgstr "{rolling, plural, one {# timestep.} other {# timesteps.}}"
+
+#. placeholder {0}: Math.round(rolling * hours * 100) / 100
+#: src/features/expressions/expression-reference.tsx
+msgid "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."
+msgstr "{rolling, plural, one {# timestep} other {# timesteps}} ({0, plural, one {# hour} other {# hours}})."
+
 #: src/features/series/fit.ts
 msgid "{rows, plural, one {# row} other {# rows}}"
 msgstr "{rows, plural, one {# row} other {# rows}}"
@@ -2117,6 +2127,7 @@ msgid "{unchanged, plural, one {# {one} already matches} other {# {other} alread
 msgstr "{unchanged, plural, one {# {one} already matches} other {# {other} already match}}"
 
 #: src/features/map/map-status.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
@@ -2400,6 +2411,10 @@ msgstr "A view named {name} exists now, so Undo was not applied."
 #: src/features/components/save-view-dialog.tsx
 msgid "A view named {taken} already exists."
 msgstr "A view named {taken} already exists."
+
+#: src/features/expressions/expression-reference.tsx
+msgid "A window starts at each timestep, and one that the last timestep cuts short has no row."
+msgstr "A window starts at each timestep, and one that the last timestep cuts short has no row."
 
 #: src/features/forms/field-help.tsx
 msgid "About {label}"
@@ -3129,6 +3144,7 @@ msgstr "Cancel solve"
 
 #: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-tray-row.tsx
+#: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
 #: src/features/solve/run-timeline.tsx
 msgid "Cancelled"
@@ -5166,6 +5182,7 @@ msgid "Facts"
 msgstr "Facts"
 
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/networks/use-results-words.ts
 #: src/features/runs/use-run-status-labels.ts
 #: src/features/solve/run-timeline.tsx
 msgid "Failed"
@@ -5773,6 +5790,7 @@ msgid "infeasible"
 msgstr "infeasible"
 
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/networks/use-results-words.ts
 #: src/features/runs/use-failure-words.ts
 msgid "Infeasible"
 msgstr "Infeasible"
@@ -5832,6 +5850,7 @@ msgid "Into <0>{attribute}</0> of <1>{componentName}</1>, in the form."
 msgstr "Into <0>{attribute}</0> of <1>{componentName}</1>, in the form."
 
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/networks/use-results-words.ts
 msgid "Invalid"
 msgstr "Invalid"
 
@@ -6291,6 +6310,7 @@ msgstr "Make a copy…"
 #: src/features/map/map-canvas.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Map"
 msgstr "Map"
@@ -6916,6 +6936,10 @@ msgstr "No projects yet"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no repeats"
 msgstr "no repeats"
+
+#: src/features/networks/use-results-words.ts
+msgid "No results"
+msgstr "No results"
 
 #: src/features/palette/command-palette.tsx
 msgid "No results found."
@@ -8059,6 +8083,7 @@ msgstr "result"
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 #: src/features/components/use-view-labels.ts
+#: src/features/networks/use-results-words.ts
 #: src/features/visualisation/views.ts
 #: src/ui/command.tsx
 msgid "Results"
@@ -8088,6 +8113,10 @@ msgstr "Results could not be read. {0}"
 #: src/features/solve/run-outcome.tsx
 msgid "Results in"
 msgstr "Results in"
+
+#: src/features/networks/use-last-solve-words.ts
+msgid "Results, no run"
+msgstr "Results, no run"
 
 #: src/features/runs/use-failure-words.ts
 msgid "retries exhausted"
@@ -9960,6 +9989,10 @@ msgstr "The status could not be refreshed. It shows the last answer."
 msgid "The tool answered no chart data."
 msgstr "The tool answered no chart data."
 
+#: src/features/mcp-map/mcp-map-view.tsx
+msgid "The tool answered no map data."
+msgstr "The tool answered no map data."
+
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "The value shows once the network has results."
 msgstr "The value shows once the network has results."
@@ -10095,6 +10128,7 @@ msgid "This deletes {name} and its {networks, plural, one {# network} other {# n
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
 #: src/features/map/map-status.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 msgid "This device can't draw the map"
 msgstr "This device can't draw the map"
 
@@ -10132,11 +10166,13 @@ msgid "This network was renamed, so your change was not stored."
 msgstr "This network was renamed, so your change was not stored."
 
 #: src/features/map/map-page.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/networks/network-card.tsx
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
 
 #: src/features/map/map-page.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/networks/network-card.tsx
 msgid "This network's coordinates are not longitude and latitude"
 msgstr "This network's coordinates are not longitude and latitude"
@@ -10874,6 +10910,10 @@ msgstr "Waiting for output…"
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "Waiting for the chart's data"
 msgstr "Waiting for the chart's data"
+
+#: src/features/mcp-map/mcp-map-view.tsx
+msgid "Waiting for the map's data"
+msgstr "Waiting for the map's data"
 
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for the solver to start."

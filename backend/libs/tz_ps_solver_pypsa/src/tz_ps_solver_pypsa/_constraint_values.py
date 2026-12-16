@@ -93,7 +93,7 @@ def _build_rows(
             "value": cells[_VALUE].to_numpy(dtype=np.float64),
         }
     )
-    if SNAPSHOT not in cells:
+    if SNAPSHOT not in cells or constraint.has_overlapping_rows:
         return frame
     return pd.concat([_build_totals(frame), frame], ignore_index=True)
 

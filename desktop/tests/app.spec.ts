@@ -1125,7 +1125,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"restartToInstall",
 				"setChannel",
 			],
-			productTips: ["onTokenChange", "stop", "token"],
+			productTips: ["onTokenChange", "stop", "takeStartFailure", "token"],
 		},
 		require: "undefined",
 		process: "undefined",
@@ -1943,7 +1943,10 @@ test("the Solving tab shows the memory for solves as a share of the machine's, a
 	await expect(
 		settings.getByText(`% of ${(memory / GB).toFixed(1)} GB`),
 	).toBeVisible();
-	const each = calculateSolveMemory(memory, 0.5, 2).solveBytes;
+	const each = calculateSolveMemory(
+		{ memoryBytes: memory, solves: 2 },
+		0.5,
+	).solveBytes;
 	await expect(
 		settings.getByText(
 			`Each solve may use up to ${(each / GB).toFixed(1)} GB.`,
@@ -3078,6 +3081,76 @@ test("Let AI agents connect writes mcp.enabled, and turning it off writes it fal
 	await app.close();
 });
 
+test("Let AI agents delete networks shows only while agents may connect, and writes mcp.allow_deletes", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "AI Agents");
+	const deletes = settings.getByRole("checkbox", {
+		name: "Let AI agents delete networks",
+	});
+
+	// Assert
+	await expect(deletes).toBeHidden();
+
+	// Act
+	await settings
+		.getByRole("checkbox", { name: "Let AI agents connect" })
+		.check();
+
+	// Assert
+	await expect(deletes).toHaveAccessibleDescription(
+		"An agent can then delete a network with every version of it. Nothing brings a deleted network back.",
+	);
+
+	// Act
+	await deletes.check();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		mcp: { enabled: true, allow_deletes: true },
+	});
+	await app.close();
+});
+
+test("a file whose Let AI agents delete networks is not a boolean shows the box unticked, and Save and apply writes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		mcp: { enabled: true, allow_deletes: "yes" },
+	});
+	const settings = await openSettings(app, "AI Agents");
+	const deletes = settings.getByRole("checkbox", {
+		name: "Let AI agents delete networks",
+	});
+	await expect(deletes).not.toBeChecked();
+	await expect(deletes).toHaveAccessibleDescription(
+		"An agent can then delete a network with every version of it. Nothing brings a deleted network back.",
+	);
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({ mcp: { enabled: true } });
+	await app.close();
+});
+
+test("a file whose Let AI agents connect is not a boolean shows the box unticked, and Save and apply writes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({ mcp: { enabled: "yes" } });
+	const settings = await openSettings(app, "AI Agents");
+	await expect(
+		settings.getByRole("checkbox", { name: "Let AI agents connect" }),
+	).not.toBeChecked();
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({ mcp: { enabled: false } });
+	await app.close();
+});
+
 test("AI Agents shows the running backend's MCP address in one setup prompt, and copies it", async () => {
 	// Arrange
 	const { app, page } = await launchOnFakeBackend({ mcp: { enabled: true } });
@@ -3163,6 +3236,46 @@ test("AI Agents says the address waits for a deferred restart, and drops the hin
 	// Assert
 	await expect(applied.locator("#mcp-url")).toBeVisible();
 	await expect(applied.locator("#mcp-unsaved")).toBeHidden();
+	await app.close();
+});
+
+test("AI Agents says a deletes change waits for a deferred restart, and drops the hint once it applies", async () => {
+	// Arrange
+	const { app, backendPids } = await launchOnFakeBackend(
+		{ mcp: { enabled: true } },
+		{ FAKE_BACKEND_RUNS: "running" },
+	);
+	const settings = await openSettings(app, "AI Agents");
+	await settings
+		.getByRole("checkbox", { name: "Let AI agents delete networks" })
+		.check();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	await expect(settings.locator("#pending")).toBeVisible({ timeout: 5_000 });
+	await settings.close();
+
+	// Act
+	const waiting = await openSettings(app, "AI Agents");
+
+	// Assert
+	await expect(
+		waiting.getByText(
+			"Agents can delete networks once the saved settings apply.",
+		),
+	).toBeVisible();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+	await expect.poll(() => backendPids().length).toBe(2);
+	await waiting.close();
+	const applied = await openSettings(app, "AI Agents");
+
+	// Assert
+	await expect(applied.locator("#mcp-url")).toBeVisible();
+	await expect(applied.locator("#mcp-deletes-unapplied")).toBeHidden();
 	await app.close();
 });
 
