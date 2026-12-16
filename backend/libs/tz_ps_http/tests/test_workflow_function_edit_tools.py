@@ -2229,3 +2229,39 @@ def test_a_call_does_not_keep_an_input_that_it_took_unasked_once_the_parameter_m
         "the node 'first' would read 'load' as its argument 'extra' where it read nothing, and "
         "no operation names it"
     )
+
+
+def test_a_first_node_does_not_take_a_new_parameter_for_one_that_the_edit_removed(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_top_ups())
+    remove = _update_function(parameters=[_COST])
+    add_again = _update_function(parameters=[_NET, _COST])
+
+    # Act
+    refused = _edit(call_tool, stored, remove, add_again)
+
+    # Assert
+    assert _read_refusal(refused).startswith(
+        "the node 'raise-gas' would read 'net' of the function 'top-up' as its input where it "
+        "read 'net (removed)' of the function 'top-up'"
+    )
+
+
+def test_a_result_set_before_its_function_is_renamed_is_reported(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_top_ups())
+    give_back = _update_function(result=_build_read("raise-gas"))
+    rename = _update_function(new_name="top-up-2")
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, give_back, rename))
+
+    # Assert
+    assert {
+        "function": "top-up-2",
+        "read": "result",
+        "was": _build_read("raise-coal"),
+        "now": _build_read("raise-gas"),
+    } in answer["rewired"]
