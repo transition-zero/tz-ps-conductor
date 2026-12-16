@@ -316,9 +316,9 @@ class GraphEditor:
             self._set_pins_below(step, place)
         else:
             self._set_bridges_to(step.step_id, place)
-        self._put_at(step, place)
+        self._set_at(step, place)
 
-    def _put_at(self, step: Step, place: Place) -> None:
+    def _set_at(self, step: Step, place: Place) -> None:
         items = read_blocks(self.graph)[place.block]
         self._set_items(place, (*items[: place.index], step, *items[place.index :]))
 
@@ -443,7 +443,7 @@ class GraphEditor:
         if _has_same_neighbours(read_blocks(self.graph)[place.block], place, target):
             if operation.readers is Readers.FOLLOW:
                 self._set_bridges_to(step.step_id, target)
-            self._put_at(step, target)
+            self._set_at(step, target)
         else:
             self.notes.left.add(step.step_id)
             self._set_bridges_below(step.step_id, taken, place)
