@@ -3035,6 +3035,83 @@ def test_a_node_that_came_and_left_does_not_fill_the_gap_below_a_node_with_no_in
     assert _read_refusal(result).startswith("the node 'mid' would read 'gas' as its input ")
 
 
+def test_a_read_that_a_move_left_holds_while_the_old_one_stands_above_for_a_while(
+    call_tool: CallTool, other_input_steps: Any
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(other_input_steps, "gas", "mid", "coal", "oil"))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_move("mid", before="gas"),
+            _build_move("gas", after="coal"),
+            _build_move("mid", after="gas"),
+        )
+    )
+
+    # Assert
+    steps = answer["form"]["steps"]
+    assert _list_ids(steps) == ["coal", "gas", "mid", "oil"]
+    assert _get_node(steps, "coal")["input"] == _get_node(steps, "gas")["input"] == 9.0
+
+
+def test_an_if_hands_on_that_a_node_above_it_covered_what_one_branch_read(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    then = Branch().add_step("first", read_objective, amount=2.0)
+    otherwise = Branch().add_step("second", read_objective, Output("start"), amount=2.0)
+    stored = _store(
+        _build_gap_chain()
+        .add_variable("is_gas", bool, default=True)
+        .add_step("cut", read_objective, Output("start"), amount=2.0)
+        .add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise)
+        .add_step("last", read_objective, amount=2.0)
+    )
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        _build_removal("cut"),
+        {"op": "update_node", "id": "second", "clear": [{"field": "input"}]},
+        _build_objective_add("x", before="pick"),
+        _build_removal("pick"),
+        _build_removal("x"),
+    )
+
+    # Assert
+    assert _read_refusal(result).startswith("the node 'last' would read 'n5' as its input ")
+
+
+def test_a_node_that_readers_keep_put_above_its_loop_hands_nothing_on_when_it_leaves(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = LoopBody().add_step("in-loop", read_objective, amount=1.0)
+    body.set_finished_when(PassNumber() >= 2, value=Output("in-loop"))
+    stored = _store(
+        Workflow(_NAME)
+        .add_step("start", read_objective, 9.0, amount=2.0)
+        .add_step("x", read_objective, amount=2.0)
+        .add_step("aside", read_objective, amount=2.0)
+        .add_step("cut", read_objective, Output("x"), amount=2.0)
+        .add_loop_until("passes", max_passes=3, body=body)
+    )
+    move = {**_build_move("x", before="passes"), "readers": "keep"}
+
+    # Act
+    result = _edit(call_tool, stored, _build_removal("cut"), move, _build_removal("x"))
+
+    # Assert
+    assert _read_refusal(result).startswith(
+        "the node 'passes' would read 'aside' as its start where it read 'cut'"
+    )
+
+
 def test_a_node_that_came_with_its_own_input_does_not_hide_what_a_removal_left(
     call_tool: CallTool,
 ) -> None:
