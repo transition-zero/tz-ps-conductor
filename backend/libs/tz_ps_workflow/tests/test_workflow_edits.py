@@ -43,7 +43,7 @@ from tz_ps_workflow.edits import (
     UpdateFunction,
     UpdateNode,
 )
-from tz_ps_workflow.graph import FinishCheck, LoopStep, Variable
+from tz_ps_workflow.graph import ConditionStep, FinishCheck, LoopStep, StepCall, Variable
 from tz_ps_workflow.steps import load, save
 
 from tz_ps_conductor import Network
@@ -152,6 +152,40 @@ def test_an_edit_replaces_the_finished_when_test_of_a_loop(workflows: ProjectWor
     assert loop.body[0] == FinishCheck(PassNumber() >= 2, LoopInput())
     assert len(loop.finish_checks) == 1
     assert edited.given_ids == (FinishCheckId("raise-loop", 0),)
+
+
+@pytest.mark.parametrize("is_named", [True, False])
+def test_a_read_named_inside_an_added_branch_stays_named_until_the_edit_ends(
+    workflows: ProjectWorkflows, stored: StoredWorkflow, is_named: bool
+) -> None:
+    # Arrange
+    named = (Output("first"),) if is_named else ()
+    then = (
+        Branch()
+        .add_step("first", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .add_step("second", set_marginal_cost, *named, generator="gas", cost_per_mwh=2.0)
+    )
+    frame = Branch().add_condition("pick", Var("is_gas"), then=then, otherwise=Branch())
+    current = workflows.save(
+        stored.workflow.add_variable("is_gas", bool, default=True),
+        title="Second",
+        expected_version_id=stored.version.version_id,
+    )
+
+    # Act
+    edited = workflows.edit(
+        _NAME,
+        [AddNode(frame, Before("save")), AddNode(_build_cost_step("between"), Before("second"))],
+        expected_version_id=current.version.version_id,
+        title="Third",
+    )
+
+    # Assert
+    [pick] = [step for step in edited.stored.workflow._graph.steps if step.step_id == "pick"]
+    assert isinstance(pick, ConditionStep)
+    second = pick.then[-1]
+    assert isinstance(second, StepCall)
+    assert second.arguments[0] == Output("first" if is_named else "between")
 
 
 def test_an_edit_sets_the_variables_and_the_functions_of_a_workflow(

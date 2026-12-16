@@ -207,14 +207,17 @@ def _build_check_id(entry: TestEntry) -> FinishCheckId:
 def _build_add(entry: AddNodeEntry, so_far: WorkflowSoFar, place: str) -> AddNode | AddFinishCheck:
     position = _build_position(entry.position)
     replay = GraphReplay.build(so_far.graph, so_far.find_function_at(position))
+    loop_id = so_far.find_loop_at(position)
     if isinstance(entry.node, AddedFinishedWhen):
+        carried = None if loop_id is None else replay.find_carried_type(loop_id)
         return AddFinishCheck(
             replay.build_value(entry.node.condition, None, f"{place}.node.condition"),
-            replay.build_value(entry.node.value, None, f"{place}.node.value"),
+            replay.build_value(entry.node.value, carried, f"{place}.node.value"),
             position,
         )
+    given = replay.find_type(so_far.find_input_at(position), loop_id)
     node = _NodeNaming(so_far, set(_iterate_given_ids([entry.node]))).build_node(entry.node)
-    return AddNode(replay.build_node(node, f"{place}.node"), position, entry.readers)
+    return AddNode(replay.build_node(node, f"{place}.node", given), position, entry.readers)
 
 
 def _iterate_given_ids(nodes: Sequence[AddedNode]) -> Iterator[str]:
@@ -292,13 +295,13 @@ def _build_test_update(
 ) -> UpdateFinishCheck:
     replay = GraphReplay.build(so_far.graph, so_far.find_function_around(entry.test.loop))
     given = (
-        (FinishCheckField.CONDITION, entry.set.condition),
-        (FinishCheckField.VALUE, entry.set.value),
+        (FinishCheckField.CONDITION, entry.set.condition, None),
+        (FinishCheckField.VALUE, entry.set.value, replay.find_carried_type(entry.test.loop)),
     )
     with _locate_refusal(entry.test.loop):
         values = {
-            field: replay.build_value(value, None, f"{place}.set.{field}")
-            for field, value in given
+            field: replay.build_value(value, annotation, f"{place}.set.{field}")
+            for field, value, annotation in given
             if value is not MISSING
         }
     return UpdateFinishCheck(_build_check_id(entry.test), values)

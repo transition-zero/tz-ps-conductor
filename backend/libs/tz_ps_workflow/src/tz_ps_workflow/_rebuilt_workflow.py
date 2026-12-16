@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any, cast
 
 from tz_ps_workflow._blocks import Branch, LoopBody, StepBlock
-from tz_ps_workflow._functions import FunctionBody, iterate_function_calls
+from tz_ps_workflow._functions import FunctionBody, list_functions_in_call_order
 from tz_ps_workflow._graph import (
     CallStep,
     ConditionStep,
@@ -27,7 +27,7 @@ from tz_ps_workflow._workflow import Workflow
 def build_workflow(graph: WorkflowGraph) -> Workflow:
     """``graph`` is bound. Its variables are taken as a builder has checked them."""
     workflow = Workflow._build_around(WorkflowGraph(graph.name, graph.variables))
-    for function in _list_functions_in_call_order(graph):
+    for function in list_functions_in_call_order(graph):
         workflow.add_function(function.name, _build_function_body(function))
     _add_steps(workflow, graph.steps)
     return workflow
@@ -52,30 +52,6 @@ def build_checked_parameters(
     """``parameters`` as the builder of a function takes them, in order."""
     body = _build_function_body(replace(function, parameters=parameters, steps=()))
     return body.build_definition(function.name).parameters
-
-
-def _list_functions_in_call_order(graph: WorkflowGraph) -> list[FunctionDefinition]:
-    """Each function after those it calls, and otherwise as the graph holds them. Functions
-    that call each other keep their order, and the builder refuses them."""
-    pending = list(graph.functions)
-    listed: list[FunctionDefinition] = []
-    while pending:
-        waiting = {function.name for function in pending}
-        ready = next(
-            (
-                function
-                for function in pending
-                if not _list_called_names(function) & (waiting - {function.name})
-            ),
-            pending[0],
-        )
-        pending.remove(ready)
-        listed.append(ready)
-    return listed
-
-
-def _list_called_names(function: FunctionDefinition) -> set[str]:
-    return {call.function_name for call in iterate_function_calls(function.steps)}
 
 
 def _build_function_body(function: FunctionDefinition) -> FunctionBody:

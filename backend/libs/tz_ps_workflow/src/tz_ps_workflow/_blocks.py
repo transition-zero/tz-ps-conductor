@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import ClassVar, Self
 
 from tz_ps_workflow._arguments import StepArguments, build_step_call
@@ -28,6 +28,13 @@ class StepBlock(ABC):
     # What the first step of the block reads when it names no input.
     _first_input: ClassVar[Reference | None]
 
+    # The nodes, at every level, whose calls named no input. The reference that each got in its
+    # place does not tell it from one that the call named.
+    _ids_by_position: frozenset[str] = frozenset()
+
+    def _add_ids_by_position(self, step_ids: Iterable[str]) -> None:
+        self._ids_by_position = self._ids_by_position.union(step_ids)
+
     def add_step(
         self, step_id: str, function: Callable[..., object], /, *args: object, **kwargs: object
     ) -> Self:
@@ -36,6 +43,8 @@ class StepBlock(ABC):
             self.find_input_for_the_next_step(), step_id, function, StepArguments(args, kwargs)
         )
         self._add_built_step(call)
+        if len(call.arguments) > len(args):
+            self._add_ids_by_position((step_id,))
         return self
 
     def add_call(
@@ -50,6 +59,8 @@ class StepBlock(ABC):
         output of the step before it."""
         given = self.find_input_for_the_next_step() if call_input is None else call_input
         self._add_built_step(build_call_step(call_id, function_name, given, arguments))
+        if call_input is None:
+            self._add_ids_by_position((call_id,))
         return self
 
     def add_condition(
@@ -67,6 +78,9 @@ class StepBlock(ABC):
                 condition_id, condition, self.find_input_for_the_next_step(), branches
             )
         )
+        self._add_ids_by_position(
+            (condition_id, *then._ids_by_position, *otherwise._ids_by_position)
+        )
         return self
 
     def add_loop_until(
@@ -79,11 +93,27 @@ class StepBlock(ABC):
         on_limit: OnLimit = OnLimit.STOP,
     ) -> Self:
         """The loop's first pass reads the output of the step before the loop."""
-        limit = LoopLimit(max_passes, on_limit)
+        return self._add_loop(loop_id, body, LoopLimit(max_passes, on_limit))
+
+    def _add_unfinished_loop(
+        self, loop_id: str, /, *, body: LoopBody, max_passes: int | Reference, on_limit: OnLimit
+    ) -> Self:
+        """As ``add_loop_until``, for a loop whose tests an edit can still change: its body can
+        hold none or several."""
+        return self._add_loop(loop_id, body, LoopLimit(max_passes, on_limit), is_unfinished=True)
+
+    def _add_loop(
+        self, loop_id: str, body: LoopBody, limit: LoopLimit, *, is_unfinished: bool = False
+    ) -> Self:
         step = build_loop_step(
-            loop_id, self.find_input_for_the_next_step(), body._list_items(), limit
+            loop_id,
+            self.find_input_for_the_next_step(),
+            body._list_items(),
+            limit,
+            is_unfinished=is_unfinished,
         )
         self._add_built_step(step)
+        self._add_ids_by_position((loop_id, *body._ids_by_position))
         return self
 
     def add_for_each(
@@ -100,6 +130,9 @@ class StepBlock(ABC):
         first = self.find_input_for_the_next_step() if start is None else start
         loop_list = LoopList(first, items)
         self._add_built_step(build_for_each_step(loop_id, loop_list, body._list_items()))
+        self._add_ids_by_position(
+            (*(() if start is not None else (loop_id,)), *body._ids_by_position)
+        )
         return self
 
     def find_input_for_the_next_step(self) -> Reference | None:

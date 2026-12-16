@@ -25,10 +25,9 @@ def build_edited_workflow(
 ) -> WorkflowEdit:
     """Checks the reads before the workflow, so a read that the edit moves is refused as that
     and not as the type error it can cause."""
-    before = build_open_graph(graph)
-    editor = GraphEditor(before)
+    editor = GraphEditor(build_open_graph(graph))
     for operation in operations:
         editor.run(operation(editor.read_so_far()) if callable(operation) else operation)
-    reads = build_read_changes(before, editor.graph, editor.notes)
+    reads = build_read_changes(editor.graph, editor.notes)
     workflow = build_workflow(build_bound_graph(editor.graph))
     return WorkflowEdit(workflow, tuple(editor.list_given_ids()), reads)

@@ -130,6 +130,14 @@ def get_step(graph: WorkflowGraph, step_id: str) -> Step:
     return cast(Step, read_blocks(graph)[place.block][place.index])
 
 
+def build_graph_with_step(graph: WorkflowGraph, step_id: str, step: Step) -> WorkflowGraph:
+    """``step`` in the place of the node ``step_id``."""
+    place = get_place(graph, step_id)
+    items = read_blocks(graph)[place.block]
+    new_items = (*items[: place.index], step, *items[place.index + 1 :])
+    return build_graph_with_block(graph, place.block, new_items)
+
+
 def get_position_place(graph: WorkflowGraph, position: Position) -> Place:
     match position:
         case After():

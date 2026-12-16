@@ -279,7 +279,9 @@ saved as one version. A refusal of any of them saves nothing.
 - `add_node`: `{{"op": "add_node", "node": {{...}}, "position": ..., "readers": "follow"}}`.
   `node` is any node as the form writes it, an If or a loop with the nodes inside it. Leave
   an `id` out, at any level, to have one built; the answer's `ids` gives the id of each node
-  an operation put in, and the form those of the nodes inside it.
+  an operation put in, and the form those of the nodes inside it. Give an `id` to each node
+  that another node reads by name: a built id gets a number where its name is taken, and a
+  read of the plain name then reads the node that has it already.
 - `update_node`: `{{"op": "update_node", "id": ..., "set": {{...}}, "clear": [...],
   "new_id": ...}}`. `set` writes the fields it names, and `keywords` and `arguments` keep each
   key you leave out. `clear` takes a field out: `{{"field": "input"}}` makes a node read by
@@ -288,7 +290,8 @@ saved as one version. A refusal of any of them saves nothing.
   the node in every read of it.
 - `move_node`: `{{"op": "move_node", "id": ..., "position": ..., "readers": "follow"}}`.
 - `duplicate_node`: the same with `position` optional. The copy goes after the original, with
-  new ids, and reads what the original reads.
+  new ids, and reads what the original reads. A loop until is the exception: it has no field
+  to name its start in, so its copy starts from what stands above the copy.
 - `remove_node`: `{{"op": "remove_node", "id": ...}}`. An If or a loop goes with every node
   in it.
 
@@ -296,8 +299,10 @@ A finished-when test has no id, so update_node, move_node and remove_node take
 `"test": {{"loop": "<loop until id>", "index": 0}}` in place of `id`. `index` counts that
 loop's tests from 0, as the operations before left them. `set` then takes `condition` and
 `value`. To add one, send a `finished_when` node to add_node with a position in the body of
-the loop until; `ids` gives its `{{"loop", "index"}}`. A loop until is saved with exactly one
-test, so to replace one, update it, or add the new one and remove the old one in one edit.
+the loop until; `ids` gives its `{{"loop", "index"}}`. A loop until holds exactly one test by
+the end of the edit. To replace one, update it, or remove the old one first and then add the
+new one: a new test above the old one takes its index, so a removal of index 0 after the add
+would remove the new one.
 
 A position is `{{"after": "<node id>"}}`, `{{"before": "<node id>"}}`, `{{"start": <block>}}` or
 `{{"end": <block>}}`. A block is `"workflow"`, `{{"function": "<name>"}}`, or
@@ -320,10 +325,11 @@ The operations on inputs and functions stand in the same list:
 - `remove_function`: `{{"op": "remove_function", "name": ...}}`, once no call uses it.
 
 To give a function a required parameter, send update_function and, in the same edit, an
-update_node with the argument for each call. Name each call too when the edit changes which
-parameter takes the network first. A removed input or parameter that something still reads is
-refused: update its reader in the same edit. A function's `result` reads a node by name, so
-to remove that node, set another `result` with update_function in the same edit.
+update_node with the argument for each call. Where the edit changes which parameter takes
+the network first, do the same for each call that does not give that one by name. A removed
+input or parameter that something still reads is refused: update its reader in the same
+edit. A function's `result` reads a node by name, so to remove that node, set another
+`result` with update_function in the same edit.
 
 What an edit does to the reads around it:
 
@@ -331,14 +337,25 @@ What an edit does to the reads around it:
   `"readers": "keep"` to pin the node below to what it read before. A loop until has no input
   to pin, and neither has the empty branch of an If or the end of a loop's body or of a
   branch, so `keep` is refused there.
-- A node that leaves its place, removed or moved, leaves the node below what it read.
+- A node that leaves its place, removed or moved, leaves the node below what it read, or the
+  plain value it held as its input. Where the place does not give that already, the edit
+  writes it into the node below; a node put directly above that one later in the same edit is
+  read in its place.
+- To replace a node, add the new one after it and then remove the old one, in one edit. The
+  new node takes what the old one read, and the node below reads the new one.
 - A read by name of a removed node is refused: update its reader in the same edit. An input
   that names the node just above it counts as a read by position.
-- Any other read that would change in a node you did not name is refused.
+- Any other read that would change in a node you did not name is refused, with what to do
+  instead. An update that sets and clears nothing does not name its node, and a rename alone
+  does not either.
 
-The answer's `rewired` names each read that changed, with what it `was` and is `now`, and
-`pinned` each read the edit wrote out to keep. A loop's `carry` is what each pass passes on,
-and an If's `branch` what it gives out. restore_workflow_version undoes an edit.
+The answer's `rewired` names each read that changed, with what it `was` and is `now`; null
+is a side that reads no node and no input. Where both sides would read the same, such as the
+`$loop_input` of two loops, each also names its `loop` or its `function`. A read of a
+removed input or parameter whose name another one now has is written `"<name> (removed)"`.
+`pinned` names each input the edit wrote out, with the read or the plain value it wrote. A
+loop's `carry` is what each pass passes on, and an If's `branch` what it gives out.
+restore_workflow_version undoes an edit.
 
 ## Running a workflow
 

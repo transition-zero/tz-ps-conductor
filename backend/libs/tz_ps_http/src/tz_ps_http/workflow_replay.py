@@ -62,6 +62,8 @@ from tz_ps_workflow.graph import (
     WorkflowGraph,
     find_input_name,
     get_annotations,
+    is_by_position,
+    list_functions_in_call_order,
     remove_metadata,
 )
 from tz_ps_workflow.steps import Add, Scale, Set
@@ -318,9 +320,12 @@ def _replay_block(
     given: Any = None,
 ) -> None:
     """``given`` is the type of what the block gives its first node, where the catalog knows
-    it; each later node is given the type of the node before it."""
+    it; each later node is given the type of the node before it. A loop gives its body what it
+    carries, which is the type of the value of its finished-when test."""
+    carried = given
     for index, node in enumerate(nodes):
-        _replay_node(block, node, catalog, f"{place}.{index}", given)
+        is_test = isinstance(node, WorkflowFinishedWhenNode)
+        _replay_node(block, node, catalog, f"{place}.{index}", carried if is_test else given)
         if hasattr(node, "id"):
             given = catalog.outputs.get(node.id)
 
@@ -341,7 +346,7 @@ def _replay_node(
             case WorkflowLoopUntilNode():
                 _replay_loop(block, node, catalog, place, given)
             case WorkflowFinishedWhenNode():
-                _replay_finished_when(block, node, catalog, place)
+                _replay_finished_when(block, node, catalog, place, given)
             case WorkflowForEachNode():
                 _replay_for_each(block, node, catalog, place, given)
             case WorkflowCallNode():
@@ -464,9 +469,12 @@ def _replay_step(
         )
         for name, given in given_keywords.items()
     }
-    arguments += _build_the_unnamed_input(block, node, annotations, keywords, place)
+    unnamed = _build_the_unnamed_input(block, node, annotations, keywords, place)
+    arguments += unnamed
     arguments += annotations.read_positional_arguments(keywords)
     _run_builder_call(lambda: block.add_step(node.id, function, *arguments, **keywords), place)
+    if unnamed:
+        block._add_ids_by_position((node.id,))
     catalog.record_output(node.id, annotations.answer_type)
 
 
@@ -589,10 +597,9 @@ def _replay_loop(
     max_passes = _build_value(node.max_passes, int, f"{place}.max_passes", catalog)
     body = LoopBody()
     _replay_block(body, node.body, catalog, f"{place}.body", given)
+    add_loop = block._add_unfinished_loop if catalog.is_of_an_edit else block.add_loop_until
     _run_builder_call(
-        lambda: block.add_loop_until(
-            node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
-        ),
+        lambda: add_loop(node.id, body=body, max_passes=max_passes, on_limit=node.on_limit),
         place,
     )
     catalog.record_output(node.id, given)
@@ -623,11 +630,12 @@ def _replay_finished_when(
     node: WorkflowFinishedWhenNode,
     catalog: _StepCatalog,
     place: str,
+    carried: Any,
 ) -> None:
     if not isinstance(block, LoopBody):
         raise InvalidWorkflowError(place, "a finished-when test is only a step of a loop's body")
     condition = _build_value(node.condition, None, f"{place}.condition", catalog)
-    value = _build_value(node.value, None, f"{place}.value", catalog)
+    value = _build_value(node.value, carried, f"{place}.value", catalog)
     _run_builder_call(lambda: block.set_finished_when(condition, value=value), place)
 
 
@@ -669,6 +677,12 @@ class _StepCatalog:
     outputs: dict[str, Any]
     function_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
     function_results: dict[str, Any] = field(default_factory=dict)
+    carried: dict[str, Any] = field(default_factory=dict)
+    """What each pass of a loop of a standing workflow hands to the next, by the loop's id."""
+
+    is_of_an_edit: bool = False
+    """Whether later operations can still change the tests of a loop that this replays."""
+
     _function_depth: list[None] = field(default_factory=list)
 
     @property
@@ -702,7 +716,7 @@ class _StepCatalog:
             self.function_results[name] = result
 
     @classmethod
-    def build(cls) -> _StepCatalog:
+    def build(cls, *, is_of_an_edit: bool = False) -> _StepCatalog:
         steps = list_steps()
         functions = {step.name: _get_function(step) for step in steps}
         enums = _list_step_enums(step.module for step in steps)
@@ -713,6 +727,7 @@ class _StepCatalog:
             {**enums, **_BUILT_IN_VARIABLE_TYPES},
             {},
             {},
+            is_of_an_edit=is_of_an_edit,
         )
 
     def record_variable(self, name: str, value_type: type) -> None:
@@ -1222,8 +1237,9 @@ class GraphReplay:
 
     @classmethod
     def build(cls, graph: WorkflowGraph, function: FunctionDefinition | None) -> GraphReplay:
-        catalog = _StepCatalog.build()
-        for held in graph.functions:
+        catalog = _StepCatalog.build(is_of_an_edit=True)
+        # An operation can leave a function before one that it calls.
+        for held in list_functions_in_call_order(graph):
             parameters = {parameter.name: parameter.value_type for parameter in held.parameters}
             with catalog.set_function_scope(parameters):
                 _record_outputs(catalog, held.steps, next(iter(parameters.values()), None))
@@ -1238,10 +1254,21 @@ class GraphReplay:
             )
         return cls(catalog)
 
-    def build_node(self, node: WorkflowNode, place: str) -> Branch:
-        """The node alone in a block, which holds a read by position for where it goes."""
+    def find_type(self, reference: Any, loop_id: str | None) -> Any:
+        """The type that a reference inside the loop ``loop_id``, or outside every loop, gives;
+        None where the catalog does not know it."""
+        if isinstance(reference, LoopInput):
+            return None if loop_id is None else self.find_carried_type(loop_id)
+        return self.catalog.find_declared_type(reference)
+
+    def find_carried_type(self, loop_id: str) -> Any:
+        return self.catalog.carried.get(loop_id)
+
+    def build_node(self, node: WorkflowNode, place: str, given: Any = None) -> Branch:
+        """The node alone in a block, which holds a read by position for where it goes.
+        ``given`` is the type of what flows in there."""
         block = Branch()
-        _replay_node(block, node, self.catalog, place, None)
+        _replay_node(block, node, self.catalog, place, given)
         return block
 
     def build_value(self, given: JsonValue, annotation: Any, place: str) -> Any:
@@ -1316,9 +1343,12 @@ def _record_inner_outputs(catalog: _StepCatalog, step: Step, given: Any) -> Any:
             otherwise = _record_outputs(catalog, step.otherwise, given)
             return then if then == otherwise else None
         case LoopStep():
+            catalog.carried[step.step_id] = given
             _record_outputs(catalog, step.steps, given)
             return given
         case ForEachStep():
-            carried = catalog.find_declared_type(step.start) or given
+            is_named = not is_by_position(step.start)
+            carried = catalog.find_declared_type(step.start) if is_named else given
+            catalog.carried[step.step_id] = carried
             _record_outputs(catalog, step.steps, carried)
             return carried

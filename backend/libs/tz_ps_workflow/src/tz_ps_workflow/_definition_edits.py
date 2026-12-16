@@ -6,16 +6,23 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from tz_ps_workflow._edit_operations import RemoveFunction, SetVariables, UpdateFunction
-from tz_ps_workflow._functions import validate_new_function_name
-from tz_ps_workflow._graph import CallStep, Variable, WorkflowGraph, iterate_graph_steps
-from tz_ps_workflow._graph_blocks import get_function_named
+from tz_ps_workflow._functions import find_call_input_parameter, validate_new_function_name
+from tz_ps_workflow._graph import (
+    CallStep,
+    FunctionDefinition,
+    Variable,
+    WorkflowGraph,
+    iterate_graph_steps,
+)
+from tz_ps_workflow._graph_blocks import build_graph_with_step, get_function_named
 from tz_ps_workflow._name_history import NameHistory
-from tz_ps_workflow._open_graph import build_bound_graph
+from tz_ps_workflow._open_graph import BY_POSITION, build_bound_graph, is_by_position
+from tz_ps_workflow._read_remedies import build_reader_remedy
 from tz_ps_workflow._read_sources import build_sources
 from tz_ps_workflow._rebuilt_workflow import build_checked_parameters, build_checked_variables
 from tz_ps_workflow._reference_names import Names, build_renamed_graph
 from tz_ps_workflow._references import Var
-from tz_ps_workflow._source_text import build_owner_text, build_reader_remedy, build_slot_text
+from tz_ps_workflow._source_text import build_owner_text, build_slot_text
 from tz_ps_workflow.errors import (
     FunctionStillCalledError,
     RemovedVariableReadError,
@@ -73,7 +80,30 @@ def build_function_change(
         else held
         for held in renamed.functions
     )
-    return DefinitionChange(replace(renamed, functions=functions), names)
+    changed = replace(renamed, functions=functions)
+    return DefinitionChange(_build_graph_with_moved_inputs(changed, function, name, renames), names)
+
+
+def _build_graph_with_moved_inputs(
+    graph: WorkflowGraph, before: FunctionDefinition, name: str, renames: Mapping[str, str | None]
+) -> WorkflowGraph:
+    """Where the parameter that took each call's input is gone or is no longer first, the input
+    goes with it or becomes its argument, so it never reaches the parameter now first."""
+    taken = find_call_input_parameter(before)
+    taken_now = find_call_input_parameter(get_function_named(graph, name))
+    moved_to = None if taken is None else renames.get(taken.name, taken.name)
+    if taken is None or (taken_now is not None and taken_now.name == moved_to):
+        return graph
+    for call in tuple(iterate_graph_steps(graph)):
+        if (
+            isinstance(call, CallStep)
+            and call.function_name == name
+            and not is_by_position(call.input)
+        ):
+            given = () if moved_to is None else ((moved_to, call.input),)
+            moved = replace(call, input=BY_POSITION, arguments=(*call.arguments, *given))
+            graph = build_graph_with_step(graph, call.step_id, moved)
+    return graph
 
 
 def build_function_removal(graph: WorkflowGraph, operation: RemoveFunction) -> DefinitionChange:
@@ -150,9 +180,10 @@ def _validate_no_reader_of_a_reused_name(
                 or reference.name not in reused
             ):
                 continue
+            remedy = build_reader_remedy(graph, slot, "value")
             raise RemovedVariableReadError(
                 f"{build_owner_text(slot)} reads {reference.name!r} as "
                 f"{build_slot_text(slot.slot)}, and this edit gives that name to the {kind} that "
-                f"was {reused[reference.name]!r}; {build_reader_remedy(slot, 'value')} in an "
-                "operation before this one"
+                f"was {reused[reference.name]!r}; {remedy} in an operation before "
+                "this one"
             )

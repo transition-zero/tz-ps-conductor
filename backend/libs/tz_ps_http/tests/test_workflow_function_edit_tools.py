@@ -13,7 +13,9 @@ from tz_ps_testing.workflow_steps import Fuel, get_fuel, set_fuel_cost, set_marg
 from tz_ps_workflow import (
     Branch,
     FunctionBody,
+    LoopBody,
     Output,
+    PassNumber,
     ProjectWorkflows,
     StoredWorkflow,
     Var,
@@ -588,7 +590,8 @@ def test_a_parameter_that_the_result_reads_is_not_removed_unless_the_edit_sets_t
     # Assert
     assert _read_refusal(refused).startswith(
         "the function 'top-up' reads 'cost' as its result, and this edit removes the parameter "
-        "'cost' of the function 'top-up'; update the function 'top-up' to give another result"
+        "'cost' of the function 'top-up'; give the function 'top-up' another result with "
+        "update_function in the same edit"
     )
     answer = _read_answer(
         _edit(call_tool, stored, update, give_back_cost, remove, give_back_network)
@@ -697,8 +700,6 @@ def test_the_node_a_function_gives_back_is_removed_when_the_edit_sets_the_result
     # Arrange
     stored = _store(_build_top_ups())
     remove = {"op": "remove_node", "id": "raise-coal"}
-    # A node can hold the name of a function.
-    add = {"op": "add_node", "node": _build_cost_node("top-up"), "position": {"before": "save"}}
 
     # Act
     refused = _edit(call_tool, stored, remove)
@@ -706,11 +707,11 @@ def test_the_node_a_function_gives_back_is_removed_when_the_edit_sets_the_result
     # Assert
     assert _read_refusal(refused) == (
         "the function 'top-up' reads 'raise-coal' by name as its result, and this edit removes "
-        "'raise-coal'; update the function 'top-up' to give another result in the same edit; "
-        "nothing was saved"
+        "'raise-coal'; give the function 'top-up' another result with update_function in the "
+        "same edit; nothing was saved"
     )
     set_result = _update_function(result=_build_read("raise-gas"))
-    answer = _read_answer(_edit(call_tool, stored, add, remove, set_result))
+    answer = _read_answer(_edit(call_tool, stored, remove, set_result))
     assert answer["form"]["functions"][0]["result"] == _build_read("raise-gas")
     assert {
         "function": "top-up",
@@ -935,3 +936,434 @@ def test_a_step_moved_out_of_a_removed_function_does_not_read_a_node_left_in_it(
         "the node 'raise-sun' reads 'raise-oil' by name as its input, and this edit removes "
         "'raise-oil'; update 'raise-sun' to read another node"
     )
+
+
+def test_a_node_added_with_the_name_of_a_function_does_not_hide_a_change_to_its_result(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_top_ups())
+    add = {"op": "add_node", "node": _build_cost_node("top-up"), "position": {"before": "save"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, add, _update_function(result=_build_read("raise-gas")))
+    )
+
+    # Assert
+    assert {
+        "function": "top-up",
+        "read": "result",
+        "was": _build_read("raise-coal"),
+        "now": _build_read("raise-gas"),
+    } in answer["rewired"]
+
+
+def test_a_call_gives_the_type_of_a_function_that_stands_after_the_one_it_is_in(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    outer = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("fuel", get_fuel, generator="gas")
+        .set_result(Output("fuel"))
+    )
+    raised = Branch().add_step("raise", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("outer", outer)
+        .add_step("load", load, Var("base"))
+        .add_call("stage", "outer")
+        .add_step(
+            "raise-coal", set_marginal_cost, Output("load"), generator="coal", cost_per_mwh=1.0
+        )
+        .add_condition(
+            "pick", Comparison(Output("stage"), "==", Fuel.GAS), then=raised, otherwise=Branch()
+        )
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = _store(workflow)
+    stage = {
+        "kind": "step",
+        "id": "read-stage",
+        "step": "testing.get_stage",
+        "keywords": {"generator": "gas"},
+    }
+    inner = {
+        "op": "add_function",
+        "name": "inner",
+        "parameters": [_NET],
+        "steps": [stage],
+        "result": _build_read("read-stage"),
+    }
+    call = {"kind": "call", "id": "inner-call", "function": "inner", "input": {"$param": "net"}}
+    test = {"$compare": {"left": _build_read("stage"), "operator": "==", "right": "final"}}
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        inner,
+        {"op": "add_node", "node": call, "position": {"after": "fuel"}},
+        {
+            "op": "update_function",
+            "name": "outer",
+            "result": _build_read("inner-call"),
+        },
+        {"op": "update_node", "id": "pick", "set": {"condition": test}},
+    )
+
+    # Assert
+    _read_answer(result)
+    assert "== Stage.FINAL" in ProjectWorkflows.get(_PROJECT).read_code(_NAME)
+
+
+def test_a_read_by_name_inside_an_added_function_stays_when_a_node_is_put_above_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_costs())
+    function = {
+        "op": "add_function",
+        "name": "top-up",
+        "parameters": [_NET],
+        "steps": [
+            _build_cost_node("one"),
+            _build_cost_node("two", input=_build_read("one")),
+            _build_cost_node("three"),
+        ],
+        "result": _build_read("three"),
+    }
+    added = [
+        {"op": "add_node", "node": _build_cost_node(node_id), "position": {"after": above}}
+        for node_id, above in (("below-one", "one"), ("below-two", "two"))
+    ]
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, function, *added))
+
+    # Assert
+    steps = answer["form"]["functions"][0]["steps"]
+    assert _get_node(steps, "two")["input"] == _build_read("one")
+    assert "input" not in _get_node(steps, "three")
+
+
+def test_a_test_that_came_in_an_added_function_is_named_once_it_moves_to_another_loop(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_costs())
+    condition = {"$compare": {"left": {"$pass_number": {}}, "operator": ">=", "right": 2}}
+    test = {"kind": "finished_when", "condition": condition, "value": {"$loop_input": {}}}
+    loop = {"kind": "loop_until", "max_passes": 3, "on_limit": "stop"}
+    function = {
+        "op": "add_function",
+        "name": "top-up",
+        "parameters": [_NET],
+        "steps": [
+            {**loop, "id": "once", "body": [_build_cost_node("raise"), test]},
+            {**loop, "id": "again", "body": [_build_cost_node("lower"), test]},
+        ],
+        "result": _build_read("again"),
+    }
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            function,
+            {"op": "remove_node", "test": {"loop": "again", "index": 0}},
+            {
+                "op": "move_node",
+                "test": {"loop": "once", "index": 0},
+                "position": {"after": "lower"},
+            },
+            {"op": "remove_node", "id": "once"},
+        )
+    )
+
+    # Assert
+    assert answer["ids"] == [{"loop": "again", "index": 0}]
+
+
+def _build_two_networks() -> Workflow:
+    """``first`` gives ``net`` as its input from a node that is not the one above it."""
+    merge = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("other", Network)
+        .add_step("raise-gas", set_marginal_cost, Var("other"), generator="gas", cost_per_mwh=1.0)
+        .set_result(Output("raise-gas"))
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("merge", merge)
+        .add_step("load", load, Var("base"))
+        .add_step("raise-coal", set_marginal_cost, generator="coal", cost_per_mwh=1.0)
+        .add_call("first", "merge", Output("load"), other=Output("raise-coal"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def test_the_input_of_a_call_goes_with_the_parameter_that_took_it(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_two_networks())
+    remove = {
+        "op": "update_function",
+        "name": "merge",
+        "parameters": [{"name": "other", "type": "Network"}],
+    }
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, remove))
+
+    # Assert
+    call = _get_node(answer["form"]["steps"], "first")
+    assert "input" not in call
+    assert call["arguments"] == {"other": _build_read("raise-coal")}
+    dropped = {"node": "first", "read": "input", "was": _build_read("load"), "now": None}
+    assert answer["rewired"] == [dropped]
+
+
+def test_the_input_of_a_call_follows_the_parameter_that_took_it(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_two_networks())
+    parameters = [
+        {"name": "other", "type": "Network"},
+        {"name": "grid", "type": "Network", "renamed_from": "net"},
+    ]
+    swap = {"op": "update_function", "name": "merge", "new_name": "join", "parameters": parameters}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, swap))
+
+    # Assert
+    call = _get_node(answer["form"]["steps"], "first")
+    assert "input" not in call
+    assert call["arguments"] == {"other": _build_read("raise-coal"), "grid": _build_read("load")}
+    assert answer["rewired"] == []
+
+
+def test_a_function_is_removed_after_a_node_in_it_that_left_its_reader_a_read(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    spare = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("raise-oil", set_marginal_cost, generator="oil", cost_per_mwh=1.0)
+        .add_step("raise-sun", set_marginal_cost, Var("net"), generator="sun", cost_per_mwh=1.0)
+        .add_step("raise-wind", set_marginal_cost, generator="wind", cost_per_mwh=1.0)
+        .set_result(Output("raise-wind"))
+    )
+    stored = _store(_build_costs().add_function("spare", spare))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "raise-sun"},
+            {"op": "remove_function", "name": "spare"},
+        )
+    )
+
+    # Assert
+    assert "functions" not in answer["form"]
+    assert (answer["rewired"], answer["pinned"]) == ([], [])
+
+
+def test_a_bridged_read_takes_the_new_names_of_the_parameter_and_its_function(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_step("raise-oil", set_marginal_cost, generator="oil", cost_per_mwh=1.0)
+        .add_step("raise-sun", set_marginal_cost, Var("net"), generator="sun", cost_per_mwh=1.0)
+        .add_step("raise-wind", set_marginal_cost, generator="wind", cost_per_mwh=1.0)
+        .set_result(Output("raise-wind"))
+    )
+    workflow = _build_costs().add_function("top-up", body)
+    stored = _store(workflow)
+    parameters = [{"name": "grid", "type": "Network", "renamed_from": "net"}]
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "raise-sun"},
+            _update_function(new_name="boost", parameters=parameters),
+        )
+    )
+
+    # Assert
+    [function] = answer["form"]["functions"]
+    assert _get_node(function["steps"], "raise-wind")["input"] == {"$param": "grid"}
+    assert answer["pinned"] == [{"node": "raise-wind", "read": "input", "to": {"$param": "grid"}}]
+    assert answer["rewired"] == [
+        {
+            "node": "raise-wind",
+            "read": "input",
+            "was": _build_read("raise-sun"),
+            "now": {"$param": "grid"},
+        }
+    ]
+
+
+def test_a_read_kept_below_a_new_node_takes_the_new_name_of_its_parameter(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_top_ups())
+    add = {
+        "op": "add_node",
+        "node": _build_cost_node("raise-wind"),
+        "position": {"before": "raise-gas"},
+        "readers": "keep",
+    }
+    parameters = [{"name": "grid", "type": "Network", "renamed_from": "net"}, _COST]
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, add, _update_function(parameters=parameters)))
+
+    # Assert
+    assert answer["pinned"] == [{"node": "raise-gas", "read": "input", "to": {"$param": "grid"}}]
+    assert answer["rewired"] == []
+
+
+def test_a_read_of_a_removed_input_is_told_from_one_of_the_input_that_takes_its_name(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_costs())
+    update = {
+        "op": "update_node",
+        "id": "raise-coal",
+        "set": {"keywords": {"cost_per_mwh": {"$var": "gas_cost"}}},
+    }
+    inputs = _set_inputs(
+        _BASE, {"name": "coal_cost", "type": "float", "default": 60.0, "renamed_from": "gas_cost"}
+    )
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, update, inputs))
+
+    # Assert
+    assert answer["rewired"] == [
+        {
+            "node": "raise-coal",
+            "read": {"keyword": "cost_per_mwh"},
+            "was": {"$var": "coal_cost (removed)"},
+            "now": {"$var": "coal_cost"},
+        }
+    ]
+
+
+def test_a_plain_argument_of_a_removed_parameter_goes_with_no_read_to_report(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("cost", float, default=10.0)
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=5.0)
+        .set_result(Output("raise-gas"))
+    )
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("top-up", body)
+        .add_step("load", load, Var("base"))
+        .add_call("first", "top-up", cost=40.0)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, _update_function(parameters=[_NET])))
+
+    # Assert
+    assert "arguments" not in _get_node(answer["form"]["steps"], "first")
+    assert answer["rewired"] == []
+
+
+def test_a_call_pointed_at_another_function_keeps_what_it_gives_when_the_old_one_changes(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    spare = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("cost", float, default=1.0)
+        .set_result(Var("net"))
+    )
+    stored = _store(_build_top_ups().add_function("spare", spare))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "update_node", "id": "second", "set": {"function": "spare"}},
+            _update_function(parameters=[_NET, {**_COST, "name": "price", "renamed_from": "cost"}]),
+        )
+    )
+
+    # Assert
+    assert _get_node(answer["form"]["steps"], "second")["arguments"] == {"cost": {"$var": "dear"}}
+    assert answer["rewired"] == []
+
+
+def test_a_loop_that_starts_from_a_removed_parameter_takes_a_node_above_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    loop = (
+        LoopBody()
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 2, value=Output("raise-gas"))
+    )
+    body = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("other", Network)
+        .add_loop_until("repeat", max_passes=3, body=loop)
+        .set_result(Output("repeat"))
+    )
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("top-up", body)
+        .add_step("load", load, Var("base"))
+        .add_call("first", "top-up", other=Output("load"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = _store(workflow)
+    remove = _update_function(parameters=[{"name": "other", "type": "Network"}])
+    node = _build_cost_node("raise-wind", input={"$param": "other"})
+    name_call = {"op": "update_node", "id": "first", "clear": [{"argument": "other"}]}
+
+    # Act
+    refused = _edit(call_tool, stored, remove, name_call)
+
+    # Assert
+    assert _read_refusal(refused).endswith(
+        "and this edit removes the parameter 'net' of the function 'top-up'; in the same edit, "
+        "add or move the node that it should start from to directly above it; nothing was saved"
+    )
+    add = {"op": "add_node", "node": node, "position": {"before": "repeat"}}
+    answer = _read_answer(_edit(call_tool, stored, remove, name_call, add))
+    assert {
+        "node": "repeat",
+        "read": "start",
+        "was": {"$param": "net"},
+        "now": _build_read("raise-wind"),
+    } in answer["rewired"]

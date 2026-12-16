@@ -41,7 +41,9 @@ def build_source_text(source: Source) -> str:
             output = previous.reference
             return f"{'.'.join((output.step_id, *output.attributes))!r} of the pass before"
         case Var() as variable:
-            return repr(variable.name)
+            named = repr(variable.name)
+            function = source.function_name
+            return named if function is None else f"{named} of the function {function!r}"
         case LoopInput():
             return f"the input of a pass of {source.loop_id!r}"
         case LoopItem():
@@ -69,17 +71,6 @@ def build_slot_text(slot: NodeSlot) -> str:
 def build_owner_text(slot: OwnedSlot) -> str:
     kind = "function" if slot.slot.field is SlotField.RESULT else "node"
     return f"the {kind} {slot.owner!r}"
-
-
-def build_reader_remedy(slot: OwnedSlot, supplier: str) -> str:
-    """What to update so that the slot reads another ``supplier``."""
-    match slot.slot.field:
-        case SlotField.RESULT:
-            return f"update the function {slot.owner!r} to give another result"
-        case SlotField.TEST:
-            return f"update test {slot.slot.index} of {slot.owner!r} to read another {supplier}"
-        case _:
-            return f"update {slot.owner!r} to read another {supplier}"
 
 
 def build_definition_text(name: str, function_name: str | None) -> str:

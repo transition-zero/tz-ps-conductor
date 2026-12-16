@@ -156,6 +156,30 @@ def iterate_function_calls(steps: Sequence[Step]) -> Iterator[CallStep]:
     return (step for step in iterate_steps(steps) if isinstance(step, CallStep))
 
 
+def list_functions_in_call_order(graph: WorkflowGraph) -> list[FunctionDefinition]:
+    """Each function after those it calls, and otherwise as the graph holds them. Functions
+    that call each other keep their order, and the builder refuses them."""
+    pending = list(graph.functions)
+    listed: list[FunctionDefinition] = []
+    while pending:
+        waiting = {function.name for function in pending}
+        ready = next(
+            (
+                function
+                for function in pending
+                if not _list_called_names(function) & (waiting - {function.name})
+            ),
+            pending[0],
+        )
+        pending.remove(ready)
+        listed.append(ready)
+    return listed
+
+
+def _list_called_names(function: FunctionDefinition) -> set[str]:
+    return {call.function_name for call in iterate_function_calls(function.steps)}
+
+
 def _validate_called(function: FunctionDefinition, call: CallStep, known: set[str]) -> None:
     if call.function_name == function.name:
         raise RecursiveFunctionError(

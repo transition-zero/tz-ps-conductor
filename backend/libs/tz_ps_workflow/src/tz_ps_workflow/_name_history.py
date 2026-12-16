@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 from tz_ps_workflow._graph import WorkflowGraph
@@ -46,27 +46,56 @@ class NameHistory:
         gone: _Owned = {(None, name) for name, now in names.variables.items() if now is None}
         for function_name, parameters in names.parameters.items():
             gone |= {(function_name, name) for name, now in parameters.items() if now is None}
-        defined: _Owned = {(None, variable.name) for variable in graph.variables}
-        for function in graph.functions:
-            defined |= {(function.name, parameter.name) for parameter in function.parameters}
         renamed: _Owned = {
             (None if owner is None else names.functions.get(owner) or owner, name)
             for owner, name in self._removed | gone
         }
-        self._removed = renamed - defined
+        self._removed = renamed - _list_defined(graph)
 
     def is_removed(self, name: str, function_name: str | None) -> bool:
         """Of a variable, or of a parameter of the function that now has the name."""
         return (function_name, name) in self._removed
 
-    def build_names(self, steps: Mapping[str, str]) -> Names:
-        """From the names before the edit to those of now. A function that is gone gets a name
-        that none can have, because another function can have taken its own."""
-        functions = {
-            original: f"{original} (removed)" if now is None else now
-            for original, now in self._functions.items()
-        }
-        return Names(steps, self._variables, functions, self._parameters)
+    def find_parameter(self, function_name: str, name: str) -> str | None:
+        """The name that a parameter has now, or None once removed. Both names are those from
+        before the edit."""
+        return self._parameters[function_name][name]
+
+    def build_names(self, steps: Mapping[str, str], graph: WorkflowGraph) -> Names:
+        """From the names before the edit to those of ``graph``. What is gone keeps the name it
+        had, marked where another thing has that name now, so a read of the one never passes
+        for a read of the other."""
+        defined = _list_defined(graph)
+        functions = {function.name for function in graph.functions}
+        return Names(
+            steps,
+            _build_shown(self._variables, {name for owner, name in defined if owner is None}),
+            _build_shown(self._functions, functions),
+            {
+                original: _build_shown(
+                    renames,
+                    {name for owner, name in defined if owner == self._functions[original]}
+                    # A function that is gone has no name for another parameter to take.
+                    if self._functions[original] is not None
+                    else set(),
+                )
+                for original, renames in self._parameters.items()
+            },
+        )
+
+
+def _build_shown(renames: _Renames, taken: Collection[str]) -> dict[str, str]:
+    return {
+        original: now or (f"{original} (removed)" if original in taken else original)
+        for original, now in renames.items()
+    }
+
+
+def _list_defined(graph: WorkflowGraph) -> _Owned:
+    defined: _Owned = {(None, variable.name) for variable in graph.variables}
+    for function in graph.functions:
+        defined |= {(function.name, parameter.name) for parameter in function.parameters}
+    return defined
 
 
 def _build_next(held: _Renames, names: Mapping[str, str | None]) -> _Renames:
