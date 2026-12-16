@@ -150,16 +150,27 @@ from tz_ps_conductor.derived_value_results import (
     build_stored_version_values,
     read_version_series,
 )
+from tz_ps_conductor.dimension_edits import (
+    DimensionsCheck,
+    DimensionsEdit,
+    build_dimensions,
+    list_grown_label_counts,
+    list_members,
+    list_removal_problems,
+    list_removed_labels,
+)
 from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DerivedValuesNotSupportedError,
+    InvalidLabelRemovalError,
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
     SeriesTimestepsMismatchError,
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
+    TooManyLabelsError,
 )
 from tz_ps_conductor.expression_checks import (
     build_constraint_check,
@@ -2166,6 +2177,88 @@ class Project:
         network.validate()
         return self.save_network(
             network, title=title, description=description, expected_version_id=current.version_id
+        )
+
+    def update_dimensions_from_edit(
+        self,
+        name: str,
+        edit: DimensionsEdit,
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the dimensions of one of this project's networks with those ``edit``
+        asks for, as ``update_dimensions`` does, and remove each member of a label the
+        edit names as removed, in the same version. A label sent with no key takes one
+        made from its name. The dimensions already held write nothing and answer the
+        current version, even to a stale ``expected_version_id``.
+
+        A stale ``expected_version_id`` raises VersionConflictError before the edit is
+        checked. Raises TooManyLabelsError, before any key is made, for a dimension the
+        edit grows past the label limit. Raises InvalidLabelRemovalError for a label the
+        network holds that the edit leaves out without naming it, and for one it names and
+        also sends; then what ``update_dimensions`` raises. Nothing is written when it raises.
+        """
+        network = self.get_network(name)
+        current = network.version_info
+        assert current is not None
+        refused = list_removal_problems(network.dimensions, edit)
+        # A label with no key is new, so only an edit that gives every key can leave the
+        # dimensions as they are, and building that one makes no key.
+        if (
+            not refused
+            and edit.has_every_key
+            and build_dimensions(network.dimensions, edit) == network.dimensions
+        ):
+            return current
+        if expected_version_id is not None and expected_version_id != current.version_id:
+            raise VersionConflictError(
+                NetworkKey(project=self.name, name=name), expected_version_id, current.version_id
+            )
+        over_limit = self._projects.dimension_limits.list_label_count_problems(
+            list_grown_label_counts(network.dimensions, edit)
+        )
+        if over_limit:
+            raise TooManyLabelsError(over_limit)
+        dimensions = build_dimensions(network.dimensions, edit)
+        if refused:
+            raise InvalidLabelRemovalError(refused)
+        for component, member, _ in list_members(network.model, edit.removed_labels):
+            component.remove_parameter(member)
+        network.dimensions = dimensions
+        network.validate()
+        return self.save_network(
+            network, title=title, description=description, expected_version_id=current.version_id
+        )
+
+    def build_dimensions_check(self, name: str, edit: DimensionsEdit) -> DimensionsCheck:
+        """Check ``edit`` against the current version of one of this project's networks, and
+        write nothing: what ``update_dimensions_from_edit`` would refuse about the
+        dimensions, and how many members it would remove with each label. No series is
+        read, and no other value of the network is checked. For a dimension the edit
+        grows past the label limit it makes no key, and reports the limit and the
+        removals alone."""
+        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        model = _build_model_for_check(stored)
+        held = model.dimensions
+        # Counted before the check below sets the edit's dimensions on the model.
+        removed = list_removed_labels(model, edit)
+        limits = self._projects.dimension_limits
+        problems = limits.list_label_count_problems(list_grown_label_counts(held, edit))
+        if not problems:
+            dimensions = build_dimensions(held, edit)
+            if dimensions != held:
+                for check in (model.set_dimensions, limits.validate_label_counts):
+                    try:
+                        check(dimensions)
+                    except InvalidDimensionsError as refused:
+                        problems.extend(refused.problems)
+        return DimensionsCheck(
+            version_id=stored.record.version.version_id,
+            problems=tuple(problems),
+            removal_problems=tuple(list_removal_problems(held, edit)),
+            removed_labels=tuple(removed),
         )
 
     def check_constraints(

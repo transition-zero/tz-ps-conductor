@@ -55,6 +55,7 @@
 import type { Constraint } from './constraint.ts';
 import type { DerivedValue } from './derivedValue.ts';
 import type { NetworkComponentCounts } from './networkComponentCounts.ts';
+import type { NetworkDimension } from './networkDimension.ts';
 import type { NetworkMetadata } from './networkMetadata.ts';
 import type { NetworkStatus } from './networkStatus.ts';
 
@@ -90,4 +91,6 @@ export interface Network {
   derived_values?: DerivedValue[];
   /** How many components the network holds of each type, keyed by the type's url token. A type it holds none of is absent, as is one the framework does not declare. Read at the version this body reports. */
   component_counts?: NetworkComponentCounts;
+  /** The dimensions the network holds beside time, such as its stochastic scenarios, each with its labels. Left out when the network holds none. Read at the version this body reports, like `metadata`, since a change to them saves a new version. */
+  dimensions?: NetworkDimension[];
 }

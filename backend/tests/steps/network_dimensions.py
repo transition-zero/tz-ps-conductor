@@ -27,6 +27,7 @@ from tests.support.label_reads import (
 )
 from tz_ps_conductor import errors as conductor_errors
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.errors import TooManyLabelsError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -37,6 +38,7 @@ _ERRORS: dict[str, type[Exception]] = {
     "MethodNotApplicableError": models_errors.MethodNotApplicableError,
     "SeriesChangeRefusedError": warehouse_errors.SeriesChangeRefusedError,
     "SeriesNotFoundError": conductor_errors.SeriesNotFoundError,
+    "TooManyLabelsError": TooManyLabelsError,
     "UnknownDimensionError": models_errors.UnknownDimensionError,
     "UnknownLabelError": models_errors.UnknownLabelError,
     "ValueCountError": models_errors.ValueCountError,

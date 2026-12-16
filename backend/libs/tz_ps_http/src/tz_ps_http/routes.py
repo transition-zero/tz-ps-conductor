@@ -192,6 +192,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
+    get_dimension_limits,
     get_export_executor,
     get_measures_retry_token,
     get_object_store,
@@ -202,6 +203,8 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
     read_takeover_seconds,
 )
+from tz_ps_conductor.dimension_edits import DimensionEdit, DimensionsEdit, LabelEdit
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import (
     ComponentEditRefusedError,
     MalformedSeriesChangeError,
@@ -253,6 +256,7 @@ from tz_ps_http.errors import (
     ComponentTypeNotFoundError,
     FrameworkNotFoundError,
     PreconditionFailedError,
+    PreconditionRequiredError,
     UnconvertibleGraphError,
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
@@ -279,6 +283,7 @@ from tz_ps_http.multipart import (
     open_file_part,
     open_leading_and_streamed_parts,
 )
+from tz_ps_http.problems import REMOVED_LABELS_LOCATION
 from tz_ps_http.results import (
     build_component_outputs,
     build_constraint_results,
@@ -372,9 +377,10 @@ def build_projects_dependency(
     parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
     planned_reads: Annotated[PlannedReads[PlannedRead], Depends(get_planned_reads)],
     read_limits: Annotated[ReadLimits, Depends(get_read_limits)],
+    dimension_limits: Annotated[DimensionLimits, Depends(get_dimension_limits)],
 ) -> ProjectFactory:
     return Project.build_factory(
-        warehouse, staging_space, parsed_networks, planned_reads, read_limits
+        warehouse, staging_space, parsed_networks, planned_reads, read_limits, dimension_limits
     )
 
 
@@ -943,6 +949,100 @@ def _build_weighting_values(sent: schemas.WeightingValuesByName) -> dict[str, li
         weighting: [normalise_metadata_value(value) for value in values]
         for weighting, values in sent.items()
     }
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/dimensions",
+    operation_id="write_network_dimensions",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 412, 422, 428, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's dimensions, such as its stochastic scenarios, with those "
+        "sent, saving a new version. The results of the previous version are dropped, as "
+        "they are for any other edit. A label sent with no key is new, and takes a key "
+        "made from its name. A label the network holds and the body leaves out must be "
+        "named in `removed_labels`, and its members are removed in the same version. The "
+        "dimensions it already holds write nothing. `If-Match` is required."
+    ),
+)
+def write_network_dimensions(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDimensions,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    if if_match is None:
+        raise PreconditionRequiredError(f"the dimensions of the network {name!r}", "the network")
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_dimensions_from_edit(
+            name,
+            _build_dimensions_edit(body),
+            title=body.title or "replace dimensions",
+            description=build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/dimensions:check",
+    operation_id="check_network_dimensions",
+    response_model=schemas.DimensionsCheck,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Check the body of a `PUT …/dimensions` against the network's current version, "
+        "and write nothing. Answers what that write would refuse about the dimensions, "
+        "and how many members it would remove with each removed label."
+    ),
+)
+def check_network_dimensions(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDimensions,
+    projects: ProjectsDep,
+) -> schemas.DimensionsCheck:
+    check = projects.get(project).build_dimensions_check(name, _build_dimensions_edit(body))
+    return schemas.DimensionsCheck(
+        version_id=check.version_id,
+        problems=[
+            *(
+                schemas.DimensionProblem(location=REMOVED_LABELS_LOCATION, message=problem.message)
+                for problem in check.removal_problems
+            ),
+            *(
+                schemas.DimensionProblem(location=problem.location, message=problem.message)
+                for problem in check.problems
+            ),
+        ],
+        removed_labels=[
+            schemas.RemovedLabel(
+                dimension=removed.dimension, key=removed.key, member_count=removed.member_count
+            )
+            for removed in check.removed_labels
+        ],
+    )
+
+
+def _build_dimensions_edit(body: schemas.NetworkDimensions) -> DimensionsEdit:
+    return DimensionsEdit(
+        dimensions=tuple(
+            DimensionEdit(
+                name=sent.name,
+                labels=tuple(LabelEdit(name=label.name, key=label.key) for label in sent.labels),
+                data=_build_weighting_values(sent.data),
+            )
+            for sent in body.dimensions
+        ),
+        removed_labels=frozenset(
+            (dimension, key) for dimension, keys in body.removed_labels.items() for key in keys
+        ),
+    )
 
 
 @router.put(
@@ -2400,6 +2500,10 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         component_counts=_count_components_by_url_token(
             record.framework_name, record.component_counts
         ),
+        dimensions=[
+            schemas.NetworkDimension.model_validate(held, from_attributes=True)
+            for held in record.dimensions
+        ],
     )
 
 

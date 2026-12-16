@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Final, NamedTuple, NoReturn, Self, override
 
@@ -17,7 +17,9 @@ WEIGHT: Final = "weight"
 # must pass, and a solver's own check of the sum is no tighter.
 _WEIGHT_SUM_TOLERANCE: Final = 1e-5
 
-_KEY: Final = re.compile(r"[a-z0-9_-]{1,40}")
+_KEY_LENGTH: Final = 40
+_KEY: Final = re.compile(rf"[a-z0-9_-]{{1,{_KEY_LENGTH}}}")
+_NOT_OF_A_KEY: Final = re.compile(r"[^a-z0-9_-]+")
 
 
 class DimensionRole(StrEnum):
@@ -126,6 +128,35 @@ def list_dimension_problems(
         if dimension_type.role is DimensionRole.STOCHASTIC_SCENARIO:
             problems.extend(_list_weight_problems(dimension))
     return problems
+
+
+def build_label_keys(names: Iterable[str], taken: Collection[str]) -> list[str]:
+    """A key for each new label, in the order of ``names``: the name in lower case with a
+    dash for each run of other characters, cut to the key's length, and numbered where the
+    key is taken or the name leaves none. No two are equal, and none is in ``taken``."""
+    made: set[str] = set()
+    next_numbers: dict[str, int] = {}
+    keys: list[str] = []
+    for name in names:
+        base = _NOT_OF_A_KEY.sub("-", name.lower()).strip("-")[:_KEY_LENGTH].rstrip("-")
+        key = base
+        number = 2 if base else 1
+        while not key or key in made or key in taken:
+            suffix = f"-{number}" if base else str(number)
+            stem = base[: _KEY_LENGTH - len(suffix)].rstrip("-")
+            # The next number is kept for each stem, not each base: two long names that
+            # differ only past the cut take their numbers from one run, and neither
+            # counts up from the first.
+            known = next_numbers.get(stem, number)
+            if known > number:
+                number = known
+                continue
+            key = stem + suffix
+            number += 1
+            next_numbers[stem] = number
+        made.add(key)
+        keys.append(key)
+    return keys
 
 
 def find_member_problem(

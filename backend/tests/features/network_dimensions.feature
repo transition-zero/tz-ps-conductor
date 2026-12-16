@@ -160,7 +160,7 @@ Feature: A network holds stochastic scenarios
     Given the server takes 2 labels in a dimension at most
     And the scenarios call net.dimensions = scenarios(a=("A", 0.25), b=("B", 0.25), c=("C", 0.5)) was made
     When the scenarios call net.save(title="Too many") is made
-    Then the scenarios call is refused with InvalidDimensionsError naming "scenario.labels", "3 labels", "2 at most"
+    Then the scenarios call is refused with TooManyLabelsError naming "scenario.labels", "3 labels", "2 at most"
 
   Scenario: A network above a lowered limit still saves an edit that leaves its labels alone
     Given the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
@@ -177,7 +177,7 @@ Feature: A network holds stochastic scenarios
     And the scenarios network is saved
     And the server takes 1 labels in a dimension at most
     When the scenarios call project.update_dimensions("n", scenarios(low=("Low", 0.5), high=("Higher", 0.5)), title="Rename") is made
-    Then the scenarios call is refused with InvalidDimensionsError naming "scenario.labels", "2 labels", "1 at most"
+    Then the scenarios call is refused with TooManyLabelsError naming "scenario.labels", "2 labels", "1 at most"
     And the stored network has 1 version
 
   Scenario: A member whose label is not a key is refused for its label
