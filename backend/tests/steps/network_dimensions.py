@@ -11,9 +11,21 @@ import tz_ps_models.errors as models_errors
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import DimensionLabel, NetworkDimension, NetworkStatus, VersionInfo
+from tz_ps_models.series_table import SeriesItem
 from tz_ps_pypsa import models
 
 from tests.support.held_values import normalise_held_value
+from tests.support.label_reads import (
+    build_columns_request,
+    list_column_means,
+    list_column_members,
+    list_column_values,
+    list_index_names,
+    read_csv_rows,
+    read_item_values,
+    read_series_body,
+)
+from tz_ps_conductor import errors as conductor_errors
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
@@ -21,8 +33,12 @@ from tz_ps_conductor.project import Project
 _ERRORS: dict[str, type[Exception]] = {
     "InvalidDimensionsError": models_errors.InvalidDimensionsError,
     "InvalidNetworkValuesError": models_errors.InvalidNetworkValuesError,
+    "LabelRequiredError": models_errors.LabelRequiredError,
     "MethodNotApplicableError": models_errors.MethodNotApplicableError,
     "SeriesChangeRefusedError": warehouse_errors.SeriesChangeRefusedError,
+    "SeriesNotFoundError": conductor_errors.SeriesNotFoundError,
+    "UnknownDimensionError": models_errors.UnknownDimensionError,
+    "UnknownLabelError": models_errors.UnknownLabelError,
     "ValueCountError": models_errors.ValueCountError,
     "ValueShapeError": models_errors.ValueShapeError,
     "VersionConflictError": warehouse_errors.VersionConflictError,
@@ -77,6 +93,15 @@ def _run(context: ScenariosContext, call: str) -> object:
         "net": _network_of(context),
         "project": Project.get(context.project_name),
         "scenarios": _build_scenarios,
+        "columns": build_columns_request,
+        "values": list_column_values,
+        "members": list_column_members,
+        "means": list_column_means,
+        "series": read_series_body,
+        "item": SeriesItem,
+        "item_values": read_item_values,
+        "csv": read_csv_rows,
+        "names": list_index_names,
     }
     try:
         code = compile(call, "<step>", "eval")

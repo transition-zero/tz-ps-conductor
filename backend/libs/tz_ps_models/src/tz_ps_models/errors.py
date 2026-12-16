@@ -360,6 +360,29 @@ class InvalidDimensionsError(ModelsError):
         return (type(self), (self.problems,))
 
 
+class UnknownDimensionError(ModelsError):
+    def __init__(self, dimension: str) -> None:
+        super().__init__(f"the network holds no dimension {dimension!r}")
+        self.dimension = dimension
+
+
+class UnknownLabelError(ModelsError):
+    def __init__(self, dimension: str, key: str) -> None:
+        super().__init__(f"the dimension {dimension!r} holds no label {key!r}")
+        self.dimension = dimension
+        self.key = key
+
+
+class LabelRequiredError(ModelsError):
+    def __init__(self, attribute: str, dimension: str) -> None:
+        super().__init__(
+            f"{attribute!r} has no value of its own, so a read of it must name a label of the "
+            f"dimension {dimension!r}"
+        )
+        self.attribute = attribute
+        self.dimension = dimension
+
+
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:
     where = "" if problem.position is None else f" (at position {problem.position})"
     return f"{problem.name!r} {problem.message}{where}"

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import NoReturn
 
+import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
     NetworkDocument,
@@ -16,6 +18,7 @@ from tz_ps_models import (
     VersionInfo,
 )
 
+from tz_ps_conductor import component_columns
 from tz_ps_conductor.component_columns import ColumnsRequest, build_component_columns
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 
@@ -92,3 +95,46 @@ def test_an_undeclared_spelling_the_page_kept_still_answers_its_aggregate() -> N
 
     # Assert
     assert answered == {"Load/north": {SeriesAggregate.MEAN: 3.0}}
+
+
+def _refuse_work_for_labels(*_arguments: object) -> NoReturn:
+    raise AssertionError("a read with no coordinate did work that only a read by label needs")
+
+
+def test_a_read_with_no_coordinate_does_no_work_for_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    for name in (
+        "find_effective_name",
+        "_build_valued_names",
+        "_list_components_read_from_a_member",
+    ):
+        monkeypatch.setattr(component_columns, name, _refuse_work_for_labels)
+    request = ColumnsRequest((TypeColumns("Load", frozenset({"bus", "p_set"})),))
+
+    # Act
+    columns = build_component_columns(
+        request,
+        ComponentTypeSpellings.build_for_framework(tz_ps_pypsa.FRAMEWORK_NAME),
+        _build_document("Load"),
+        {},
+    )
+
+    # Assert
+    (section,) = columns.sections
+    assert section.columns == {"bus": ["elec"], "p_set": [None]}
+    assert section.members == {}
+
+
+def test_a_request_with_coordinates_is_hashable() -> None:
+    types = (TypeColumns("Load", frozenset({"p_set"})),)
+
+    requests = {
+        ColumnsRequest(types, coordinates={"scenario": "high"}),
+        ColumnsRequest(types, coordinates={"scenario": "high"}),
+        ColumnsRequest(types, coordinates={"scenario": "low"}),
+        ColumnsRequest(types),
+    }
+
+    assert len(requests) == 3

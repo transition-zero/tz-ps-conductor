@@ -38,6 +38,7 @@ from pydantic_core import InitErrorDetails
 
 from tz_ps_models.attribute_names import MemberName
 from tz_ps_models.dimensions import find_declared_member_name
+from tz_ps_models.effective_values import find_effective_value
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeCollisionError,
@@ -795,8 +796,15 @@ class ComponentModel(NamedModel):
             return None
         return Parameter.model_construct(attribute=attribute, values=value)
 
-    def find_value(self, attribute: str) -> float | FloatArray | None:
+    def find_value(
+        self, attribute: str, coordinates: Mapping[str, str] | None = None
+    ) -> float | FloatArray | None:
         """The value in force for an attribute: series if present, else static.
+
+        With ``coordinates``, the member whose every coordinate is one of them is read
+        before the attribute's own value. A component cannot reach its network, so this
+        checks no label and refuses no read: a result read with no coordinate finds
+        nothing, where ``find_effective_value`` given the network's dimensions raises.
 
         Returns the attached series when there is one, else the static scalar,
         else ``None``. The registry default is not materialised: a missing static
@@ -809,6 +817,8 @@ class ComponentModel(NamedModel):
         would hand back an array no different in shape from a series. Read it
         with ``find_parameter`` instead.
         """
+        if coordinates:
+            return find_effective_value(self, attribute, coordinates, coordinates)
         parameter = self.find_parameter(attribute)
         if parameter is not None:
             if parameter.value_kind is ValueKind.CURVE:

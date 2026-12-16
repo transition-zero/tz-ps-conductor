@@ -5,21 +5,32 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Collection, Generator, Iterator
-from dataclasses import dataclass
+from collections.abc import Collection, Generator, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from tz_ps_models import (
     WHOLE_AXIS,
+    ComponentType,
     ExtendedFloat,
+    NetworkDimension,
     NetworkRecord,
+    SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
     SeriesSummary,
     TimestepWindow,
     VersionId,
 )
-from tz_ps_models.series_table import SeriesItem, SeriesValueDifference
+from tz_ps_models.effective_values import (
+    find_effective_name,
+    find_member_family,
+    find_unnamed_dimension,
+    list_member_brackets,
+    validate_coordinates,
+)
+from tz_ps_models.errors import LabelRequiredError
+from tz_ps_models.series_table import HeldSeries, SeriesItem, SeriesValueDifference
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import (
@@ -30,7 +41,7 @@ from tz_ps_conductor.series_patch import (
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
 
-_STAGED_SERIES_TABLE = "staged_series_table"
+STAGED_SERIES_TABLE = "staged_series_table"
 
 _JSON_OF_VALUE = """CASE
     WHEN isnan(series.value) THEN '"NaN"'
@@ -41,9 +52,94 @@ END"""
 """DuckDB writes a DOUBLE as the shortest text that reads back as the same number, so the
 JSON round-trips; a non-finite one becomes its ``ExtendedFloat`` sentinel."""
 
-_StagedRow = tuple[str, str, str, str]
+_StagedRow = tuple[str, str, str, str, str]
 """The url token, the stored component type, the component name and the attribute of one
-series the body answers."""
+series the body answers, and the name the series is stored under, which differs for a
+member read by its label."""
+
+
+def validate_series_labels(
+    attributes: Iterable[str],
+    coordinates: Mapping[str, str],
+    dimensions: Sequence[NetworkDimension],
+    result_types: Iterable[ComponentType] = (),
+) -> None:
+    """Raises UnknownDimensionError or UnknownLabelError for a coordinate that names a
+    dimension or a label the network does not hold. Raises LabelRequiredError for one of
+    ``attributes`` that one of ``result_types`` declares as a result, while no coordinate
+    and no bracket of that name gives a label of a dimension the network holds: a result
+    is held for each label and never on its own.
+
+    ``result_types`` is each component type a read of outputs can answer, and none for a
+    read of inputs."""
+    validate_coordinates(coordinates, dimensions)
+    declared = tuple(result_types)
+    held = [dimension.name for dimension in dimensions]
+    for attribute in sorted(attributes):
+        if not any(found.is_output_attribute(attribute) for found in declared):
+            continue
+        unnamed = find_unnamed_dimension(attribute, coordinates, held)
+        if unnamed is not None:
+            raise LabelRequiredError(attribute, unnamed)
+
+
+def list_result_types(
+    spellings: ComponentTypeSpellings | None, url_tokens: Collection[str]
+) -> tuple[ComponentType, ...]:
+    """Each component type a read of outputs narrowed to ``url_tokens`` can answer. A
+    token the framework does not declare names none, and the read itself refuses it."""
+    if spellings is None:
+        return ()
+    return tuple(
+        declared
+        for declared in spellings.declared_types
+        if not url_tokens or declared.url_token in url_tokens
+    )
+
+
+def list_names_to_read(attributes: Collection[str], coordinates: Mapping[str, str]) -> list[str]:
+    """``attributes``, and for a read by label each member that can hold one of them at
+    ``coordinates``."""
+    brackets = list_member_brackets(coordinates)
+    return sorted(
+        {*attributes, *(attribute + bracket for attribute in attributes for bracket in brackets)}
+    )
+
+
+def build_label_index(
+    index: SeriesIndex,
+    coordinates: Mapping[str, str],
+    constants: Iterable[SeriesIdentity] = (),
+) -> tuple[SeriesIndex, dict[SeriesIdentity, str]]:
+    """The series of ``index`` that hold their attribute's value at ``coordinates``, each
+    named by that attribute, and the stored name of each one that is a member.
+
+    ``constants`` names each constant the version holds beside those series. A series
+    whose attribute holds a constant at those labels is left out, as a series read leaves
+    out an attribute that holds a constant.
+
+    Raises LabelRequiredError for an attribute that only members hold while
+    ``coordinates`` leaves out a dimension they name."""
+    dimensions = [dimension.name for dimension in index.record.dimensions]
+    lengths = {held.identity: held.length for held in index.series}
+    names: dict[tuple[str, str], set[str]] = {}
+    for identity in (*lengths, *constants):
+        names.setdefault((identity.component_type, identity.component_name), set()).add(
+            identity.attribute
+        )
+    series: list[HeldSeries] = []
+    stored: dict[SeriesIdentity, str] = {}
+    for (component_type, component_name), held_names in names.items():
+        for family in {find_member_family(name, dimensions) or name for name in held_names}:
+            name = find_effective_name(family, coordinates, held_names, dimensions)
+            found = SeriesIdentity(component_type, component_name, name or family)
+            if found not in lengths:
+                continue
+            answered = found._replace(attribute=family)
+            series.append(HeldSeries(answered, lengths[found]))
+            if name != family:
+                stored[answered] = found.attribute
+    return replace(index, series=tuple(sorted(series))), stored
 
 
 def build_selection(
@@ -101,6 +197,10 @@ class NetworkSeriesRead:
     index: SeriesIndex
     staging: SeriesChangeStaging
     window: TimestepWindow
+    stored_attributes: Mapping[SeriesIdentity, str] | None = None
+    """None for a read of what is stored under each name. For a read by label, the name
+    each series of ``index`` that is a member is stored under; ``index`` then names it by
+    its attribute, and the staged parquet can hold a series that ``index`` does not."""
 
     @property
     def record(self) -> NetworkRecord:
@@ -198,9 +298,7 @@ class NetworkSeriesRead:
         try:
             with open_limited_connection(self.staging.limits) as connection:
                 _open_staged_series(connection, self)
-                _create_staged_series_table(
-                    connection, _build_staged_rows(self.index, self.staging.spellings)
-                )
+                create_staged_series_table(connection, self)
                 found = connection.execute(
                     _build_summary_query() + " LIMIT ? OFFSET ?", [limit, offset]
                 ).fetchall()
@@ -269,9 +367,7 @@ def read_series_value_differences(
                 )
             )
             for table, read in ((_BEFORE_TABLE, before), (_AFTER_TABLE, after)):
-                _create_staged_series_table(
-                    connection, _build_staged_rows(read.index, read.staging.spellings), table
-                )
+                create_staged_series_table(connection, read, table)
             found = connection.execute(_build_difference_query()).fetchall()
     finally:
         before.discard()
@@ -317,7 +413,7 @@ def _build_difference_query() -> str:
     JOIN {_BEFORE_TABLE} AS held_before
         ON held_before.component_type = before.component_type
        AND held_before.component_name = before.component_name
-       AND held_before.attribute = before.attribute
+       AND held_before.stored_attribute = before.attribute
     JOIN {_AFTER_TABLE} AS held_after
         ON held_after.url_token = held_before.url_token
        AND held_after.component_name = held_before.component_name
@@ -325,7 +421,7 @@ def _build_difference_query() -> str:
     JOIN read_parquet('{build_url(_AFTER_OBJECT)}') AS after
         ON after.component_type = held_after.component_type
        AND after.component_name = held_after.component_name
-       AND after.attribute = held_after.attribute
+       AND after.attribute = held_after.stored_attribute
        AND after.timestep_index = before.timestep_index
     GROUP BY held_before.url_token, held_before.component_name, held_before.attribute
     HAVING count(*) FILTER (WHERE {differs}) > 0
@@ -334,7 +430,7 @@ def _build_difference_query() -> str:
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
-    _create_staged_series_table(connection, _build_staged_rows(read.index, read.staging.spellings))
+    create_staged_series_table(connection, read)
     return connection.execute(_build_series_query())
 
 
@@ -379,7 +475,7 @@ def _encode(text: str) -> bytes:
     return json.dumps(text).encode("utf-8")
 
 
-def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) -> list[_StagedRow]:
+def _build_staged_rows(read: NetworkSeriesRead) -> list[_StagedRow]:
     """One row for each series the body answers, keyed by the url token of its declared
     component type. A component type the framework does not declare has no url token to be
     keyed by, so its series is left out.
@@ -387,8 +483,10 @@ def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) ->
     Where two stored spellings of one type hold one series, the declared spelling wins,
     then the first in code-point order, so their values are never merged.
     """
-    best: dict[tuple[str, str, str], tuple[bool, str]] = {}
-    for held in index.series:
+    spellings = read.staging.spellings
+    stored = read.stored_attributes or {}
+    best: dict[tuple[str, str, str], tuple[bool, str, str]] = {}
+    for held in read.index.series:
         identity = held.identity
         if not identity.component_type.strip():
             continue
@@ -396,23 +494,38 @@ def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) ->
         if declared is None:
             continue
         keyed = (declared.url_token, identity.attribute, identity.component_name)
-        candidate = (identity.component_type != declared.name, identity.component_type)
+        candidate = (
+            identity.component_type != declared.name,
+            identity.component_type,
+            stored.get(identity, identity.attribute),
+        )
         if keyed not in best or candidate < best[keyed]:
             best[keyed] = candidate
     return sorted(
-        (url_token, component_type, component_name, attribute)
-        for (url_token, attribute, component_name), (_, component_type) in best.items()
+        (url_token, component_type, component_name, attribute, stored_attribute)
+        for (url_token, attribute, component_name), (_, component_type, stored_attribute) in (
+            best.items()
+        )
     )
 
 
-_STAGED_COLUMNS = ("url_token", "component_type", "component_name", "attribute")
+_STAGED_COLUMNS = (
+    "url_token",
+    "component_type",
+    "component_name",
+    "attribute",
+    "stored_attribute",
+)
 
 
-def _create_staged_series_table(
-    connection: DuckDBPyConnection, rows: list[_StagedRow], table: str = _STAGED_SERIES_TABLE
+def create_staged_series_table(
+    connection: DuckDBPyConnection, read: NetworkSeriesRead, table: str = STAGED_SERIES_TABLE
 ) -> None:
-    """One statement: ``executemany`` inserts a row at a time, and a wide network stages
+    """One row in ``table`` for each series ``read`` answers.
+
+    One statement: ``executemany`` inserts a row at a time, and a wide network stages
     thousands of series, which cost more to insert that way than the read they serve."""
+    rows = _build_staged_rows(read)
     columns = ", ".join(f"{name} VARCHAR" for name in _STAGED_COLUMNS)
     connection.execute(f"CREATE TABLE {table} ({columns})")
     if rows:
@@ -435,11 +548,11 @@ def _build_series_query() -> str:
                string_agg({_JSON_OF_VALUE}, ', ' ORDER BY series.timestep_index),
                ''
            ) || ']'
-    FROM {_STAGED_SERIES_TABLE} AS held
+    FROM {STAGED_SERIES_TABLE} AS held
     LEFT JOIN read_parquet('{SERIES_URL}') AS series
         ON series.component_type = held.component_type
        AND series.component_name = held.component_name
-       AND series.attribute = held.attribute
+       AND series.attribute = held.stored_attribute
     GROUP BY held.url_token, held.attribute, held.component_name
     ORDER BY held.url_token, held.attribute, held.component_name
     """
@@ -459,11 +572,11 @@ def _build_summary_query() -> str:
         avg(series.value) FILTER (WHERE isfinite(series.value)),
         sum(series.value) FILTER (WHERE isfinite(series.value)),
         count(*) OVER ()
-    FROM {_STAGED_SERIES_TABLE} AS held
+    FROM {STAGED_SERIES_TABLE} AS held
     JOIN read_parquet('{SERIES_URL}') AS series
         ON series.component_type = held.component_type
        AND series.component_name = held.component_name
-       AND series.attribute = held.attribute
+       AND series.attribute = held.stored_attribute
     GROUP BY held.url_token, held.attribute, held.component_name
     ORDER BY held.url_token, held.attribute, held.component_name
     """

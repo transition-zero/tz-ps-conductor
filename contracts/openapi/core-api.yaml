@@ -8916,6 +8916,9 @@ paths:
             A `type` names no component type the framework declares
             (`unknown-component-type`), or `offset` or `limit` is out of range
             (`validation-failed`).
+            On a network that holds a dimension, a result named by its plain name with
+            no label answers `label-required`: name the member in full, as
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9033,6 +9036,9 @@ paths:
           description: |
             A `type` names no component type the framework declares
             (`unknown-component-type`).
+            On a network that holds a dimension, a result named by its plain name with
+            no label answers `label-required`: name the member in full, as
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9100,6 +9106,9 @@ paths:
             (`unknown-component-type`). Or a validation error (`validation-failed`):
             a field is missing, empty or of the wrong kind, or the body names another
             field.
+            On a network that holds a dimension, a result named by its plain name with
+            no label answers `label-required`: name the member in full, as
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9212,6 +9221,9 @@ paths:
         '422':
           description: |
             `offset` or `limit` is out of range (`validation-failed`).
+            On a network that holds a dimension, a result named by its plain name with
+            no label answers `label-required`: name the member in full, as
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9260,7 +9272,10 @@ paths:
         solve has written one, and `aggregate` answers that series' number.
         `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
         version holds. Before a solve writes one, the column answers null, as it does for
-        any attribute the component holds no value of.
+        any attribute the component holds no value of. On a network that
+        holds a dimension, a solve writes such an attribute once for each label, so naming
+        it with no label answers 422 `label-required`; name the member in full, as
+        `{attribute}[{dimension}={key}]`.
 
         A type the network holds none of answers empty columns and a `total` of 0.
       parameters:
@@ -9367,6 +9382,9 @@ paths:
             names no type this read answers (`unknown-component-type`); an `attribute`
             names nothing its type has (`unknown-attribute`); or the network's framework is
             not registered in this deployment (`unknown-framework`).
+            On a network that holds a dimension, a result named by its plain name with
+            no label answers `label-required`: name the member in full, as
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
