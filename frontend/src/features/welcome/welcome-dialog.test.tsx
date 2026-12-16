@@ -1068,12 +1068,45 @@ test("drops an email typed but not sent when the step is left", async () => {
 	expect(screen.getByLabelText("Email address")).toHaveValue("");
 });
 
+test("records a timeout while reading a 400's body as a timeout", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER });
+	const track = startUserpilot();
+	await openWelcome();
+	const user = await goToStep("Work with an AI agent");
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+	await screen.findByRole("heading", { name: "Stay in touch" });
+	vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+		ok: false,
+		status: 400,
+		json: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+	} as unknown as Response);
+
+	// Act
+	await user.type(
+		screen.getByLabelText("Email address"),
+		"ada@example.com{Enter}",
+	);
+
+	// Assert
+	await screen.findByRole("alert");
+	expect(track).toHaveBeenCalledWith("newsletter_subscribe_failed", {
+		reason: "timeout",
+	});
+});
+
 test("sends no newsletter event once usage data is switched off, and still subscribes", async () => {
 	// Arrange
-	inDesktopApp({ newsletter: NEWSLETTER, usageData: false });
+	inDesktopApp({ newsletter: NEWSLETTER, usageData: true });
 	const track = startUserpilot();
 	server.use(http.post(SUBMIT_URL, () => HttpResponse.json({})));
 	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	await user.click(
+		screen.getByRole("switch", {
+			name: "Share usage data with TransitionZero and our analytics provider",
+		}),
+	);
 
 	// Act
 	await subscribeAs("ada@example.com");

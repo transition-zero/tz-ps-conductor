@@ -131,7 +131,14 @@ async function subscribe(
 			return undefined;
 		}
 		const body: unknown =
-			response.status === 400 ? await response.json().catch(() => null) : null;
+			response.status === 400
+				? await response.json().catch((error: unknown) => {
+						if (error instanceof SyntaxError) {
+							return null;
+						}
+						throw error;
+					})
+				: null;
 		const errors = (body as { errors?: unknown } | null)?.errors;
 		return Array.isArray(errors) &&
 			errors.some((error) => error?.errorType === "INVALID_EMAIL")
