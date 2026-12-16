@@ -2561,7 +2561,8 @@ def test_a_node_that_takes_the_freed_id_of_one_that_came_hands_on_what_it_took(
 
 
 def _build_nested_pick(*, is_swapped: bool) -> Workflow:
-    """``outer`` takes ``other`` from above it, and ``inner`` in it takes ``start``."""
+    """``outer`` takes ``other`` from above it, and ``inner`` in it takes ``start``. ``tail``
+    reads ``inner``."""
     steps = [
         Branch().add_step("first", read_objective, amount=2.0),
         Branch().add_step("second", read_objective, Output("z"), amount=2.0),
@@ -2571,6 +2572,7 @@ def _build_nested_pick(*, is_swapped: bool) -> Workflow:
         Branch()
         .add_step("p", read_objective, Output("start"), amount=2.0)
         .add_condition("inner", Var("is_gas"), then=then, otherwise=otherwise)
+        .add_step("tail", read_objective, amount=2.0)
     )
     return (
         Workflow(_NAME)
@@ -2592,7 +2594,7 @@ def test_an_if_whose_branches_took_one_thing_from_two_places_hands_on_neither(
     stored = _store(_build_nested_pick(is_swapped=is_swapped))
 
     # Act
-    order = ("cut", "p", "second", "z", "inner", "outer")
+    order = ("cut", "p", "second", "z", "inner", "tail", "outer")
     result = _edit(call_tool, stored, *(_build_removal(node) for node in order))
 
     # Assert
@@ -2615,13 +2617,69 @@ def test_an_if_with_a_branch_that_a_node_came_into_and_left_hands_on_nothing(
         stored,
         *(_build_removal(node) for node in ("cut", "p", "second")),
         _build_objective_add_reading("start", "x", start=emptied),
-        *(_build_removal(node) for node in ("x", "z", "inner", "outer")),
+        *(_build_removal(node) for node in ("x", "z", "inner", "tail", "outer")),
     )
 
     # Assert
     assert _read_refusal(result).startswith(
         "the node 'last' would read 'other' as its input where it read 'outer'"
     )
+
+
+def test_a_moved_node_that_the_edit_renames_leaves_the_node_below_what_it_read(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_transit())
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, _build_move("mid", after="last"), _build_rename("mid", "moved"))
+    )
+
+    # Assert
+    assert _read_rewired(answer)["coal"] == (_build_read("moved"), _build_read("cut"))
+
+
+def test_a_rename_reaches_what_a_removed_node_read_for_the_node_that_names_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow(_NAME)
+        .add_step("start", read_objective, 9.0, amount=2.0)
+        .add_step("first", read_objective, Output("start"), amount=2.0)
+        .add_step("aside", read_objective, amount=2.0)
+        .add_step("second", read_objective, Output("first"), amount=2.0)
+        .add_step("last", read_objective, amount=2.0)
+    )
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_removal("first"),
+            _build_rename("start", "renamed"),
+            _build_removal("second"),
+        )
+    )
+
+    # Assert
+    assert _read_rewired(answer)["last"] == (_build_read("second"), _build_read("renamed"))
+
+
+def test_a_read_that_readers_keep_pinned_follows_a_rename(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_transit())
+    add = {**_build_objective_add("new", before="coal"), "readers": "keep"}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, add, _build_rename("mid", "renamed")))
+
+    # Assert
+    assert answer["pinned"] == [{"node": "coal", "read": "input", "to": _build_read("renamed")}]
 
 
 _CHANGE_STEPS = """\
@@ -2838,6 +2896,7 @@ def test_a_copy_put_where_its_read_means_another_value_is_refused_until_the_edit
 
     # Act
     refused = _edit(call_tool, stored, copy)
+    renamed = _edit(call_tool, stored, copy, _build_rename("first-2", "again"))
     beside = _edit(call_tool, stored, copy, update)
 
     # Assert
@@ -2850,5 +2909,8 @@ def test_a_copy_put_where_its_read_means_another_value_is_refused_until_the_edit
             "reads what this place cannot give, and no operation says what it reads instead; "
             "update 'first-2' in the same edit to name what it reads"
         )
+    )
+    assert "'again' would read 'work' as its input where the node that it copies" in _read_text(
+        renamed
     )
     assert "first-2" in str(_read_answer(beside)["form"])
