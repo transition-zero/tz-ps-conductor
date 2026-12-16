@@ -628,7 +628,8 @@ export const useUpdateProject = <TError = ErrorType<Error>,
  * With `cascade=true`, deletes every network and every stored workflow of the
  * project and then the project. The code objects of the workflows stay, because a run
  * of a stored version names the same object. Runs that solved those networks keep
- * their records, and their results answer 409 `results-expired`. A file-backed
+ * their records and read as `is_network_absent`, and their results answer 409
+ * `results-expired`. A file-backed
  * warehouse deletes the records one at a time, so a cascade that fails part way can
  * leave some of them deleted; sending it again finishes the job.
  * @summary Delete a project.
@@ -691,7 +692,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * With `cascade=true`, deletes every network and every stored workflow of the
  * project and then the project. The code objects of the workflows stay, because a run
  * of a stored version names the same object. Runs that solved those networks keep
- * their records, and their results answer 409 `results-expired`. A file-backed
+ * their records and read as `is_network_absent`, and their results answer 409
+ * `results-expired`. A file-backed
  * warehouse deletes the records one at a time, so a cascade that fails part way can
  * leave some of them deleted; sending it again finishes the job.
  * @summary Delete a project.

@@ -865,8 +865,8 @@ export const useUpdateNetwork = <TError = ErrorType<Error>,
 /**
  * Deletes the network and every version of it, and the views it has saved.
  * The name can then be used for a new network. Runs that solved it are kept:
- * `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
- * `results-expired`.
+ * `GET /runs/{id}` still reports them with `is_network_absent` true, and
+ * `GET /runs/{id}/results` answers 409 `results-expired`.
  * @summary Delete a network.
  */
 export const deleteNetwork = async (project: string,
@@ -922,8 +922,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Deletes the network and every version of it, and the views it has saved.
  * The name can then be used for a new network. Runs that solved it are kept:
- * `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
- * `results-expired`.
+ * `GET /runs/{id}` still reports them with `is_network_absent` true, and
+ * `GET /runs/{id}/results` answers 409 `results-expired`.
  * @summary Delete a network.
  */
 export const useDeleteNetwork = <TError = ErrorType<Error>,
