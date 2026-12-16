@@ -2590,11 +2590,29 @@ _REMOVE_SECOND_TEST = {"op": "remove_node", "test": {"loop": "second", "index": 
                     "node": "second",
                     "read": {"test": 0, "field": "value"},
                     "was": _build_read("cut"),
-                    "now": {"$loop_input": {}},
+                    "now": {"$loop_input": {}, "loop": "second"},
                 },
                 *_build_test_reads("second", "first"),
             ],
             id="to-a-loop-that-stood",
+        ),
+        pytest.param(
+            [
+                {
+                    "op": "update_node",
+                    "test": {"loop": "second", "index": 0},
+                    "set": {"value": {"$loop_input": {}}},
+                },
+            ],
+            [
+                {
+                    "node": "second",
+                    "read": {"test": 0, "field": "value"},
+                    "was": _build_read("cut"),
+                    "now": {"$loop_input": {}},
+                },
+            ],
+            id="updated-where-it-stands",
         ),
         pytest.param(
             [
@@ -2640,6 +2658,55 @@ def test_a_test_moved_to_another_loop_reports_the_pass_it_now_reads(
     of_tests = [read for read in answer["rewired"] if isinstance(read["read"], dict)]
     assert [read for read in expected if read not in of_tests] == []
     assert len(of_tests) == len({json.dumps(read) for read in of_tests})
+
+
+def test_two_changes_of_one_read_of_a_test_name_the_loops_they_read(call_tool: CallTool) -> None:
+    # Arrange
+    second = (
+        LoopBody()
+        .add_step("cut", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 3, value=LoopInput())
+    )
+    first = LoopBody().set_finished_when(PassNumber() >= 2, value=LoopInput())
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("first", max_passes=3, body=first)
+        .add_loop_until("second", max_passes=3, body=second)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _REMOVE_SECOND_TEST,
+            {
+                "op": "move_node",
+                "test": {"loop": "first", "index": 0},
+                "position": {"after": "cut"},
+            },
+            {
+                "op": "update_node",
+                "test": {"loop": "second", "index": 0},
+                "set": {"value": _build_read("cut")},
+            },
+            {"op": "remove_node", "id": "first"},
+        )
+    )
+
+    # Assert
+    of_value = [
+        (read["was"], read["now"])
+        for read in answer["rewired"]
+        if read["read"] == {"test": 0, "field": "value"}
+    ]
+    assert sorted(of_value, key=json.dumps) == [
+        ({"$loop_input": {}, "loop": "first"}, _build_read("cut")),
+        ({"$loop_input": {}, "loop": "second"}, _build_read("cut")),
+    ]
 
 
 def test_a_test_moved_away_and_back_reports_nothing(call_tool: CallTool) -> None:

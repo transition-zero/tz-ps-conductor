@@ -411,7 +411,9 @@ read, was, now}`, where `read` names the slot (`"input"`, `{"keyword": "limit"}`
 where no node and no input supplies the read. `$param` and `$loop_input` name no function and
 no loop, so where both ends would be written alike, each also holds `function` or `loop`: a
 step moved from one loop to another reads `{"$loop_input": {}, "loop": "a"}` and then
-`{"$loop_input": {}, "loop": "b"}`. A read that a node gains or loses, such as a call's
+`{"$loop_input": {}, "loop": "b"}`. A test that moves into a loop that held another is
+compared with that test and with itself, so one of its fields can have two entries, and the
+ends of both hold `loop` too. A read that a node gains or loses, such as a call's
 argument set for the first time, is reported too. A pin is reported in `pinned`, a list of
 `{node, read, to}`, when the stored workflow writes it out. An agent that did not mean a
 rewire reads it there and restores the version.

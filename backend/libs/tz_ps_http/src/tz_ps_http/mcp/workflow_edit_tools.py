@@ -79,8 +79,9 @@ class WorkflowEditWrite(WorkflowWrite):
     them. ``rewired`` holds each read that changed, as ``{node, read, was, now}``, with
     ``function`` in place of ``node`` for a function's result. Null is an end that no node and
     no input supplies. An end holds ``loop`` or ``function`` beside the read where both ends
-    read the same otherwise. ``pinned`` holds each input the edit wrote out, as ``{node, read,
-    to}``."""
+    read the same otherwise, and where two entries name one read of a test: a moved test is
+    compared with the test it replaced and with itself. ``pinned`` holds each input the edit
+    wrote out, as ``{node, read, to}``."""
 
     ids: NotRequired[list[str | dict[str, Any]]]
     rewired: NotRequired[list[dict[str, Any]]]
@@ -158,6 +159,7 @@ def _is_of_a_test(operation: OperationEntry) -> bool:
 
 
 def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
+    reported = Counter((read.owner, read.slot) for read in edited.rewired)
     return {
         "ids": [
             {"loop": given.loop_id, "index": given.index}
@@ -169,7 +171,7 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
             {
                 "function" if read.slot.field is SlotField.RESULT else "node": read.owner,
                 "read": _build_slot(read.slot),
-                **_build_ends(read.was, read.now),
+                **_build_ends(read.was, read.now, is_alone=reported[read.owner, read.slot] == 1),
             }
             for read in edited.rewired
         ],
@@ -184,11 +186,11 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
     }
 
 
-def _build_ends(was: Source | None, now: Source | None) -> dict[str, JsonValue]:
+def _build_ends(was: Source | None, now: Source | None, *, is_alone: bool) -> dict[str, JsonValue]:
     """``$loop_input`` and ``$param`` name no loop and no function, so two ends that the form
-    writes alike say which they mean."""
+    writes alike say which they mean, and so do the ends of two changes of one read."""
     ends = {"was": _build_read(was), "now": _build_read(now)}
-    if was is None or now is None or ends["was"] != ends["now"]:
+    if is_alone and (was is None or now is None or ends["was"] != ends["now"]):
         return ends
     return {"was": _build_scoped_read(was), "now": _build_scoped_read(now)}
 
@@ -205,7 +207,9 @@ def _build_read(source: Source | PlainValue | None) -> JsonValue:
             )
 
 
-def _build_scoped_read(source: Source) -> JsonValue:
+def _build_scoped_read(source: Source | None) -> JsonValue:
+    if source is None:
+        return None
     held = cast("dict[str, JsonValue]", _build_read(source))
     scope = {"loop": source.loop_id, "function": source.function_name}
     return held | {name: value for name, value in scope.items() if value is not None}
