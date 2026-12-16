@@ -29,6 +29,7 @@ from tz_ps_workflow import (
     LoopInput,
     Output,
     PassNumber,
+    Previous,
     ProjectWorkflows,
     StoredWorkflow,
     Var,
@@ -3517,6 +3518,76 @@ def test_a_node_that_moved_past_a_test_still_hands_on_its_input_when_it_leaves(
     assert answer["pinned"] == [{"node": "raise", "read": "input", "to": loop_input}]
 
 
+def _build_loop_of(*nodes: str) -> Workflow:
+    """The loop ``settle`` holds the nodes in order, with its test at ``"test"``. ``gone``
+    names the loop's input and ``x`` names ``w``; every other node reads by position."""
+    named: dict[str, list[object]] = {"gone": [LoopInput()], "x": [Output("w")]}
+    body = LoopBody()
+    for node in nodes:
+        if node == "test":
+            body = body.set_finished_when(PassNumber() >= 2, value=LoopInput())
+            continue
+        read = named.get(node, [])
+        body = body.add_step(node, set_marginal_cost, *read, generator="gas", cost_per_mwh=1.0)
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=body)
+    )
+
+
+@pytest.mark.parametrize(
+    ("nodes", "removed", "moved", "reader", "expected"),
+    [
+        pytest.param(
+            ["cut", "shift", "test", "gone", "below"],
+            "gone",
+            "shift",
+            "below",
+            {"$loop_input": {}},
+            id="the-bridge-below",
+        ),
+        pytest.param(
+            ["cut", "gone", "shift", "test", "below"],
+            "gone",
+            "shift",
+            "shift",
+            {"$loop_input": {}},
+            id="the-bridge-of-the-moved-node",
+        ),
+        pytest.param(
+            ["w", "v", "x", "a", "test", "b"],
+            "x",
+            "a",
+            "a",
+            _build_read("w"),
+            id="the-bridge-of-the-moved-node-to-a-node",
+        ),
+    ],
+)
+@pytest.mark.parametrize("readers", ["follow", "keep"])
+def test_a_node_that_moves_past_a_test_alone_leaves_what_a_removal_left(
+    call_tool: CallTool,
+    nodes: list[str],
+    removed: str,
+    moved: str,
+    reader: str,
+    expected: dict[str, Any],
+    readers: str,
+) -> None:
+    # Arrange
+    stored = _store(_build_loop_of(*nodes))
+    move = {**_build_move(moved, before=nodes[-1]), "readers": readers}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, _build_removal(removed), move))
+
+    # Assert
+    assert _get_node(_get_settle_body(answer), reader)["input"] == expected
+    assert {"node": reader, "read": "input", "to": expected} in answer["pinned"]
+
+
 def _build_two_loops() -> Workflow:
     """Both loops stop with what their own pass received, at their own limit of passes."""
     first = LoopBody().set_finished_when(PassNumber() >= 2, value=LoopInput())
@@ -3709,6 +3780,58 @@ def test_two_changes_of_one_read_of_a_test_name_the_loops_they_read(call_tool: C
         ({"$loop_input": {}, "loop": "first"}, _build_read("cut")),
         ({"$loop_input": {}, "loop": "second"}, _build_read("cut")),
     ]
+
+
+def test_a_test_that_moves_with_the_step_it_reads_before_reports_the_loop_it_now_reads(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    measure = Output("measure")
+    source = (
+        LoopBody()
+        .add_step("measure", calculate, LoopInput(), expression=WIND_MW)
+        .set_finished_when(measure < Previous(measure), value=LoopInput())
+        .add_step("cut", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=1.0)
+    )
+    target = (
+        LoopBody()
+        .add_step("trim", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=2.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("source", max_passes=3, body=source)
+        .add_loop_until("target", max_passes=3, body=target)
+    )
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {
+                **_build_move("measure", start={"frame": "target", "branch": "body"}),
+                "readers": "keep",
+            },
+            {
+                "op": "move_node",
+                "test": {"loop": "source", "index": 0},
+                "position": {"end": {"frame": "target", "branch": "body"}},
+            },
+            _build_moved_test("target", "source"),
+        )
+    )
+
+    # Assert
+    previous = {"$previous": _build_read("measure")}
+    assert {
+        "node": "target",
+        "read": {"test": 0, "field": "condition"},
+        "was": previous | {"loop": "source"},
+        "now": previous | {"loop": "target"},
+    } in answer["rewired"]
 
 
 def test_a_test_moved_away_and_back_reports_nothing(call_tool: CallTool) -> None:

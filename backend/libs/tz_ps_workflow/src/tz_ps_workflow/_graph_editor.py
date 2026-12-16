@@ -435,15 +435,20 @@ class GraphEditor:
             )
         place = get_place(self.graph, operation.step_id)
         self.notes.named |= moved
-        taken = self._find_flow_to_hand_on(step, place)
+        before, taken = self.graph, self._find_flow_to_hand_on(step, place)
         own_reads = self._list_reads_from_above(step.step_id)
         handed = self._read_bridge_sources(moved)
         self._set_items(place, self._list_items_without(place))
         target = get_position_place(self.graph, operation.position)
-        if _has_same_neighbours(read_blocks(self.graph)[place.block], place, target):
+        if target == place:
+            self.graph = before
             if operation.readers is Readers.FOLLOW:
-                self._set_bridges_to(step.step_id, target)
+                self._set_bridges_to(step.step_id, replace(place, index=place.index + 1))
+        elif _has_same_neighbours(read_blocks(self.graph)[place.block], place, target):
+            # Only tests lie between the two places, so the node keeps its place in the chain
+            # and every bridge stays as it is.
             self._set_at(step, target)
+            return
         else:
             self.notes.left.add(step.step_id)
             self._set_bridges_below(step.step_id, taken, place)

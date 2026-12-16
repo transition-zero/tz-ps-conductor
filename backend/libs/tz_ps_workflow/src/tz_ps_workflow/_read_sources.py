@@ -48,10 +48,10 @@ class Scope:
 
 @dataclass(frozen=True)
 class Source:
-    """``loop_id`` names the loop whose pass supplies a loop input, an item or a pass number,
-    and ``function_name`` the function whose parameter a ``Var`` reads, because the reference
-    itself names neither. A ``Var`` with no ``function_name`` reads an input of the
-    workflow."""
+    """``loop_id`` names the loop whose pass supplies a loop input, an item, a pass number or a
+    previous value, and ``function_name`` the function whose parameter a ``Var`` reads, because
+    the reference itself names neither. A ``Var`` with no ``function_name`` reads an input of
+    the workflow."""
 
     reference: Reference | PassRead
     loop_id: str | None = None
@@ -107,7 +107,7 @@ def build_sources(graph: WorkflowGraph) -> Sources:
 
 def build_source(reference: Reference | PassRead, scope: Scope) -> Source:
     match reference:
-        case LoopInput() | LoopItem() | PassNumber():
+        case LoopInput() | LoopItem() | PassNumber() | Previous():
             return Source(reference, loop_id=scope.loop_id)
         case Var():
             return Source(reference, function_name=scope.function_name)
