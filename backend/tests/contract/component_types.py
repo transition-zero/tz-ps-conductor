@@ -46,6 +46,7 @@ def test_a_global_constraint_sense_answers_its_three_comparators_and_a_free_fiel
         ("generators", "control", ["PQ", "PV", "Slack"]),
         ("storage_units", "control", ["PQ", "PV", "Slack"]),
         ("transformers", "model", ["t", "pi"]),
+        ("line_types", "mounting", ["ol", "cs"]),
     ],
 )
 def test_a_field_with_a_fixed_set_of_values_answers_them_as_its_choices(

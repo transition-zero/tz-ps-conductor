@@ -2285,6 +2285,10 @@ component_types = (
                 required=False,
                 default_rank=6,
                 group=ParameterGroup.BASICS,
+                allowed_values=(
+                    SolveOptionChoice(value="ol"),
+                    SolveOptionChoice(value="cs"),
+                ),
             ),
             ParameterType(
                 name="references",
