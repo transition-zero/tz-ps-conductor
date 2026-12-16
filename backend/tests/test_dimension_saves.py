@@ -69,6 +69,62 @@ def test_save_network_refuses_a_member_whose_label_the_network_no_longer_holds()
     assert project.list_networks() == []
 
 
+def _build_network_with_unchecked_scenarios(weights: tuple[float, ...], *keys: str) -> Network:
+    network = _build_network()
+    # Assigned to the model, so the setter that checks the dimensions never runs.
+    network.model.dimensions = (
+        NetworkDimension(
+            name="scenario",
+            labels=tuple(DimensionLabel(key=key, name=key.title()) for key in keys),
+            data={"weight": weights},
+        ),
+    )
+    return network
+
+
+_UNCHECKED_SCENARIOS = pytest.mark.parametrize(
+    ("weights", "keys", "refusal"),
+    [
+        pytest.param((0.4, 0.5), ("low", "high"), "they sum to 0.9", id="weights"),
+        pytest.param((0.4, 0.6), ("low", "High Case"), "the key 'High Case'", id="label-key"),
+    ],
+)
+
+
+@_UNCHECKED_SCENARIOS
+def test_save_network_refuses_dimensions_that_break_a_rule(
+    weights: tuple[float, ...], keys: tuple[str, ...], refusal: str
+) -> None:
+    project = _build_project()
+    network = _build_network_with_unchecked_scenarios(weights, *keys)
+
+    with pytest.raises(InvalidDimensionsError, match=refusal):
+        project.save_network(network, title="save")
+    assert project.list_networks() == []
+
+
+@_UNCHECKED_SCENARIOS
+def test_save_network_version_refuses_dimensions_that_break_a_rule(
+    weights: tuple[float, ...], keys: tuple[str, ...], refusal: str
+) -> None:
+    project = _build_project()
+    network = _build_network_with_unchecked_scenarios(weights, *keys)
+
+    with pytest.raises(InvalidDimensionsError, match=refusal):
+        project.save_network_version(network, title="save")
+    assert project.list_networks() == []
+
+
+def test_save_network_checks_no_reference_of_a_network_it_saves() -> None:
+    project = _build_project()
+    network = _build_network("low", "high")
+    network.add_component(models.Generator(name="wind", bus="nowhere"))
+
+    project.save_network(network, title="save")
+
+    assert [record.key.name for record in project.list_network_records()] == ["n"]
+
+
 def test_save_network_as_refuses_more_labels_than_the_limit() -> None:
     project = _build_project(max_labels=1)
 
