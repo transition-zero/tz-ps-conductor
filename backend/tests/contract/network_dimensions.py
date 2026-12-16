@@ -22,8 +22,9 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tz_ps_conductor import Project, dimension_edits
+from tz_ps_conductor import Project, dependencies, dimension_edits
 from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.dimension_limits import DimensionLimits
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -971,6 +972,97 @@ def test_more_labels_than_the_server_takes_are_refused_before_any_key_is_made(
     # Assert
     _assert_problem(written, httpx2.codes.UNPROCESSABLE_ENTITY, "too-many-labels")
     assert [problem["location"] for problem in checked.json()["problems"]] == ["scenario.labels"]
+
+
+def test_a_stale_if_match_wins_over_more_labels_than_the_server_takes_and_makes_no_key(
+    local_network: _Network, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse_to_build(*_: object) -> list[str]:
+        raise AssertionError("a key was made for a write that names a stale version")
+
+    stale = local_network.version_id
+    _expect_ok(local_network.client.patch(local_network.path, json={"description": "changed"}))
+    monkeypatch.setattr(dimension_edits, "build_label_keys", refuse_to_build)
+    labels = [{"name": "x" + "." * index} for index in range(_LIMIT + 1)]
+    few = [{"name": "x"}, {"name": "y"}]
+
+    # Act
+    over_limit = local_network.write_dimensions(
+        [_build_scenarios(*labels, weights=[1.0, *([0.0] * _LIMIT)])], if_match=stale
+    )
+    within_limit = local_network.write_dimensions(
+        [_build_scenarios(*few, weights=[0.5, 0.5])], if_match=stale
+    )
+
+    # Assert
+    _assert_problem(over_limit, httpx2.codes.PRECONDITION_FAILED, "precondition-failed")
+    _assert_problem(within_limit, httpx2.codes.PRECONDITION_FAILED, "precondition-failed")
+
+
+def test_a_network_above_a_lowered_limit_answers_412_when_stale_and_422_when_current(
+    local_network: _Network, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    medium = {"key": "medium", "name": "Medium gas price"}
+    stale = local_network.write_dimensions(
+        [_build_scenarios(_LOW, medium, _HIGH, weights=[0.3, 0.3, 0.4])]
+    ).json()["version_id"]
+    _expect_ok(local_network.client.patch(local_network.path, json={"description": "changed"}))
+    monkeypatch.setattr(dependencies, "_dimension_limits", DimensionLimits(max_labels=1))
+    smaller = _build_scenarios(_LOW, _HIGH, weights=[0.4, 0.6])
+    removed = {"scenario": ["medium"]}
+
+    # Act
+    from_stale = local_network.write_dimensions([smaller], removed_labels=removed, if_match=stale)
+    from_current = local_network.write_dimensions([smaller], removed_labels=removed)
+
+    # Assert
+    _assert_problem(from_stale, httpx2.codes.PRECONDITION_FAILED, "precondition-failed")
+    problem = _assert_problem(from_current, httpx2.codes.UNPROCESSABLE_ENTITY, "too-many-labels")
+    assert problem["errors"] == [
+        {
+            "location": "scenario.labels",
+            "message": "the dimension has 2 labels, and a save takes 1 at most",
+        }
+    ]
+
+
+class _CountedCoordinates(tuple[tuple[str, str], ...]):
+    reads = 0
+
+    def __contains__(self, coordinate: object) -> bool:
+        type(self).reads += 1
+        return super().__contains__(coordinate)
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        type(self).reads += 1
+        return super().__iter__()
+
+
+def test_a_check_reads_each_member_once_however_many_labels_are_removed(
+    local_network: _Network, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _expect_ok(local_network.write_dimensions([_LOW_AND_HIGH]))
+    _set_members_through_the_library(local_network)
+    list_members = dimension_edits.list_members
+
+    def list_counted_members(*arguments: Any) -> list[Any]:
+        return [
+            (component, name, _CountedCoordinates(coordinates))
+            for component, name, coordinates in list_members(*arguments)
+        ]
+
+    monkeypatch.setattr(dimension_edits, "list_members", list_counted_members)
+    monkeypatch.setattr(_CountedCoordinates, "reads", 0)
+
+    # Act
+    response = local_network.check_dimensions([], removed_labels={"scenario": ["high", "low"]})
+
+    # Assert
+    assert [removed["member_count"] for removed in response.json()["removed_labels"]] == [1, 2]
+    assert _CountedCoordinates.reads == 3
 
 
 def test_many_labels_whose_names_give_one_key_take_distinct_keys(roomy_client: TestClient) -> None:

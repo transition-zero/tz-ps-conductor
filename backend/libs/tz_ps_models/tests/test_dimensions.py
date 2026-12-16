@@ -12,7 +12,6 @@ from tz_ps_models.dimensions import (
     DimensionRole,
     DimensionType,
     NetworkDimension,
-    build_label_key,
     build_label_keys,
 )
 from tz_ps_models.errors import InvalidDimensionsError, InvalidNetworkValuesError
@@ -591,29 +590,29 @@ class TestALabelKeyBuiltFromItsName:
     def test_the_key_is_the_name_in_lower_case_with_a_dash_for_each_other_run(
         self, name: str, key: str
     ) -> None:
-        assert build_label_key(name, taken=()) == key
+        assert build_label_keys([name], ())[0] == key
 
     def test_a_key_another_label_holds_takes_the_next_free_number(self) -> None:
-        assert build_label_key("High", taken=("high",)) == "high-2"
-        assert build_label_key("High", taken=("high", "high-2")) == "high-3"
+        assert build_label_keys(["High"], ("high",))[0] == "high-2"
+        assert build_label_keys(["High"], ("high", "high-2"))[0] == "high-3"
 
     @pytest.mark.parametrize("name", ["", "   ", "???", "É"])
     def test_a_name_that_leaves_no_key_takes_a_number_alone(self, name: str) -> None:
-        assert build_label_key(name, taken=()) == "1"
-        assert build_label_key(name, taken=("1",)) == "2"
+        assert build_label_keys([name], ())[0] == "1"
+        assert build_label_keys([name], ("1",))[0] == "2"
 
     def test_a_long_name_is_cut_to_40_characters(self) -> None:
-        assert build_label_key("a" * 60, taken=()) == "a" * 40
+        assert build_label_keys(["a" * 60], ())[0] == "a" * 40
 
     def test_a_long_name_is_cut_before_its_number_so_the_key_stays_inside_40(self) -> None:
         # Act
-        key = build_label_key("a" * 60, taken=("a" * 40,))
+        key = build_label_keys(["a" * 60], ("a" * 40,))[0]
 
         # Assert
         assert key == "a" * 38 + "-2"
 
     def test_a_cut_that_ends_on_a_dash_drops_the_dash(self) -> None:
-        assert build_label_key("a" * 39 + " b", taken=()) == "a" * 39
+        assert build_label_keys(["a" * 39 + " b"], ())[0] == "a" * 39
 
     def test_every_built_key_passes_the_key_rule(self) -> None:
         # Arrange
@@ -621,7 +620,7 @@ class TestALabelKeyBuiltFromItsName:
         names = ["Low", "low", "LOW", "", "?", "x" * 80, "x" * 80]
         keys: list[str] = []
         for name in names:
-            keys.append(build_label_key(name, taken=keys))
+            keys.extend(build_label_keys([name], keys))
         network = _build_network()
         count = len(keys)
 
@@ -679,3 +678,21 @@ class TestKeysBuiltForManyLabels:
         # Assert
         assert keys == [f"x-{number}" for number in range(1001, 2001)]
         assert taken.lookups <= 3 * 2000
+
+    def test_names_that_share_a_cut_key_do_not_each_count_up_from_the_first(self) -> None:
+        # Arrange
+        tails = "abcdefghijklmnopqrstuvwxyz0123456789"
+        names = ["a" * 38 + first + second for first in tails for second in tails][:1000]
+        taken = _CountedKeys()
+        taken.update(names)
+        for number in range(2, 1000):
+            suffix = f"-{number}"
+            taken.add("a" * (40 - len(suffix)) + suffix)
+
+        # Act
+        keys = build_label_keys(names, taken)
+
+        # Assert
+        assert len({*keys, *taken}) == len(keys) + len(taken)
+        assert all(len(key) <= 40 for key in keys)
+        assert taken.lookups <= 20 * len(names)

@@ -2046,29 +2046,34 @@ class Project:
         made from its name. The dimensions already held write nothing and answer the
         current version, even to a stale ``expected_version_id``.
 
-        Raises TooManyLabelsError, before any key is made, for a dimension the edit grows
-        past the label limit. A stale ``expected_version_id`` then raises
-        VersionConflictError before the rest of the edit is checked. Raises
-        InvalidLabelRemovalError for a label the network holds that the
-        edit leaves out without naming it, and for one it names and also sends; then what
-        ``update_dimensions`` raises. Nothing is written when it raises.
+        A stale ``expected_version_id`` raises VersionConflictError before the edit is
+        checked. Raises TooManyLabelsError, before any key is made, for a dimension the
+        edit grows past the label limit. Raises InvalidLabelRemovalError for a label the
+        network holds that the edit leaves out without naming it, and for one it names and
+        also sends; then what ``update_dimensions`` raises. Nothing is written when it raises.
         """
         network = self.get_network(name)
         current = network.version_info
         assert current is not None
+        refused = list_removal_problems(network.dimensions, edit)
+        # A label with no key is new, so only an edit that gives every key can leave the
+        # dimensions as they are, and building that one makes no key.
+        if (
+            not refused
+            and edit.has_every_key
+            and build_dimensions(network.dimensions, edit) == network.dimensions
+        ):
+            return current
+        if expected_version_id is not None and expected_version_id != current.version_id:
+            raise VersionConflictError(
+                NetworkKey(project=self.name, name=name), expected_version_id, current.version_id
+            )
         over_limit = self._projects.dimension_limits.list_label_count_problems(
             list_grown_label_counts(network.dimensions, edit)
         )
         if over_limit:
             raise TooManyLabelsError(over_limit)
         dimensions = build_dimensions(network.dimensions, edit)
-        refused = list_removal_problems(network.dimensions, edit)
-        if not refused and dimensions == network.dimensions:
-            return current
-        if expected_version_id is not None and expected_version_id != current.version_id:
-            raise VersionConflictError(
-                NetworkKey(project=self.name, name=name), expected_version_id, current.version_id
-            )
         if refused:
             raise InvalidLabelRemovalError(refused)
         for component, member, _ in list_members(network.model, edit.removed_labels):

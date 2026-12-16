@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -44,6 +45,12 @@ class DimensionsEdit:
 
     dimensions: tuple[DimensionEdit, ...]
     removed_labels: frozenset[Coordinate] = frozenset()
+
+    @property
+    def has_every_key(self) -> bool:
+        return all(
+            label.key is not None for dimension in self.dimensions for label in dimension.labels
+        )
 
 
 class RemovedLabel(NamedTuple):
@@ -102,12 +109,13 @@ def list_removal_problems(
 ) -> list[LabelRemovalProblem]:
     """A label sent with no key is new, so the keys the edit sends are all it keeps."""
     removed = edit.removed_labels
-    kept = [
+    # A dict for its order: the problems of the labels also sent come in the order sent.
+    kept = dict.fromkeys(
         (sent.name, label.key)
         for sent in edit.dimensions
         for label in sent.labels
         if label.key is not None
-    ]
+    )
     problems = [
         LabelRemovalProblem(
             dimension,
@@ -132,11 +140,13 @@ def list_removal_problems(
 
 
 def list_removed_labels(model: NetworkModel, edit: DimensionsEdit) -> list[RemovedLabel]:
-    members = list_members(model, edit.removed_labels)
+    counts = Counter(
+        coordinate
+        for _, _, coordinates in list_members(model, edit.removed_labels)
+        for coordinate in coordinates
+    )
     return [
-        RemovedLabel(
-            dimension, key, sum((dimension, key) in coordinates for _, _, coordinates in members)
-        )
+        RemovedLabel(dimension, key, counts[dimension, key])
         for dimension, key in _list_coordinates(model.dimensions)
         if (dimension, key) in edit.removed_labels
     ]

@@ -7124,8 +7124,7 @@ paths:
             (`/problems/precondition-failed`), or another request changed it while
             this one was being written. A write with a stale `If-Match` that would
             also be refused answers this, so the client reads the network again
-            first; one that grows a dimension past the label limit answers `422`.
-            The dimensions the network already holds are not refused, even with a
+            first. The dimensions the network already holds are not refused, even with a
             stale `If-Match`: they answer `200` with the current version.
           content:
             application/problem+json:
