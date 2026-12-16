@@ -5,6 +5,7 @@ import {
 	type SavedView,
 	sameName,
 } from "@/features/components/use-saved-views";
+import { FloatingField } from "@/features/forms/floating-field";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -14,7 +15,6 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 
 export interface SaveViewNaming {
 	// The view being renamed, as it was when the dialog opened, or none for a new one.
@@ -118,10 +118,28 @@ function SaveViewForm({
 			</DialogHeader>
 			<form.Field name="name">
 				{(field) => (
-					<div className="grid gap-1.5">
-						<Label htmlFor={id}>{t`Name`}</Label>
+					<FloatingField
+						htmlFor={id}
+						label={t`Name`}
+						invalid={replacing !== undefined || refused !== undefined}
+						below={
+							(replacing !== undefined || refused !== undefined) && (
+								<p
+									key={asked}
+									id={error}
+									role="alert"
+									className="text-xs text-destructive"
+								>
+									{refused !== undefined
+										? t`${refused} is a name the View menu already uses.`
+										: t`A view named ${taken} already exists.`}
+								</p>
+							)
+						}
+					>
 						<Input
 							id={id}
+							className="h-11.5 rounded-lg px-3"
 							required
 							maxLength={80}
 							value={field.state.value}
@@ -138,19 +156,7 @@ function SaveViewForm({
 								field.handleChange(event.target.value);
 							}}
 						/>
-						{(replacing !== undefined || refused !== undefined) && (
-							<p
-								key={asked}
-								id={error}
-								role="alert"
-								className="text-xs text-destructive"
-							>
-								{refused !== undefined
-									? t`${refused} is a name the View menu already uses.`
-									: t`A view named ${taken} already exists.`}
-							</p>
-						)}
-					</div>
+					</FloatingField>
 				)}
 			</form.Field>
 			<form.Subscribe selector={(state) => unchanged(state.values.name)}>
