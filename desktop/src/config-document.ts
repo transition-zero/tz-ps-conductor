@@ -245,6 +245,13 @@ export function readOwnedSettings(document: ConfigDocument): OwnedSettings {
 	const settings: Record<string, unknown> = {};
 	for (const key of OWNED_KEYS) {
 		const value = readAt(document, key.split("."));
+		if (
+			(key === "mcp.enabled" || key === "mcp.allow_deletes") &&
+			value === null
+		) {
+			settings[key] = null;
+			continue;
+		}
 		settings[key] =
 			value === null && STRICT_BOOLEANS.has(key)
 				? null

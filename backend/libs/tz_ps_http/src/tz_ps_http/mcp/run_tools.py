@@ -8,16 +8,18 @@ from typing import Annotated, Any, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from mcp.types import CallToolResult, ToolAnnotations
+from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_datawarehouse import RunFilter
 from tz_ps_models import (
     ExtendedFloat,
     Framework,
     JobAttempt,
+    NetworkRef,
     RunLogLine,
     RunView,
     VersionId,
+    VersionInfo,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_runner import Runner, RunNetworks
@@ -31,17 +33,22 @@ from tz_ps_conductor import (
 from tz_ps_conductor.dependencies import get_runner
 from tz_ps_http.mcp.errors import LogAttemptNotFoundError, NoRoomForLogError
 from tz_ps_http.mcp.tool_support import (
+    CANCELS,
     CREATES,
     MAX_FOLLOW_UP_SECONDS,
     READ_ONLY,
     ResponseCap,
     build_result,
+    build_version_name,
     calculate_next_offset,
     calculate_response_bytes,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     read_until_ended,
     read_within,
 )
+
+_Histories = dict[tuple[str, str], list[VersionInfo]]
 
 MAX_LOG_LINES = 200
 MAX_LOG_BYTES = 32 * 1024
@@ -49,9 +56,6 @@ MAX_RUN_PAGE = 100
 MAX_DETAIL_CHARACTERS = 4_000
 """How much of a failure's or a warning's detail a run answers; the log holds the rest."""
 _Tool = TypeVar("_Tool", bound=Callable[..., Any])
-_CANCELS = ToolAnnotations(
-    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
-)
 
 
 class RunWarningEntry(TypedDict):
@@ -66,8 +70,14 @@ class RunState(TypedDict):
     project: str | None
     network: str | None
     input_version_id: str | None
+    input_version_number: int | None
+    input_version_title: str | None
+    input_version_number_is_shared: bool | None
     is_network_absent: bool
     output_version_id: str | None
+    output_version_number: int | None
+    output_version_title: str | None
+    output_version_number_is_shared: bool | None
     failure_reason: str | None
     error: str | None
     warnings: list[RunWarningEntry]
@@ -247,8 +257,10 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
             total = runner.read_run_count(kept)
             networks = runner.read_run_networks([view.run for view in views])
 
+        histories: _Histories = {}
+
         def build_page(count: int) -> RunPage:
-            runs = [_build_run_state(view, networks) for view in views[:count]]
+            runs = [_build_run_state(view, networks, histories) for view in views[:count]]
             return {
                 "total": total,
                 "offset": offset,
@@ -259,7 +271,7 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             return cap.build_result_within_cap(build_page, len(views))
 
-    @server.tool(annotations=_CANCELS)
+    @server.tool(annotations=CANCELS)
     def cancel_run(run_id: str) -> FollowedRun:
         """Stop a run that has not ended. A run that succeeded, failed or began to write
         its results is refused; one already cancelled is answered as it is."""
@@ -274,16 +286,27 @@ def _build_followed_run(
 ) -> FollowedRun:
     held = view or runner.get_run_view(run_id)
     networks = runner.read_run_networks([held.run])
-    state = _build_run_state(held, networks)
+    state = _build_run_state(held, networks, {})
     return {**state, "writes": _find_writes(held, networks), "log": log}
 
 
-def _build_run_state(view: RunView, networks: RunNetworks) -> RunState:
+def _build_run_state(view: RunView, networks: RunNetworks, histories: _Histories) -> RunState:
+    """``histories`` holds the versions of each network read so far, so a page of runs
+    lists a network's versions one time."""
     run, attempt = view.run, view.latest_attempt
     outcome = attempt.outcome
     failure = outcome if outcome is not None and outcome.is_failure else None
     reason = None if failure is None or failure.failure_reason is None else failure.failure_reason
     network = networks.find_current_reference(run)
+    history = _list_history(network, histories)
+    read = build_version_name(
+        history,
+        None if network is None else network.version_id,
+        lambda info: info.created_at <= run.created_at,
+    )
+    written = build_version_name(
+        history, run.output_version_id, lambda info: info.authoring_run_id == run.run_id
+    )
     now = attempt.finished_at or datetime.now(run.created_at.tzinfo)
     return {
         "run_id": run.run_id,
@@ -292,8 +315,14 @@ def _build_run_state(view: RunView, networks: RunNetworks) -> RunState:
         "project": None if network is None else network.project,
         "network": None if network is None else network.name,
         "input_version_id": None if network is None else _as_text(network.version_id),
+        "input_version_number": read.number,
+        "input_version_title": read.title,
+        "input_version_number_is_shared": read.number_is_shared,
         "is_network_absent": networks.is_network_absent(run),
         "output_version_id": _as_text(run.output_version_id),
+        "output_version_number": written.number,
+        "output_version_title": written.title,
+        "output_version_number_is_shared": written.number_is_shared,
         "failure_reason": None if reason is None else reason.value,
         "error": None
         if failure is None
@@ -312,6 +341,15 @@ def _build_run_state(view: RunView, networks: RunNetworks) -> RunState:
         else (now - attempt.started_at).total_seconds(),
         "solve_params": dict(run.solve_params),
     }
+
+
+def _list_history(network: NetworkRef | None, histories: _Histories) -> list[VersionInfo]:
+    if network is None:
+        return []
+    key = (network.project, network.name)
+    if key not in histories:
+        histories[key] = list_versions_if_held(*key)
+    return histories[key]
 
 
 def _find_writes(view: RunView, networks: RunNetworks) -> str | None:

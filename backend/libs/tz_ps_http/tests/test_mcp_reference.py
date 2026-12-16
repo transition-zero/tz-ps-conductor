@@ -3,18 +3,23 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 from mcp import Client, MCPError
-from mcp.types import TextContent, TextResourceContents
+from mcp.types import Implementation, TextContent, TextResourceContents
 from tz_ps_http.app import build_app
+from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_http.mcp import server as mcp_server
 from tz_ps_models import Framework, FrameworkGuide
 from tz_ps_runner import Runner
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_runner
+from tz_ps_conductor.release import Release, ReleaseChannel
 
 Ask = Callable[[Callable[[Client], Awaitable[Any]]], Any]
 
@@ -285,6 +290,40 @@ def test_the_instructions_send_the_client_to_the_resources_and_hold_no_framework
     assert "conductor://frameworks/<framework>/component-types" in instructions
     assert "conductor://frameworks/<framework>/guide" in instructions
     assert not [note for note in _list_every_note(Framework.get("PyPSA")) if note in instructions]
+
+
+@pytest.mark.parametrize("allows_deletes", [False, True])
+def test_the_instructions_name_every_tool(mcp_settings: McpSettings, allows_deletes: bool) -> None:
+    # Arrange
+    settings = replace(mcp_settings, chart_view="<!doctype html>", allows_deletes=allows_deletes)
+
+    async def read() -> tuple[str, list[str]]:
+        async with Client(build_mcp_server(settings)) as client:
+            tools = (await client.list_tools()).tools
+            return client.instructions or "", [tool.name for tool in tools]
+
+    # Act
+    instructions, tools = anyio.run(read)
+
+    # Assert
+    assert [tool for tool in tools if not re.search(rf"\b{tool}\b", instructions)] == []
+
+
+def test_the_server_gives_the_version_of_conductor(
+    ask_mcp: Ask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(mcp_server, "get_release", lambda: Release("1.4.2", ReleaseChannel.STABLE))
+
+    async def read(client: Client) -> Implementation | None:
+        return client.server_info
+
+    # Act
+    server = ask_mcp(read)
+
+    # Assert
+    assert server is not None
+    assert server.version == "1.4.2"
 
 
 def test_no_framework_s_guide_names_a_conductor_tool_prompt_or_resource(ask_mcp: Ask) -> None:

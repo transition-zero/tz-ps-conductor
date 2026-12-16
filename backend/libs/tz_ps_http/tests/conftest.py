@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -16,7 +17,14 @@ from tz_ps_datawarehouse import SolveResult, Warehouse
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
-from tz_ps_models import OBJECTIVE, NetworkKey, ObjectKey, RunAttempt, SeriesIdentity
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkKey,
+    ObjectKey,
+    RunAttempt,
+    SeriesIdentity,
+    VersionInfo,
+)
 from tz_ps_ports import NetworkHandover
 from tz_ps_runner import Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -147,6 +155,36 @@ def ask_mcp(mcp_settings: McpSettings) -> Callable[[Callable[[Client], Awaitable
         return anyio.run(run)
 
     return ask
+
+
+@pytest.fixture
+def list_as_created_again(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Lists the versions of the network named as a PostgreSQL warehouse lists a network
+    deleted and created again under its name: the same version ids, saved later by no run
+    and no import."""
+    listed = Project.list_versions
+
+    def take(network: str) -> None:
+        def list_again(self: Project, name: str, **filters: Any) -> list[VersionInfo]:
+            held = listed(self, name, **filters)
+            if name != network:
+                return held
+            later = datetime.now(UTC) + timedelta(days=1)
+            return [
+                info.model_copy(
+                    update={
+                        "title": "Another network",
+                        "created_at": later,
+                        "authoring_run_id": None,
+                        "authoring_import_id": None,
+                    }
+                )
+                for info in held
+            ]
+
+        monkeypatch.setattr(Project, "list_versions", list_again)
+
+    return take
 
 
 @pytest.fixture

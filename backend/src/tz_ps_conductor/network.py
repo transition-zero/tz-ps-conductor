@@ -1422,6 +1422,7 @@ class Network:
         kept_weightings = build_kept_snapshot_weightings(self._model.snapshot_weightings, kept)
         kept_timesteps = tuple(self._model.timesteps[index] for index in kept)
         # Before the cut, so a warning filter that raises one leaves the network whole.
+        # The copy holds no cut series, which neither search reads.
         preview: NetworkModel = self._model.model_copy(
             update={"timesteps": kept_timesteps, "snapshot_weightings": kept_weightings}
         )
