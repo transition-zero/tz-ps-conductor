@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
+import tz_ps_durable_runner
 from embedded_postgres.postgres_server import PostgresServer
 from tz_ps_testing.postgresql import (
     build_libpq_environment,
+    build_libpq_url,
     build_server_url,
     create_test_database,
+    get_server_program,
     run_embedded_server,
 )
 
@@ -69,3 +73,42 @@ def test_the_server_is_reached_when_the_host_address_names_another_server(
 
     # Assert
     assert url.startswith("postgresql")
+
+
+def test_a_test_database_is_dropped_when_the_stop_before_it_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    def refuse_to_stop() -> None:
+        raise RuntimeError("the runtime did not stop")
+
+    monkeypatch.setattr(tz_ps_durable_runner, "stop_durable_runtime", refuse_to_stop)
+    with run_embedded_server() as server:
+        server_url = build_server_url(server)
+        databases = create_test_database(server_url)
+        next(databases)
+
+        # Act
+        with pytest.raises(RuntimeError, match="did not stop"):
+            next(databases, None)
+
+        # Assert
+        assert _list_test_databases(server_url) == []
+
+
+def _list_test_databases(server_url: str) -> list[str]:
+    result = subprocess.run(
+        [
+            get_server_program("psql"),
+            "--no-psqlrc",
+            "--tuples-only",
+            "--no-align",
+            "--command=SELECT datname FROM pg_database WHERE datname LIKE 'test\\_%'",
+            build_libpq_url(server_url),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=build_libpq_environment(),
+    )
+    return result.stdout.split()

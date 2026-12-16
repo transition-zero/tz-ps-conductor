@@ -23,6 +23,7 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
 )
+from tz_ps_durable_runner import runtime as durable_runtime
 from tz_ps_durable_runner.errors import ImportStepsNotBoundError
 from tz_ps_durable_runner.runtime import (
     IMPORT_QUEUE_NAME,
@@ -43,6 +44,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import StepRecorder, WorkflowRuns
 from tz_ps_testing.dbos_tables import list_dbos_workflow_names
+from tz_ps_testing.postgresql import create_test_database
 
 IMPORT_QUEUE_POLL_SECONDS = 0.1
 
@@ -120,6 +122,31 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
 
     # Assert
     assert list_dbos_workflow_names(postgresql_url) == ["solve_durably"]
+
+
+def test_a_test_database_is_dropped_only_after_the_runtime_on_it_stops(
+    runtime_for: Any,
+    recording_work: WorkFactory,
+    postgresql_server: str,
+    tmp_path: Path,
+) -> None:
+    """A DBOS whose database is dropped under it retries the database for good."""
+    # Arrange
+    database = create_test_database(postgresql_server)
+    storage = StorageConfig(
+        root_path=str(tmp_path),
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=next(database)),
+    )
+    start_durable_runtime(runtime_for(recording_work(), url=build_workflows_url(storage)))
+    try:
+        # Act
+        next(database, None)
+
+        # Assert
+        assert durable_runtime._runtime is None
+    finally:
+        stop_durable_runtime()
 
 
 def test_relaunching_against_a_different_database_is_refused(
