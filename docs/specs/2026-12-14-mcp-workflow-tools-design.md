@@ -555,7 +555,9 @@ the definition of its name, or adds one; a definition that no entry keeps is rem
 - **A parameter that only moves keeps what each call gave it.** Where it no longer takes the
   network first, a call's `input` becomes its argument. A call that read that network by
   position gets it written as the argument, from the node that stood above the call before the
-  operation, and `pinned` reports it. A first node of the function that names no input keeps
+  operation, and `pinned` reports it. Where a later operation puts the parameter first again and
+  the place of the call gives that network, the argument goes and the call reads by position
+  again. A first node of the function that names no input keeps
   its parameter as a node keeps its input below an insert with `readers: "keep"`: the edit
   writes it into the node and `pinned` reports it, or the edit is refused where the node has
   no field to hold it (**new in rung 6, for the owner to confirm**).
@@ -568,8 +570,12 @@ the definition of its name, or adds one; a definition that no entry keeps is rem
 - **A call never starts to give a network that no operation asks for.** Where a new parameter
   takes the network first, each call that does not give it by name needs an operation that sets
   or clears its `input`, after the one that changes the function. An operation that names the
-  call for another field, such as a cost, does not excuse it. Where a later operation moves
-  that parameter down, the call gives it nothing, and the check asks for its argument.
+  call for another field, such as a cost, or sets the function it already calls, does not excuse
+  it. Where a later operation moves that parameter down, the call gives it nothing, and the
+  check asks for its argument. The network is new to a parameter also where the call gave it to
+  its old function, before an operation pointed the call at this one. Until an operation
+  states its input, such a call that moves or goes hands nothing on to the node below it, which
+  then needs an input.
 - **Functions that call each other are refused as that,** at the end of the batch, with the
   calls that close the circle.
 - **`remove_function` is judged in its turn:** no call may use the function when the batch
@@ -605,7 +611,8 @@ committed version is never turned into an error by what follows it.
 - **`rewired` and `pinned`,** as above.
 - **`dropped`:** a list of `{node, parameter, value}`, for each plain value that a call gave a
   parameter that the batch removed, with `value` as the form writes it. `node` is the id the
-  call has now, and `parameter` the name the parameter had when it was removed. It is left out
+  call has now, and `parameter` the name the parameter had before the batch, as in `rewired`, or
+  when it was removed for one that the batch added. It is left out
   when there is none, and gives way to the response cap with `rewired`. **New in rung 6, for
   the owner to confirm.**
 - **`form`:** the form the tool built in memory from the returned `StoredWorkflow`'s graph

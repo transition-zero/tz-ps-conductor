@@ -10,6 +10,7 @@ from typing import TypeAlias, cast
 from tz_ps_workflow._bridges import build_reader_slot
 from tz_ps_workflow._edit_operations import FinishCheckField, FinishCheckId, NodeSlot, SlotField
 from tz_ps_workflow._finish_check_edits import MovedFinishCheck
+from tz_ps_workflow._functions import find_call_input_parameter
 from tz_ps_workflow._graph import CallStep, WorkflowGraph, iterate_graph_steps
 from tz_ps_workflow._graph_blocks import get_function_named
 from tz_ps_workflow._graph_editor import EditNotes, Pin
@@ -77,7 +78,7 @@ def build_read_changes(
     before = build_reads_before(notes.before, after, notes.definitions, names)
     was = before.was
     _validate_every_bridge_is_held(was, now, after, notes)
-    _validate_no_input_taken_unasked(was, now, after, notes)
+    _validate_no_input_taken_unasked(was, now, after, notes, names)
     owners = _Owners.build(notes, names, after)
     changes = _build_changes(was, now, owners)
     _validate_every_change_is_explained(changes, after, notes, unchanged_checks)
@@ -198,7 +199,7 @@ def _build_moved_refusal(
 
 
 def _validate_no_input_taken_unasked(
-    was: Sources, now: Sources, graph: WorkflowGraph, notes: EditNotes
+    was: Sources, now: Sources, graph: WorkflowGraph, notes: EditNotes, names: Names
 ) -> None:
     """Another parameter can take what flows into a call, also into one that an operation names
     for something else."""
@@ -208,7 +209,9 @@ def _validate_no_input_taken_unasked(
         slot = OwnedSlot(step.step_id, NodeSlot(SlotField.INPUT))
         reads = now.get(slot, ())
         is_flowing = is_read_by_position(graph, step) or (slot.owner, slot.slot) in notes.pins
-        if not reads or not is_flowing or reads == was.get(slot):
+        if not reads or not is_flowing:
+            continue
+        if reads == was.get(slot) and _is_same_input_parameter(step, graph, notes, names):
             continue
         function = get_function_named(graph, step.function_name)
         refusal = ReadMovedError(
@@ -218,6 +221,35 @@ def _validate_no_input_taken_unasked(
             f"of {slot.owner!r} in an operation after the one that changes its function"
         )
         raise _locate(refusal, slot)
+
+
+def _is_same_input_parameter(
+    call: CallStep, graph: WorkflowGraph, notes: EditNotes, names: Names
+) -> bool:
+    """Whether the parameter that takes the input of the call now is the one that took it
+    before the edit, in the same function."""
+    if call.step_id in notes.added:
+        return False
+    original = next((was for was, now in names.steps.items() if now == call.step_id), call.step_id)
+    before = next(
+        (step for step in iterate_graph_steps(notes.before) if step.step_id == original), None
+    )
+    function = (
+        None
+        if not isinstance(before, CallStep)
+        else get_function_named(notes.before, before.function_name)
+    )
+    taken = None if function is None else find_call_input_parameter(function)
+    if (
+        function is None
+        or taken is None
+        or names.functions.get(function.name) != call.function_name
+    ):
+        return False
+    taken_now = find_call_input_parameter(get_function_named(graph, call.function_name))
+    return taken_now is not None and (
+        notes.definitions.find_parameter(function.name, taken.name) == taken_now.name
+    )
 
 
 def _iterate_rewired(changes: _Changes) -> Iterator[RewiredRead]:

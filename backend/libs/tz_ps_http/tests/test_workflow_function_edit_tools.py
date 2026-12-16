@@ -2265,3 +2265,147 @@ def test_a_result_set_before_its_function_is_renamed_is_reported(call_tool: Call
         "was": _build_read("raise-coal"),
         "now": _build_read("raise-gas"),
     } in answer["rewired"]
+
+
+_EXTRA = {"name": "extra", "type": "Network"}
+
+
+def _build_net_cost_body() -> FunctionBody:
+    return (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("cost", float, default=10.0)
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=Var("cost"))
+        .set_result(Output("raise-gas"))
+    )
+
+
+def test_a_removed_call_whose_input_a_new_parameter_took_hands_on_no_network(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("top-up", _build_net_cost_body())
+        .add_step("load", load, Var("base"))
+        .add_step("mid", set_marginal_cost, generator="coal", cost_per_mwh=1.0)
+        .add_call("call", "top-up", Output("load"))
+        .add_step("last", set_marginal_cost, generator="coal", cost_per_mwh=3.0)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    change = [_update_function(parameters=[_EXTRA, _NET, _COST]), _build_removal("call")]
+
+    # Act
+    refused = _edit(call_tool, stored, *change)
+
+    # Assert
+    assert "'last'" in _read_refusal(refused)
+    state = _update("last", set={"input": _build_read("load")})
+    answer = _read_answer(_edit(call_tool, stored, *change, state))
+    assert _get_node(answer["form"]["steps"], "last")["input"] == _build_read("load")
+
+
+def test_a_call_pointed_at_another_function_takes_no_network_for_its_new_parameter(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    scalar = FunctionBody().add_parameter("cost", float, default=10.0).set_result(Var("cost"))
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("top-up", _build_net_cost_body())
+        .add_function("spare", scalar)
+        .add_step("load", load, Var("base"))
+        .add_call("first", "top-up")
+        .add_step("save", save, Output("load"), as_new_version_of=Var("base"))
+    )
+    gain = {"op": "update_function", "name": "spare", "parameters": [_FRESH, _COST]}
+
+    # Act
+    refused = _edit(call_tool, stored, _update("first", set={"function": "spare"}), gain)
+
+    # Assert
+    assert "would give 'load' to the parameter 'fresh'" in _read_refusal(refused)
+
+
+def test_a_call_set_to_the_function_it_calls_does_not_state_its_input(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(_build_net_cost_body()))
+
+    # Act
+    refused = _edit(
+        call_tool,
+        stored,
+        _update_function(parameters=[_EXTRA, _NET, _COST]),
+        _update("first", set={"function": "top-up"}),
+    )
+
+    # Assert
+    assert "would give 'mid' to the parameter 'extra'" in _read_refusal(refused)
+
+
+def test_a_network_written_out_for_a_parameter_that_is_first_again_is_taken_back(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_top_ups())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _update_function(parameters=[_EXTRA, _NET, _COST]),
+            _update_function(parameters=[_NET, _COST]),
+        )
+    )
+
+    # Assert
+    first = _get_node(answer["form"]["steps"], "first")
+    assert ("input" in first, "arguments" in first) == (False, False)
+    assert (answer["rewired"], answer["pinned"]) == ([], [])
+
+
+def test_a_dropped_value_names_the_parameter_as_it_was_before_the_edit(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("cost", float, default=10.0)
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=5.0)
+        .set_result(Output("raise-gas"))
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("dear", float, default=90.0)
+        .add_function("top-up", body)
+        .add_step("load", load, Var("base"))
+        .add_call("first", "top-up", cost=40.0)
+        .add_call("second", "top-up", cost=Var("dear"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    amount = {**_COST, "name": "amount", "renamed_from": "cost"}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _update_function(parameters=[_NET, amount]),
+            _update_function(parameters=[_NET]),
+        )
+    )
+
+    # Assert
+    assert answer["dropped"] == [{"node": "first", "parameter": "cost", "value": 40.0}]
+    assert [read["read"] for read in answer["rewired"]] == [{"argument": "cost"}]
+
+
+def _build_removal(node_id: str) -> dict[str, Any]:
+    return {"op": "remove_node", "id": node_id}

@@ -61,6 +61,14 @@ class NameHistory:
         before the edit."""
         return self._parameters[function_name][name]
 
+    def find_original_parameter(self, function_name: str, name: str) -> str | None:
+        """The name from before the edit of a parameter of the function that has that name now,
+        or None for a parameter or a function that the edit added."""
+        original = next((was for was, now in self._functions.items() if now == function_name), None)
+        if original is None:
+            return None
+        return next((was for was, now in self._parameters[original].items() if now == name), None)
+
     def build_names(self, steps: Mapping[str, str], graph: WorkflowGraph) -> Names:
         """From the names before the edit to those of ``graph``. What is gone keeps the name it
         had, marked where another thing has that name now, so a read of the one never passes

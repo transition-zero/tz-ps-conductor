@@ -94,7 +94,7 @@ from tz_ps_workflow._kept_reads import (
 )
 from tz_ps_workflow._name_history import NameHistory
 from tz_ps_workflow._node_values import build_step_with_values, normalise_slot
-from tz_ps_workflow._open_graph import build_open_steps, find_function_input
+from tz_ps_workflow._open_graph import build_open_steps, find_function_input, is_by_position
 from tz_ps_workflow._read_sources import PlainValue, Scope, Source, build_source
 from tz_ps_workflow._reader_pins import (
     Flow,
@@ -413,6 +413,29 @@ class GraphEditor:
                 source = build_source(reference, self._build_reader_scope(call_id))
                 self.notes.pins[call_id, slot] = Pin(call_id, slot, source)
         self._set_bridges_to_first_parameter(before, change.names)
+        self._clear_restored_arguments(change.names.functions.get(before.name) or before.name)
+
+    def _clear_restored_arguments(self, name: str) -> None:
+        """A network that the edit wrote out for a parameter goes once that parameter is first
+        again, where the place of the call gives it."""
+        taken = find_call_input_parameter(get_function_named(self.graph, name))
+        for step_id, slot in list(self.notes.pins):
+            call = get_step(self.graph, step_id)
+            if (
+                taken is None
+                or slot.field is not SlotField.INPUT
+                or not isinstance(call, CallStep)
+                or call.function_name != name
+                or not is_by_position(call.input)
+            ):
+                continue
+            arguments = dict(call.arguments)
+            above = find_input_above(self.graph, get_place(self.graph, step_id))
+            if arguments.get(taken.name, above) != above or above is None:
+                continue
+            del arguments[taken.name]
+            self._set_step(step_id, replace(call, arguments=tuple(arguments.items())))
+            self.notes.discard_pins([(step_id, slot)])
 
     def _set_bridges_to_first_parameter(self, before: FunctionDefinition, names: Names) -> None:
         """What read the first parameter of ``before`` by position takes it still, where an
@@ -568,9 +591,8 @@ class GraphEditor:
         return self._build_scope(get_place(self.graph, reader).block)
 
     def _update(self, operation: UpdateNode) -> None:
-        step = build_step_with_values(
-            self.graph, get_step(self.graph, operation.step_id), operation.set, operation.clear
-        )
+        before = get_step(self.graph, operation.step_id)
+        step = build_step_with_values(self.graph, before, operation.set, operation.clear)
         self._set_step(operation.step_id, step)
         slots = [
             normalise_slot(self.graph, step, slot) for slot in (*operation.set, *operation.clear)
@@ -578,7 +600,9 @@ class GraphEditor:
         self.notes.discard_pins((operation.step_id, slot) for slot in slots)
         if any(slot.field in (SlotField.INPUT, SlotField.START) for slot in slots):
             self.notes.discard_bridges([operation.step_id])
-        if any(slot.field in (SlotField.INPUT, SlotField.FUNCTION) for slot in slots):
+        if any(slot.field is SlotField.INPUT for slot in slots) or _has_other_function(
+            before, step
+        ):
             self.notes.unstated_inputs.discard(operation.step_id)
         if slots:
             self.notes.named.add(operation.step_id)
@@ -726,6 +750,9 @@ class GraphEditor:
         """Called while the node stands at the place. What it reads by name from a node that
         the edit removed is what that node read, where it means the same here. A node that an
         update made to read itself, also through another, took nothing."""
+        if step.step_id in self.notes.unstated_inputs and is_read_by_position(self.graph, step):
+            # What flows in feeds a parameter that took nothing from the call before the edit.
+            return TakenFlow(None, is_undecided=True)
         taken = find_taken_flow(self.graph, self.notes.bridges, step)
         scope = self._build_scope(place.block)
         seen = {step.step_id}
@@ -831,6 +858,14 @@ def _find_slot_now(
     old_name = get_parameter_name(before, pin.slot)
     name = renames.get(old_name, old_name)
     return None if name is None else build_call_slot(after, name)
+
+
+def _has_other_function(before: Step, after: Step) -> bool:
+    return (
+        isinstance(before, CallStep)
+        and isinstance(after, CallStep)
+        and before.function_name != after.function_name
+    )
 
 
 def _has_same_neighbours(items: Items, place: Place, target: Place) -> bool:

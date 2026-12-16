@@ -39,7 +39,8 @@ from tz_ps_workflow.errors import (
 
 @dataclass(frozen=True)
 class DroppedValue:
-    """A plain value that the call ``step_id`` gave a parameter that an edit removed."""
+    """A plain value that the call ``step_id`` gave a parameter that an edit removed.
+    ``parameter`` is the name from before the edit, where the parameter had one."""
 
     step_id: str
     parameter: str
@@ -110,7 +111,11 @@ def build_function_change(
     )
     changed = replace(renamed, functions=functions)
     dropped = tuple(
-        DroppedValue(call.step_id, parameter, value)
+        DroppedValue(
+            call.step_id,
+            history.find_original_parameter(function.name, parameter) or parameter,
+            value,
+        )
         for call in _list_calls(graph, function.name)
         for parameter, value in call.arguments
         if renames.get(parameter, parameter) is None and not isinstance(value, Reference)
