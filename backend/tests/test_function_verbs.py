@@ -34,6 +34,7 @@ _EXCEPTIONS = frozenset(
         "tz_ps_workflow._for_each:for_each",
         "tz_ps_workflow._arguments:bind_arguments",
         "tz_ps_workflow._loop_pass:LoopPass.previous",
+        "tz_ps_workflow._project_workflows:ProjectWorkflows.edit",
         "tz_ps_workflow.three_valued:All",
         "tz_ps_workflow.three_valued:Any",
         "tz_ps_workflow.three_valued:Not",

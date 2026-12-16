@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from pydantic import JsonValue
@@ -16,8 +16,10 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_workflow._edit_operations import EditOperation
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._graph_editor import Pin
 from tz_ps_workflow._import_parser import is_parsable_module
 from tz_ps_workflow._imports import iterate_imported_names
 from tz_ps_workflow._launch import (
@@ -30,9 +32,12 @@ from tz_ps_workflow._launch import (
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import validate_stored_workflow_name
+from tz_ps_workflow._read_guard import RewiredRead
 from tz_ps_workflow._registry import STEP_ENTRY_POINT_GROUP, discover_step_modules
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow import Workflow
+from tz_ps_workflow._workflow_edit import build_edited_workflow
+from tz_ps_workflow._workflow_so_far import BuildOperation
 from tz_ps_workflow.errors import UnknownStepError
 
 
@@ -140,6 +145,18 @@ class StoredWorkflow:
         for record in self._warehouse.list(self.key.project):
             if record.key != self.key:
                 yield record.key
+
+
+@dataclass(frozen=True)
+class EditedWorkflow:
+    """``given_ids`` holds the id of each node that an ``AddNode`` or a ``DuplicateNode`` put
+    in, in the order of the operations. ``rewired`` holds each read that another node supplies
+    now, and ``pinned`` each read that the edit wrote out to keep."""
+
+    stored: StoredWorkflow
+    given_ids: tuple[str, ...]
+    rewired: tuple[RewiredRead, ...]
+    pinned: tuple[Pin, ...]
 
 
 @dataclass(frozen=True)
@@ -261,6 +278,37 @@ class ProjectWorkflows:
             moved_from=moved_from,
         )
         return self._build_stored(record, workflow.copy())
+
+    def edit(
+        self,
+        name: str,
+        operations: Iterable[EditOperation | BuildOperation],
+        *,
+        expected_version_id: VersionId,
+        title: str,
+        description: str = "",
+    ) -> EditedWorkflow:
+        """Apply ``operations`` in order to the current version, which must be
+        ``expected_version_id``, and store the result as one version. A refusal of any
+        operation, or of the workflow they build, stores nothing.
+
+        A node that names no input reads what stands above it, so a node put between two joins
+        their chain, and one taken out leaves its readers what it read. ``Readers.KEEP`` pins
+        the node below a new one to what it read before. Raises ``WorkflowEditError`` for an
+        operation that cannot be applied, for a read by name of a removed node, and for any
+        other read that would change in a node that no operation names. Raises
+        WorkflowChangedError when the workflow moved on, as ``save`` does."""
+        record = self.get_record(name)
+        _validate_the_source_version(record.key, record, expected_version_id)
+        opened = self.open(name, version_id=expected_version_id)
+        edit = build_edited_workflow(opened.workflow._graph, operations)
+        stored = self.save(
+            edit.workflow,
+            title=title,
+            expected_version_id=expected_version_id,
+            description=description,
+        )
+        return EditedWorkflow(stored, edit.given_ids, edit.reads.rewired, edit.reads.pinned)
 
     def open(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> StoredWorkflow:
         """The stored workflow at ``version_id``, the current version by default.

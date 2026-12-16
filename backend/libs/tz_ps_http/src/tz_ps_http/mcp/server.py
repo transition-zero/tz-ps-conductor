@@ -79,6 +79,7 @@ from tz_ps_http.mcp.tool_support import (
     validate_current_version,
 )
 from tz_ps_http.mcp.version_tools import add_version_tools
+from tz_ps_http.mcp.workflow_edit_tools import add_workflow_edit_tools
 from tz_ps_http.mcp.workflow_guide import WORKFLOWS_URI
 from tz_ps_http.mcp.workflow_run_tools import add_workflow_run_tools
 from tz_ps_http.mcp.workflow_tools import add_workflow_tools
@@ -621,6 +622,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     add_result_tools(server, cap)
     add_export_tools(server, settings.export_folder)
     add_workflow_tools(server, cap)
+    add_workflow_edit_tools(server, cap)
     add_workflow_run_tools(server, cap)
     add_reference_resources(server)
     add_prompts(server, settings.import_folder)
@@ -664,6 +666,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "a copy that names its version_id, requires expected_version_id, the version_id you "
         "last read, so a save someone made meanwhile in the editor is not written over; a "
         "refusal names the current version. "
+        "To change part of a workflow: edit_workflow applies operations on its nodes as one "
+        "version. It keeps every other read as it was, refuses, or names the change in "
+        "rewired, so tell the user of a read there that they did not ask for. Send the whole "
+        "form to save_workflow for a change that edit_workflow refuses. "
         "To run a workflow: run_workflow on the version_id you last read, with values for "
         "its inputs. It answers at once and the run goes on in Conductor, using the solver "
         "as a solve does: tell the user it started. When the user's request needs the "

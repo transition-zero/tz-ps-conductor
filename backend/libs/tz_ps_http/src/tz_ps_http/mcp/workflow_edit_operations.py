@@ -1,0 +1,183 @@
+"""Turn the entries of ``edit_workflow`` into the operations of ``ProjectWorkflows.edit``.
+
+A value is turned back by the type of what it goes to, which an earlier entry can have added
+or changed, so an add and an update are built from the workflow as it stands at their turn."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from typing import assert_never
+
+from pydantic import MISSING, JsonValue
+from tz_ps_workflow.edits import (
+    AddNode,
+    After,
+    Before,
+    Block,
+    BuildOperation,
+    DuplicateNode,
+    EditOperation,
+    End,
+    FrameBlock,
+    FunctionBlock,
+    MoveNode,
+    NodeSlot,
+    Position,
+    RemoveNode,
+    SlotField,
+    Start,
+    UpdateNode,
+    WorkflowBlock,
+    WorkflowSoFar,
+)
+from tz_ps_workflow.graph import CallStep, Step, StepCall
+
+from tz_ps_http.errors import InvalidWorkflowError
+from tz_ps_http.mcp.workflow_edit_entries import (
+    AddedCall,
+    AddedNode,
+    AddNodeEntry,
+    AfterEntry,
+    BeforeEntry,
+    BlockEntry,
+    ClearArgument,
+    ClearEntry,
+    ClearField,
+    ClearKeyword,
+    DuplicateNodeEntry,
+    EndEntry,
+    FunctionBlockEntry,
+    MoveNodeEntry,
+    NodeValues,
+    OperationEntry,
+    PositionEntry,
+    RemoveNodeEntry,
+    StartEntry,
+    UpdateNodeEntry,
+)
+from tz_ps_http.workflow_replay import GraphReplay
+
+
+def build_operations(
+    entries: Sequence[OperationEntry],
+) -> Iterator[EditOperation | BuildOperation]:
+    for index, entry in enumerate(entries):
+        yield _build_operation(entry, f"operations.{index}")
+
+
+def _build_operation(entry: OperationEntry, place: str) -> EditOperation | BuildOperation:
+    match entry:
+        case AddNodeEntry():
+            return lambda so_far: _build_add(entry, so_far, place)
+        case UpdateNodeEntry():
+            return lambda so_far: _build_update(entry, so_far, place)
+        case MoveNodeEntry():
+            return MoveNode(entry.id, _build_position(entry.position), entry.readers)
+        case DuplicateNodeEntry():
+            position = None if entry.position is None else _build_position(entry.position)
+            return DuplicateNode(entry.id, position, entry.readers)
+        case RemoveNodeEntry():
+            return RemoveNode(entry.id)
+        case _:
+            assert_never(entry)
+
+
+def _build_position(entry: PositionEntry) -> Position:
+    match entry:
+        case AfterEntry():
+            return After(entry.after)
+        case BeforeEntry():
+            return Before(entry.before)
+        case StartEntry():
+            return Start(_build_block(entry.start))
+        case EndEntry():
+            return End(_build_block(entry.end))
+
+
+def _build_block(entry: BlockEntry) -> Block:
+    if isinstance(entry, str):
+        return WorkflowBlock()
+    if isinstance(entry, FunctionBlockEntry):
+        return FunctionBlock(entry.function)
+    return FrameBlock(entry.frame, entry.branch)
+
+
+def _build_add(entry: AddNodeEntry, so_far: WorkflowSoFar, place: str) -> AddNode:
+    position = _build_position(entry.position)
+    replay = GraphReplay.build(so_far.graph, so_far.find_function_at(position))
+    node = _build_identified(entry.node, so_far)
+    return AddNode(replay.build_node(node, f"{place}.node"), position, entry.readers)
+
+
+def _build_identified(node: AddedNode, so_far: WorkflowSoFar) -> AddedNode:
+    if node.id:
+        return node
+    name = node.function if isinstance(node, AddedCall) else node.step
+    return node.model_copy(update={"id": so_far.build_free_id(name)})
+
+
+def _build_update(entry: UpdateNodeEntry, so_far: WorkflowSoFar, place: str) -> UpdateNode:
+    step = so_far.get_step(entry.id)
+    replay = GraphReplay.build(so_far.graph, so_far.find_function_around(entry.id))
+    try:
+        values = dict(_iterate_values(entry.set, step, replay, f"{place}.set"))
+    except InvalidWorkflowError as refusal:
+        refusal.step_id = refusal.step_id or entry.id
+        raise
+    return UpdateNode(
+        entry.id, values, tuple(_build_cleared(held) for held in entry.clear), entry.new_id
+    )
+
+
+def _iterate_values(
+    given: NodeValues, step: Step, replay: GraphReplay, place: str
+) -> Iterator[tuple[NodeSlot, object]]:
+    if given.input is not MISSING:
+        yield NodeSlot(SlotField.INPUT), _build_input(given.input, step, replay, f"{place}.input")
+    if given.function is not MISSING:
+        yield NodeSlot(SlotField.FUNCTION), given.function
+    yield from _iterate_named_values(given, step, replay, place)
+    for field, value, annotation in (
+        (SlotField.CONDITION, given.condition, None),
+        (SlotField.MAX_PASSES, given.max_passes, int),
+        (SlotField.START, given.start, None),
+        (SlotField.ITEMS, given.items, None),
+    ):
+        if value is not MISSING:
+            yield NodeSlot(field), replay.build_value(value, annotation, f"{place}.{field}")
+    if given.on_limit is not MISSING:
+        yield NodeSlot(SlotField.ON_LIMIT), given.on_limit
+
+
+def _build_input(given: JsonValue, step: Step, replay: GraphReplay, place: str) -> object:
+    if isinstance(step, StepCall):
+        return replay.build_step_input(step.function, given, place)
+    return replay.build_value(given, None, place)
+
+
+def _iterate_named_values(
+    given: NodeValues, step: Step, replay: GraphReplay, place: str
+) -> Iterator[tuple[NodeSlot, object]]:
+    keywords = {} if given.keywords is MISSING else given.keywords
+    for name, value in keywords.items():
+        held: object = value
+        if isinstance(step, StepCall):
+            held = replay.build_step_keyword(step, name, value, f"{place}.keywords.{name}")
+        yield NodeSlot(SlotField.KEYWORD, name), held
+    arguments = {} if given.arguments is MISSING else given.arguments
+    function_name = step.function_name if isinstance(step, CallStep) else ""
+    if given.function is not MISSING:
+        function_name = given.function
+    for name, value in arguments.items():
+        held = replay.build_call_argument(function_name, name, value, f"{place}.arguments.{name}")
+        yield NodeSlot(SlotField.ARGUMENT, name), held
+
+
+def _build_cleared(entry: ClearEntry) -> NodeSlot:
+    match entry:
+        case ClearField():
+            return NodeSlot(SlotField(entry.field))
+        case ClearKeyword():
+            return NodeSlot(SlotField.KEYWORD, entry.keyword)
+        case ClearArgument():
+            return NodeSlot(SlotField.ARGUMENT, entry.argument)

@@ -12,6 +12,7 @@ from tz_ps_workflow._graph import (
     Loop,
     LoopStep,
     Step,
+    StepCall,
     WorkflowGraph,
     iterate_graph_steps,
     iterate_loops,
@@ -69,6 +70,18 @@ def validate_module_names(graph: WorkflowGraph, previous: WorkflowGraph | None =
             with locate_refusal(loop.step_id):
                 _validate_loop_keywords(function.build_graph(), loop)
     _validate_parameter_names(graph)
+
+
+def list_names_of_parts(graph: WorkflowGraph) -> set[str]:
+    """The names that the workflow, its functions and its steps take in the generated module.
+    For a graph that need not be valid yet, so it leaves out the imports of a loop's types,
+    which only a valid graph has."""
+    steps = list(iterate_graph_steps(graph))
+    return {
+        *(name for name, _ in _iterate_workflow_names(graph)),
+        *(name for step in steps for name, _ in _iterate_step_names(step)),
+        *(step.function.__name__ for step in steps if isinstance(step, StepCall)),
+    }
 
 
 def _build_clash(

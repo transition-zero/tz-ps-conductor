@@ -24,9 +24,9 @@ the HTTP API.
    the network edit tools refuse one.
 4. **Overnight:** design, then a council review, then the first rungs as draft PRs.
 
-Some decisions below read one of these answers in a way the owner has not confirmed:
-Decisions 1 and 5 read answer 1 or 2, and Decisions 7 and 8 read answer 3. Each says so,
-and each is **pending owner ruling**.
+Some decisions below read one of these answers. The owner confirmed Decisions 1 and 5, which
+read answer 1 or 2, on 2026-12-15. Decisions 7 and 8 read answer 3 in a way the owner has not
+confirmed: each says so, and each is **pending owner ruling**.
 
 ## Goals
 
@@ -113,7 +113,7 @@ server's own (`READ_ONLY`, `CREATES`, `REPLACES`, `REMOVES` and `CANCELS` in
 ### Operation write
 
 One tool, `edit_workflow` (REMOVES, because a batch may remove), on the recommendation of
-Decision 1, **pending owner ruling**. It takes `project`, `workflow`,
+Decision 1 (decided). It takes `project`, `workflow`,
 `expected_version_id`, `title?` and `operations`: an ordered list, applied in order to the
 form of `expected_version_id`, checked once, and saved as one version. A refusal of any
 operation, of the guard, or of the check saves nothing.
@@ -345,8 +345,7 @@ own binding, not from a second set of rules.
 
 ### How an operation treats the reads around it
 
-Decision 3 and Decision 4 hold the choice. The drafts are built on Decision 3 A and
-Decision 4 A, **pending owner ruling**.
+Decision 3 A and Decision 4 A (both decided) hold the choice.
 
 **An insert joins the chain** (Decision 3 A). An `add_node`, a `duplicate_node` or the
 arrival end of a `move_node` puts the node where the editor would, and the node below,
@@ -367,8 +366,9 @@ read into a field the node holds:
 A source that flows into an If is written as the source followed outward, for example
 `{"$output": "<node above the If>"}`, which a node in a branch may read.
 
-**An If and a loop until hold no input field, so they cannot be pinned.** With
-`readers: "keep"`, a change that would move an If's fall-through (an empty branch gives
+**An If and a loop until hold no input field, so they cannot be pinned.** One that comes to
+read by position the node that it must keep stays as it is. With `readers: "keep"`, any other
+change that would move an If's fall-through (an empty branch gives
 out what flows in), or a loop until's start or carry, is refused, naming that frame and
 what it would read:
 
@@ -390,27 +390,48 @@ the source it had before, after any rename the batch made, unless:
   that node read in the same slot, which is the removal bridging (Decision 4 A).
 
 Anything else is refused, naming the node, the slot, and what it read before and would
-read after. "A node the batch did not name" means no operation names its id; a node that
+read after. The edit also compares every read at its end, as a backstop for the rules below: an
+unnamed node's read may change only where its old source left its place, or where its new source
+is a node that the batch put at one. "A node the batch did not name" means no operation names its id; a node that
 an operation names, adds, moves or removes is the agent's stated intent, and the guard
-does not judge it.
+does not judge it. One read is judged in every node: one that lost the node above it, where
+the input that node left cannot be written into it, or where that node left none. An operation
+that names the node for something else, such as a keyword, does not say what it reads instead.
 
 **Every changed read is reported,** for named nodes too: `rewired`, a list of `{node,
 read, was, now}`, where `read` names the slot (`"input"`, `{"keyword": "limit"}`,
 `"start"`, `"carry"`, `{"branch": "then"}`, `"result"`, `{"test": 0, "field":
-"condition"}`) and `was` and `now` are the sources, written as form reads. A pin is
-reported in `pinned`, a list of `{node, read, to}`. An agent that did not mean a rewire
-reads it there and restores the version.
+"condition"}`) and `was` and `now` are the sources, written as form reads. A source is null
+where no node and no input supplies the read. `$param` and `$loop_input` name no function and
+no loop, so where both ends would be written alike, each also holds `function` or `loop`: a
+step moved from one loop to another reads `{"$loop_input": {}, "loop": "a"}` and then
+`{"$loop_input": {}, "loop": "b"}`. A read that a node gains or loses, such as a call's
+argument set for the first time, is reported too. A read is of a node or an input, so a plain
+value that replaces another is not in `rewired`. A pin is reported in `pinned`, a list of
+`{node, read, to}`, when the stored workflow writes it out. An agent that did not mean a
+rewire reads it there and restores the version.
+
+**An operation that sets nothing names nothing.** An `update_node` with no `set` and no
+`clear`, or with a `new_id` alone, does not stop the guard judging its node.
+
+**A refusal names a remedy that the edit then takes,** and the slot decides which. An input,
+an argument or a for each's `start` can be updated. A loop until's start, a loop's carry and
+what an If's branch gives hold no field, so the remedy is to add or move a node to the place
+that supplies them. A function's result, and a test (until 5b), cannot be set, so the remedy
+is to leave the node they read in place.
 
 ### Removing a node from a chain
 
-Decision 4. The drafts are built on A, **pending owner ruling**.
+Decision 4, decided: A.
 
 - **A. Removal bridges.** A node that read the removed node by position takes what the
   removed node read in the same slot: the chain closes over the gap, as the editor's
   chain does when a step leaves it. Where reading by position after the removal gives
   that source, nothing is written; where it does not, because the removed node read an
   explicit input, the reader is pinned to that input. A loop's carry or an If's
-  fall-through that the removed node supplied takes what the removed node read. The check
+  fall-through that the removed node supplied takes what the removed node read. A removed
+  node whose input was a plain value or null leaves its reader that value, written into the
+  reader's input; a reader that can hold none is refused. The check
   then decides whether the bridged read fits; each bridged read is in `rewired`. An
   explicit `$output` of the removed node is not bridged, because its `attributes` name
   fields of the removed node's output; it is refused, naming the reader, unless the batch
@@ -420,8 +441,66 @@ Decision 4. The drafts are built on A, **pending owner ruling**.
   `remove_node` in the same batch, or a call of its own), then remove. The guide teaches
   the same path.
 
+A node that takes no input read nothing there, so removing or moving it bridges nothing. **An
+If takes what its branches read from above it.** One whose branches each start with a node that
+takes no input, or that names its own, took nothing and bridges nothing either. One branch that
+reads from above is enough for the If to hand that on, and an If whose branches come to read two
+things there hands on nothing. The same holds where its branches read one thing that came to
+them from nodes that left two places, and where a branch lost what it read to a node that the
+batch put there and took away: the edit cannot tell what flowed into the If. A first node whose input fell to its default took nothing too.
+
+**A node that is left with nothing needs an input.** The need stays with the node through the
+later operations of the batch:
+
+- setting or clearing its `input` or `start`, moving it, also to the place it has, or putting a
+  node directly above it with `readers: "follow"` meets the need. For an If, the last two meet
+  that of the first node of each branch;
+- `readers: "keep"` above it is refused, because it reads nothing to keep;
+- when it leaves too, its own reader is left with nothing, so two removals give the same in
+  either order;
+- a copy of it needs an input as well, except a loop until's, which starts from what stands
+  above the copy.
+
+A batch that ends with the need unmet is refused, naming the node.
+
+**A node that the batch puts at a place and takes away again leaves its reader what it read
+before the batch,** where the place still gives that. A step, a for each and a loop until all
+behave so. Where the place gives something else, the reader needs an input, unless the place
+gave the node that left its input too. So adding a node and removing it again changes nothing,
+but after another change above the reader the batch can be refused, naming the reader. The
+reader needs an input in either case where, before the node came, a removal or a move had left
+it a source or had left it with nothing: the edit does not remember that past the node.
+
+**What a node left to its reader stays until the batch ends,** also while the place of the
+reader gives the same, because a later operation can change what the place gives. A source is
+written into the reader only where, after the last operation, the place gives neither it nor
+what the reader read before the batch.
+Once the node that the reader read before the batch stands directly above it again, the next
+operation finds that read there, unless it removes or moves that node.
+
+**What a node left to a reader inside an If did not come from above that If.** An insert, a copy
+or a move that puts a node above the If, or that moves the If, leaves it as it is. Where the If
+then stands in another loop or function, a `$loop_input` or `$param` left so means another
+value, and the reader needs an input.
+
+**A moved node takes what stands above its new place,** and what it read at the old one goes to
+the node below that. The end of an If's branch and of a loop's body follow the same rules, with
+no field to write in.
+
+**A copy names what its original reads by position,** where that means the same at its place. In
+another loop or function, `$loop_input` and `$param` mean another value, so the copy needs an
+input there. One that the original names itself is copied as it is written. A copy of a node
+that reads nothing needs an input too, where its place gives one.
+
 A move is a removal at its old place and an insert at its new one, so it bridges at the
-first and joins at the second.
+first and joins at the second. A node can move more than once in a batch, and each departure
+bridges its own readers.
+
+**A read that a bridge wrote out is still a read by position** until the batch ends. A node
+put directly above the reader later in the batch, with `readers: "follow"`, joins the chain
+and takes the pin away, so "remove, then add" replaces a node as "add after it, then remove
+it" does. A pin that `readers: "keep"` wrote, and an input the agent gave, also one inside an
+added node, stay as they are.
 
 ### Renames
 
@@ -433,11 +512,13 @@ afterwards, and the guard compares sources after the rename.
 
 `duplicate_node` copies the node and every node inside it under fresh ids, points the
 copy's reads of its own nodes at the copies, and reads what flows into the original where
-the original reads by position, as the editor's `insertCopy` does. The node that followed
-the original joins the chain and reads the copy, unless `readers: "keep"`.
+the original reads by position, as the editor's `insertCopy` does. A copied loop until starts
+from what stands above the copy, and an empty branch of a copied If gives that out, because
+neither has a field to name it in; the editor does the same. The node that followed the
+original joins the chain and reads the copy, unless `readers: "keep"`.
 
-**Inline a use and Make a function are not offered** (Decision 5, **pending owner
-ruling**). That qualifies answer 1's "full parity": an agent that wants either writes the
+**Inline a use and Make a function are not offered** (Decision 5,
+decided). That qualifies answer 1's "full parity": an agent that wants either writes the
 result with `save_workflow`, and `check_workflow` first if it wants.
 
 ## The whole-workflow write
@@ -677,7 +758,7 @@ what the run store holds.
     `workflow_reads.py`;
   - rung 3: the run start (`_open_at_the_version_the_modeller_saw`, `_create_run`) joins
     `workflow_writes.py`.
-- **The edit semantics** (Decision 2 A, **pending owner ruling**): a service in
+- **The edit semantics** (Decision 2 A, decided): a service in
   `tz_ps_workflow`, `ProjectWorkflows.edit(name, operations, *, expected_version_id,
   title)`, over the library's own graph and its binding of a by-position read. It applies
   the operations, works out the sources, pins and guards, runs the check, saves, and
@@ -761,9 +842,8 @@ epic cannot merge before that stack does, because rung 11 brings functions and p
 refusals.
 
 **Rungs 1 to 4 are safe to build as drafts now:** they rest on decisions whose
-recommended option follows an existing tool or route. **Rungs 5 and 6 wait for the
-owner's ruling on Decision 3**, and on Decisions 1, 2, 4 and 5, which shape the same
-code.
+recommended option follows an existing tool or route. **Rungs 5 and 6 rest on Decisions 1
+to 5**, which the owner decided on 2026-12-15.
 
 1. **Reads, the check and the resources.** `workflow_reads.py` with the helpers its tools
    need. `list_workflows`, `get_workflow` (with the cap's fallbacks and `nodes`),
@@ -787,26 +867,27 @@ code.
    the preview message reworded; `build_workflow` and `explain_workflow_run`. *Tests:*
    outputs, the cap, the prompts in the reference test, the BDD journey of a run from a
    step.
-5. **Node operations** (waits for Decision 3). The edit service in `tz_ps_workflow` and
-   `edit_workflow` with `add_node`, `update_node`, `move_node`, `duplicate_node` and
-   `remove_node`, calls included; sources, the chain, `readers`, the guard, bridging,
-   `rewired`. If the PR is large it splits in two: 5a the simple edits (a step's or a
-   call's values, add and remove outside frames), 5b frames and finished-when tests.
-   *Tests:* the node cases above.
-6. **Inputs and functions** (waits for Decision 3). `set_inputs`, `add_function`,
+5. **Node operations.** The edit service in `tz_ps_workflow` and `edit_workflow` with
+   `add_node`, `update_node`, `move_node`, `duplicate_node` and `remove_node`, calls
+   included; sources, the chain, `readers`, the guard, bridging, `rewired`. It is two PRs:
+   5a is the service and every operation on a step or a call, also one inside a frame or a
+   function, and the move, the copy and the removal of a whole frame; 5b adds a frame with
+   its body, and the operations on a finished-when test. *Tests:* the node cases above.
+6. **Inputs and functions.** `set_inputs`, `add_function`,
    `update_function`, `remove_function` in the same batch as the node operations.
    *Tests:* renames that rewrite reads and arguments, the cross-kind batches, the
    refusals of a read input, a read parameter and a used function.
 
 ## Decisions
 
-Each is beyond the four answers. The first option is the recommendation. Every one is
-**pending owner ruling**; the drafts are built on the option marked **(drafts)**.
+Each is beyond the four answers. The first option is the recommendation. The owner decided
+Decisions 1 to 5 on 2026-12-15. Every other one is **pending owner ruling**; the drafts are
+built on the option marked **(drafts)**.
 
-1. **The shape of the operation tools.** Reads answer 2's "small operation tools", so it
-   is pending owner ruling. Rungs 5 and 6.
+1. **The shape of the operation tools.** Decided (owner, 2026-12-15): B. Reads answer 2's
+   "small operation tools". Rungs 5 and 6.
    - **B. One `edit_workflow` taking an ordered list of operations of every kind, checked
-     once (drafts).** Any mix is one version and one check, so a change across kinds
+     once.** Any mix is one version and one check, so a change across kinds
      (a required parameter and its calls' arguments, an input's type and its reader) is
      one batch. 16 tools, 47 in all. Its annotation is the most destructive of its
      operations (REMOVES), so a cautious client asks before every edit. It reads answer
@@ -819,9 +900,9 @@ Each is beyond the four answers. The first option is the recommendation. Every o
      reader still cannot, and that refusal points at `save_workflow`.
    - C. A tool per single operation, no batches. The simplest schemas; a version for
      every small change, the most tools, and every cross-kind change refused.
-2. **Where the edit semantics live.** Rungs 5 and 6.
+2. **Where the edit semantics live.** Decided (owner, 2026-12-15): A. Rungs 5 and 6.
    - **A. A service in `tz_ps_workflow` (`ProjectWorkflows.edit`), with the form's
-     translation at the transport (drafts).** The transport rule holds, and a notebook can
+     translation at the transport.** The transport rule holds, and a notebook can
      use it. The builder is append-only today, so the library gains graph-level insert,
      move and remove: a larger change than B.
    - B. `tz_ps_http/workflow_form_edits.py`, over the form, beside `WorkflowForm` and
@@ -829,9 +910,10 @@ Each is beyond the four answers. The first option is the recommendation. Every o
      `tz_ps_http/CLAUDE.md`. It needs the owner's explicit approval, and the exception is
      then written into `tz_ps_http/CLAUDE.md` as the one place the package applies an
      edit.
-3. **How an insert or a move treats the reads below it.** Rungs 5 and 6.
+3. **How an insert or a move treats the reads below it.** Decided (owner, 2026-12-15): A.
+   Rungs 5 and 6.
    - **A. The insert joins the chain; `readers: "keep"` pins; one guard over sources;
-     every changed read reported (drafts).** As the editor behaves when the new output
+     every changed read reported.** As the editor behaves when the new output
      fits, and the meaning of an insert into a chain. An If and a loop until cannot be
      pinned, so `keep` refuses there with a remedy.
    - B. Pin every by-position reader below an insert, always. Conservative, but an
@@ -841,15 +923,15 @@ Each is beyond the four answers. The first option is the recommendation. Every o
      with the editor case by case, at the cost of two implementations that drift.
    - D. Apply the operations literally and let the check refuse what no longer type
      checks. A node could then silently read another node of the same type.
-4. **Removing a node from a chain.** Rungs 5 and 6.
+4. **Removing a node from a chain.** Decided (owner, 2026-12-15): A. Rungs 5 and 6.
    - **A. Removal bridges: a by-position reader takes what the removed node read, if the
      check accepts, reported in `rewired`; an explicit `$output` of the removed node is
-     refused (drafts).** The chain closes as it opened.
+     refused.** The chain closes as it opened.
    - B. Removal refuses any read it would move, naming each reader and the path: update
      the reader in the same batch, or in a call before, then remove.
-5. **Inline a use and Make a function.** Qualifies answer 1's full parity, so it needs
-   the owner's explicit ruling. Rung 5.
-   - **A. Not offered (drafts).** The agent writes the result with `save_workflow`. Their
+5. **Inline a use and Make a function.** Decided (owner, 2026-12-15): A. Qualifies answer
+   1's full parity. Rung 5.
+   - **A. Not offered.** The agent writes the result with `save_workflow`. Their
      rules took five council rounds in the editor (PR #3475, Decision 18).
    - B. Port them with Decision 18's conservative rules.
    - C. Offer them where the guard of Decision 3 passes. Simpler than B, but an inline

@@ -8,7 +8,7 @@ Feature: Reading and building networks through the MCP server
 
   Scenario: An AI client finds every tool, and the read tools change nothing
     When an MCP client lists the tools
-    Then the MCP tools are "add_components, cancel_run, cancel_workflow_run, check_workflow, compare_versions, copy_component_values, copy_network, copy_workflow, create_network, create_project, create_workflow, export_results, get_export, get_import, get_network, get_results_summary, get_run, get_workflow, get_workflow_run, import_network_file, list_components, list_networks, list_projects, list_runs, list_versions, list_workflow_run_steps, list_workflow_runs, list_workflow_versions, list_workflows, read_constraint_cells, read_output_series, read_workflow_step_output, remove_components, rename_workflow, restore_version, restore_workflow_version, run_workflow, save_workflow, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
+    Then the MCP tools are "add_components, cancel_run, cancel_workflow_run, check_workflow, compare_versions, copy_component_values, copy_network, copy_workflow, create_network, create_project, create_workflow, edit_workflow, export_results, get_export, get_import, get_network, get_results_summary, get_run, get_workflow, get_workflow_run, import_network_file, list_components, list_networks, list_projects, list_runs, list_versions, list_workflow_run_steps, list_workflow_runs, list_workflow_versions, list_workflows, read_constraint_cells, read_output_series, read_workflow_step_output, remove_components, rename_workflow, restore_version, restore_workflow_version, run_workflow, save_workflow, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
     And the MCP tools "check_workflow, compare_versions, get_import, get_network, get_results_summary, get_run, get_workflow, get_workflow_run, list_components, list_networks, list_projects, list_runs, list_versions, list_workflow_run_steps, list_workflow_runs, list_workflow_versions, list_workflows, read_constraint_cells, read_output_series, read_workflow_step_output, show_chart, summarise_series" are read-only and publish their output shape
 
   Scenario: An AI client lists the projects a modeller keeps
@@ -71,6 +71,14 @@ Feature: Reading and building networks through the MCP server
     When an MCP client runs workflow "load-zonal" of "gb" on network "zonal" and follows the run
     Then the MCP workflow run has succeeded with 2 steps
     And network "zonal" of "gb" is at version 2
+
+  Scenario: An AI client builds a workflow step by step and runs it
+    Given the MCP storage holds project "gb" with network "zonal"
+    And the MCP storage holds workflow "load-zonal" of "gb" that loads and saves network "zonal"
+    When an MCP client adds a step to workflow "load-zonal" of "gb" that sets the capacity of "wind" to 30 MW
+    And an MCP client runs workflow "load-zonal" of "gb" on network "zonal" and follows the run
+    Then the MCP workflow run has succeeded with 3 steps
+    And generator "wind" of network "zonal" of "gb" has a capacity of 30 MW
 
   Scenario: An AI client runs a workflow from a step of an earlier run and reads a step's output
     Given the MCP storage holds project "gb" with network "zonal"

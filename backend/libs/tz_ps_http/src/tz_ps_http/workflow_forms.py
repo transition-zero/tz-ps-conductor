@@ -214,6 +214,13 @@ def build_workflow_form(graph: WorkflowGraph, catalog: StepCatalog | None = None
     )
 
 
+def build_form_read(reference: object, *, is_in_function: bool) -> JsonValue:
+    """What a node reads, as the form writes it where the node stands."""
+    return _build_form_value(
+        reference, "a read of the workflow", _PARAM_MARKER if is_in_function else _VAR_MARKER
+    )
+
+
 def build_step_descriptions(
     graph: WorkflowGraph, catalog: StepCatalog | None = None
 ) -> dict[str, WorkflowStepDescription]:

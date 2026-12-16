@@ -1217,6 +1217,11 @@ above and stand as they are.
   `docs/specs/2026-11-04-watch-a-workflow-run-design.md` names it.
   `tests/test_function_verbs.py` names it in `_EXCEPTIONS`. Do not read it as licence for a
   second `bind_` call.
+- **`ProjectWorkflows.edit` keeps its name.** It takes operations that add, update, move,
+  duplicate and remove nodes, and stores them as one version, so no verb of the table names
+  it. Decision 2 of `docs/specs/2026-12-14-mcp-workflow-tools-design.md` names it.
+  `tests/test_function_verbs.py` names it in `_EXCEPTIONS`. Do not read it as licence for a
+  second `edit` call.
 
 ## Coding practices
 

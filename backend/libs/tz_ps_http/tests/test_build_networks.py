@@ -290,7 +290,7 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         "read_constraint_cells",
         "show_chart",
     }
-    for name in ("remove_components", "restore_version", "cancel_run"):
+    for name in ("remove_components", "restore_version", "cancel_run", "edit_workflow"):
         annotations = tools[name].annotations
         assert annotations is not None
         assert annotations.destructive_hint, name

@@ -58,6 +58,10 @@ def validate_step_id(step_id: str) -> str:
     return _validate_pattern("step id", step_id, _HYPHENATED, "raise-gas")
 
 
+def is_step_id(text: str) -> bool:
+    return _HYPHENATED.fullmatch(text) is not None
+
+
 def validate_variable_name(name: str) -> str:
     _validate_pattern("variable name", name, _UNDERSCORED, "step_mw")
     _validate_not_keyword("variable name", name, name)
