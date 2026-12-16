@@ -139,7 +139,6 @@ def build_tool_name_choice(tool_names: Iterable[str]) -> type[StrEnum]:
 
 
 def build_tool_called_model(tool_names: Iterable[str]) -> type[BaseModel]:
-    """``mcp_tool_called``, whose ``tool`` takes only one of ``tool_names``."""
     return create_model(
         "ToolCalled",
         __config__=_STRICT,

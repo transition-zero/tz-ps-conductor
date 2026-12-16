@@ -86,7 +86,9 @@ class UsageSender:
         self._window = window if window is not None else SendingWindow()
         self._lock = threading.Lock()
         self._dropped = 0
+        self._failed = 0
         self._logged_drops_at = _clock()
+        self._logged_failures_at: float | None = None
         self._worker: threading.Thread | None = None
         self._handled = threading.Event()
         self._handled.set()
@@ -102,7 +104,6 @@ class UsageSender:
 
     @property
     def is_every_event_handled(self) -> bool:
-        """True while the worker holds no event it has not sent or dropped."""
         return self._handled.is_set()
 
     def start(self) -> None:
@@ -204,7 +205,23 @@ class UsageSender:
             self._write(event.name, event.metadata)
         except Exception as failure:
             # The type alone: the address of a refused request holds the app token.
-            logger.warning("a usage event was not sent (%s)", type(failure).__name__)
+            self._log_the_failed_sends(type(failure).__name__)
+
+    def _log_the_failed_sends(self, failure_kind: str) -> None:
+        """The first failure is logged at once, and one a minute after it: a desktop app
+        that is offline fails every event, and would fill the log with one line for each
+        tool call."""
+        with self._lock:
+            now = _clock()
+            self._failed += 1
+            if self._logged_failures_at is not None and now - self._logged_failures_at < (
+                _DROP_LOG_SECONDS
+            ):
+                return
+            failed, self._failed, self._logged_failures_at = self._failed, 0, now
+        logger.warning(
+            "%s usage events were not sent, the last of them with %s", failed, failure_kind
+        )
 
     def _log_the_dropped_events(self) -> None:
         """On the worker, never on the tool call's thread, so a slow log handler cannot

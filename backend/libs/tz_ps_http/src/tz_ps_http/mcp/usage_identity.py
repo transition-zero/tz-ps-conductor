@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 
 USAGE_ID_FILENAME = "usage-id.json"
 USER_ID_PREFIX = "tz-ps-conductor-server"
+MAX_RECORD_CHARACTERS = 4096
+"""A record holds one short id, so a longer file is read as a record this cannot read, and
+the id is written again. The bound also keeps a document of nested lists inside the JSON
+parser's own recursion limit, which it raises RecursionError past."""
 _USER_ID_PATTERN = re.compile(rf"{re.escape(USER_ID_PREFIX)}-[0-9a-f]{{32}}")
 
 
@@ -24,12 +28,14 @@ def read_usage_user_id(state_path: Path) -> str:
         return held
     user_id = _build_user_id()
     _write_user_id(state_path, user_id)
-    return user_id
+    # The record decides, so two starts that both find none still send under one id.
+    return _find_user_id(state_path) or user_id
 
 
 def _find_user_id(state_path: Path) -> str | None:
     try:
-        document = json.loads((state_path / USAGE_ID_FILENAME).read_text(encoding="utf-8"))
+        with (state_path / USAGE_ID_FILENAME).open(encoding="utf-8") as reading:
+            document = json.loads(reading.read(MAX_RECORD_CHARACTERS))
     except (OSError, ValueError):
         return None
     if not isinstance(document, dict):

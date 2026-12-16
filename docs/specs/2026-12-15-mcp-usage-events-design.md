@@ -59,11 +59,6 @@ desktop app. Four findings of that capture are load-bearing:
   channel the same way, so no user is made and every event of that session is lost. The
   server sends its own name there, as the page sends the browser's.
 - **The edge answers 403 to urllib's own user agent.** The client names itself instead.
-- **An answer is read to 64 KiB.** The lookup names the host that every later request goes
-  to, so a host that answers without end would otherwise fill the process. A longer answer
-  parses as nothing, which the client reads as a failed request. The request timeout covers
-  each read of the socket and not the whole body, so a host that answers slowly still holds
-  the worker; nothing here bounds that.
 - **The identify makes the server's own user hold.** Userpilot accepts an event only for a
   user it has, so nobody has to create that user by hand.
 
@@ -86,7 +81,7 @@ know is no refusal either. Only a refusal the reader recognises raises.
 
 The cost of an unpublished protocol is that a change at Userpilot stops the events with no
 failing test here, and the sender logs a class name alone. The answer read turns that
-silence into a warning for each event, which an operator can see in the log. A live check
+silence into a warning in the log, which an operator can see. A live check
 against the staging environment is what would catch it before a user does, and this change
 does not add one.
 
@@ -240,7 +235,14 @@ and one daemon worker posts it.
   also resolves the address, and the requests of an event that starts near the end of one
   window fall in the next. A bucket of tokens that starts full admits almost twice the limit
   inside the first minute.
-- The worker counts the dropped events and logs that count once a minute at most.
+- The worker counts the dropped events and logs that count once a minute at most. It
+  counts a failed send the same way: the first one is logged at once, and one a minute after
+  it, so a desktop app that is offline writes no line for each tool call.
+- **An answer is read to 64 KiB.** The lookup names the host that every later request goes
+  to, so a host that answers without end would otherwise fill the process. A longer answer
+  is refused whole, so no prefix of one is read as an answer. The request timeout covers
+  each read of the socket and not the whole body, so a host that answers slowly still holds
+  the worker; nothing here bounds that.
 - A failed request logs the type name of the failure and nothing else. It never logs the
   payload, nor the text of the failure: the app token travels in the address, and a refused
   address puts that address in the text of the error it raises.

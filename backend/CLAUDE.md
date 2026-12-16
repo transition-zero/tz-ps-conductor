@@ -314,8 +314,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   edits and a support bundle can copy, and a credential does not belong in it. With no token
   the MCP usage events are off, whatever `mcp.usage_events` says
   (`docs/specs/2026-12-15-mcp-usage-events-design.md`). **It holds Userpilot's app token, not
-  a Track API key.** The Track API refuses an app token with 401, and a desktop release can
-  carry no write key: anybody can read the files of an installed app. The
+  a Track API key:** a desktop release can carry no write key, because anybody can read the
+  files of an installed app. The
   OpenTelemetry SDK's own `OTEL_*` variables stay live, so `OTEL_SDK_DISABLED=true`
   switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values

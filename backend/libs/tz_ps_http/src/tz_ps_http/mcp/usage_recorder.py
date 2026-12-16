@@ -40,8 +40,8 @@ INITIALIZE_METHOD = "initialize"
 
 @dataclass(frozen=True)
 class ToolCall:
-    """What one finished tool call tells the recorder. ``seconds`` is how long the call
-    took, and ``size_bytes`` the length of the text the client reads."""
+    """What one finished tool call tells the recorder. ``size_bytes`` is the length of the
+    text the client reads."""
 
     name: str
     client: McpClient
@@ -52,8 +52,7 @@ class ToolCall:
 
 class ToolCallTimer:
     """A record is written once, from whichever branch the call takes. Nothing here may
-    change what the call answers, so every fault is caught and logged, and a call with no
-    recorder does no work at all."""
+    change what the call answers, so every fault is caught and logged."""
 
     def __init__(
         self,

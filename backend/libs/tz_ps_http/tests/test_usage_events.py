@@ -22,6 +22,7 @@ from starlette.testclient import TestClient
 from tz_ps_http.mcp import MCP_PATH, McpConfig, McpSettings, build_mcp_server
 from tz_ps_http.mcp import config as config_module
 from tz_ps_http.mcp import listener as listener_module
+from tz_ps_http.mcp import usage_identity as usage_identity_module
 from tz_ps_http.mcp.config import (
     USAGE_APP_TOKEN_ENV_VAR,
     USAGE_EVENTS_ENV_VAR,
@@ -47,6 +48,7 @@ from tz_ps_http.mcp.usage_channel import (
     USER_AGENT,
     ChannelAddress,
     ChannelSettings,
+    UsageChannel,
     UsageChannelError,
     read_socket_url,
     validate_answers,
@@ -64,6 +66,7 @@ from tz_ps_http.mcp.usage_events import (
     normalise_client,
 )
 from tz_ps_http.mcp.usage_identity import (
+    MAX_RECORD_CHARACTERS,
     USAGE_ID_FILENAME,
     USER_ID_PREFIX,
     read_usage_user_id,
@@ -402,6 +405,8 @@ def test_no_outgoing_request_carries_an_argument_a_client_name_or_a_refusal_text
                 client, _build_call(index, name, _build_arguments(tool)), MARKER
             )
             answers.append(answered)
+        # Inside the client: the shutdown stops the sender, which discards what is queued.
+        sent = posts.wait_for(len(tools))
 
     # Assert
     answered_text = "".join(answers)
@@ -409,7 +414,6 @@ def test_no_outgoing_request_carries_an_argument_a_client_name_or_a_refusal_text
     assert answered_text.count(MARKER) > 1, (
         "the canary proves nothing unless the marker reaches the tools' own answers"
     )
-    sent = posts.wait_for(len(tools))
     assert MARKER not in repr(sent)
     assert {body["event_name"] for body in sent} == {"mcp_tool_called"}
     assert {body["metadata"]["tool"] for body in sent} == set(tools)
@@ -754,15 +758,16 @@ def test_a_sender_that_was_never_started_posts_nothing_and_holds_no_thread(
 
 
 @pytest.mark.parametrize(
-    "key", ["a key with a space", "newline\nkey", "return\rkey", "tab\tkey", "key\n", "key\r\n"]
+    "token",
+    ["a token with a space", "newline\ntoken", "return\rtoken", "tab\ttoken", "t\n", "t\r\n"],
 )
 def test_a_token_an_address_cannot_carry_is_refused(
-    monkeypatch: pytest.MonkeyPatch, key: str
+    monkeypatch: pytest.MonkeyPatch, token: str
 ) -> None:
     """A refused address puts its whole value in the text of the failure it raises, and that
     text would reach the log."""
     # Arrange
-    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, key)
+    monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, token)
 
     # Act / Assert
     assert find_usage_app_token() is None
@@ -882,6 +887,7 @@ class _FakeIngest:
         endpoint: str | None = None,
         answers: list[Any] | None = None,
         padding: int = 0,
+        trailing: int = 0,
     ) -> None:
         self.requests: list[_IngestRequest] = []
         ingest = self
@@ -933,11 +939,13 @@ class _FakeIngest:
         self._endpoint = endpoint
         self._answers = _ACCEPTED_ANSWERS if answers is None else answers
         self._padding = padding
+        self._trailing = trailing
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def answer(self, handler: BaseHTTPRequestHandler, body: Mapping[str, Any]) -> None:
         padded = body if not self._padding else {**body, "filler": "x" * self._padding}
-        written = json.dumps(padded).encode()
+        # Trailing space keeps the answer's first bytes a whole document that parses.
+        written = json.dumps(padded).encode() + b" " * self._trailing
         handler.send_response(200)
         handler.send_header("Content-Type", "application/json")
         handler.send_header("Content-Length", str(len(written)))
@@ -1084,6 +1092,14 @@ def test_one_event_costs_the_requests_the_window_budgets_for() -> None:
     assert held_back >= REQUESTS_EACH_EVENT
 
 
+def test_an_answer_whose_first_bytes_parse_is_still_past_the_bound() -> None:
+    """A host can send a whole answer and then fill the socket, so the answer is read one
+    byte past the bound and a prefix that parses is still no answer."""
+    # Act / Assert
+    with _FakeIngest(trailing=MAX_ANSWER_BYTES) as ingest, pytest.raises(UsageChannelError):
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+
 def test_an_answer_past_the_bound_is_no_answer() -> None:
     """The lookup names the host, so a host that answers without end would otherwise fill
     this process."""
@@ -1217,6 +1233,37 @@ def test_a_record_that_names_a_person_is_replaced(tmp_path: Path) -> None:
     assert user_id.startswith(f"{USER_ID_PREFIX}-")
 
 
+def test_a_record_longer_than_the_bound_is_written_again(tmp_path: Path) -> None:
+    """A record holds one short id, so the whole of a longer file is never read."""
+    # Arrange
+    held = f"{USER_ID_PREFIX}-{'b' * 32}"
+    (tmp_path / USAGE_ID_FILENAME).write_text(
+        json.dumps({"filler": "x" * MAX_RECORD_CHARACTERS, "user_id": held}), encoding="utf-8"
+    )
+
+    # Act / Assert
+    assert read_usage_user_id(tmp_path) != held
+
+
+def test_the_record_decides_which_id_a_start_sends_under(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Two starts can both find no record. The one that wrote second must send under the id
+    every later start reads, and not under one of its own."""
+    # Arrange
+    other = f"{USER_ID_PREFIX}-{'a' * 32}"
+
+    def write_the_other_id(state_path: Path, user_id: str) -> None:
+        (state_path / USAGE_ID_FILENAME).write_text(
+            json.dumps({"user_id": other}), encoding="utf-8"
+        )
+
+    monkeypatch.setattr(usage_identity_module, "_write_user_id", write_the_other_id)
+
+    # Act / Assert
+    assert read_usage_user_id(tmp_path) == other
+
+
 def test_a_record_the_folder_cannot_answer_is_written_again(tmp_path: Path) -> None:
     """A half-written or hand-edited record would otherwise leave the server with no id."""
     # Arrange
@@ -1248,8 +1295,8 @@ def test_a_record_the_folder_cannot_answer_is_written_again(tmp_path: Path) -> N
 def test_an_endpoint_that_is_not_https_turns_the_events_off(
     monkeypatch: pytest.MonkeyPatch, url: str, tmp_path: Path
 ) -> None:
-    """A plain request would put the API key on the wire, and a value urlsplit refuses would
-    raise where nothing catches it and leave the server with no MCP at all."""
+    """A plain request would put the app token on the wire, and a value urlsplit refuses
+    would raise where nothing catches it and leave the server with no MCP at all."""
     # Arrange
     monkeypatch.setenv(USAGE_APP_TOKEN_ENV_VAR, "s3cret")
 
@@ -1561,6 +1608,28 @@ def test_the_stop_logs_the_events_it_discarded(caplog: pytest.LogCaptureFixture)
     assert "3 usage events were dropped before the stop, 3 of them discarded by it" in caplog.text
 
 
+def test_a_run_of_failed_sends_logs_one_line_a_minute(caplog: pytest.LogCaptureFixture) -> None:
+    """A desktop app that is offline fails every event, and one line for each tool call
+    would fill the log."""
+
+    # Arrange
+    def raise_always(event_name: str, metadata: Mapping[str, Any]) -> None:
+        raise ValueError(MARKER)
+
+    sender = UsageSender(raise_always)
+    sender.start()
+
+    # Act
+    with caplog.at_level("WARNING"):
+        for _ in range(5):
+            sender.submit("mcp_tool_called", {"tool": "list_projects"})
+        _wait_for_the_queue(sender)
+        sender.stop()
+
+    # Assert
+    assert caplog.text.count("usage events were not sent") == 1
+
+
 def test_the_stop_waits_longer_than_one_request_may_take() -> None:
     """A shorter join would let the one request in flight outlive the stop. One event makes
     several requests, so the channel reads the stop between two frames."""
@@ -1581,6 +1650,29 @@ def test_a_stop_between_two_frames_ends_the_event() -> None:
     assert ingest.list_pushed_acts() == [JOIN_EVENT]
     # The answers are not read either: nothing waits for a frame the stop held back.
     assert len(ingest.requests) == 2
+
+
+def test_a_stop_during_the_address_lookup_ends_the_event() -> None:
+    """The first event of a process resolves the address before any frame, so without this
+    check the worker goes on to the session and the frames after a stop."""
+    # Arrange
+    with _FakeIngest(endpoint="wss://ingest.example/v0/events/websocket") as ingest:
+        channel = UsageChannel(
+            ChannelSettings(
+                lookup_url=ingest.url,
+                app_token="token",
+                user_id=f"{USER_ID_PREFIX}-{'0' * 32}",
+                page=SERVER_PAGE,
+            ),
+            lambda: len(ingest.requests) > 0,
+        )
+
+        # Act
+        channel.write_event("mcp_tool_called", {})
+
+    # Assert
+    assert len(ingest.requests) == 1
+    assert ingest.list_pushed_acts() == []
 
 
 def test_the_sender_the_listener_builds_stops_the_channel(

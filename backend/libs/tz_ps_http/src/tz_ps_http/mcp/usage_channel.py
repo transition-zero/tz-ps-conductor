@@ -41,8 +41,8 @@ USER_AGENT: Final = "tz-ps-conductor"
 REQUEST_TIMEOUT_SECONDS = 3.0
 MAX_ANSWER_BYTES = 64 * 1024
 """The lookup names the host that every later request goes to, so each answer is read to a
-bound: a host that answers without end would otherwise fill this process. A longer answer
-parses as nothing, which the caller reads as a failed request."""
+bound: a host that answers without end would otherwise fill this process. A longer answer is
+refused whole, so no prefix of one is read as an answer."""
 REQUESTS_EACH_EVENT = 5
 """One event reads a session token, joins the topic, identifies the user, pushes the event
 and reads the answers. The sender's window divides Userpilot's own limit by this, so a
@@ -106,7 +106,11 @@ class UsageChannel:
         return self._settings
 
     def write_event(self, event_name: str, metadata: Mapping[str, Any]) -> None:
-        write_event(self._read_address(), event_name, metadata, self._is_stopped)
+        address = self._read_address()
+        if self._is_stopped():
+            # The first event of a process resolves the address, which is its own request.
+            return
+        write_event(address, event_name, metadata, self._is_stopped)
 
     def _read_address(self) -> ChannelAddress:
         if self._address is None:
@@ -349,7 +353,11 @@ def _read_json(url: str, body: bytes | None = None) -> Mapping[str, Any]:
     )
     try:
         with _opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-            answer = json.loads(response.read(MAX_ANSWER_BYTES) or b"{}")
+            # One byte past the bound, so a longer answer is known to be longer.
+            read = response.read(MAX_ANSWER_BYTES + 1)
+            if len(read) > MAX_ANSWER_BYTES:
+                raise UsageChannelError
+            answer = json.loads(read or b"{}")
     except (urllib.error.URLError, OSError, ValueError) as failure:
         raise UsageChannelError from failure
     if not isinstance(answer, Mapping):
