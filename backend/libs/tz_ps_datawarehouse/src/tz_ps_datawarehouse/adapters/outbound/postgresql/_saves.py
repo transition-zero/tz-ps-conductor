@@ -79,6 +79,7 @@ class VersionFields:
     derived_values: tuple[Mapping[str, Any], ...]
     snapshot_weightings: Mapping[str, Sequence[float]] | None
     dimensions: Sequence[Mapping[str, Any]] | None
+    requires: Sequence[str] | None
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
@@ -344,6 +345,9 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "snapshot_weightings": _serialize_snapshot_weightings(fields.snapshot_weightings),
         # NULL for a network with no dimension, as a version saved before the column holds.
         "dimensions": [dict(held) for held in fields.dimensions] if fields.dimensions else None,
+        # NULL for a network that requires no feature, as a version saved before the column
+        # holds.
+        "requires": list(fields.requires) if fields.requires else None,
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,

@@ -802,7 +802,7 @@ def _update_network_description(
     "/projects/{project}/networks/{name}/timesteps",
     operation_id="write_network_timesteps",
     response_model=schemas.NetworkVersion,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Replace the network's time axis, saving a new version, while it holds no input "
@@ -904,7 +904,7 @@ def get_network_snapshot_weightings(
     "/projects/{project}/networks/{name}/snapshot-weightings",
     operation_id="write_network_snapshot_weightings",
     response_model=schemas.NetworkVersion,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Replace the network's snapshot weightings with the set sent, saving a new version. "
@@ -979,7 +979,7 @@ def write_network_derived_values(
     "/projects/{project}/networks/{name}/constraints:check",
     operation_id="check_network_constraints",
     response_model=schemas.ConstraintCheck,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Check a list of custom constraints against the network's current version, as a "
@@ -1041,7 +1041,7 @@ def _build_checked_constraint(
     "/projects/{project}/networks/{name}/derived-values:check",
     operation_id="check_network_derived_values",
     response_model=schemas.DerivedValueCheck,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Check a list of derived values against the network's current version, as a save "
@@ -1081,7 +1081,7 @@ def check_network_derived_values(
     "/projects/{project}/networks/{name}/expressions:preview",
     operation_id="preview_network_expression",
     response_model=schemas.ExpressionPreview,
-    responses=schemas.build_problem_responses(404, 409, 422, 500),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["networks"],
     description=(
         "What the first reference in `reference` reads on the network, as an editor shows "
@@ -1207,7 +1207,7 @@ def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
     "/projects/{project}/networks/{name}/timesteps:slice",
     operation_id="slice_network_timesteps",
     response_model=schemas.TimestepsSliceWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Keep only the timesteps named, in axis order, and cut every series and snapshot "
@@ -1286,7 +1286,7 @@ def delete_network(
     operation_id="copy_network",
     status_code=status.HTTP_201_CREATED,
     response_model=schemas.Network,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Copy one version of the network, the current one unless `version_id` names "
@@ -2515,7 +2515,7 @@ router.add_api_route(
     operation_id="create_component",
     status_code=status.HTTP_201_CREATED,
     response_model=schemas.ComponentWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 501, 503),
     tags=["components"],
     description="Append one component to the network and save a new version.",
     route_class_override=_JsonBodyRoute,
@@ -2526,7 +2526,7 @@ router.add_api_route(
     "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
     operation_id="delete_component",
     response_model=schemas.ComponentWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 501, 503),
     tags=["components"],
     description=(
         "Delete one component, saving a new version. Without cascade=true, refused while a "
@@ -2628,7 +2628,7 @@ def _build_delete_title(url_token: str, component_name: str, referrers: int) -> 
     "/projects/{project}/networks/{name}/components:referrers",
     operation_id="get_component_referrers",
     response_model=schemas.ComponentReferrers,
-    responses=schemas.build_problem_responses(404, 422, 503),
+    responses=schemas.build_problem_responses(404, 422, 501, 503),
     tags=["components"],
     description=(
         "What refers to one component: each required reference, the components a delete "
@@ -2737,7 +2737,7 @@ router.add_api_route(
     COMPONENT_BATCH_PATH,
     operation_id="edit_components",
     response_model=schemas.ComponentBatchWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 501, 503),
     tags=["components"],
     description=(
         "Apply create, update and delete operations in order, and save them as one "
@@ -3437,7 +3437,7 @@ def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRe
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="list_components",
     response_model=schemas.ComponentPage,
-    responses={**schemas.build_problem_responses(404, 422, 503), **_NOT_MODIFIED},
+    responses={**schemas.build_problem_responses(404, 422, 501, 503), **_NOT_MODIFIED},
     tags=["components"],
     description=(
         "One page of the components of one type, by name. `name_prefix` keeps the "
@@ -3538,7 +3538,7 @@ def _build_page_outputs(
     "/projects/{project}/networks/{name}/results",
     operation_id="get_network_results",
     response_model=schemas.NetworkResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 501),
     tags=["networks"],
     description=(
         "What the solve that wrote this version produced. With `series=false` an output "
@@ -3797,7 +3797,7 @@ def get_network_output_series_item(
     "/projects/{project}/networks/{name}/results/derived-values",
     operation_id="get_network_derived_value_results",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 500),
+    responses=schemas.build_problem_responses(404, 409, 500, 501),
     tags=["networks"],
     description=(
         "The version's own derived values, worked out from the results of the solve "
@@ -3823,7 +3823,7 @@ def get_network_derived_value_results(
     "/projects/{project}/networks/{name}/results/derived-values:calculate",
     operation_id="calculate_network_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 422, 500),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["networks"],
     description=(
         "The derived values sent, worked out from the results of the version as "
@@ -4777,7 +4777,7 @@ def _find_imported_network(
     "/projects/{project}/networks/{name}/methods",
     operation_id="list_network_methods",
     response_model=schemas.NetworkMethodPage,
-    responses=schemas.build_problem_responses(404),
+    responses=schemas.build_problem_responses(404, 501),
     tags=["runs"],
     description=(
         "Whether each method the network's framework declares can run on the network's "
@@ -4817,7 +4817,7 @@ def list_network_methods(
     operation_id="create_run",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=schemas.Run,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 501, 503),
     tags=["runs"],
     description=(
         "Submit a run for the stored network's latest version, or, with `If-Match`, for "

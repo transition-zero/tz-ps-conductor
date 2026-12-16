@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, NamedTuple, overload
+from typing import Any, NamedTuple, Self, overload, override
 
 import numpy as np
 from pydantic import (
@@ -63,8 +63,15 @@ from tz_ps_models.errors import (
     SeriesLengthMismatchError,
     StructuredTimestepsError,
     UndeclaredComponentWarning,
+    UnknownFeatureError,
 )
 from tz_ps_models.expressions import TimeAxis
+from tz_ps_models.features import (
+    DIMENSIONS_FEATURE,
+    REQUIRES_KEY,
+    find_unknown_features,
+    validate_requires,
+)
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
@@ -159,6 +166,11 @@ def _normalise_one_timestep(item: Any) -> str:
         return normalise_timestep(item)
     except StructuredTimestepsError as structured:
         raise StructuredTimestepsError(f"the time axis holds {structured}") from structured
+
+
+def _build_network_identity(document: Mapping[str, Any]) -> str:
+    project, name = document.get("project_name"), document.get("name")
+    return f"{project}/{name}" if project else str(name)
 
 
 def _build_problem(key: ComponentKey, parameter: Parameter, message: str) -> Inconsistency:
@@ -309,6 +321,12 @@ class NetworkModel(NamedModel):
         ),
     )
 
+    @property
+    def requires(self) -> tuple[str, ...]:
+        """The document features a reader must know to read this network, worked out from
+        what it holds. A dump writes them, and a parse checks them and keeps none."""
+        return (DIMENSIONS_FEATURE,) if self.dimensions else ()
+
     constraints: tuple[CustomConstraint, ...] = Field(
         default=(),
         description="Custom constraints a solve applies, in the modeller's order.",
@@ -405,10 +423,26 @@ class NetworkModel(NamedModel):
             component._is_attached = True
         return copied
 
+    @classmethod
+    @override
+    def model_validate(cls, obj: Any, **kwargs: Any) -> Self:
+        # Here and not in the validator below: pydantic turns an error that a validator
+        # raises into a ValidationError, which every warehouse reads as a corrupt record.
+        if isinstance(obj, Mapping) and (unknown := find_unknown_features(obj)):
+            raise UnknownFeatureError(unknown, _build_network_identity(obj))
+        return super().model_validate(obj, **kwargs)
+
     @model_validator(mode="wrap")
     @classmethod
     def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:
         from tz_ps_models.framework import get_framework_or_fallback
+
+        if isinstance(data, dict) and REQUIRES_KEY in data:
+            validate_requires(data)
+            if unknown := find_unknown_features(data):
+                raise UnknownFeatureError(unknown, _build_network_identity(data))
+            # The list is worked out from what the network holds, so none is kept.
+            data = {key: value for key, value in data.items() if key != REQUIRES_KEY}
 
         if not isinstance(data, dict) or ("components" not in data and "parameters" not in data):
             result = handler(data)
@@ -590,6 +624,8 @@ class NetworkModel(NamedModel):
         data: dict[str, Any] = handler(self)
         if info.context is _PARAMETERS_LEFT_OUT:
             return data
+        if self.requires:
+            data[REQUIRES_KEY] = list(self.requires)
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
             for key, component in self._components_by_key()

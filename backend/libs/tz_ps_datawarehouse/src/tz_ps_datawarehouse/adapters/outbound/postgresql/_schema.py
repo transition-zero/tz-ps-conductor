@@ -128,6 +128,7 @@ VERSION = Table(
     Column("derived_values", JSONB, nullable=False),
     Column("snapshot_weightings", JSONB, nullable=True),
     Column("dimensions", JSONB, nullable=True),
+    Column("requires", ARRAY(Text), nullable=True),
     Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(

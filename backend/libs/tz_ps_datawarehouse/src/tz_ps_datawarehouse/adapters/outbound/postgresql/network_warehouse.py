@@ -56,6 +56,7 @@ from tz_ps_models import (
     SeriesIndex,
     SeriesSelection,
     TypeColumns,
+    UnknownFeatureError,
     VersionId,
     VersionInfo,
     build_column_document,
@@ -851,6 +852,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             rows = await _read_rows_without_series(connection, found)
         try:
             model = await self._load_model(key, rows)
+        except UnknownFeatureError:
+            raise
         except (KeyError, TypeError, ValueError) as unreadable:
             await self._validate_still_held(key, found)
             raise_logged(logger, CorruptRecordError(_build_record_identity(key, found)), unreadable)

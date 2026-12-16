@@ -20,6 +20,7 @@ from tz_ps_models import (
     SeriesIdentity,
     ValueKind,
 )
+from tz_ps_models.features import REQUIRES_KEY
 from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import build_held_apart_parameter
@@ -297,6 +298,7 @@ def _build_network_document(
         "derived_values": rows.version.derived_values,
         **_build_snapshot_weightings_entry(rows.version.snapshot_weightings),
         **_build_dimensions_entry(rows.version.dimensions),
+        **_build_requires_entry(rows.version.requires),
         "components": components,
         "parameters": parameters,
     }
@@ -310,6 +312,11 @@ def _build_snapshot_weightings_entry(held: Mapping[str, Any] | None) -> dict[str
 def _build_dimensions_entry(held: Sequence[Any] | None) -> dict[str, Any]:
     """No key for a network with no dimension, as the model writes none."""
     return {"dimensions": held} if held else {}
+
+
+def _build_requires_entry(held: Sequence[str] | None) -> dict[str, Any]:
+    """No key for a network that requires no feature, as the model writes none."""
+    return {REQUIRES_KEY: list(held)} if held else {}
 
 
 def _as_scalar(row: Row[Any]) -> Any:
