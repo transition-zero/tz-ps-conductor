@@ -3375,6 +3375,49 @@ def test_a_value_is_read_by_the_type_that_a_removed_node_left_to_a_loop(
     assert is_final.condition.right is Stage.FINAL
 
 
+@pytest.mark.parametrize(
+    ("operation", "kept"),
+    [
+        ({"op": "remove_node", "id": "trim"}, {"$loop_input": {}}),
+        (
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="aside"),
+                "position": {"after": "trim"},
+                "readers": "keep",
+            },
+            _build_read("trim"),
+        ),
+    ],
+    ids=["removed", "added"],
+)
+def test_a_node_below_a_test_keeps_its_read_when_the_node_above_the_test_changes(
+    call_tool: CallTool, operation: dict[str, Any], kept: dict[str, Any]
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("cut", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .add_step("trim", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=2.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("raise", set_marginal_cost, generator="gas", cost_per_mwh=3.0)
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=body)
+    )
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, operation))
+
+    # Assert
+    [settle] = [node for node in answer["form"]["steps"] if node["id"] == "settle"]
+    assert _get_node(settle["body"], "raise")["input"] == kept
+    assert answer["pinned"] == [{"node": "raise", "read": "input", "to": kept}]
+
+
 def _build_two_loops() -> Workflow:
     """Both loops stop with what their own pass received, at their own limit of passes."""
     first = LoopBody().set_finished_when(PassNumber() >= 2, value=LoopInput())
