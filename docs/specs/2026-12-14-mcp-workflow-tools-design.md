@@ -475,6 +475,8 @@ it a source or had left it with nothing: the edit does not remember that past th
 reader gives the same, because a later operation can change what the place gives. A source is
 written into the reader only where, after the last operation, the place gives neither it nor
 what the reader read before the batch.
+Once the node that the reader read before the batch stands directly above it again, the next
+operation finds that read there, unless it removes or moves that node.
 
 **What a node left to a reader inside an If did not come from above that If.** An insert, a copy
 or a move that puts a node above the If, or that moves the If, leaves it as it is. Where the If
