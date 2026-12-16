@@ -671,7 +671,7 @@ test("Advanced lists each group's boxes and menus first, then its switches, then
 	await userEvent.click(dialog.getByRole("button", { name: "PyPSA" }));
 	const losses = dialog.getByRole("textbox", { name: "Transmission losses" });
 	const constant = dialog.getByRole("switch", {
-		name: "Include objective constant",
+		name: "Keep the objective constant out of the solver's objective",
 	});
 
 	// Assert
