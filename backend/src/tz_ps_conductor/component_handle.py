@@ -16,6 +16,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.attribute_names import build_member_name
 from tz_ps_models.dimensions import find_coordinates_problem, find_declared_member_name
+from tz_ps_models.effective_values import find_effective_value, validate_coordinates
 from tz_ps_models.errors import AttributeCollisionError, ValueCountError
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
@@ -247,9 +248,21 @@ class ComponentHandle(Generic[_ComponentT_co]):
         self._network.model.clear_results_including(self._held)
         return self
 
-    def find_value(self, attribute: str) -> float | FloatArray | None:
+    def find_value(self, attribute: str, **coordinates: str) -> float | FloatArray | None:
+        """The value ``attribute`` takes at one label of each dimension named, as
+        ``find_value("marginal_cost", scenario="high")``: the member the component holds
+        for those labels, else the attribute's own value.
+
+        Raises UnknownDimensionError or UnknownLabelError for a dimension or a label the
+        network does not hold, and LabelRequiredError where only members hold a value and
+        a dimension they name is left out, as every result of a network that holds a
+        dimension is."""
         self._validate_component_is_held()
-        return self._held.find_value(attribute)
+        dimensions = self._network.model.dimensions
+        validate_coordinates(coordinates, dimensions)
+        return find_effective_value(
+            self._held, attribute, coordinates, [dimension.name for dimension in dimensions]
+        )
 
     def find_curve(self, attribute: str) -> dict[float, float] | None:
         self._validate_component_is_held()

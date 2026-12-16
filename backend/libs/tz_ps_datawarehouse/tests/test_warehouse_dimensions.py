@@ -206,6 +206,23 @@ class TestAStoredNetworkWithDimensions:
             }
         ]
 
+    def test_the_record_holds_the_dimensions(self, warehouse: NetworkWarehouse) -> None:
+        assert warehouse.get_record(KEY).dimensions == (_build_scenarios(),)
+        assert warehouse.get_series_index(KEY).record.dimensions == (_build_scenarios(),)
+
+    def test_the_record_of_an_earlier_version_holds_its_own_dimensions(
+        self, warehouse: NetworkWarehouse, count: int, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        earlier = warehouse.get_record(KEY).version
+        warehouse.update(KEY, _build_network(count, _build_scenarios(0.25, 0.75)), "reweigh")
+
+        # Assert
+        assert warehouse.get_record(KEY).dimensions == (_build_scenarios(0.25, 0.75),)
+        if keeps_every_version:
+            read = warehouse.get_record(KEY, version_id=earlier.version_id)
+            assert read.dimensions == (_build_scenarios(),)
+
     def test_a_whole_save_replaces_the_dimensions(
         self, warehouse: NetworkWarehouse, count: int
     ) -> None:
@@ -350,3 +367,4 @@ def test_a_network_stored_with_no_dimension_reads_with_none(
     # Assert
     assert "dimensions" not in networks.get_document(KEY).document
     assert networks.get_version(KEY).network.dimensions == ()
+    assert networks.get_record(KEY).dimensions == ()

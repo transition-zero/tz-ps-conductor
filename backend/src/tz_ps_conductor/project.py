@@ -83,6 +83,7 @@ from tz_ps_models import (
     TimestepGaps,
     TimestepGapsWarning,
     TimestepWindow,
+    TypeColumns,
     UnresolvedReference,
     UnscaledInvestment,
     UnscaledInvestmentWarning,
@@ -92,6 +93,7 @@ from tz_ps_models import (
     find_gaps,
     parse_network_no_series,
 )
+from tz_ps_models.effective_values import find_member_family
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.query_answers import (
@@ -113,8 +115,11 @@ from tz_ps_conductor.component_columns import (
     ColumnsRequest,
     ComponentColumns,
     build_aggregate_attributes,
+    build_column_selection,
     build_component_columns,
     has_an_output_attribute,
+    list_constants,
+    validate_labels,
     validate_request,
 )
 from tz_ps_conductor.component_edits import (
@@ -178,8 +183,11 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import (
     NetworkSeriesRead,
+    build_label_index,
     build_selection,
+    list_names_to_read,
     read_series_value_differences,
+    validate_series_labels,
 )
 from tz_ps_conductor.timestep_slices import build_kept_indices
 from tz_ps_conductor.value_queries import (
@@ -817,18 +825,24 @@ class Project:
         network pays for one parse of it. Asking for an aggregate opens the version a second
         time, where the warehouse keeps the values. An attribute held as a series answers
         ``"Series"`` for each component, and one held as a curve ``"Curve"``, because a
-        column carries neither; a series' aggregate is answered beside the columns. Raises
-        what ``get_network`` raises,
-        UnknownComponentTypeError for a type the framework does not declare, and
-        UnknownAttributeError for an attribute a type neither declares nor grows as a port.
+        column carries neither; a series' aggregate is answered beside the columns.
+
+        With ``request.coordinates``, each column answers what its attribute holds at
+        those labels, and ``members`` names the components whose value is a member.
+
+        Raises what ``get_network`` raises,
+        UnknownComponentTypeError for a type the framework does not declare,
+        UnknownAttributeError for an attribute a type neither declares nor grows as a port,
+        and what ``validate_labels`` raises.
         """
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
         validate_request(request, spellings)
+        validate_labels(request, spellings, record.dimensions)
         at = record.version.version_id
         document = self._warehouse.networks.get_document(
-            key, version_id=at, components=ColumnSelection(request.types)
+            key, version_id=at, components=ColumnSelection(build_column_selection(request))
         )
         # Only a request naming an output reads the second index, so a read of inputs alone
         # still makes one document read and at most one aggregate read.
@@ -1431,6 +1445,7 @@ class Project:
         offset: int = 0,
         limit: int | None = None,
         staging_id: str | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> NetworkSeriesRead:
         """The input series of one of this project's networks, at ``version_id`` or the
         current version, keyed as ``write_series`` takes them.
@@ -1440,9 +1455,17 @@ class Project:
         ``limit`` take a window of the time axis by index, as a slice of ``timesteps``
         would, and every series is cut to it.
 
+        ``coordinates`` holds the key of one label for each dimension named. The read then
+        answers, under each attribute's own name, the series the attribute holds at those
+        labels: a member where the component holds one, else the attribute's own series,
+        and none where it holds a constant there. With none, it answers what is stored
+        under each name, a member under the name that holds its label.
+
         The series are staged before this answers, so an absent network or version
         raises here: NetworkNotFoundError, VersionNotFoundError, or
-        UnknownComponentTypeError for a url token the framework does not declare.
+        UnknownComponentTypeError for a url token the framework does not declare. Raises
+        UnknownDimensionError or UnknownLabelError for a coordinate the network does not
+        hold.
         """
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
@@ -1455,6 +1478,7 @@ class Project:
             component_names=component_names,
             window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
+            coordinates=coordinates,
         )
 
     def read_series_csv(
@@ -1466,10 +1490,11 @@ class Project:
         component_names: Sequence[str],
         version_id: VersionId,
         staging_id: str | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> WideSeriesCsv:
         """One attribute's series across ``component_names`` as a wide CSV, a column for
-        each name in the order given, empty where the name holds no series. Raises what
-        ``read_series`` raises."""
+        each name in the order given, empty where the name holds no series, read at
+        ``coordinates`` as ``read_series`` reads. Raises what ``read_series`` raises."""
         read = self.read_series(
             name,
             version_id=version_id,
@@ -1477,6 +1502,7 @@ class Project:
             attributes=(attribute,),
             component_names=component_names,
             staging_id=staging_id,
+            coordinates=coordinates,
         )
         return _build_wide_series_csv(
             read, url_token, attribute, component_names, keeps_empty_columns=True
@@ -1493,11 +1519,17 @@ class Project:
         offset: int = 0,
         limit: int | None = None,
         staging_id: str | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> NetworkSeriesRead:
         """``read_series`` for the output series a solve wrote, at ``version_id`` or the
         current version. A non-finite value is read as it is stored. Raises what
         ``read_series`` raises, and NetworkNotSolvedError when that version holds no
-        successful solve's results."""
+        successful solve's results.
+
+        A network that holds a dimension holds each result once for each label and never
+        on its own. Raises LabelRequiredError for one of ``attributes`` that names a
+        result while neither ``coordinates`` nor a bracket of that name gives a label of
+        each dimension."""
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         self._validate_solved(record)
@@ -1511,6 +1543,7 @@ class Project:
             window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
             are_outputs=True,
+            coordinates=coordinates,
         )
 
     def read_output_series_csv(
@@ -1522,6 +1555,7 @@ class Project:
         component_names: Sequence[str],
         version_id: VersionId,
         staging_id: str | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> WideSeriesCsv:
         """``read_series_csv`` of the output series, with no column for a name that holds
         none. Raises what ``read_output_series`` raises."""
@@ -1532,6 +1566,7 @@ class Project:
             attributes=(attribute,),
             component_names=component_names,
             staging_id=staging_id,
+            coordinates=coordinates,
         )
         return _build_wide_series_csv(
             read, url_token, attribute, component_names, keeps_empty_columns=False
@@ -1546,6 +1581,7 @@ class Project:
         offset: int = 0,
         limit: int | None = None,
         staging_id: str | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> NetworkSeriesRead:
         """One output series, read as ``read_output_series`` reads it. Raises what that
         raises, and ComponentNotFoundError or SeriesNotFoundError when the version holds no
@@ -1563,22 +1599,31 @@ class Project:
             window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
             are_outputs=True,
+            coordinates=coordinates,
         )
-        return self._validate_the_output_item_was_staged(read, name, item)
+        return self._validate_the_output_item_was_staged(read, name, item, coordinates)
 
     def _validate_the_output_item_was_staged(
-        self, read: NetworkSeriesRead, name: str, item: SeriesItem
+        self,
+        read: NetworkSeriesRead,
+        name: str,
+        item: SeriesItem,
+        coordinates: Mapping[str, str] | None,
     ) -> NetworkSeriesRead:
         try:
             if not read.has_series:
-                self._validate_the_output_item_is_held(name, item, read.version_id)
+                self._validate_the_output_item_is_held(name, item, read.version_id, coordinates)
         except BaseException:
             read.discard()
             raise
         return read
 
     def _validate_the_output_item_is_held(
-        self, name: str, item: SeriesItem, version_id: VersionId
+        self,
+        name: str,
+        item: SeriesItem,
+        version_id: VersionId,
+        coordinates: Mapping[str, str] | None,
     ) -> None:
         index = self.get_output_series_index(
             name,
@@ -1586,6 +1631,7 @@ class Project:
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
+            coordinates=coordinates,
         )
         if not index.series:
             self._validate_component_in_document(name, item, index.record)
@@ -1602,15 +1648,18 @@ class Project:
         url_tokens: Collection[str] = (),
         attributes: Collection[str] = (),
         component_names: Collection[str] = (),
+        coordinates: Mapping[str, str] | None = None,
     ) -> SeriesIndex:
         """``get_series_index`` for the output series a solve wrote. Raises what that
-        raises, and NetworkNotSolvedError when the version holds no successful solve's
-        results."""
+        raises, NetworkNotSolvedError when the version holds no successful solve's
+        results, and LabelRequiredError as ``read_output_series`` does."""
         index = self._warehouse.networks.get_output_series_index(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
         self._validate_solved(index.record)
-        return _build_narrowed_index(index, url_tokens, attributes, component_names)
+        return self._build_index_to_answer(
+            index, url_tokens, attributes, component_names, coordinates, are_outputs=True
+        )
 
     def read_single_value_outputs(
         self, index: SeriesIndex
@@ -1685,10 +1734,11 @@ class Project:
         offset: int = 0,
         limit: int | None = None,
         staging_id: str | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> NetworkSeriesRead:
         """One series, read as ``read_series`` reads it. Raises what that raises, and
         ComponentNotFoundError or SeriesNotFoundError when the version holds no such
-        series."""
+        series, as it holds none where the attribute holds a constant at ``coordinates``."""
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         read = self._read_series_through_staging(
@@ -1700,15 +1750,20 @@ class Project:
             component_names=(item.component_name,),
             window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
+            coordinates=coordinates,
         )
-        return self._validate_the_item_was_staged(read, name, item)
+        return self._validate_the_item_was_staged(read, name, item, coordinates)
 
     def _validate_the_item_was_staged(
-        self, read: NetworkSeriesRead, name: str, item: SeriesItem
+        self,
+        read: NetworkSeriesRead,
+        name: str,
+        item: SeriesItem,
+        coordinates: Mapping[str, str] | None,
     ) -> NetworkSeriesRead:
         try:
             if not read.has_series:
-                self._get_item_index(name, item, read.version_id)
+                self._get_item_index(name, item, read.version_id, coordinates)
         except BaseException:
             read.discard()
             raise
@@ -1726,19 +1781,84 @@ class Project:
         window: TimestepWindow,
         staging_id: str | None,
         are_outputs: bool = False,
+        coordinates: Mapping[str, str] | None = None,
     ) -> NetworkSeriesRead:
+        coordinates = coordinates or {}
+        validate_series_labels(attributes, coordinates, record.dimensions, are_outputs=are_outputs)
         staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
+        stored: dict[SeriesIdentity, str] | None = None
         try:
             selection = build_selection(
-                staging.spellings, url_tokens, attributes, component_names, window=window
+                staging.spellings,
+                url_tokens,
+                list_names_to_read(attributes, coordinates),
+                component_names,
+                window=window,
             )
             index = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
+            if coordinates:
+                index, stored = self._build_label_index(index, coordinates, are_outputs)
         except BaseException:
             staging.discard()
             raise
-        return NetworkSeriesRead(index, staging, window)
+        return NetworkSeriesRead(index, staging, window, stored)
+
+    def _build_index_to_answer(
+        self,
+        index: SeriesIndex,
+        url_tokens: Collection[str],
+        attributes: Collection[str],
+        component_names: Collection[str],
+        coordinates: Mapping[str, str] | None,
+        *,
+        are_outputs: bool,
+    ) -> SeriesIndex:
+        coordinates = coordinates or {}
+        validate_series_labels(
+            attributes, coordinates, index.record.dimensions, are_outputs=are_outputs
+        )
+        narrowed = _build_narrowed_index(
+            index, url_tokens, list_names_to_read(attributes, coordinates), component_names
+        )
+        if not coordinates:
+            return narrowed
+        return self._build_label_index(narrowed, coordinates, are_outputs)[0]
+
+    def _build_label_index(
+        self, index: SeriesIndex, coordinates: Mapping[str, str], are_outputs: bool
+    ) -> tuple[SeriesIndex, dict[SeriesIdentity, str]]:
+        constants = () if are_outputs else self._read_constants_beside(index, coordinates)
+        return build_label_index(index, coordinates, constants)
+
+    def _read_constants_beside(
+        self, index: SeriesIndex, coordinates: Mapping[str, str]
+    ) -> list[SeriesIdentity]:
+        """Each constant a member can hold at ``coordinates`` in place of a series of
+        ``index`` that is no member. A solve writes no constant where it writes a series,
+        so a read of outputs needs none."""
+        dimensions = [dimension.name for dimension in index.record.dimensions]
+        plain = {
+            held.identity
+            for held in index.series
+            if find_member_family(held.identity.attribute, dimensions) is None
+        }
+        if not plain:
+            return []
+        names = frozenset(
+            list_names_to_read({identity.attribute for identity in plain}, coordinates)
+        )
+        selected = ColumnSelection(
+            tuple(
+                TypeColumns(component_type, names)
+                for component_type in sorted({identity.component_type for identity in plain})
+            )
+        )
+        document = self._warehouse.networks.get_document(
+            index.record.key, version_id=index.record.version.version_id, components=selected
+        )
+        return list_constants(document)
 
     def delete_series_item(
         self,
@@ -1765,7 +1885,11 @@ class Project:
         ).version
 
     def _get_item_index(
-        self, name: str, item: SeriesItem, version_id: VersionId | None
+        self,
+        name: str,
+        item: SeriesItem,
+        version_id: VersionId | None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> SeriesIndex:
         """Read off the document, so a held series costs no number; only an absent one
         loads the network, to say whether its component is absent too."""
@@ -1775,6 +1899,7 @@ class Project:
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
+            coordinates=coordinates,
         )
         if index.series:
             return index
@@ -1807,14 +1932,18 @@ class Project:
         url_tokens: Collection[str] = (),
         attributes: Collection[str] = (),
         component_names: Collection[str] = (),
+        coordinates: Mapping[str, str] | None = None,
     ) -> SeriesIndex:
         """Read from the stored document without touching a number. It narrows as
-        ``read_series`` does and raises what it raises, but keeps a series whose component
-        type the framework no longer declares, which ``read_series`` leaves out."""
+        ``read_series`` does, reads at ``coordinates`` as it does, and raises what it
+        raises, but keeps a series whose component type the framework no longer declares,
+        which ``read_series`` leaves out."""
         index = self._warehouse.networks.get_series_index(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
-        return _build_narrowed_index(index, url_tokens, attributes, component_names)
+        return self._build_index_to_answer(
+            index, url_tokens, attributes, component_names, coordinates, are_outputs=False
+        )
 
     def update_timesteps(
         self,

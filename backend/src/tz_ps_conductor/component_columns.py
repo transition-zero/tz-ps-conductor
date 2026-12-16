@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from tz_ps_models import (
@@ -14,6 +15,7 @@ from tz_ps_models import (
     ComponentKeyPage,
     ComponentSelection,
     ComponentType,
+    NetworkDimension,
     NetworkDocument,
     SeriesAggregate,
     SeriesIdentity,
@@ -23,6 +25,14 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.effective_values import (
+    find_effective_name,
+    find_member_family,
+    find_unnamed_dimension,
+    list_member_brackets,
+    validate_coordinates,
+)
+from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.values import is_series_value, normalise_extended_float
 
@@ -40,6 +50,9 @@ attribute's.
 
 _SENTINELS = frozenset({HELD_AS_SERIES, HELD_AS_CURVE})
 
+# How ``PortFamily.pattern`` ends, which a pattern for the family's members ends with too.
+_PATTERN_END = r"(?![\s\S])"
+
 
 @dataclass(frozen=True)
 class ColumnsRequest:
@@ -47,6 +60,10 @@ class ColumnsRequest:
     aggregates: tuple[SeriesAggregate, ...] = ()
     limit: int | None = None
     offset: int = 0
+    coordinates: Mapping[str, str] = field(default_factory=dict)
+    """The key of one label for each dimension named. Each column then answers what its
+    attribute holds at those labels: the member of a component that holds one, else the
+    attribute's own value. With none, a column answers what is stored under its name."""
 
     def build_page(self, names: Iterable[str], component_type: str) -> ComponentKeyPage:
         return ComponentSelection(component_type, limit=self.limit, offset=self.offset).build_page(
@@ -61,6 +78,10 @@ class TypeColumnValues:
     columns: dict[str, list[ColumnValue]]
     total: int
     """How many components the type holds, before the offset and the limit."""
+
+    members: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """For a read by label, each column that answers a member for a component on the
+    page, with the names of those components."""
 
 
 @dataclass(frozen=True)
@@ -100,6 +121,56 @@ def validate_request(request: ColumnsRequest, spellings: ComponentTypeSpellings)
         validate_attributes(spellings.get_declared_type(columns.component_type), columns.attributes)
 
 
+def validate_labels(
+    request: ColumnsRequest,
+    spellings: ComponentTypeSpellings,
+    dimensions: Sequence[NetworkDimension],
+) -> None:
+    """Raises UnknownDimensionError or UnknownLabelError for a coordinate that names a
+    dimension or a label the network does not hold. Raises LabelRequiredError for a result
+    the request names while no coordinate and no bracket of that name gives a label of a
+    dimension the network holds: a result is held for each label and never on its own."""
+    validate_coordinates(request.coordinates, dimensions)
+    held = [dimension.name for dimension in dimensions]
+    if all(name in request.coordinates for name in held):
+        return
+    for columns in request.types:
+        declared = spellings.get_declared_type(columns.component_type)
+        families = [
+            family.base
+            for family in declared.port_families
+            if family.pattern in columns.port_patterns
+        ]
+        for attribute in (*sorted(columns.attributes), *sorted(families)):
+            if not declared.is_output_attribute(attribute):
+                continue
+            unnamed = find_unnamed_dimension(attribute, request.coordinates, held)
+            if unnamed is not None:
+                raise LabelRequiredError(attribute, unnamed)
+
+
+def build_column_selection(request: ColumnsRequest) -> tuple[TypeColumns, ...]:
+    """What the document read of ``request`` selects: its attributes and port families,
+    and for a read by label each member they can hold at its coordinates."""
+    bodies = list_member_brackets(request.coordinates)
+    if not bodies:
+        return request.types
+    return tuple(
+        replace(
+            columns,
+            attributes=columns.attributes
+            | {attribute + body for attribute in columns.attributes for body in bodies},
+            port_patterns=columns.port_patterns
+            | {
+                pattern.removesuffix(_PATTERN_END) + re.escape(body) + _PATTERN_END
+                for pattern in columns.port_patterns
+                for body in bodies
+            },
+        )
+        for columns in request.types
+    )
+
+
 def validate_attributes(component_type: ComponentType, attributes: Iterable[str]) -> None:
     """Raises UnknownAttributeError naming the first attribute, in code-point order, that
     the type neither declares nor grows as a port."""
@@ -116,13 +187,18 @@ def build_component_columns(
     *,
     output_series: Iterable[SeriesIdentity] = (),
 ) -> ComponentColumns:
-    """``document`` is the read of ``ColumnSelection(request.types)``, so it holds every
-    component of those types and no field the request left out. ``output_series`` names the
-    series a solve wrote, which ``document`` does not index."""
+    """``document`` is the read of ``ColumnSelection(build_column_selection(request))``, so
+    it holds every component of those types and no field the request left out.
+    ``output_series`` names the series a solve wrote, which ``document`` does not index.
+
+    Raises LabelRequiredError for a read by label of an attribute that a component holds
+    only in members that name a dimension the request leaves out."""
     held = _build_held_values(document, output_series)
     grouped = _build_components_by_declared_type(spellings, document)
+    dimensions = [dimension.name for dimension in document.record.dimensions]
     pages = tuple(
-        _build_page(request, columns, spellings, held, grouped) for columns in request.types
+        _build_page(request, columns, spellings, held, grouped, dimensions)
+        for columns in request.types
     )
     return ComponentColumns(
         document.record.version.version_id,
@@ -137,6 +213,8 @@ class _PageOfType:
 
     values: TypeColumnValues
     stored_keys: frozenset[ComponentKey]
+    answered: dict[tuple[ComponentKey, str], str]
+    """For a read by label, the column each stored name of a component answers."""
 
 
 def _build_aggregates_of(
@@ -154,17 +232,22 @@ def _build_aggregates_of(
         for columns in request.types
     }
     on_page = {key for page in pages for key in page.stored_keys}
+    answered = {stored: column for page in pages for stored, column in page.answered.items()}
     kept: dict[SeriesIdentity, dict[SeriesAggregate, float | None]] = {}
     for identity, found in aggregates.items():
         declared = spellings.find_declared_type(identity.component_type)
         columns = None if declared is None else wanted.get(declared.url_token)
         if declared is None or columns is None:
             continue
-        if not columns.is_attribute_selected(identity.attribute):
-            continue
-        if ComponentKey(identity.component_name, identity.component_type) not in on_page:
-            continue
-        kept[SeriesIdentity(declared.name, identity.component_name, identity.attribute)] = found
+        stored = ComponentKey(identity.component_name, identity.component_type)
+        if request.coordinates:
+            attribute = answered.get((stored, identity.attribute))
+        elif columns.is_attribute_selected(identity.attribute) and stored in on_page:
+            attribute = identity.attribute
+        else:
+            attribute = None
+        if attribute is not None:
+            kept[SeriesIdentity(declared.name, identity.component_name, attribute)] = found
     return kept
 
 
@@ -174,22 +257,95 @@ def _build_page(
     spellings: ComponentTypeSpellings,
     held: Mapping[SeriesIdentity, Any],
     grouped: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    dimensions: Sequence[str],
 ) -> _PageOfType:
     declared = spellings.get_declared_type(columns.component_type)
     kept = grouped.get(declared.name) or {}
     page = request.build_page(kept, declared.name)
     components = [kept[key.name] for key in page.keys]
+    names = _build_effective_names(request, columns, components, held, dimensions)
     return _PageOfType(
         TypeColumnValues(
             declared.url_token,
             tuple(key.name for key in page.keys),
-            _build_columns(columns, declared, components, held),
+            _build_columns(names, declared, components, held),
             page.total,
+            {
+                attribute: found
+                for attribute, stored in names.items()
+                if (found := _list_components_read_from_a_member(attribute, stored, components))
+            },
         ),
-        frozenset(
-            ComponentKey(component["name"], component["component_type"]) for component in components
-        ),
+        frozenset(_build_stored_key(component) for component in components),
+        {
+            (_build_stored_key(component), name): attribute
+            for attribute, stored in names.items()
+            for component, name in zip(components, stored, strict=True)
+        }
+        if request.coordinates
+        else {},
     )
+
+
+def _build_stored_key(component: Mapping[str, Any]) -> ComponentKey:
+    return ComponentKey(component["name"], component["component_type"])
+
+
+def _list_components_read_from_a_member(
+    attribute: str, stored: Sequence[str], components: Sequence[Mapping[str, Any]]
+) -> tuple[str, ...]:
+    return tuple(
+        component["name"]
+        for component, name in zip(components, stored, strict=True)
+        if name != attribute
+    )
+
+
+def _build_effective_names(
+    request: ColumnsRequest,
+    columns: TypeColumns,
+    components: Sequence[Mapping[str, Any]],
+    held: Mapping[SeriesIdentity, Any],
+    dimensions: Sequence[str],
+) -> dict[str, list[str]]:
+    """For each column, the name each component on the page is read under: the column's
+    own, or for a read by label the member that holds the component's value there."""
+    attributes = sorted(columns.attributes | _build_used_ports(columns, components, held))
+    if not request.coordinates:
+        return {attribute: [attribute] * len(components) for attribute in attributes}
+    valued = _build_valued_names(components, held)
+    families = {
+        family
+        for names in valued
+        for name in names
+        if (family := find_member_family(name, dimensions)) is not None
+    }
+    attributes = sorted({*attributes, *filter(columns.is_attribute_selected, families)})
+    return {
+        attribute: [
+            find_effective_name(attribute, request.coordinates, names, dimensions) or attribute
+            for names in valued
+        ]
+        for attribute in attributes
+    }
+
+
+def _build_valued_names(
+    components: Sequence[Mapping[str, Any]], held: Mapping[SeriesIdentity, Any]
+) -> list[set[str]]:
+    """Each name a component holds a value under, in its own body or in the parameters
+    block, for each of ``components`` in turn."""
+    names = {
+        _build_stored_key(component): {
+            name for name, value in component.items() if value is not None
+        }
+        for component in components
+    }
+    for identity in held:
+        stored = ComponentKey(identity.component_name, identity.component_type)
+        if stored in names:
+            names[stored].add(identity.attribute)
+    return [names[_build_stored_key(component)] for component in components]
 
 
 def _build_components_by_declared_type(
@@ -242,6 +398,13 @@ def _build_held_values(
     return held
 
 
+def list_constants(document: NetworkDocument) -> list[SeriesIdentity]:
+    return [
+        _build_parameter_identity(parameter)
+        for parameter in _iterate_parameters_of_kind(document, ValueKind.CONSTANT)
+    ]
+
+
 def _iterate_parameters_of_kind(
     document: NetworkDocument, value_kind: ValueKind
 ) -> Iterator[Mapping[str, Any]]:
@@ -259,27 +422,30 @@ def _build_parameter_identity(parameter: Mapping[str, Any]) -> SeriesIdentity:
 
 
 def _build_columns(
-    columns: TypeColumns,
+    names: Mapping[str, Sequence[str]],
     declared: ComponentType,
     components: Sequence[Mapping[str, Any]],
     held: Mapping[SeriesIdentity, Any],
 ) -> dict[str, list[ColumnValue]]:
-    attributes = columns.attributes | _build_used_ports(columns, components, held)
     return {
-        attribute: _build_column(attribute, declared, components, held)
-        for attribute in sorted(attributes)
+        attribute: _build_column(attribute, stored, declared, components, held)
+        for attribute, stored in names.items()
     }
 
 
 def _build_column(
     attribute: str,
+    stored: Sequence[str],
     declared: ComponentType,
     components: Sequence[Mapping[str, Any]],
     held: Mapping[SeriesIdentity, Any],
 ) -> list[ColumnValue]:
     parameter_type = declared.find_parameter_type(attribute)
     value_type = None if parameter_type is None else parameter_type.value_type
-    return [_build_value(component, attribute, held, value_type) for component in components]
+    return [
+        _build_value(component, name, held, value_type)
+        for component, name in zip(components, stored, strict=True)
+    ]
 
 
 def _build_used_ports(

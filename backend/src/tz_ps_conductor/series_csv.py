@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING
 from tz_ps_models import VersionId
 
 from tz_ps_conductor.series_patch import open_limited_connection
-from tz_ps_conductor.series_read import NetworkSeriesRead
+from tz_ps_conductor.series_read import (
+    STAGED_SERIES_TABLE,
+    NetworkSeriesRead,
+    create_staged_series_table,
+)
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -37,6 +41,17 @@ _QUOTED_CHARACTERS = ("\r", "\n", '"', "\ufeff", ",")
 """What makes papaparse's ``unparse`` quote a cell, beside a space at either end."""
 
 _COLUMNS_TABLE = "csv_columns"
+
+_EVERY_STAGED_ROW = "true"
+
+# A read by label stages each name a member can have beside the attribute's own, so the
+# staged parquet can hold a series the read does not answer.
+_ANSWERED_ROWS_ONLY = f"""EXISTS (
+    SELECT 1 FROM {STAGED_SERIES_TABLE} AS held
+    WHERE held.component_type = series.component_type
+      AND held.component_name = series.component_name
+      AND held.stored_attribute = series.attribute
+)"""
 
 # JavaScript's `String(number)`, which `writeWideCsv` applies to each value, from DuckDB's
 # text of the number. Both write the shortest digits that read back as the same number,
@@ -125,9 +140,10 @@ class WideSeriesCsv:
                 )
                 yield _build_header(columns, self.unit).encode("utf-8")
                 timesteps = self.read.timesteps
+                kept = _build_kept_rows(self.read)
                 for start in range(0, len(timesteps), ROW_BLOCK):
                     labels = timesteps[start : start + ROW_BLOCK]
-                    cells = _read_block_cells(connection, columns, start, len(labels))
+                    cells = _read_block_cells(connection, columns, start, len(labels), kept)
                     yield "".join(
                         _NEWLINE + build_text_cell(label) + row_cells
                         for label, row_cells in zip(labels, cells, strict=True)
@@ -137,6 +153,10 @@ class WideSeriesCsv:
 
     def discard(self) -> None:
         self.read.discard()
+
+
+def _build_kept_rows(read: NetworkSeriesRead) -> str:
+    return _EVERY_STAGED_ROW if read.stored_attributes is None else _ANSWERED_ROWS_ONLY
 
 
 def _build_header(columns: Sequence[str], unit: str | None) -> str:
@@ -160,13 +180,16 @@ def _create_columns(
     connection.execute("SET enable_external_file_cache = false")
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
     connection.execute(_JS_NUMBER_MACROS)
+    if read.stored_attributes is not None:
+        create_staged_series_table(connection, read)
     names = tuple(dict.fromkeys(component_names))
     # Read even when every name keeps its column, so an unreadable staged series fails
     # before the first chunk, while the route can still answer its problem.
     held = {
         row[0]
         for row in connection.execute(
-            f"SELECT DISTINCT component_name FROM read_parquet('{SERIES_URL}')"
+            f"SELECT DISTINCT component_name FROM read_parquet('{SERIES_URL}') AS series "
+            f"WHERE {_build_kept_rows(read)}"
         ).fetchall()
     }
     columns = names if keeps_empty_columns else tuple(name for name in names if name in held)
@@ -179,17 +202,17 @@ def _create_columns(
 
 
 def _read_block_cells(
-    connection: DuckDBPyConnection, columns: Sequence[str], start: int, count: int
+    connection: DuckDBPyConnection, columns: Sequence[str], start: int, count: int, kept: str
 ) -> list[str]:
     """Each row's value cells, each after a comma. A timestep a series holds no value
     for is an empty cell."""
     if not columns:
         return [""] * count
-    rows = connection.execute(_build_block_query(), [start, start + count]).fetchall()
+    rows = connection.execute(_build_block_query(kept), [start, start + count]).fetchall()
     return [str(row[0]) for row in rows]
 
 
-def _build_block_query() -> str:
+def _build_block_query(kept: str) -> str:
     """Each block reads the whole staged parquet, whose rows are in no order of time, so
     no row group can be skipped; the read is cheap beside the text it makes."""
     from tz_ps_duckdb_filesystem import SERIES_URL
@@ -199,8 +222,8 @@ def _build_block_query() -> str:
     block AS (
         SELECT component_name, timestep_index,
                js_number_text(CAST(value AS VARCHAR)) AS cell
-        FROM read_parquet('{SERIES_URL}')
-        WHERE timestep_index >= $1 AND timestep_index < $2
+        FROM read_parquet('{SERIES_URL}') AS series
+        WHERE timestep_index >= $1 AND timestep_index < $2 AND {kept}
     )
     SELECT string_agg(',' || coalesce(block.cell, ''), '' ORDER BY columns.position)
     FROM steps

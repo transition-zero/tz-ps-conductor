@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import pytest
+from pytest_bdd import parsers, then
+
+from tests.steps.network_dimensions import ScenariosContext
+from tests.steps.pypsa_stochastic_solve import StochasticSolveContext, _read_solved
+from tests.support.held_values import normalise_held_value
+from tests.support.label_reads import (
+    list_column_means,
+    list_column_members,
+    list_column_values,
+)
+from tz_ps_conductor.component_columns import ComponentColumns
+
+
+def _normalise(value: object) -> object:
+    if isinstance(value, list):
+        return [_normalise(held) for held in value]
+    return normalise_held_value(value)
+
+
+def _answer_of(context: ScenariosContext) -> object:
+    assert not context.errors, context.errors
+    return _normalise(context.result)
+
+
+def _assert_equal(held: object, wanted: object) -> None:
+    if isinstance(wanted, list):
+        assert isinstance(held, list), held
+        assert len(held) == len(wanted), held
+        for held_item, wanted_item in zip(held, wanted, strict=True):
+            _assert_equal(held_item, wanted_item)
+    elif isinstance(wanted, dict):
+        assert isinstance(held, dict), held
+        assert sorted(held) == sorted(wanted), held
+        for key, wanted_item in wanted.items():
+            _assert_equal(held[key], wanted_item)
+    elif _is_numeric(wanted):
+        assert type(held) is type(wanted), held
+        assert held == pytest.approx(wanted, rel=1e-9, abs=1e-9)
+    else:
+        assert held == wanted
+
+
+def _is_numeric(value: object) -> bool:
+    if isinstance(value, tuple):
+        return all(_is_numeric(held) for held in value)
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+@then(
+    parsers.re(
+        r"the scenarios call answers the members (?P<members>.+) of the solved "
+        r'(?P<component_type>\w+) "(?P<name>[^"]+)"$'
+    )
+)
+def label_reads_then_the_call_answers_the_members(
+    scenarios_context: ScenariosContext,
+    stochastic_solve_context: StochasticSolveContext,
+    members: str,
+    component_type: str,
+    name: str,
+) -> None:
+    component = _read_solved(stochastic_solve_context, component_type, name)
+    wanted = [_normalise(component.find_value(member)) for member in members.split(", ")]
+    assert None not in wanted, wanted
+    _assert_equal(_answer_of(scenarios_context), wanted)
+
+
+@then(parsers.parse("the scenarios call answers a first value of {expected:g}"))
+def label_reads_then_the_first_value(scenarios_context: ScenariosContext, expected: float) -> None:
+    answer = _answer_of(scenarios_context)
+    assert isinstance(answer, list)
+    assert answer[0] == pytest.approx(expected, rel=1e-6)
+
+
+@then(parsers.re(r"the scenarios call answers (?P<expected>[\[(\dN'\"{].*)$"))
+def label_reads_then_the_call_answers(scenarios_context: ScenariosContext, expected: str) -> None:
+    _assert_equal(_answer_of(scenarios_context), eval(expected))  # noqa: S307 - text from the feature file
+
+
+@then(
+    parsers.parse(
+        "the scenarios call answers the columns p_nom_opt and p of the solved generators, "
+        'and the mean of p, as "{key}" holds them'
+    )
+)
+def label_reads_then_the_result_columns(
+    scenarios_context: ScenariosContext,
+    stochastic_solve_context: StochasticSolveContext,
+    key: str,
+) -> None:
+    assert not scenarios_context.errors, scenarios_context.errors
+    columns = scenarios_context.result
+    assert isinstance(columns, ComponentColumns)
+    solved = {
+        name: _read_solved(stochastic_solve_context, "Generator", name) for name in ("gas", "solar")
+    }
+    capacities = {
+        name: held.find_value(f"p_nom_opt[scenario={key}]") for name, held in solved.items()
+    }
+    dispatch = {name: held.find_value(f"p[scenario={key}]") for name, held in solved.items()}
+    assert None not in capacities.values(), capacities
+    _assert_equal(
+        list_column_values(columns),
+        {"p": dict.fromkeys(solved, "Series"), "p_nom_opt": capacities},
+    )
+    _assert_equal(
+        list_column_means(columns),
+        {f"{name}.p": float(values.mean()) for name, values in dispatch.items()},
+    )
+
+
+@then("the scenarios call names every solved generator as read from a member of p_nom_opt and p")
+def label_reads_then_every_result_is_a_member(scenarios_context: ScenariosContext) -> None:
+    columns = scenarios_context.result
+    assert isinstance(columns, ComponentColumns)
+    assert list_column_members(columns) == {"p": ("gas", "solar"), "p_nom_opt": ("gas", "solar")}
+
+
+@then(parsers.parse('the scenarios call answers the dispatch of the solved generators in "{key}"'))
+def label_reads_then_the_dispatch(
+    scenarios_context: ScenariosContext,
+    stochastic_solve_context: StochasticSolveContext,
+    key: str,
+) -> None:
+    dispatch = {
+        name: _read_solved(stochastic_solve_context, "Generator", name)
+        .find_value(f"p[scenario={key}]")
+        .tolist()
+        for name in ("gas", "solar")
+    }
+    _assert_equal(_answer_of(scenarios_context), {"generators": {"p": dispatch}})
