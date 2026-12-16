@@ -785,12 +785,12 @@ to 5**, which the owner decided on 2026-12-15.
    the preview message reworded; `build_workflow` and `explain_workflow_run`. *Tests:*
    outputs, the cap, the prompts in the reference test, the BDD journey of a run from a
    step.
-5. **Node operations.** The edit service in `tz_ps_workflow` and
-   `edit_workflow` with `add_node`, `update_node`, `move_node`, `duplicate_node` and
-   `remove_node`, calls included; sources, the chain, `readers`, the guard, bridging,
-   `rewired`. If the PR is large it splits in two: 5a the simple edits (a step's or a
-   call's values, add and remove outside frames), 5b frames and finished-when tests.
-   *Tests:* the node cases above.
+5. **Node operations.** The edit service in `tz_ps_workflow` and `edit_workflow` with
+   `add_node`, `update_node`, `move_node`, `duplicate_node` and `remove_node`, calls
+   included; sources, the chain, `readers`, the guard, bridging, `rewired`. It is two PRs:
+   5a is the service and every operation on a step or a call, also one inside a frame or a
+   function, and the move, the copy and the removal of a whole frame; 5b adds a frame with
+   its body, and the operations on a finished-when test. *Tests:* the node cases above.
 6. **Inputs and functions.** `set_inputs`, `add_function`,
    `update_function`, `remove_function` in the same batch as the node operations.
    *Tests:* renames that rewrite reads and arguments, the cross-kind batches, the
