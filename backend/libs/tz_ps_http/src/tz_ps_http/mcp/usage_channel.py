@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from email.message import Message as HTTPMessage
 from typing import IO, Any, Final, override
@@ -38,11 +38,17 @@ JOIN_EVENT: Final = "phx_join"
 USER_AGENT: Final = "tz-ps-conductor"
 """Userpilot's edge answers 403 to urllib's own agent, so the client must name itself."""
 REQUEST_TIMEOUT_SECONDS = 3.0
-REQUESTS_EACH_EVENT = 4
-"""One event reads a session token, joins the topic, identifies the user and pushes the
-event. The sender's window divides Userpilot's own limit by this, so a burst of events
-cannot exceed it. Count every request ``write_event`` makes, or the window admits events
-whose requests go over the limit."""
+REQUESTS_EACH_EVENT = 5
+"""One event reads a session token, joins the topic, identifies the user, pushes the event
+and reads the answers. The sender's window divides Userpilot's own limit by this, so a
+burst of events cannot exceed it. Count every request ``write_event`` makes, or the window
+admits events whose requests go over the limit."""
+REPLY_EVENT: Final = "phx_reply"
+CLOSED_EVENT: Final = "phx_error"
+"""What a refused frame reaches the reader as. The ingest closes the channel rather than
+answering an error, and the close carries no reason."""
+_REPLY_OK = "ok"
+_MESSAGE_FIELDS = 5
 _NEW_SESSION_STATUS = 410
 _SESSION_READY_STATUS = 200
 
@@ -135,6 +141,26 @@ def write_event(address: ChannelAddress, event_name: str, metadata: Mapping[str,
     session.write_join()
     session.write_identity()
     session.write_track(event_name, metadata)
+    validate_answers(session.list_answers())
+
+
+def validate_answers(messages: Iterable[Any]) -> None:
+    """Raises when an answer refuses a frame. A push's own POST answers 200 whether the
+    ingest takes the frame or drops the channel, so without this read a refused event
+    looks sent, and Userpilot holds nothing. An answer this cannot read is no refusal:
+    only a refusal it recognises raises."""
+    for message in messages:
+        if not isinstance(message, list) or len(message) != _MESSAGE_FIELDS:
+            continue
+        event, payload = message[3], message[4]
+        if event == CLOSED_EVENT:
+            raise UsageChannelError
+        if (
+            event == REPLY_EVENT
+            and isinstance(payload, dict)
+            and payload.get("status") != _REPLY_OK
+        ):
+            raise UsageChannelError
 
 
 class _Session:
@@ -143,6 +169,19 @@ class _Session:
         self._token = _read_session_token(address)
         self._reference = 0
         self._marks = _build_session_marks()
+
+    def list_answers(self) -> list[Any]:
+        """One read answers the join, the identify and the track together. Empty when the
+        ingest has queued none, and when the read itself fails: a failure here must not
+        report a refusal that nothing showed."""
+        try:
+            received = _read_json(_build_session_url(self._address.socket_url, self._token))
+        except UsageChannelError:
+            return []
+        messages = received.get("messages")
+        if not isinstance(messages, list):
+            return []
+        return [_parse_message(raw) for raw in messages]
 
     def write_join(self) -> None:
         self._write_message(
@@ -212,6 +251,15 @@ class _Session:
         )
         if answer.get("status") != _SESSION_READY_STATUS:
             raise UsageChannelError
+
+
+def _parse_message(raw: Any) -> Any:
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
 
 
 def _build_session_marks() -> dict[str, Any]:

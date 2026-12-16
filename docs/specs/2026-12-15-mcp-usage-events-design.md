@@ -62,15 +62,22 @@ desktop app. Four findings of that capture are load-bearing:
 - **The identify makes the server's own user hold.** Userpilot accepts an event only for a
   user it has, so nobody has to create that user by hand.
 
-**A push is answered on the next read, which the sender does not make.** The POST that
-carries a frame answers `{"status": 200}` whether the ingest accepts the frame or closes the
-channel: the channel's own `phx_reply` waits on a later GET. So the sender cannot tell an
-accepted event from a refused one, and a frame the ingest rejects looks like a clean send.
-Draining that answer is what proved the frames above, and the sender does not drain it.
+**A push is answered on a later read, not by its own POST.** The POST that carries a frame
+answers `{"status": 200}` whether the ingest accepts the frame or closes the channel: the
+channel's own `phx_reply` waits on a read. **So the channel reads the answers once, after
+the three pushes.** One read answers all three, and a refusal raises, so a refused event is
+logged and counted rather than taken for a sent one. The read costs the fifth request of an
+event, which is why the window admits 120 events a minute and not 150.
+
+Two rules keep that read from dropping an event Userpilot took. A read that fails, which a
+long poll held open past the timeout does, is no refusal. An answer of a shape this does not
+know is no refusal either. Only a refusal the reader recognises raises.
 
 The cost of an unpublished protocol is that a change at Userpilot stops the events with no
-failing test here, and the sender logs a class name alone. A live check against the staging
-environment is what would catch it, and this change does not add one.
+failing test here, and the sender logs a class name alone. The answer read turns that
+silence into a warning for each event, which an operator can see in the log. A live check
+against the staging environment is what would catch it before a user does, and this change
+does not add one.
 
 ### `mcp_session_started`
 
@@ -215,9 +222,10 @@ answer's size goes in a bucket. The size is the length in bytes of the text bloc
 and one daemon worker posts it.
 
 - A full queue drops the oldest event. The call never blocks.
-- The worker holds a sending window of at most 600 sends in any 60 seconds, and drops an
-  event the window refuses. A bucket of tokens that starts full admits almost 1,200 sends
-  inside the first minute, which is over Userpilot's own limit.
+- The worker holds a sending window of at most 600 requests in any 60 seconds, which is
+  Userpilot's own limit, and drops an event the window refuses. One event costs five
+  requests, so the window admits 120 events a minute. A bucket of tokens that starts full
+  admits almost twice the limit inside the first minute.
 - The worker counts the dropped events and logs that count once a minute at most.
 - A failed request logs the type name of the failure and nothing else. It never logs the
   payload, nor the text of the failure: a header the API key cannot fill puts that key in

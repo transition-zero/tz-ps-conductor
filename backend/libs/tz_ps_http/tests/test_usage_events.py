@@ -34,16 +34,20 @@ from tz_ps_http.mcp.errors import (
 )
 from tz_ps_http.mcp.listener import build_standalone_mcp_app, build_usage_sender
 from tz_ps_http.mcp.usage_channel import (
+    CLOSED_EVENT,
     JOIN_EVENT,
     LOOKUP_PATH,
+    REPLY_EVENT,
     REQUEST_TIMEOUT_SECONDS,
     REQUESTS_EACH_EVENT,
     SERVER_PAGE,
+    TOPIC,
     USER_AGENT,
     ChannelAddress,
     ChannelSettings,
     UsageChannelError,
     read_socket_url,
+    validate_answers,
     write_event,
 )
 from tz_ps_http.mcp.usage_events import (
@@ -104,6 +108,14 @@ _WORKER_NAME = "mcp-usage-events"
 _APP_TOKEN = "STG-NX-testtoken"
 _SESSION_TOKEN = "session"
 _MORE_CAUSES_THAN_THE_LIMIT = 12
+_ACCEPTED_ANSWERS = [
+    json.dumps(["1", str(reference), TOPIC, REPLY_EVENT, {"status": "ok", "response": {}}])
+    for reference in (1, 2, 3)
+]
+_CLOSED_ANSWER = [json.dumps(["1", "1", TOPIC, CLOSED_EVENT, {}])]
+_REFUSED_ANSWER = [
+    json.dumps(["1", "3", TOPIC, REPLY_EVENT, {"status": "error", "response": {"reason": "no"}}])
+]
 
 
 class _CapturedPosts:
@@ -866,6 +878,7 @@ class _FakeIngest:
         push_status: int = 200,
         redirect_to: str | None = None,
         endpoint: str | None = None,
+        answers: list[Any] | None = None,
     ) -> None:
         self.requests: list[_IngestRequest] = []
         ingest = self
@@ -903,6 +916,9 @@ class _FakeIngest:
                 if self.path.startswith(LOOKUP_PATH):
                     ingest.answer(self, {"endpoint": ingest._endpoint})
                     return
+                if f"token={_SESSION_TOKEN}" in self.path:
+                    ingest.answer(self, {"messages": ingest._answers})
+                    return
                 ingest.answer(self, {"status": 410, "token": _SESSION_TOKEN})
 
             def log_message(self, format: str, *args: object) -> None:
@@ -912,6 +928,7 @@ class _FakeIngest:
         self._push_status = push_status
         self._redirect_to = redirect_to
         self._endpoint = endpoint
+        self._answers = _ACCEPTED_ANSWERS if answers is None else answers
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def answer(self, handler: BaseHTTPRequestHandler, body: Mapping[str, Any]) -> None:
@@ -930,6 +947,9 @@ class _FakeIngest:
     @property
     def longpoll_url(self) -> str:
         return f"{self.url}/v1/events/longpoll"
+
+    def list_pushes(self) -> list[dict[str, Any]]:
+        return [json.loads(sent.body)[4] for sent in self.requests if sent.method == "POST"]
 
     def list_pushed_acts(self) -> list[str]:
         return [
@@ -980,7 +1000,7 @@ def test_the_channel_joins_identifies_and_tracks() -> None:
 
     # Assert
     assert ingest.list_pushed_acts() == [JOIN_EVENT, "identify", "track"]
-    tracked = json.loads(ingest.requests[-1].body)[4]
+    tracked = ingest.list_pushes()[-1]
     assert tracked["events"] == [{"title": "mcp_tool_called", "meta": '{"tool": "ok"}'}]
     assert tracked["userid"] == "server"
     assert "auto" in tracked["properties"], "the ingest closes the channel without it"
@@ -995,9 +1015,51 @@ def test_the_identify_names_the_browser_the_ingest_requires() -> None:
         write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
 
     # Assert
-    identified = json.loads(ingest.requests[-2].body)[4]
+    identified = ingest.list_pushes()[1]
     assert identified["act"] == "identify"
     assert identified["autoParameters"]["browser"] == USER_AGENT
+
+
+def test_a_closed_channel_in_the_answers_refuses_the_event() -> None:
+    """Userpilot closes the channel rather than answering an error, and the push that
+    caused it answers 200, so only this read tells a refused event from a sent one."""
+    # Arrange
+    with _FakeIngest(answers=_CLOSED_ANSWER) as ingest, pytest.raises(UsageChannelError):
+        # Act / Assert
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+
+def test_a_refused_frame_in_the_answers_refuses_the_event() -> None:
+    """An answer that names its own error must not read as a sent event either."""
+    # Arrange
+    with _FakeIngest(answers=_REFUSED_ANSWER) as ingest, pytest.raises(UsageChannelError):
+        # Act / Assert
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+
+def test_an_answer_that_does_not_come_is_no_refusal() -> None:
+    """The read is a long poll, so an ingest holding it open past the timeout would
+    otherwise fail every event that in fact arrived."""
+    # Arrange
+    with _FakeIngest(answers=[]) as ingest:
+        # Act / Assert
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "not a message",
+        ["1", "1", TOPIC],
+        ["1", "1", TOPIC, REPLY_EVENT, "not a payload"],
+        ["1", "1", TOPIC, "phx_close", {"status": "error"}],
+        None,
+    ],
+)
+def test_an_answer_this_cannot_read_is_no_refusal(message: Any) -> None:
+    """A shape this does not know must not drop an event Userpilot took."""
+    # Act / Assert
+    validate_answers([message])
 
 
 def test_one_event_costs_the_requests_the_window_budgets_for() -> None:
