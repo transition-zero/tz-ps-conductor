@@ -514,7 +514,7 @@ A Sienna document with its series file is more than one file. The Python library
 
 | Store | Dimensions and snapshot periods | Members | Attachments |
 |---|---|---|---|
-| Git and JSON document | Top-level keys, left out when empty | A scalar member is a key of the component body. A series member is a `parameters` entry and a parquet partition. | Blobs in the version tree, or a directory beside the document (from the Sienna pull requests) |
+| Git and JSON document | Top-level keys, left out when empty | A member of a constant is a `parameters` entry of the constant kind. A series member is a `parameters` entry and a parquet partition. | Blobs in the version tree, or a directory beside the document (from the Sienna pull requests) |
 | PostgreSQL | Nullable columns on `version` | Ordinary `value` rows | New tables: content by digest, and names by version |
 | Handover | Inside `topology.json` | Rows of `series.parquet`, unchanged columns | A new optional key, filled only where section 5 says |
 
@@ -800,7 +800,9 @@ Take `NetworkModel.attachments` and its name checks from pull request 1157, and 
 #### 3.1 Git and JSON warehouses
 
 - The stored document gains the top-level keys of section 2.5, each written only when used. `build_record` in `outbound/git_document_store/stored_network.py` reads them with empty defaults.
-- A scalar member is a key of the component's body. A series member is a `parameters` entry whose `attribute` is the member's name. Neither changes form.
+- A member of a constant is stored as a constant named `family[dimension=key]`, for example `marginal_cost[scenario=high]`. It is a `parameters` entry of the constant kind, and not a key of the component's body. A series member is a `parameters` entry whose `attribute` is the member's name.
+- Both kinds of entry exist today. So a member changes the format of neither warehouse, and the component registry does not change.
+- An app released before this work fails to load a network with dimensions. It fails whether a member of a constant is a `parameters` entry or a key of the body. So the form does not affect that app.
 - Each member name of a component type has its own partition, `component_type=<type>/attribute=<percent-encoded name>/`, as a Calliope member has today.
 - The contract suite gains a case for an attribute name that holds `[`, `=` and `,` in a partition path. No test covers this today.
 
@@ -859,6 +861,14 @@ Decision D28 covers whether blob content is in a table or in the object store.
 #### 3.5 Label limit
 
 A config value sets the largest number of labels in one dimension. The composition root reads it and gives it to the service that edits dimensions. A capability reports it to clients (decision D9).
+
+The limit guards growth, so it applies only where the labels of a network can grow:
+
+- A save that changes the dimensions applies it.
+- A save under a new name applies it, because the new network has no parent version to compare with.
+- A copy and a restore never apply it.
+
+So a network stored above a limit that was lowered since can be copied and restored. It cannot be saved under a new name.
 
 ### 4. Handover, measures and features (WP1)
 
@@ -980,7 +990,9 @@ The HTTP contract tests cover each row above. One test for each Python and CSV p
 #### 6.6 Python library and MCP tools
 
 - `Network` (not yet saved) gains a `dimensions` attribute with a setter, and `snapshot_periods`. They change the object; `save()` writes the version, as for every other edit.
-- `ComponentHandle.set` takes keyword arguments, which cannot spell a bracketed name. It gains a method that sets one member from an attribute, a value and coordinates. `find_value` gains coordinates.
+- `ComponentHandle.set` takes keyword arguments, which cannot spell a bracketed name. It gains `set_member`, which sets one member from an attribute, a value and coordinates. `find_value` gains coordinates.
+- A member is removed with `ComponentHandle.clear_member`, which takes the attribute and the coordinates that `set_member` takes.
+- A direct save, `Project.save_network`, applies the dimension rules: the rules of section 2.6 for dimensions, labels and label data. It also refuses a member that names a dimension or a label the network does not hold. It does not run the other checks of `Network.validate()`.
 - `Project` gains `update_dimensions`, beside `update_timesteps` and `update_snapshot_weightings`.
 - MCP tools in `backend/libs/tz_ps_http/src/tz_ps_http/mcp/`: the network tool returns dimensions. `list_components`, `summarise_series`, `read_output_series`, `get_results_summary`, `show_chart` and `export_results` take coordinates. `write_series` and `copy_component_values` take a member's name. `set_timesteps` and `slice_timesteps` take periods. One new tool replaces dimensions and another removes a label, because the project declares a tool that removes data apart from one that replaces it.
 
@@ -1450,7 +1462,7 @@ classDiagram
 Notes:
 
 - `NetworkDimension` and `DimensionLabel` are the proposed names. `models/run_result.py` already has an enum named `Dimension` (`COMPONENTS`, `TIME`), so the new types cannot use that name.
-- A scalar is an attribute of the component's body. A series or a curve is a `Parameter`. A member follows the same split, under its bracketed name.
+- A scalar is an attribute of the component's body. A series or a curve is a `Parameter`. A member is always a `Parameter` under its bracketed name: a constant `Parameter` for a member of a constant, and a series `Parameter` for a series member.
 - `ComponentModel` gets no new attribute. The generated classes change so that a class accepts a member's name (LLD section 2.4).
 
 #### 2.2 Framework side
@@ -1748,9 +1760,11 @@ The document is one JSON file for a version. Its series are parquet files in hiv
 ├── requires: ["dimensions", "snapshot_periods"]     new; computed on save
 ├── components: [
 │     { "component_type": "Generator", "name": "wind",
-│       "p_nom": 100,                                plain scalar
-│       "p_nom[scenario=high]": 150 } ]              scalar member: a key of the body
-└── parameters: [                                    one entry for each series; no values
+│       "p_nom": 100 } ]                             plain scalar
+└── parameters: [                                    a series entry holds no values
+      { "component_type": "Generator", "component_name": "wind",
+        "attribute": "p_nom[scenario=high]",
+        "value_kind": "constant", "values": [150] },                 member of a constant
       { "component_type": "Generator", "component_name": "wind",
         "attribute": "p_max_pu", "length": 8760 },                   plain series
       { "component_type": "Generator", "component_name": "wind",
@@ -1765,7 +1779,7 @@ Attachments (part 4a):
   JSON:  a directory beside the document
 ```
 
-The example values are illustrations. The shape of `components` and `parameters` is what `NetworkModel.serialize_with_series_lengths` writes on `main`; this work ran it on a two-component PyPSA network. The member keys and the three new top-level keys are the proposal. The partition path is checked: a save of a series named `p_max_pu[scenario=s0]` through the git warehouse wrote the folder `attribute=p_max_pu%5Bscenario%3Ds0%5D`.
+The example values are illustrations. The shape of `components` and `parameters` is what `NetworkModel.serialize_with_series_lengths` writes on `main`; this work ran it on a two-component PyPSA network. The member names and the three new top-level keys are the proposal. The partition path is checked: a save of a series named `p_max_pu[scenario=s0]` through the git warehouse wrote the folder `attribute=p_max_pu%5Bscenario%3Ds0%5D`.
 
 The stored file also holds keys that the warehouse adds: the series directory, the version, and the measures file when the version has one. A version with a value dimension names its measures file under a new key instead (decision D43).
 
