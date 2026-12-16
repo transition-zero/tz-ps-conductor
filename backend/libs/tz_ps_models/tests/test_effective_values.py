@@ -95,9 +95,11 @@ class TestTheNameAValueIsHeldUnder:
         assert find_effective_name("p_nom", {"scenario": "high"}, held, ["scenario"]) == "p_nom"
 
     def test_a_name_in_brackets_that_names_no_dimension_of_the_network_is_no_member(self) -> None:
-        held = {"flow_cap[carriers=power]"}
+        held = {"flow_cap", "flow_cap[carriers=power]"}
 
-        assert find_effective_name("flow_cap", {}, held, ["scenario"]) is None
+        found = find_effective_name("flow_cap", {"carriers": "power"}, held, ["scenario"])
+
+        assert found == "flow_cap"
 
     def test_a_member_of_two_dimensions_is_read_when_both_are_named(self) -> None:
         held = {"cost[period=2030,scenario=low]"}

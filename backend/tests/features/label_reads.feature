@@ -315,7 +315,7 @@ Feature: Reading the values of one label
   Scenario Outline: A request over HTTP that names a result and no label is refused as needing a label
     Given the scenarios network is solved
     When the scenarios network is requested over HTTP with <request>
-    Then the HTTP request answers 422 with the problem "label-required" naming "'<named>'", "'scenario'"
+    Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'<named>'", "'scenario'"
 
     Examples:
       | request                                                                             | named     |
@@ -329,26 +329,39 @@ Feature: Reading the values of one label
   Scenario: A columns request over HTTP that names a result and no label is refused before a solve too
     Given the scenarios network is saved
     When the scenarios network is requested over HTTP with GET /components:columns?type=generators&attribute=generators.p_nom_opt
-    Then the HTTP request answers 422 with the problem "label-required" naming "'p_nom_opt'", "'scenario'"
+    Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'p_nom_opt'", "'scenario'"
 
   Scenario: A columns request over HTTP that would be refused is not answered as unchanged
     Given the scenarios network is saved
     When the scenarios network is requested over HTTP with GET /components:columns?type=generators&attribute=generators.p_nom_opt and If-None-Match: *
-    Then the HTTP request answers 422 with the problem "label-required" naming "'p_nom_opt'", "'scenario'"
+    Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'p_nom_opt'", "'scenario'"
 
   Scenario Outline: A request over HTTP that names no result by its plain name is answered as before
     Given the scenarios network is solved
     When the scenarios network is requested over HTTP with <request>
-    Then the HTTP request answers 200
+    Then the HTTP request answers 200 as <media type>
 
     Examples:
-      | request                                                                                              |
-      | GET /results                                                                                         |
-      | GET /results/series                                                                                  |
-      | GET /results/series:index                                                                            |
-      | GET /results/series/generators/p%5Bscenario%3Dlow%5D/gas                                             |
-      | GET /results/series?attribute=p%5Bscenario%3Dlow%5D                                                  |
-      | GET /components/generators?outputs=true                                                              |
-      | GET /components:columns?type=generators&attribute=generators.marginal_cost                           |
-      | GET /components:columns?type=generators&attribute=generators.p_nom_opt%5Bscenario%3Dlow%5D           |
-      | POST /results/series:csv {"type": "generators", "attribute": "p[scenario=low]", "components": []}    |
+      | request                                                                                           | media type       |
+      | GET /results                                                                                      | application/json |
+      | GET /results/series                                                                               | application/json |
+      | GET /results/series:index                                                                         | application/json |
+      | GET /results/series/generators/p%5Bscenario%3Dlow%5D/gas                                          | application/json |
+      | GET /results/series?attribute=p%5Bscenario%3Dlow%5D                                               | application/json |
+      | GET /results/series?attribute=marginal_cost                                                       | application/json |
+      | GET /results/series:index?attribute=marginal_cost                                                 | application/json |
+      | GET /components/generators?outputs=true                                                           | application/json |
+      | GET /components:columns?type=generators&attribute=generators.marginal_cost                        | application/json |
+      | GET /components:columns?type=generators&attribute=generators.p_nom_opt%5Bscenario%3Dlow%5D        | application/json |
+      | POST /results/series:csv {"type": "generators", "attribute": "p[scenario=low]", "components": []} | text/csv         |
+
+  Scenario Outline: An output series request over HTTP for a name that is no result, or for no component, is not found
+    Given the scenarios network is solved
+    When the scenarios network is requested over HTTP with GET /results/series/generators/<series>
+    Then the HTTP request answers 404 as application/problem+json with the problem "<problem>"
+
+    Examples:
+      | series            | problem             |
+      | marginal_cost/gas | series-not-found    |
+      | nonsense/gas      | series-not-found    |
+      | p/nobody          | component-not-found |

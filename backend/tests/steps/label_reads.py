@@ -172,17 +172,22 @@ def label_reads_when_requested_over_http(
 
 @then(
     parsers.re(
-        r"the HTTP request answers (?P<status>\d+)"
-        r'(?: with the problem "(?P<slug>[^"]+)" naming (?P<names>.+))?$'
+        r"the HTTP request answers (?P<status>\d+) as (?P<media_type>\S+)"
+        r'(?: with the problem "(?P<slug>[^"]+)"(?: naming (?P<names>.+))?)?$'
     )
 )
 def label_reads_then_the_request_answers(
-    label_reads_response: Response, status: str, slug: str | None, names: str | None
+    label_reads_response: Response,
+    status: str,
+    media_type: str,
+    slug: str | None,
+    names: str | None,
 ) -> None:
     assert label_reads_response.status_code == int(status), label_reads_response.text
+    assert label_reads_response.headers["content-type"].split(";")[0] == media_type
     if slug is None:
         return
     problem = label_reads_response.json()
     assert problem["type"] == f"/problems/{slug}"
-    for named in ast.literal_eval(f"({names},)"):
+    for named in ast.literal_eval(f"({names},)") if names else ():
         assert named in problem["detail"]

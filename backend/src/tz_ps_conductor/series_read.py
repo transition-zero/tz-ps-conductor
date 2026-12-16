@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from tz_ps_models import (
     WHOLE_AXIS,
+    ComponentType,
     ExtendedFloat,
     NetworkDimension,
     NetworkRecord,
@@ -61,22 +62,39 @@ def validate_series_labels(
     attributes: Iterable[str],
     coordinates: Mapping[str, str],
     dimensions: Sequence[NetworkDimension],
-    *,
-    are_outputs: bool,
+    result_types: Iterable[ComponentType] = (),
 ) -> None:
     """Raises UnknownDimensionError or UnknownLabelError for a coordinate that names a
-    dimension or a label the network does not hold. Raises LabelRequiredError for a read
-    of outputs that names one while no coordinate and no bracket of that name gives a
-    label of a dimension the network holds: a result is held for each label and never on
-    its own."""
+    dimension or a label the network does not hold. Raises LabelRequiredError for one of
+    ``attributes`` that one of ``result_types`` declares as a result, while no coordinate
+    and no bracket of that name gives a label of a dimension the network holds: a result
+    is held for each label and never on its own.
+
+    ``result_types`` is each component type a read of outputs can answer, and none for a
+    read of inputs."""
     validate_coordinates(coordinates, dimensions)
-    if not are_outputs:
-        return
+    declared = tuple(result_types)
     held = [dimension.name for dimension in dimensions]
     for attribute in sorted(attributes):
+        if not any(found.is_output_attribute(attribute) for found in declared):
+            continue
         unnamed = find_unnamed_dimension(attribute, coordinates, held)
         if unnamed is not None:
             raise LabelRequiredError(attribute, unnamed)
+
+
+def list_result_types(
+    spellings: ComponentTypeSpellings | None, url_tokens: Collection[str]
+) -> tuple[ComponentType, ...]:
+    """Each component type a read of outputs narrowed to ``url_tokens`` can answer. A
+    token the framework does not declare names none, and the read itself refuses it."""
+    if spellings is None:
+        return ()
+    return tuple(
+        declared
+        for declared in spellings.declared_types
+        if not url_tokens or declared.url_token in url_tokens
+    )
 
 
 def list_names_to_read(attributes: Collection[str], coordinates: Mapping[str, str]) -> list[str]:

@@ -94,6 +94,7 @@ from tz_ps_models import (
     parse_network_no_series,
 )
 from tz_ps_models.effective_values import find_member_family
+from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.query_answers import (
@@ -186,6 +187,7 @@ from tz_ps_conductor.series_read import (
     build_label_index,
     build_selection,
     list_names_to_read,
+    list_result_types,
     read_series_value_differences,
     validate_series_labels,
 )
@@ -1527,9 +1529,10 @@ class Project:
         successful solve's results.
 
         A network that holds a dimension holds each result once for each label and never
-        on its own. Raises LabelRequiredError for one of ``attributes`` that names a
-        result while neither ``coordinates`` nor a bracket of that name gives a label of
-        each dimension."""
+        on its own. Raises LabelRequiredError for one of ``attributes`` that a component
+        type this read answers declares as a result, while neither ``coordinates`` nor a
+        bracket of that name gives a label of each dimension. Any other name is read as it
+        is stored, and answers no series where none is stored under it."""
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         self._validate_solved(record)
@@ -1589,18 +1592,24 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         self._validate_solved(record)
-        read = self._read_series_through_staging(
-            key,
-            record,
-            record.version.version_id,
-            url_tokens=(item.url_token,),
-            attributes=(item.attribute,),
-            component_names=(item.component_name,),
-            window=_build_timestep_window(record, offset, limit),
-            staging_id=staging_id,
-            are_outputs=True,
-            coordinates=coordinates,
-        )
+        try:
+            read = self._read_series_through_staging(
+                key,
+                record,
+                record.version.version_id,
+                url_tokens=(item.url_token,),
+                attributes=(item.attribute,),
+                component_names=(item.component_name,),
+                window=_build_timestep_window(record, offset, limit),
+                staging_id=staging_id,
+                are_outputs=True,
+                coordinates=coordinates,
+            )
+        except LabelRequiredError:
+            # A network with no dimension reports a component it does not hold before a
+            # series it does not hold, and this refusal stands where that series would.
+            self._validate_component_held(name, item, record.version.version_id)
+            raise
         return self._validate_the_output_item_was_staged(read, name, item, coordinates)
 
     def _validate_the_output_item_was_staged(
@@ -1784,7 +1793,13 @@ class Project:
         coordinates: Mapping[str, str] | None = None,
     ) -> NetworkSeriesRead:
         coordinates = coordinates or {}
-        validate_series_labels(attributes, coordinates, record.dimensions, are_outputs=are_outputs)
+        spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+        validate_series_labels(
+            attributes,
+            coordinates,
+            record.dimensions,
+            list_result_types(spellings, url_tokens) if are_outputs else (),
+        )
         staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
@@ -1816,8 +1831,12 @@ class Project:
         are_outputs: bool,
     ) -> SeriesIndex:
         coordinates = coordinates or {}
+        spellings = ComponentTypeSpellings.find_for_framework(index.record.framework_name)
         validate_series_labels(
-            attributes, coordinates, index.record.dimensions, are_outputs=are_outputs
+            attributes,
+            coordinates,
+            index.record.dimensions,
+            list_result_types(spellings, url_tokens) if are_outputs else (),
         )
         narrowed = _build_narrowed_index(
             index, url_tokens, list_names_to_read(attributes, coordinates), component_names
