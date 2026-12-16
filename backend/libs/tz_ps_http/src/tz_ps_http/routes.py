@@ -127,7 +127,7 @@ from tz_ps_ports import (
     ObjectStore,
     SeekableBinaryStream,
 )
-from tz_ps_runner import Runner, RunNetworkNames
+from tz_ps_runner import Runner, RunNetworks
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
@@ -4871,18 +4871,9 @@ def list_runs(
 ) -> schemas.RunPage:
     run_filter = _build_run_filter(project, network)
     views = runner.list_runs(run_filter, offset=offset, limit=limit)
-    absent = runner.read_run_ids_with_an_absent_network(views)
-    names = runner.read_run_network_names()
+    networks = runner.read_run_networks([view.run for view in views])
     return schemas.RunPage(
-        items=[
-            _build_run_resource(
-                view.run,
-                view.latest_attempt,
-                names,
-                is_network_absent=view.run.run_id in absent,
-            )
-            for view in views
-        ],
+        items=[_build_run_resource(view.run, view.latest_attempt, networks) for view in views],
         total=runner.read_run_count(run_filter),
         limit=limit,
         offset=offset,
@@ -5152,25 +5143,17 @@ _RUN_STATUS_BY_JOB_STATUS = {
 
 
 def _build_one_run_resource(runner: Runner, view: RunView) -> schemas.Run:
-    absent = runner.read_run_ids_with_an_absent_network([view])
-    return _build_run_resource(
-        view.run,
-        view.latest_attempt,
-        runner.read_run_network_names(),
-        is_network_absent=view.run.run_id in absent,
-    )
+    return _build_run_resource(view.run, view.latest_attempt, runner.read_run_networks([view.run]))
 
 
-def _build_run_resource(
-    run: Run, attempt: Job, names: RunNetworkNames, *, is_network_absent: bool
-) -> schemas.Run:
+def _build_run_resource(run: Run, attempt: Job, networks: RunNetworks) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
-        network=_build_run_network(run, names),
-        is_network_absent=is_network_absent,
+        network=_build_run_network(run, networks),
+        is_network_absent=networks.is_network_absent(run),
         output_version_id=run.output_version_id,
         submitted_at=run.created_at,
         started_at=attempt.started_at,
@@ -5184,8 +5167,8 @@ def _build_run_resource(
     )
 
 
-def _build_run_network(run: Run, names: RunNetworkNames) -> NetworkRef | None:
-    network = names.find_current_reference(run)
+def _build_run_network(run: Run, networks: RunNetworks) -> NetworkRef | None:
+    network = networks.find_current_reference(run)
     if network is None:
         return None
     return network.model_copy(update={"project": serialize_project_name(network.project)})

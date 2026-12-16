@@ -33,7 +33,9 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 	const began = run.started_at ?? run.submitted_at;
 	const when = ago(run.finished_at ?? began);
 
-	const view = network && (
+	// A network the server no longer holds has no solve page, so its run links nowhere.
+	// Only a run still solving reaches here with one; an ended one is left out of the tray.
+	const view = network && !run.is_network_absent && (
 		<Link
 			to="/projects/$project/networks/$name/solve"
 			params={{ project: network.project, name: network.name }}

@@ -409,6 +409,24 @@ test("Recent runs does not poll for a queued run it read but does not draw", asy
 	expect(reads).toBe(stopped);
 });
 
+test("a run still solving a deleted network keeps its card, and the card links nowhere", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([{ ...run("going", "running", 1), is_network_absent: true }]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const runs = await section("Recent runs");
+	expect(await runs.findByText("going")).toBeVisible();
+	// The network is gone, so its solve page would answer not found.
+	expect(runs.queryByRole("link")).toBeNull();
+});
+
 test("Recent runs is not drawn when every run it read names a deleted network", async () => {
 	// Arrange
 	server.use(

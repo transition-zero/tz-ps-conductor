@@ -445,7 +445,8 @@ def _wait_for_a_later_second() -> None:
 
 
 def _find_current_reference(runner: Runner, run_id: str) -> NetworkRef | None:
-    return runner.read_run_network_names().find_current_reference(runner.get_run(run_id))
+    run = runner.get_run(run_id)
+    return runner.read_run_networks([run]).find_current_reference(run)
 
 
 class TestTheNetworkARunNames:
@@ -629,7 +630,7 @@ class TestTheNetworkARunNames:
         )
 
         # Act
-        named = runner.read_run_network_names().find_current_reference(run)
+        named = runner.read_run_networks([run]).find_current_reference(run)
 
         # Assert
         assert named is None
@@ -898,11 +899,45 @@ class TestAGitRenameStoppedBeforeItsRestamp:
 
 
 def _read_absent_run_ids(runner: Runner, *run_ids: str) -> set[str]:
-    views = [runner.get_run_view(run_id) for run_id in run_ids]
-    return runner.read_run_ids_with_an_absent_network(views)
+    runs = [runner.get_run(run_id) for run_id in run_ids]
+    networks = runner.read_run_networks(runs)
+    return {run.run_id for run in runs if networks.is_network_absent(run)}
+
+
+def _store_another_network(warehouse: Warehouse, name: str, project: str = "acme") -> NetworkRef:
+    version = warehouse.networks.add(
+        NetworkModel(project_name=project, name=name, framework_name="faux"), "create network"
+    )
+    return NetworkRef(project=project, name=name, version_id=version.version_id)
 
 
 class TestARunWhoseNetworkIsAbsent:
+    def test_the_read_is_batched_and_reads_no_network_record(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A client polls a page of runs every few seconds, so a record read for each
+        network would put a warehouse query for each row of the page on every poll."""
+        # Arrange
+        first = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        second = _solve_and_publish(runner, _store_another_network(backend.warehouse, "coastal"))
+        runs = [runner.get_run(first), runner.get_run(second)]
+        records_read = 0
+        reading = runner.networks.get_record
+
+        def _counted(key: NetworkKey, **keywords: Any) -> Any:
+            nonlocal records_read
+            records_read += 1
+            return reading(key, **keywords)
+
+        monkeypatch.setattr(runner.networks, "get_record", _counted)
+
+        # Act
+        networks = runner.read_run_networks(runs)
+
+        # Assert
+        assert [networks.is_network_absent(run) for run in runs] == [False, False]
+        assert records_read == 0
+
     def test_a_run_of_a_stored_network_is_not_absent(
         self, runner: Runner, backend: _Backend
     ) -> None:

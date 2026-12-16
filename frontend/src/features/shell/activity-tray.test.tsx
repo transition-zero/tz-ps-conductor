@@ -388,6 +388,8 @@ test("a solve of a deleted network stays listed while it still runs", async () =
 	// Assert
 	expect(tray.getByText("Solving deleted-one")).toBeVisible();
 	expect(tray.getByText(/^Running · .* · in North Sea$/)).toBeVisible();
+	// The network is gone, so its solve page would answer not found.
+	expect(tray.queryByRole("link", { name: "View" })).toBeNull();
 });
 
 test("a finished run leaves when its 24 hours run out, with nothing else happening", async () => {

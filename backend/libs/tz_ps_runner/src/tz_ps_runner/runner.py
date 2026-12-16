@@ -6,24 +6,19 @@ import logging
 import threading
 from collections.abc import Iterable, Sequence
 from concurrent.futures import Future
-from datetime import datetime
 from typing import NamedTuple
 
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
-    ProjectNotFoundError,
     ProjectWarehouse,
     RunFilter,
-    RunNameSpan,
     RunRequest,
     RunStore,
     UnknownResultError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.renames import (
-    RenameTimeline,
-    build_rename_timeline,
     list_name_spans,
 )
 from tz_ps_models import (
@@ -32,14 +27,11 @@ from tz_ps_models import (
     Framework,
     Job,
     JobStatus,
-    NetworkAlias,
     NetworkKey,
     NetworkRecord,
-    NetworkRef,
     NetworkStatus,
     NetworkSummary,
     Outcome,
-    ProjectAlias,
     RecordResult,
     Run,
     RunMeasurements,
@@ -49,7 +41,6 @@ from tz_ps_models import (
     RunValueTable,
     RunView,
     SolveOptions,
-    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
@@ -71,8 +62,8 @@ from tz_ps_runner.handover import (
     validate_unreserved_keys,
 )
 from tz_ps_runner.registry import SolverRegistry
-from tz_ps_runner.run_names import (
-    RunNetworkNames,
+from tz_ps_runner.run_networks import (
+    RunNetworks,
     build_spans_since_creation,
     build_spans_since_creation_date,
 )
@@ -86,32 +77,6 @@ from tz_ps_runner.worker import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-class _SubmittedRun(NamedTuple):
-    """A run that named a stored network. ``key`` is the name that network has now, and
-    ``submitted_under`` the one the run itself carries."""
-
-    run_id: str
-    key: NetworkKey
-    submitted_under: NetworkKey
-    submitted_at: datetime
-
-
-class _NetworkHolding(NamedTuple):
-    """What a warehouse read found at one key. ``spans`` are the windows of submission
-    time in which each earlier name addressed what the key holds now."""
-
-    created_at: datetime | None
-    spans: tuple[RunNameSpan, ...]
-    is_readable: bool
-
-    def is_absent_for(self, submitted_under: NetworkKey, submitted_at: datetime) -> bool:
-        if not self.is_readable:
-            return False
-        if self.created_at is None or submitted_at < self.created_at:
-            return True
-        return not any(_is_inside_span(span, submitted_under, submitted_at) for span in self.spans)
 
 
 class AttemptCompletion(NamedTuple):
@@ -240,11 +205,6 @@ class Runner:
         bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
-    def read_run_network_names(self) -> RunNetworkNames:
-        return RunNetworkNames(
-            self.projects.list_aliases(), self.networks.list_aliases(), self.networks
-        )
-
     def read_run_count(self, filter: RunFilter | None = None) -> int:
         return self.runs.read_count(self._build_filter_across_renames(filter))
 
@@ -289,68 +249,11 @@ class Runner:
         latest = self.runs.read_latest_runs(spans_by_network)
         return {key: view.latest_attempt.status for key, view in latest.items()}
 
-    def read_run_ids_with_an_absent_network(self, views: Sequence[RunView]) -> set[str]:
-        """Which of ``views`` name a stored network the warehouse no longer holds, so the
-        run can no longer be opened. A run that read a handover names no stored network, so
-        it is never one of these."""
-        named = _list_runs_naming_a_network(views)
-        aliases = self._find_renames() if named else None
-        if aliases is None:
-            return set()
-        absent = self._list_absent_run_ids(aliases, named)
-        return self._list_still_absent_run_ids(named, absent) if absent else absent
-
-    def _find_renames(self) -> tuple[Sequence[ProjectAlias], Sequence[NetworkAlias]] | None:
-        """Every rename, read once for the whole page: a rename landing between two reads
-        would move one run's key and not another's. None when the read failed, so a fault
-        leaves every run as it was."""
-        try:
-            return (self.projects.list_aliases(), self.networks.list_aliases())
-        except Exception:
-            logger.warning("could not read the renames, so no run reads as absent", exc_info=True)
-            return None
-
-    def _list_absent_run_ids(
-        self,
-        aliases: tuple[Sequence[ProjectAlias], Sequence[NetworkAlias]],
-        named: Sequence[tuple[Run, NetworkRef]],
-    ) -> set[str]:
-        timeline = build_rename_timeline(*aliases)
-        submitted = [_build_submitted_run(timeline, run, network) for run, network in named]
-        held = {
-            key: self._read_network_holding(aliases, key) for key in {run.key for run in submitted}
-        }
-        return {
-            run.run_id
-            for run in submitted
-            if held[run.key].is_absent_for(run.submitted_under, run.submitted_at)
-        }
-
-    def _list_still_absent_run_ids(
-        self, named: Sequence[tuple[Run, NetworkRef]], absent: set[str]
-    ) -> set[str]:
-        """Those of ``absent`` a second read of the renames also reads as absent. A rename
-        that commits after the first read leaves the run's key with no record, which reads
-        the same as a delete."""
-        aliases = self._find_renames()
-        if aliases is None:
-            return absent
-        return self._list_absent_run_ids(aliases, [run for run in named if run[0].run_id in absent])
-
-    def _read_network_holding(
-        self, aliases: tuple[Sequence[ProjectAlias], Sequence[NetworkAlias]], key: NetworkKey
-    ) -> _NetworkHolding:
-        spans = tuple(list_name_spans(*aliases, key.project, key.name))
-        try:
-            record = self.networks.get_record(key)
-        except (NetworkNotFoundError, ProjectNotFoundError):
-            return _NetworkHolding(created_at=None, spans=spans, is_readable=True)
-        except Exception:
-            # A fault proves nothing, so the run reads as it did before rather than
-            # breaking the page that lists it or failing a cancel that already happened.
-            logger.warning("could not read network %r, so its runs stay as they are", key)
-            return _NetworkHolding(created_at=None, spans=spans, is_readable=False)
-        return _NetworkHolding(created_at=record.created_at, spans=spans, is_readable=True)
+    def read_run_networks(self, runs: Sequence[Run]) -> RunNetworks:
+        """What each of ``runs`` must be told about its network: the name the warehouse
+        holds for it now, and whether the warehouse still holds it. One read answers the
+        whole page."""
+        return RunNetworks(runs, self.networks, self.projects)
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
@@ -554,33 +457,6 @@ class Runner:
         )
         self._set_waiter_result(job_id)
         return record_result
-
-
-def _is_inside_span(span: RunNameSpan, key: NetworkKey, submitted_at: datetime) -> bool:
-    if (span.project, span.network) != (key.project, key.name):
-        return False
-    if span.created_from is not None and submitted_at < span.created_from:
-        return False
-    return span.created_before is None or submitted_at < span.created_before
-
-
-def _list_runs_naming_a_network(views: Sequence[RunView]) -> list[tuple[Run, NetworkRef]]:
-    return [
-        (view.run, view.run.input.network)
-        for view in views
-        if isinstance(view.run.input, StoredVersionInput)
-    ]
-
-
-def _build_submitted_run(timeline: RenameTimeline, run: Run, network: NetworkRef) -> _SubmittedRun:
-    submitted_under = NetworkKey(project=network.project, name=network.name)
-    current = timeline.find_current_key(submitted_under, as_of=run.created_at)
-    return _SubmittedRun(
-        run_id=run.run_id,
-        key=current or submitted_under,
-        submitted_under=submitted_under,
-        submitted_at=run.created_at,
-    )
 
 
 def _validate_run_request(request: RunRequest) -> None:

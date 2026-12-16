@@ -107,7 +107,9 @@ function RunCard({ run }: { run: Run }) {
 		</>
 	);
 
-	if (!run.network)
+	// A network the server no longer holds has no solve page, so its run links nowhere, as
+	// a handover run does not. Only a run still solving reaches here with one.
+	if (!run.network || run.is_network_absent)
 		return (
 			<div className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border border-transparent bg-card p-4 text-start">
 				{body}
