@@ -342,9 +342,13 @@ class GraphEditor:
         self._update_definitions(change)
         self.notes.update_pin_slots(change.names, before, change.graph)
         self.notes.dropped.extend(change.dropped)
-        self.notes.unstated_inputs |= change.moved_inputs.keys()
         self.notes.discard_bridges(change.moved_inputs)
         for call_id, written in change.moved_inputs.items():
+            # The parameter that is first now can be one that the call gives by name.
+            if is_read_by_position(self.graph, get_step(self.graph, call_id)):
+                self.notes.unstated_inputs.add(call_id)
+            else:
+                self.notes.unstated_inputs.discard(call_id)
             if written is not None:
                 parameter, reference = written
                 slot = NodeSlot(SlotField.ARGUMENT, parameter)
