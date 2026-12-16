@@ -26,9 +26,7 @@ export function NetworkFileDrop() {
 }
 
 export type NetworkFileDropPlace =
-	| { kind: "anywhere" }
-	| { kind: "dialog" }
-	| { project: string };
+	{ kind: "anywhere" } | { kind: "dialog" } | { project: string };
 
 export function NetworkFileDropLabel({
 	place,
