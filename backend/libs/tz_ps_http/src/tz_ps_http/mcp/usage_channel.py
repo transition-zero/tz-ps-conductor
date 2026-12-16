@@ -38,9 +38,11 @@ JOIN_EVENT: Final = "phx_join"
 USER_AGENT: Final = "tz-ps-conductor"
 """Userpilot's edge answers 403 to urllib's own agent, so the client must name itself."""
 REQUEST_TIMEOUT_SECONDS = 3.0
-REQUESTS_EACH_EVENT = 3
-"""One event opens a session, joins the topic and pushes. The sender's window divides
-Userpilot's own limit by this, so a burst of events cannot exceed it."""
+REQUESTS_EACH_EVENT = 4
+"""One event reads a session token, joins the topic, identifies the user and pushes the
+event. The sender's window divides Userpilot's own limit by this, so a burst of events
+cannot exceed it. Count every request ``write_event`` makes, or the window admits events
+whose requests go over the limit."""
 _NEW_SESSION_STATUS = 410
 _SESSION_READY_STATUS = 200
 

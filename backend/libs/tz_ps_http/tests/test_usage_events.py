@@ -36,6 +36,7 @@ from tz_ps_http.mcp.usage_channel import (
     JOIN_EVENT,
     LOOKUP_PATH,
     REQUEST_TIMEOUT_SECONDS,
+    REQUESTS_EACH_EVENT,
     SERVER_PAGE,
     USER_AGENT,
     ChannelAddress,
@@ -63,6 +64,7 @@ from tz_ps_http.mcp.usage_recorder import (
 )
 from tz_ps_http.mcp.usage_sender import (
     EVENTS_EACH_MINUTE,
+    REQUESTS_EACH_MINUTE,
     STOP_TIMEOUT_SECONDS,
     WINDOW_SECONDS,
     SendingWindow,
@@ -974,6 +976,19 @@ def test_the_channel_joins_identifies_and_tracks() -> None:
     assert tracked["events"] == [{"title": "mcp_tool_called", "meta": '{"tool": "ok"}'}]
     assert tracked["userid"] == "server"
     assert "auto" in tracked["properties"], "the ingest closes the channel without it"
+
+
+def test_one_event_costs_the_requests_the_window_budgets_for() -> None:
+    """The sending window divides Userpilot's limit by REQUESTS_EACH_EVENT, so a sequence
+    that makes more requests than that would admit events whose requests go over it."""
+    # Arrange
+    with _FakeIngest() as ingest:
+        # Act
+        write_event(_build_address(ingest.longpoll_url), "mcp_tool_called", {})
+
+    # Assert
+    assert len(ingest.requests) == REQUESTS_EACH_EVENT
+    assert EVENTS_EACH_MINUTE * REQUESTS_EACH_EVENT <= REQUESTS_EACH_MINUTE
 
 
 def test_the_channel_names_itself_to_the_edge() -> None:
