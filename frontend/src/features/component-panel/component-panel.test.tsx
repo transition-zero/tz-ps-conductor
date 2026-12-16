@@ -688,6 +688,43 @@ test("an editable reference with a default shows it, and one without asks for a 
 	);
 });
 
+test("a choice field shows a stored value its list does not hold, and its default only when blank", () => {
+	// Arrange
+	const fields = [
+		...FIELDS,
+		field("control", {
+			value_type: "string",
+			default: "PQ",
+			rank: 6,
+			allowed: [
+				{ value: "PQ", label: null },
+				{ value: "PV", label: null },
+				{ value: "Slack", label: null },
+			],
+		}),
+	];
+	const rowWith = (control: string): DraftRow => ({
+		...ROW,
+		body: { ...BODY, control },
+		saved: { ...BODY, control },
+	});
+
+	// Act
+	const outside = show({ kind: "edit", row: rowWith("pq") }, { fields });
+	const shownOutside = outside.getByRole("combobox", {
+		name: "control",
+	}).textContent;
+	cleanup();
+	const blank = show({ kind: "edit", row: rowWith("") }, { fields });
+
+	// Assert
+	expect(shownOutside).toContain("pq");
+	expect(shownOutside).not.toContain("default");
+	expect(blank.getByRole("combobox", { name: "control" })).toHaveTextContent(
+		"default PQ",
+	);
+});
+
 const UNBOUNDED = [
 	...FIELDS,
 	field("p_nom_max", { group: "capacity", default: "Infinity", rank: 6 }),
