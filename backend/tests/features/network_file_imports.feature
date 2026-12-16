@@ -75,6 +75,38 @@ Feature: Running a network file import
     And every problem says "which is several labels rather than one timestep" and then that flattening drops the investment periods, which Conductor does not yet solve
     And project "acme" holds no network "iberia"
 
+  Scenario: A file with stochastic scenarios imports and names the one that gave the plain values
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "stochastic.nc" is uploaded to project "acme" as network "valley" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "valley" of "acme" from file "stochastic.nc"
+    And the import's only warning is located at "scenario" and names "the first, 'Wet Year 2031'"
+    And network "valley" of "acme" is stored with the labels "wet-year-2031" named "Wet Year 2031" at 0.7 and "ann-e-s-che" named "Année Sèche" at 0.3
+    And network "valley" of "acme" is stored with marginal_cost of Generator "peaker" as 70, and as 120 in "ann-e-s-che"
+
+  Scenario: A file with stochastic scenarios and investment periods fails the import
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "stochastic-multi-period.nc" is uploaded to project "acme" as network "valley" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    Then the import reads "failed" for network "valley" of "acme" from file "stochastic-multi-period.nc"
+    And the import failed as "invalid-network-values" with no load failure
+    And the import's one problem names no place in the file
+    And every problem says "which is several labels rather than one timestep" and then that flattening drops the investment periods, which Conductor does not yet solve
+    And project "acme" holds no network "valley"
+
+  Scenario: A file with more stochastic scenarios than the server takes fails the import
+    Given the server takes 2 labels in a dimension at most
+    And a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "stochastic-three.nc" is uploaded to project "acme" as network "valley" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    Then the import reads "failed" for network "valley" of "acme" from file "stochastic-three.nc"
+    And the import failed as "invalid-network-values" with no load failure
+    And the import's one problem is of type "dimensions-invalid", names no place and says "The dimension has 3 labels, and a save takes 2 at most"
+    And project "acme" holds no network "valley"
+
   Scenario: A file holding a refused required value fails and lists each refused value
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

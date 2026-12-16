@@ -48,6 +48,7 @@ from tz_ps_pypsa.invalid_values import (
 from tz_ps_pypsa.models import parse_component
 from tz_ps_pypsa.piecewise import import_curves
 from tz_ps_pypsa.registry import build_standard_type_table
+from tz_ps_pypsa.scalar_values import as_python_scalar, is_scalar_equal
 from tz_ps_pypsa.snapshot_weightings import import_snapshot_weightings
 
 logger = logging.getLogger(__name__)
@@ -74,22 +75,6 @@ def _build_component_defaults(components: Any, component_type: str) -> dict[str,
     return {
         row[0]: row[1] for row in declared[["default"]].itertuples(index=True) if row[0] != "name"
     }
-
-
-def _as_python_scalar(value: Any) -> Any:
-    """Turn a numpy scalar type (e.g. np.float64, np.int64, np.bool_) to native
-    Python scalars, since ComponentModel only accepts bool | int | float | str."""
-    item = getattr(value, "item", None)
-    return item() if callable(item) else value
-
-
-def _is_scalar_equal(left: Any, right: Any) -> bool:
-    """NaN-aware scalar equality: both NaN -> equal, one NaN -> not equal, else
-    compare through _as_python_scalar."""
-    left_absent, right_absent = pd.isna(left), pd.isna(right)
-    if left_absent or right_absent:
-        return bool(left_absent and right_absent)
-    return bool(_as_python_scalar(left) == _as_python_scalar(right))
 
 
 def _build_declared_attributes(components: Any, component_type: str) -> frozenset[str]:
@@ -254,7 +239,7 @@ class _ColumnRead(NamedTuple):
 def _build_non_default_mask(
     values: pd.Series, default: Any, built: npt.NDArray[np.bool_]
 ) -> _ColumnRead:
-    """``_is_scalar_equal`` negated, over the whole column at once, and False for a row no
+    """``is_scalar_equal`` negated, over the whole column at once, and False for a row no
     component comes from.
 
     A column that holds anything but numbers goes cell by cell, because a cell holding a
@@ -322,7 +307,7 @@ def _build_mask_cell_by_cell(
         if not built[position]:
             continue
         try:
-            wanted[position] = not _is_scalar_equal(value, default)
+            wanted[position] = not is_scalar_equal(value, default)
         except (ValueError, TypeError) as failure:
             return _ColumnRead(wanted, _RowFault(position, failure))
     return _ColumnRead(wanted, None)
@@ -332,7 +317,7 @@ def _iterate_values_at(
     values: pd.Series, wanted: npt.NDArray[np.bool_]
 ) -> Iterator[tuple[int, Any]]:
     positions = np.flatnonzero(wanted)
-    taken = (_as_python_scalar(value) for value in values.iloc[positions])
+    taken = (as_python_scalar(value) for value in values.iloc[positions])
     return zip(positions.tolist(), taken, strict=True)
 
 
@@ -382,7 +367,7 @@ def _build_held_values(values: pd.Series, built: npt.NDArray[np.bool_]) -> _Held
     wanted = ~values.isna().to_numpy() & built
     for position in np.flatnonzero(wanted).tolist():
         try:
-            held.append((position, _as_python_scalar(values.iloc[position])))
+            held.append((position, as_python_scalar(values.iloc[position])))
         except (ValueError, TypeError) as failure:
             return _HeldValues(held, _RowFault(position, failure))
     return _HeldValues(held, None)
@@ -452,7 +437,7 @@ def _is_non_default(component: Any, field: str, default: Any) -> bool:
     if not hasattr(component, field):
         return False
 
-    return not _is_scalar_equal(getattr(component, field), default)
+    return not is_scalar_equal(getattr(component, field), default)
 
 
 def _is_edited_type(
@@ -464,7 +449,7 @@ def _is_edited_type(
     """A standard-named row is edited if a shared column differs from the
     standard, or an instance-only column carries a non-null (user-set) value."""
     if any(
-        not _is_scalar_equal(instance_row.get(column), standard_row.get(column))
+        not is_scalar_equal(instance_row.get(column), standard_row.get(column))
         for column in shared_columns
     ):
         return True
@@ -855,6 +840,21 @@ def _build_structured_timesteps_problem(
 
 
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
+    # Imported lazily to keep that module's import of this one one-directional.
+    from tz_ps_pypsa.stochastic_scenario_import import (
+        find_scenario_weights,
+        import_stochastic_network,
+    )
+
+    weights = find_scenario_weights(pypsa_network)
+    if weights is None:
+        return _import_one_network(pypsa_network, name)
+    return import_stochastic_network(
+        pypsa_network, weights, lambda scenario: _import_one_network(scenario, name)
+    )
+
+
+def _import_one_network(pypsa_network: Any, name: str | None) -> NetworkModel:
     if name is None:
         name = _get_name(pypsa_network, "PyPSA.Network")
     base_model = NetworkModel(name=name, framework_name=FRAMEWORK_NAME)

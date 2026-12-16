@@ -11,11 +11,13 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import ComponentKey
 from tz_ps_models.derived_values import build_kept_derived_values
+from tz_ps_models.dimensions import DimensionProblem
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.network_import import (
     IMPORT_WORDS_BEYOND_THE_CAP,
     MAX_KEPT_PROBLEMS,
     KeptProblems,
+    build_dimension_problems,
     build_message_text,
     build_misaligned_series_problem,
     build_missing_component_problem,
@@ -569,3 +571,23 @@ class TestParsingTheDerivedValuesAFileHolds:
         kept = build_kept_derived_values(listed, lambda message: None)
 
         assert [held.name for held in kept] == ["first", "third"]
+
+
+def test_a_dimension_problem_becomes_a_sentence_with_a_remedy_and_no_place() -> None:
+    (problem,) = build_dimension_problems(
+        [DimensionProblem("scenario.data.weight", "the weights must sum to 1")]
+    )
+
+    assert problem.type == "dimensions-invalid"
+    assert problem.location == ""
+    assert problem.message == (
+        "The weights must sum to 1. Correct the labels in the file, then import it again."
+    )
+
+
+def test_a_dimension_problem_takes_the_remedy_a_framework_words() -> None:
+    (problem,) = build_dimension_problems(
+        [DimensionProblem("scenario.labels", "two labels share a key")], "Rename one."
+    )
+
+    assert problem.message == "Two labels share a key. Rename one."

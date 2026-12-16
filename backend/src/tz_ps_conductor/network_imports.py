@@ -21,6 +21,7 @@ from tz_ps_models import (
     ImportRequest,
     ImportStatus,
     Inconsistency,
+    InvalidDimensionsError,
     InvalidNetworkFileError,
     InvalidNetworkValuesError,
     LocatedMessage,
@@ -32,7 +33,11 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_models.network_import import build_message_text, build_sentence
+from tz_ps_models.network_import import (
+    build_dimension_problems,
+    build_message_text,
+    build_sentence,
+)
 from tz_ps_models.validation_summary import build_validation_summary
 from tz_ps_ports import (
     ImportExecutor,
@@ -63,7 +68,7 @@ _REASON_BY_ERROR: tuple[
     (NetworkAlreadyExistsError, ImportFailureReason.NETWORK_EXISTS),
     (ProjectNotFoundError, ImportFailureReason.PROJECT_NOT_FOUND),
     (
-        (InvalidNetworkValuesError, InvalidNetworkFileError),
+        (InvalidNetworkValuesError, InvalidNetworkFileError, InvalidDimensionsError),
         ImportFailureReason.INVALID_NETWORK_VALUES,
     ),
     ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
@@ -124,6 +129,16 @@ class _HeldRead:
                 yield
         finally:
             self.dropped_warnings += collector.dropped
+
+
+def _find_version_saved_by(project: Project, name: str, import_id: str) -> VersionId | None:
+    try:
+        versions = project.list_versions(name)
+    except NetworkNotFoundError:
+        return None
+    if not versions or versions[0].authoring_import_id != import_id:
+        return None
+    return versions[0].version_id
 
 
 @dataclass(frozen=True)
@@ -285,12 +300,14 @@ class NetworkImports:
                 description=request.description or "",
                 import_id=import_id,
             ).version_id
-        except NetworkAlreadyExistsError:
-            first = project.list_versions(request.name)[0]
-            if first.authoring_import_id != import_id:
+        except (NetworkAlreadyExistsError, InvalidDimensionsError):
+            # A replay checks the labels again before it reaches the network it saved, and
+            # the limit may have been lowered since.
+            saved = _find_version_saved_by(project, request.name, import_id)
+            if saved is None:
                 raise
             logger.info("import %r found the network it saved before it stopped", import_id)
-            return first.version_id
+            return saved
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         # A step that raised after the read leaves the network held.
@@ -443,6 +460,8 @@ def _build_problems(failure: Exception) -> tuple[LocatedMessage, ...]:
         return failure.problems
     if isinstance(failure, InvalidNetworkValuesError):
         return tuple(_build_problem(problem) for problem in failure.problems)
+    if isinstance(failure, InvalidDimensionsError):
+        return build_dimension_problems(failure.problems)
     return ()
 
 

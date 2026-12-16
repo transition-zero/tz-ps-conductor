@@ -12,6 +12,7 @@ from tz_ps_models.dimensions import (
     DimensionRole,
     DimensionType,
     NetworkDimension,
+    build_label_key,
 )
 from tz_ps_models.errors import InvalidDimensionsError, InvalidNetworkValuesError
 from tz_ps_models.expressions import AttributeKind
@@ -572,3 +573,46 @@ class TestWhatAMemberNameReadsAs:
 
     def test_a_type_whose_framework_is_not_registered_reads_no_member(self) -> None:
         assert _GENERATOR.find_parameter_type("marginal_cost[scenario=high]") is None
+
+
+class TestALabelKeyBuiltFromAName:
+    @pytest.mark.parametrize(
+        ("name", "key"),
+        [
+            ("High Gas", "high-gas"),
+            ("high_gas-2031", "high_gas-2031"),
+            ("  Wet / Year (2031)  ", "wet-year-2031"),
+            ("Année Sèche", "ann-e-s-che"),
+            ("2031", "2031"),
+        ],
+    )
+    def test_the_name_is_lower_case_with_one_hyphen_for_each_run_a_key_cannot_hold(
+        self, name: str, key: str
+    ) -> None:
+        assert build_label_key(name, ()) == key
+
+    @pytest.mark.parametrize("name", ["", "高", " ! "])
+    def test_a_name_that_leaves_nothing_is_a_number(self, name: str) -> None:
+        assert build_label_key(name, ()) == "1"
+        assert build_label_key(name, {"1", "2"}) == "3"
+
+    def test_a_key_that_is_taken_ends_in_the_first_number_that_makes_it_new(self) -> None:
+        assert build_label_key("HIGH GAS", {"high-gas"}) == "high-gas-2"
+        assert build_label_key("HIGH GAS", {"high-gas", "high-gas-2"}) == "high-gas-3"
+
+    def test_a_long_name_is_cut_to_the_length_of_a_key(self) -> None:
+        assert build_label_key("x" * 60, ()) == "x" * 40
+
+    def test_a_long_key_that_is_taken_is_cut_first_to_fit_its_number(self) -> None:
+        key = build_label_key("x" * 60, {"x" * 40})
+
+        assert key == "x" * 38 + "-2"
+
+    def test_every_key_built_is_one_a_label_takes(self) -> None:
+        taken: set[str] = set()
+        for name in ("High Gas", "high gas", "", "高", "x" * 60, "x" * 61, "-a-"):
+            taken.add(build_label_key(name, taken))
+
+        assert len(taken) == 7
+        for key in taken:
+            DimensionLabel(key=key, name="shown")

@@ -10,7 +10,6 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
-    DimensionRole,
     DimensionType,
     Figure,
     FrameworkGuide,
@@ -52,7 +51,10 @@ from tz_ps_pypsa.presets import VIEW_PRESETS
 from tz_ps_pypsa.run_warnings import build_run_warnings
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 from tz_ps_pypsa.starting_views import read_starting_views
-from tz_ps_pypsa.stochastic_scenarios import SCENARIO, find_stochastic_precondition_answer
+from tz_ps_pypsa.stochastic_scenarios import (
+    DIMENSION_TYPES,
+    find_stochastic_precondition_answer,
+)
 
 _EXTENDABLE_SWITCHES = ("p_nom_extendable", "s_nom_extendable", "e_nom_extendable")
 
@@ -107,7 +109,7 @@ class PyPSAFramework(Framework):
 
     @property
     def dimension_types(self) -> tuple[DimensionType, ...]:
-        return (DimensionType(name=SCENARIO, role=DimensionRole.STOCHASTIC_SCENARIO),)
+        return DIMENSION_TYPES
 
     def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
         answer = find_stochastic_precondition_answer(precondition, model)

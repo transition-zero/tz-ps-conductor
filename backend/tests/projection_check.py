@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 from tz_ps_models import ComponentModel, Framework
-from tz_ps_pypsa.statics import _as_python_scalar, _is_scalar_equal
+from tz_ps_pypsa.scalar_values import as_python_scalar, is_scalar_equal
 
 # The type catalogues the framework ships, which this check deliberately does not judge:
 # deciding which rows are standard means re-implementing `build_type_names_to_keep`.
@@ -173,13 +173,13 @@ def _check_component(
             _check_absence(result, static, missing, type_name, row_name, attribute, defaults)
             continue
         result.compared += 1
-        if not _is_scalar_equal(static.at[row_name, attribute], held_value):
+        if not is_scalar_equal(static.at[row_name, attribute], held_value):
             result.mismatches.append(
                 Finding(
                     type_name,
                     row_name,
                     attribute,
-                    f"pypsa {_as_python_scalar(static.at[row_name, attribute])!r} != "
+                    f"pypsa {as_python_scalar(static.at[row_name, attribute])!r} != "
                     f"conductor {held_value!r}",
                 )
             )
@@ -200,7 +200,7 @@ def _check_absence(
     if missing.at[row_name, attribute]:
         return
     value = static.at[row_name, attribute]
-    if attribute in defaults and _is_scalar_equal(value, defaults[attribute]):
+    if attribute in defaults and is_scalar_equal(value, defaults[attribute]):
         return  # equal to its declared default, which is why it was not stored
     result.unexplained.append(
         Finding(
@@ -208,7 +208,7 @@ def _check_absence(
             row_name,
             attribute,
             f"absent from the conductor side, and pypsa holds "
-            f"{_as_python_scalar(value)!r} which is not its default",
+            f"{as_python_scalar(value)!r} which is not its default",
         )
     )
 

@@ -30,6 +30,11 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.support.job_submitters import RecordingJobSubmitter
+from tests.support.valley_network import (
+    build_valley,
+    build_valley_with_investment_periods,
+    solve_in_pypsa,
+)
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_conductor import Network, NetworkImports, Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
@@ -234,6 +239,10 @@ _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "numbers-for-buses.nc": _build_numbers_for_buses,
     "whitespace-in-a-name.nc": _build_whitespace_in_a_name,
     "names-the-same-once-stripped.nc": _build_names_the_same_once_stripped,
+    "stochastic.nc": build_valley,
+    "stochastic-solved.nc": lambda: solve_in_pypsa(build_valley()),
+    "stochastic-three.nc": lambda: build_valley({"one": 0.5, "two": 0.25, "three": 0.25}),
+    "stochastic-multi-period.nc": build_valley_with_investment_periods,
 }
 
 
@@ -851,3 +860,61 @@ def _(
 ) -> None:
     held = {c["name"]: c for c in _read_constraints(lifecycle_context, network, project)}
     assert (held[name]["expression"], held[name]["description"]) == (expression, description), held
+
+
+@then(
+    parsers.parse(
+        'the import\'s one problem is of type "{problem_type}", names no place and says "{text}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, problem_type: str, text: str) -> None:
+    (problem,) = _body(lifecycle_context)["problems"]
+    assert problem["type"] == problem_type, problem
+    assert build_location(problem) == "", problem
+    assert text in problem["message"], problem
+
+
+@then(
+    parsers.parse(
+        'network "{network}" of "{project}" is stored with the labels "{first_key}" named '
+        '"{first}" at {first_weight:g} and "{second_key}" named "{second}" at {second_weight:g}'
+    )
+)
+def _(
+    network: str,
+    project: str,
+    first_key: str,
+    first: str,
+    first_weight: float,
+    second_key: str,
+    second: str,
+    second_weight: float,
+) -> None:
+    (dimension,) = Project.get(project).get_network(network).dimensions
+    assert [(label.key, label.name) for label in dimension.labels] == [
+        (first_key, first),
+        (second_key, second),
+    ]
+    assert dimension.data == {"weight": (first_weight, second_weight)}
+
+
+@then(
+    parsers.parse(
+        'network "{network}" of "{project}" is stored with {attribute} of {component_type} '
+        '"{name}" as {plain:g}, and as {member:g} in "{key}"'
+    )
+)
+def _(
+    network: str,
+    project: str,
+    attribute: str,
+    component_type: str,
+    name: str,
+    plain: float,
+    member: float,
+    key: str,
+) -> None:
+    component = Project.get(project).get_network(network).find_component(component_type, name)
+    assert component is not None
+    assert component.find_value(attribute) == plain
+    assert component.find_value(f"{attribute}[scenario={key}]") == member

@@ -29,6 +29,7 @@ from tests.steps.network_file_uploads import (
     build_location,
     read_upload,
 )
+from tests.support.pypsa_frames import assert_equal_frames
 from tests.support.waits import wait_until
 
 _TERMINAL_EXPORT_STATUSES = ("succeeded", "failed", "cancelled")
@@ -388,3 +389,25 @@ def _(export_context: ExportContext, calliope_solve_context: CalliopeSolveContex
 @then("no export is waiting")
 def _(held_exports: HeldExports) -> None:
     assert held_exports.export_ids == []
+
+
+@then(
+    parsers.parse(
+        "the downloaded file opens in PyPSA holding the stochastic scenarios, values and "
+        'results of "{file_name}"'
+    )
+)
+def _(export_context: ExportContext, file_name: str) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        downloaded_path = Path(directory) / "downloaded.nc"
+        downloaded_path.write_bytes(export_context.downloaded)
+        uploaded_path = Path(directory) / "uploaded.nc"
+        uploaded_path.write_bytes(read_upload(file_name))
+        downloaded = pypsa.Network(str(downloaded_path))
+        uploaded = pypsa.Network(str(uploaded_path))
+    assert (
+        downloaded.scenario_weightings["weight"].to_dict()
+        == uploaded.scenario_weightings["weight"].to_dict()
+    )
+    assert downloaded.objective == pytest.approx(uploaded.objective)
+    assert_equal_frames(downloaded, uploaded)

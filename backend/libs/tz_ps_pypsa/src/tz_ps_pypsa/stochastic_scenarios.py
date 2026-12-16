@@ -2,10 +2,18 @@ from __future__ import annotations
 
 from typing import Final, NamedTuple
 
-from tz_ps_models import MethodPrecondition, MethodWarning, NetworkDimension, NetworkModel
+from tz_ps_models import (
+    DimensionRole,
+    DimensionType,
+    MethodPrecondition,
+    MethodWarning,
+    NetworkDimension,
+    NetworkModel,
+)
 from tz_ps_models.attribute_names import build_member_name, find_member_name
 
 SCENARIO: Final = "scenario"
+DIMENSION_TYPES: Final = (DimensionType(name=SCENARIO, role=DimensionRole.STOCHASTIC_SCENARIO),)
 
 NO_STOCHASTIC_SCENARIOS: Final = MethodPrecondition(
     name="no_stochastic_scenarios",

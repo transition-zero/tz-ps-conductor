@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Final, NamedTuple, NoReturn, Self, override
 
@@ -17,7 +17,9 @@ WEIGHT: Final = "weight"
 # must pass, and a solver's own check of the sum is no tighter.
 _WEIGHT_SUM_TOLERANCE: Final = 1e-5
 
-_KEY: Final = re.compile(r"[a-z0-9_-]{1,40}")
+_KEY_LENGTH: Final = 40
+_KEY: Final = re.compile(rf"[a-z0-9_-]{{1,{_KEY_LENGTH}}}")
+_NOT_OF_A_KEY: Final = re.compile(r"[^a-z0-9_-]+")
 
 
 class DimensionRole(StrEnum):
@@ -90,6 +92,22 @@ class NetworkDimension(BaseModel):
 
     def find_label(self, key: str) -> DimensionLabel | None:
         return next((label for label in self.labels if label.key == key), None)
+
+
+def build_label_key(name: str, taken: Collection[str]) -> str:
+    """A key for a label shown as ``name`` that ``taken`` does not hold: the name in lower
+    case, with each run of characters a key cannot hold as one ``-``. A key that is taken
+    or empty ends in the first number that makes it new, and is cut first to fit it."""
+    base = _NOT_OF_A_KEY.sub("-", name.lower()).strip("-")[:_KEY_LENGTH].rstrip("-")
+    if base and base not in taken:
+        return base
+    number = 2 if base else 1
+    while True:
+        ending = f"-{number}" if base else str(number)
+        key = base[: _KEY_LENGTH - len(ending)].rstrip("-") + ending
+        if key not in taken:
+            return key
+        number += 1
 
 
 class DimensionProblem(NamedTuple):
