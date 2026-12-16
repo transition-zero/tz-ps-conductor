@@ -466,11 +466,20 @@ A batch that ends with the need unmet is refused, naming the node.
 **A node that the batch puts at a place and takes away again leaves its reader what it read
 before the batch,** where the place still gives that. A step, a for each and a loop until all
 behave so. Where the place gives something else, the reader needs an input, unless the place
-gives what the node that left took. So adding a node and removing it again changes nothing,
-but after another change above the reader the batch can be refused, naming the reader.
+gave the node that left its input too. So adding a node and removing it again changes nothing,
+but after another change above the reader the batch can be refused, naming the reader. The
+reader needs an input in either case where, before the node came, a removal or a move had left
+it a source or had left it with nothing: the edit does not remember that past the node.
+
+**What a node left to its reader stays until the batch ends,** also while the place of the
+reader gives the same, because a later operation can change what the place gives. A source is
+written into the reader only where, after the last operation, the place gives neither it nor
+what the reader read before the batch.
 
 **What a node left to a reader inside an If did not come from above that If.** An insert, a copy
-or a move that puts a node above the If, or that moves the If, leaves it as it is.
+or a move that puts a node above the If, or that moves the If, leaves it as it is. Where the If
+then stands in another loop or function, a `$loop_input` or `$param` left so means another
+value, and the reader needs an input.
 
 **A moved node takes what stands above its new place,** and what it read at the old one goes to
 the node below that. The end of an If's branch and of a loop's body follow the same rules, with
@@ -478,7 +487,8 @@ no field to write in.
 
 **A copy names what its original reads by position,** where that means the same at its place. In
 another loop or function, `$loop_input` and `$param` mean another value, so the copy needs an
-input there. One that the original names itself is copied as it is written.
+input there. One that the original names itself is copied as it is written. A copy of a node
+that reads nothing needs an input too, where its place gives one.
 
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure
