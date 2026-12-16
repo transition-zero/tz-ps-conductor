@@ -53,7 +53,7 @@ def build_read_changes(
     notes: EditNotes,
     *,
     moved_checks: Iterable[MovedFinishCheck],
-    unnamed_checks: Collection[FinishCheckId],
+    unchanged_checks: Collection[FinishCheckId],
 ) -> ReadChanges:
     """Both graphs are open, and ``after`` holds what the bridges gave. Refuses a read of a
     removed node, and a read whose node left it an input that it cannot hold, or none."""
@@ -62,7 +62,7 @@ def build_read_changes(
     was, now = build_sources(build_bound_graph(renamed)), build_sources(build_bound_graph(after))
     _validate_every_bridge_is_held(was, now, after, notes)
     changes = _build_changes(renamed, after, was, now, notes.added)
-    _validate_every_change_is_explained(changes, after, notes, unnamed_checks)
+    _validate_every_change_is_explained(changes, after, notes, unchanged_checks)
     of_moved = _build_changes_of_moved_checks(was, now, moved_checks)
     rewired = dict.fromkeys([*_iterate_rewired(changes), *_iterate_rewired(of_moved)])
     return ReadChanges(tuple(rewired), _list_held_pins(now, after, notes))
@@ -99,12 +99,12 @@ def _validate_every_change_is_explained(
     changes: _Changes,
     graph: WorkflowGraph,
     notes: EditNotes,
-    unnamed_checks: Collection[FinishCheckId],
+    unchanged_checks: Collection[FinishCheckId],
 ) -> None:
     """A backstop for the bridges: what a node or a test reads changes only where an operation
     names it, where what it read left its place, or where what it reads now was put at one."""
     for slot, (was, now) in changes.items():
-        is_named = _is_named(slot, notes, unnamed_checks)
+        is_named = _is_named(slot, notes, unchanged_checks)
         is_explained = any(source.step_id in notes.left for source in was) or any(
             source.step_id in notes.arrived for source in now
         )
@@ -113,7 +113,9 @@ def _validate_every_change_is_explained(
             raise _build_moved_refusal(slot, now, why, graph)
 
 
-def _is_named(slot: OwnedSlot, notes: EditNotes, unnamed_checks: Collection[FinishCheckId]) -> bool:
+def _is_named(
+    slot: OwnedSlot, notes: EditNotes, unchanged_checks: Collection[FinishCheckId]
+) -> bool:
     """An operation names a test apart from its loop. The result of a function can have the
     name of a node."""
     match slot.slot.field:
@@ -121,7 +123,7 @@ def _is_named(slot: OwnedSlot, notes: EditNotes, unnamed_checks: Collection[Fini
             return False
         case SlotField.TEST:
             check = FinishCheckId(slot.owner, cast(int, slot.slot.index))
-            return slot.owner in notes.named or check not in unnamed_checks
+            return slot.owner in notes.named or check not in unchanged_checks
         case _:
             return slot.owner in notes.named
 

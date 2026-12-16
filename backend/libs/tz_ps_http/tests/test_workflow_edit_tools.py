@@ -3411,6 +3411,55 @@ def test_a_node_below_a_test_keeps_its_read_when_the_node_above_the_test_changes
     assert answer["pinned"] == [{"node": "raise", "read": "input", "to": kept}]
 
 
+def test_a_condition_is_read_by_the_loop_input_that_a_removed_loop_left_to_the_next(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    inner = [
+        LoopBody()
+        .add_step(f"{name}-load", load, Var("base"))
+        .add_step(f"{name}-tag", get_stage, generator="gas")
+        for name in ("first", "second")
+    ]
+    outer = (
+        LoopBody()
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("again", load, Var("base"))
+        .add_step("stages", list_stages)
+        .add_for_each("first-passes", items=Output("stages"), body=inner[0], start=LoopInput())
+        .add_for_each("second-passes", items=Output("stages"), body=inner[1])
+        .add_condition("is-final", Var("is_gas"), then=Branch(), otherwise=Branch())
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_gas", bool, default=True)
+        .add_step("load", load, Var("base"))
+        .add_step("stage", get_stage, generator="gas")
+        .add_loop_until("settle", max_passes=3, body=outer)
+    )
+    condition = _build_is_final(_build_read("second-passes"))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_removal("first-passes"),
+            {"op": "update_node", "id": "is-final", "set": {"condition": condition}},
+        )
+    )
+
+    # Assert
+    second = _get_node(_get_settle_body(answer), "second-passes")
+    assert second["start"] == {"$loop_input": {}}
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [is_final] = [step for step in iterate_graph_steps(graph) if step.step_id == "is-final"]
+    assert isinstance(is_final, ConditionStep)
+    assert isinstance(is_final.condition, Comparison)
+    assert is_final.condition.right is Stage.FINAL
+
+
 def _build_loop_with_a_test_between() -> Workflow:
     """``trim`` names the loop's input, past ``cut``, and ``raise`` reads it past the test."""
     body = (

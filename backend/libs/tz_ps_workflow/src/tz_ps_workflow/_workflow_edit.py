@@ -35,7 +35,7 @@ def build_edited_workflow(
         editor.graph,
         editor.notes,
         moved_checks=editor.list_moved_checks(),
-        unnamed_checks=editor.list_unnamed_checks(),
+        unchanged_checks=editor.list_unchanged_checks(),
     )
     workflow = build_workflow(build_bound_graph(editor.graph))
     return WorkflowEdit(workflow, tuple(editor.list_given_ids()), reads)

@@ -49,8 +49,7 @@ class StoredFinishCheck:
     ``origin`` is where it stood, under the id that its loop has now."""
 
     origin: FinishCheckId
-    is_named: bool = False
-    """Whether an operation updated or moved it."""
+    is_updated: bool = False
 
 
 _Mark: TypeAlias = NewFinishCheck | StoredFinishCheck
@@ -87,13 +86,14 @@ class FinishCheckEditor:
                 return self._build_with_check(graph, place, check, new)
             case UpdateFinishCheck():
                 updated = _build_with_values(graph, operation)
-                _set_named(self._marks[operation.check.loop_id][operation.check.index])
+                mark = self._marks[operation.check.loop_id][operation.check.index]
+                if isinstance(mark, StoredFinishCheck):
+                    mark.is_updated = True
                 return updated
             case MoveFinishCheck():
                 place = _get_check_place(graph, operation.check)
                 check = cast(FinishCheck, read_blocks(graph)[place.block][place.index])
                 graph, mark = self._build_without_check(graph, operation.check, place)
-                _set_named(mark)
                 target = _get_new_place(graph, operation.position)
                 return self._build_with_check(graph, target, check, mark)
             case RemoveFinishCheck():
@@ -141,16 +141,16 @@ class FinishCheckEditor:
             if isinstance(mark, StoredFinishCheck) and mark.origin.loop_id != loop_id
         ]
 
-    def list_unnamed(self, step_ids: Collection[str]) -> list[FinishCheckId]:
+    def list_unchanged(self, step_ids: Collection[str]) -> list[FinishCheckId]:
         """Each test of the stored workflow that stands where it did, and that no operation
-        named."""
+        updated."""
         return [
             mark.origin
             for loop_id, marks in self._marks.items()
             if loop_id in step_ids
             for index, mark in enumerate(marks)
             if isinstance(mark, StoredFinishCheck)
-            and not mark.is_named
+            and not mark.is_updated
             and mark.origin == FinishCheckId(loop_id, index)
         ]
 
@@ -171,11 +171,6 @@ class FinishCheckEditor:
         items = read_blocks(graph)[place.block]
         left = (*items[: place.index], *items[place.index + 1 :])
         return build_graph_with_block(graph, place.block, left), mark
-
-
-def _set_named(mark: _Mark) -> None:
-    if isinstance(mark, StoredFinishCheck):
-        mark.is_named = True
 
 
 def _build_with_values(graph: WorkflowGraph, operation: UpdateFinishCheck) -> WorkflowGraph:

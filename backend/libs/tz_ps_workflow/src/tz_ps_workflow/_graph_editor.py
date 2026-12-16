@@ -241,9 +241,9 @@ class GraphEditor:
     def list_moved_checks(self) -> list[MovedFinishCheck]:
         return self._checks.list_moved({step.step_id for step in iterate_graph_steps(self.graph)})
 
-    def list_unnamed_checks(self) -> list[FinishCheckId]:
+    def list_unchanged_checks(self) -> list[FinishCheckId]:
         step_ids = {step.step_id for step in iterate_graph_steps(self.graph)}
-        return self._checks.list_unnamed(step_ids)
+        return self._checks.list_unchanged(step_ids)
 
     def set_bridged_inputs(self) -> None:
         """Called once the last operation is applied. Writes out what each bridge gives, and
