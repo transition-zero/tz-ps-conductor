@@ -146,6 +146,8 @@ jobs:
           # A push or same-repository pull_request run reads the repository's secrets
           # too, so the token is stamped only when a release calls with a version.
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          newsletter_portal_id: ${{ inputs.version != '' && vars.NEWSLETTER_PORTAL_ID || '' }}
+          newsletter_form_id: ${{ inputs.version != '' && vars.NEWSLETTER_FORM_ID || '' }}
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.
@@ -271,6 +273,8 @@ jobs:
         with:
           sign: true
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          newsletter_portal_id: ${{ inputs.version != '' && vars.NEWSLETTER_PORTAL_ID || '' }}
+          newsletter_form_id: ${{ inputs.version != '' && vars.NEWSLETTER_FORM_ID || '' }}
           azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
           azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
           azure_client_secret: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -341,6 +345,8 @@ jobs:
         with:
           sign: true
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          newsletter_portal_id: ${{ inputs.version != '' && vars.NEWSLETTER_PORTAL_ID || '' }}
+          newsletter_form_id: ${{ inputs.version != '' && vars.NEWSLETTER_FORM_ID || '' }}
           csc_link: ${{ secrets.CSC_LINK }}
           csc_key_password: ${{ secrets.CSC_KEY_PASSWORD }}
           apple_id: ${{ secrets.APPLE_ID }}

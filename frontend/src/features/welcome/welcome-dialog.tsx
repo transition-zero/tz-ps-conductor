@@ -34,11 +34,13 @@ import {
 	CopyIcon,
 	FolderIcon,
 	HistoryIcon,
+	Loader2Icon,
 	MapIcon,
 	PlayIcon,
 	PlusIcon,
 	RotateCwIcon,
 } from "@/ui/icons";
+import { Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
 import { WELCOME_SEEN_KEY } from "./constants";
 import type {
@@ -53,15 +55,9 @@ import { useHighsName } from "./use-highs-name";
 const SOLVER = 1;
 const DATA = 2;
 const AI_CLIENTS = 3;
-const START = 4;
+const UPDATES = 4;
 const CLOSING = new Set(["applied", "stopped", "waiting"]);
-const STEP_EVENTS = [
-	undefined,
-	"solver",
-	"data_folder",
-	"ai_agents",
-	undefined,
-] as const;
+const STEP_EVENTS = [undefined, "solver", "data_folder", "ai_agents"] as const;
 const GUROBI_OUTCOMES = {
 	installed: "added",
 	cancelled: "cancelled",
@@ -76,6 +72,13 @@ const WELCOME_APPLY = [...WELCOME, "apply"] as const;
 // The bridge is local IPC, which TanStack Query would otherwise pause while offline.
 const LOCAL = "always";
 const noop = () => {};
+const NEWSLETTER_URL =
+	"https://api.hsforms.com/submissions/v3/integration/submit";
+const SUBSCRIBE_MS = 10_000;
+const PRIVACY_URL = "https://www.transitionzero.org/privacy-policy";
+
+type NewsletterForm = NonNullable<WelcomeChoices["newsletter"]>;
+type SubscribeFailure = UsageEvents["newsletter_subscribe_failed"];
 
 type Stage = (action: () => Promise<unknown>) => void;
 
@@ -102,6 +105,44 @@ function trackFinish(view: WelcomeChoices) {
 	}
 	if (view.usageData === false) {
 		track("usage_data_turned_off", { where: "welcome" });
+	}
+}
+
+/** No `pageUri`, which HubSpot refuses unless it is a URL, and no `hutk`, as the app
+ * has no HubSpot cookie. */
+async function subscribe(
+	{ portalId, formId }: NewsletterForm,
+	email: string,
+): Promise<SubscribeFailure | undefined> {
+	try {
+		// biome-ignore lint/style/noRestrictedGlobals: HubSpot is not our API, so the SDK cannot call it
+		const response = await fetch(`${NEWSLETTER_URL}/${portalId}/${formId}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				fields: [{ name: "email", value: email }],
+				submittedAt: Date.now(),
+				context: { pageName: "Conductor" },
+			}),
+			signal: AbortSignal.timeout(SUBSCRIBE_MS),
+		});
+		if (response.ok) {
+			return undefined;
+		}
+		const body: { errors?: { errorType?: string }[] } = await response
+			.json()
+			.catch(() => ({}));
+		return response.status === 400 &&
+			body.errors?.some((error) => error.errorType === "INVALID_EMAIL")
+			? { reason: "invalid_email" }
+			: { reason: "http_error", status: response.status };
+	} catch (error) {
+		return {
+			reason:
+				error instanceof DOMException && error.name === "TimeoutError"
+					? "timeout"
+					: "network",
+		};
 	}
 }
 
@@ -200,6 +241,8 @@ function DesktopSteps({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const [step, setStep] = useState(0);
+	const [subscribed, setSubscribed] = useState<string>();
+	const start = view.newsletter === undefined ? UPDATES : UPDATES + 1;
 	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
 	const stage = useMutation({
 		mutationKey: WELCOME,
@@ -254,7 +297,7 @@ function DesktopSteps({
 
 	if (step === 0) {
 		return (
-			<WelcomeStep desktop>
+			<WelcomeStep desktop updates={view.newsletter !== undefined}>
 				<Button variant="ghost" size="lg" onClick={onSkip}>
 					{t`Skip setup`}
 				</Button>
@@ -266,7 +309,7 @@ function DesktopSteps({
 	}
 	return (
 		<>
-			<StepsHeader step={step} />
+			<StepsHeader step={step} updates={view.newsletter !== undefined} />
 			{step === SOLVER && <SolverStep welcome={welcome} view={view} />}
 			{step === DATA && (
 				<DataStep view={view} welcome={welcome} onChange={onChange} />
@@ -274,7 +317,14 @@ function DesktopSteps({
 			{step === AI_CLIENTS && (
 				<AiClientsStep view={view} welcome={welcome} onChange={onChange} />
 			)}
-			{step === START && (
+			{step === UPDATES && view.newsletter !== undefined && (
+				<NewsletterStep
+					form={view.newsletter}
+					subscribed={subscribed}
+					onSubscribed={setSubscribed}
+				/>
+			)}
+			{step === start && (
 				<StartStep
 					view={view}
 					refusal={refusal}
@@ -284,15 +334,17 @@ function DesktopSteps({
 			)}
 			<StepFooter
 				hint={
-					[
-						"",
-						t`Settings › Solving`,
-						view.usageData === undefined
-							? t`Settings › Storage`
-							: t`Settings › Storage and Diagnostics`,
-						t`Settings › AI Agents`,
-						t`Change any of these later in Settings.`,
-					][step]
+					step === start
+						? t`Change any of these later in Settings.`
+						: [
+								"",
+								t`Settings › Solving`,
+								view.usageData === undefined
+									? t`Settings › Storage`
+									: t`Settings › Storage and Diagnostics`,
+								t`Settings › AI Agents`,
+								"",
+							][step]
 				}
 			>
 				<Button
@@ -303,7 +355,16 @@ function DesktopSteps({
 				>
 					{t`Back`}
 				</Button>
-				{step < START ? (
+				{step === UPDATES && step < start && subscribed === undefined ? (
+					<Button
+						variant="outline"
+						size="lg"
+						disabled={busy}
+						onClick={() => leave("continue")}
+					>
+						{t`Skip`}
+					</Button>
+				) : step < start ? (
 					<Button size="lg" disabled={busy} onClick={() => leave("continue")}>
 						{t`Continue`}
 					</Button>
@@ -319,18 +380,31 @@ function DesktopSteps({
 	);
 }
 
-function StepsHeader({ step }: { step: number | undefined }) {
+function StepsHeader({
+	step,
+	updates,
+}: {
+	step: number | undefined;
+	updates: boolean;
+}) {
 	return (
 		<div className="flex items-center gap-8">
 			<img src={conductorIcon} alt="" className="size-12 rounded-xl" />
-			{step !== undefined && <Steps step={step} />}
+			{step !== undefined && <Steps step={step} updates={updates} />}
 		</div>
 	);
 }
 
-function Steps({ step }: { step: number }) {
+function Steps({ step, updates }: { step: number; updates: boolean }) {
 	const { t } = useLingui();
-	const names = [t`Welcome`, t`Solver`, t`Data`, t`AI agents`, t`Start`];
+	const names = [
+		t`Welcome`,
+		t`Solver`,
+		t`Data`,
+		t`AI agents`,
+		...(updates ? [t`Updates`] : []),
+		t`Start`,
+	];
 	return (
 		<ol className="flex items-center gap-2 text-sm text-muted-foreground">
 			{names.map((name, index) => (
@@ -406,9 +480,11 @@ function Note({ children }: { children: ReactNode }) {
 
 function WelcomeStep({
 	desktop,
+	updates = false,
 	children,
 }: {
 	desktop: boolean;
+	updates?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -443,7 +519,7 @@ function WelcomeStep({
 	];
 	return (
 		<>
-			<StepsHeader step={desktop ? 0 : undefined} />
+			<StepsHeader step={desktop ? 0 : undefined} updates={updates} />
 			<StepHeading title={t`Welcome to Conductor`}>
 				{desktop
 					? t`Build energy-system models, solve them on this computer and compare the results. A few quick choices, and you can change any of them later.`
@@ -854,6 +930,125 @@ function McpConnect({ url }: { url: string }) {
 					</Button>
 				</div>
 			</div>
+		</>
+	);
+}
+
+function NewsletterStep({
+	form,
+	subscribed,
+	onSubscribed,
+}: {
+	form: NewsletterForm;
+	subscribed: string | undefined;
+	onSubscribed: (email: string) => void;
+}) {
+	const { t } = useLingui();
+	const [email, setEmail] = useState("");
+	const send = useMutation({
+		mutationFn: (address: string) => subscribe(form, address),
+		// Offline must fail at once rather than wait for a connection.
+		networkMode: "always",
+		onSuccess: (failure, address) => {
+			if (failure === undefined) {
+				track("newsletter_subscribed");
+				onSubscribed(address);
+			} else {
+				track("newsletter_subscribe_failed", failure);
+			}
+		},
+	});
+	const error =
+		send.data === undefined || send.isPending
+			? undefined
+			: send.data.reason === "invalid_email"
+				? t`Enter an email address, like name@example.com`
+				: t`Couldn't subscribe. Check your connection and try again.`;
+	return (
+		<>
+			<StepHeading title={t`Stay in touch`}>
+				{t`Hear about new releases, features and energy modelling work from TransitionZero. This step is optional.`}
+			</StepHeading>
+			{subscribed === undefined ? (
+				<form
+					noValidate
+					className="flex flex-col gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						send.mutate(email.trim());
+					}}
+				>
+					<label htmlFor="welcome-newsletter-email" className="font-medium">
+						{t`Email address`}
+					</label>
+					<div className="flex gap-3">
+						<Input
+							id="welcome-newsletter-email"
+							type="email"
+							autoComplete="email"
+							placeholder={t`Enter your email`}
+							value={email}
+							onChange={(event) => setEmail(event.target.value)}
+							aria-invalid={error !== undefined}
+							aria-describedby={
+								error === undefined ? undefined : "welcome-newsletter-error"
+							}
+							className="h-10"
+						/>
+						<Button
+							type="submit"
+							size="lg"
+							disabled={send.isPending || email.trim() === ""}
+						>
+							{send.isPending && <Loader2Icon className="animate-spin" />}
+							{t`Subscribe`}
+						</Button>
+					</div>
+					{error !== undefined && (
+						<p
+							id="welcome-newsletter-error"
+							role="alert"
+							className="text-sm text-destructive"
+						>
+							{error}
+						</p>
+					)}
+					<p className="text-sm text-muted-foreground">
+						{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+						<Trans>
+							By subscribing, you agree to receive emails from TransitionZero,
+							including our newsletter, product updates and tips. You can
+							unsubscribe at any time. Read our{" "}
+							<a
+								href={PRIVACY_URL}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="text-info underline"
+							>
+								privacy policy
+							</a>
+							.
+						</Trans>
+						{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+					</p>
+				</form>
+			) : (
+				<div className="flex flex-col gap-2">
+					<p className="font-medium">{t`Email address`}</p>
+					<p className="flex h-10 items-center gap-2 rounded-md bg-success/12 px-3">
+						<CheckIcon className="size-4 shrink-0 text-success" />
+						{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+						<Trans>
+							<span className="font-medium text-success">Subscribed</span> as{" "}
+							{subscribed}
+						</Trans>
+						{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+					</p>
+					<p className="text-sm text-muted-foreground">
+						{t`You can unsubscribe from any of our emails at any time.`}
+					</p>
+				</div>
+			)}
 		</>
 	);
 }

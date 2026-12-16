@@ -13,6 +13,8 @@ export interface WelcomeChoices {
 	readonly aiClientsSaved: boolean;
 	/** Unset when the build cannot load Userpilot. */
 	readonly usageData?: boolean;
+	/** Unset when the build has no newsletter form. */
+	readonly newsletter?: { readonly portalId: string; readonly formId: string };
 	readonly mcpUrl?: string;
 	readonly changes: readonly string[];
 }

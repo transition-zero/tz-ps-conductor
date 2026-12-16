@@ -63,7 +63,7 @@ import {
 	type UpdateState,
 } from "./updates.ts";
 import { USER_DATA_FOLDER } from "./user-data.ts";
-import { Welcome } from "./welcome.ts";
+import { readNewsletterForm, Welcome } from "./welcome.ts";
 
 const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -294,6 +294,7 @@ function run(): void {
 		controller: settingsController,
 		preferences,
 		productTips,
+		newsletter: readNewsletterForm(app.getAppPath()),
 		home: homedir(),
 		ask: showMessage,
 		chooseFolder: (current) =>
