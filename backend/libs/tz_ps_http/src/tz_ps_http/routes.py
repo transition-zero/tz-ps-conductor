@@ -951,7 +951,7 @@ def _build_weighting_values(sent: schemas.WeightingValuesByName) -> dict[str, li
     "/projects/{project}/networks/{name}/dimensions",
     operation_id="write_network_dimensions",
     response_model=schemas.NetworkVersion,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 428, 500, 503),
+    responses=schemas.build_problem_responses(404, 412, 422, 428, 500, 503),
     tags=["networks"],
     description=(
         "Replace the network's dimensions, such as its stochastic scenarios, with those "

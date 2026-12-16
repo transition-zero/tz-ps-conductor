@@ -22,7 +22,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tz_ps_conductor import Project
+from tz_ps_conductor import Project, dimension_edits
 from tz_ps_conductor.dependencies import get_warehouse
 
 _CONTRACT = yaml.safe_load(
@@ -32,6 +32,7 @@ _JSON = "application/json"
 _PROBLEM_JSON = "application/problem+json"
 _SNAPSHOTS = ["t0", "t1", "t2"]
 _LIMIT = 3
+_ROOMY_LIMIT = 300
 
 _Label = Mapping[str, str]
 
@@ -152,6 +153,15 @@ def limited_client(
     """The app in this process, so a test can reach the library the routes call, on a
     server that takes ``_LIMIT`` labels in a dimension."""
     storage = {**default_storage, "max_dimension_labels": _LIMIT}
+    with ExitStack() as stack:
+        yield build_client_on(stack, monkeypatch, storage)
+
+
+@pytest.fixture
+def roomy_client(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> Iterator[TestClient]:
+    storage = {**default_storage, "max_dimension_labels": _ROOMY_LIMIT}
     with ExitStack() as stack:
         yield build_client_on(stack, monkeypatch, storage)
 
@@ -512,12 +522,16 @@ def test_a_write_that_names_a_label_it_also_sends_answers_422(network: _Network)
 
 def test_a_removal_sent_again_answers_the_current_version(network: _Network) -> None:
     # Arrange
-    _expect_ok(network.write_dimensions([_LOW_AND_HIGH]))
+    read = network.write_dimensions([_LOW_AND_HIGH]).json()["version_id"]
     low_alone = _build_scenarios(_LOW, weights=[1.0])
-    removed = network.write_dimensions([low_alone], removed_labels={"scenario": ["high"]}).json()
+    removed = network.write_dimensions(
+        [low_alone], removed_labels={"scenario": ["high"]}, if_match=read
+    ).json()
 
     # Act
-    response = network.write_dimensions([low_alone], removed_labels={"scenario": ["high"]})
+    response = network.write_dimensions(
+        [low_alone], removed_labels={"scenario": ["high"]}, if_match=read
+    )
 
     # Assert
     assert response.status_code == httpx2.codes.OK, response.text
@@ -887,6 +901,34 @@ def test_a_check_counts_the_members_each_removal_removes_and_writes_nothing(
 def test_a_check_lists_each_problem_a_write_would_refuse(local_network: _Network) -> None:
     # Arrange
     _expect_ok(local_network.write_dimensions([_LOW_AND_HIGH]))
+    labels = [_LOW, *({"name": f"label {index}"} for index in range(_LIMIT - 1))]
+
+    # Act
+    response = local_network.check_dimensions([_build_scenarios(*labels, weights=[0.5, 0.3, 0.3])])
+
+    # Assert
+    assert response.status_code == httpx2.codes.OK, response.text
+    assert response.json()["problems"] == [
+        {
+            "location": "body.removed_labels",
+            "message": (
+                "the label 'high' of the dimension 'scenario' is left out, and is not "
+                "named as removed"
+            ),
+        },
+        {
+            "location": "scenario.data.weight",
+            "message": "the weights must sum to 1, and they sum to 1.1",
+        },
+    ]
+    assert response.json()["removed_labels"] == []
+
+
+def test_a_check_of_more_labels_than_the_server_takes_lists_the_limit_and_the_removals(
+    local_network: _Network,
+) -> None:
+    # Arrange
+    _expect_ok(local_network.write_dimensions([_LOW_AND_HIGH]))
     labels = [_LOW, *({"name": f"label {index}"} for index in range(_LIMIT))]
 
     # Act
@@ -905,12 +947,45 @@ def test_a_check_lists_each_problem_a_write_would_refuse(local_network: _Network
             ),
         },
         {
-            "location": "scenario.data.weight",
-            "message": "the weights must sum to 1, and they sum to 1.1",
-        },
-        {
             "location": "scenario.labels",
             "message": f"the dimension has {_LIMIT + 1} labels, and a save takes {_LIMIT} at most",
         },
     ]
-    assert response.json()["removed_labels"] == []
+
+
+def test_more_labels_than_the_server_takes_are_refused_before_any_key_is_made(
+    local_network: _Network, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse_to_build(*_: object) -> list[str]:
+        raise AssertionError("a key was made for a dimension over the limit")
+
+    monkeypatch.setattr(dimension_edits, "build_label_keys", refuse_to_build)
+    labels = [{"name": "x" + "." * index} for index in range(_LIMIT + 1)]
+    scenarios = _build_scenarios(*labels, weights=[1.0, *([0.0] * _LIMIT)])
+
+    # Act
+    written = local_network.write_dimensions([scenarios])
+    checked = local_network.check_dimensions([scenarios])
+
+    # Assert
+    _assert_problem(written, httpx2.codes.UNPROCESSABLE_ENTITY, "too-many-labels")
+    assert [problem["location"] for problem in checked.json()["problems"]] == ["scenario.labels"]
+
+
+def test_many_labels_whose_names_give_one_key_take_distinct_keys(roomy_client: TestClient) -> None:
+    # Arrange
+    network = _create_network(roomy_client, "/api", "acme")
+    labels = [{"name": "x" + "." * index} for index in range(_ROOMY_LIMIT)]
+
+    # Act
+    response = network.write_dimensions(
+        [_build_scenarios(*labels, weights=[1.0, *([0.0] * (_ROOMY_LIMIT - 1))])]
+    )
+
+    # Assert
+    assert response.status_code == httpx2.codes.OK, response.text
+    assert [label["key"] for label in network.read_dimensions()[0]["labels"]] == [
+        "x",
+        *(f"x-{number}" for number in range(2, _ROOMY_LIMIT + 1)),
+    ]

@@ -1869,7 +1869,8 @@ export const useWriteNetworkDimensions = <TError = ErrorType<Error>,
  * version, and answers what that write would refuse about the dimensions, and
  * how many members it would remove with each removed label. Nothing is
  * written. The check reads no other value of the network, so the write can
- * still be refused for a value its framework refuses.
+ * still be refused for a value its framework refuses. For a dimension the body
+ * grows past the label limit, it reports the limit and the removals alone.
  * @summary Check new dimensions against a network, writing nothing.
  */
 export const checkNetworkDimensions = async (project: string,
@@ -1928,7 +1929,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * version, and answers what that write would refuse about the dimensions, and
  * how many members it would remove with each removed label. Nothing is
  * written. The check reads no other value of the network, so the write can
- * still be refused for a value its framework refuses.
+ * still be refused for a value its framework refuses. For a dimension the body
+ * grows past the label limit, it reports the limit and the removals alone.
  * @summary Check new dimensions against a network, writing nothing.
  */
 export const useCheckNetworkDimensions = <TError = ErrorType<Error>,

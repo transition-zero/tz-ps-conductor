@@ -134,16 +134,29 @@ def build_label_key(name: str, taken: Collection[str]) -> str:
     """A key for a new label named ``name``, which none of ``taken`` holds: the name in
     lower case with a dash for each run of other characters, cut to the key's length, and
     numbered where the key is taken or the name leaves none."""
-    base = _NOT_OF_A_KEY.sub("-", name.lower()).strip("-")[:_KEY_LENGTH].rstrip("-")
-    if base and base not in taken:
-        return base
-    number = 2 if base else 1
-    while True:
-        suffix = f"-{number}" if base else str(number)
-        key = base[: _KEY_LENGTH - len(suffix)].rstrip("-") + suffix
-        if key not in taken:
-            return key
-        number += 1
+    return build_label_keys([name], taken)[0]
+
+
+def build_label_keys(names: Iterable[str], taken: Collection[str]) -> list[str]:
+    """A key for each new label, in the order of ``names``, as ``build_label_key`` makes
+    one. No two are equal, and none is in ``taken``."""
+    made: set[str] = set()
+    next_numbers: dict[str, int] = {}
+    keys: list[str] = []
+    for name in names:
+        base = _NOT_OF_A_KEY.sub("-", name.lower()).strip("-")[:_KEY_LENGTH].rstrip("-")
+        key = base
+        # The next number of each base is kept, so labels whose names give one base do not
+        # each count up from the first.
+        number = next_numbers.get(base, 2 if base else 1)
+        while not key or key in made or key in taken:
+            suffix = f"-{number}" if base else str(number)
+            key = base[: _KEY_LENGTH - len(suffix)].rstrip("-") + suffix
+            number += 1
+        next_numbers[base] = number
+        made.add(key)
+        keys.append(key)
+    return keys
 
 
 def find_member_problem(

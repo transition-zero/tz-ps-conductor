@@ -56,8 +56,10 @@
 /**
  * The network's `version_id` as a strong entity-tag, in double quotes, as the
  * `ETag` header and the body's `version_id` report it. It is required: a write
- * without it could remove a label another person added, with no message. A
- * write that omits it answers 428, and one that names a version that is no
+ * made from an older version would replace the weights and names another
+ * person saved since, with no message, and a label it sends under a key that
+ * person has since given to a label of their own would take that label's
+ * members. A write that omits it answers 428, and one that names a version that is no
  * longer current answers 412. A weak tag, a list of tags, `*` and a tag starting
  * with `@` are refused with 422.
  */

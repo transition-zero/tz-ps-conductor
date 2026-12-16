@@ -182,6 +182,9 @@ shape of another response or from the config.
 - **Exception: `mcp_server` also carries `allows_deletes`,** whether `delete_network` is
   a tool (#3187). The desktop compares it with the saved `mcp.allow_deletes`, which a
   save that waits for solves writes before the server applies it.
+- **Exception: `network_dimensions` also carries `max_labels`,** the most labels a
+  dimension takes, from `storage.max_dimension_labels` (#3483, decision 9). A client
+  reads the limit there and holds no number of its own.
 
 ## Decisions
 

@@ -13,6 +13,7 @@ from tz_ps_models.dimensions import (
     DimensionType,
     NetworkDimension,
     build_label_key,
+    build_label_keys,
 )
 from tz_ps_models.errors import InvalidDimensionsError, InvalidNetworkValuesError
 from tz_ps_models.expressions import AttributeKind
@@ -640,3 +641,41 @@ class TestALabelKeyBuiltFromItsName:
 
         # Assert
         assert len(set(keys)) == count
+
+
+class _CountedKeys(set[str]):
+    def __init__(self) -> None:
+        super().__init__()
+        self.lookups = 0
+
+    def __contains__(self, key: object) -> bool:
+        self.lookups += 1
+        return super().__contains__(key)
+
+
+class TestKeysBuiltForManyLabels:
+    def test_labels_of_one_name_take_the_base_then_each_next_number(self) -> None:
+        # Act
+        keys = build_label_keys(["x"] * 2000, set())
+
+        # Assert
+        assert keys == ["x", *(f"x-{number}" for number in range(2, 2001))]
+
+    def test_a_key_already_taken_is_passed_over(self) -> None:
+        # Act
+        keys = build_label_keys(["High", "high", "HIGH", ""], {"high", "high-3", "1"})
+
+        # Assert
+        assert keys == ["high-2", "high-4", "high-5", "2"]
+
+    def test_only_the_first_label_of_a_name_passes_over_the_keys_taken(self) -> None:
+        # Arrange
+        taken = _CountedKeys()
+        taken.update(["x", *(f"x-{number}" for number in range(2, 1001))])
+
+        # Act
+        keys = build_label_keys(["x"] * 1000, taken)
+
+        # Assert
+        assert keys == [f"x-{number}" for number in range(1001, 2001)]
+        assert taken.lookups <= 3 * 2000

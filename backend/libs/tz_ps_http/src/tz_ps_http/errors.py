@@ -111,8 +111,9 @@ class InvalidWorkflowError(HttpError):
 class PreconditionRequiredError(HttpError):
     """A write that has no form without an ``If-Match`` carries none. A write to a workflow
     that exists is one: #817 says one person edits a workflow at a time, decision 5 of
-    #1438. A write of a network's dimensions is the other, because a label it leaves out
-    is removed with its members."""
+    #1438. A write of a network's dimensions is the other: made from an older version it
+    replaces the weights and names saved since, and a label it sends under a key given
+    to another label since takes that label's members."""
 
     def __init__(self, written: str, source: str) -> None:
         super().__init__(

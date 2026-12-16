@@ -11,7 +11,7 @@ from tz_ps_models import (
     NetworkModel,
     VersionId,
 )
-from tz_ps_models.dimensions import DimensionProblem, build_label_key, find_declared_member_name
+from tz_ps_models.dimensions import DimensionProblem, build_label_keys, find_declared_member_name
 
 from tz_ps_conductor.errors import LabelRemovalProblem
 
@@ -74,23 +74,40 @@ def build_dimensions(
 
 def _build_dimension(sent: DimensionEdit, held_keys: Collection[str]) -> NetworkDimension:
     taken = {*held_keys, *(label.key for label in sent.labels if label.key is not None)}
-    labels: list[DimensionLabel] = []
-    for label in sent.labels:
-        key = label.key
-        if key is None:
-            key = build_label_key(label.name, taken)
-            taken.add(key)
-        labels.append(DimensionLabel(key=key, name=label.name))
+    unkeyed = [label.name for label in sent.labels if label.key is None]
+    built = iter(build_label_keys(unkeyed, taken) if unkeyed else ())
+    labels = [
+        DimensionLabel(key=next(built) if label.key is None else label.key, name=label.name)
+        for label in sent.labels
+    ]
     data = {name: tuple(values) for name, values in sent.data.items()}
     return NetworkDimension(name=sent.name, labels=tuple(labels), data=data)
 
 
+def list_grown_label_counts(
+    held: Sequence[NetworkDimension], edit: DimensionsEdit
+) -> list[tuple[str, int]]:
+    """Each dimension ``edit`` sends with more labels than ``held`` holds of it, and how
+    many it sends. A caller checks these against the label limit before it makes a key."""
+    held_counts = {dimension.name: len(dimension.labels) for dimension in held}
+    return [
+        (sent.name, len(sent.labels))
+        for sent in edit.dimensions
+        if len(sent.labels) > held_counts.get(sent.name, 0)
+    ]
+
+
 def list_removal_problems(
-    held: Sequence[NetworkDimension],
-    dimensions: Sequence[NetworkDimension],
-    removed: Collection[Coordinate],
+    held: Sequence[NetworkDimension], edit: DimensionsEdit
 ) -> list[LabelRemovalProblem]:
-    kept = _list_coordinates(dimensions)
+    """A label sent with no key is new, so the keys the edit sends are all it keeps."""
+    removed = edit.removed_labels
+    kept = [
+        (sent.name, label.key)
+        for sent in edit.dimensions
+        for label in sent.labels
+        if label.key is not None
+    ]
     problems = [
         LabelRemovalProblem(
             dimension,

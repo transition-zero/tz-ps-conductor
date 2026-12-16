@@ -189,8 +189,10 @@ components:
       description: |
         The network's `version_id` as a strong entity-tag, in double quotes, as the
         `ETag` header and the body's `version_id` report it. It is required: a write
-        without it could remove a label another person added, with no message. A
-        write that omits it answers 428, and one that names a version that is no
+        made from an older version would replace the weights and names another
+        person saved since, with no message, and a label it sends under a key that
+        person has since given to a label of their own would take that label's
+        members. A write that omits it answers 428, and one that names a version that is no
         longer current answers 412. A weak tag, a list of tags, `*` and a tag starting
         with `@` are refused with 422.
     ViewId:
@@ -7116,20 +7118,15 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
-        '409':
-          description: |
-            Another request changed the network while this one was being written
-            (`/problems/version-conflict`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
         '412':
           description: |
             The network is no longer at the version the `If-Match` names
-            (`/problems/precondition-failed`). A refusal that a stale `If-Match`
-            names is reported this way too, so the client reads the network again
-            first. The dimensions the network already holds are not refused, even
-            with a stale `If-Match`: they answer `200` with the current version.
+            (`/problems/precondition-failed`), or another request changed it while
+            this one was being written. A write with a stale `If-Match` that would
+            also be refused answers this, so the client reads the network again
+            first; one that grows a dimension past the label limit answers `422`.
+            The dimensions the network already holds are not refused, even with a
+            stale `If-Match`: they answer `200` with the current version.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7149,7 +7146,12 @@ paths:
             out a label the network holds without naming it in `removed_labels`, or
             names one there that it also sends (`/problems/invalid-label-removal`),
             located at `body.removed_labels`. Or the network the write would save
-            holds a value its framework refuses (`/problems/invalid-network-values`).
+            is one no save takes, because the whole network is checked: a value its
+            framework refuses (`/problems/invalid-network-values`), snapshot
+            weightings it cannot hold (`/problems/invalid-snapshot-weightings`),
+            constraints (`/problems/invalid-constraints`,
+            `/problems/constraints-not-supported`) or derived values
+            (`/problems/invalid-derived-values`).
             Or a validation error (`validation-failed`): the body names no
             dimensions, or names another field, a value is not a number, or the
             `If-Match` is not one strong entity-tag.
@@ -7185,7 +7187,8 @@ paths:
         version, and answers what that write would refuse about the dimensions, and
         how many members it would remove with each removed label. Nothing is
         written. The check reads no other value of the network, so the write can
-        still be refused for a value its framework refuses.
+        still be refused for a value its framework refuses. For a dimension the body
+        grows past the label limit, it reports the limit and the removals alone.
       requestBody:
         required: true
         content:

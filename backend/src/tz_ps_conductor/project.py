@@ -92,7 +92,6 @@ from tz_ps_models import (
     find_gaps,
     parse_network_no_series,
 )
-from tz_ps_models.dimensions import DimensionProblem
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.query_answers import (
@@ -149,6 +148,7 @@ from tz_ps_conductor.dimension_edits import (
     DimensionsCheck,
     DimensionsEdit,
     build_dimensions,
+    list_grown_label_counts,
     list_members,
     list_removal_problems,
     list_removed_labels,
@@ -164,6 +164,7 @@ from tz_ps_conductor.errors import (
     SeriesTimestepsMismatchError,
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
+    TooManyLabelsError,
 )
 from tz_ps_conductor.expression_checks import (
     build_constraint_check,
@@ -2045,16 +2046,23 @@ class Project:
         made from its name. The dimensions already held write nothing and answer the
         current version, even to a stale ``expected_version_id``.
 
-        A stale ``expected_version_id`` raises VersionConflictError before the edit is
-        checked. Raises InvalidLabelRemovalError for a label the network holds that the
+        Raises TooManyLabelsError, before any key is made, for a dimension the edit grows
+        past the label limit. A stale ``expected_version_id`` then raises
+        VersionConflictError before the rest of the edit is checked. Raises
+        InvalidLabelRemovalError for a label the network holds that the
         edit leaves out without naming it, and for one it names and also sends; then what
         ``update_dimensions`` raises. Nothing is written when it raises.
         """
         network = self.get_network(name)
         current = network.version_info
         assert current is not None
+        over_limit = self._projects.dimension_limits.list_label_count_problems(
+            list_grown_label_counts(network.dimensions, edit)
+        )
+        if over_limit:
+            raise TooManyLabelsError(over_limit)
         dimensions = build_dimensions(network.dimensions, edit)
-        refused = list_removal_problems(network.dimensions, dimensions, edit.removed_labels)
+        refused = list_removal_problems(network.dimensions, edit)
         if not refused and dimensions == network.dimensions:
             return current
         if expected_version_id is not None and expected_version_id != current.version_id:
@@ -2075,24 +2083,28 @@ class Project:
         """Check ``edit`` against the current version of one of this project's networks, and
         write nothing: what ``update_dimensions_from_edit`` would refuse about the
         dimensions, and how many members it would remove with each label. No series is
-        read, and no other value of the network is checked."""
+        read, and no other value of the network is checked. For a dimension the edit
+        grows past the label limit it makes no key, and reports the limit and the
+        removals alone."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         model = _build_model_for_check(stored)
         held = model.dimensions
-        dimensions = build_dimensions(held, edit)
+        # Counted before the check below sets the edit's dimensions on the model.
         removed = list_removed_labels(model, edit)
-        problems: list[DimensionProblem] = []
-        if dimensions != held:
-            limits = self._projects.dimension_limits
-            for check in (model.set_dimensions, limits.validate_label_counts):
-                try:
-                    check(dimensions)
-                except InvalidDimensionsError as refused:
-                    problems.extend(refused.problems)
+        limits = self._projects.dimension_limits
+        problems = limits.list_label_count_problems(list_grown_label_counts(held, edit))
+        if not problems:
+            dimensions = build_dimensions(held, edit)
+            if dimensions != held:
+                for check in (model.set_dimensions, limits.validate_label_counts):
+                    try:
+                        check(dimensions)
+                    except InvalidDimensionsError as refused:
+                        problems.extend(refused.problems)
         return DimensionsCheck(
             version_id=stored.record.version.version_id,
             problems=tuple(problems),
-            removal_problems=tuple(list_removal_problems(held, dimensions, edit.removed_labels)),
+            removal_problems=tuple(list_removal_problems(held, edit)),
             removed_labels=tuple(removed),
         )
 
