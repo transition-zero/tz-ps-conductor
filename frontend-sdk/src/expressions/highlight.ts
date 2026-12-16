@@ -8,11 +8,7 @@ import {
 import { tokenStream } from "./syntax";
 
 export type SyntaxKind =
-	| "type"
-	| "function"
-	| "attribute"
-	| "value"
-	| "keyword";
+	"type" | "function" | "attribute" | "value" | "keyword";
 
 /** A run of `text` of one class; `kind` is absent for plain text. */
 export interface Span {

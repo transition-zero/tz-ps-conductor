@@ -2600,6 +2600,8 @@ test("Delete reads the run list the Activity tray keys on a limit alone", async 
 	queryClient.setQueryData(getListRunsQueryKey({ limit: 200 }), {
 		items: [],
 		total: 0,
+		limit: 200,
+		offset: 0,
 	});
 	const order: string[] = [];
 	server.use(

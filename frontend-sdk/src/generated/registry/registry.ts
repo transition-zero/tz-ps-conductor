@@ -143,9 +143,10 @@ export const listFrameworks = async ( options?: Parameters<typeof customFetch>[1
 
 
 export const getListFrameworksQueryKey = () => {
-    return [
+    const queryKey = [
     `/frameworks`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listFrameworks>>, ErrorType<void>>;
     }
 
 
@@ -164,7 +165,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn,   staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn,   staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> }
 }
 
 export type ListFrameworksQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworks>>>
@@ -185,7 +186,7 @@ export function useListFrameworks<TData = Awaited<ReturnType<typeof listFramewor
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> }
 /**
  * By name. Installing or upgrading a framework is a redeploy, so the
  * listing changes only then; revalidate with `If-None-Match`.
@@ -200,7 +201,7 @@ export function useListFrameworks<TData = Awaited<ReturnType<typeof listFramewor
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> }
 /**
  * By name. Installing or upgrading a framework is a redeploy, so the
  * listing changes only then; revalidate with `If-None-Match`.
@@ -209,7 +210,7 @@ export function useListFrameworks<TData = Awaited<ReturnType<typeof listFramewor
 export function useListFrameworks<TData = Awaited<ReturnType<typeof listFrameworks>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> }
 /**
  * By name. Installing or upgrading a framework is a redeploy, so the
  * listing changes only then; revalidate with `If-None-Match`.
@@ -218,11 +219,11 @@ export function useListFrameworks<TData = Awaited<ReturnType<typeof listFramewor
 export function useListFrameworks<TData = Awaited<ReturnType<typeof listFrameworks>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> } {
 
   const queryOptions = getListFrameworksQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -247,7 +248,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListFrameworksSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworks>>>
@@ -262,7 +263,7 @@ export type ListFrameworksSuspenseQueryError = ErrorType<void>
 export function useListFrameworksSuspense<TData = Awaited<ReturnType<typeof listFrameworks>>, TError = ErrorType<void>>(
   options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> }
 /**
  * By name. Installing or upgrading a framework is a redeploy, so the
  * listing changes only then; revalidate with `If-None-Match`.
@@ -271,7 +272,7 @@ export function useListFrameworksSuspense<TData = Awaited<ReturnType<typeof list
 export function useListFrameworksSuspense<TData = Awaited<ReturnType<typeof listFrameworks>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> }
 /**
  * By name. Installing or upgrading a framework is a redeploy, so the
  * listing changes only then; revalidate with `If-None-Match`.
@@ -280,7 +281,7 @@ export function useListFrameworksSuspense<TData = Awaited<ReturnType<typeof list
 export function useListFrameworksSuspense<TData = Awaited<ReturnType<typeof listFrameworks>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> }
 /**
  * By name. Installing or upgrading a framework is a redeploy, so the
  * listing changes only then; revalidate with `If-None-Match`.
@@ -289,11 +290,11 @@ export function useListFrameworksSuspense<TData = Awaited<ReturnType<typeof list
 export function useListFrameworksSuspense<TData = Awaited<ReturnType<typeof listFrameworks>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> } {
 
   const queryOptions = getListFrameworksSuspenseQueryOptions(options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworks>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -330,9 +331,10 @@ export const getFramework = async (framework: string, options?: Parameters<typeo
 
 
 export const getGetFrameworkQueryKey = (framework: string,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getFramework>>, ErrorType<void | Error>>;
     }
 
 
@@ -351,7 +353,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> }
 }
 
 export type GetFrameworkQueryResult = NonNullable<Awaited<ReturnType<typeof getFramework>>>
@@ -368,7 +370,7 @@ export function useGetFramework<TData = Awaited<ReturnType<typeof getFramework>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> }
 /** @summary Read one installed framework. */
 export function useGetFramework<TData = Awaited<ReturnType<typeof getFramework>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData>> & Pick<
@@ -379,21 +381,21 @@ export function useGetFramework<TData = Awaited<ReturnType<typeof getFramework>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> }
 /** @summary Read one installed framework. */
 export function useGetFramework<TData = Awaited<ReturnType<typeof getFramework>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> }
 /** @summary Read one installed framework. */
 export function useGetFramework<TData = Awaited<ReturnType<typeof getFramework>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> } {
 
   const queryOptions = getGetFrameworkQueryOptions(framework,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -418,7 +420,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetFrameworkSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFramework>>>
@@ -429,26 +431,26 @@ export type GetFrameworkSuspenseQueryError = ErrorType<void | Error>
 export function useGetFrameworkSuspense<TData = Awaited<ReturnType<typeof getFramework>>, TError = ErrorType<void | Error>>(
  framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> }
 /** @summary Read one installed framework. */
 export function useGetFrameworkSuspense<TData = Awaited<ReturnType<typeof getFramework>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> }
 /** @summary Read one installed framework. */
 export function useGetFrameworkSuspense<TData = Awaited<ReturnType<typeof getFramework>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> }
 /** @summary Read one installed framework. */
 export function useGetFrameworkSuspense<TData = Awaited<ReturnType<typeof getFramework>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFramework>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> } {
 
   const queryOptions = getGetFrameworkSuspenseQueryOptions(framework,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFramework>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -499,9 +501,10 @@ export const listFrameworkComponentTypes = async (framework: string,
 
 export const getListFrameworkComponentTypesQueryKey = (framework: string,
     params?: ListFrameworkComponentTypesParams,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/component-types`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, ErrorType<void | Error>>;
     }
 
 
@@ -521,7 +524,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> }
 }
 
 export type ListFrameworkComponentTypesQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkComponentTypes>>>
@@ -545,7 +548,7 @@ export function useListFrameworkComponentTypes<TData = Awaited<ReturnType<typeof
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> }
 /**
  * By `url_token`. Each entry carries both spellings of a component
  * type: `url_token` addresses the collection and `component_type` is
@@ -563,7 +566,7 @@ export function useListFrameworkComponentTypes<TData = Awaited<ReturnType<typeof
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> }
 /**
  * By `url_token`. Each entry carries both spellings of a component
  * type: `url_token` addresses the collection and `component_type` is
@@ -575,7 +578,7 @@ export function useListFrameworkComponentTypes<TData = Awaited<ReturnType<typeof
  framework: string,
     params?: ListFrameworkComponentTypesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> }
 /**
  * By `url_token`. Each entry carries both spellings of a component
  * type: `url_token` addresses the collection and `component_type` is
@@ -587,11 +590,11 @@ export function useListFrameworkComponentTypes<TData = Awaited<ReturnType<typeof
  framework: string,
     params?: ListFrameworkComponentTypesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> } {
 
   const queryOptions = getListFrameworkComponentTypesQueryOptions(framework,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -617,7 +620,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListFrameworkComponentTypesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkComponentTypes>>>
@@ -635,7 +638,7 @@ export function useListFrameworkComponentTypesSuspense<TData = Awaited<ReturnTyp
  framework: string,
     params: undefined |  ListFrameworkComponentTypesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> }
 /**
  * By `url_token`. Each entry carries both spellings of a component
  * type: `url_token` addresses the collection and `component_type` is
@@ -647,7 +650,7 @@ export function useListFrameworkComponentTypesSuspense<TData = Awaited<ReturnTyp
  framework: string,
     params?: ListFrameworkComponentTypesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> }
 /**
  * By `url_token`. Each entry carries both spellings of a component
  * type: `url_token` addresses the collection and `component_type` is
@@ -659,7 +662,7 @@ export function useListFrameworkComponentTypesSuspense<TData = Awaited<ReturnTyp
  framework: string,
     params?: ListFrameworkComponentTypesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> }
 /**
  * By `url_token`. Each entry carries both spellings of a component
  * type: `url_token` addresses the collection and `component_type` is
@@ -671,11 +674,11 @@ export function useListFrameworkComponentTypesSuspense<TData = Awaited<ReturnTyp
  framework: string,
     params?: ListFrameworkComponentTypesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> } {
 
   const queryOptions = getListFrameworkComponentTypesSuspenseQueryOptions(framework,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkComponentTypes>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -725,9 +728,10 @@ export const getFrameworkComponentType = async (framework: string,
 export const getGetFrameworkComponentTypeQueryKey = (framework: string,
     type: string,
     params?: GetFrameworkComponentTypeParams,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/component-types/${type}`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, ErrorType<void | Error>>;
     }
 
 
@@ -748,7 +752,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined && type !== null && type !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined && type !== null && type !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> }
 }
 
 export type GetFrameworkComponentTypeQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkComponentType>>>
@@ -767,7 +771,7 @@ export function useGetFrameworkComponentType<TData = Awaited<ReturnType<typeof g
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> }
 /** @summary Read one component type a framework defines, with its fields. */
 export function useGetFrameworkComponentType<TData = Awaited<ReturnType<typeof getFrameworkComponentType>>, TError = ErrorType<void | Error>>(
  framework: string,
@@ -780,25 +784,25 @@ export function useGetFrameworkComponentType<TData = Awaited<ReturnType<typeof g
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> }
 /** @summary Read one component type a framework defines, with its fields. */
 export function useGetFrameworkComponentType<TData = Awaited<ReturnType<typeof getFrameworkComponentType>>, TError = ErrorType<void | Error>>(
  framework: string,
     type: string,
     params?: GetFrameworkComponentTypeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> }
 /** @summary Read one component type a framework defines, with its fields. */
 export function useGetFrameworkComponentType<TData = Awaited<ReturnType<typeof getFrameworkComponentType>>, TError = ErrorType<void | Error>>(
  framework: string,
     type: string,
     params?: GetFrameworkComponentTypeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> } {
 
   const queryOptions = getGetFrameworkComponentTypeQueryOptions(framework,type,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -825,7 +829,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetFrameworkComponentTypeSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkComponentType>>>
@@ -838,32 +842,32 @@ export function useGetFrameworkComponentTypeSuspense<TData = Awaited<ReturnType<
     type: string,
     params: undefined |  GetFrameworkComponentTypeParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> }
 /** @summary Read one component type a framework defines, with its fields. */
 export function useGetFrameworkComponentTypeSuspense<TData = Awaited<ReturnType<typeof getFrameworkComponentType>>, TError = ErrorType<void | Error>>(
  framework: string,
     type: string,
     params?: GetFrameworkComponentTypeParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> }
 /** @summary Read one component type a framework defines, with its fields. */
 export function useGetFrameworkComponentTypeSuspense<TData = Awaited<ReturnType<typeof getFrameworkComponentType>>, TError = ErrorType<void | Error>>(
  framework: string,
     type: string,
     params?: GetFrameworkComponentTypeParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> }
 /** @summary Read one component type a framework defines, with its fields. */
 export function useGetFrameworkComponentTypeSuspense<TData = Awaited<ReturnType<typeof getFrameworkComponentType>>, TError = ErrorType<void | Error>>(
  framework: string,
     type: string,
     params?: GetFrameworkComponentTypeParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkComponentType>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> } {
 
   const queryOptions = getGetFrameworkComponentTypeSuspenseQueryOptions(framework,type,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkComponentType>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -906,9 +910,10 @@ export const listFrameworkStandardTypes = async (framework: string,
 
 export const getListFrameworkStandardTypesQueryKey = (framework: string,
     type: string,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/component-types/${type}/standard-types`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, ErrorType<void | Error>>;
     }
 
 
@@ -928,7 +933,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined && type !== null && type !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined && type !== null && type !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> }
 }
 
 export type ListFrameworkStandardTypesQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkStandardTypes>>>
@@ -951,7 +956,7 @@ export function useListFrameworkStandardTypes<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> }
 /**
  * By `name`. A field whose reference sets `also_catalogue`, such as a
  * Line's `type`, may name one of these in place of a component of the
@@ -968,7 +973,7 @@ export function useListFrameworkStandardTypes<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> }
 /**
  * By `name`. A field whose reference sets `also_catalogue`, such as a
  * Line's `type`, may name one of these in place of a component of the
@@ -979,7 +984,7 @@ export function useListFrameworkStandardTypes<TData = Awaited<ReturnType<typeof 
  framework: string,
     type: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> }
 /**
  * By `name`. A field whose reference sets `also_catalogue`, such as a
  * Line's `type`, may name one of these in place of a component of the
@@ -990,11 +995,11 @@ export function useListFrameworkStandardTypes<TData = Awaited<ReturnType<typeof 
  framework: string,
     type: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> } {
 
   const queryOptions = getListFrameworkStandardTypesQueryOptions(framework,type,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1020,7 +1025,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListFrameworkStandardTypesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkStandardTypes>>>
@@ -1037,7 +1042,7 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
  framework: string,
     type: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> }
 /**
  * By `name`. A field whose reference sets `also_catalogue`, such as a
  * Line's `type`, may name one of these in place of a component of the
@@ -1048,7 +1053,7 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
  framework: string,
     type: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> }
 /**
  * By `name`. A field whose reference sets `also_catalogue`, such as a
  * Line's `type`, may name one of these in place of a component of the
@@ -1059,7 +1064,7 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
  framework: string,
     type: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> }
 /**
  * By `name`. A field whose reference sets `also_catalogue`, such as a
  * Line's `type`, may name one of these in place of a component of the
@@ -1070,11 +1075,11 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
  framework: string,
     type: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> } {
 
   const queryOptions = getListFrameworkStandardTypesSuspenseQueryOptions(framework,type,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStandardTypes>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1113,9 +1118,10 @@ export const listFrameworkViewPresets = async (framework: string, options?: Para
 
 
 export const getListFrameworkViewPresetsQueryKey = (framework: string,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/view-presets`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, ErrorType<void | Error>>;
     }
 
 
@@ -1134,7 +1140,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> }
 }
 
 export type ListFrameworkViewPresetsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
@@ -1155,7 +1161,7 @@ export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof li
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
  * in the order the framework declares them.
@@ -1170,7 +1176,7 @@ export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof li
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
  * in the order the framework declares them.
@@ -1179,7 +1185,7 @@ export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof li
 export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
  * in the order the framework declares them.
@@ -1188,11 +1194,11 @@ export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof li
 export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> } {
 
   const queryOptions = getListFrameworkViewPresetsQueryOptions(framework,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1217,7 +1223,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListFrameworkViewPresetsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
@@ -1232,7 +1238,7 @@ export type ListFrameworkViewPresetsSuspenseQueryError = ErrorType<void | Error>
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
  framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
  * in the order the framework declares them.
@@ -1241,7 +1247,7 @@ export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<t
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
  * in the order the framework declares them.
@@ -1250,7 +1256,7 @@ export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<t
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
  * in the order the framework declares them.
@@ -1259,11 +1265,11 @@ export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<t
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> } {
 
   const queryOptions = getListFrameworkViewPresetsSuspenseQueryOptions(framework,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1303,9 +1309,10 @@ export const listFrameworkStartingViews = async (framework: string, options?: Pa
 
 
 export const getListFrameworkStartingViewsQueryKey = (framework: string,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/starting-views`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, ErrorType<void | Error>>;
     }
 
 
@@ -1324,7 +1331,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> }
 }
 
 export type ListFrameworkStartingViewsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkStartingViews>>>
@@ -1346,7 +1353,7 @@ export function useListFrameworkStartingViews<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> }
 /**
  * The views a network of the framework shows before anybody saves one, in the
  * order the tabs open, so the first is the view a page opens on. Empty for a
@@ -1362,7 +1369,7 @@ export function useListFrameworkStartingViews<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> }
 /**
  * The views a network of the framework shows before anybody saves one, in the
  * order the tabs open, so the first is the view a page opens on. Empty for a
@@ -1372,7 +1379,7 @@ export function useListFrameworkStartingViews<TData = Awaited<ReturnType<typeof 
 export function useListFrameworkStartingViews<TData = Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> }
 /**
  * The views a network of the framework shows before anybody saves one, in the
  * order the tabs open, so the first is the view a page opens on. Empty for a
@@ -1382,11 +1389,11 @@ export function useListFrameworkStartingViews<TData = Awaited<ReturnType<typeof 
 export function useListFrameworkStartingViews<TData = Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> } {
 
   const queryOptions = getListFrameworkStartingViewsQueryOptions(framework,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1411,7 +1418,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListFrameworkStartingViewsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkStartingViews>>>
@@ -1427,7 +1434,7 @@ export type ListFrameworkStartingViewsSuspenseQueryError = ErrorType<void | Erro
 export function useListFrameworkStartingViewsSuspense<TData = Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError = ErrorType<void | Error>>(
  framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> }
 /**
  * The views a network of the framework shows before anybody saves one, in the
  * order the tabs open, so the first is the view a page opens on. Empty for a
@@ -1437,7 +1444,7 @@ export function useListFrameworkStartingViewsSuspense<TData = Awaited<ReturnType
 export function useListFrameworkStartingViewsSuspense<TData = Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> }
 /**
  * The views a network of the framework shows before anybody saves one, in the
  * order the tabs open, so the first is the view a page opens on. Empty for a
@@ -1447,7 +1454,7 @@ export function useListFrameworkStartingViewsSuspense<TData = Awaited<ReturnType
 export function useListFrameworkStartingViewsSuspense<TData = Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> }
 /**
  * The views a network of the framework shows before anybody saves one, in the
  * order the tabs open, so the first is the view a page opens on. Empty for a
@@ -1457,11 +1464,11 @@ export function useListFrameworkStartingViewsSuspense<TData = Awaited<ReturnType
 export function useListFrameworkStartingViewsSuspense<TData = Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> } {
 
   const queryOptions = getListFrameworkStartingViewsSuspenseQueryOptions(framework,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkStartingViews>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1512,9 +1519,10 @@ export const listFrameworkSolveOptions = async (framework: string,
 
 export const getListFrameworkSolveOptionsQueryKey = (framework: string,
     params?: ListFrameworkSolveOptionsParams,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/solve-options`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, ErrorType<void | Error>>;
     }
 
 
@@ -1534,7 +1542,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> }
 }
 
 export type ListFrameworkSolveOptionsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkSolveOptions>>>
@@ -1558,7 +1566,7 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. Some
@@ -1576,7 +1584,7 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. Some
@@ -1588,7 +1596,7 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
  framework: string,
     params?: ListFrameworkSolveOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. Some
@@ -1600,11 +1608,11 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
  framework: string,
     params?: ListFrameworkSolveOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> } {
 
   const queryOptions = getListFrameworkSolveOptionsQueryOptions(framework,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1630,7 +1638,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListFrameworkSolveOptionsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkSolveOptions>>>
@@ -1648,7 +1656,7 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
  framework: string,
     params: undefined |  ListFrameworkSolveOptionsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. Some
@@ -1660,7 +1668,7 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
  framework: string,
     params?: ListFrameworkSolveOptionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. Some
@@ -1672,7 +1680,7 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
  framework: string,
     params?: ListFrameworkSolveOptionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. Some
@@ -1684,11 +1692,11 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
  framework: string,
     params?: ListFrameworkSolveOptionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> } {
 
   const queryOptions = getListFrameworkSolveOptionsSuspenseQueryOptions(framework,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1741,9 +1749,10 @@ export const listFrameworkMethods = async (framework: string,
 
 export const getListFrameworkMethodsQueryKey = (framework: string,
     params?: ListFrameworkMethodsParams,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/methods`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, ErrorType<void | Error>>;
     }
 
 
@@ -1763,7 +1772,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> }
 }
 
 export type ListFrameworkMethodsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkMethods>>>
@@ -1789,7 +1798,7 @@ export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFr
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> }
 /**
  * The default method first, which a run that names no `method` takes, then the
  * others in the order the framework declares them. Each says what the version a
@@ -1809,7 +1818,7 @@ export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFr
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> }
 /**
  * The default method first, which a run that names no `method` takes, then the
  * others in the order the framework declares them. Each says what the version a
@@ -1823,7 +1832,7 @@ export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFr
  framework: string,
     params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> }
 /**
  * The default method first, which a run that names no `method` takes, then the
  * others in the order the framework declares them. Each says what the version a
@@ -1837,11 +1846,11 @@ export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFr
  framework: string,
     params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> } {
 
   const queryOptions = getListFrameworkMethodsQueryOptions(framework,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1867,7 +1876,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type ListFrameworkMethodsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkMethods>>>
@@ -1887,7 +1896,7 @@ export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeo
  framework: string,
     params: undefined |  ListFrameworkMethodsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> }
 /**
  * The default method first, which a run that names no `method` takes, then the
  * others in the order the framework declares them. Each says what the version a
@@ -1901,7 +1910,7 @@ export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeo
  framework: string,
     params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> }
 /**
  * The default method first, which a run that names no `method` takes, then the
  * others in the order the framework declares them. Each says what the version a
@@ -1915,7 +1924,7 @@ export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeo
  framework: string,
     params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> }
 /**
  * The default method first, which a run that names no `method` takes, then the
  * others in the order the framework declares them. Each says what the version a
@@ -1929,11 +1938,11 @@ export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeo
  framework: string,
     params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> } {
 
   const queryOptions = getListFrameworkMethodsSuspenseQueryOptions(framework,params,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listFrameworkMethods>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1975,9 +1984,10 @@ export const getFrameworkConstraintVocabulary = async (framework: string, option
 
 
 export const getGetFrameworkConstraintVocabularyQueryKey = (framework: string,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/constraint-vocabulary`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, ErrorType<void | Error>>;
     }
 
 
@@ -1996,7 +2006,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> }
 }
 
 export type GetFrameworkConstraintVocabularyQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>>
@@ -2020,7 +2030,7 @@ export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<t
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> }
 /**
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
@@ -2038,7 +2048,7 @@ export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<t
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> }
 /**
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
@@ -2050,7 +2060,7 @@ export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<t
 export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> }
 /**
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
@@ -2062,11 +2072,11 @@ export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<t
 export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> } {
 
   const queryOptions = getGetFrameworkConstraintVocabularyQueryOptions(framework,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2091,7 +2101,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetFrameworkConstraintVocabularySuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>>
@@ -2109,7 +2119,7 @@ export type GetFrameworkConstraintVocabularySuspenseQueryError = ErrorType<void 
 export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
  framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> }
 /**
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
@@ -2121,7 +2131,7 @@ export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<Retu
 export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> }
 /**
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
@@ -2133,7 +2143,7 @@ export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<Retu
 export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> }
 /**
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
@@ -2145,11 +2155,11 @@ export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<Retu
 export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> } {
 
   const queryOptions = getGetFrameworkConstraintVocabularySuspenseQueryOptions(framework,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2189,9 +2199,10 @@ export const getFrameworkMeasures = async (framework: string, options?: Paramete
 
 
 export const getGetFrameworkMeasuresQueryKey = (framework: string,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/measures`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, ErrorType<void | Error>>;
     }
 
 
@@ -2210,7 +2221,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> }
 }
 
 export type GetFrameworkMeasuresQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkMeasures>>>
@@ -2232,7 +2243,7 @@ export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFra
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> }
 /**
  * Each measure and built-in a derived value on a network of this framework may
  * call, with its arguments, a description, the base unit its values are in and its
@@ -2248,7 +2259,7 @@ export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFra
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> }
 /**
  * Each measure and built-in a derived value on a network of this framework may
  * call, with its arguments, a description, the base unit its values are in and its
@@ -2258,7 +2269,7 @@ export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFra
 export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> }
 /**
  * Each measure and built-in a derived value on a network of this framework may
  * call, with its arguments, a description, the base unit its values are in and its
@@ -2268,11 +2279,11 @@ export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFra
 export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> } {
 
   const queryOptions = getGetFrameworkMeasuresQueryOptions(framework,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2297,7 +2308,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetFrameworkMeasuresSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkMeasures>>>
@@ -2313,7 +2324,7 @@ export type GetFrameworkMeasuresSuspenseQueryError = ErrorType<void | Error>
 export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
  framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> }
 /**
  * Each measure and built-in a derived value on a network of this framework may
  * call, with its arguments, a description, the base unit its values are in and its
@@ -2323,7 +2334,7 @@ export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeo
 export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> }
 /**
  * Each measure and built-in a derived value on a network of this framework may
  * call, with its arguments, a description, the base unit its values are in and its
@@ -2333,7 +2344,7 @@ export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeo
 export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> }
 /**
  * Each measure and built-in a derived value on a network of this framework may
  * call, with its arguments, a description, the base unit its values are in and its
@@ -2343,11 +2354,11 @@ export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeo
 export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> } {
 
   const queryOptions = getGetFrameworkMeasuresSuspenseQueryOptions(framework,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkMeasures>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2394,9 +2405,10 @@ export const getFrameworkFigures = async (framework: string, options?: Parameter
 
 
 export const getGetFrameworkFiguresQueryKey = (framework: string,) => {
-    return [
+    const queryKey = [
     `/frameworks/${framework}/figures`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, ErrorType<void | Error>>;
     }
 
 
@@ -2415,7 +2427,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> }
 }
 
 export type GetFrameworkFiguresQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkFigures>>>
@@ -2444,7 +2456,7 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> }
 /**
  * Each figure a network of this framework carries, with the formula that works it
  * out, the unit its value is in, whether a solve's results are needed to work it
@@ -2467,7 +2479,7 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> }
 /**
  * Each figure a network of this framework carries, with the formula that works it
  * out, the unit its value is in, whether a solve's results are needed to work it
@@ -2484,7 +2496,7 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> }
 /**
  * Each figure a network of this framework carries, with the formula that works it
  * out, the unit its value is in, whether a solve's results are needed to work it
@@ -2501,11 +2513,11 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> } {
 
   const queryOptions = getGetFrameworkFiguresQueryOptions(framework,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2530,7 +2542,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
 }
 
 export type GetFrameworkFiguresSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkFigures>>>
@@ -2553,7 +2565,7 @@ export type GetFrameworkFiguresSuspenseQueryError = ErrorType<void | Error>
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
  framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> }
 /**
  * Each figure a network of this framework carries, with the formula that works it
  * out, the unit its value is in, whether a solve's results are needed to work it
@@ -2570,7 +2582,7 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> }
 /**
  * Each figure a network of this framework carries, with the formula that works it
  * out, the unit its value is in, whether a solve's results are needed to work it
@@ -2587,7 +2599,7 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> }
 /**
  * Each figure a network of this framework carries, with the formula that works it
  * out, the unit its value is in, whether a solve's results are needed to work it
@@ -2604,11 +2616,11 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
  framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> } {
 
   const queryOptions = getGetFrameworkFiguresSuspenseQueryOptions(framework,options)
 
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFrameworkFigures>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
