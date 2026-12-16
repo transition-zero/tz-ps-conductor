@@ -107,7 +107,7 @@ def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
         A node added between two joins the chain: the node below, when it names no input,
         reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
         removed node leaves its readers what it read. Check ``rewired``, which names every
-        read that changed.
+        read of a node or an input that changed, not a changed plain value.
         """
         with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
             validate_the_receipt_fits(cap, workflow)

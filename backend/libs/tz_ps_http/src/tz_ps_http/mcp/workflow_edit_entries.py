@@ -184,7 +184,8 @@ class MoveNodeEntry(_Entry):
 
 class DuplicateNodeEntry(_Entry):
     """The copy goes after the original unless ``position`` is given, and reads what the
-    original reads. A copied loop until starts from what stands above the copy."""
+    original reads. A copied loop until starts from what stands above the copy, and a copied
+    If's empty branch gives that out."""
 
     op: Literal["duplicate_node"]
     id: str

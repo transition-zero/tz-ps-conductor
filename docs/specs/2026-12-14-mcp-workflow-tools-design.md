@@ -402,7 +402,9 @@ the source it had before, after any rename the batch made, unless:
 Anything else is refused, naming the node, the slot, and what it read before and would
 read after. "A node the batch did not name" means no operation names its id; a node that
 an operation names, adds, moves or removes is the agent's stated intent, and the guard
-does not judge it.
+does not judge it. One read is judged in every node: one that lost the node above it, where
+the input that node left cannot be written into it, or where that node left none. An operation
+that names the node for something else, such as a keyword, does not say what it reads instead.
 
 **Every changed read is reported,** for named nodes too: `rewired`, a list of `{node,
 read, was, now}`, where `read` names the slot (`"input"`, `{"keyword": "limit"}`,
@@ -414,7 +416,8 @@ step moved from one loop to another reads `{"$loop_input": {}, "loop": "a"}` and
 `{"$loop_input": {}, "loop": "b"}`. A test that moves into a loop that held another is
 compared with that test and with itself, so one of its fields can have two entries, and the
 ends of both hold `loop` too. A read that a node gains or loses, such as a call's
-argument set for the first time, is reported too. A pin is reported in `pinned`, a list of
+argument set for the first time, is reported too. A read is of a node or an input, so a plain
+value that replaces another is not in `rewired`. A pin is reported in `pinned`, a list of
 `{node, read, to}`, when the stored workflow writes it out. An agent that did not mean a
 rewire reads it there and restores the version.
 
@@ -448,6 +451,31 @@ Decision 4, decided: A.
   `remove_node` in the same batch, or a call of its own), then remove. The guide teaches
   the same path.
 
+A node that takes no input read nothing there, so removing or moving it bridges nothing. **An
+If takes what its branches read from above it.** One whose branches each start with a node that
+takes no input, or that names its own, took nothing and bridges nothing either. One branch that
+reads from above is enough for the If to hand that on, and an If whose branches come to read two
+things there hands on nothing. A first node whose input fell to its default took nothing too.
+
+**A node that is left with nothing needs an input.** The need stays with the node through the
+later operations of the batch:
+
+- setting or clearing its `input` or `start`, moving it, also to the place it has, or putting a
+  node directly above it with `readers: "follow"` meets the need. For an If, the last two meet
+  that of the first node of each branch;
+- `readers: "keep"` above it is refused, because it reads nothing to keep;
+- when it leaves too, its own reader is left with nothing, so two removals give the same in
+  either order;
+- a copy of it needs an input as well, except a loop until's, which starts from what stands
+  above the copy.
+
+A batch that ends with the need unmet is refused, naming the node. The one exception is a read
+that is the same as before the batch, such as after adding a node and removing it again.
+
+**A moved node takes what stands above its new place,** and what it read at the old one goes to
+the node below that. The end of an If's branch and of a loop's body follow the same rules, with
+no field to write in.
+
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure
 bridges its own readers.
@@ -469,9 +497,9 @@ afterwards, and the guard compares sources after the rename.
 `duplicate_node` copies the node and every node inside it under fresh ids, points the
 copy's reads of its own nodes at the copies, and reads what flows into the original where
 the original reads by position, as the editor's `insertCopy` does. A copied loop until starts
-from what stands above the copy, because it has no field to name its start in; the editor
-does the same. The node that followed
-the original joins the chain and reads the copy, unless `readers: "keep"`.
+from what stands above the copy, and an empty branch of a copied If gives that out, because
+neither has a field to name it in; the editor does the same. The node that followed the
+original joins the chain and reads the copy, unless `readers: "keep"`.
 
 **Inline a use and Make a function are not offered** (Decision 5,
 decided). That qualifies answer 1's "full parity": an agent that wants either writes the

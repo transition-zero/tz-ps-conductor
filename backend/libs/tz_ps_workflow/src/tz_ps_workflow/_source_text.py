@@ -13,7 +13,7 @@ from tz_ps_workflow._graph import (
     Step,
     StepCall,
 )
-from tz_ps_workflow._read_sources import Source
+from tz_ps_workflow._read_sources import PlainValue, Source
 from tz_ps_workflow._references import LoopInput, LoopItem, Output, PassNumber, Previous, Var
 
 _KINDS: dict[type, str] = {
@@ -31,6 +31,12 @@ def build_kind_text(step: Step) -> str:
 
 def build_sources_text(sources: Sequence[Source]) -> str:
     return " and ".join(build_source_text(source) for source in sources) or "nothing"
+
+
+def build_taken_text(taken: Source | PlainValue | None) -> str:
+    if isinstance(taken, PlainValue):
+        return f"the value {taken.value!r}"
+    return "nothing" if taken is None else build_source_text(taken)
 
 
 def build_source_text(source: Source) -> str:
