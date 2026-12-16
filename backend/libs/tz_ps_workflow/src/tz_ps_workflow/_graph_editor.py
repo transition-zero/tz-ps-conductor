@@ -435,8 +435,13 @@ class GraphEditor:
             )
         place = get_place(self.graph, operation.step_id)
         self.notes.named |= moved
-        before, taken = self.graph, self._find_flow_to_hand_on(step, place)
-        own_reads = self._list_reads_from_above(step.step_id)
+        before = self.graph
+        taken = self._find_flow_to_hand_on(step, place)
+        own_reads = [
+            reader
+            for reader in self._list_reads_from_above(step.step_id)
+            if not self._is_strayed(reader)
+        ]
         handed = self._read_bridge_sources(moved)
         self._set_items(place, self._list_items_without(place))
         target = get_position_place(self.graph, operation.position)
@@ -444,18 +449,27 @@ class GraphEditor:
             self.graph = before
             if operation.readers is Readers.FOLLOW:
                 self._set_bridges_to(step.step_id, replace(place, index=place.index + 1))
+            self._clear_strayed_flows(handed)
+            self.notes.discard_bridges(own_reads)
         elif _has_same_neighbours(read_blocks(self.graph)[place.block], place, target):
             # Only tests lie between the two places, so the node keeps its place in the chain
             # and every bridge stays as it is.
             self._set_at(step, target)
-            return
         else:
             self.notes.left.add(step.step_id)
             self._set_bridges_below(step.step_id, taken, place)
             self._add_at(step, target, operation.readers)
             self.notes.arrived.add(step.step_id)
-        self._clear_strayed_flows(handed)
-        self.notes.discard_bridges(own_reads)
+            self._clear_strayed_flows(handed)
+            self.notes.discard_bridges(own_reads)
+
+    def _is_strayed(self, reader: Reader) -> bool:
+        bridge = self.notes.bridges.get(reader)
+        return (
+            bridge is not None
+            and bridge.flow is None
+            and get_owner_id(reader) in self.notes.strayed
+        )
 
     def _add_copy(self, operation: DuplicateNode) -> None:
         original = get_step(self.graph, operation.step_id)
