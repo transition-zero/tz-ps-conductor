@@ -8918,7 +8918,7 @@ paths:
             (`validation-failed`).
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9038,7 +9038,7 @@ paths:
             (`unknown-component-type`).
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9108,7 +9108,7 @@ paths:
             field.
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9223,7 +9223,7 @@ paths:
             `offset` or `limit` is out of range (`validation-failed`).
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: name the member in full, as
-            `p[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9275,7 +9275,7 @@ paths:
         any attribute the component holds no value of. On a network that
         holds a dimension, a solve writes such an attribute once for each label, so naming
         it with no label answers 422 `label-required`; name the member in full, as
-        `p_nom_opt[scenario=low]`.
+        `{attribute}[{dimension}={key}]`.
 
         A type the network holds none of answers empty columns and a `total` of 0.
       parameters:
@@ -9384,7 +9384,7 @@ paths:
             not registered in this deployment (`unknown-framework`).
             On a network that holds a dimension, a result named by its plain name with
             no label answers `label-required`: name the member in full, as
-            `p_nom_opt[scenario=low]`.
+            `{attribute}[{dimension}={key}]`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

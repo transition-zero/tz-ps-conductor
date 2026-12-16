@@ -3325,7 +3325,7 @@ def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
         "solve writes one, the column answers null, as it does for any attribute the "
         "component holds no value of. On a network that holds a dimension, a solve writes "
         "such an attribute once for each label, so naming it with no label answers 422 "
-        "`label-required`; name the member in full, as `p_nom_opt[scenario=low]`.\n\n"
+        "`label-required`; name the member in full, as `{attribute}[{dimension}={key}]`.\n\n"
         "A type the network holds none of answers empty columns. A url token the framework "
         "does not declare, and a qualified name that names no type the request reads, "
         "answer 422 `unknown-component-type`; an attribute a type has not got, and a port "
