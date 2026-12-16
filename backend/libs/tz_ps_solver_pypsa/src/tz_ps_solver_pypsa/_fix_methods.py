@@ -95,7 +95,7 @@ def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
     over the parent version."""
     write_fix_log(request, (request.method,))
     read = read_input_handover(request.input_handover, limits)
-    validate_no_stochastic_scenarios(read.model)
+    validate_no_stochastic_scenarios(read.network)
     fixed = update_with_fixes(read.model, read.network, (request.method,), is_solved_here=False)
     solved = SolvedNetwork(
         document=build_output_document(

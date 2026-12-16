@@ -65,7 +65,7 @@ def solve_power_flow(
         [LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=f"Running pf({listed})")]
     )
     read = read_input_handover(request.input_handover, limits)
-    validate_no_stochastic_scenarios(read.model)
+    validate_no_stochastic_scenarios(read.network)
     declared_types = build_component_types_by_name(read.model)
     # PyPSA's power flow assigns a new frame to each output it writes, so a frame that is
     # not the one held before is one it wrote; any other is an earlier run's result.

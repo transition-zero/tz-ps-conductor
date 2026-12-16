@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from tz_ps_models import FailureReason, NetworkModel
 from tz_ps_ports import SolveError
 from tz_ps_pypsa.stochastic_scenarios import (
     NO_CONSTRAINTS_WITH_STOCHASTIC_SCENARIOS,
     NO_STOCHASTIC_SCENARIOS,
-    find_stochastic_scenarios,
 )
+
+if TYPE_CHECKING:
+    import pypsa
 
 SHADOW_PRICES_NOT_REPORTED: Final = (
     "This network holds stochastic scenarios and a global constraint. PyPSA reports no "
@@ -22,19 +24,17 @@ _NO_MEASURES: Final = (
 )
 
 
-def has_stochastic_scenarios(model: NetworkModel) -> bool:
-    return find_stochastic_scenarios(model) is not None
-
-
-def validate_no_stochastic_scenarios(model: NetworkModel) -> None:
+def validate_no_stochastic_scenarios(network: pypsa.Network) -> None:
     """The server refuses these at submission. This holds for a request that reaches the
     solver another way."""
-    if has_stochastic_scenarios(model):
+    if network.has_scenarios:
         raise SolveError(FailureReason.INVALID, detail=NO_STOCHASTIC_SCENARIOS.unmet_detail)
 
 
-def validate_optimize_of_stochastic_scenarios(model: NetworkModel, ticked: Sequence[str]) -> None:
-    if not has_stochastic_scenarios(model):
+def validate_optimize_of_stochastic_scenarios(
+    network: pypsa.Network, model: NetworkModel, ticked: Sequence[str]
+) -> None:
+    if not network.has_scenarios:
         return
     if model.constraints:
         raise SolveError(
@@ -51,6 +51,6 @@ def validate_optimize_of_stochastic_scenarios(model: NetworkModel, ticked: Seque
         )
 
 
-def validate_measures_of_stochastic_scenarios(model: NetworkModel) -> None:
-    if has_stochastic_scenarios(model):
+def validate_measures_of_stochastic_scenarios(network: pypsa.Network) -> None:
+    if network.has_scenarios:
         raise SolveError(FailureReason.INVALID, detail=_NO_MEASURES)

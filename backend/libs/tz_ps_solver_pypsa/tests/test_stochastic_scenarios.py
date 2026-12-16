@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from collections.abc import Mapping
 from typing import Any
 
 import pytest
@@ -48,10 +49,20 @@ _GAS_LIMIT: tuple[dict[str, Any], ...] = (
 )
 
 
-def _gas_price_network(*extra: dict[str, Any], gas_carrier: str = "") -> NetworkModel:
+_LABELS = {"low": ("Low gas price", 0.4), "high": ("High gas price", 0.6)}
+
+
+def _gas_price_network(
+    *extra: dict[str, Any],
+    gas_carrier: str = "",
+    labels: Mapping[str, tuple[str, float]] = _LABELS,
+    gas_cost: float = 60.0,
+) -> NetworkModel:
     """One bus with a load of 1 MW over four timesteps, a solar and a gas generator that the
     solve sizes, and gas at 60 in ``low`` (0.4) and 100 in ``high`` (0.6). PyPSA solves it
-    to 139.03 with 5 MW of solar and 1 MW of gas."""
+    to 139.03 with 5 MW of solar and 1 MW of gas. ``labels`` gives each stochastic
+    scenario's display name and weight by its key, and none for a network with no
+    scenario."""
     model = NetworkModel.model_validate(
         {
             "name": "gas-price",
@@ -76,21 +87,22 @@ def _gas_price_network(*extra: dict[str, Any], gas_carrier: str = "") -> Network
                     "carrier": gas_carrier,
                     "p_nom_extendable": True,
                     "capital_cost": 5.0,
-                    "marginal_cost": 60.0,
+                    "marginal_cost": gas_cost,
                 },
                 *extra,
             ],
         }
     )
+    if not labels:
+        return model
     model.set_dimensions(
         [
             NetworkDimension(
                 name="scenario",
-                labels=(
-                    DimensionLabel(key="low", name="Low gas price"),
-                    DimensionLabel(key="high", name="High gas price"),
+                labels=tuple(
+                    DimensionLabel(key=key, name=name) for key, (name, _) in labels.items()
                 ),
-                data={"weight": (0.4, 0.6)},
+                data={"weight": tuple(weight for _, weight in labels.values())},
             )
         ]
     )
@@ -202,6 +214,38 @@ def test_a_solve_with_no_global_constraint_reports_each_shadow_price(
     assert STOCHASTIC_SHADOW_PRICES_NOT_REPORTED not in _topology_of(solved)["metadata"]
 
 
+def test_a_single_stochastic_scenario_solves_as_the_network_that_holds_its_values() -> None:
+    # Arrange
+    alone = _gas_price_network(labels={"high": ("Only", 1.0)})
+    plain = _gas_price_network(labels={}, gas_cost=100.0)
+
+    # Act
+    written = _solve(alone)
+
+    # Assert
+    expected = _topology_of(_solve(plain))["metadata"][OBJECTIVE]
+    assert _topology_of(written)["metadata"][OBJECTIVE] == pytest.approx(expected)
+    assert {key[2] for key in _constants_of(written) if key[2].startswith("p_nom_opt")} == {
+        "p_nom_opt[scenario=high]"
+    }
+
+
+def test_display_names_with_punctuation_or_that_differ_by_case_alone_solve() -> None:
+    # Arrange
+    model = _gas_price_network(
+        labels={"low": ("Gas, low [2030]", 0.4), "high": ("gas, low [2030]", 0.6)}
+    )
+
+    # Act
+    written = _solve(model)
+
+    # Assert
+    assert _topology_of(written)["metadata"][OBJECTIVE] == pytest.approx(139.03)
+    constants = _constants_of(written)
+    assert constants[("Generator", "gas", "p_nom_opt[scenario=low]")] == pytest.approx(1.0)
+    assert constants[("Generator", "gas", "p_nom_opt[scenario=high]")] == pytest.approx(1.0)
+
+
 def test_a_stochastic_solve_writes_no_measure() -> None:
     written = _solve(_gas_price_network(), keeps_run_values=True)
 
@@ -235,11 +279,12 @@ def test_a_stochastic_network_with_a_cycle_of_lines_solves() -> None:
     assert ("Line", "DE-FR", "p0[scenario=high]") in _series_of(written)
 
 
-class TestAGlobalConstraint:
-    @pytest.fixture(scope="class")
-    def limited(self) -> NetworkHandover:
-        return _solve(_gas_price_network(*_GAS_LIMIT, gas_carrier="gas"))
+@pytest.fixture(scope="module")
+def limited() -> NetworkHandover:
+    return _solve(_gas_price_network(*_GAS_LIMIT, gas_carrier="gas"))
 
+
+class TestAGlobalConstraint:
     def test_the_solve_succeeds_and_says_which_shadow_prices_it_leaves_out(
         self, limited: NetworkHandover
     ) -> None:

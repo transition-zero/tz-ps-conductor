@@ -45,7 +45,6 @@ from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa._sparse_kirchhoff import SPARSE_KIRCHHOFF as SPARSE_KIRCHHOFF_CHOSEN
 from tz_ps_solver_pypsa._stochastic_scenarios import (
     SHADOW_PRICES_NOT_REPORTED,
-    has_stochastic_scenarios,
     validate_measures_of_stochastic_scenarios,
     validate_optimize_of_stochastic_scenarios,
 )
@@ -76,8 +75,10 @@ def solve_handover(
     highs_algorithms: Collection[str],
 ) -> None:
     read = read_input_handover(request.input_handover, limits)
-    validate_optimize_of_stochastic_scenarios(read.model, list_ticked_fixes(request.params))
-    is_stochastic = has_stochastic_scenarios(read.model)
+    validate_optimize_of_stochastic_scenarios(
+        read.network, read.model, list_ticked_fixes(request.params)
+    )
+    is_stochastic = read.network.has_scenarios
     compiled = compile_constraints(read.model, read.model.constraints)
     added: list[AddedConstraint] = []
     arguments = build_optimize_arguments(
@@ -174,7 +175,7 @@ def _update_with_ticked_fixes(request: SolveRequest, read: InputNetwork) -> Fixe
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
     read = read_input_handover(request.handover, limits)
-    validate_measures_of_stochastic_scenarios(read.model)
+    validate_measures_of_stochastic_scenarios(read.network)
     write_run_values(
         request.handover,
         build_measure_values(read.network, request.measures),
