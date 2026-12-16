@@ -30,7 +30,7 @@ from tz_ps_workflow._edit_operations import (
 from tz_ps_workflow._graph_editor import Pin
 from tz_ps_workflow._project_workflows import EditedWorkflow
 from tz_ps_workflow._read_guard import RewiredRead
-from tz_ps_workflow._read_sources import Source
+from tz_ps_workflow._read_sources import PlainValue, Source
 from tz_ps_workflow._workflow_so_far import BuildOperation, WorkflowSoFar
 
 __all__ = [
@@ -53,6 +53,7 @@ __all__ = [
     "MoveNode",
     "NodeSlot",
     "Pin",
+    "PlainValue",
     "Position",
     "Readers",
     "RemoveFinishCheck",

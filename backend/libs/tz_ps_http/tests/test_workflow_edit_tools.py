@@ -1315,3 +1315,774 @@ def test_an_operation_that_mixes_a_node_and_a_test_is_refused(
 
     # Assert
     assert "validation error" in _read_refusal(result)
+
+
+def _build_aside(*, reader: str = "save") -> Workflow:
+    """``cut`` names ``load`` as its input, past ``aside``, and what ``reader`` says reads
+    ``cut`` by position."""
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("aside", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_step("cut", set_marginal_cost, Output("load"), generator="gas", cost_per_mwh=1.0)
+    )
+    if reader == "raise-loop":
+        body = (
+            LoopBody()
+            .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
+            .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+            .add_step("raise", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=1.0)
+        )
+        workflow.add_loop_until("raise-loop", max_passes=5, body=body)
+    if reader == "pick":
+        then = Branch().add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=6.0)
+        workflow.add_variable("is_gas", bool, default=True)
+        workflow.add_condition("pick", Var("is_gas"), then=then, otherwise=Branch())
+    return workflow.add_step("save", save, as_new_version_of=Var("base"))
+
+
+def _build_amounts() -> Workflow:
+    """A function that takes no network, and a call that leaves its one parameter out."""
+    amounts = (
+        FunctionBody()
+        .add_parameter("n", float, default=1.0)
+        .add_step("double", read_objective, 1.0, amount=Var("n"))
+        .set_result(Output("double"))
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("price", float, default=3.0)
+        .add_function("amounts", amounts)
+        .add_call("amount", "amounts")
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def test_an_argument_set_on_a_call_that_read_nothing_is_reported_and_so_is_its_clear(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_amounts())
+    price = {"$var": "price"}
+    read = {"node": "amount", "read": {"argument": "n"}}
+
+    # Act
+    given = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "update_node", "id": "amount", "set": {"arguments": {"n": price}}},
+        )
+    )
+    cleared = _read_answer(
+        _edit(
+            call_tool,
+            ProjectWorkflows.get(_PROJECT).open(_NAME),
+            {"op": "update_node", "id": "amount", "clear": [{"argument": "n"}]},
+        )
+    )
+
+    # Assert
+    assert given["rewired"] == [{**read, "was": None, "now": price}]
+    assert cleared["rewired"] == [{**read, "was": price, "now": None}]
+
+
+def _build_two_functions() -> Workflow:
+    """An input and a parameter of two functions share the name ``cost``."""
+    top_up = (
+        FunctionBody()
+        .add_parameter("net", Network)
+        .add_parameter("cost", float, default=10.0)
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=Var("cost"))
+        .add_step("raise-coal", set_marginal_cost, generator="coal", cost_per_mwh=Var("cost"))
+        .set_result(Output("raise-coal"))
+    )
+    cut = (
+        FunctionBody()
+        .add_parameter("grid", Network)
+        .add_parameter("cost", float, default=90.0)
+        .add_step("cut-oil", set_marginal_cost, generator="oil", cost_per_mwh=Var("cost"))
+        .set_result(Output("cut-oil"))
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("cost", float, default=5.0)
+        .add_function("top-up", top_up)
+        .add_function("cut", cut)
+        .add_step("load", load, Var("base"))
+        .add_step("raise-wind", set_marginal_cost, generator="wind", cost_per_mwh=Var("cost"))
+        .add_call("first", "top-up")
+        .add_call("second", "cut")
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+@pytest.mark.parametrize(
+    ("step_id", "was", "now"),
+    [
+        pytest.param("raise-wind", {"$var": "cost"}, {"$param": "cost"}, id="an-input"),
+        pytest.param(
+            "raise-gas",
+            {"$param": "cost", "function": "top-up"},
+            {"$param": "cost", "function": "cut"},
+            id="a-parameter",
+        ),
+    ],
+)
+def test_a_step_moved_to_where_a_name_means_another_value_reports_the_read(
+    call_tool: CallTool, step_id: str, was: dict[str, Any], now: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_two_functions())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "move_node", "id": step_id, "position": {"start": {"function": "cut"}}},
+        )
+    )
+
+    # Assert
+    assert {
+        "node": step_id,
+        "read": {"keyword": "cost_per_mwh"},
+        "was": was,
+        "now": now,
+    } in answer["rewired"]
+
+
+def test_a_step_moved_between_loops_reports_which_loop_s_input_it_reads(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    second = LoopBody().add_step("raise-oil", set_marginal_cost, generator="oil", cost_per_mwh=1.0)
+    first = (
+        LoopBody()
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_step("raise-coal", set_marginal_cost, generator="coal", cost_per_mwh=80.0)
+    )
+    years = Output("years-of-base")
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("years-of-base", list_years)
+        .add_for_each("years", items=years, body=first, start=Output("load"))
+        .add_for_each("again", items=years, body=second)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = _store(workflow)
+    position = {"start": {"frame": "again", "branch": "body"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, {"op": "move_node", "id": "raise-gas", "position": position})
+    )
+
+    # Assert
+    assert {
+        "node": "raise-gas",
+        "read": "input",
+        "was": {"$loop_input": {}, "loop": "years"},
+        "now": {"$loop_input": {}, "loop": "again"},
+    } in answer["rewired"]
+
+
+@pytest.mark.parametrize("value", [1.5, None], ids=["literal", "null"])
+def test_a_removed_node_whose_input_is_a_plain_value_leaves_its_reader_that_value(
+    call_tool: CallTool, value: float | None
+) -> None:
+    # Arrange
+    workflow = (
+        _build_costs()
+        .add_step("objective", read_objective, 9.0, amount=2.0)
+        .add_step("first", read_objective, value, amount=2.0)
+        .add_step("second", read_objective, amount=3.0)
+    )
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, {"op": "remove_node", "id": "first"}))
+
+    # Assert
+    second = _get_node(answer["form"]["steps"], "second")
+    assert "input" in second and second["input"] == value
+    assert answer["pinned"] == [{"node": "second", "read": "input", "to": value}]
+    assert answer["rewired"] == [
+        {"node": "second", "read": "input", "was": _build_read("first"), "now": None}
+    ]
+
+
+def test_a_plain_value_that_a_reader_cannot_hold_is_refused_until_the_edit_updates_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    body = LoopBody().add_step("each-objective", read_objective, amount=3.0)
+    workflow = (
+        _build_years()
+        .add_step("objective", read_objective, 9.0, amount=2.0)
+        .add_step("first", read_objective, 1.5, amount=2.0)
+        .add_for_each("add-up", items=Output("years-of-base"), body=body)
+    )
+    stored = _store(workflow)
+    remove = {"op": "remove_node", "id": "first"}
+
+    # Act
+    refused = _edit(call_tool, stored, remove)
+
+    # Assert
+    assert _read_refusal(refused).startswith(
+        "the node 'add-up' would read 'objective' as its start where it read 'first', and no "
+        "operation names it; update 'add-up' in the same edit to name what it reads"
+    )
+    update = {"op": "update_node", "id": "add-up", "set": {"start": _build_read("objective")}}
+    assert not _edit(call_tool, stored, remove, update).is_error
+
+
+@pytest.mark.parametrize(
+    "last",
+    [
+        pytest.param(
+            {"op": "move_node", "id": "raise-gas", "position": {"after": "raise-oil"}}, id="move"
+        ),
+        pytest.param({"op": "remove_node", "id": "raise-gas"}, id="remove"),
+    ],
+)
+def test_a_node_that_leaves_two_places_in_one_edit_bridges_both(
+    call_tool: CallTool, last: dict[str, Any]
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("raise-gas", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_step("raise-coal", set_marginal_cost, generator="coal", cost_per_mwh=80.0)
+        .add_step("raise-oil", set_marginal_cost, generator="oil", cost_per_mwh=70.0)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "move_node", "id": "raise-gas", "position": {"after": "raise-coal"}},
+            last,
+        )
+    )
+
+    # Assert
+    reads = {read["node"]: (read["was"], read["now"]) for read in answer["rewired"]}
+    assert reads["raise-coal"] == (_build_read("raise-gas"), _build_read("load"))
+    assert "raise-oil" not in reads
+    assert not any("input" in node for node in answer["form"]["steps"][1:])
+
+
+def test_a_read_that_one_departure_moved_is_not_excused_by_a_later_one(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_aside(reader="raise-loop"))
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        {"op": "move_node", "id": "cut", "position": {"after": "save"}},
+        {"op": "update_node", "id": "cut", "set": {"input": _build_read("aside")}},
+        {"op": "remove_node", "id": "cut"},
+    )
+
+    # Assert
+    assert "the node 'raise-loop' would read 'aside' as its start" in _read_refusal(result)
+
+
+@pytest.mark.parametrize("is_added_first", [True, False])
+def test_a_node_is_replaced_by_an_add_and_a_removal_in_either_order(
+    call_tool: CallTool, is_added_first: bool
+) -> None:
+    # Arrange
+    stored = _store(_build_aside())
+    new = _build_cost_node(id="new-cut")
+    remove: dict[str, Any] = {"op": "remove_node", "id": "cut"}
+    operations: list[dict[str, Any]] = (
+        [{"op": "add_node", "node": new, "position": {"after": "cut"}}, remove]
+        if is_added_first
+        else [remove, {"op": "add_node", "node": new, "position": {"before": "save"}}]
+    )
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *operations))
+
+    # Assert
+    assert "input" not in _get_node(answer["form"]["steps"], "save")
+    assert answer["rewired"] == [
+        {
+            "node": "save",
+            "read": "input",
+            "was": _build_read("cut"),
+            "now": _build_read("new-cut"),
+        }
+    ]
+    assert [pin["node"] for pin in answer["pinned"]] == (["new-cut"] if is_added_first else [])
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        pytest.param(
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="kept", input=_build_read("load")),
+                "position": {"before": "save"},
+                "readers": "keep",
+            },
+            id="keep",
+        ),
+        pytest.param(
+            {"op": "update_node", "id": "save", "set": {"input": _build_read("load")}},
+            id="update",
+        ),
+    ],
+)
+def test_an_insert_leaves_a_read_that_the_agent_asked_for(
+    call_tool: CallTool, between: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_aside())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "cut"},
+            between,
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="later"),
+                "position": {"before": "save"},
+            },
+        )
+    )
+
+    # Assert
+    assert _get_node(answer["form"]["steps"], "save")["input"] == _build_read("load")
+
+
+@pytest.mark.parametrize("order", [("cut", "middle"), ("middle", "cut")])
+def test_a_reader_takes_what_flowed_into_two_removed_nodes(
+    call_tool: CallTool, order: tuple[str, str]
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("middle", set_marginal_cost, generator="gas", cost_per_mwh=60.0)
+        .add_step("aside", set_marginal_cost, Output("load"), generator="gas", cost_per_mwh=2.0)
+        .add_step("cut", set_marginal_cost, Output("middle"), generator="gas", cost_per_mwh=1.0)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, *({"op": "remove_node", "id": step_id} for step_id in order))
+    )
+
+    # Assert
+    assert _get_node(answer["form"]["steps"], "save")["input"] == _build_read("load")
+
+
+_FILL_BRANCH = {"end": {"frame": "pick", "branch": "otherwise"}}
+
+
+@pytest.mark.parametrize(
+    ("workflow", "removed", "message", "remedy"),
+    [
+        pytest.param(
+            _build_aside(reader="raise-loop"),
+            "cut",
+            "the node 'raise-loop' would read 'aside' as its start where it read 'cut', and no "
+            "operation names it; in the same edit, add or move the node that it should start "
+            "from to directly above it, or leave",
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="new", input=_build_read("load")),
+                "position": {"before": "raise-loop"},
+            },
+            id="start",
+        ),
+        pytest.param(
+            _build_aside(reader="raise-loop"),
+            "cut",
+            "the node 'raise-loop' would read 'aside' as its start",
+            {"op": "move_node", "id": "aside", "position": {"before": "raise-loop"}},
+            id="start-from-the-node-there",
+        ),
+        pytest.param(
+            _build_aside(reader="raise-loop"),
+            "raise",
+            "the node 'raise-loop' would read 'solve' as what each pass passes on where it read "
+            "'raise', and no operation names it; in the same edit, add or move the node that it "
+            "should pass on to the end of its body, or leave",
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="new", input={"$loop_input": {}}),
+                "position": {"end": {"frame": "raise-loop", "branch": "body"}},
+            },
+            id="carry",
+        ),
+        pytest.param(
+            _build_aside(reader="pick"),
+            "cut",
+            "the node 'pick' would read 'aside' as what its branch 'otherwise' gives where it "
+            "read 'cut', and no operation names it; in the same edit, add or move the node that "
+            "it should give to the end of that branch, or leave",
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="new", input=_build_read("load")),
+                "position": _FILL_BRANCH,
+            },
+            id="branch",
+        ),
+        pytest.param(
+            _build_top_ups(),
+            "raise-coal",
+            "the function 'top-up' reads 'raise-coal' by name as its result, and this edit "
+            "removes 'raise-coal'; leave 'raise-coal' in place, where an update can change what "
+            "it does",
+            None,
+            id="result",
+        ),
+    ],
+)
+def test_a_refused_read_names_a_remedy_that_the_edit_then_takes(
+    call_tool: CallTool,
+    workflow: Workflow,
+    removed: str,
+    message: str,
+    remedy: dict[str, Any] | None,
+) -> None:
+    # Arrange
+    stored = _store(workflow)
+    update = {"op": "update_node", "id": removed, "set": {"keywords": {"cost_per_mwh": 2}}}
+    remove = {"op": "remove_node", "id": removed}
+
+    # Act
+    refused = _edit(call_tool, stored, remove)
+    taken = _edit(call_tool, stored, *([update] if remedy is None else [remove, remedy]))
+
+    # Assert
+    assert refused.is_error
+    assert (
+        _read_text(refused).removeprefix("Error executing tool edit_workflow: ").startswith(message)
+    )
+    _read_answer(taken)
+
+
+@pytest.mark.parametrize(
+    "remedy",
+    [
+        pytest.param({"op": "remove_node", "id": "raise-loop"}, id="remove-the-loop"),
+        pytest.param(
+            {
+                "op": "update_node",
+                "test": {"loop": "raise-loop", "index": 0},
+                "set": {
+                    "condition": {
+                        "$compare": {"left": {"$pass_number": {}}, "operator": ">=", "right": 2}
+                    },
+                    "value": {"$loop_input": {}},
+                },
+            },
+            id="update-the-test",
+        ),
+    ],
+)
+def test_a_test_that_reads_a_removed_node_is_refused_until_the_edit_acts_on_it(
+    call_tool: CallTool, remedy: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_aside(reader="raise-loop"))
+    remove = {"op": "remove_node", "id": "solve"}
+
+    # Act
+    refused = _edit(call_tool, stored, remove)
+
+    # Assert
+    assert _read_refusal(refused) == (
+        "the node 'raise-loop' reads 'solve.is_feasible' by name as the condition of its test 0, "
+        "and this edit removes 'solve'; update test 0 of 'raise-loop' to read another node, or "
+        "remove 'raise-loop' too, in the same edit; nothing was saved"
+    )
+    assert not _edit(call_tool, stored, remove, remedy).is_error
+
+
+@pytest.mark.parametrize("update", [{}, {"new_id": "top-up-loop"}], ids=["nothing", "a-new-id"])
+def test_an_update_that_sets_nothing_does_not_let_the_edit_move_a_read(
+    call_tool: CallTool, update: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_aside(reader="raise-loop"))
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        {"op": "remove_node", "id": "cut"},
+        {"op": "update_node", "id": "raise-loop", **update},
+    )
+
+    # Assert
+    assert "would read 'aside' as its start" in _read_refusal(result)
+
+
+@pytest.mark.parametrize("is_first", [True, False])
+def test_readers_keep_above_an_if_whose_branches_name_their_inputs_changes_nothing(
+    call_tool: CallTool, is_first: bool
+) -> None:
+    # Arrange
+    then = Branch().add_step("load-then", load, Var("base"))
+    otherwise = Branch().add_step("load-otherwise", load, Var("base"))
+    workflow = (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_gas", bool, default=True)
+    )
+    if not is_first:
+        workflow.add_step("load", load, Var("base"))
+    workflow.add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise)
+    stored = _store(workflow.add_step("save", save, as_new_version_of=Var("base")))
+    node = {"kind": "step", "step": "workflow.load", "id": "aside", "input": {"$var": "base"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "add_node", "node": node, "position": {"before": "pick"}, "readers": "keep"},
+        )
+    )
+
+    # Assert
+    assert answer["pinned"] == answer["rewired"] == []
+
+
+@pytest.mark.parametrize(
+    ("operation", "message"),
+    [
+        pytest.param(
+            {
+                "id": "first",
+                "set": {"input": _build_read("load"), "arguments": {"net": _build_read("load")}},
+            },
+            "the edit of 'first' names its input twice, as 'input' and as 'net'",
+            id="call-input-twice",
+        ),
+        pytest.param(
+            {
+                "id": "raise-gas",
+                "set": {"input": {"$param": "net"}, "keywords": {"net": {"$param": "net"}}},
+            },
+            "the edit of 'raise-gas' names its input twice, as 'input' and as 'net'",
+            id="step-input-twice",
+        ),
+        pytest.param(
+            {
+                "id": "raise-gas",
+                "set": {"input": {"$param": "net"}},
+                "clear": [{"keyword": "net"}],
+            },
+            "the edit of 'raise-gas' both sets and clears its input",
+            id="set-and-clear",
+        ),
+        pytest.param(
+            {"id": "amount", "set": {"input": _build_read("load")}},
+            "the call 'amount' takes no input: its function 'amounts' takes no network first",
+            id="no-input",
+        ),
+    ],
+)
+def test_an_input_that_an_update_would_drop_is_refused(
+    call_tool: CallTool, operation: dict[str, Any], message: str
+) -> None:
+    # Arrange
+    is_amount = operation["id"] == "amount"
+    stored = _store(_build_amounts() if is_amount else _build_top_ups())
+
+    # Act
+    result = _edit(call_tool, stored, {"op": "update_node", **operation})
+
+    # Assert
+    assert _read_refusal(result).startswith(message)
+
+
+@pytest.mark.parametrize(
+    "update", [{"clear": [{"field": "input"}]}, {"set": {"input": _build_read("load")}}]
+)
+def test_a_pin_that_a_later_operation_took_over_is_not_reported(
+    call_tool: CallTool, update: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_aside())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "cut"},
+            {"op": "update_node", "id": "save", **update},
+            {"op": "remove_node", "id": "aside"},
+        )
+    )
+
+    # Assert
+    assert answer["pinned"] == []
+
+
+def test_a_pin_that_the_place_of_its_node_came_to_give_is_not_reported(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_aside())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "cut"},
+            {"op": "remove_node", "id": "aside"},
+        )
+    )
+
+    # Assert
+    assert "input" not in _get_node(answer["form"]["steps"], "save")
+    assert answer["pinned"] == []
+
+
+def test_a_pinned_read_follows_a_rename_and_leaves_with_its_node(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_aside())
+    remove: dict[str, Any] = {"op": "remove_node", "id": "cut"}
+    rename = {"op": "update_node", "id": "load", "new_id": "load-base"}
+
+    # Act
+    result = _edit(call_tool, stored, remove, {"op": "remove_node", "id": "save"})
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            ProjectWorkflows.get(_PROJECT).save(
+                stored.workflow,
+                title="Again",
+                expected_version_id=_read_answer(result)["version_id"],
+            ),
+            remove,
+            rename,
+            {"op": "update_node", "id": "save", "new_id": "save-it"},
+        )
+    )
+
+    # Assert
+    assert _read_answer(result)["pinned"] == []
+    read = {"node": "save-it", "read": "input"}
+    assert answer["pinned"] == [{**read, "to": _build_read("load-base")}]
+    assert answer["rewired"] == [
+        {**read, "was": _build_read("cut"), "now": _build_read("load-base")}
+    ]
+
+
+def test_a_moved_node_that_the_edit_pinned_reads_what_stands_above_its_new_place(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    workflow = _build_aside().add_step("second-save", save, Output("load"), title="Second")
+    stored = _store(workflow)
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "cut"},
+            {"op": "move_node", "id": "save", "position": {"after": "load"}},
+            {"op": "move_node", "id": "save", "position": {"after": "aside"}},
+        )
+    )
+
+    # Assert
+    steps = answer["form"]["steps"]
+    assert _list_ids(steps) == ["load", "aside", "save", "second-save"]
+    assert "input" not in _get_node(steps, "save")
+    assert answer["pinned"] == []
+
+
+def test_readers_keep_above_an_if_with_a_read_the_edit_pinned_keeps_it_for_good(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_aside(reader="pick"))
+    fill = {
+        "op": "add_node",
+        "node": _build_cost_node(id="fill", input=_build_read("load")),
+        "position": _FILL_BRANCH,
+    }
+    above = {"op": "add_node", "position": {"before": "pick"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "cut"},
+            fill,
+            {**above, "node": _build_cost_node(id="kept"), "readers": "keep"},
+            {**above, "node": _build_cost_node(id="later")},
+        )
+    )
+
+    # Assert
+    pick = _get_node(answer["form"]["steps"], "pick")
+    assert pick["then"][0]["input"] == pick["otherwise"][0]["input"] == _build_read("load")
+    assert [pin["node"] for pin in answer["pinned"]] == ["raise-gas"]
+
+
+def test_an_insert_above_an_if_joins_the_reads_in_its_branches_that_the_edit_pinned(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_aside(reader="pick"))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "cut"},
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="new-cut"),
+                "position": {"before": "pick"},
+            },
+        )
+    )
+
+    # Assert
+    pick = _get_node(answer["form"]["steps"], "pick")
+    assert "input" not in pick["then"][0]
+    assert answer["pinned"] == []
+    assert {(read["node"], str(read["now"])) for read in answer["rewired"]} == {
+        ("raise-gas", str(_build_read("new-cut"))),
+        ("pick", str(_build_read("new-cut"))),
+    }

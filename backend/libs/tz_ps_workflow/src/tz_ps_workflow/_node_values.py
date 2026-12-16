@@ -21,7 +21,7 @@ from tz_ps_workflow._graph import (
     WorkflowGraph,
 )
 from tz_ps_workflow._loops import OnLimit
-from tz_ps_workflow._open_graph import BY_POSITION
+from tz_ps_workflow._open_graph import BY_POSITION, is_by_position
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._source_text import build_kind_text, build_slot_text
 from tz_ps_workflow.errors import SlotNotHeldError, locate_refusal
@@ -49,11 +49,17 @@ def build_step_with_values(
     with locate_refusal(step.step_id):
         for slot in (*values, *cleared):
             _validate_held(step, slot)
+        called = cast(str, values.get(NodeSlot(SlotField.FUNCTION)))
+        if isinstance(step, CallStep) and called is not None:
+            step = replace(step, function_name=called)
+        _validate_input_named_once(graph, step, values)
+        values = {normalise_slot(graph, step, slot): value for slot, value in values.items()}
         for slot in cleared:
-            if slot in values:
+            if normalise_slot(graph, step, slot) in values:
                 raise SlotNotHeldError(
-                    f"the edit of {step.step_id!r} both sets and clears {build_slot_text(slot)}; "
-                    "name it in one of the two"
+                    f"the edit of {step.step_id!r} both sets and clears "
+                    f"{build_slot_text(normalise_slot(graph, step, slot))}; name it in one of "
+                    "the two"
                 )
             if slot.field not in _OPTIONAL_FIELDS:
                 raise SlotNotHeldError(
@@ -67,6 +73,36 @@ def build_step_with_values(
                 return _build_function_call(graph, step, values, cleared)
             case _:
                 return _build_frame(step, values, cleared)
+
+
+def normalise_slot(graph: WorkflowGraph, step: Step, slot: NodeSlot) -> NodeSlot:
+    """A keyword or an argument that names the parameter the node's input goes to is its
+    input."""
+    is_named = slot.field in (SlotField.KEYWORD, SlotField.ARGUMENT)
+    if is_named and slot.key is not None and slot.key == _find_input_parameter(graph, step):
+        return NodeSlot(SlotField.INPUT)
+    return slot
+
+
+def _find_input_parameter(graph: WorkflowGraph, step: Step) -> str | None:
+    if isinstance(step, StepCall):
+        return find_input_name(step.function)
+    function = graph.find_function(step.function_name) if isinstance(step, CallStep) else None
+    parameter = None if function is None else find_call_input_parameter(function)
+    return None if parameter is None else parameter.name
+
+
+def _validate_input_named_once(
+    graph: WorkflowGraph, step: Step, values: Mapping[NodeSlot, object]
+) -> None:
+    given = [
+        slot for slot in values if normalise_slot(graph, step, slot) == NodeSlot(SlotField.INPUT)
+    ]
+    if len(given) > 1:
+        names = " and as ".join(repr(slot.key or str(slot.field)) for slot in given)
+        raise SlotNotHeldError(
+            f"the edit of {step.step_id!r} names its input twice, as {names}; name it once"
+        )
 
 
 def _validate_held(step: Step, slot: NodeSlot) -> None:
@@ -115,29 +151,35 @@ def _build_function_call(
     values: Mapping[NodeSlot, object],
     cleared: Iterable[NodeSlot],
 ) -> CallStep:
-    name = values.get(NodeSlot(SlotField.FUNCTION), call.function_name)
-    call = replace(call, function_name=cast(str, name))
-    function = graph.find_function(call.function_name)
-    taken = None if function is None else find_call_input_parameter(function)
-    input_name = None if taken is None else taken.name
+    input_name = _find_input_parameter(graph, call)
+    takes_input = input_name is not None or graph.find_function(call.function_name) is None
     arguments = dict(call.arguments)
     # An input given by name moves to the one field that holds an input.
     given = arguments.pop(input_name, call.input) if input_name is not None else call.input
     for slot in cleared:
-        if slot.field is SlotField.INPUT or slot.key == input_name:
+        if normalise_slot(graph, call, slot).field is SlotField.INPUT:
+            if not takes_input and is_by_position(given):
+                raise _build_no_input(call)
             given = BY_POSITION
         elif slot.key in arguments:
             del arguments[slot.key]
         else:
             raise _build_not_given(call, slot)
     for slot, value in values.items():
-        if slot.field is SlotField.INPUT or (
-            slot.field is SlotField.ARGUMENT and slot.key == input_name
-        ):
+        if slot.field is SlotField.INPUT:
+            if not takes_input:
+                raise _build_no_input(call)
             given = _get_input_reference(call, value)
         elif slot.field is SlotField.ARGUMENT:
             arguments[cast(str, slot.key)] = value
     return replace(call, input=cast("Reference | None", given), arguments=tuple(arguments.items()))
+
+
+def _build_no_input(call: CallStep) -> SlotNotHeldError:
+    return SlotNotHeldError(
+        f"the call {call.step_id!r} takes no input: its function {call.function_name!r} takes "
+        "no network first"
+    )
 
 
 def _get_input_reference(call: CallStep, value: object) -> Reference:

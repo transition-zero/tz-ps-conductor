@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeAlias
 
 from tz_ps_workflow._arguments import find_input_name
@@ -24,6 +24,7 @@ from tz_ps_workflow._graph import (
     WorkflowGraph,
 )
 from tz_ps_workflow._graph_blocks import OTHERWISE, THEN
+from tz_ps_workflow._reference_names import Names, build_renamed_value
 from tz_ps_workflow._references import (
     LoopInput,
     LoopItem,
@@ -32,16 +33,29 @@ from tz_ps_workflow._references import (
     PassRead,
     Previous,
     Reference,
+    Var,
 )
+
+
+@dataclass(frozen=True)
+class Scope:
+    """Where a read stands: the function whose steps hold it, or None in the workflow, and the
+    innermost loop around it."""
+
+    function_name: str | None = None
+    loop_id: str | None = None
 
 
 @dataclass(frozen=True)
 class Source:
     """``loop_id`` names the loop whose pass supplies a loop input, an item or a pass number,
-    because the reference itself names none."""
+    and ``function_name`` the function whose parameter a ``Var`` reads, because the reference
+    itself names neither. A ``Var`` with no ``function_name`` reads an input of the
+    workflow."""
 
     reference: Reference | PassRead
     loop_id: str | None = None
+    function_name: str | None = None
 
     @property
     def step_id(self) -> str | None:
@@ -49,6 +63,18 @@ class Source:
         if isinstance(reference, Previous):
             return reference.reference.step_id
         return reference.step_id if isinstance(reference, Output) else None
+
+    def build_renamed(self, names: Names) -> Source:
+        loop_id = None if self.loop_id is None else names.get(self.loop_id, self.loop_id)
+        reference = build_renamed_value(self.reference, names)
+        return replace(self, reference=reference, loop_id=loop_id)
+
+
+@dataclass(frozen=True)
+class PlainValue:
+    """A value that a node holds as its input, where nothing supplies it."""
+
+    value: object
 
 
 @dataclass(frozen=True)
@@ -65,32 +91,38 @@ Sources: TypeAlias = dict[OwnedSlot, tuple[Source, ...]]
 def build_sources(graph: WorkflowGraph) -> Sources:
     sources: Sources = {}
     for function in graph.functions:
-        sources.update(_iterate_block_sources(graph, function.steps, None))
+        scope = Scope(function.name)
+        sources.update(_iterate_block_sources(graph, function.steps, scope))
         result = OwnedSlot(function.name, NodeSlot(SlotField.RESULT))
-        sources[result] = _build_sources_of(function.result, None)
-    sources.update(_iterate_block_sources(graph, graph.steps, None))
+        sources[result] = _build_sources_of(function.result, scope)
+    sources.update(_iterate_block_sources(graph, graph.steps, Scope()))
     return sources
 
 
-def build_source(reference: Reference | PassRead, loop_id: str | None) -> Source:
-    """``loop_id`` is the innermost loop around the read."""
-    is_of_the_pass = isinstance(reference, LoopInput | LoopItem | PassNumber)
-    return Source(reference, loop_id if is_of_the_pass else None)
+def build_source(reference: Reference | PassRead, scope: Scope) -> Source:
+    match reference:
+        case LoopInput() | LoopItem() | PassNumber():
+            return Source(reference, loop_id=scope.loop_id)
+        case Var():
+            return Source(reference, function_name=scope.function_name)
+        case _:
+            return Source(reference)
 
 
 def _iterate_block_sources(
-    graph: WorkflowGraph, steps: tuple[Step, ...], loop_id: str | None
+    graph: WorkflowGraph, steps: tuple[Step, ...], scope: Scope
 ) -> Iterator[tuple[OwnedSlot, tuple[Source, ...]]]:
     for step in steps:
         for slot, value in _iterate_slot_values(graph, step):
-            yield OwnedSlot(step.step_id, slot), _build_sources_of(value, loop_id)
+            yield OwnedSlot(step.step_id, slot), _build_sources_of(value, scope)
         match step:
             case ConditionStep():
-                yield from _iterate_block_sources(graph, step.then, loop_id)
-                yield from _iterate_block_sources(graph, step.otherwise, loop_id)
+                yield from _iterate_block_sources(graph, step.then, scope)
+                yield from _iterate_block_sources(graph, step.otherwise, scope)
             case LoopStep() | ForEachStep():
-                yield from _iterate_loop_sources(step)
-                yield from _iterate_block_sources(graph, step.steps, step.step_id)
+                of_the_pass = replace(scope, loop_id=step.step_id)
+                yield from _iterate_loop_sources(step, of_the_pass)
+                yield from _iterate_block_sources(graph, step.steps, of_the_pass)
             case StepCall() | CallStep():
                 pass
 
@@ -136,11 +168,11 @@ def _iterate_function_call_values(
 
 
 def _iterate_loop_sources(
-    loop: LoopStep | ForEachStep,
+    loop: LoopStep | ForEachStep, scope: Scope
 ) -> Iterator[tuple[OwnedSlot, tuple[Source, ...]]]:
     carried = Output(loop.steps[-1].step_id) if loop.steps else LoopInput()
     carry = OwnedSlot(loop.step_id, NodeSlot(SlotField.CARRY))
-    yield carry, (build_source(carried, loop.step_id),)
+    yield carry, (build_source(carried, scope),)
     checks: tuple[FinishCheck, ...] = loop.finish_checks if isinstance(loop, LoopStep) else ()
     for index, check in enumerate(checks):
         parts = (
@@ -149,11 +181,11 @@ def _iterate_loop_sources(
         )
         for part, value in parts:
             slot = OwnedSlot(loop.step_id, NodeSlot(SlotField.TEST, part, index))
-            yield slot, _build_sources_of(value, loop.step_id)
+            yield slot, _build_sources_of(value, scope)
 
 
-def _build_sources_of(value: object, loop_id: str | None) -> tuple[Source, ...]:
-    return tuple(build_source(reference, loop_id) for reference in _iterate_references(value))
+def _build_sources_of(value: object, scope: Scope) -> tuple[Source, ...]:
+    return tuple(build_source(reference, scope) for reference in _iterate_references(value))
 
 
 def _iterate_references(value: object) -> Iterator[Reference | PassRead]:
