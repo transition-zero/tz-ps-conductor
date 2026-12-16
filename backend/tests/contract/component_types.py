@@ -40,6 +40,26 @@ def test_a_global_constraint_sense_answers_its_three_comparators_and_a_free_fiel
     assert fields["constant"]["allowed_values"] is None
 
 
+@pytest.mark.parametrize(
+    ("url_token", "field", "values"),
+    [
+        ("generators", "control", ["PQ", "PV", "Slack"]),
+        ("storage_units", "control", ["PQ", "PV", "Slack"]),
+        ("transformers", "model", ["t", "pi"]),
+    ],
+)
+def test_a_field_with_a_fixed_set_of_values_answers_them_as_its_choices(
+    client: httpx2.Client, url_token: str, field: str, values: list[str]
+) -> None:
+    # Act
+    response = client.get(f"/frameworks/pypsa/component-types/{url_token}")
+
+    # Assert
+    assert response.status_code == httpx2.codes.OK, response.text
+    fields = {described["name"]: described for described in response.json()["fields"]}
+    assert fields[field]["allowed_values"] == [{"value": value, "label": None} for value in values]
+
+
 @pytest.mark.calliope
 def test_a_calliope_field_answers_its_curated_name_its_schema_title_or_its_key(
     client: httpx2.Client,

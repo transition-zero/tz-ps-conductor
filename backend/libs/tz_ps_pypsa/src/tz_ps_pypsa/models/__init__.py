@@ -562,6 +562,11 @@ component_types = (
                 default="PQ",
                 required=False,
                 group=ParameterGroup.ELECTRICAL,
+                allowed_values=(
+                    SolveOptionChoice(value="PQ"),
+                    SolveOptionChoice(value="PV"),
+                    SolveOptionChoice(value="Slack"),
+                ),
             ),
             ParameterType(
                 name="q_set",
@@ -4937,6 +4942,11 @@ component_types = (
                 default="PQ",
                 required=False,
                 group=ParameterGroup.ELECTRICAL,
+                allowed_values=(
+                    SolveOptionChoice(value="PQ"),
+                    SolveOptionChoice(value="PV"),
+                    SolveOptionChoice(value="Slack"),
+                ),
             ),
             ParameterType(
                 name="q_set",
@@ -6391,6 +6401,10 @@ component_types = (
                 required=False,
                 default_rank=4,
                 group=ParameterGroup.ELECTRICAL,
+                allowed_values=(
+                    SolveOptionChoice(value="t"),
+                    SolveOptionChoice(value="pi"),
+                ),
             ),
             ParameterType(
                 name="x",
