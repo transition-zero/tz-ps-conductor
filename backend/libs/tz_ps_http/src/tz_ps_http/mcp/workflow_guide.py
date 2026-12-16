@@ -332,10 +332,11 @@ update_node with the argument for each call.
 
 A parameter that changes its place keeps what each call gives it, so a call needs no update: a
 network that the call read by position is written as its argument, and `pinned` names it. A
-first node of the function that names no input reads the parameter that is first, so name its
-input where that parameter changes. A call gives a new first `Network` parameter nothing until
-you say so: set or clear the call's `input`, or give the parameter by name, after the
-update_function.
+first node of the function that names no input keeps its parameter in the same way, written as
+its input. A loop until and an empty branch have no input to hold it, so put a node that reads
+it above them. A first node whose parameter is gone needs an input. A call gives a new first
+`Network` parameter nothing until you say so: set or clear the call's `input`, or give the
+parameter by name, after the update_function.
 
 A removed input or parameter that something still reads is refused: update its reader in the
 same edit, or send `renamed_from` if you renamed it. A definition does not take the name of a

@@ -522,7 +522,10 @@ the definition of its name, or adds one; a definition that no entry keeps is rem
 - **A parameter that only moves keeps what each call gave it.** Where it no longer takes the
   network first, a call's `input` becomes its argument. A call that read that network by
   position gets it written as the argument, from the node that stood above the call before the
-  operation, and `pinned` reports it.
+  operation, and `pinned` reports it. A first node of the function that names no input keeps
+  its parameter as a node keeps its input below an insert with `readers: "keep"`: the edit
+  writes it into the node and `pinned` reports it, or the edit is refused where the node has
+  no field to hold it (**new in rung 6, for the owner to confirm**).
 - **No other definition takes the name of a removed one that is still read,** renamed to it or
   added under it, also in a later operation. The reader would read the other definition
   without being asked to. The refusal
@@ -532,7 +535,8 @@ the definition of its name, or adds one; a definition that no entry keeps is rem
 - **A call never starts to give a network that no operation asks for.** Where a new parameter
   takes the network first, each call that does not give it by name needs an operation that sets
   or clears its `input`, after the one that changes the function. An operation that names the
-  call for another field, such as a cost, does not excuse it.
+  call for another field, such as a cost, does not excuse it. Where a later operation moves
+  that parameter down, the call gives it nothing, and the check asks for its argument.
 - **Functions that call each other are refused as that,** at the end of the batch, with the
   calls that close the circle.
 - **`remove_function` is judged in its turn:** no call may use the function when the batch

@@ -16,8 +16,6 @@ def build_moved_read_remedy(graph: WorkflowGraph, slot: OwnedSlot) -> str:
     put = _find_put_remedy(graph, slot)
     if put is not None:
         return f"in the same edit, {put}"
-    if slot.slot.field is SlotField.RESULT:
-        return f"{_build_result_remedy(slot)} in the same edit"
     return f"update {slot.owner!r} in the same edit to name what it reads"
 
 
