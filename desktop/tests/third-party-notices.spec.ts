@@ -224,7 +224,7 @@ test("refuses an Electron other than the one the manifest records", async () => 
 	expect(build).toThrow(/Electron 99\.0\.0 is not the/);
 });
 
-test("lists the recorded files without a text under Unresolved", async () => {
+test("gives each file the AppImage adds its licence and what it includes", async () => {
 	// Arrange
 	const layout = await packApp(
 		{},
@@ -239,12 +239,19 @@ test("lists the recorded files without a text under Unresolved", async () => {
 	const notices = buildNotices(layout, manifest);
 
 	// Assert
-	const unresolved = notices.split("\nUnresolved\n")[1] ?? "";
-	expect(unresolved).toContain("- usr/lib/libXss.so.1\n");
-	expect(unresolved).toContain("- runtime-x64\n");
+	expect(notices).toContain(
+		"--- libindicator 12.10.2+14.04.20140402-0ubuntu1 ---\nLicence: GPL-3.0-only\n",
+	);
+	expect(notices).toContain("Files: usr/lib/libindicator.so.7");
+	expect(notices).toContain("  squashfuse 1f98030: LicenseRef-squashfuse (");
+	expect(notices).toContain("\nGPL-3.0-only licence text\n");
+	expect(notices).toContain("\nLGPL-2.0-or-later licence text\n");
+	expect(notices.split("\nUnresolved\n")[1]).toContain(
+		"Nothing is unresolved.",
+	);
 });
 
-test("lists d3dcompiler_47.dll under Unresolved on Windows", async () => {
+test("gives d3dcompiler_47.dll the Windows SDK licence on Windows", async () => {
 	// Arrange
 	const layout = await packApp(
 		{},
@@ -255,7 +262,31 @@ test("lists d3dcompiler_47.dll under Unresolved on Windows", async () => {
 	const notices = buildNotices(layout, manifest);
 
 	// Assert
-	expect(notices.split("\nUnresolved\n")[1]).toContain("- d3dcompiler_47.dll");
+	expect(notices).toContain(
+		"--- Direct3D HLSL Compiler 10.0.28000.2270 ---\nLicence: LicenseRef-Windows-SDK\n",
+	);
+	expect(notices).toContain("Files: d3dcompiler_47.dll");
+	expect(notices).toContain("\nLicenseRef-Windows-SDK licence text\n");
+	expect(notices.split("\nUnresolved\n")[1]).toContain(
+		"Nothing is unresolved.",
+	);
+});
+
+test("lists a file the manifest marks unresolved under Unresolved", async () => {
+	// Arrange
+	const layout = await packApp(
+		{},
+		{ platform: "win32", nativeFiles: ["unknown.dll", "ffmpeg.dll"] },
+	);
+
+	// Act
+	const notices = buildNotices(layout, {
+		...manifest,
+		unresolved: { win32: ["unknown.dll"] },
+	});
+
+	// Assert
+	expect(notices.split("\nUnresolved\n")[1]).toContain("- unknown.dll");
 });
 
 test("names the DuckDB extension and what it includes only when the payload holds it", async () => {

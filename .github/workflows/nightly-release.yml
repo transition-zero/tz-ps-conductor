@@ -194,8 +194,9 @@ jobs:
       # Follows the ref, not dry_run: a dry run from main signs and notarizes without
       # publishing, so signing can be tested before a release.
       sign: ${{ github.ref == 'refs/heads/main' }}
+    # USER_PILOT_TOKEN is left out: a nightly version is stamped with no token, so the
+    # secret would reach a run that cannot use it, a dry run from any branch included.
     secrets:
-      USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
       CSC_LINK: ${{ secrets.CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}

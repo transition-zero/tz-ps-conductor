@@ -33,6 +33,7 @@ from tz_ps_models import (
     SeriesSelection,
     TypeColumns,
     TypeVisibility,
+    UnknownAttributeError,
     VersionId,
     VersionInfo,
 )
@@ -59,6 +60,7 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
+from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv_file import SeriesCsvFile
 from tz_ps_conductor.series_parquet_file import SeriesParquetFile
 from tz_ps_http.mcp.chart_tools import add_chart_tools, build_chart_apps
@@ -96,18 +98,21 @@ from tz_ps_http.mcp.tool_support import (
     REMOVES,
     RENAMES,
     REPLACES,
+    NamedSource,
     NamedVersion,
     RefusalServer,
     ResponseCap,
     SavedVersion,
     as_version_id,
+    build_named_source,
     build_named_version,
     build_saved_version,
     build_version_description,
+    build_version_name,
     build_version_note,
     calculate_next_offset,
     get_declared_type,
-    list_history_after_write,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     read_until_ended,
     validate_current_version,
@@ -209,10 +214,7 @@ class SummarisedSeries(TypedDict):
     total: float | None
 
 
-class SeriesSummaryPage(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class SeriesSummaryPage(NamedSource):
     total: int
     offset: int
     next_offset: int | None
@@ -233,6 +235,9 @@ class CopiedNetwork(NetworkFacts):
     source_project: str
     source_name: str
     source_version_id: str
+    source_version_number: int
+    source_version_title: str
+    source_version_number_is_shared: bool
 
 
 class DeletedNetwork(TypedDict):
@@ -263,6 +268,9 @@ class ImportState(TypedDict):
     project: str
     name: str
     version_id: str | None
+    version_number: int | None
+    version_title: str | None
+    version_number_is_shared: bool | None
     failure_reason: str | None
     detail: str | None
     problems: list[dict[str, object]]
@@ -274,6 +282,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     server = RefusalServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
+        version=get_release().version,
         extensions=_build_extensions(settings),
     )
     cap = ResponseCap(settings.max_response_bytes)
@@ -437,6 +446,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 component_names=components or (),
             )
             page = read.read_summary_page(limit, offset)
+            source = build_named_source(owner, network, record.version)
         listed: list[SummarisedSeries] = [
             {
                 "type": summarised.url_token,
@@ -454,9 +464,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
 
         def build_page(count: int) -> SeriesSummaryPage:
             return {
-                "project": owner.name,
-                "name": network,
-                "version_id": str(record.version.version_id),
+                **source,
                 "total": page.total,
                 "offset": offset,
                 "next_offset": calculate_next_offset(offset, min(count, len(listed)), page.total),
@@ -556,11 +564,15 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             record = Project.get(destination).get_network_record(
                 to_name, version_id=saved.version_id
             )
+            copied = build_named_version(source.version, owner.list_versions(name))
         return {
             **_build_network_facts(record, [record.version]),
             "source_project": project,
             "source_name": name,
-            "source_version_id": str(source.version.version_id),
+            "source_version_id": copied["version_id"],
+            "source_version_number": copied["version_number"],
+            "source_version_title": copied["version_title"],
+            "source_version_number_is_shared": copied["version_number_is_shared"],
         }
 
     @server.tool(annotations=RENAMES)
@@ -575,8 +587,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             record = owner.rename_network(network, new_name, expected_version_id=before)
-            history = list_history_after_write(owner, new_name, record.version)
         return _build_network_facts(record, history)
 
     if settings.allows_deletes:
@@ -625,6 +637,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 raise McpError("Pass one time axis: timesteps, a span, or a csv.")
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             saved = owner.update_timesteps(
                 network,
                 labels,
@@ -632,7 +645,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved, before)
+        return build_saved_version(owner, network, saved, before, history)
 
     @server.tool(annotations=REPLACES)
     def write_series(
@@ -694,6 +707,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             located = _validate_series_files(files or [], settings.import_folder)
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             sources: list[SeriesSource] = []
@@ -720,7 +734,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 expected_version_id=before,
                 base_version_id=before,
             )
-        return build_saved_version(owner, network, summary.version, before)
+        return build_saved_version(owner, network, summary.version, before, history)
 
     @server.tool(annotations=CREATES)
     @takes_framework
@@ -844,13 +858,17 @@ def _build_instructions(settings: McpSettings) -> str:
         "no title takes a general one, such as update 3 component(s). "
         "Name a version to the user by its version_number and title, as that tab does "
         "(v3 - Raise the gas price), and not by its version_id; get_network, list_networks "
-        "and each edit answer the title as version_title. Where version_number_is_shared "
-        "is true, another version holds the same number: name the time the version was "
-        "made as well, which list_versions answers as created_at. "
+        "and each edit answer the title as version_title. Never write a version_id in a "
+        "reply to the user: Conductor's UI shows none, and an id is only what a tool takes "
+        "as an argument. Where version_number_is_shared is true, another version holds the "
+        "same number: name the time the version was made as well, which list_versions "
+        "answers as created_at. "
         "remove_components, set_timesteps and slice_timesteps discard data the next version "
         "does not hold, and restore_version replaces the current inputs: before you call "
         f"one, tell the user what it discards and confirm. {_build_deletes_note(settings)} "
-        "rename_network gives a network a new name and keeps its versions. "
+        "rename_network gives a network a new name and keeps its versions. copy_network "
+        "copies one version as version 1 of a new network, to try a change and keep the "
+        "network it came from. "
         "list_versions, compare_versions and "
         "restore_version work with the history; compare_versions compares the values of a "
         "series only when series_values names its type and attribute. "
@@ -859,10 +877,11 @@ def _build_instructions(settings: McpSettings) -> str:
         "and ask you for its status, and that a quit of Conductor stops the solve. Then "
         "stop: call get_run only when the user asks for the status, and read results only "
         "once the run has ended. In a later chat, or after an answer you did not receive, "
-        "find the run with list_runs before you solve again. A solve that fails or finds "
-        "no solution also saves a version, which holds no results. It becomes the current "
-        "version unless the solve read an older version or an edit was saved meanwhile. "
-        "Use the run's output_version_id to identify the saved version. "
+        "find the run with list_runs before you solve again. cancel_run stops a run that "
+        "has not ended. A solve that fails or finds no solution also saves a version, "
+        "which holds no results. It becomes the current version unless the solve read an "
+        "older version or an edit was saved meanwhile. Use the run's output_version_id to "
+        "identify the saved version. "
         "To read results: get_results_summary, then "
         "read_output_series and read_constraint_cells with the version_id it answers. "
         "Name the version you report, and when it is not the current version say so: those "
@@ -885,7 +904,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "place. Write the text that introduces the map before its call and what the map "
         "shows after it, and tell the user each component the map leaves out. Do not "
         "draw a map of your own. "
-        f"export_results then get_export writes a solved version into {settings.export_folder}. "
+        f"export_network then get_export writes one version, solved or not, as a file of its "
+        f"framework into {settings.export_folder}. A file_name replaces the file of that name "
+        "there, and cancel_export stops an export that has not ended. export_components "
+        "writes one component type's table there as a CSV file, as Conductor's UI exports it. "
         "When an import is refused, tell the user each problem get_import answers. When a "
         "change to the file would let it import, offer the change and say what the network "
         "could then not model or solve, and write no file until the user answers. After an "
@@ -1078,6 +1100,9 @@ def _build_series_patch(
         declared = get_declared_type(spellings, entry["type"])
         attribute, component = entry["attribute"], entry["component"]
         values = _build_series_values(entry, (declared.name, attribute, component), timestep_count)
+        # A removal passes, so a series written before this check can still be removed.
+        if values is not None and declared.find_parameter_type(attribute) is None:
+            raise UnknownAttributeError(f"{declared.name} declares no attribute {attribute!r}")
         by_component = patch.setdefault(declared.url_token, {}).setdefault(attribute, {})
         if component in by_component:
             raise DuplicateSeriesError(declared.name, attribute, component)
@@ -1189,14 +1214,22 @@ def _read_file_chunks(file: Path) -> Iterator[bytes]:
 
 def _build_import_state(current: NetworkImport) -> ImportState:
     outcome = current.outcome
+    request = current.request
+    written = None if outcome is None else outcome.version_id
+    version = build_version_name(
+        [] if written is None else list_versions_if_held(request.project, request.name),
+        written,
+        lambda info: info.authoring_import_id == current.import_id,
+    )
     return {
         "import_id": current.import_id,
         "status": current.status.value,
-        "project": current.request.project,
-        "name": current.request.name,
-        "version_id": None
-        if outcome is None or outcome.version_id is None
-        else str(outcome.version_id),
+        "project": request.project,
+        "name": request.name,
+        "version_id": None if written is None else str(written),
+        "version_number": version.number,
+        "version_title": version.title,
+        "version_number_is_shared": version.number_is_shared,
         "failure_reason": None
         if outcome is None or outcome.failure_reason is None
         else str(outcome.failure_reason),

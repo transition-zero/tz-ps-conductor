@@ -20,6 +20,16 @@
 			"version": "3, 29 June 2007",
 			"sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
 		},
+		"LGPL-2.0-or-later": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/LGPL-2.0-or-later.txt",
+			"version": "v3.29.0",
+			"sha256": "86dc99d7e5060915ab1dfc1378b7dd351c62088bfa74067e8aa1868c6fdba7d8"
+		},
+		"LGPL-2.1-only": {
+			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/LGPL-2.1-only.txt",
+			"version": "v3.29.0",
+			"sha256": "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2"
+		},
 		"LGPL-2.1-or-later": {
 			"source": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
 			"version": "2.1, February 1999",
@@ -55,15 +65,40 @@
 			"version": "fffea30e4a339a7f7d69a3391314b72548d209bd",
 			"sha256": "06f00c29595c864a5520a83ad77c4e02aca0b2479544a2344ec4e6fa38130656"
 		},
+		"LicenseRef-Windows-SDK": {
+			"source": "https://learn.microsoft.com/legal/windows-sdk/license",
+			"version": "EULAID:WIN10SDK.RTM.AUG_2018_en-US, read on 2026-12-15",
+			"sha256": "5f7dc600a87e51f0b7e88956be4e2df9299ed0b7e494680adc797ab06c189367"
+		},
 		"LicenseRef-com_err": {
 			"source": "https://github.com/tytso/e2fsprogs/blob/v1.42.9/lib/et/com_err.c#L2-L11",
 			"version": "v1.42.9",
 			"sha256": "b916d48f7ffa6820cc76cf6b6e758a0473fe4e3dbead4043c1ec0690fb40eb14"
 		},
+		"LicenseRef-libXScrnSaver": {
+			"source": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver/-/blob/libXScrnSaver-1.2.2/COPYING",
+			"version": "libXScrnSaver-1.2.2",
+			"sha256": "5cf3e16f5dd753a4c0853e8227134ab65f5562d9ef89b1a2d7681f5c8ac9feb5"
+		},
+		"LicenseRef-libXtst": {
+			"source": "https://gitlab.freedesktop.org/xorg/lib/libxtst/-/blob/libXtst-1.2.2/COPYING",
+			"version": "libXtst-1.2.2",
+			"sha256": "940190489c7a0e5ae3d83fc4fcbd79e0cd1b765bf1a4efd408293c1ee0332ceb"
+		},
 		"LicenseRef-libselinux": {
 			"source": "https://github.com/SELinuxProject/selinux/blob/libselinux-2.5/libselinux/LICENSE",
 			"version": "libselinux-2.5",
 			"sha256": "86657b4c0fe868d7cbd977cb04c63b6c667e08fa51595a7bc846ad4bed8fc364"
+		},
+		"LicenseRef-squashfuse": {
+			"source": "https://github.com/vasi/squashfuse/blob/1f98030/LICENSE",
+			"version": "1f98030",
+			"sha256": "9e909cc8a8ba27b1a649c964cf9eda37de911f3138c2b64e6d2f01703904ac13"
+		},
+		"LicenseRef-xz": {
+			"source": "https://github.com/tukaani-project/xz/blob/v5.2.3/COPYING",
+			"version": "v5.2.3",
+			"sha256": "48398016e20f91676c11e50d5066d2668afda3c161a75dcfd47311f52f220f14"
 		},
 		"MIT": {
 			"source": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/MIT.txt",
@@ -144,21 +179,90 @@
 			"copyright": "2013 GitHub",
 			"source": "https://github.com/Squirrel/Squirrel.Mac/blob/fffea30e4a339a7f7d69a3391314b72548d209bd/LICENSE",
 			"files": { "darwin": ["Squirrel.framework"] }
+		},
+		{
+			"name": "Direct3D HLSL Compiler",
+			"version": "10.0.28000.2270",
+			"licence": "LicenseRef-Windows-SDK",
+			"copyright": "Microsoft Corporation. All rights reserved.",
+			"source": "https://learn.microsoft.com/legal/windows-sdk/redist",
+			"files": {
+				"win32": ["d3dcompiler_47.dll"]
+			}
 		}
 	],
-	"unresolved": {
-		"win32": ["d3dcompiler_47.dll"]
-	},
+	"unresolved": {},
 	"appimage": {
 		"electron_builder": "26.18.0",
-		"files": [
-			"usr/lib/libXss.so.1",
-			"usr/lib/libXtst.so.6",
-			"usr/lib/libappindicator.so.1",
-			"usr/lib/libgconf-2.so.4",
-			"usr/lib/libindicator.so.7",
-			"usr/lib/libnotify.so.4",
-			"runtime-x64"
+		"components": [
+			{
+				"name": "libXScrnSaver",
+				"version": "1.2.2-1",
+				"licence": "LicenseRef-libXScrnSaver",
+				"copyright": "1992 X Consortium; 2003 The XFree86 Project, Inc.",
+				"source": "https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver/-/tree/libXScrnSaver-1.2.2",
+				"files": ["usr/lib/libXss.so.1"]
+			},
+			{
+				"name": "libXtst",
+				"version": "1.2.2-1",
+				"licence": "LicenseRef-libXtst",
+				"copyright": "1990, 1991, 1992 UniSoft Group Limited; 1992, 1993, 1995, 1998 The Open Group; 1992, 1994, 1995 X Consortium; 1994, 1995 Network Computing Devices; 2005 Red Hat, Inc.",
+				"source": "https://gitlab.freedesktop.org/xorg/lib/libxtst/-/tree/libXtst-1.2.2",
+				"files": ["usr/lib/libXtst.so.6"]
+			},
+			{
+				"name": "libappindicator",
+				"version": "12.10.1+13.10.20130920-0ubuntu4",
+				"licence": "(LGPL-2.1-only OR LGPL-3.0-only) AND GPL-3.0-only",
+				"copyright": "2009, 2010 Canonical Ltd.",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
+				"files": ["usr/lib/libappindicator.so.1"]
+			},
+			{
+				"name": "GConf",
+				"version": "3.2.6-0ubuntu2",
+				"licence": "LGPL-2.0-or-later",
+				"copyright": "1999, 2000, 2001, 2002, 2005 Red Hat Inc.; 2000-2008 Free Software Foundation, Inc.; 2008 Matthias Clasen; 2005 Novell, Inc; 2005 Mark McLoughlin; 2001 Sun Microsystems, Inc.",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
+				"files": ["usr/lib/libgconf-2.so.4"]
+			},
+			{
+				"name": "libindicator",
+				"version": "12.10.2+14.04.20140402-0ubuntu1",
+				"licence": "GPL-3.0-only",
+				"copyright": "2009-2010 Ted Gould, Canonical Ltd.",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
+				"files": ["usr/lib/libindicator.so.7"]
+			},
+			{
+				"name": "libnotify",
+				"version": "0.7.6-1ubuntu3",
+				"licence": "LGPL-2.1-or-later",
+				"copyright": "2004-2006 Christian Hammond; 2006 John Palmieri; 2010 Christian Persch; 2004-2006 Mike Hearn; 2010 Red Hat, Inc",
+				"source": "https://github.com/transition-zero/tz-ps-conductor/releases/tag/appimage-sources-eb26.18.0",
+				"files": ["usr/lib/libnotify.so.4"]
+			},
+			{
+				"name": "AppImageKit runtime",
+				"version": "effcebc",
+				"licence": "MIT",
+				"copyright": "2004-18 Simon Peter",
+				"source": "https://github.com/AppImage/AppImageKit/tree/effcebc",
+				"files": ["runtime-x64"],
+				"includes": [
+					{
+						"name": "squashfuse 1f98030",
+						"licence": "LicenseRef-squashfuse",
+						"source": "https://github.com/vasi/squashfuse/tree/1f98030"
+					},
+					{
+						"name": "liblzma, from XZ Utils 5.2.3",
+						"licence": "LicenseRef-xz",
+						"source": "https://github.com/tukaani-project/xz/tree/v5.2.3"
+					}
+				]
+			}
 		]
 	},
 	"duckdb_extensions": {

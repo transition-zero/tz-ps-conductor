@@ -119,6 +119,7 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
 from tz_ps_models.network import build_version_revision
 from tz_ps_models.project import serialize_project_name
+from tz_ps_models.series_table import SeriesItem
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     ExportExecutor,
@@ -159,7 +160,6 @@ from tz_ps_conductor import (
     NetworkImports,
     Project,
     ProjectFactory,
-    SeriesItem,
     SeriesStagingSpace,
     SeriesWriteSummary,
     TimestepsSliceSummary,
@@ -275,11 +275,11 @@ from tz_ps_http.multipart import (
     open_leading_and_streamed_parts,
 )
 from tz_ps_http.results import (
-    build_component_outputs,
     build_constraint_results,
     build_global_constraint_results,
     build_outputs,
     find_objective,
+    read_page_outputs,
 )
 from tz_ps_http.segments import (
     WorkflowNameSegment,
@@ -1243,15 +1243,7 @@ def slice_network_timesteps(
     _set_etag(response, sliced.version.version_id)
     return schemas.TimestepsSliceWrite(
         **_build_version_resource(sliced.version).model_dump(),
-        warnings=[
-            *_list_slice_warnings(sliced),
-            *(
-                schemas.WriteWarning(
-                    type="constraint-warning", location=found.name, message=found.message
-                )
-                for found in sliced.constraint_warnings
-            ),
-        ],
+        warnings=_list_slice_warnings(sliced),
     )
 
 
@@ -1262,9 +1254,17 @@ def _list_slice_warnings(sliced: TimestepsSliceSummary) -> list[schemas.WriteWar
         "timestep-gaps": sliced.gaps,
     }
     return [
-        schemas.WriteWarning(type=slug, location=found.location, message=found.message)
-        for slug, found in found_by_type.items()
-        if found is not None
+        *(
+            schemas.WriteWarning(type=slug, location=found.location, message=found.message)
+            for slug, found in found_by_type.items()
+            if found is not None
+        ),
+        *(
+            schemas.WriteWarning(
+                type="constraint-warning", location=found.name, message=found.message
+            )
+            for found in sliced.constraint_warnings
+        ),
     ]
 
 
@@ -3481,7 +3481,7 @@ def list_components(
         total=page.component_total,
         limit=limit,
         offset=offset,
-        outputs=_build_page_outputs(holder, name, page, declared) if outputs else None,
+        outputs=read_page_outputs(holder, name, page, declared) if outputs else None,
     )
 
 
@@ -3506,30 +3506,6 @@ def _build_component_page_etag(
             ]
         )
     )
-
-
-def _build_page_outputs(
-    holder: Project, name: str, page: NetworkNoSeries, declared: ComponentType
-) -> schemas.ComponentOutputs:
-    status = page.record.version.status
-    names = [body["name"] for body in page.bodies]
-    if status is not NetworkStatus.SUCCEEDED or not names:
-        return build_component_outputs(status, {}, {}, {})
-    version_id = page.record.version.version_id
-    token = declared.url_token
-    held = build_outputs(build_run_result(page.results_model)).get(token, {})
-    index = holder.get_output_series_index(
-        name, version_id=version_id, url_tokens=(token,), component_names=names
-    )
-    single_values = holder.read_single_value_outputs(index).get(token, {})
-    longer_lengths: dict[str, dict[str, int]] = {}
-    for series in index.series:
-        if series.length > 1:
-            identity = series.identity
-            longer_lengths.setdefault(identity.attribute, {})[identity.component_name] = (
-                series.length
-            )
-    return build_component_outputs(status, held, single_values, longer_lengths)
 
 
 @router.get(

@@ -43,12 +43,9 @@ def _named_licences(manifest: dict[str, Any]) -> list[str]:
         *manifest["packages"].values(),
         *manifest["native"],
         *manifest["duckdb_extensions"].values(),
+        *manifest["appimage"]["components"],
     ]
-    entries += [
-        include
-        for extension in manifest["duckdb_extensions"].values()
-        for include in extension["includes"]
-    ]
+    entries += [include for entry in list(entries) for include in entry.get("includes", [])]
     return [entry["licence"] for entry in entries]
 
 
@@ -117,6 +114,27 @@ def test_the_desktop_entries_are_for_the_pinned_electron_and_electron_builder() 
     assert recorded == (
         _desktop_dev_dependency("electron"),
         _desktop_dev_dependency("electron-builder"),
+    )
+
+
+def test_each_gpl_or_lgpl_appimage_component_links_the_sources_of_this_electron_builder() -> None:
+    # Arrange
+    appimage = _manifest()["appimage"]
+    release = (
+        "https://github.com/transition-zero/tz-ps-conductor/releases/tag/"
+        f"appimage-sources-eb{appimage['electron_builder']}"
+    )
+
+    # Act
+    sources = {
+        component["name"]: component["source"]
+        for component in appimage["components"]
+        if "GPL" in component["licence"]
+    }
+
+    # Assert
+    assert sources == dict.fromkeys(
+        ("libappindicator", "GConf", "libindicator", "libnotify"), release
     )
 
 

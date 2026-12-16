@@ -858,18 +858,24 @@ def test_every_step_of_the_shared_desktop_build_runs_in_bash_in_its_subproject()
 
 
 @pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
-def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> None:
+def test_a_nightly_or_unversioned_build_gets_no_userpilot_token(job: str) -> None:
     built = _load("desktop.yml")["jobs"][job]
     steps = _desktop_build_steps()
 
-    for workflow in ("release.yml", "nightly-release.yml"):
-        jobs = _load(workflow)["jobs"]
-        secrets = jobs[_desktop_caller(jobs)]["secrets"]
-        assert _compact(secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
+    release_jobs = _load("release.yml")["jobs"]
+    release_secrets = release_jobs[_desktop_caller(release_jobs)]["secrets"]
+    assert _compact(release_secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
+    nightly_jobs = _load("nightly-release.yml")["jobs"]
+    assert "USER_PILOT_TOKEN" not in nightly_jobs[_desktop_caller(nightly_jobs)]["secrets"]
     assert "secrets.USER_PILOT_TOKEN" not in _compact(built["env"])
-    assert _compact(_build_call(built)["with"]["user_pilot_token"]) == (
-        "${{inputs.version!=''&&secrets.USER_PILOT_TOKEN||''}}"
+    stamped = _build_call(built)["with"]["user_pilot_token"]
+    assert _compact(stamped) == _compact(
+        "${{ inputs.version != '' && !contains(inputs.version, '-nightly.')"
+        " && secrets.USER_PILOT_TOKEN || '' }}"
     )
+    # _compact deletes the whitespace inside the marker too, so a stray space there would
+    # hand every nightly the token and still match the text above.
+    assert "'-nightly.'" in stamped
     assert _compact(_step_named(steps, "Build the installer")["env"]["USER_PILOT_TOKEN"]) == (
         "${{inputs.user_pilot_token}}"
     )

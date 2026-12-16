@@ -54,11 +54,22 @@ def build_libpq_url(url: str) -> str:
 
 
 def create_test_database(server_url: str) -> Iterator[str]:
-    """Yields the url of an empty database, and drops it when resumed."""
+    """Yields the url of an empty database, and drops it when resumed.
+
+    The process's durable runtime is stopped before the drop, whichever database it is on: a
+    test can ask for its database after the fixture that stops the runtime is set up, and a
+    DBOS whose database is gone retries it for good.
+    """
+    # Imported here: this module is read by suites that start no durable runtime.
+    from tz_ps_durable_runner import stop_durable_runtime
+
     database = f"test_{uuid.uuid4().hex}"
     _run_as_administrator(server_url, f'CREATE DATABASE "{database}"')
     yield _build_url(urlsplit(server_url)._replace(path=f"/{database}"))
-    _run_as_administrator(server_url, f'DROP DATABASE "{database}" WITH (FORCE)')
+    try:
+        stop_durable_runtime()
+    finally:
+        _run_as_administrator(server_url, f'DROP DATABASE "{database}" WITH (FORCE)')
 
 
 def build_libpq_environment() -> dict[str, str]:

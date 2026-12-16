@@ -8,7 +8,13 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
-from tz_ps_models import UnknownAttributeError, UnknownComponentTypeError, VersionId, VersionInfo
+from tz_ps_models import (
+    CopiedFrom,
+    UnknownAttributeError,
+    UnknownComponentTypeError,
+    VersionId,
+    VersionInfo,
+)
 from tz_ps_models.series_table import SeriesValueDifference
 
 from tz_ps_conductor import Project, SeriesTimestepsMismatchError
@@ -26,9 +32,11 @@ from tz_ps_http.mcp.tool_support import (
     ResponseCap,
     SavedVersion,
     build_saved_version,
+    build_version_name,
     build_version_note,
     get_declared_type,
     is_version_number_shared,
+    list_versions_if_held,
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
@@ -44,6 +52,9 @@ class CopiedVersion(TypedDict):
     project: str
     network: str
     version_id: str
+    version_number: int | None
+    version_title: str | None
+    version_number_is_shared: bool | None
 
 
 class ListedVersion(TypedDict):
@@ -55,7 +66,13 @@ class ListedVersion(TypedDict):
     created_at: str
     status: str
     parent_version_id: str | None
+    parent_version_number: int | None
+    parent_version_title: str | None
+    parent_version_number_is_shared: bool | None
     restored_from: str | None
+    restored_from_version_number: int | None
+    restored_from_version_title: str | None
+    restored_from_version_number_is_shared: bool | None
     authoring_run_id: str | None
     copied_from: CopiedVersion | None
 
@@ -105,6 +122,7 @@ class VersionChange(TypedDict):
 
 
 class VersionDifference(TypedDict):
+    series_values_note: NotRequired[str]
     from_version: ListedVersion
     to_version: ListedVersion
     description_changed: bool
@@ -129,7 +147,8 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
     ) -> Annotated[CallToolResult, VersionPage]:
         """Read one page of a network's versions, newest first. ``solved`` keeps only the
         versions a solve wrote, or only those it did not. ``copied_from`` names the
-        project, network and version a copied network's first version came from.
+        project, network and version a copied network's first version came from. A
+        version's number and title are null when no read reaches that version.
         ``version_number_is_shared`` says another version holds the same number, as two
         versions saved on one parent do. ``total`` counts every version it keeps; pass
         ``next_offset`` back as ``offset`` while it is not null."""
@@ -148,7 +167,9 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 kept,
                 offset,
                 limit,
-                build_row=lambda info: _build_listed_version(info, counts[info.version_number] > 1),
+                build_row=lambda info: _build_listed_version(
+                    info, history, counts[info.version_number] > 1
+                ),
             )
 
     @server.tool(annotations=READ_ONLY)
@@ -174,9 +195,9 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``components`` it names or all. A series whose values differ is in ``series`` as
         ``changed_values``: how many timesteps changed, the first and the last, the
         largest absolute difference, and the mean of the second value less the first.
-        Both read only the timesteps where both values are finite. No value is
-        answered: read_input_series reads them. Two versions with different timesteps
-        are refused.
+        Both read only the timesteps where both values are finite. If no series matches
+        in both versions, ``series_values_note`` says why. No value is answered:
+        read_input_series reads them. Two versions with different timesteps are refused.
 
         ``counts`` holds every group that differs, whatever the page. ``group`` keeps one
         group. Pass ``next_offset`` back as ``offset`` while it is not null.
@@ -186,10 +207,11 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
             comparison = owner.compare_versions(
                 network, VersionId(from_version_id), VersionId(to_version_id)
             )
-            changes = _list_changes(
-                comparison, _read_value_differences(owner, comparison, series_values)
-            )
+            differences, note = _read_value_differences(owner, comparison, series_values)
+            changes = _list_changes(comparison, differences)
             facts = _build_difference_facts(comparison, changes, owner.list_versions(network))
+            if note is not None:
+                facts["series_values_note"] = note
             if group is not None:
                 kept = _get_group_name(comparison, group)
                 changes = [change for change in changes if change["group"] == kept]
@@ -211,6 +233,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
+            history = owner.list_versions(network)
             saved = owner.restore_version(
                 network,
                 VersionId(version_id),
@@ -218,10 +241,14 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved, before)
+        return build_saved_version(owner, network, saved, before, history)
 
 
-def _build_listed_version(info: VersionInfo, is_number_shared: bool) -> ListedVersion:
+def _build_listed_version(
+    info: VersionInfo, history: Sequence[VersionInfo], is_number_shared: bool
+) -> ListedVersion:
+    parent = build_version_name(history, info.parent_version_id)
+    restored = build_version_name(history, info.restored_from)
     return {
         "version_id": str(info.version_id),
         "version_number": info.version_number,
@@ -231,15 +258,33 @@ def _build_listed_version(info: VersionInfo, is_number_shared: bool) -> ListedVe
         "created_at": info.created_at.isoformat(),
         "status": info.status.value,
         "parent_version_id": _as_text(info.parent_version_id),
+        "parent_version_number": parent.number,
+        "parent_version_title": parent.title,
+        "parent_version_number_is_shared": parent.number_is_shared,
         "restored_from": _as_text(info.restored_from),
+        "restored_from_version_number": restored.number,
+        "restored_from_version_title": restored.title,
+        "restored_from_version_number_is_shared": restored.number_is_shared,
         "authoring_run_id": info.authoring_run_id,
         "copied_from": None
         if info.copied_from is None
-        else {
-            "project": info.copied_from.project,
-            "network": info.copied_from.network,
-            "version_id": str(info.copied_from.version_id),
-        },
+        else _build_copied_version(info.copied_from, info),
+    }
+
+
+def _build_copied_version(copied: CopiedFrom, copy: VersionInfo) -> CopiedVersion:
+    version = build_version_name(
+        list_versions_if_held(copied.project, copied.network),
+        copied.version_id,
+        lambda info: info.created_at <= copy.created_at,
+    )
+    return {
+        "project": copied.project,
+        "network": copied.network,
+        "version_id": str(copied.version_id),
+        "version_number": version.number,
+        "version_title": version.title,
+        "version_number_is_shared": version.number_is_shared,
     }
 
 
@@ -257,10 +302,10 @@ def _build_difference_facts(
         by_change[change["change"]] = by_change.get(change["change"], 0) + 1
     return {
         "from_version": _build_listed_version(
-            before.version, is_version_number_shared(before.version, history)
+            before.version, history, is_version_number_shared(before.version, history)
         ),
         "to_version": _build_listed_version(
-            after.version, is_version_number_shared(after.version, history)
+            after.version, history, is_version_number_shared(after.version, history)
         ),
         "description_changed": comparison.has_changed_description,
         "timesteps_changed": comparison.has_changed_timesteps,
@@ -274,23 +319,40 @@ def _read_value_differences(
     owner: Project,
     comparison: VersionComparison,
     compared: SeriesToCompare | None,
-) -> tuple[SeriesValueDifference, ...]:
+) -> tuple[tuple[SeriesValueDifference, ...], str | None]:
     if compared is None:
-        return ()
-    spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
-    declared = get_declared_type(spellings, compared["type"])
+        return (), None
+    before, after = (
+        ComponentTypeSpellings.build_for_framework(
+            record.framework_name
+        ).find_component_type_by_any_spelling(compared["type"])
+        for record in (comparison.from_record, comparison.to_record)
+    )
+    if before is None and after is None:
+        raise UnknownComponentTypeError(f"no component type {compared['type']!r}")
+    if before is None or after is None or before.url_token != after.url_token:
+        return (), "The selected component type has no common URL token across the two versions."
     attribute = compared["attribute"]
-    if declared.find_parameter_type(attribute) is None:
-        raise UnknownAttributeError(f"{declared.name} declares no attribute {attribute!r}")
+    if after.find_parameter_type(attribute) is None:
+        raise UnknownAttributeError(f"{after.name} declares no attribute {attribute!r}")
+    names = set(compared.get("components", ()))
+    if not any(
+        item.url_token == after.url_token
+        and item.attribute == attribute
+        and (not names or item.component_name in names)
+        for item in comparison.series.shared
+    ):
+        return (), "No series matches the selected type, attribute and components in both versions."
     try:
-        return owner.read_series_value_differences(
+        differences = owner.read_series_value_differences(
             comparison,
-            url_tokens=(declared.url_token,),
+            url_tokens=(after.url_token,),
             attributes=(attribute,),
-            component_names=compared.get("components", ()),
+            component_names=names,
         )
     except SeriesTimestepsMismatchError as error:
         raise UncomparedSeriesValuesError from error
+    return differences, None
 
 
 def _list_changes(

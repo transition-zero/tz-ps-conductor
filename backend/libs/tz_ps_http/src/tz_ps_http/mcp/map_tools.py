@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any
 
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
@@ -22,8 +22,10 @@ from tz_ps_http.column_bodies import build_columns_body
 from tz_ps_http.mcp.errors import McpError, ResponseTooLargeError
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
+    NamedSource,
     ResponseCap,
     as_version_id,
+    build_named_source,
     raise_refusals_as_tool_errors,
 )
 
@@ -35,10 +37,7 @@ to the view and not to the model, so the columns cost the model nothing."""
 _BASEMAP_HOST = "https://tiles.openfreemap.org"
 
 
-class MapSummary(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class MapSummary(NamedSource):
     counts: dict[str, int]
     placed_type: str
     unplaced: list[str]
@@ -120,9 +119,7 @@ def add_map_tools(server: MCPServer, cap: ResponseCap, *, view_uri: str | None) 
             )
             unplaced = _list_unplaced(columns, declared, spellings)
             facts = {
-                "project": owner.name,
-                "name": network,
-                "version_id": str(columns.version_id),
+                **build_named_source(owner, network, record.version),
                 "counts": {section.url_token: section.total for section in columns.sections},
                 "placed_type": spellings.get_declared_type(declared.placed_type).url_token,
                 "unplaced_total": len(unplaced),

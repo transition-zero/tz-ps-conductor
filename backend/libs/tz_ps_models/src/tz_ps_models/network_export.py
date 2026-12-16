@@ -121,8 +121,8 @@ class ExportOutcome(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    """``file_name`` is the name the download offers: the network's name with the format's
-    file extension."""
+    """``file_name`` is the name the download offers: the one the caller gave, or the
+    network's name with the format's file extension."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
