@@ -377,8 +377,9 @@ read into a field the node holds:
 A source that flows into an If is written as the source followed outward, for example
 `{"$output": "<node above the If>"}`, which a node in a branch may read.
 
-**An If and a loop until hold no input field, so they cannot be pinned.** With
-`readers: "keep"`, a change that would move an If's fall-through (an empty branch gives
+**An If and a loop until hold no input field, so they cannot be pinned.** One that comes to
+read by position the node that it must keep stays as it is. With `readers: "keep"`, any other
+change that would move an If's fall-through (an empty branch gives
 out what flows in), or a loop until's start or carry, is refused, naming that frame and
 what it would read:
 
@@ -400,7 +401,9 @@ the source it had before, after any rename the batch made, unless:
   that node read in the same slot, which is the removal bridging (Decision 4 A).
 
 Anything else is refused, naming the node, the slot, and what it read before and would
-read after. "A node the batch did not name" means no operation names its id; a node that
+read after. The edit also compares every read at its end, as a backstop for the rules below: an
+unnamed node's read may change only where its old source left its place, or where its new source
+is a node that the batch put at one. "A node the batch did not name" means no operation names its id; a node that
 an operation names, adds, moves or removes is the agent's stated intent, and the guard
 does not judge it. One read is judged in every node: one that lost the node above it, where
 the input that node left cannot be written into it, or where that node left none. An operation
@@ -455,7 +458,9 @@ A node that takes no input read nothing there, so removing or moving it bridges 
 If takes what its branches read from above it.** One whose branches each start with a node that
 takes no input, or that names its own, took nothing and bridges nothing either. One branch that
 reads from above is enough for the If to hand that on, and an If whose branches come to read two
-things there hands on nothing. A first node whose input fell to its default took nothing too.
+things there hands on nothing. The same holds where its branches read one thing that came to
+them from nodes that left two places, and where a branch lost what it read to a node that the
+batch put there and took away: the edit cannot tell what flowed into the If. A first node whose input fell to its default took nothing too.
 
 **A node that is left with nothing needs an input.** The need stays with the node through the
 later operations of the batch:
@@ -469,12 +474,36 @@ later operations of the batch:
 - a copy of it needs an input as well, except a loop until's, which starts from what stands
   above the copy.
 
-A batch that ends with the need unmet is refused, naming the node. The one exception is a read
-that is the same as before the batch, such as after adding a node and removing it again.
+A batch that ends with the need unmet is refused, naming the node.
+
+**A node that the batch puts at a place and takes away again leaves its reader what it read
+before the batch,** where the place still gives that. A step, a for each and a loop until all
+behave so. Where the place gives something else, the reader needs an input, unless the place
+gave the node that left its input too. So adding a node and removing it again changes nothing,
+but after another change above the reader the batch can be refused, naming the reader. The
+reader needs an input in either case where, before the node came, a removal or a move had left
+it a source or had left it with nothing: the edit does not remember that past the node.
+
+**What a node left to its reader stays until the batch ends,** also while the place of the
+reader gives the same, because a later operation can change what the place gives. A source is
+written into the reader only where, after the last operation, the place gives neither it nor
+what the reader read before the batch.
+Once the node that the reader read before the batch stands directly above it again, the next
+operation finds that read there, unless it removes or moves that node.
+
+**What a node left to a reader inside an If did not come from above that If.** An insert, a copy
+or a move that puts a node above the If, or that moves the If, leaves it as it is. Where the If
+then stands in another loop or function, a `$loop_input` or `$param` left so means another
+value, and the reader needs an input.
 
 **A moved node takes what stands above its new place,** and what it read at the old one goes to
 the node below that. The end of an If's branch and of a loop's body follow the same rules, with
 no field to write in.
+
+**A copy names what its original reads by position,** where that means the same at its place. In
+another loop or function, `$loop_input` and `$param` mean another value, so the copy needs an
+input there. One that the original names itself is copied as it is written. A copy of a node
+that reads nothing needs an input too, where its place gives one.
 
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure

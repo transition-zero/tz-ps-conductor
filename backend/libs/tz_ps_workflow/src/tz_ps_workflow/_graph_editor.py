@@ -3,7 +3,7 @@ nodes around it, which ``_read_guard`` judges once the last is applied."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TypeAlias, cast
 
@@ -19,7 +19,9 @@ from tz_ps_workflow._bridges import (
     find_reader_below,
     find_taken_flow,
     get_owner_id,
+    is_from_above,
     iterate_reads_below,
+    iterate_restored_readers,
 )
 from tz_ps_workflow._edit_operations import (
     AddFinishCheck,
@@ -70,6 +72,8 @@ from tz_ps_workflow._read_sources import PlainValue, Scope, Source, build_source
 from tz_ps_workflow._reader_pins import (
     Flow,
     NodeRead,
+    build_flow_sources,
+    build_renamed_flow,
     build_step_with_flow,
     can_hold_flow,
     is_read_by_position,
@@ -78,9 +82,8 @@ from tz_ps_workflow._reference_names import (
     Names,
     build_renamed_graph,
     build_renamed_step,
-    build_renamed_value,
 )
-from tz_ps_workflow._references import Output, Reference
+from tz_ps_workflow._references import Output
 from tz_ps_workflow._workflow_so_far import WorkflowSoFar
 from tz_ps_workflow.errors import (
     DuplicateStepError,
@@ -104,11 +107,11 @@ class Pin:
 
 @dataclass(frozen=True)
 class RemovedNode:
-    """``flow`` is what the node took as its input, and ``source`` what that is in the block
-    where the node stood."""
+    """``flow`` is what the node took as its input, and ``sources`` what that reads in the
+    block where the node stood."""
 
     flow: Flow | None
-    source: Taken
+    sources: tuple[Source, ...]
 
 
 @dataclass
@@ -117,6 +120,16 @@ class EditNotes:
 
     named: set[str] = field(default_factory=set)
     added: set[str] = field(default_factory=set)
+    arrived: set[str] = field(default_factory=set)
+    """Each node that an operation put at its place: one added, copied or moved."""
+
+    left: set[str] = field(default_factory=set)
+    """Each node that left a place: one removed or moved."""
+
+    strayed: set[str] = field(default_factory=set)
+    """Each copy that stands where what its original reads means another value, or where the
+    place gives an input and its original reads none."""
+
     removed: dict[str, RemovedNode | None] = field(default_factory=dict)
     """None for a node that went with the frame around it."""
 
@@ -134,7 +147,7 @@ class EditNotes:
             original = old_id
         if original is not None:
             self.new_ids[original] = new_id
-        for ids in (self.named, self.added):
+        for ids in (self.named, self.added, self.arrived, self.left, self.strayed):
             if old_id in ids:
                 ids.remove(old_id)
                 ids.add(new_id)
@@ -142,12 +155,12 @@ class EditNotes:
         self.removed = {
             step_id: node
             and RemovedNode(
-                build_renamed_value(node.flow, names), _build_renamed_taken(node.source, names)
+                build_renamed_flow(node.flow, names), _build_renamed_sources(node.sources, names)
             )
             for step_id, node in self.removed.items()
         }
         renamed = [
-            Pin(names.get(pin.step_id, pin.step_id), pin.slot, _build_renamed_taken(pin.to, names))
+            Pin(names.get(pin.step_id, pin.step_id), pin.slot, pin.to.build_renamed(names))
             for pin in self.pins.values()
         ]
         self.pins = {(pin.step_id, pin.slot): pin for pin in renamed}
@@ -169,6 +182,7 @@ class GraphEditor:
         self.graph = graph
         self.notes = EditNotes()
         self._checks = FinishCheckEditor(graph)
+        self._original = graph
         self._original_ids = frozenset(step.step_id for step in iterate_graph_steps(graph))
 
     def read_so_far(self) -> WorkflowSoFar:
@@ -181,6 +195,17 @@ class GraphEditor:
         return WorkflowSoFar(graph, frozenset(self.notes.removed))
 
     def run(self, operation: EditOperation) -> None:
+        """An operation finds each reader with what its place gives, where that is again what it
+        read before the edit. Where the operation takes away the node that gives it, the reader
+        keeps its bridge, which says what it falls back to."""
+        leaving = operation.step_id if isinstance(operation, MoveNode | RemoveNode) else None
+        self._clear_restored_bridges(
+            {
+                reader
+                for reader in self.notes.bridges
+                if leaving is None or find_flow_above(self.graph, reader) != Output(leaving)
+            }
+        )
         match operation:
             case AddNode():
                 self._add(operation)
@@ -197,7 +222,9 @@ class GraphEditor:
                 self.graph = self._checks.build_graph(self.graph, operation, new)
                 if isinstance(operation, AddFinishCheck):
                     self.notes.given.append(new)
-        self._clear_needless_bridges()
+        self._clear_restored_bridges(
+            {reader for reader, bridge in self.notes.bridges.items() if bridge.flow is None}
+        )
 
     def list_given_ids(self) -> list[str | FinishCheckId]:
         """The id of each node and each test that an operation put in and a later one left."""
@@ -213,9 +240,15 @@ class GraphEditor:
     def list_moved_checks(self) -> list[MovedFinishCheck]:
         return self._checks.list_moved({step.step_id for step in iterate_graph_steps(self.graph)})
 
+    def list_unnamed_checks(self) -> list[FinishCheckId]:
+        step_ids = {step.step_id for step in iterate_graph_steps(self.graph)}
+        return self._checks.list_unnamed(step_ids)
+
     def set_bridged_inputs(self) -> None:
         """Called once the last operation is applied. Writes out what each bridge gives, and
         leaves the bridges of the readers that cannot hold it, which the guard refuses."""
+        self._clear_restored_bridges(set(self.notes.bridges))
+        self._clear_needless_bridges()
         for step_id, flow in self._list_held_flows().items():
             self._set_pin(get_step(self.graph, step_id), flow)
         # An update can give a call a function that takes no input.
@@ -252,6 +285,7 @@ class GraphEditor:
         held = {held.step_id for held in iterate_steps((step,))}
         self.notes.added |= held
         self.notes.named |= held
+        self.notes.arrived.add(step.step_id)
         self.notes.given.append(step.step_id)
         for loop in iterate_steps((step,)):
             if isinstance(loop, LoopStep):
@@ -280,14 +314,30 @@ class GraphEditor:
         if readers is Readers.KEEP:
             self._set_pins_below(step, place)
         else:
-            self._clear_bridges_below(place)
+            self._set_bridges_to(step.step_id, place)
         items = read_blocks(self.graph)[place.block]
         self._set_items(place, (*items[: place.index], step, *items[place.index :]))
 
-    def _clear_bridges_below(self, place: Place) -> None:
+    def _set_bridges_to(self, step_id: str, place: Place) -> None:
+        """Each read below the place that has a bridge now reads the node. It keeps a bridge, to
+        that node, which says that the place did not give what it read before."""
         below = find_reader_below(self.graph, place)
-        if below is not None:
-            self.notes.discard_bridges(list(iterate_reads_below(self.graph, below)))
+        if below is None:
+            return
+        for reader in self._list_reads_from_above(below):
+            if reader in self.notes.bridges:
+                self.notes.bridges[reader] = Bridge(Output(step_id), below)
+
+    def _list_reads_from_above(self, below: Reader) -> list[Reader]:
+        """Each read that takes what stands above ``below``, or that needs an input. What a node
+        left to a reader inside an If did not come from above the If, so it stays."""
+        bridges = self.notes.bridges
+        return [
+            reader
+            for reader in iterate_reads_below(self.graph, below)
+            if find_flow(self.graph, bridges, reader) is None
+            or is_from_above(self.graph, bridges.get(reader), below)
+        ]
 
     def _set_pins_below(self, new: Step, place: Place) -> None:
         """Pins the node that stands below the place to what it reads now."""
@@ -297,9 +347,19 @@ class GraphEditor:
         scope = self._build_scope(place.block)
         flows = {
             reader: find_flow(self.graph, self.notes.bridges, reader)
-            for reader in iterate_reads_below(self.graph, below)
+            for reader in self._list_reads_from_above(below)
         }
+        arriving = Output(new.step_id)
+        # A reader with no field to pin keeps its read where the arriving node is that read.
+        kept = [
+            reader
+            for reader, flow in flows.items()
+            if flow == arriving and not self._can_pin(reader, arriving)
+        ]
+        flows = {reader: flow for reader, flow in flows.items() if reader not in kept}
         if isinstance(below, FrameBlock):
+            if below in kept:
+                return
             held = _build_taken(flows[below], scope)
             raise build_unkept_end_refusal(self.graph, below, held, new.step_id)
         if None in flows.values():
@@ -309,12 +369,16 @@ class GraphEditor:
                 is_first=find_input_above(self.graph, place) is None,
             )
         for reader, flow in flows.items():
-            step = None if isinstance(reader, FrameBlock) else get_step(self.graph, reader)
-            if flow is None or step is None or not can_hold_flow(step, flow):
+            if flow is None or isinstance(reader, FrameBlock) or not self._can_pin(reader, flow):
                 raise build_free_read_refusal(
                     self.graph, reader, _build_taken(flow, scope), new.step_id
                 )
-            self._set_pin(step, flow)
+            self._set_pin(get_step(self.graph, reader), flow)
+
+    def _can_pin(self, reader: Reader, flow: Flow) -> bool:
+        if isinstance(reader, FrameBlock):
+            return False
+        return can_hold_flow(get_step(self.graph, reader), flow)
 
     def _set_pin(self, step: Step, flow: Flow) -> None:
         """Writes the flow into the input of the node, where it is no longer by position."""
@@ -367,17 +431,21 @@ class GraphEditor:
             )
         place = get_place(self.graph, operation.step_id)
         self.notes.named |= moved
-        before, taken = self.graph, self._find_taken_flow(step, place)
-        own_reads = list(iterate_reads_below(self.graph, step.step_id))
+        before, taken = self.graph, self._find_flow_to_hand_on(step, place)
+        own_reads = self._list_reads_from_above(step.step_id)
+        handed = self._read_bridge_sources(moved)
         self._set_items(place, self._list_items_without(place))
         target = get_position_place(self.graph, operation.position)
         if target == place:
             self.graph = before
             if operation.readers is Readers.FOLLOW:
-                self._clear_bridges_below(replace(place, index=place.index + 1))
+                self._set_bridges_to(step.step_id, replace(place, index=place.index + 1))
         else:
-            self._set_bridges_below(taken, place)
+            self.notes.left.add(step.step_id)
+            self._set_bridges_below(step.step_id, taken, place)
             self._add_at(step, target, operation.readers)
+            self.notes.arrived.add(step.step_id)
+        self._clear_strayed_flows(handed)
         self.notes.discard_bridges(own_reads)
 
     def _add_copy(self, operation: DuplicateNode) -> None:
@@ -397,42 +465,85 @@ class GraphEditor:
             for reader, bridge in self.notes.bridges.items()
             if get_owner_id(reader) in names
         }
+        handed = self._read_bridge_sources(names)
+        scope = self._build_reader_scope(operation.step_id)
         self.notes.named.add(operation.step_id)
         self._add_new(
             build_renamed_step(original, names),
             operation.position or After(operation.step_id),
             operation.readers,
         )
+        self.notes.arrived |= {names[held] for held in self.notes.arrived & names.keys()}
         self.notes.bridges |= build_renamed_bridges(bridges, names)
+        strayed = self._clear_strayed_flows(
+            {
+                build_renamed_reader(reader, names): _build_renamed_sources(sources, names)
+                for reader, sources in handed.items()
+            }
+        )
+        self.notes.strayed |= {get_owner_id(reader) for reader in strayed}
         for reader, flow in flows.items():
-            self._set_copied_flow(build_renamed_reader(reader, names), flow)
+            self._set_copied_flow(build_renamed_reader(reader, names), flow, scope)
 
-    def _set_copied_flow(self, reader: Reader, flow: Flow | None) -> None:
-        """The copy names what the original reads by position. A loop until and an empty
-        branch have no field to name it in, so each takes what stands above the copy."""
+    def _set_copied_flow(self, reader: Reader, flow: Flow | None, scope: Scope) -> None:
+        """The copy names what the original reads by position in its scope, and needs an input
+        where that means another value, or where the original reads nothing and the place gives
+        an input. A loop until and an empty branch have no field to name it in, so each takes
+        what stands above the copy."""
+        bridges = self.notes.bridges
         step = None if isinstance(reader, FrameBlock) else get_step(self.graph, reader)
         if step is None or isinstance(step, LoopStep):
             self.notes.discard_bridges([reader])
+            return
+        is_filled = flow is None and find_flow_above(self.graph, reader) is not None
+        if not self._is_same_read(reader, flow, build_flow_sources(flow, scope)) or (
+            is_filled and reader not in bridges
+        ):
+            bridges[reader] = Bridge(None, reader)
+            self.notes.strayed.add(step.step_id)
         elif flow is not None and can_hold_flow(step, flow):
             self.notes.discard_bridges([reader])
             self._set_step(step.step_id, build_step_with_flow(step, flow))
 
+    def _read_bridge_sources(self, step_ids: Container[str]) -> dict[Reader, tuple[Source, ...]]:
+        """What each bridge of these nodes reads where its reader stands."""
+        return {
+            reader: build_flow_sources(bridge.flow, self._build_reader_scope(reader))
+            for reader, bridge in self.notes.bridges.items()
+            if get_owner_id(reader) in step_ids
+        }
+
+    def _clear_strayed_flows(self, handed: Mapping[Reader, tuple[Source, ...]]) -> list[Reader]:
+        """Empties each bridge whose flow no longer reads what it read, as a loop's input does
+        in another loop, and answers their readers."""
+        bridges = self.notes.bridges
+        strayed = [
+            reader
+            for reader, sources in handed.items()
+            if not self._is_same_read(reader, bridges[reader].flow, sources)
+        ]
+        for reader in strayed:
+            bridges[reader] = replace(bridges[reader], flow=None, is_undecided=True)
+        return strayed
+
     def _remove(self, step_id: str) -> None:
         step = get_step(self.graph, step_id)
         place = get_place(self.graph, step_id)
-        taken = self._find_taken_flow(step, place)
+        taken = self._find_flow_to_hand_on(step, place)
+        scope = self._build_scope(place.block)
+        left = RemovedNode(taken.flow, build_flow_sources(taken.flow, scope))
         self._set_items(place, self._list_items_without(place))
         held = {held.step_id for held in iterate_steps((step,))}
         self.notes.discard_pins([read for read in self.notes.pins if read[0] in held])
         self.notes.discard_bridges(
             [reader for reader in self.notes.bridges if get_owner_id(reader) in held]
         )
-        left = RemovedNode(taken.flow, _build_taken(taken.flow, self._build_scope(place.block)))
         self.notes.removed |= dict.fromkeys(held) | {step_id: left}
+        self.notes.left.add(step_id)
+        self._set_bridges_below(step_id, taken, place)
         self._update_bridges_to(step_id, left)
-        self._set_bridges_below(taken, place)
 
-    def _find_taken_flow(self, step: Step, place: Place) -> TakenFlow:
+    def _find_flow_to_hand_on(self, step: Step, place: Place) -> TakenFlow:
         """Called while the node stands at the place. What it reads by name from a node that
         the edit removed is what that node read, where it means the same here. A node that an
         update made to read itself, also through another, took nothing."""
@@ -444,29 +555,46 @@ class GraphEditor:
                 return TakenFlow(None)
             seen.add(taken.flow.step_id)
             removed = self.notes.removed.get(taken.flow.step_id)
-            if removed is None or _build_taken(removed.flow, scope) != removed.source:
+            if removed is None or build_flow_sources(removed.flow, scope) != removed.sources:
                 break
             taken = replace(taken, flow=removed.flow)
         return taken
 
-    def _set_bridges_below(self, taken: TakenFlow, place: Place) -> None:
-        """What read the node that left the place by position takes what that node took. A read
-        that has a bridge did not read that node, and a place that gives the same needs none."""
+    def _set_bridges_below(self, step_id: str, taken: TakenFlow, place: Place) -> None:
+        """What read the node that left the place by position takes what that node took, and
+        needs no bridge where the place alone gave the node that. Where the edit itself put the
+        node there, what its reader read before it came may be lost: a bridge to the node says
+        that it is, and an input of the node's own can hide it. The node then hands on
+        nothing."""
         below = find_reader_below(self.graph, place)
         if below is None:
             return
-        if taken.flow is not None and taken.flow == find_input_above(self.graph, place):
-            return
-        bridge = Bridge(taken.flow, below if taken.below is None else taken.below)
-        for reader in iterate_reads_below(self.graph, below):
-            self.notes.bridges.setdefault(reader, bridge)
+        is_given = taken.flow is not None and taken.is_by_position
+        has_arrived = step_id in self.notes.arrived
+        if has_arrived:
+            taken = TakenFlow(None, is_undecided=True)
+        entry = below if taken.below is None else taken.below
+        bridges = self.notes.bridges
+        for reader in self._list_reads_from_above(below):
+            is_bridged = reader in bridges
+            if is_bridged and bridges[reader].flow != Output(step_id):
+                continue
+            if is_given and not (is_bridged and has_arrived):
+                self.notes.discard_bridges([reader])
+            else:
+                bridges[reader] = Bridge(taken.flow, entry, taken.is_undecided)
 
     def _update_bridges_to(self, step_id: str, left: RemovedNode) -> None:
         """A bridge to the node that the edit now removes gives what that node took."""
         for reader, bridge in self.notes.bridges.items():
-            taken = _build_taken(left.flow, self._build_reader_scope(reader))
-            if bridge.flow == Output(step_id) and taken == left.source:
+            is_to_the_node = bridge.flow == Output(step_id)
+            if is_to_the_node and self._is_same_read(reader, left.flow, left.sources):
                 self.notes.bridges[reader] = replace(bridge, flow=left.flow)
+
+    def _is_same_read(self, reader: Reader, flow: Flow | None, sources: tuple[Source, ...]) -> bool:
+        """Whether the flow reads ``sources`` where the reader stands, since a loop's input and
+        a function's parameter name neither the loop nor the function."""
+        return build_flow_sources(flow, self._build_reader_scope(reader)) == sources
 
     def _clear_needless_bridges(self) -> None:
         """Forgets a bridge where the place of its reader gives the same."""
@@ -476,6 +604,22 @@ class GraphEditor:
                 for reader, bridge in self.notes.bridges.items()
                 if bridge.flow is not None and bridge.flow == find_flow_above(self.graph, reader)
             ]
+        )
+
+    def _clear_restored_bridges(self, readers: set[Reader]) -> None:
+        """Forgets the bridge of each of these readers whose place gives again what the reader
+        read before the edit. A node that the edit moved has given up that read."""
+        if not readers:
+            return
+        before = build_renamed_graph(self._original, self.notes.new_ids)
+        standing = {step.step_id for step in iterate_graph_steps(self.graph)}
+        moved = {
+            reader
+            for step_id in self.notes.arrived & standing
+            for reader in iterate_reads_below(self.graph, step_id)
+        }
+        self.notes.discard_bridges(
+            list(iterate_restored_readers(before, self.graph, readers - moved))
         )
 
     def _set_step(self, step_id: str, step: Step) -> None:
@@ -507,8 +651,10 @@ def _find_anchor(position: Position) -> str | None:
 
 
 def _build_taken(flow: Flow | None, scope: Scope) -> Taken:
-    return build_source(flow, scope) if isinstance(flow, Reference) else flow
+    if isinstance(flow, PlainValue):
+        return replace(flow, function_name=scope.function_name)
+    return None if flow is None else build_source(flow, scope)
 
 
-def _build_renamed_taken[T: Taken](taken: T, names: Names) -> T:
-    return cast(T, taken.build_renamed(names)) if isinstance(taken, Source) else taken
+def _build_renamed_sources(sources: tuple[Source, ...], names: Names) -> tuple[Source, ...]:
+    return tuple(source.build_renamed(names) for source in sources)

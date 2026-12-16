@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import zip_longest
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 from tz_ps_workflow._bridges import build_reader_slot
 from tz_ps_workflow._edit_operations import FinishCheckField, FinishCheckId, NodeSlot, SlotField
@@ -16,12 +16,13 @@ from tz_ps_workflow._open_graph import build_bound_graph
 from tz_ps_workflow._read_remedies import build_moved_read_remedy, build_removed_read_remedy
 from tz_ps_workflow._read_sources import (
     OwnedSlot,
-    PlainValue,
+    Scope,
     Source,
     Sources,
     build_sources,
+    build_value_sources,
 )
-from tz_ps_workflow._reader_pins import find_held_input, is_given_by_place
+from tz_ps_workflow._reader_pins import is_given_by_place
 from tz_ps_workflow._reference_names import build_renamed_graph
 from tz_ps_workflow._source_text import build_slot_text, build_sources_text
 from tz_ps_workflow.errors import ReadMovedError, RemovedNodeReadError
@@ -50,23 +51,21 @@ def build_read_changes(
     before: WorkflowGraph,
     after: WorkflowGraph,
     notes: EditNotes,
+    *,
     moved_checks: Iterable[MovedFinishCheck],
+    unnamed_checks: Collection[FinishCheckId],
 ) -> ReadChanges:
     """Both graphs are open, and ``after`` holds what the bridges gave. Refuses a read of a
     removed node, and a read whose node left it an input that it cannot hold, or none."""
     _validate_no_read_of_a_removed_node(after, notes)
     renamed = build_renamed_graph(before, notes.new_ids)
     was, now = build_sources(build_bound_graph(renamed)), build_sources(build_bound_graph(after))
-    by_position = {
-        step.step_id
-        for step in iterate_graph_steps(renamed)
-        if find_held_input(renamed, step) is None
-    }
-    _validate_every_bridge_is_held(was, now, after, notes, by_position)
+    _validate_every_bridge_is_held(was, now, after, notes)
     changes = _build_changes(renamed, after, was, now, notes.added)
+    _validate_every_change_is_explained(changes, after, notes, unnamed_checks)
     of_moved = _build_changes_of_moved_checks(was, now, moved_checks)
     rewired = dict.fromkeys([*_iterate_rewired(changes), *_iterate_rewired(of_moved)])
-    return ReadChanges(tuple(rewired), _list_held_pins(after, notes))
+    return ReadChanges(tuple(rewired), _list_held_pins(now, after, notes))
 
 
 def _validate_no_read_of_a_removed_node(graph: WorkflowGraph, notes: EditNotes) -> None:
@@ -82,26 +81,60 @@ def _validate_no_read_of_a_removed_node(graph: WorkflowGraph, notes: EditNotes) 
 
 
 def _validate_every_bridge_is_held(
-    was: Sources, now: Sources, graph: WorkflowGraph, notes: EditNotes, by_position: set[str]
+    was: Sources, now: Sources, graph: WorkflowGraph, notes: EditNotes
 ) -> None:
-    """``by_position`` holds each node that named no input before the edit. A node that held a
-    plain value there read nothing either."""
     for slot in (build_reader_slot(graph, reader) for reader in notes.bridges):
-        read, reads = was.get(slot, ()), now.get(slot, ())
-        if read == reads and (read or slot.owner in by_position):
-            # The node that left came in this edit too, so the read is as it was.
-            continue
-        moved = f"{_build_owner_text(slot)} would read {build_sources_text(reads)} as "
-        moved += build_slot_text(slot.slot)
-        if slot.owner in notes.named:
+        why = f"where it read {build_sources_text(was.get(slot, ()))}, and no operation names it"
+        if slot.owner in notes.strayed:
+            why = (
+                "where the node that it copies reads what this place cannot give, and no "
+                "operation says what it reads instead"
+            )
+        elif slot.owner in notes.named:
             why = "in place of a node that left, and no operation says what it reads instead"
-        else:
-            why = f"where it read {build_sources_text(read)}, and no operation names it"
-        refusal = ReadMovedError(
-            f"{moved} {why}; {build_moved_read_remedy(graph, slot)}, or leave the nodes that it "
-            "reads in place"
+        raise _build_moved_refusal(slot, now.get(slot, ()), why, graph)
+
+
+def _validate_every_change_is_explained(
+    changes: _Changes,
+    graph: WorkflowGraph,
+    notes: EditNotes,
+    unnamed_checks: Collection[FinishCheckId],
+) -> None:
+    """A backstop for the bridges: what a node or a test reads changes only where an operation
+    names it, where what it read left its place, or where what it reads now was put at one."""
+    for slot, (was, now) in changes.items():
+        is_named = _is_named(slot, notes, unnamed_checks)
+        is_explained = any(source.step_id in notes.left for source in was) or any(
+            source.step_id in notes.arrived for source in now
         )
-        raise _locate(refusal, slot)
+        if not is_named and not is_explained:
+            why = f"where it read {build_sources_text(was)}, and no operation names it"
+            raise _build_moved_refusal(slot, now, why, graph)
+
+
+def _is_named(slot: OwnedSlot, notes: EditNotes, unnamed_checks: Collection[FinishCheckId]) -> bool:
+    """An operation names a test apart from its loop. The result of a function can have the
+    name of a node."""
+    match slot.slot.field:
+        case SlotField.RESULT:
+            return False
+        case SlotField.TEST:
+            check = FinishCheckId(slot.owner, cast(int, slot.slot.index))
+            return slot.owner in notes.named or check not in unnamed_checks
+        case _:
+            return slot.owner in notes.named
+
+
+def _build_moved_refusal(
+    slot: OwnedSlot, reads: tuple[Source, ...], why: str, graph: WorkflowGraph
+) -> ReadMovedError:
+    refusal = ReadMovedError(
+        f"{_build_owner_text(slot)} would read {build_sources_text(reads)} as "
+        f"{build_slot_text(slot.slot)} {why}; {build_moved_read_remedy(graph, slot)}, or leave "
+        "the nodes that it reads in place"
+    )
+    return _locate(refusal, slot)
 
 
 def _iterate_rewired(changes: _Changes) -> Iterator[RewiredRead]:
@@ -150,15 +183,21 @@ def _list_ids(graph: WorkflowGraph) -> set[str]:
     return {step.step_id for step in iterate_graph_steps(graph)}
 
 
-def _list_held_pins(graph: WorkflowGraph, notes: EditNotes) -> tuple[Pin, ...]:
+def _list_held_pins(now: Sources, graph: WorkflowGraph, notes: EditNotes) -> tuple[Pin, ...]:
     """The pins whose value the stored workflow writes out."""
-    sources = build_sources(build_bound_graph(graph))
     return tuple(
         pin
         for read, pin in notes.pins.items()
-        if sources.get(OwnedSlot(*read)) == (() if isinstance(pin.to, PlainValue) else (pin.to,))
+        if _is_pin_written(pin, now.get(OwnedSlot(*read), ()))
         and not is_given_by_place(graph, pin.step_id)
     )
+
+
+def _is_pin_written(pin: Pin, sources: tuple[Source, ...]) -> bool:
+    if isinstance(pin.to, Source):
+        return sources == (pin.to,)
+    written = build_value_sources(pin.to.value, Scope())
+    return [source.reference for source in sources] == [source.reference for source in written]
 
 
 def _build_owner_text(slot: OwnedSlot) -> str:
