@@ -185,6 +185,17 @@ class GraphEditor:
         return WorkflowSoFar(graph, frozenset(self.notes.removed))
 
     def run(self, operation: EditOperation) -> None:
+        """An operation finds each reader with what its place gives, where that is again what it
+        read before the edit. Where the operation takes away the node that gives it, the reader
+        keeps its bridge, which says what it falls back to."""
+        leaving = operation.step_id if isinstance(operation, MoveNode | RemoveNode) else None
+        self._clear_restored_bridges(
+            {
+                reader
+                for reader in self.notes.bridges
+                if leaving is None or find_flow_above(self.graph, reader) != Output(leaving)
+            }
+        )
         match operation:
             case AddNode():
                 self._add(operation)

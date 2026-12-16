@@ -3423,3 +3423,91 @@ def test_a_pinned_value_inside_a_function_names_its_parameter(
     change = {"$add": {"$param": "amount"}}
     assert answer["pinned"] == [{"node": "reader", "read": "input", "to": change}]
     assert change == answer["form"]["functions"][0]["steps"][1]["input"]
+
+
+def _build_lifted_branch() -> Workflow:
+    """``t1``, the first node of a branch, names ``start`` as its input, past ``mid``."""
+    then = (
+        Branch()
+        .add_step("t1", read_objective, Output("start"), amount=2.0)
+        .add_step("t2", read_objective, amount=2.0)
+        .add_step("t3", read_objective, amount=2.0)
+    )
+    otherwise = Branch().add_step("o", read_objective, amount=2.0)
+    return (
+        Workflow(_NAME)
+        .add_variable("is_gas", bool, default=True)
+        .add_step("start", read_objective, 9.0, amount=2.0)
+        .add_step("mid", read_objective, amount=2.0)
+        .add_condition("pick", Var("is_gas"), then=then, otherwise=otherwise)
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "reader", "read", "above"),
+    [
+        pytest.param(_build_objective_add("x", before="pick"), "t2", None, "x", id="add"),
+        pytest.param(
+            _build_objective_add("x", before="pick", readers="keep"),
+            "t2",
+            _build_read("t1"),
+            "x",
+            id="add-keep",
+        ),
+        pytest.param(_build_removal("t2"), "t3", None, "t1", id="remove-reader"),
+        pytest.param(
+            {"op": "duplicate_node", "id": "t2"},
+            "t2-2",
+            _build_read("t1"),
+            "t1",
+            id="copy-reader",
+        ),
+    ],
+)
+def test_a_node_moved_to_just_above_its_if_is_what_the_next_operation_finds_there(
+    call_tool: CallTool,
+    operation: dict[str, Any],
+    reader: str,
+    read: dict[str, Any] | None,
+    above: str,
+) -> None:
+    # Arrange
+    stored = _store(_build_lifted_branch())
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, _build_move("t1", before="pick"), operation))
+
+    # Assert
+    steps = answer["form"]["steps"]
+    assert _list_ids(steps)[-2:] == [above, "pick"]
+    node = _get_node(_get_node(steps, "pick")["then"], reader)
+    assert node.get("input") == read
+
+
+def test_a_read_kept_after_its_node_stands_above_it_again_is_that_node(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(
+        Workflow(_NAME)
+        .add_step("start", read_objective, 9.0, amount=2.0)
+        .add_step("mid", read_objective, amount=2.0)
+        .add_step("c", read_objective, Output("start"), amount=2.0)
+        .add_step("d", read_objective, amount=2.0)
+        .add_step("e", read_objective, amount=2.0)
+    )
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_move("c", before="mid"),
+            _build_move("mid", after="e"),
+            _build_objective_add("x", before="d", readers="keep"),
+        )
+    )
+
+    # Assert
+    assert _get_node(answer["form"]["steps"], "d")["input"] == _build_read("c")
+    assert "d" not in _read_rewired(answer)
