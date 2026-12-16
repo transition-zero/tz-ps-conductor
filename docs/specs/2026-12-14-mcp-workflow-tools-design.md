@@ -514,7 +514,8 @@ that reads nothing needs an input too, where its place gives one.
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure
 bridges its own readers. A move past a finished-when test alone leaves the node between the
-same steps, so it neither bridges nor joins.
+same steps, so it neither bridges nor joins, and what an earlier operation left to the node or
+to the node below it stays.
 
 **A read that a bridge wrote out is still a read by position** until the batch ends. A node
 put directly above the reader later in the batch, with `readers: "follow"`, joins the chain
