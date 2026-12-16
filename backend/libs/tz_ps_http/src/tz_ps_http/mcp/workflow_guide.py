@@ -292,7 +292,10 @@ saved as one version. A refusal of any of them saves nothing.
 - `duplicate_node`: the same with `position` optional. The copy goes after the original, with
   new ids, and reads what the original reads. A loop until and an empty branch of an If are
   the exceptions: neither has a field to name a read in, so a copied loop until starts from
-  what stands above the copy, and a copied If's empty branch gives that out.
+  what stands above the copy, and a copied If's empty branch gives that out. A copy in another
+  loop or function, of a node that read the loop's input or the parameter by position, needs an
+  `input` in the same edit, and so does a copy of a node that reads nothing, below another
+  node.
 - `remove_node`: `{{"op": "remove_node", "id": ...}}`. An If or a loop goes with every node
   in it.
 

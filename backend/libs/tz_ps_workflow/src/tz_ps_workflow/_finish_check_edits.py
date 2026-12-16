@@ -49,6 +49,7 @@ class StoredFinishCheck:
     ``origin`` is where it stood, under the id that its loop has now."""
 
     origin: FinishCheckId
+    is_updated: bool = False
 
 
 _Mark: TypeAlias = NewFinishCheck | StoredFinishCheck
@@ -84,7 +85,11 @@ class FinishCheckEditor:
                     check = build_finish_check(operation.condition, operation.value)
                 return self._build_with_check(graph, place, check, new)
             case UpdateFinishCheck():
-                return _build_with_values(graph, operation)
+                updated = _build_with_values(graph, operation)
+                mark = self._marks[operation.check.loop_id][operation.check.index]
+                if isinstance(mark, StoredFinishCheck):
+                    mark.is_updated = True
+                return updated
             case MoveFinishCheck():
                 place = _get_check_place(graph, operation.check)
                 check = cast(FinishCheck, read_blocks(graph)[place.block][place.index])
@@ -134,6 +139,19 @@ class FinishCheckEditor:
             if loop_id in step_ids
             for index, mark in enumerate(marks)
             if isinstance(mark, StoredFinishCheck) and mark.origin.loop_id != loop_id
+        ]
+
+    def list_unchanged(self, step_ids: Collection[str]) -> list[FinishCheckId]:
+        """Each test of the stored workflow that stands where it did, and that no operation
+        updated."""
+        return [
+            mark.origin
+            for loop_id, marks in self._marks.items()
+            if loop_id in step_ids
+            for index, mark in enumerate(marks)
+            if isinstance(mark, StoredFinishCheck)
+            and not mark.is_updated
+            and mark.origin == FinishCheckId(loop_id, index)
         ]
 
     def _build_with_check(

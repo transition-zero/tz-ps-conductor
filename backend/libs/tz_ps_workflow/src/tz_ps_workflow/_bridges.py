@@ -3,16 +3,23 @@ reads by position that stood below it.
 
 The graph of an edit holds such a read by position as any other, and a ``Bridge`` beside it
 says what it takes in place of what stands above it. So a bridge follows its reader through
-the operations after it, and is written into the workflow once, when the last is applied."""
+the operations after it, and is written into the workflow once, when the last is applied. It
+stays until then also where the place of its reader gives the same, because a later operation
+can change what the place gives."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from typing import TypeAlias, cast
 
 from tz_ps_workflow._edit_operations import FrameBlock, NodeSlot, SlotField
-from tz_ps_workflow._graph import ConditionStep, Step, WorkflowGraph, iterate_steps
+from tz_ps_workflow._graph import (
+    ConditionStep,
+    Step,
+    WorkflowGraph,
+    iterate_steps,
+)
 from tz_ps_workflow._graph_blocks import (
     BODY,
     OTHERWISE,
@@ -26,9 +33,11 @@ from tz_ps_workflow._graph_blocks import (
     get_step,
     read_blocks,
 )
-from tz_ps_workflow._read_sources import OwnedSlot
+from tz_ps_workflow._open_graph import build_bound_graph
+from tz_ps_workflow._read_sources import OwnedSlot, build_sources
 from tz_ps_workflow._reader_pins import (
     Flow,
+    build_renamed_flow,
     build_step_with_flow,
     can_hold_flow,
     find_held_input,
@@ -36,8 +45,8 @@ from tz_ps_workflow._reader_pins import (
     has_input,
     is_read_by_position,
 )
-from tz_ps_workflow._reference_names import Names, build_renamed_value
-from tz_ps_workflow._references import Var
+from tz_ps_workflow._reference_names import Names
+from tz_ps_workflow._slots_now import ReadsBefore
 
 Reader: TypeAlias = str | FrameBlock
 """What can read by position: a node, by its id, or the end of a block of a frame, which is
@@ -51,7 +60,13 @@ class Bridge:
     needs an input."""
 
     below: Reader
-    """What stood directly below what left: the reader, or an If around it."""
+    """What stood directly below what left: the reader, or an If around it. It says where the
+    flow entered the chain, so it stays as it is when that reader, or an If around it, leaves
+    too and hands the flow on."""
+
+    is_undecided: bool = False
+    """With no flow: the edit cannot tell what the reader took, so an If around it hands on
+    nothing, rather than what its other branch took."""
 
 
 Bridges: TypeAlias = Mapping[Reader, Bridge]
@@ -64,6 +79,9 @@ class TakenFlow:
 
     flow: Flow | None
     below: Reader | None = None
+    is_undecided: bool = False
+    is_by_position: bool = field(default=False, compare=False)
+    """Whether the place alone gave it, with no bridge."""
 
 
 def find_reader_below(graph: WorkflowGraph, place: Place) -> Reader | None:
@@ -112,28 +130,56 @@ def find_taken_flow(graph: WorkflowGraph, bridges: Bridges, step: Step) -> Taken
         return TakenFlow(find_held_input(graph, step))
     bridge = bridges.get(step.step_id)
     if bridge is None:
-        return TakenFlow(find_flow_above(graph, step.step_id))
-    return TakenFlow(bridge.flow, None if bridge.below == step.step_id else bridge.below)
+        return TakenFlow(find_flow_above(graph, step.step_id), is_by_position=True)
+    below = None if bridge.below == step.step_id else bridge.below
+    return TakenFlow(bridge.flow, below, bridge.is_undecided)
 
 
 def _find_condition_flow(
     graph: WorkflowGraph, bridges: Bridges, condition: ConditionStep
 ) -> TakenFlow:
     """An If takes what its branches read from above it. It takes nothing where they read
-    nothing there, and hands on nothing where they read two things."""
-    held = {step.step_id for step in iterate_steps((condition,))}
+    nothing there, and hands on nothing where they read two things, or one thing that entered
+    the chain at two places, because an If around both could take one of them alone."""
     taken: list[TakenFlow] = []
     for reader in iterate_reads_below(graph, condition.step_id):
         bridge = bridges.get(reader)
-        below = condition.step_id if bridge is None else bridge.below
         flow = find_flow(graph, bridges, reader)
-        # A node that left from inside a branch does not say what flows into the If.
-        is_from_above = below == condition.step_id or get_owner_id(below) not in held
-        if is_from_above and flow is not None:
-            taken.append(TakenFlow(flow, None if below == condition.step_id else below))
-    if not taken or any(other.flow != taken[0].flow for other in taken):
+        if bridge is not None and bridge.is_undecided:
+            return TakenFlow(None, is_undecided=True)
+        if flow is None or not is_from_above(graph, bridge, condition.step_id):
+            continue
+        below = None if bridge is None else bridge.below
+        below = None if below == condition.step_id else below
+        taken.append(TakenFlow(flow, below, is_by_position=bridge is None))
+    if any(other != taken[0] for other in taken):
+        return TakenFlow(None, is_undecided=True)
+    if not taken:
         return TakenFlow(None)
-    return taken[0]
+    return replace(taken[0], is_by_position=all(other.is_by_position for other in taken))
+
+
+def is_from_above(graph: WorkflowGraph, bridge: Bridge | None, below: Reader) -> bool:
+    """Whether a read of ``iterate_reads_below`` takes what came to ``below`` from above it.
+    False where a node that left from inside an If handed the flow over there."""
+    if bridge is None or isinstance(below, FrameBlock) or bridge.below == below:
+        return True
+    held = {step.step_id for step in iterate_steps((get_step(graph, below),))}
+    return get_owner_id(bridge.below) not in held
+
+
+def iterate_restored_readers(
+    before: ReadsBefore, graph: WorkflowGraph, readers: Iterable[Reader]
+) -> Iterator[Reader]:
+    """Each of the readers whose place gives what the reader read before the edit, as after a
+    node that came above it and left again. ``graph`` is open."""
+    now = build_sources(build_bound_graph(graph))
+    for reader in readers:
+        slot = build_reader_slot(graph, reader)
+        read = before.was.get(slot, ())
+        # A node that held a plain value read nothing either.
+        if read == now.get(slot, ()) and (read or slot.owner in before.by_position):
+            yield reader
 
 
 def get_owner_id(reader: Reader) -> str:
@@ -173,22 +219,15 @@ def build_renamed_bridges(
 ) -> dict[Reader, Bridge]:
     """``graph`` holds the readers under the names before."""
     return {
-        build_renamed_reader(reader, names): Bridge(
-            build_renamed_flow(
+        build_renamed_reader(reader, names): replace(
+            bridge,
+            flow=build_renamed_flow(
                 bridge.flow, names.build_function_scope(_find_function_name(graph, reader))
             ),
-            build_renamed_reader(bridge.below, names),
+            below=build_renamed_reader(bridge.below, names),
         )
         for reader, bridge in bridges.items()
     }
-
-
-def build_renamed_flow(flow: Flow | None, names: Names) -> Flow | None:
-    """``names`` is in the scope of the flow. None where the variable or the parameter that it
-    reads is gone, so it never passes for a read of a later one of that name."""
-    if isinstance(flow, Var) and names.variables.get(flow.name, flow.name) is None:
-        return None
-    return build_renamed_value(flow, names)
 
 
 def build_renamed_reader(reader: Reader, names: Names) -> Reader:

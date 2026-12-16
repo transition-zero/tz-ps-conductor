@@ -10,7 +10,9 @@ from tz_ps_workflow._edit_operations import NodeSlot, SlotField
 from tz_ps_workflow._functions import find_call_input_parameter
 from tz_ps_workflow._graph import CallStep, FunctionDefinition, WorkflowGraph, iterate_graph_steps
 from tz_ps_workflow._name_history import NameHistory
-from tz_ps_workflow._read_sources import OwnedSlot, build_sources
+from tz_ps_workflow._open_graph import build_bound_graph
+from tz_ps_workflow._read_sources import OwnedSlot, Sources, build_sources
+from tz_ps_workflow._reader_pins import find_held_input
 from tz_ps_workflow._reference_names import Names
 
 
@@ -52,6 +54,36 @@ def build_slots_now(
             else SlotNow(OwnedSlot(owner, build_call_slot(now, name)))
         )
     return slots
+
+
+@dataclass(frozen=True)
+class ReadsBefore:
+    """What each slot of the graph before the edit read, under the names and in the slots of the
+    graph now. ``gone`` is for what a call gave to a parameter that the edit removed, and
+    ``by_position`` holds the nodes that read by position."""
+
+    was: Sources
+    gone: Sources
+    by_position: frozenset[str]
+
+
+def build_reads_before(
+    before: WorkflowGraph, after: WorkflowGraph, history: NameHistory, names: Names
+) -> ReadsBefore:
+    """Both graphs are open."""
+    bound = build_bound_graph(before)
+    was: Sources = {}
+    gone: Sources = {}
+    slots = build_slots_now(bound, after, history, names)
+    for slot, supplied in build_sources(bound).items():
+        held = gone if slots[slot].is_gone else was
+        held[slots[slot].slot] = tuple(source.build_renamed(names) for source in supplied)
+    by_position = frozenset(
+        names.steps.get(step.step_id, step.step_id)
+        for step in iterate_graph_steps(before)
+        if find_held_input(before, step) is None
+    )
+    return ReadsBefore(was, gone, by_position)
 
 
 def _list_called(graph: WorkflowGraph) -> dict[str, FunctionDefinition | None]:

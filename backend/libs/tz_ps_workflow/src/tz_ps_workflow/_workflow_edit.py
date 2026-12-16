@@ -31,7 +31,12 @@ def build_edited_workflow(
     for operation in operations:
         editor.run(operation(editor.read_so_far()) if callable(operation) else operation)
     editor.set_bridged_inputs()
-    reads = build_read_changes(editor.graph, editor.notes, editor.list_moved_checks())
+    reads = build_read_changes(
+        editor.graph,
+        editor.notes,
+        moved_checks=editor.list_moved_checks(),
+        unchanged_checks=editor.list_unchanged_checks(),
+    )
     workflow = build_workflow(build_bound_graph(editor.graph))
     return WorkflowEdit(
         workflow, tuple(editor.list_given_ids()), reads, tuple(editor.list_dropped_values())
